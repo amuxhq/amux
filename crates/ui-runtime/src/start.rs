@@ -30,7 +30,7 @@ pub struct HeldFile {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FirstMessage {
     /// The id the message goes under, chosen by the caller so a chat can
-    /// draw it before the agent exists; empty, a fresh one.
+    /// draw it before the agent exists.
     pub input_id: Vec<u8>,
     pub text: String,
     pub attachments: Vec<Attachment>,
@@ -78,10 +78,6 @@ impl Fleet {
         first: FirstMessage,
     ) -> Result<Started, RpcError> {
         let client = self.client();
-        let mut first = first;
-        if first.input_id.is_empty() {
-            first.input_id = inputs::input_id();
-        }
         if first.files.is_empty() {
             if !first.is_blank() {
                 request.initial_prompt = Some(wire::PromptSubmission {

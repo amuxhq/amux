@@ -333,8 +333,6 @@ class StoreBundleChatCacheTest {
                 mode = null,
                 model = null,
                 newWorktree = false,
-                agentId = ByteKey.EMPTY,
-                inputId = ByteKey.EMPTY,
                 permission = null,
                 first = draftOf(words),
             ),
@@ -360,7 +358,7 @@ class StoreBundleChatCacheTest {
         assertEquals(launch.starting.key, agent)
         val model = bundle.leaseCached(agent)!!.model
         val prompt = launch.starting.prompt!!
-        assertEquals(launch.starting.agent.inputId, prompt.inputId)
+        assertEquals(launch.starting.inputId, prompt.inputId)
         assertEquals(listOf(prompt), model.snapshot.landingInFeed)
         advanceTimeBy(10_000)
         assertFalse(model.snapshot.loadingHint)

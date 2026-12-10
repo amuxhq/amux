@@ -995,8 +995,8 @@ class ShellTest {
             override suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit> =
                 Result.success(Unit)
 
-            override suspend fun createAgent(agent: NewAgent): Result<StartedAgent> {
-                createdRequests += agent
+            override suspend fun createAgent(starting: StartingAgent): Result<StartedAgent> {
+                createdRequests += starting.agent
                 return Result.success(StartedAgent(agent = createdKey, trouble = null))
             }
         }
@@ -1005,7 +1005,7 @@ class ShellTest {
             override fun newAgentPick(catalogue: Catalogue, chosen: NewAgentChoices, pick: NewAgentPick): NewAgentChoices? = chosen
             override fun agentNameProblem(name: String): AgentNameProblem? = null
             override fun startingAgent(agent: NewAgent): StartingAgent =
-                StartingAgent(agent = agent, key = createdKey, prompt = null)
+                StartingAgent(agent = agent, key = createdKey, inputId = ByteKey.of(1), prompt = null)
         }
 
         composeRule.setContent {

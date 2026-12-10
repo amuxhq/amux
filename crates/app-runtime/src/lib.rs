@@ -270,8 +270,10 @@ impl AppRuntime {
     /// pick, else the program's own default. Its first message goes with it
     /// (see [`ui_runtime::Fleet::start`]); what of the message could not go
     /// is the agent's draft by the time this returns, and the result says
-    /// why.
-    pub async fn create_agent(&self, agent: &NewAgent) -> Result<StartedAgent, RpcError> {
+    /// why. The agent and its first message go under the ids [`starting`]
+    /// chose for them.
+    pub async fn create_agent(&self, starting: &StartingAgent) -> Result<StartedAgent, RpcError> {
+        let agent = &starting.agent;
         let chosen = ui_view::NewAgentChoices {
             model: agent.model.clone(),
             effort: agent.effort.clone(),
@@ -279,11 +281,7 @@ impl AppRuntime {
             mode: agent.mode.clone(),
         };
         let request = wire::CreateAgentRequest {
-            agent_id: if agent.agent_id.0.is_empty() {
-                ui_runtime::inputs::input_id()
-            } else {
-                agent.agent_id.0.clone()
-            },
+            agent_id: starting.key.agent.clone(),
             name: Some(agent.name.clone()).filter(|name| !name.is_empty()),
             folder: agent.folder.clone(),
             new_workspace: agent.new_worktree,
@@ -294,7 +292,7 @@ impl AppRuntime {
         };
         let started = self
             .fleet
-            .start(&agent.host_id, request, first_message(agent))
+            .start(&agent.host_id, request, first_message(starting))
             .await?;
         Ok(StartedAgent {
             agent: ui_state::agent_key(&started.agent),
@@ -535,9 +533,13 @@ async fn watch_fleet(fleet: Weak<Fleet>, changes: Arc<Coalescer<AgentKey>>) {
 /// A new agent's first message as the shared start takes it: its words with
 /// each attachment marked among them, and the bytes of each file it names.
 /// A file the message no longer names is left behind.
-fn first_message(agent: &NewAgent) -> ui_runtime::FirstMessage {
+fn first_message(starting: &StartingAgent) -> ui_runtime::FirstMessage {
+    let agent = &starting.agent;
     let Some(first) = &agent.first else {
-        return ui_runtime::FirstMessage::default();
+        return ui_runtime::FirstMessage {
+            input_id: starting.input_id.0.clone(),
+            ..ui_runtime::FirstMessage::default()
+        };
     };
     let (text, attachments) = first.to_prompt();
     let files = attachments
@@ -554,7 +556,7 @@ fn first_message(agent: &NewAgent) -> ui_runtime::FirstMessage {
         })
         .collect();
     ui_runtime::FirstMessage {
-        input_id: agent.input_id.0.clone(),
+        input_id: starting.input_id.0.clone(),
         text,
         attachments,
         files,
@@ -565,24 +567,20 @@ fn first_message(agent: &NewAgent) -> ui_runtime::FirstMessage {
 /// opens on, and the message as that chat draws it until the agent's own
 /// row of it lands: what a client opens at the press, before asking the
 /// host ([`AppRuntime::create_agent`]) to make the agent.
-pub fn starting(mut agent: NewAgent) -> StartingAgent {
-    if agent.agent_id.0.is_empty() {
-        agent.agent_id = wire::ByteKey(ui_runtime::inputs::input_id());
-    }
-    if agent.input_id.0.is_empty() {
-        agent.input_id = wire::ByteKey(ui_runtime::inputs::input_id());
-    }
+pub fn starting(agent: NewAgent) -> StartingAgent {
+    let input_id = ui_runtime::inputs::input_id();
     let prompt = agent
         .first
         .as_ref()
         .map(values::Draft::to_prompt)
         .filter(|(text, attachments)| !text.trim().is_empty() || !attachments.is_empty())
-        .map(|(text, attachments)| ui_view::first_prompt(&text, &attachments, &agent.input_id.0));
+        .map(|(text, attachments)| ui_view::first_prompt(&text, &attachments, &input_id));
     StartingAgent {
         key: AgentKey {
             host: agent.host_id.0.clone(),
-            agent: agent.agent_id.0.clone(),
+            agent: ui_runtime::inputs::input_id(),
         },
+        input_id: wire::ByteKey(input_id),
         prompt,
         agent,
     }

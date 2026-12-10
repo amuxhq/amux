@@ -1002,7 +1002,7 @@ async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() 
         .unwrap();
     assert!(committed.success());
     let created = runtime
-        .create_agent(&NewAgent {
+        .create_agent(&app_runtime::starting(NewAgent {
             host_id: desk.into(),
             provider: "claude".into(),
             folder: folder.display().to_string(),
@@ -1014,9 +1014,7 @@ async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() 
             new_worktree: true,
             first: None,
             files: Vec::new(),
-            agent_id: Default::default(),
-            input_id: Default::default(),
-        })
+        }))
         .await
         .unwrap()
         .agent;
@@ -1069,22 +1067,20 @@ async fn a_new_agents_first_message_goes_with_it_and_its_picture_is_stored_first
         new_worktree: false,
         first: Some(first),
         files,
-        agent_id: Default::default(),
-        input_id: Default::default(),
     };
 
     // Started as a client starts one: its key and its message's id chosen
     // first, so its chat can draw the message as sent before the create.
     let starting = app_runtime::starting(start(Draft::words("Say hello"), Vec::new()));
     let prompt = starting.prompt.clone().expect("a message to draw");
-    assert_eq!(prompt.input_id, starting.agent.input_id);
+    assert_eq!(prompt.input_id, starting.input_id);
     assert_eq!(prompt.lands, ui_view::Lands::Feed);
     assert!(
         format!("{:?}", prompt.text).contains("Say hello"),
         "{prompt:?}"
     );
     let started = runtime
-        .create_agent(&starting.agent)
+        .create_agent(&starting)
         .await
         .expect("the agent starts");
     assert_eq!(started.trouble, None);
@@ -1121,7 +1117,7 @@ async fn a_new_agents_first_message_goes_with_it_and_its_picture_is_stored_first
         "a picture alone is a message to draw"
     );
     let started = runtime
-        .create_agent(&starting.agent)
+        .create_agent(&starting)
         .await
         .expect("the agent starts");
     assert_eq!(started.trouble, None);
@@ -1198,7 +1194,7 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
     assert_eq!(ids, ["claude", "codex", net_harness::FAKE_ACP_AGENT]);
 
     let created = runtime
-        .create_agent(&NewAgent {
+        .create_agent(&app_runtime::starting(NewAgent {
             host_id: desk.clone().into(),
             provider: net_harness::FAKE_ACP_AGENT.into(),
             folder: net.host("desk").unwrap().work.display().to_string(),
@@ -1210,9 +1206,7 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
             new_worktree: false,
             first: None,
             files: Vec::new(),
-            agent_id: Default::default(),
-            input_id: Default::default(),
-        })
+        }))
         .await
         .expect("the desk starts the fake agent")
         .agent;
@@ -1291,7 +1285,7 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
     // A program the host does not offer is refused before anything is
     // asked of the host.
     let refused = runtime
-        .create_agent(&NewAgent {
+        .create_agent(&app_runtime::starting(NewAgent {
             host_id: desk.into(),
             provider: "nobody".into(),
             folder: "/".into(),
@@ -1303,9 +1297,7 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
             new_worktree: false,
             first: None,
             files: Vec::new(),
-            agent_id: Default::default(),
-            input_id: Default::default(),
-        })
+        }))
         .await;
     assert!(refused.is_err(), "{refused:?}");
     net.shutdown().await.unwrap();

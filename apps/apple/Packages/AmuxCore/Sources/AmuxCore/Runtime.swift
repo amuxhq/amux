@@ -341,8 +341,9 @@ public final class Profile: @unchecked Sendable {
         Bridge.expectRoster(await ticketed { $0.roster() })
     }
 
-    public func createAgent(_ agent: NewAgent) async -> Result<StartedAgent, RuntimeFailure> {
-        Bridge.expectStarted(await ticketed { $0.createAgent(agent: agent) })
+    /// Creates the agent `Bridge.starting` chose the ids of.
+    public func createAgent(_ starting: StartingAgent) async -> Result<StartedAgent, RuntimeFailure> {
+        Bridge.expectStarted(await ticketed { $0.createAgent(starting: starting) })
     }
 
     public func directories(

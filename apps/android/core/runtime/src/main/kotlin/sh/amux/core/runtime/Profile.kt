@@ -15,7 +15,7 @@ import sh.amux.uiview.FamilyHeader
 import sh.amux.uiview.FleetCard
 import sh.amux.appvalues.FleetDelta
 import sh.amux.uiview.FleetFilter
-import sh.amux.appvalues.NewAgent
+import sh.amux.appvalues.StartingAgent
 import sh.amux.appvalues.OnboardingAnswer
 import sh.amux.appvalues.OnboardingState
 import sh.amux.appvalues.PairRequest
@@ -135,8 +135,9 @@ class Profile internal constructor(
     suspend fun roster(): Result<Roster> =
         Bridge.expectRoster(ticketed { it.roster() })
 
-    suspend fun createAgent(agent: NewAgent): Result<StartedAgent> =
-        Bridge.expectStarted(ticketed { it.createAgent(agent = agent) })
+    /** Creates the agent [Bridge.startingAgent] chose the ids of. */
+    suspend fun createAgent(starting: StartingAgent): Result<StartedAgent> =
+        Bridge.expectStarted(ticketed { it.createAgent(starting = starting) })
 
     suspend fun directories(hostId: ByteKey, query: String, limit: UInt): Result<Directories> =
         Bridge.expectDirectories(ticketed { it.directories(hostId = hostId, query = query, limit = limit) })

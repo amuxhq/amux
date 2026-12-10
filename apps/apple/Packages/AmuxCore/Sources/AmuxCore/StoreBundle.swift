@@ -556,7 +556,7 @@ public final class StoreBundle {
         launching.insert(agent)
         newAgent.starts(agent)
         Task {
-            let result = await profile.createAgent(starting.agent)
+            let result = await profile.createAgent(starting)
             launching.remove(agent)
             switch result {
             case .success(let started):
@@ -567,7 +567,7 @@ public final class StoreBundle {
                 model.startEnded()
                 if models[agent]?.model === model { models.removeValue(forKey: agent) }
             }
-            newAgent.started(result)
+            newAgent.started(agent, result)
         }
         return agent
     }

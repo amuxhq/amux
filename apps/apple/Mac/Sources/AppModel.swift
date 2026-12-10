@@ -43,8 +43,8 @@ final class AppModel {
             note = nil
             showChat(place.agent, leaving: oldValue.agent)
             // Leaving the new-agent page leaves what was typed there; an
-            // agent on its way took its first message with it.
-            if place.agent != nil, starting?.starting != true { starting = nil }
+            // agent on its way took its page with it (`sent`).
+            if place.agent != nil { starting = nil }
         }
     }
     /// The open agent's chat, while one is open.
@@ -59,6 +59,9 @@ final class AppModel {
     static let keptFeeds = 6
     /// The new-agent page's store, while the page is open.
     var starting: MacNewAgent?
+    /// The pages whose agents are on their way, by agent, kept until the
+    /// host answers: a refusal brings the person back to what they wrote.
+    @ObservationIgnored private var sentPages: [AgentKey: MacNewAgent] = [:]
     /// The installation's settings, as the daemon last answered them.
     private(set) var settings: MachineSettings?
     /// Setting up the open profile.
@@ -321,7 +324,11 @@ final class AppModel {
     func prepareNewAgent() {
         guard starting == nil, let stores else { return }
         stores.startNewAgent(on: stores.hosts.local?.id)
-        starting = MacNewAgent(stores: stores)
+        let page = MacNewAgent(stores: stores)
+        page.sent = { [weak self, weak page] agent in
+            if let self, let page { self.sent(agent, from: page) }
+        }
+        starting = page
     }
 
     /// Whether the tool window shows for the agent open now: a provider
@@ -341,23 +348,28 @@ final class AppModel {
 
     /// The new-agent page's agent is on its way: its chat opens at once,
     /// the first message drawn as sent while the host makes the agent. The
-    /// page's store stays until the host answers, so a refusal can bring
-    /// the person back to what they wrote.
-    func launched(_ agent: AgentKey) {
+    /// page is kept until the host answers, so a refusal can bring the
+    /// person back to what they wrote; the next new agent starts afresh.
+    private func sent(_ agent: AgentKey, from page: MacNewAgent) {
+        sentPages[agent] = page
         openChat(agent)
     }
 
-    /// The host did not make the agent: the person is back on the page,
-    /// with what they wrote and why, unless they went elsewhere meanwhile.
+    /// The host did not make the agent: the person is back on its page,
+    /// with what they wrote and why, unless they went elsewhere meanwhile
+    /// or are writing to the next one.
     func startFailed(_ agent: AgentKey) {
+        guard let page = sentPages.removeValue(forKey: agent) else { return }
         recent.removeAll { $0.agent == agent }
-        if place.agent == agent { place.agent = nil }
+        guard place.agent == agent else { return }
+        if starting?.message.parts.isEmpty ?? true { starting = page }
+        place.agent = nil
     }
 
-    /// The new-agent page's agent started. Its first message went with it;
-    /// one that did not go waits in its composer, which says why.
+    /// An agent the new-agent page sent started. Its first message went
+    /// with it; one that did not go waits in its composer, which says why.
     func started(_ agent: AgentKey) {
-        starting = nil
+        sentPages[agent] = nil
         if let trouble = stores?.newAgent.trouble, let chat = try? stores?.chat(agent) {
             chat.firstMessage(trouble)
         }

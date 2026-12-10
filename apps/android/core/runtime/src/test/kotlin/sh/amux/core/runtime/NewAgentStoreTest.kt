@@ -47,6 +47,7 @@ import sh.amux.wire.RouteKind
 import sh.amux.uiview.RowState
 import sh.amux.uiview.SecondLine
 import sh.amux.appvalues.StartedAgent
+import sh.amux.appvalues.StartingAgent
 import sh.amux.appvalues.HeldFile
 import sh.amux.words.blob
 
@@ -260,9 +261,9 @@ class NewAgentStoreTest {
             return pinHandler(host, path, pinned)
         }
 
-        override suspend fun createAgent(agent: NewAgent): Result<StartedAgent> {
-            createdRequests.add(agent)
-            return createHandler(agent)
+        override suspend fun createAgent(starting: StartingAgent): Result<StartedAgent> {
+            createdRequests.add(starting.agent)
+            return createHandler(starting.agent)
         }
     }
 
@@ -309,8 +310,6 @@ class NewAgentStoreTest {
                 mode = null,
                 model = null,
                 newWorktree = false,
-                agentId = ByteKey.EMPTY,
-                inputId = ByteKey.EMPTY,
                 permission = null,
             ),
             s.request,
@@ -361,8 +360,6 @@ class NewAgentStoreTest {
                 mode = "plan",
                 model = "gpt-6-astra",
                 newWorktree = true,
-                agentId = ByteKey.EMPTY,
-                inputId = ByteKey.EMPTY,
                 permission = "auto",
             ),
             store.snapshot.request,
@@ -950,10 +947,10 @@ class NewAgentStoreTest {
         val starting = launch.starting
         assertTrue(store.snapshot.starting)
         assertNull(store.begin())
-        assertEquals(starting.agent.agentId, starting.key.agent)
+        assertTrue(starting.key.agent.isNotEmpty())
         assertEquals(deskId.bytes, starting.key.host)
-        assertTrue(starting.agent.inputId.isNotEmpty())
-        assertEquals(starting.agent.inputId, starting.prompt?.inputId)
+        assertTrue(starting.inputId.isNotEmpty())
+        assertEquals(starting.inputId, starting.prompt?.inputId)
 
         assertTrue(store.create(launch).isFailure)
         assertEquals(starting.agent, source.createdRequests.single())

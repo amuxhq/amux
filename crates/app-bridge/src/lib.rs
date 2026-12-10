@@ -1784,12 +1784,13 @@ impl AmuxProfile {
         self.start_act(async move { map_result(embedded.roster(id), ActResult::Roster) })
     }
 
-    pub fn create_agent(&self, agent: NewAgent) -> u64 {
+    /// Creates the agent `starting_agent` chose the ids of.
+    pub fn create_agent(&self, starting: app_runtime::values::StartingAgent) -> u64 {
         let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
             return 0;
         };
         self.start_act(
-            async move { map_result(app.create_agent(&agent).await, ActResult::Started) },
+            async move { map_result(app.create_agent(&starting).await, ActResult::Started) },
         )
     }
 

@@ -13,6 +13,8 @@ import Observation
 @Observable
 final class MacNewAgent: NewAgentSurface {
     @ObservationIgnored let stores: StoreBundle
+    /// Its agent is on its way, on this key: the app opens its chat.
+    @ObservationIgnored var sent: (AgentKey) -> Void = { _ in }
     private var model: NewAgentStore { stores.newAgent }
 
     init(stores: StoreBundle) {
@@ -117,5 +119,7 @@ final class MacNewAgent: NewAgentSurface {
     var starting: Bool { model.starting }
     var failure: String? { model.failure }
     var ready: Bool { model.ready }
-    func start() { stores.startAgent(first: message, files: files) }
+    func start() {
+        if let agent = stores.startAgent(first: message, files: files) { sent(agent) }
+    }
 }

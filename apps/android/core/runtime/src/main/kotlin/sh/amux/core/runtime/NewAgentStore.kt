@@ -45,7 +45,8 @@ interface NewAgentSource {
     suspend fun hostCatalogue(host: HostId, provider: String): Result<Catalogue>
     suspend fun directories(host: HostId, query: String, limit: Int): Result<Directories>
     suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit>
-    suspend fun createAgent(agent: NewAgent): Result<StartedAgent>
+    /** Creates the agent [Bridge.startingAgent] chose the ids of. */
+    suspend fun createAgent(starting: StartingAgent): Result<StartedAgent>
 }
 
 /** Wraps a live [Profile] as a [NewAgentSource]. */
@@ -61,8 +62,8 @@ fun Profile.asNewAgentSource(): NewAgentSource = object : NewAgentSource {
 
     // Qualified: unqualified, the call is this override itself, and
     // starting an agent recurses until the stack overflows.
-    override suspend fun createAgent(agent: NewAgent): Result<StartedAgent> =
-        this@asNewAgentSource.createAgent(agent)
+    override suspend fun createAgent(starting: StartingAgent): Result<StartedAgent> =
+        this@asNewAgentSource.createAgent(starting)
 }
 
 /**
@@ -250,9 +251,6 @@ data class NewAgentState(
                 permission = permission,
                 mode = mode,
                 newWorktree = newWorktree,
-                // Chosen as it starts (startingAgent).
-                agentId = ByteKey.EMPTY,
-                inputId = ByteKey.EMPTY,
             )
         }
 }
@@ -708,7 +706,7 @@ class NewAgentStore(
     suspend fun create(launch: Launch): Result<StartedAgent> {
         val result = try {
             // [begin] gives no launch without a source.
-            checkNotNull(source).createAgent(launch.starting.agent)
+            checkNotNull(source).createAgent(launch.starting)
         } catch (e: CancellationException) {
             _state.update { it.copy(starting = false) }
             throw e

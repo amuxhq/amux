@@ -70,7 +70,7 @@ final class NewAgentTests: XCTestCase {
                      effort: nil,
                      permission: nil,
                      mode: nil,
-                     newWorktree: false, agentId: [], inputId: []))
+                     newWorktree: false))
     }
 
     func testAFolderPinnedMovesToTheRepositoriesAtOnceAndHistoryIsListedOnce() {
@@ -224,13 +224,36 @@ final class NewAgentTests: XCTestCase {
         store.choose(name: "x")
         store.starts(Cards.key(9))
         XCTAssertFalse(store.ready)
-        XCTAssertEqual(store.launching, Cards.key(9), "its chat opens as it is asked for")
-        store.started(.failure(RuntimeFailure("the host is busy")))
+        XCTAssertEqual(store.launching, [Cards.key(9)], "its chat opens as it is asked for")
+        store.started(Cards.key(9), .failure(RuntimeFailure("the host is busy")))
         XCTAssertEqual(store.failure, "the host is busy")
-        XCTAssertNil(store.launching)
-        store.started(.success(StartedAgent(agent: Cards.key(9), trouble: .notConfirmed)))
-        XCTAssertEqual(store.created, Cards.key(9))
+        XCTAssertEqual(store.refused, Cards.key(9))
+        XCTAssertTrue(store.launching.isEmpty)
+        store.starts(Cards.key(10))
+        store.started(Cards.key(10), .success(StartedAgent(agent: Cards.key(10), trouble: .notConfirmed)))
+        XCTAssertEqual(store.created, Cards.key(10))
         XCTAssertEqual(store.trouble, .notConfirmed, "what kept its first message from going")
+    }
+
+    /// A second agent started before the host answers the first: each
+    /// answer settles its own start, and a refusal names the agent it
+    /// refused, so the other's chat stays.
+    func testTwoStartsUnderWayAreAnsweredEachForItself() {
+        let store = opened()
+        store.choose(directory: "/src/x")
+        store.starts(Cards.key(1))
+        store.open(on: Cards.desk)
+        store.choose(directory: "/src/x")
+        XCTAssertFalse(store.starting, "a fresh page starts nothing until its press")
+        store.starts(Cards.key(2))
+        store.started(Cards.key(1), .failure(RuntimeFailure("the host is busy")))
+        XCTAssertEqual(store.refused, Cards.key(1))
+        XCTAssertEqual(store.launching, [Cards.key(2)], "the second is still on its way")
+        XCTAssertTrue(store.starting)
+        store.started(Cards.key(2), .success(StartedAgent(agent: Cards.key(2), trouble: nil)))
+        XCTAssertTrue(store.launching.isEmpty)
+        XCTAssertFalse(store.starting)
+        XCTAssertEqual(store.created, Cards.key(2))
     }
 
     func testSearchingFiltersHereAndAsksTheHostOnlyWhenItsListWasCut() {
@@ -294,7 +317,7 @@ final class NewAgentTests: XCTestCase {
                      effort: "high",
                      permission: "auto",
                      mode: "plan",
-                     newWorktree: true, agentId: [], inputId: []))
+                     newWorktree: true))
 
         // Another model starts at its own default effort and gives up a
         // permission it does not take for the normal one.

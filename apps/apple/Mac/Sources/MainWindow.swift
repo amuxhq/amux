@@ -25,18 +25,15 @@ struct AppWindow: View {
                 } inspector: {
                     tools
                 }
-                // The chat opens as the person sends, the first message
-                // drawn as sent while the host makes the agent; a refusal
-                // brings them back to the page, which says why.
-                .onChange(of: model.stores?.newAgent.launching) { launched, launching in
-                    if let launching, model.starting != nil {
-                        model.launched(launching)
-                    } else if let launched, model.stores?.newAgent.failure != nil {
-                        model.startFailed(launched)
-                    }
+                // The chat opens as the person sends (`MacNewAgent.sent`),
+                // the first message drawn as sent while the host makes the
+                // agent; a refusal brings them back to the page, which says
+                // why.
+                .onChange(of: model.stores?.newAgent.refused) { _, refused in
+                    if let refused { model.startFailed(refused) }
                 }
                 .onChange(of: model.stores?.newAgent.created) { _, created in
-                    if let created, model.starting != nil { model.started(created) }
+                    if let created { model.started(created) }
                 }
                 .alert(
                     settlingTitle, isPresented: settling, presenting: model.settling

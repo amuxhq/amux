@@ -65,9 +65,12 @@ public final class NewAgentStore {
     public private(set) var typedName: String?
     public private(set) var starting = false
     public private(set) var failure: String?
-    /// The agent being started, from the press until the host answers:
-    /// its chat opens on it at once, the first message drawn as sent.
-    public private(set) var launching: AgentKey?
+    /// The agents being started, from each press until the host answers.
+    /// More than one can be: a phone's sheet goes as the person sends, and
+    /// they may start another before the host has made the first.
+    public private(set) var launching: Set<AgentKey> = []
+    /// The agent the host last refused to make; `failure` says why.
+    public private(set) var refused: AgentKey?
     /// The agent the host started, once it confirms.
     public private(set) var created: AgentKey?
     /// What kept the started agent's first message from going, if anything
@@ -399,26 +402,28 @@ public final class NewAgentStore {
             hostId: machine.bytes, provider: provider, folder: directory,
             name: chosenName,
             model: model, effort: effort, permission: permission, mode: mode,
-            newWorktree: newWorktree,
-            // Chosen as it starts (`StoreBundle.startAgent`).
-            agentId: [], inputId: [])
+            newWorktree: newWorktree)
     }
 
     public func starts(_ agent: AgentKey) {
         starting = true
         failure = nil
-        launching = agent
+        launching.insert(agent)
     }
 
-    public func started(_ result: Result<StartedAgent, RuntimeFailure>) {
-        starting = false
-        launching = nil
+    /// The host answered the start of `agent`, one of those `launching`.
+    public func started(_ agent: AgentKey, _ result: Result<StartedAgent, RuntimeFailure>) {
+        launching.remove(agent)
+        // A page opened since this one started is not starting anything
+        // until its own press.
+        if launching.isEmpty { starting = false }
         switch result {
         case .success(let started):
             trouble = started.trouble
             created = started.agent
         case .failure(let refusal):
             failure = refusal.description
+            refused = agent
         }
     }
 }

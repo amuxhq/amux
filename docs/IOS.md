@@ -894,7 +894,11 @@ iPhone running a Release build before a release:
 
 The notification extension is one of these. `xcrun simctl push` adds its request
 straight to SpringBoard, past the delivery path service extensions run on, so a
-simulator never starts it, whatever the payload says. A build embeds it and the
+simulator never starts it, whatever the payload says. From iOS 27 the
+simulator also refuses a push to an app without notification authorization,
+and the alert that grants it is out of the journey driver's reach, so the
+`push-wake` journey has the app take provisional authorization, which iOS
+gives without asking, through the debug door first. A build embeds it and the
 system registers it there, and its opening and words are tested in `AmuxPush`
 against what the daemon's own code sealed, but it reading the app's key from
 another process and rewriting a live notification happen only on a phone, as does

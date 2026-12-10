@@ -2837,8 +2837,8 @@ fn needs_you_push(journey: &PhoneJourney, agent: &str) -> Result<PathBuf, String
 /// Deliver a push to the app put away, the notification and the payload.
 ///
 /// `xcrun simctl push` shows the notification a person sees. It never
-/// reaches the app's didReceiveRemoteNotification on this simulator (iOS
-/// 26.5): a backgrounded app only gets a payload-less background-fetch
+/// reaches the app's didReceiveRemoteNotification on the simulator (seen on
+/// iOS 26.5): a backgrounded app only gets a payload-less background-fetch
 /// launch. So the debug door hands the same file to that handler, with the
 /// app in the background as iOS would call it, and answers when the handler
 /// returns.
@@ -2886,6 +2886,15 @@ fn push_wake(journey: &mut PhoneJourney) -> Proved {
     pair_by_code(journey, "desk")?;
     journey.tab(Tab::Agents)?;
     journey.wait_for(&[&asker_row, &bystander_row])?;
+    // A push needs the app's notifications let through: from iOS 27 the
+    // simulator refuses `simctl push` to an app without that, and the
+    // system alert a person answers is out of the driver's reach.
+    // Provisional authorization is the one iOS gives without asking.
+    journey.app(json!({"kind": "quietNotifications"}))?;
+    journey
+        .record()
+        .actions
+        .push("the app's notifications let through quietly (provisional authorization)".to_owned());
 
     // Put away. Both agents move on at the desk: one comes to need the
     // person, the other answers. The app asks for background time first, as

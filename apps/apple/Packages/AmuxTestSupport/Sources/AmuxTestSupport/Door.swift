@@ -200,6 +200,12 @@ public enum DoorRequest: Sendable, Equatable {
     /// real app gets to finish a piece of work before it is put away, and
     /// the driver has a background app to hand the push to.
     case holdBackground
+    /// Have iOS let the app's notifications through quietly, as provisional
+    /// authorization does without asking the person. A simulator from iOS
+    /// 27 refuses `simctl push` to an app with no notification
+    /// authorization, and the person's own answer comes from a system alert
+    /// the driver cannot reach.
+    case quietNotifications
     /// Hand the payload in this file to the app's remote-notification handler,
     /// as iOS would to an app woken in the background, and answer once the
     /// handler has finished. Refused unless the app is in the background.
@@ -474,6 +480,7 @@ extension DoorRequest: Codable {
                 seconds: try fields.decode(Double.self, forKey: .seconds))
         case "screenshot": self = .screenshot
         case "holdBackground": self = .holdBackground
+        case "quietNotifications": self = .quietNotifications
         case "push":
             self = .push(path: try fields.decode(String.self, forKey: .path))
         case "shutdown": self = .shutdown
@@ -608,6 +615,8 @@ extension DoorRequest: Codable {
             try fields.encode("screenshot", forKey: .kind)
         case .holdBackground:
             try fields.encode("holdBackground", forKey: .kind)
+        case .quietNotifications:
+            try fields.encode("quietNotifications", forKey: .kind)
         case .push(let path):
             try fields.encode("push", forKey: .kind)
             try fields.encode(path, forKey: .path)

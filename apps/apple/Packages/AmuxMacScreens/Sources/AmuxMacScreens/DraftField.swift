@@ -192,15 +192,17 @@ final class DraftTextView: PreviewlessTextView {
         maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         // Code, commands, paths and identifiers are typed here: curly quotes,
         // long dashes, replacements and spelling corrections all rewrite them
-        // behind the person's back, whatever the Mac's own setting. Misspelt
-        // words are still underlined, so the person corrects them on purpose.
+        // behind the person's back, whatever the Mac's own setting. Nor is
+        // anything underlined: a message to an agent is full of identifiers,
+        // paths and commands the spelling dictionary marks as wrong.
         isAutomaticQuoteSubstitutionEnabled = false
         isAutomaticDashSubstitutionEnabled = false
         isAutomaticLinkDetectionEnabled = false
         isAutomaticDataDetectionEnabled = false
         isAutomaticSpellingCorrectionEnabled = false
         isAutomaticTextReplacementEnabled = false
-        isContinuousSpellCheckingEnabled = true
+        isContinuousSpellCheckingEnabled = false
+        isGrammarCheckingEnabled = false
         smartInsertDeleteEnabled = false
         typingAttributes = Self.plain
         insertionPointColor = Palette.nsText

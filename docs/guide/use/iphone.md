@@ -91,8 +91,8 @@ Tap an agent to open its chat.
   planning off goes back to the permission it planned under.
 - **Code:** code blocks in the agent's replies are coloured as an editor
   colours them when they're in a common language: Rust, Swift, TypeScript,
-  JavaScript, Python, Go, C, C++, Java, shell, HTML, CSS, JSON, YAML, TOML
-  and Markdown. Code in any other language shows in one colour.
+  JavaScript, Python, Go, C, C++, Java, Kotlin, shell, HTML, CSS, JSON,
+  YAML, TOML and Markdown. Code in any other language shows in one colour.
 - **Finished turns:** each finished turn folds to your message, any messages
   you sent while it worked, one line saying how it went and the agent's last
   reply. The line reads **Worked for 1m 31s**, **Stopped after 40s**,

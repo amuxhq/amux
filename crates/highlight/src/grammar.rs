@@ -36,6 +36,7 @@ pub(crate) enum GrammarId {
     C,
     Cpp,
     Java,
+    Kotlin,
     Html,
     Css,
     Markdown,
@@ -59,6 +60,7 @@ impl GrammarId {
             Language::C => GrammarId::C,
             Language::Cpp => GrammarId::Cpp,
             Language::Java => GrammarId::Java,
+            Language::Kotlin => GrammarId::Kotlin,
             Language::Html => GrammarId::Html,
             Language::Css => GrammarId::Css,
             Language::Markdown => GrammarId::Markdown,
@@ -117,6 +119,10 @@ pub(crate) struct DefinitionRules {
     /// Nodes that belong to the definition straight below them: its doc
     /// comment, attributes and decorators.
     pub(crate) leading: &'static [&'static str],
+    /// Nodes that belong to the definition straight above them, where the
+    /// grammar puts a part of it beside it: Kotlin's property accessors on
+    /// a line of their own.
+    pub(crate) trailing: &'static [&'static str],
     /// The name that binds nothing, where the language has one: Go's and
     /// Rust's `_`. A name spelled so is no definition (`var matcher, _ =
     /// ...` defines only `matcher`), since nothing can refer to it.
@@ -127,6 +133,7 @@ static RUST: DefinitionRules = DefinitionRules {
     query: include_str!("../queries/rust/definitions.scm"),
     wrappers: &[],
     leading: &["attribute_item", "line_comment", "block_comment"],
+    trailing: &[],
     blank: Some("_"),
 };
 
@@ -134,6 +141,7 @@ static SWIFT: DefinitionRules = DefinitionRules {
     query: include_str!("../queries/swift/definitions.scm"),
     wrappers: &[],
     leading: &["comment", "multiline_comment"],
+    trailing: &[],
     blank: None,
 };
 
@@ -147,6 +155,7 @@ static TYPESCRIPT: DefinitionRules = DefinitionRules {
         "ambient_declaration",
     ],
     leading: &["comment", "decorator"],
+    trailing: &[],
     blank: None,
 };
 
@@ -154,6 +163,7 @@ static JAVASCRIPT: DefinitionRules = DefinitionRules {
     query: include_str!("../queries/javascript/definitions.scm"),
     wrappers: &["export_statement", "lexical_declaration"],
     leading: &["comment", "decorator"],
+    trailing: &[],
     blank: None,
 };
 
@@ -161,6 +171,7 @@ static PYTHON: DefinitionRules = DefinitionRules {
     query: include_str!("../queries/python/definitions.scm"),
     wrappers: &["decorated_definition"],
     leading: &["comment"],
+    trailing: &[],
     blank: None,
 };
 
@@ -168,6 +179,7 @@ static GO: DefinitionRules = DefinitionRules {
     query: include_str!("../queries/go/definitions.scm"),
     wrappers: &["type_declaration", "const_declaration", "var_declaration"],
     leading: &["comment"],
+    trailing: &[],
     blank: Some("_"),
 };
 
@@ -175,6 +187,7 @@ static C: DefinitionRules = DefinitionRules {
     query: include_str!("../queries/c/definitions.scm"),
     wrappers: &[],
     leading: &["comment"],
+    trailing: &[],
     blank: None,
 };
 
@@ -182,6 +195,7 @@ static CPP: DefinitionRules = DefinitionRules {
     query: include_str!("../queries/cpp/definitions.scm"),
     wrappers: &["template_declaration"],
     leading: &["comment"],
+    trailing: &[],
     blank: None,
 };
 
@@ -189,10 +203,19 @@ static JAVA: DefinitionRules = DefinitionRules {
     query: include_str!("../queries/java/definitions.scm"),
     wrappers: &[],
     leading: &["line_comment", "block_comment"],
+    trailing: &[],
     blank: None,
 };
 
-pub(crate) static GRAMMARS: [Grammar; 18] = [
+static KOTLIN: DefinitionRules = DefinitionRules {
+    query: include_str!("../queries/kotlin/definitions.scm"),
+    wrappers: &[],
+    leading: &["line_comment", "multiline_comment"],
+    trailing: &["getter", "setter"],
+    blank: None,
+};
+
+pub(crate) static GRAMMARS: [Grammar; 19] = [
     Grammar {
         id: GrammarId::Rust,
         name: "rust",
@@ -390,6 +413,20 @@ pub(crate) static GRAMMARS: [Grammar; 18] = [
         injects: &[],
         kinds: &[],
         definitions: Some(&JAVA),
+    },
+    Grammar {
+        id: GrammarId::Kotlin,
+        name: "kotlin",
+        language: tree_sitter_kotlin_sg::LANGUAGE,
+        highlights: &[
+            tree_sitter_kotlin_sg::HIGHLIGHTS_QUERY,
+            include_str!("../queries/kotlin/highlights.scm"),
+        ],
+        injections: "",
+        locals: &[],
+        injects: &[],
+        kinds: &[],
+        definitions: Some(&KOTLIN),
     },
     Grammar {
         id: GrammarId::Html,

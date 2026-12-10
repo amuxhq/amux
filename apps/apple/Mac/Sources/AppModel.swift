@@ -251,6 +251,8 @@ final class AppModel {
     /// session stays open a while, so going back to it is instant.
     private func showChat(_ agent: AgentKey?, leaving old: AgentKey?) {
         if let old { stores?.leave(old) }
+        // A kept chat must not come back with its attachment preview open.
+        chat?.previewed = nil
         chat = nil
         feed = nil
         guard let agent, let stores else { return }

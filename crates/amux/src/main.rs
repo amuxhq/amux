@@ -896,6 +896,8 @@ mod tests {
                 "dump",
                 "pair",
                 "devices",
+                "tunnel",
+                "forward",
                 "unpair",
                 "login",
                 "logout",

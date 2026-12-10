@@ -63,6 +63,17 @@ enum MacFeedTypography {
     }
 }
 
+extension NSView {
+    /// Stands at `target`, laid out for what it now holds. AppKit lays a
+    /// view out again only when its size changes: one given new words and
+    /// only moved would draw them in the old words' frames, cut short.
+    fileprivate func stand(at target: CGRect) {
+        let resized = frame.size != target.size
+        if frame != target { frame = target }
+        if !resized { layout() }
+    }
+}
+
 /// Base class for every native AppKit cell placed inside `ChatFeedView`.
 @MainActor
 class MacFeedCell: NSView {
@@ -90,9 +101,14 @@ class MacFeedCell: NSView {
 
     func preferredHeight(forWidth width: CGFloat) -> CGFloat { 0 }
 
-    /// Lays out internal subviews for the current `bounds` directly without
-    /// invalidating ancestor AppKit/SwiftUI views.
-    func layoutContent() {
+    /// Stands at `target`, its subviews laid out if its content changed. A
+    /// new size has AppKit lay them out; a move alone does not, so changed
+    /// content is laid out here, without invalidating ancestor
+    /// AppKit/SwiftUI views.
+    func place(at target: CGRect) {
+        let resized = frame.size != target.size
+        if frame != target { frame = target }
+        guard contentDirty, !resized else { return }
         contentDirty = false
         layout()
     }
@@ -971,7 +987,7 @@ private final class MacQuoteBlockView: NSView {
         let innerW = max(1, bounds.width - 13)
         let h = inner.preferredHeight(forWidth: innerW)
         bar.frame = CGRect(x: 0, y: 0, width: 3, height: h)
-        inner.frame = CGRect(x: 13, y: 0, width: innerW, height: h)
+        inner.stand(at: CGRect(x: 13, y: 0, width: innerW, height: h))
     }
 }
 
@@ -1107,12 +1123,7 @@ final class MacProseBlockListView: NSView {
         let w = bounds.width
         for (i, entry) in entries.enumerated() {
             let h = entry.preferredHeight(forWidth: w)
-            let target = CGRect(x: 0, y: y, width: w, height: h)
-            if entry.view.frame != target {
-                entry.view.frame = target
-            } else if case .richText(let rt) = entry {
-                rt.layout()
-            }
+            entry.view.stand(at: CGRect(x: 0, y: y, width: w, height: h))
             y += h
             if i < entries.count - 1 { y += Self.spacing }
         }
@@ -1297,8 +1308,7 @@ final class MacProseCell: MacFeedCell {
             switch part {
             case .text(let v):
                 let h = v.preferredHeight(forWidth: w)
-                let frame = CGRect(x: 0, y: y, width: w, height: h)
-                if v.frame != frame { v.frame = frame } else { v.layout() }
+                v.stand(at: CGRect(x: 0, y: y, width: w, height: h))
                 y += h
             case .attachment(let v):
                 let h = v.preferredHeight(forWidth: w)
@@ -2960,8 +2970,7 @@ final class MacGridCell: MacFeedCell {
         for i in 0..<activeLineCount {
             let line = lines[i]
             let h = line.preferredHeight(forWidth: w)
-            let target = CGRect(x: 0, y: y, width: w, height: h)
-            if line.frame != target { line.frame = target } else { line.layout() }
+            line.stand(at: CGRect(x: 0, y: y, width: w, height: h))
             y += h
         }
         if let well = inlineProseWell, let prose = inlineProse {
@@ -2970,11 +2979,11 @@ final class MacGridCell: MacFeedCell {
             let innerW = max(1, wellW - 24)
             let ph = prose.preferredHeight(forWidth: innerW)
             well.frame = CGRect(x: GridLine.text, y: y, width: wellW, height: ph + 24)
-            prose.frame = CGRect(x: 12, y: 12, width: innerW, height: ph)
+            prose.stand(at: CGRect(x: 12, y: 12, width: innerW, height: ph))
             y += ph + 24 + 12
         } else if let prose = inlineProse {
             let ph = prose.preferredHeight(forWidth: w)
-            prose.frame = CGRect(x: 0, y: y, width: w, height: ph)
+            prose.stand(at: CGRect(x: 0, y: y, width: w, height: ph))
             y += ph + 14
         }
         if let iv = inlineImageView {
@@ -2987,17 +2996,17 @@ final class MacGridCell: MacFeedCell {
         }
         if let p = inlinePrompt {
             let h = p.preferredHeight(forWidth: w)
-            p.frame = CGRect(x: 0, y: y, width: w, height: h)
+            p.place(at: CGRect(x: 0, y: y, width: w, height: h))
             y += h
         }
         if let f = inlineFold {
             let h = f.preferredHeight(forWidth: w)
-            f.frame = CGRect(x: 0, y: y, width: w, height: h)
+            f.place(at: CGRect(x: 0, y: y, width: w, height: h))
             y += h
         }
         if let r = inlineRule {
             let h = r.preferredHeight(forWidth: w)
-            r.frame = CGRect(x: 0, y: y, width: w, height: h)
+            r.place(at: CGRect(x: 0, y: y, width: w, height: h))
             y += h
         }
         if let closingView, !closingView.isHidden {

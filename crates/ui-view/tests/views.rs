@@ -4941,13 +4941,17 @@ fn only_the_newest_model_of_each_line_is_offered_up_front() {
     let view = new_agent_settings(&antigravity, &NewAgentChoices::default());
     assert!(view.models.iter().all(|model| !model.older));
 
-    // OpenCode names nothing; its ids are read as names.
+    // OpenCode names nothing; its ids are read as names. A date stamp is
+    // not a version part: Sonnet 4.5 of September is newer than Sonnet 4 of
+    // May, though 20250514 is a bigger number than 5.
     let opencode = models_listed(
         &[
             ("opencode/big-pickle", ""),
             ("opencode/deepseek-v4.1-flash-free", ""),
             ("opencode/deepseek-v4-flash-free", ""),
             ("opencode/nemotron-3.5-lightning-free", ""),
+            ("anthropic/claude-sonnet-4-20250514", ""),
+            ("anthropic/claude-sonnet-4-5-20250929", ""),
         ],
         "",
     );
@@ -4956,8 +4960,28 @@ fn only_the_newest_model_of_each_line_is_offered_up_front() {
         [
             "opencode/big-pickle",
             "opencode/deepseek-v4.1-flash-free",
-            "opencode/nemotron-3.5-lightning-free"
+            "opencode/nemotron-3.5-lightning-free",
+            "anthropic/claude-sonnet-4-5-20250929"
         ]
+    );
+}
+
+/// The provider's default model is always offered up front, even when a
+/// newer one of its line is listed: a person starting an agent without
+/// choosing gets it, so it must not hide under "Older models".
+#[test]
+fn the_default_model_is_never_older() {
+    let claude = models_listed(
+        &[
+            ("opus", "Opus 5.5"),
+            ("claude-opus-4-8", "Opus 4.8"),
+            ("claude-opus-4-7", "Opus 4.7"),
+        ],
+        "claude-opus-4-8",
+    );
+    assert_eq!(
+        up_front(&new_agent_settings(&claude, &NewAgentChoices::default())),
+        ["Opus 5.5", "Opus 4.8"]
     );
 }
 

@@ -642,25 +642,23 @@ pub struct Choice {
 /// default said; the older ones follow, said as older, below the fold of a
 /// long list and found by typing.
 pub(crate) fn model_choices(view: &SettingsView) -> Vec<Choice> {
-    let choice = |model: &ui_view::ModelChoice| {
-        let mark = match (model.default, model.older) {
-            (true, _) => "default",
-            (false, true) => "older",
-            (false, false) => "",
-        };
-        Choice {
-            label: model.display_name.clone(),
-            detail: [mark, model.description.as_str()]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · "),
-            value: model.value.clone(),
-            current: model.current,
-            disabled: false,
-            typed: false,
-            caution: false,
-        }
+    let choice = |model: &ui_view::ModelChoice| Choice {
+        label: model.display_name.clone(),
+        detail: [
+            model.default.then_some("default"),
+            model.older.then_some("older"),
+            Some(model.description.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · "),
+        value: model.value.clone(),
+        current: model.current,
+        disabled: false,
+        typed: false,
+        caution: false,
     };
     let (older, newest): (Vec<_>, Vec<_>) = view.models.iter().partition(|model| model.older);
     newest.into_iter().chain(older).map(choice).collect()

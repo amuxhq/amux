@@ -63,8 +63,11 @@ use crate::runtime::ProfileRuntime;
 pub(crate) trait Reach: Send + Sync + 'static {
     /// The channel of `class` to `host`, or why none could be had within
     /// the reach limit.
-    fn channel(&self, host: HostId, class: ChannelClass)
-    -> BoxFuture<'_, Result<Channel, Unreached>>;
+    fn channel(
+        &self,
+        host: HostId,
+        class: ChannelClass,
+    ) -> BoxFuture<'_, Result<Channel, Unreached>>;
 
     /// `host` as a person knows it.
     fn name(&self, host: HostId) -> String;

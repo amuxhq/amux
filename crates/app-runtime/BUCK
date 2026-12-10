@@ -6,6 +6,8 @@ TEST_DEPS = [
     "//crates/models:models",
     "//crates/provider-fakes:provider-fakes",
     "//crates/net-harness:net-harness",
+    "//crates/node:node",
+    "//crates/settings:settings",
     "//third-party/rust:serde_json",
     "//third-party/rust:sha2",
     "//third-party/rust:tonic",

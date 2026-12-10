@@ -77,7 +77,12 @@ fn closed_port() -> u16 {
 
 /// Pumps `connection` against one end of an in-memory pipe and hands back
 /// the other: the test reads and writes as the person's program would.
-fn piped(connection: Connection) -> (tokio::io::DuplexStream, tokio::task::JoinHandle<Result<(), PumpError>>) {
+fn piped(
+    connection: Connection,
+) -> (
+    tokio::io::DuplexStream,
+    tokio::task::JoinHandle<Result<(), PumpError>>,
+) {
     let (mine, theirs) = tokio::io::duplex(256 * 1024);
     (mine, tokio::spawn(connection.pump(theirs)))
 }
@@ -146,15 +151,19 @@ async fn a_reset_on_either_side_resets_the_other() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
 
-    // The target resets: the opener's pump ends ABORTED.
+    // The target resets once the opener's first bytes reached it, so the
+    // device's connect has finished: the opener's pump ends ABORTED.
     let server = tokio::spawn(async move {
-        let (accepted, _) = listener.accept().await.unwrap();
+        let (mut accepted, _) = listener.accept().await.unwrap();
+        let mut first = [0u8; 1];
+        accepted.read_exact(&mut first).await.unwrap();
         accepted.set_zero_linger().unwrap();
         drop(accepted);
         listener
     });
-    let (_mine, pumped) = piped(tunnels.connect("127.0.0.1", port).await.unwrap());
-    let listener = server.await.unwrap();
+    let (mut mine, pumped) = piped(tunnels.connect("127.0.0.1", port).await.unwrap());
+    mine.write_all(b"x").await.unwrap();
+    drop(server.await.unwrap());
     match pumped.await.unwrap() {
         Err(PumpError::Device(error)) => assert_eq!(error.code(), Some(ErrorCode::Aborted)),
         other => panic!("{other:?}"),
@@ -162,6 +171,8 @@ async fn a_reset_on_either_side_resets_the_other() {
 
     // The opener lets go mid-stream: the target's connection is reset, not
     // finished in order.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
     let server = tokio::spawn(async move {
         let (mut accepted, _) = listener.accept().await.unwrap();
         let mut buffer = [0u8; 4096];
@@ -188,11 +199,22 @@ async fn the_desk_refuses_what_is_not_itself_and_says_when_nothing_listens() {
     let tunnels = tunnels(&net, "laptop", "desk").await;
     let port = closed_port();
     let nothing = refused(&tunnels, "localhost", port).await;
-    assert_eq!(nothing.code(), Some(ErrorCode::FailedPrecondition), "{nothing}");
-    assert!(nothing.to_string().contains("nothing is listening"), "{nothing}");
+    assert_eq!(
+        nothing.code(),
+        Some(ErrorCode::FailedPrecondition),
+        "{nothing}"
+    );
+    assert!(
+        nothing.to_string().contains("nothing is listening"),
+        "{nothing}"
+    );
     for elsewhere in ["example.com", "10.0.0.1", "0.0.0.0"] {
         let refusal = refused(&tunnels, elsewhere, 80).await;
-        assert_eq!(refusal.code(), Some(ErrorCode::PermissionDenied), "{elsewhere}: {refusal}");
+        assert_eq!(
+            refusal.code(),
+            Some(ErrorCode::PermissionDenied),
+            "{elsewhere}: {refusal}"
+        );
     }
     net.shutdown().await.unwrap();
 }
@@ -202,7 +224,10 @@ async fn agents_are_refused_wherever_they_call_from() {
     let topology = linked().agent(
         AgentDecl::new("helper", "laptop")
             .prompt("Wait here.")
-            .steps(vec![text("Waiting."), provider_fakes::script::Step::TurnEnd]),
+            .steps(vec![
+                text("Waiting."),
+                provider_fakes::script::Step::TurnEnd,
+            ]),
     );
     let net = Net::start_with(topology, options(Arc::new(AtomicBool::new(true))))
         .await
@@ -214,14 +239,20 @@ async fn agents_are_refused_wherever_they_call_from() {
     let agent = net.tools("helper").await.unwrap();
     let carried = agent.tunnels(host_id(&net, "desk").as_bytes()).unwrap();
     let refusal = refused(&carried, "localhost", port).await;
-    assert_eq!(refusal.code(), Some(ErrorCode::PermissionDenied), "{refusal}");
+    assert_eq!(
+        refusal.code(),
+        Some(ErrorCode::PermissionDenied),
+        "{refusal}"
+    );
     net.shutdown().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_entry_says_tunnels_while_the_switch_is_on_and_off_says_unimplemented() {
     let on = Arc::new(AtomicBool::new(true));
-    let mut net = Net::start_with(linked(), options(on.clone())).await.unwrap();
+    let mut net = Net::start_with(linked(), options(on.clone()))
+        .await
+        .unwrap();
     until_via(&net, "laptop", "desk", LiveRoute::Direct).await;
     let desk = host_id(&net, "desk");
     let says = |net: &Net| {
@@ -231,7 +262,11 @@ async fn the_entry_says_tunnels_while_the_switch_is_on_and_off_says_unimplemente
             .is_some_and(|entry| entry.answers_tunnels())
     };
     until("the laptop to read the desk's tunnels entry", || async {
-        if says(&net) { Ok(()) } else { Err("not yet".to_owned()) }
+        if says(&net) {
+            Ok(())
+        } else {
+            Err("not yet".to_owned())
+        }
     })
     .await
     .unwrap();
@@ -248,14 +283,21 @@ async fn the_entry_says_tunnels_while_the_switch_is_on_and_off_says_unimplemente
     net.restart_daemon("desk").await.unwrap();
     until_via(&net, "laptop", "desk", LiveRoute::Direct).await;
     until("the laptop to read the entry cleared", || async {
-        if says(&net) { Err("still there".to_owned()) } else { Ok(()) }
+        if says(&net) {
+            Err("still there".to_owned())
+        } else {
+            Ok(())
+        }
     })
     .await
     .unwrap();
     let tunnels = tunnels(&net, "laptop", "desk").await;
     let asked = Instant::now();
     let off = refused(&tunnels, "localhost", closed_port()).await;
-    assert!(asked.elapsed() < Duration::from_secs(5), "answered at once, not timed out");
+    assert!(
+        asked.elapsed() < Duration::from_secs(5),
+        "answered at once, not timed out"
+    );
     assert_eq!(off.code(), Some(ErrorCode::Unimplemented), "{off}");
     drop(tunnels);
     net.shutdown().await.unwrap();
@@ -287,13 +329,27 @@ async fn a_tunnel_through_the_relay_needs_a_paid_plan() {
         accepted.shutdown().await.unwrap();
     });
     let tunnels = tunnels(&net, "laptop", "desk").await;
-    let (mut mine, _pumped) = piped(tunnels.connect("localhost", port).await.unwrap());
+    // The laptop trusted the desk first and was refused by it once, so it
+    // holds the desk as having revoked it until a channel the desk answers
+    // takes that back: the route can be live a moment before a channel
+    // opens on it.
+    let connection = until("the tunnel to open", || async {
+        tunnels
+            .connect("localhost", port)
+            .await
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .unwrap();
+    let (mut mine, _pumped) = piped(connection);
     let mut said = String::new();
     mine.read_to_string(&mut said).await.unwrap();
     assert_eq!(said, "through the relay");
     server.await.unwrap();
 
-    net.set_tier("ada", net_harness::TierDecl::Free).await.unwrap();
+    net.set_tier("ada", net_harness::TierDecl::Free)
+        .await
+        .unwrap();
     until("the tunnel to name the lapse", || async {
         match tunnels.connect("localhost", closed_port()).await {
             Err(error) if error.reason() == Some(wire::ErrorReason::PaymentRequired) => Ok(()),
@@ -428,7 +484,11 @@ async fn connections_nobody_reads_hold_up_no_other_connection_or_call() {
     .into_inner();
     assert_eq!(read.bytes, b"on the desk");
     drop(person);
-    assert_eq!(written.load(Ordering::SeqCst), 0, "no unread download finished");
+    assert_eq!(
+        written.load(Ordering::SeqCst),
+        0,
+        "no unread download finished"
+    );
     assert!(
         uploads.iter().all(|upload| !upload.is_finished()),
         "no unread upload finished"
@@ -613,13 +673,19 @@ async fn a_workspace_id_is_shared_in_one_checkout_and_survives_a_restart() {
         .unwrap();
     assert_eq!(before[0], before[1], "one checkout, one workspace");
     let id = uuid::Uuid::parse_str(&before[0]).expect("a UUID");
-    assert_eq!(id.to_string(), before[0], "in its hyphenated lowercase form");
+    assert_eq!(
+        id.to_string(),
+        before[0],
+        "in its hyphenated lowercase form"
+    );
 
     net.stop_daemon("desk").await.unwrap();
     net.restart_daemon("desk").await.unwrap();
-    let after = until("both agents' workspace ids after a restart", || workspace_ids(&net))
-        .await
-        .unwrap();
+    let after = until("both agents' workspace ids after a restart", || {
+        workspace_ids(&net)
+    })
+    .await
+    .unwrap();
     assert_eq!(after, before);
     net.shutdown().await.unwrap();
 }
@@ -699,8 +765,14 @@ async fn amux_forward_carries_a_plain_tcp_client_to_the_device() {
         .spawn()
         .unwrap();
     let said = first_line(&mut child).await;
-    assert_eq!(port_in(said.split(" forwards").next().unwrap()), local, "{said}");
-    let mut client = tokio::net::TcpStream::connect(("127.0.0.1", local)).await.unwrap();
+    assert_eq!(
+        port_in(said.split(" forwards").next().unwrap()),
+        local,
+        "{said}"
+    );
+    let mut client = tokio::net::TcpStream::connect(("127.0.0.1", local))
+        .await
+        .unwrap();
     client.write_all(b"plain tcp\n").await.unwrap();
     let mut answer = [0u8; 10];
     client.read_exact(&mut answer).await.unwrap();
@@ -712,7 +784,9 @@ async fn amux_forward_carries_a_plain_tcp_client_to_the_device() {
 /// Asks the SOCKS5 proxy at `proxy` for `host:port` by name, as a browser
 /// does, and answers the reply code and the connection.
 async fn socks_connect(proxy: u16, host: &str, port: u16) -> (u8, tokio::net::TcpStream) {
-    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", proxy)).await.unwrap();
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", proxy))
+        .await
+        .unwrap();
     stream.write_all(&[5, 1, 0]).await.unwrap();
     let mut chosen = [0u8; 2];
     stream.read_exact(&mut chosen).await.unwrap();
@@ -735,7 +809,10 @@ async fn amux_forward_socks_opens_what_it_is_asked_for_and_passes_refusals_on() 
         .spawn()
         .unwrap();
     let said = first_line(&mut child).await;
-    assert!(said.starts_with("SOCKS5 proxy for desk listening on 127.0.0.1:"), "{said}");
+    assert!(
+        said.starts_with("SOCKS5 proxy for desk listening on 127.0.0.1:"),
+        "{said}"
+    );
     let proxy = port_in(&said);
     let (code, mut stream) = socks_connect(proxy, "site-ab12.localhost", echo).await;
     assert_eq!(code, 0, "succeeded");
@@ -744,7 +821,10 @@ async fn amux_forward_socks_opens_what_it_is_asked_for_and_passes_refusals_on() 
     stream.read_exact(&mut answer).await.unwrap();
     assert_eq!(&answer, b"via socks\n");
     let (code, _) = socks_connect(proxy, "example.com", 80).await;
-    assert_eq!(code, 2, "not allowed: the desk refused a name that is not itself");
+    assert_eq!(
+        code, 2,
+        "not allowed: the desk refused a name that is not itself"
+    );
     let (code, _) = socks_connect(proxy, "localhost", closed_port()).await;
     assert_eq!(code, 5, "refused: nothing listens there");
 
@@ -753,7 +833,10 @@ async fn amux_forward_socks_opens_what_it_is_asked_for_and_passes_refusals_on() 
     child.start_kill().unwrap();
     let output = child.wait_with_output().await.unwrap();
     let log = String::from_utf8_lossy(&output.stderr);
-    assert!(log.contains(&format!("opened site-ab12.localhost:{echo}")), "{log}");
+    assert!(
+        log.contains(&format!("opened site-ab12.localhost:{echo}")),
+        "{log}"
+    );
     assert!(log.contains("refused example.com:80"), "{log}");
     assert!(log.contains("nothing is listening"), "{log}");
     net.shutdown().await.unwrap();

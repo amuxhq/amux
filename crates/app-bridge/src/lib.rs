@@ -530,6 +530,45 @@ pub fn highlight_patch(path: String, hunks: Vec<ui_view::PatchHunk>) -> ui_view:
     ui_code::highlight_patch(ui_code::Highlighter::shared(), &path, &hunks)
 }
 
+/// How long a suspending app keeps its links while a preview still has
+/// connections open: within the background time the system grants (about
+/// 30 s), so a trip to the password manager mid-form keeps the page's
+/// connections, and a longer absence closes them as any suspension does.
+const PREVIEW_GRACE: std::time::Duration = std::time::Duration::from_secs(25);
+
+/// Waits, up to [`PREVIEW_GRACE`], until no preview has a connection open.
+async fn hold_for_previews() {
+    let until = tokio::time::Instant::now() + PREVIEW_GRACE;
+    while app_runtime::previews_live() && tokio::time::Instant::now() < until {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+}
+
+/// The workspace's name under `.localhost`, for a preview.
+#[uniffi::export]
+pub fn preview_name(root: String, workspace_id: String) -> String {
+    ui_view::preview_name(&root, &workspace_id)
+}
+
+/// The address a chat link opens at in the preview named `name`, when it
+/// means the agent's machine.
+#[uniffi::export]
+pub fn preview_link(url: String, name: String) -> Option<String> {
+    ui_view::preview_link(&url, &name)
+}
+
+/// What a person typed into a preview's address field.
+#[uniffi::export]
+pub fn typed_address(typed: String, name: String) -> ui_view::TypedAddress {
+    ui_view::typed_address(&typed, &name)
+}
+
+/// A preview's address as its address bar shows it.
+#[uniffi::export]
+pub fn shown_address(url: String, name: String) -> String {
+    ui_view::shown_address(&url, &name)
+}
+
 #[uniffi::export]
 pub fn highlight_file(path: String, text: String) -> ui_view::HighlightedCode {
     ui_code::highlight_file(ui_code::Highlighter::shared(), &path, &text)
@@ -985,13 +1024,19 @@ impl AmuxRuntime {
                 }
                 shared
                     .phone
-                    .wait(async move { embedded.resume().await })
+                    .wait(async move {
+                        embedded.resume().await;
+                        app_runtime::previews_resume();
+                    })
                     .ok_or_else(|| BridgeError::from(STOPPED))?;
             }
             Lifecycle::Woken => {
                 shared
                     .phone
-                    .wait(async move { embedded.resume().await })
+                    .wait(async move {
+                        embedded.resume().await;
+                        app_runtime::previews_resume();
+                    })
                     .ok_or_else(|| BridgeError::from(STOPPED))?;
             }
             Lifecycle::Background => {
@@ -1004,6 +1049,8 @@ impl AmuxRuntime {
                 shared
                     .phone
                     .wait(async move {
+                        hold_for_previews().await;
+                        app_runtime::previews_suspend();
                         embedded.suspend().await;
                         embedded.flush_analytics().await;
                         embedded.checkpoint().await
@@ -1817,6 +1864,34 @@ impl AmuxProfile {
             return 0;
         };
         self.start_act(async move { unit_result(app.agent_act(&agent, &act).await) })
+    }
+
+    /// Where the agent's pages are previewed, when they can be.
+    pub fn preview_target(&self, agent: AgentKey) -> Option<ui_view::PreviewTarget> {
+        self.with_inner(|inner| inner.app.preview_target(&agent))
+            .flatten()
+    }
+
+    /// Opens a preview's proxy to the device `host_id`, answered with its
+    /// port as [`ActResult::Preview`].
+    pub fn open_preview(&self, host_id: ByteKey) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(
+            async move { map_result(app.open_preview(&host_id).await, ActResult::Preview) },
+        )
+    }
+
+    /// Closes a preview's proxy.
+    pub fn close_preview(&self, preview: u64) {
+        self.with_inner(|inner| inner.app.close_preview(preview));
+    }
+
+    /// Why the preview's last connection failed, in words for its pane.
+    pub fn preview_problem(&self, preview: u64) -> Option<app_values::PreviewProblem> {
+        self.with_inner(|inner| inner.app.preview_problem(preview))
+            .flatten()
     }
 
     pub fn delete_warning(&self, agent: AgentKey) -> u64 {

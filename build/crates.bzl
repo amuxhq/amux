@@ -219,6 +219,7 @@ CRATES = {
             "//crates/analytics:analytics",
             "//crates/net-harness:net-harness",
             "//crates/provider-fakes:provider-fakes",
+            "//crates/settings:settings",
             "//third-party/rust:tempfile"
         ]
     },
@@ -270,7 +271,9 @@ CRATES = {
         "dev": [
             "//crates/models:models",
             "//crates/net-harness:net-harness",
+            "//crates/node:node",
             "//crates/provider-fakes:provider-fakes",
+            "//crates/settings:settings",
             "//third-party/rust:serde_json",
             "//third-party/rust:sha2",
             "//third-party/rust:tonic"

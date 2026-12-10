@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, anyhow};
-use client::tunnels::{Observer, Opened, Tunnels};
+use client::tunnels::{Observer, Opened, Tunnels, Watch};
 use tokio::net::TcpListener;
 
 /// Tunnels to the device named `device`, as this profile knows it.
@@ -103,15 +103,15 @@ pub async fn forward(
     let listener = listen(local_port, Some(port)).await?;
     let local = listener.local_addr()?.port();
     println!("http://localhost:{local} forwards to localhost:{port} on {name}");
-    client::tunnels::forward(
+    let failed = client::tunnels::forward(
         listener,
         tunnels,
         "localhost".to_owned(),
         port,
-        printing(name),
+        Watch::new(printing(name)),
     )
     .await;
-    Ok(())
+    Err(anyhow!("the listener on port {local} failed: {failed}"))
 }
 
 /// `amux forward <device> --socks`: a SOCKS5 proxy on this machine that
@@ -123,6 +123,6 @@ pub async fn socks(client: &client::Client, device: &str, local_port: Option<u16
     let listener = listen(local_port, None).await?;
     let local = listener.local_addr()?;
     println!("SOCKS5 proxy for {name} listening on {local}");
-    client::tunnels::socks(listener, tunnels, printing(name)).await;
-    Ok(())
+    let failed = client::tunnels::socks(listener, tunnels, Watch::new(printing(name))).await;
+    Err(anyhow!("the proxy's listener on {local} failed: {failed}"))
 }

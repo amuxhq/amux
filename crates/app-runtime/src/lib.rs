@@ -16,6 +16,7 @@
 mod chat;
 mod coalesce;
 mod delta;
+mod previews;
 mod review;
 #[cfg(test)]
 mod schedules;
@@ -28,6 +29,7 @@ pub use app_values as values;
 pub use chat::Chat;
 use client::{Client, RpcError};
 pub use coalesce::{Batch, Coalescer, WakeFn};
+pub use previews::{previews_live, previews_resume, previews_suspend};
 use prost::Message as _;
 pub use review::ReviewSession;
 use tokio::task::JoinHandle;
@@ -72,6 +74,8 @@ pub struct AppRuntime {
     /// The view and hosts the host was last handed; None until it opens on
     /// the fleet, and no delta is computed before.
     fleet_sent: Mutex<Option<(FleetView, Vec<HostView>)>>,
+    /// The previews open on this profile, each with its proxy.
+    previews: previews::Previews,
 }
 
 impl AppRuntime {
@@ -101,6 +105,7 @@ impl AppRuntime {
             filter: Mutex::new(ui_view::FleetFilter::default()),
             dialling: Mutex::new(HashSet::new()),
             fleet_sent: Mutex::new(None),
+            previews: previews::Previews::default(),
         })
     }
 
@@ -200,6 +205,38 @@ impl AppRuntime {
 
     pub fn settle_warning(&self, agent: &AgentKey) -> Option<SettleWarning> {
         ui_view::settle_warning(&self.fleet.state(), agent)
+    }
+
+    /// Where the agent's pages are previewed, when they can be: its
+    /// workspace has an id and its device answers tunnels.
+    pub fn preview_target(&self, agent: &AgentKey) -> Option<ui_view::PreviewTarget> {
+        let fleet = self.fleet.state();
+        let row = fleet.agent(agent)?;
+        ui_view::preview_target(&fleet, row)
+    }
+
+    /// Opens a preview of pages on the device `host_id`: a proxy on this
+    /// device's loopback that a web view sends names under `.localhost`
+    /// through, at the port it answers.
+    pub async fn open_preview(&self, host_id: &[u8]) -> Result<values::PreviewProxy, RpcError> {
+        let device = self
+            .fleet
+            .state()
+            .host(host_id)
+            .map(|host| host.name().to_owned())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| "the device".to_owned());
+        self.previews.open(&self.client, host_id, device).await
+    }
+
+    /// Closes a preview's proxy.
+    pub fn close_preview(&self, preview: u64) {
+        self.previews.close(preview);
+    }
+
+    /// Why the preview's last connection failed, while no later one opened.
+    pub fn preview_problem(&self, preview: u64) -> Option<values::PreviewProblem> {
+        self.previews.problem(preview)
     }
 
     /// Every host, in the order every device list draws them.

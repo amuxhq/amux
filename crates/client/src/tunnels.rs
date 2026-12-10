@@ -201,26 +201,87 @@ pub struct Opened {
 /// Told of every connection a listener opens, as it opens.
 pub type Observer = Arc<dyn Fn(Opened) + Send + Sync>;
 
+/// What a listener tells of the connections it carries: each as it opens,
+/// and how many are open now.
+#[derive(Clone)]
+pub struct Watch {
+    pub observe: Observer,
+    /// Each counts the connections accepted and not yet ended, opening
+    /// ones included: the listener's own count, and any a caller adds
+    /// across listeners.
+    pub live: Vec<Arc<std::sync::atomic::AtomicUsize>>,
+}
+
+impl Watch {
+    /// A watch that tells `observe` and counts on its own.
+    pub fn new(observe: Observer) -> Self {
+        Self {
+            observe,
+            live: vec![Arc::default()],
+        }
+    }
+
+    /// Counts one connection live until the returned guard drops.
+    fn carrying(&self) -> Live {
+        for live in &self.live {
+            live.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        Live(self.live.clone())
+    }
+}
+
+/// One connection counted live while it is held.
+struct Live(Vec<Arc<std::sync::atomic::AtomicUsize>>);
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        for live in &self.0 {
+            live.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+/// Whether an accept failed for the connection alone, so the listener
+/// carries on: anything else means the listening socket itself failed.
+fn passing(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::ConnectionAborted
+            | std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::Interrupted
+            | std::io::ErrorKind::WouldBlock
+    )
+}
+
 /// Forwards every connection `listener` accepts to `port` at `host` on
-/// the device, until the listener's task is dropped.
-pub async fn forward(listener: TcpListener, tunnels: Tunnels, host: String, port: u16, observe: Observer) {
+/// the device, until the listening socket fails, which it answers.
+pub async fn forward(
+    listener: TcpListener,
+    tunnels: Tunnels,
+    host: String,
+    port: u16,
+    watch: Watch,
+) -> std::io::Error {
     loop {
-        let Ok((accepted, _)) = listener.accept().await else {
-            continue;
+        let accepted = match listener.accept().await {
+            Ok((accepted, _)) => accepted,
+            Err(error) if passing(&error) => continue,
+            Err(error) => return error,
         };
         let _ = accepted.set_nodelay(true);
-        let (tunnels, host, observe) = (tunnels.clone(), host.clone(), observe.clone());
+        let (tunnels, host, watch) = (tunnels.clone(), host.clone(), watch.clone());
         tokio::spawn(async move {
+            let _live = watch.carrying();
             match tunnels.connect(&host, port).await {
                 Ok(connection) => {
-                    observe(Opened {
+                    (watch.observe)(Opened {
                         host,
                         port,
                         outcome: Ok(()),
                     });
                     let _ = connection.pump(accepted).await;
                 }
-                Err(error) => observe(Opened {
+                Err(error) => (watch.observe)(Opened {
                     host,
                     port,
                     outcome: Err(error),
@@ -232,16 +293,19 @@ pub async fn forward(listener: TcpListener, tunnels: Tunnels, host: String, port
 
 /// Answers SOCKS5 on every connection `listener` accepts, opening each on
 /// the device at the host and port it names, unchanged, until the
-/// listener's task is dropped.
-pub async fn socks(listener: TcpListener, tunnels: Tunnels, observe: Observer) {
+/// listening socket fails, which it answers.
+pub async fn socks(listener: TcpListener, tunnels: Tunnels, watch: Watch) -> std::io::Error {
     loop {
-        let Ok((accepted, _)) = listener.accept().await else {
-            continue;
+        let accepted = match listener.accept().await {
+            Ok((accepted, _)) => accepted,
+            Err(error) if passing(&error) => continue,
+            Err(error) => return error,
         };
         let _ = accepted.set_nodelay(true);
-        let (tunnels, observe) = (tunnels.clone(), observe.clone());
+        let (tunnels, watch) = (tunnels.clone(), watch.clone());
         tokio::spawn(async move {
-            let _ = socks_one(accepted, &tunnels, &observe).await;
+            let _live = watch.carrying();
+            let _ = socks_one(accepted, &tunnels, &watch.observe).await;
         });
     }
 }
@@ -341,7 +405,9 @@ async fn socks_one(
 
 /// Writes a SOCKS5 reply with an empty bound address.
 async fn answer(accepted: &mut TcpStream, code: u8) -> std::io::Result<()> {
-    accepted.write_all(&[5, code, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
+    accepted
+        .write_all(&[5, code, 0, 1, 0, 0, 0, 0, 0, 0])
+        .await?;
     if code != reply::SUCCEEDED {
         let _ = accepted.shutdown().await;
     }

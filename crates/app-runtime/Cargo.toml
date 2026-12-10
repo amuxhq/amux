@@ -23,6 +23,8 @@ provider-fakes = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 net-harness = { workspace = true }
+node = { workspace = true }
+settings = { workspace = true }
 tonic = { workspace = true }
 
 [[test]]

@@ -294,11 +294,7 @@ impl Far {
 struct Hosts(HashMap<HostId, Result<Channel, Unreached>>);
 
 impl Reach for Hosts {
-    fn channel(
-        &self,
-        host: HostId,
-        _: ChannelClass,
-    ) -> BoxFuture<'_, Result<Channel, Unreached>> {
+    fn channel(&self, host: HostId, _: ChannelClass) -> BoxFuture<'_, Result<Channel, Unreached>> {
         let reached = self
             .0
             .get(&host)

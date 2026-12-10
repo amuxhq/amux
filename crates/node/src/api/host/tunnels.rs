@@ -63,7 +63,10 @@ pub(in crate::api) fn mount(
         Entry::Profile | Entry::Phone | Entry::Link => {}
         Entry::Tools(_) => return,
     }
-    if runtime.upgrade().is_some_and(|runtime| runtime.answers_tunnels()) {
+    if runtime
+        .upgrade()
+        .is_some_and(|runtime| runtime.answers_tunnels())
+    {
         routes.add_service(for_a_caller(wire::experimental::tunnels1_server(Tunnels)));
     }
 }
@@ -144,6 +147,14 @@ pub(crate) async fn open_target(open: &TunnelOpen) -> Result<TcpStream, wire::Er
             Ok(Ok(stream)) => {
                 let _ = stream.set_nodelay(true);
                 return Ok(stream);
+            }
+            // Something listened and reset the connection as it opened:
+            // the same as a reset once open, not an empty port.
+            Ok(Err(error)) if error.kind() == std::io::ErrorKind::ConnectionReset => {
+                return Err(wire_error(
+                    ErrorCode::Aborted,
+                    format!("{shown} reset the connection as it opened"),
+                ));
             }
             Ok(Err(error)) => refused = Some(error),
             Err(_) => {
@@ -347,7 +358,12 @@ mod tests {
 
     #[tokio::test]
     async fn localhost_names_are_this_device_without_a_resolver() {
-        for name in ["localhost", "LOCALHOST", "eager-beaver-x7q2.localhost", "a.b.localhost."] {
+        for name in [
+            "localhost",
+            "LOCALHOST",
+            "eager-beaver-x7q2.localhost",
+            "a.b.localhost.",
+        ] {
             let addresses = this_device(name, 5173).await.unwrap();
             assert_eq!(
                 addresses,
@@ -395,7 +411,10 @@ mod tests {
         };
         let refused = open_target(&open).await.unwrap_err();
         assert_eq!(refused.code(), ErrorCode::FailedPrecondition);
-        assert!(refused.message.contains("nothing is listening"), "{refused:?}");
+        assert!(
+            refused.message.contains("nothing is listening"),
+            "{refused:?}"
+        );
         let open = TunnelOpen {
             host: "localhost".into(),
             port: 70_000,

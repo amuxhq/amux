@@ -35,9 +35,6 @@ import java.io.ByteArrayInputStream
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -192,8 +189,14 @@ internal class PreviewSession(
     private var closed = false
 
     /** The wait for the device to be back, after a load that could not reach it. */
-    private var retry: Job? = null
-    private var retryPause = RETRY_FIRST_MS
+    private val retry = RetryWhenBack(
+        scope = scope,
+        online = stores.hosts.state.map { hosts ->
+            target?.hostId?.let(HostId::fromBytes)?.let { hosts.host(it)?.online } == true
+        },
+        stillFailing = { !closed && _state.value.problem != null },
+        reload = { reload() },
+    )
 
     /** The notice was shown in this page load, so it is not shown again until the next. */
     private var noticed = false
@@ -450,7 +453,7 @@ internal class PreviewSession(
 
         override fun onPageFinished(view: WebView, url: String?) {
             history(url)
-            if (_state.value.problem == null) retryPause = RETRY_FIRST_MS
+            if (_state.value.problem == null) retry.loaded()
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
@@ -464,7 +467,7 @@ internal class PreviewSession(
                 recorded?.let { BrowserProblem(title = it.title, detail = it.detail) }
                     ?: BrowserProblem(title = null, detail = error.description.toString()),
             )
-            if (recorded?.kind == PreviewProblemKind.UNREACHABLE) retryWhenBack()
+            if (recorded?.kind == PreviewProblemKind.UNREACHABLE && !closed) retry.unreachable()
         }
 
         override fun onReceivedHttpError(
@@ -501,27 +504,10 @@ internal class PreviewSession(
 
     override fun onAbandoned() = close()
 
-    /**
-     * The device could not be reached: the page loads again once the device
-     * reads as online, as the problem promises. Back from the background the
-     * listing can still read a link that has gone as up, so each try waits
-     * a little longer than the last.
-     */
-    private fun retryWhenBack() {
-        val host = target?.hostId?.let(HostId::fromBytes) ?: return
-        if (closed || retry?.isActive == true) return
-        retry = scope.launch {
-            stores.hosts.state.map { it.host(host)?.online == true }.first { it }
-            delay(retryPause)
-            retryPause = (retryPause * 2).coerceAtMost(RETRY_MOST_MS)
-            if (!closed && _state.value.problem != null) reload()
-        }
-    }
-
     private fun close() {
         if (closed) return
         closed = true
-        retry?.cancel()
+        retry.cancel()
         if (proxied && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
             ProxyController.getInstance().clearProxyOverride(main) {}
         }
@@ -532,9 +518,6 @@ internal class PreviewSession(
     }
 
     private companion object {
-        /** The first wait before loading again once the device is back, doubled each try. */
-        const val RETRY_FIRST_MS: Long = 500
-        const val RETRY_MOST_MS: Long = 8_000
         val WINDOWS_ROOT = Regex("^[A-Za-z]:[\\\\/]")
     }
 }

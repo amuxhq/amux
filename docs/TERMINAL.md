@@ -53,6 +53,23 @@ task. It ticks on a clock only while something on screen moves with time: every 
 working (the running turn's elapsed time) or its chat is still empty, and at the end of the quit guard or a
 notice. See [the two draw loops](CLIENT.md#the-two-draw-loops).
 
+### Restarting into an update
+
+An update installs the new `amux` in place of the old and then starts this machine's daemon from it, so a daemon
+reporting another version than the client's means the binary on disk is new and runs. Once that holds and the
+client has had no key, click, scroll or paste for ten minutes ([`crates/tui/src/update.rs`](../crates/tui/src/update.rs)),
+it ends as a quit does, waiting for the composer's draft to reach the daemon, and `amux` execs the binary at the
+path it was started from, with the same arguments. `AMUX_RESUME_CHAT` tells the new client the chat to open (the
+agent id in hex, empty for home), overriding the chat `amux attach` names; a value it cannot read opens home. It
+carries only where the person was, never the client's state, so it needs no compatibility between versions: the
+draft is the daemon's, and what else was half typed (a rename, a filter, an ask's answer) is let go after ten
+idle minutes.
+
+The client restarts only when the file at its path has changed since it started (by device and inode). A daemon
+of another version started from elsewhere, as a development build's client against the installed daemon, is not
+this client's update, and restarting would only start the same binary again. `AMUX_TEST_IDLE_RESTART_SECS`
+shortens the wait for tests.
+
 ## Screens
 
 Every screen has a top line, its content and a line of keys. A margin of two columns runs down each side, and
@@ -118,7 +135,8 @@ needed steps again, and `x` dismisses it for good.
 
 The client opens on home, and every chat returns to it. The top line is `amux` and the overall state at the
 right: hosts it does not reach now, how many agents are working or starting and how many need you (agents, not
-families, folded or not), a daemon running another build (`amux 0.8.0 running · restart to update`) and, when
+families, folded or not), a daemon running another build (`amux 0.8.0 running · restart to update`, until the
+client restarts itself: [Restarting into an update](#restarting-into-an-update)) and, when
 this machine's hosts are out of reach because it is signed out, `signed out · amux login`. `/` turns the top line into a filter over names, folders and hosts; Enter keeps it, Esc
 clears it, and it looks into folded sections too. It matches names, branches, folders and hosts.
 

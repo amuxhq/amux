@@ -60,6 +60,10 @@ fn devicectl(args: &[&str], timeout: Duration) -> Result<Value, String> {
 
 /// The one phone plugged in over USB, or why none can be driven.
 pub(crate) fn connected() -> Result<Phone, String> {
+    connected_once(false)
+}
+
+fn connected_once(retried: bool) -> Result<Phone, String> {
     let listed = devicectl(&["list", "devices"], Duration::from_secs(60))?;
     let phones: Vec<&Value> = listed["devices"]
         .as_array()
@@ -91,11 +95,25 @@ pub(crate) fn connected() -> Result<Phone, String> {
             "{name} does not have Developer Mode on: Settings > Privacy & Security > Developer Mode, then restart it"
         ));
     }
-    let address: Ipv6Addr = connection["tunnelIPAddress"]
+    let address: Option<Ipv6Addr> = connection["tunnelIPAddress"]
         .as_str()
         .and_then(|address| address.parse().ok())
-        .filter(|_| connection["tunnelState"] == "connected")
-        .ok_or_else(|| format!("{name} has no USB link up yet: unlock it and try again"))?;
+        .filter(|_| connection["tunnelState"] == "connected");
+    let Some(address) = address else {
+        // devicectl brings the link up on the first request that needs it,
+        // not when the phone is plugged in; a listing alone never does.
+        if !retried {
+            let identifier = text(&phone["identifier"]);
+            devicectl(
+                &["device", "info", "details", "--device", &identifier],
+                Duration::from_secs(90),
+            )?;
+            return connected_once(true);
+        }
+        return Err(format!(
+            "{name} has no USB link up yet: unlock it and try again"
+        ));
+    };
     Ok(Phone {
         mac_address: mac_side(address)?,
         name,

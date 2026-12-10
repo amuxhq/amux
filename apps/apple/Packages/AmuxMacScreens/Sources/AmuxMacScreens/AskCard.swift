@@ -55,7 +55,8 @@ struct AskCardView: View {
                 }
             }
             .font(.ui(.meta, weight: .medium))
-            content
+            // An ask often names a command or a path to take elsewhere.
+            content.textSelection(.enabled)
             state
             switch card.body {
             case .question(let questions): questionButtons(questions)
@@ -462,6 +463,8 @@ private struct Question: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // Selectable words would take the click that picks it.
+                .textSelection(.disabled)
             }
             }
             if question.allowOther {

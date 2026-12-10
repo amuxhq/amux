@@ -427,14 +427,18 @@ public struct ChatScreen: View {
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
         if page.open {
+            // Stands in for the system's way back, so it wears the system's
+            // chevron, the one every pushed page shows there, and sits on
+            // its own glass: without the spacer the bar set it and the title
+            // on one pill, and they read as one control.
             ToolbarItem(placement: .topBarLeading) {
                 Button { closePage() } label: {
-                    Icon(.chevronLeft, size: 22, fixed: true)
-                        .frame(width: 36, height: 36)
+                    Image(systemName: "chevron.backward")
                 }
                 .accessibilityLabel(String(localized: "Back to the chat"))
                 .identified("chat.page.back", label: String(localized: "Back to the chat"))
             }
+            ToolbarSpacer(.fixed, placement: .topBarLeading)
         }
         ToolbarItem(placement: .topBarLeading) {
             title

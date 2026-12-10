@@ -108,10 +108,17 @@ impl Offered {
 /// (`history`, newest first). Each path once, the first reason it is
 /// offered winning, and at most [`MOST_FOLDERS`]. Reads the file system and
 /// asks git about each folder: call it off the async workers.
+///
+/// A recent directory amux made as an agent's own workspace (`made_by_amux`)
+/// is left out: a person starting an agent there picked its repository,
+/// which is recorded too, and a subagent started in its parent's
+/// workspace records the workspace itself. Each is the agent's, not a
+/// place to start another, and listing them buries the repositories.
 pub(crate) fn folders(
     pinned: &[PathBuf],
     recent: &[(String, i64)],
     history: &[wire::Folder],
+    made_by_amux: impl Fn(&Path) -> bool,
 ) -> Vec<wire::Folder> {
     let pinned = pinned
         .iter()
@@ -124,6 +131,7 @@ pub(crate) fn folders(
         // A directory since replaced by a symlink is not the one that was
         // used, and gone is gone.
         .filter(|path| canonical(path).ok().as_ref() == Some(path) && path.is_dir())
+        .filter(|path| !made_by_amux(path))
         .filter_map(|path| folder(&path, wire::FolderKind::Recent));
     let mut seen = BTreeSet::new();
     pinned
@@ -196,7 +204,7 @@ mod tests {
             // Already pinned: offered once, as pinned.
             folder(&notes, wire::FolderKind::History).unwrap(),
         ];
-        let folders = folders(&[notes.clone(), app.clone()], &recent, &history);
+        let folders = folders(&[notes.clone(), app.clone()], &recent, &history, |_| false);
         let listed: Vec<(&str, wire::FolderKind)> = folders
             .iter()
             .map(|folder| (folder.name.as_str(), folder.kind()))
@@ -269,7 +277,7 @@ mod tests {
         std::fs::create_dir(&second).unwrap();
         // An older use of the same directory cannot move it back.
         let recent = recorded(&[(&first, 2_000), (&second, 1_000), (&first, 500)]);
-        let listed = folders(&[], &recent, &[]);
+        let listed = folders(&[], &recent, &[], |_| false);
         assert_eq!(
             named(&listed),
             [
@@ -281,7 +289,7 @@ mod tests {
         std::fs::remove_dir(&first).unwrap();
         // A junction on Windows, which takes no privilege.
         provider_fakes::faults::link_dir(&second, &first).unwrap();
-        let listed = folders(&[], &recent, &[]);
+        let listed = folders(&[], &recent, &[], |_| false);
         assert_eq!(named(&listed), [("second", wire::FolderKind::Recent)]);
     }
 
@@ -302,7 +310,7 @@ mod tests {
             (&temp.path().join("notes"), 2),
             (&temp.path().join("app"), 1),
         ]);
-        let listed = folders(&pinned, &recent, &[]);
+        let listed = folders(&pinned, &recent, &[], |_| false);
         assert_eq!(
             named(&listed),
             [

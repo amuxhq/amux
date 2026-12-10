@@ -1389,6 +1389,7 @@ impl ProfileRuntime {
             };
             let pinned = held.launch().repositories;
             let home = held.pins.home().map(Path::to_owned);
+            let workspaces = held.workspaces().clone();
             let recent = held
                 .driver()
                 .read(|store| store.recent_directories())
@@ -1405,7 +1406,9 @@ impl ProfileRuntime {
                 let history = home
                     .map(|home| crate::suggestions::suggest(&home, std::time::SystemTime::now()))
                     .unwrap_or_default();
-                crate::repositories::folders(&pinned, &recent, &history)
+                crate::repositories::folders(&pinned, &recent, &history, |path| {
+                    workspaces.made_by_amux(path)
+                })
             })
             .await
             else {

@@ -350,6 +350,17 @@ impl Chat {
         self.session.file(link).await
     }
 
+    /// A file a page opened from the chat asked for, by its absolute path
+    /// on the agent's device, typed by its name.
+    pub async fn page_file(&self, path: &str) -> Result<crate::values::PageFile, client::RpcError> {
+        let read = self.session.page_file(path).await?;
+        Ok(crate::values::PageFile {
+            mime: ui_view::page_mime(&read.path),
+            cut: read.size > read.bytes.len() as u64,
+            bytes: read.bytes,
+        })
+    }
+
     /// What the agent offers to change, with the current values marked.
     pub fn settings(&self) -> SettingsView {
         ui_view::settings(&self.session.state())

@@ -215,6 +215,12 @@ impl AppRuntime {
         ui_view::preview_target(&fleet, row)
     }
 
+    /// Every workspace id a fleet row carries: web data kept under any
+    /// other belongs to no workspace. Ask only once the fleet has loaded.
+    pub fn preview_workspaces(&self) -> Vec<String> {
+        ui_view::preview_workspaces(&self.fleet.state())
+    }
+
     /// Opens a preview of pages on the device `host_id`: a proxy on this
     /// device's loopback that a web view sends names under `.localhost`
     /// through, at the port it answers.

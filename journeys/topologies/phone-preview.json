@@ -1,0 +1,33 @@
+{
+  "scope": "phone-preview",
+  "hosts": [
+    {
+      "name": "desk",
+      "lan": true,
+      "bonjour": true,
+      "experiments": ["workspaces", "tunnels"],
+      "repositories": ["site"],
+      "files": {
+        "site/index.html": "<!doctype html>\n<html><head><title>Preview journey</title><link rel=\"stylesheet\" href=\"style.css\"></head>\n<body><h1>Served on the desk</h1><p id=\"from\"></p>\n<script>fetch('/hello.txt').then(r => r.text()).then(t => { document.getElementById('from').textContent = t.trim(); });</script>\n</body></html>\n",
+        "site/style.css": "h1 { color: rgb(20, 120, 60); }\n",
+        "site/hello.txt": "fetched through the tunnel\n",
+        "site/report.html": "<!doctype html>\n<html><head><title>Report from the desk</title><link rel=\"stylesheet\" href=\"style.css\"></head><body><h1>Report</h1><img id=\"logo\" src=\"logo.svg\" alt=\"logo\"></body></html>\n",
+        "site/logo.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><rect width=\"16\" height=\"16\" fill=\"#147c3c\"/></svg>\n"
+      }
+    }
+  ],
+  "agents": [
+    {
+      "name": "builder",
+      "host": "desk",
+      "kind": "claude",
+      "repository": "site",
+      "prompt": "Start the site",
+      "script": {"steps": [
+        {"spawn": {"command": "exec python3 -m http.server 41873 --bind 127.0.0.1"}},
+        {"text": {"chunks": ["The site is running at http://localhost:41873/ and the report is in report.html."]}},
+        "turn_end"
+      ]}
+    }
+  ]
+}

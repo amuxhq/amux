@@ -557,6 +557,25 @@ pub fn preview_link(url: String, name: String) -> Option<String> {
     ui_view::preview_link(&url, &name)
 }
 
+/// The address an `.html` file at `path`, absolute on the agent's device,
+/// opens at under `base` (the app's own scheme and host).
+#[uniffi::export]
+pub fn page_url(base: String, path: String) -> String {
+    ui_view::page_url(&base, &path)
+}
+
+/// The absolute path a page's request names, from its URL's path.
+#[uniffi::export]
+pub fn page_path(url_path: String) -> Option<String> {
+    ui_view::page_path(&url_path)
+}
+
+/// Whether a chat's file link opens as a page: an `.html` file.
+#[uniffi::export]
+pub fn is_page(path: String) -> bool {
+    ui_view::is_page(&path)
+}
+
 /// What a person typed into a preview's address field.
 #[uniffi::export]
 pub fn typed_address(typed: String, name: String) -> ui_view::TypedAddress {
@@ -1872,6 +1891,13 @@ impl AmuxProfile {
             .flatten()
     }
 
+    /// Every workspace id a fleet row carries, for removing previews' web
+    /// data that belongs to none; ask only once the fleet has loaded. None
+    /// once the profile has shut, when nothing is known.
+    pub fn preview_workspaces(&self) -> Option<Vec<String>> {
+        self.with_inner(|inner| inner.app.preview_workspaces())
+    }
+
     /// Opens a preview's proxy to the device `host_id`, answered with its
     /// port as [`ActResult::Preview`].
     pub fn open_preview(&self, host_id: ByteKey) -> u64 {
@@ -2162,6 +2188,14 @@ impl AmuxChat {
         self.start_act(
             move |chat| async move { map_result(chat.file(&link).await, ActResult::File) },
         )
+    }
+
+    /// A file a page opened from the chat asked for, by its absolute path
+    /// on the agent's device, answered as [`ActResult::PageFile`].
+    pub fn page_file(&self, path: String) -> u64 {
+        self.start_act(move |chat| async move {
+            map_result(chat.page_file(&path).await, ActResult::PageFile)
+        })
     }
 
     pub fn open_review(&self, base_branch: Option<String>, refresh: bool) -> u64 {

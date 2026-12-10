@@ -1260,6 +1260,12 @@ impl Session {
         Ok(ui_view::file_page(link, read))
     }
 
+    /// A file a page opened from the chat asked for, by its absolute path
+    /// on the agent's device: its bytes as read, cut at the call's limit.
+    pub async fn page_file(&self, path: &str) -> Result<wire::ReadFileResponse, RpcError> {
+        self.inner.agent.read_file(path).await
+    }
+
     /// Stores bytes to attach to a prompt.
     pub async fn put_blob(
         &self,

@@ -63,6 +63,22 @@ pub fn preview_target(fleet: &FleetState, agent: &wire::Agent) -> Option<Preview
     })
 }
 
+/// Every workspace id a row in the fleet carries, settled rows' too: a
+/// preview's web data kept under any other id belongs to no workspace and
+/// can go. Only meaningful once the fleet has loaded, so an empty fleet at
+/// launch never reads as none.
+pub fn preview_workspaces(fleet: &FleetState) -> Vec<String> {
+    let mut ids: Vec<String> = fleet
+        .agents()
+        .filter_map(|row| wire::experimental::WORKSPACE.get(&row.experimental))
+        .map(|workspace| workspace.id)
+        .filter(|id| !id.is_empty())
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
 /// The longest DNS label: a preview's name is one label under `localhost`.
 const LABEL: usize = 63;
 

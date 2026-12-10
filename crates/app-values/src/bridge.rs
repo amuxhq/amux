@@ -6,8 +6,8 @@ use wire::{BlobRef, ByteKey, Catalogue};
 
 use crate::{
     ActOutcome, Bearer, ChatDelta, CommandOutcome, Directories, FleetDelta, MachineSettings,
-    OnboardingState, PageOutcome, PairingStatusView, PairingWindowView, PendingPair, PreviewProxy,
-    ProfileView, ReportSent, ReviewOutcome, Roster, SendOutcome, SignInCodeView,
+    OnboardingState, PageFile, PageOutcome, PairingStatusView, PairingWindowView, PendingPair,
+    PreviewProxy, ProfileView, ReportSent, ReviewOutcome, Roster, SendOutcome, SignInCodeView,
     SignInOfferOutcome, SignInOfferView, StartedAgent,
 };
 
@@ -171,5 +171,6 @@ pub enum ActResult {
     ReviewPage(Option<ReviewPage>),
     BlobRef(BlobRef),
     Preview(PreviewProxy),
+    PageFile(PageFile),
     Err(String),
 }

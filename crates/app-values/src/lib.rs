@@ -1616,6 +1616,17 @@ pub struct PreviewProxy {
     pub port: u16,
 }
 
+/// A file a page opened from the chat asked for, as the app serves it.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PageFile {
+    /// The type it is served as, by its name.
+    pub mime: String,
+    /// Its bytes, or their start when `cut`.
+    pub bytes: Vec<u8>,
+    /// The file is longer than the read could carry.
+    pub cut: bool,
+}
+
 /// What a preview's last connection that failed ran into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum PreviewProblemKind {

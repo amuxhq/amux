@@ -777,8 +777,8 @@ private struct CodeLineRow: View {
     @State private var hovering = false
 
     var body: some View {
-        // One line each, cut where the pane ends: wrapped code read as new
-        // lines, and the whole line is there when the review is widened.
+        // One line each, cut where the pane ends: wrapped code reads as
+        // new lines of the file.
         let (indent, code) = PatchText.split(line.text)
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(line.oldLine.map(String.init) ?? "")

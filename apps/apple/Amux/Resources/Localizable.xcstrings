@@ -1178,7 +1178,7 @@
       }
     },
     "%@ running" : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/FleetWords.swift.",
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/Subagents.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {

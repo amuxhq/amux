@@ -1,3 +1,4 @@
+import AmuxWords
 import QuickLook
 import SwiftUI
 import UIKit
@@ -36,8 +37,10 @@ private struct QuickLookSheet: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UINavigationController {
         let preview = QLPreviewController()
         preview.dataSource = context.coordinator
-        preview.navigationItem.leftBarButtonItem = UIBarButtonItem(
-            systemItem: .close, primaryAction: UIAction { _ in close() })
+        let closing = UIBarButtonItem(
+            image: AmuxIcon.x.uiImage(size: 22), primaryAction: UIAction { _ in close() })
+        closing.accessibilityLabel = String(localized: "Close")
+        preview.navigationItem.leftBarButtonItem = closing
         return UINavigationController(rootViewController: preview)
     }
 

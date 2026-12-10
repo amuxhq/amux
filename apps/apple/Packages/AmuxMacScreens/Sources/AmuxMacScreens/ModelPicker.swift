@@ -84,6 +84,10 @@ struct ModelPicker: View {
         .font(.ui(.body))
         .frame(height: Self.height)
         .onAppear { searching = true }
+        // The right column's rows are the lit model's or agent's: a row lit
+        // there by its place would light a row of another list.
+        .onChange(of: litModel) { litSide = nil }
+        .onChange(of: litAgent) { litSide = nil }
     }
 
     // MARK: - What is shown
@@ -100,11 +104,18 @@ struct ModelPicker: View {
     private var models: [ModelChoice] { view?.models ?? [] }
     private var older: [ModelChoice] { models.filter(\.older) }
 
+    /// The search's words, lowercased; empty while nothing but spaces is
+    /// typed.
+    private var words: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
+    /// Whether the middle lists what a search finds rather than the newest
+    /// models and the "Older models" row.
+    private var filtering: Bool { !words.isEmpty }
+
     /// The model rows in order: with a search, every model that matches
     /// it; without, the newest of each line and, once opened, the older.
     private var modelRows: [ModelChoice] {
-        let words = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard words.isEmpty else {
+        guard !filtering else {
+            let words = words
             return models.filter {
                 $0.displayName.lowercased().contains(words) || $0.description.lowercased().contains(words)
                     || $0.value.lowercased().contains(words)
@@ -117,7 +128,7 @@ struct ModelPicker: View {
     /// row among them.
     private var modelIds: [String] {
         let rows = modelRows.map(\.value)
-        return query.isEmpty && !older.isEmpty ? rows + [Self.olderRow] : rows
+        return !filtering && !older.isEmpty ? rows + [Self.olderRow] : rows
     }
 
     /// The model whose efforts show: the one lit, else the current one.
@@ -384,7 +395,7 @@ struct ModelPicker: View {
             }
             .id(choice.value)
         }
-        if query.isEmpty, !older.isEmpty {
+        if !filtering, !older.isEmpty {
             PickerRow(
                 selected: false, lit: litModel == Self.olderRow, enabled: true, check: false,
                 hover: {
@@ -405,7 +416,7 @@ struct ModelPicker: View {
             }
             .id(Self.olderRow)
         }
-        if !query.isEmpty, modelRows.isEmpty {
+        if filtering, modelRows.isEmpty {
             Text("No matching models").foregroundStyle(Palette.textSecondary).padding(8)
         }
     }

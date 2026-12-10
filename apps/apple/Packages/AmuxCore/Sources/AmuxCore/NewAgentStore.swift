@@ -85,6 +85,10 @@ public final class NewAgentStore {
     /// both providers after a listing leaves the listing's answer current.
     @ObservationIgnored private var offerAsks = 0
     @ObservationIgnored private var offerAsked: [String: Int] = [:]
+    /// Each provider's preview, with the catalogue ask it was built from: a
+    /// picker reads a hovered provider's many times a draw, and building it
+    /// crosses into the runtime. A newer ask's answer builds it again.
+    @ObservationIgnored private var previews: [String: (ask: Int, view: SettingsView)] = [:]
     /// Whether the chosen machine could be reached when last told.
     @ObservationIgnored private var machineOnline: Bool?
     /// Whether the person has picked the agent since the screen opened, so
@@ -337,9 +341,12 @@ public final class NewAgentStore {
     /// Nil until the host has said what it offers.
     public func preview(provider candidate: String) -> SettingsView? {
         if candidate == provider { return settings }
-        guard case .offered(let catalogue)? = offers[candidate] else { return nil }
-        return Bridge.newAgentSettings(
+        guard case .offered(let catalogue)? = offers[candidate], let ask = offerAsked[candidate] else { return nil }
+        if let kept = previews[candidate], kept.ask == ask { return kept.view }
+        let view = Bridge.newAgentSettings(
             catalogue: catalogue, chosen: NewAgentChoices(model: nil, effort: nil, permission: nil, mode: nil))
+        previews[candidate] = (ask, view)
+        return view
     }
 
     public func choose(_ pick: NewAgentPick) {

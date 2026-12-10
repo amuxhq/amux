@@ -1,11 +1,12 @@
 import AmuxDesign
+import AmuxWords
 import SwiftUI
 import UIKit
 
 /// One row of a ``MenuButton``'s menu.
 struct MenuItem {
     let title: String
-    var systemImage: String?
+    var icon: AmuxIcon?
     /// A second line under the title.
     var subtitle: String?
     var destructive = false
@@ -113,7 +114,7 @@ private struct MenuTrigger: UIViewRepresentable {
         button.accessibilityIdentifier = identifier
         button.menu = UIMenu(children: items.map { item in
             let action = UIAction(
-                title: item.title, image: item.systemImage.flatMap { UIImage(systemName: $0) },
+                title: item.title, image: item.icon?.uiImage(size: 22),
                 attributes: UIMenuElement.Attributes(item.destructive ? [.destructive] : [])
                     .union(item.disabled ? [.disabled] : []),
                 state: item.chosen ? .on : .off
@@ -121,5 +122,15 @@ private struct MenuTrigger: UIViewRepresentable {
             action.subtitle = item.subtitle
             return action
         })
+    }
+}
+
+extension AmuxIcon {
+    /// The icon for UIKit, as a template image `size` points square: for the
+    /// leaves, whose menus and cells take a `UIImage`.
+    @MainActor
+    func uiImage(size: CGFloat) -> UIImage {
+        UIImage(cgImage: cgImage(size: size), scale: Self.pixelsPerPoint, orientation: .up)
+            .withRenderingMode(.alwaysTemplate)
     }
 }

@@ -40,6 +40,9 @@ pub struct RowFacts {
     /// The agent's device by name, for a turn's line to say which is away;
     /// None where the chat does not name it.
     pub host: Option<String>,
+    /// How long the step carrying the live mark has been at work, said on
+    /// its line: the chat's one live line is that step's.
+    pub live_time: Option<String>,
 }
 
 /// The line a group of subagents draws at its first call.
@@ -58,6 +61,7 @@ impl Default for RowFacts {
             opened: None,
             group: None,
             host: None,
+            live_time: None,
         }
     }
 }

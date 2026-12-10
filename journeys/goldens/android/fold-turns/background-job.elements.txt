@@ -1,0 +1,9 @@
+shell |  |  | 0,0,411,923
+chat |  |  | 0,0,411,923
+chat.overview | Back to the chat, tour, BACKGROUND, 1, CHANGES |  | 0,0,411,923
+chat.overview.close | Back to the chat |  | 8,66,40,40
+chat.place | Device, desk, Directory, /private/tmp/amux-android-journey/net/desk/work, Address, tour/desk |  | 16,126,379,91
+chat.overview.job.0 | <volatile>
+chat.overview.job.0.stop | scripts/nightly, <t> |  | 0,272,411,48
+chat.overview.changes.error | Could not list changed files: the folder is not in a git repository, Retry |  | 16,385,379,48
+chat.overview.changes.retry | Retry |  | 329,389,67,40

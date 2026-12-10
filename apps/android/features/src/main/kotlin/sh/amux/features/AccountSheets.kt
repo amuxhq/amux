@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.design.backdrop
 import sh.amux.design.ThumbTarget
 import androidx.compose.foundation.layout.heightIn
@@ -24,10 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -965,7 +963,7 @@ fun AccountSwitcherContent(
                 }
                 if (account.selected) {
                     Icon(
-                        imageVector = Icons.Outlined.Check,
+                        icon = AmuxIcon.Check,
                         contentDescription = selectedDesc,
                         tint = colors.ink,
                         modifier = Modifier.size(IconSize.Row),
@@ -979,7 +977,7 @@ fun AccountSwitcherContent(
         }
 
         AmuxActionRow(
-            icon = Icons.Outlined.PersonAdd,
+            icon = AmuxIcon.UserPlus,
             label = stringResource(
                 if (accounts.isEmpty()) R.string.accounts_sign_in else R.string.accounts_add,
             ),
@@ -990,7 +988,7 @@ fun AccountSwitcherContent(
         AmuxHairline(modifier = Modifier.padding(vertical = Space.xs))
 
         AmuxActionRow(
-            icon = Icons.Outlined.Settings,
+            icon = AmuxIcon.Settings,
             label = stringResource(R.string.accounts_settings),
             onClick = onOpenSettings,
             modifier = Modifier.testTag(TestTags.ACCOUNTS_SETTINGS),

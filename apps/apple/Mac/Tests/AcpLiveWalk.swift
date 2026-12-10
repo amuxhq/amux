@@ -76,8 +76,8 @@ final class AcpLiveWalk: XCTestCase {
         starting.choose(provider: agent)
         starting.choose(directory: daemon.home.appending(path: "src/amux").path)
         try await until("what \(agent) offers", within: 60) { starting.offer == .offered }
-        starting.prompt = "Run the shell command `ls` in the current folder with your shell tool, then reply with just the word done."
-        XCTAssertTrue(stores.startAgent())
+        starting.message = Draft(words: "Run the shell command `ls` in the current folder with your shell tool, then reply with just the word done.", attachments: [])
+        XCTAssertTrue(stores.startAgent(first: starting.message, files: starting.files))
         try await until("\(agent) started", within: 60) { stores.newAgent.created != nil }
         let key = try XCTUnwrap(stores.newAgent.created)
         model.started(key)
@@ -121,7 +121,7 @@ final class AcpLiveWalk: XCTestCase {
         try await keep(stage, "mac-live-\(agent)-settings")
 
         // A prompt on the new settings is answered.
-        chat.draft = "Reply with just the word ok."
+        chat.message = Draft(words: "Reply with just the word ok.", attachments: [])
         chat.send()
         try await until("the second reply", within: 240) {
             chat.frame?.composer.activity == nil && Self.said(chat, "ok")

@@ -46,7 +46,7 @@ struct AskCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Icon(asks ? "message-circle-question" : "shield", size: 14)
+                Icon(asks ? .messageCircleQuestion : .shield, size: 14)
                     .foregroundStyle(asks ? Palette.question : Palette.you)
                 Text(ChatWords.headline(card)).foregroundStyle(Palette.textSecondary)
                 Spacer()
@@ -289,7 +289,7 @@ struct AskCardView: View {
                                     Button(ChatWords.button(card.choices[index])) { send(.choose(UInt32(index))) }
                                 }
                             } label: {
-                                Icon("chevron-down", size: 12)
+                                Icon(.chevronDown, size: 12)
                                     .foregroundStyle(Palette.onPrimary)
                                     .frame(width: 26, height: 28)
                                     .background(
@@ -467,10 +467,10 @@ private struct Question: View {
         .font(.ui(.body))
     }
 
-    private func mark(_ number: UInt32) -> String {
+    private func mark(_ number: UInt32) -> AmuxIcon {
         let on = picked.contains(number)
-        if question.multiSelect { return on ? "square-check" : "square" }
-        return on ? "circle-dot" : "circle"
+        if question.multiSelect { return on ? .squareCheck : .square }
+        return on ? .circleDot : .circle
     }
 }
 

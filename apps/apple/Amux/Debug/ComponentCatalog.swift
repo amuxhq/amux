@@ -532,19 +532,17 @@ enum ComponentCatalog {
                      draft: "> The pairing errors all come from one table in the\n> wire crate, so they can share one string.\n\nYes, but keep **each code** distinct, and rename `PairError` to *match*."),
             composer("draft", height: 220, frame: ScriptedChat.frame(phase: .idle),
                      draft: "Please tighten the retry path and keep the error visible.") {
-                $0.attach(F.photoData, name: "screen.jpg", mime: "image/jpeg", image: true)
+                DraftFieldHandle().attach(F.photoData, name: "screen.jpg", mime: "image/jpeg", image: true, to: $0)
             },
-            // Each file's name wraps rather than losing its extension, its
-            // size under it, each remove mark a thumb's target. One after the
-            // other: two attached together land in whichever order they finish.
+            // Each file's name cut in its middle so its extension stays, each
+            // chip among the words, each remove mark a thumb's target.
             composer("attachments-large-text", height: 760, frame: ScriptedChat.frame(phase: .idle),
                      size: .accessibility3) { model in
-                Task {
-                    await model.attach(
-                        Data("# Pairing errors\n".utf8), name: "pairing-errors-before-and-after.md",
-                        mime: "text/plain", image: false)?.value
-                    _ = model.attach(Data("relay up\n".utf8), name: "relay.log", mime: "text/plain", image: false)
-                }
+                let field = DraftFieldHandle()
+                field.attach(
+                    Data("# Pairing errors\n".utf8), name: "pairing-errors-before-and-after.md",
+                    mime: "text/plain", image: false, to: model)
+                field.attach(Data("relay up\n".utf8), name: "relay.log", mime: "text/plain", image: false, to: model)
             },
             composer("working", height: 190, rows: [F.runningCommand], frame: ScriptedChat.frame(
                 phase: .working,
@@ -647,8 +645,10 @@ enum ComponentCatalog {
             composer("slash", height: 460, frame: ScriptedChat.frame(kind: .claude), draft: "/c",
                      settings: F.withCommands),
             composer("pasted-text", height: 220, frame: ScriptedChat.frame(phase: .idle)) { model in
-                model.type("Why does this fail? ")
-                model.type("Why does this fail? " + (1...14).map { "error[E0308]: mismatched types at line \($0)" }.joined(separator: "\n"))
+                let log = (1...14).map { "error[E0308]: mismatched types at line \($0)" }.joined(separator: "\n")
+                model.compose(Draft(parts: [
+                    .text("Why does this fail? "), .attachment(.text(name: String(localized: "Pasted text"), text: log)),
+                ]))
             },
             composer("usage-blocked", height: 200, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
                 usage: UsageView(blocked: true, windows: [UsageWindowView(label: .weekly(model: nil), usedPercent: 100, resetsAtMs: nil, state: .blocked)], credits: nil, limitNotice: LimitNotice(label: .weekly(model: nil), resetsAtMs: nil)))),

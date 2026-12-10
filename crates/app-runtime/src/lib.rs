@@ -35,7 +35,9 @@ pub use ui_runtime::{CHAT_CAP, OpenError};
 use ui_runtime::{Fleet, Window};
 use ui_state::AgentKey;
 use ui_view::{FamilyHeader, FleetCard, FleetView, Repository, SettleWarning};
-use values::{AgentAct, Directories, Directory, HostProvider, NewAgent};
+use values::{
+    AgentAct, Directories, Directory, FirstTrouble, HostProvider, NewAgent, StartedAgent,
+};
 pub use values::{FleetDelta, HostView};
 use wire::{DumpRequest, Filing};
 
@@ -278,30 +280,42 @@ impl AppRuntime {
     /// Starts an agent on a host and returns it as the fleet names it: an
     /// agent of the program the person picked, which the host starts as it
     /// starts that program. What is not picked is the host's remembered
-    /// pick, else the program's own default.
-    pub async fn create_agent(&self, agent: &NewAgent) -> Result<AgentKey, RpcError> {
+    /// pick, else the program's own default. Its first message goes with it
+    /// (see [`ui_runtime::Fleet::start`]); what of the message could not go
+    /// is the agent's draft by the time this returns, and the result says
+    /// why.
+    pub async fn create_agent(&self, agent: &NewAgent) -> Result<StartedAgent, RpcError> {
         let chosen = ui_view::NewAgentChoices {
             model: agent.model.clone(),
             effort: agent.effort.clone(),
             permission: agent.permission.clone(),
             mode: agent.mode.clone(),
         };
-        let created = self
-            .client
-            .host(&agent.host_id)
-            .agents()
-            .create(wire::CreateAgentRequest {
-                agent_id: ui_runtime::inputs::input_id(),
-                name: Some(agent.name.clone()).filter(|name| !name.is_empty()),
-                folder: agent.folder.clone(),
-                new_workspace: agent.new_worktree,
-                // A value is present here only because the person picked it.
-                remember_model: agent.model.is_some(),
-                remember_effort: agent.effort.is_some(),
-                ..ui_view::create_request(&agent.provider, &chosen)
-            })
+        let request = wire::CreateAgentRequest {
+            agent_id: ui_runtime::inputs::input_id(),
+            name: Some(agent.name.clone()).filter(|name| !name.is_empty()),
+            folder: agent.folder.clone(),
+            new_workspace: agent.new_worktree,
+            // A value is present here only because the person picked it.
+            remember_model: agent.model.is_some(),
+            remember_effort: agent.effort.is_some(),
+            ..ui_view::create_request(&agent.provider, &chosen)
+        };
+        let started = self
+            .fleet
+            .start(&agent.host_id, request, first_message(agent))
             .await?;
-        Ok(ui_state::agent_key(&created))
+        Ok(StartedAgent {
+            agent: ui_state::agent_key(&started.agent),
+            trouble: started.trouble.map(|trouble| match trouble {
+                ui_runtime::FirstTrouble::NotStored { name, why } => {
+                    FirstTrouble::NotStored { name, why }
+                }
+                ui_runtime::FirstTrouble::Rejected(refusal) => FirstTrouble::Rejected(refusal),
+                ui_runtime::FirstTrouble::NotConfirmed => FirstTrouble::NotConfirmed,
+                ui_runtime::FirstTrouble::Failed(why) => FirstTrouble::Failed(why),
+            }),
+        })
     }
 
     /// What a provider offers on a host with no agent running: the models,
@@ -524,5 +538,33 @@ async fn watch_fleet(fleet: Weak<Fleet>, changes: Arc<Coalescer<AgentKey>>) {
                 }
             }
         }
+    }
+}
+
+/// A new agent's first message as the shared start takes it: its words with
+/// each attachment marked among them, and the bytes of each file it names.
+/// A file the message no longer names is left behind.
+fn first_message(agent: &NewAgent) -> ui_runtime::FirstMessage {
+    let Some(first) = &agent.first else {
+        return ui_runtime::FirstMessage::default();
+    };
+    let (text, attachments) = first.to_prompt();
+    let files = attachments
+        .iter()
+        .filter_map(|attachment| match &attachment.of {
+            Some(wire::attachment::Of::Image(blob) | wire::attachment::Of::File(blob)) => {
+                let held = agent.files.iter().find(|file| file.hash == blob.hash)?;
+                Some(ui_runtime::HeldFile {
+                    blob: blob.clone(),
+                    bytes: held.bytes.clone(),
+                })
+            }
+            _ => None,
+        })
+        .collect();
+    ui_runtime::FirstMessage {
+        text,
+        attachments,
+        files,
     }
 }

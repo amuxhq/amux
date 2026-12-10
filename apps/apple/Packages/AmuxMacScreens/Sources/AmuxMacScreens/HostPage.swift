@@ -156,7 +156,7 @@ private struct AddressLine: View {
             Spacer(minLength: 12)
             if hovering || copied {
                 Button(action: copy) {
-                    Icon(copied ? "check" : "copy", size: 14)
+                    Icon(copied ? .check : .copy, size: 14)
                         .foregroundStyle(Palette.textSecondary)
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())

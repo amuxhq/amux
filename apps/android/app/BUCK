@@ -53,7 +53,6 @@ DEPS = [
     "//third-party/android:androidx-fragment",
     "//third-party/android:androidx-compose-ui",
     "//third-party/android:androidx-compose-material3",
-    "//third-party/android:androidx-compose-material-icons-extended",
     "//third-party/android:androidx-activity-compose",
     "//third-party/android:androidx-core-ktx",
     "//third-party/android:androidx-lifecycle-process",
@@ -378,4 +377,11 @@ robolectric_capture(
         "amux.storybook.filter": read_config("amux", "android_storybook_filter", ""),
     },
     output_property = "amux.storybook.out",
+)
+
+# The Kotlin sources at their paths in the checkout, for the repository
+# checks that read them (the root BUCK's icons-check).
+amux_files(
+    name = "kotlin",
+    srcs = glob(["src/**/*.kt"]),
 )

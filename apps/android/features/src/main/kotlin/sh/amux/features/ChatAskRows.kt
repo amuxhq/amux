@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.design.AmuxShapes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -10,11 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,7 +76,7 @@ internal fun AskRowView(
             }
             GridRow(
                 kindTag = "plan",
-                glyph = Icons.Outlined.Checklist,
+                glyph = AmuxIcon.ListChecks,
                 accented = isOpen,
                 rail = rail,
                 verb = verb,
@@ -130,7 +127,7 @@ internal fun AskRowView(
             val fieldsSummary = ask.fields.takeIf { it.isNotEmpty() }?.joinToString(", ")
             GridRow(
                 kindTag = "form",
-                glyph = Icons.Outlined.Checklist,
+                glyph = AmuxIcon.ListChecks,
                 accented = ask.resolution == Resolution.OPEN,
                 rail = rail,
                 verb = verb,
@@ -152,7 +149,7 @@ internal fun AskRowView(
             val detail = listOf(ask.message, ask.url).filter { it.isNotEmpty() }.joinToString("\n")
             GridRow(
                 kindTag = "link",
-                glyph = Icons.Outlined.Link,
+                glyph = AmuxIcon.Link,
                 accented = ask.resolution == Resolution.OPEN,
                 rail = rail,
                 verb = verb,
@@ -185,7 +182,7 @@ internal fun AskRowView(
             }.orEmpty()
             GridRow(
                 kindTag = "grant",
-                glyph = Icons.Outlined.Lock,
+                glyph = AmuxIcon.Lock,
                 accented = ask.resolution == Resolution.OPEN,
                 rail = rail,
                 verb = verb,
@@ -259,7 +256,7 @@ private fun AskQuestionsRowView(
 
     GridRow(
         kindTag = "question",
-        glyph = Icons.AutoMirrored.Outlined.HelpOutline,
+        glyph = AmuxIcon.CircleHelp,
         accented = resolution == Resolution.OPEN,
         rail = rail,
         verb = verb,

@@ -13,6 +13,8 @@
 
 
 
+
+
     Read every crate's README and check their links.                                                 hh:mm
 
 
@@ -22,10 +24,8 @@
 
     Every README is read; checking their links now.
 
-  ● Check every README's links
+  ● Check every README's links · <t>
   │   $ scripts/check-links crates/*/README.md
-
-    Working · <t>
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message quiet                                                                                        │

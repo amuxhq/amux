@@ -7,9 +7,16 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import kotlin.math.PI
+import kotlin.math.cos
 
 /**
  * Set to `true` during deterministic storybook/golden captures so blinking
@@ -70,4 +77,48 @@ object Motion {
     @Composable
     fun <T> quickAnimationSpec(): FiniteAnimationSpec<T> =
         quickSpec(reducedMotion = isReducedMotion())
+}
+
+/**
+ * The breath of a mark that says something is at work: a level from 0 to 1
+ * on a 1.4-second cycle, the Mac's own.
+ *
+ * Every mark on screen reads one clock, the frame's time, so a list of
+ * working rows breathes together rather than out of step, and the level
+ * moves 15 times a second rather than at the display's rate.
+ *
+ * It keeps its own clock rather than running as an animation: Android scales
+ * every animation by the animator duration scale, and at 0 (Remove
+ * animations) an endless one stands still, which would say nothing is
+ * happening. A reader who asked for less motion still sees the mark fade;
+ * what it must not do then is move or swell. Only in front of a camera is
+ * there no breath, and the mark is drawn still.
+ */
+object Breath {
+    const val CycleMs: Long = 1_400L
+    private const val StepMs: Long = 1_000L / 15
+
+    /** Where the breath is at [timeMs]: 1 at its fullest, 0 at its faintest. */
+    fun level(timeMs: Long): Float {
+        val stepped = timeMs - timeMs % StepMs
+        val phase = (stepped % CycleMs).toFloat() / CycleMs
+        return 0.5f + 0.5f * cos(phase * 2f * PI.toFloat())
+    }
+}
+
+/**
+ * The breath as it moves, to read in a draw block only, so a breathing mark
+ * redraws without recomposing what is around it; null in front of a camera,
+ * where the mark holds still.
+ */
+@Composable
+fun rememberBreath(): State<Float>? {
+    if (LocalAmuxPhotographed.current) return null
+    val level = remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(level) {
+        while (true) {
+            withInfiniteAnimationFrameMillis { frameMs -> level.floatValue = Breath.level(frameMs) }
+        }
+    }
+    return level
 }

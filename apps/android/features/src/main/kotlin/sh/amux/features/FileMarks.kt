@@ -1,6 +1,7 @@
 package sh.amux.features
 
 import androidx.compose.material3.Text
+import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -57,6 +58,7 @@ internal fun FileMarkedText(
     textAlign: TextAlign? = null,
     overflow: TextOverflow = TextOverflow.Clip,
     maxLines: Int = Int.MAX_VALUE,
+    inlineContent: Map<String, InlineTextContent> = emptyMap(),
 ) {
     val marks = remember(text) { text.fileMarks() }
     var laidOut by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -68,6 +70,7 @@ internal fun FileMarkedText(
         textAlign = textAlign,
         overflow = overflow,
         maxLines = maxLines,
+        inlineContent = inlineContent,
         onTextLayout = { if (marks.isNotEmpty()) laidOut = it },
         modifier = if (marks.isEmpty()) {
             modifier

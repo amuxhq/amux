@@ -755,8 +755,15 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_bridge() 
     // turn opened by its id splices its work in under its line.
     let feed = phone.open_chat(&phone.profile, agent.clone()).unwrap();
     let line = "turn-line:2";
-    phone.until("the second turn's line", || {
-        phone.chat(&feed, |held| held.keys.iter().any(|key| key == line))
+    // Every turn folded, the last too: until its end reaches this chat its
+    // work is drawn whole, then folds under its line, which would move the
+    // rows the comparison below holds still.
+    phone.until("the turns' lines", || {
+        phone.chat(&feed, |held| {
+            [line, "turn-line:3"]
+                .iter()
+                .all(|wanted| held.keys.iter().any(|key| key == wanted))
+        })
     });
     let folded = phone.chat(&feed, |held| held.keys.clone());
     feed.toggle_turn(2);

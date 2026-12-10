@@ -42,7 +42,7 @@ public struct DeleteSheet: View {
         let discards = DeleteWords.discards(warning)
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top, spacing: 14) {
-                Icon("trash-2", size: 18)
+                Icon(.trash2, size: 18)
                     .foregroundStyle(Palette.textSecondary)
                     .frame(width: 36, height: 36)
                     // A quiet fill that reads on the sheet's raised ground, as the

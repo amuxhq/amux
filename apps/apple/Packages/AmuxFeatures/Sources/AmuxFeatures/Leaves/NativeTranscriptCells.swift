@@ -108,17 +108,8 @@ final class IOSFeedTheme {
         self.hairlineHeight = design.metrics.hairline
         self.controlRadius = design.metrics.controlRadius
 
-        let traits = UITraitCollection(preferredContentSizeCategory: Self.uiCategory(dynamicTypeSize))
-
-        func scaled(_ role: Design.Role, weightOverride: UIFont.Weight? = nil, italic: Bool = false) -> UIFont {
-            let spec = design.spec(role)
-            let base = Self.makeFont(
-                family: spec.family,
-                size: spec.size,
-                weight: weightOverride ?? Self.uiWeight(spec.weight),
-                italic: italic)
-            return UIFontMetrics(forTextStyle: Self.uiTextStyle(spec.relativeTo))
-                .scaledFont(for: base, compatibleWith: traits)
+        func scaled(_ role: Design.Role, italic: Bool = false) -> UIFont {
+            design.uiFont(role, at: dynamicTypeSize, italic: italic)
         }
 
         self.bodyFont = scaled(.body)
@@ -131,14 +122,17 @@ final class IOSFeedTheme {
         self.sectionTitleFont = scaled(.sectionTitle)
         self.monoFont = scaled(.mono)
         self.monoSmallFont = scaled(.monoSmall)
-        // Inline code in the words' own size, unlike a block of it.
+        // Inline code a step under the words around it: its lowercase stands
+        // taller than theirs at one size. Scaled with the words, not as a
+        // block of code is.
         let body = design.spec(.body)
-        let inlineCodeFont = UIFontMetrics(forTextStyle: Self.uiTextStyle(body.relativeTo)).scaledFont(
-            for: Self.makeFont(family: design.faces.mono, size: body.size, weight: .regular, italic: false),
+        let traits = UITraitCollection(preferredContentSizeCategory: Design.category(dynamicTypeSize))
+        let inlineCodeFont = UIFontMetrics(forTextStyle: Design.style(body.relativeTo)).scaledFont(
+            for: Faces.font(family: design.faces.mono, size: design.spec(.mono).size, weight: .regular, italic: false),
             compatibleWith: traits)
 
         func scaledHeading(size: CGFloat, style: UIFont.TextStyle) -> UIFont {
-            let base = Self.makeFont(family: design.faces.display, size: size, weight: .semibold, italic: false)
+            let base = Faces.font(family: design.faces.display, size: size, weight: .semibold, italic: false)
             return UIFontMetrics(forTextStyle: style).scaledFont(for: base, compatibleWith: traits)
         }
         self.heading1Font = scaledHeading(size: 21, style: .title3)
@@ -218,75 +212,6 @@ final class IOSFeedTheme {
         }
         return out
     }
-
-    private static func makeFont(family: String, size: CGFloat, weight: UIFont.Weight, italic: Bool) -> UIFont {
-        var traits: [UIFontDescriptor.TraitKey: Any] = [.weight: weight]
-        var symbolic: UIFontDescriptor.SymbolicTraits = []
-        if italic { symbolic.insert(.traitItalic) }
-        if !symbolic.isEmpty { traits[.symbolic] = symbolic.rawValue }
-        let desc = UIFontDescriptor(fontAttributes: [
-            .family: family,
-            .traits: traits,
-        ])
-        let candidate = UIFont(descriptor: desc, size: size)
-        if candidate.familyName.caseInsensitiveCompare(family) == .orderedSame {
-            return candidate
-        }
-        let sys = UIFont.systemFont(ofSize: size, weight: weight)
-        if italic, let italicDesc = sys.fontDescriptor.withSymbolicTraits(.traitItalic) {
-            return UIFont(descriptor: italicDesc, size: size)
-        }
-        return sys
-    }
-
-    private static func uiWeight(_ weight: Font.Weight) -> UIFont.Weight {
-        switch weight {
-        case .ultraLight: .ultraLight
-        case .thin: .thin
-        case .light: .light
-        case .medium: .medium
-        case .semibold: .semibold
-        case .bold: .bold
-        case .heavy: .heavy
-        case .black: .black
-        default: .regular
-        }
-    }
-
-    private static func uiTextStyle(_ style: Font.TextStyle) -> UIFont.TextStyle {
-        switch style {
-        case .largeTitle: .largeTitle
-        case .title: .title1
-        case .title2: .title2
-        case .title3: .title3
-        case .headline: .headline
-        case .subheadline: .subheadline
-        case .body: .body
-        case .callout: .callout
-        case .footnote: .footnote
-        case .caption: .caption1
-        case .caption2: .caption2
-        default: .body
-        }
-    }
-
-    private static func uiCategory(_ size: DynamicTypeSize) -> UIContentSizeCategory {
-        switch size {
-        case .xSmall: .extraSmall
-        case .small: .small
-        case .medium: .medium
-        case .large: .large
-        case .xLarge: .extraLarge
-        case .xxLarge: .extraExtraLarge
-        case .xxxLarge: .extraExtraExtraLarge
-        case .accessibility1: .accessibilityMedium
-        case .accessibility2: .accessibilityLarge
-        case .accessibility3: .accessibilityExtraLarge
-        case .accessibility4: .accessibilityExtraExtraLarge
-        case .accessibility5: .accessibilityExtraExtraExtraLarge
-        @unknown default: .large
-        }
-    }
 }
 
 // MARK: - Reported Element Helper
@@ -300,14 +225,15 @@ private func makeReported(
     in cell: UICollectionViewCell,
     prefix: String?,
     includeGeometry: Bool,
+    rect: CGRect? = nil,
     into out: inout [IdentifiedElement]
 ) {
     if let prefix, !identifier.hasPrefix(prefix) { return }
     let frame: CGRect
     if includeGeometry, let view, view.window != nil {
-        frame = view.convert(view.bounds, to: nil)
+        frame = view.convert(rect ?? view.bounds, to: nil)
     } else if includeGeometry, let view {
-        frame = view.convert(view.bounds, to: cell.contentView)
+        frame = view.convert(rect ?? view.bounds, to: cell.contentView)
     } else {
         frame = .zero
     }
@@ -481,25 +407,46 @@ final class IOSSelectableTextView: UITextView, UITextViewDelegate {
 
     var storage: NSTextStorage { tkStorage }
 
-    /// A tap on a file opens it here; any other link is the system's.
+    /// Opens what a chip or a picture among the words names.
+    var openChip: ((AttachmentView) -> Void)?
+
+    /// A tap on a file opens it here, and a tap on a chip or a picture shows
+    /// what it names; any other link is the system's.
     func textView(
         _ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction
     ) -> UIAction? {
+        if case .textAttachment(let attachment) = textItem.content {
+            guard let view = Self.opened(attachment), let openChip else { return nil }
+            return UIAction { _ in openChip(view) }
+        }
         guard let file = Self.file(textItem) else { return defaultAction }
         return UIAction { [weak self] _ in self?.fileOpening?.open(file: file) }
     }
 
+    private static func opened(_ attachment: NSTextAttachment) -> AttachmentView? {
+        if let chip = attachment as? IOSAttachmentChip { return chip.opens ? chip.view : nil }
+        if let picture = attachment as? IOSPictureAttachment { return .image(picture.blob) }
+        return nil
+    }
+
+    /// Where each chip and picture among the words is drawn, in this view.
+    func attachmentFrames() -> [(view: AttachmentView, frame: CGRect)] {
+        tkLayout.attachmentBoxes(in: tkContainer).map { ($0.view, $0.box.offsetBy(dx: textContainerInset.left, dy: textContainerInset.top)) }
+    }
+
     /// Holding a file offers its path: the URL its text carries is this
-    /// app's own and means nothing elsewhere.
+    /// app's own and means nothing elsewhere. Holding a chip offers
+    /// nothing: a tap opens it.
     func textView(
         _ textView: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu
     ) -> UITextItem.MenuConfiguration? {
+        if case .textAttachment = textItem.content { return nil }
         guard let file = Self.file(textItem) else { return .init(menu: defaultMenu) }
         return .init(menu: UIMenu(children: [
-            UIAction(title: String(localized: "Open File"), image: UIImage(systemName: "doc.text")) { [weak self] _ in
+            UIAction(title: String(localized: "Open File"), image: AmuxIcon.fileText.uiImage(size: 22)) { [weak self] _ in
                 self?.fileOpening?.open(file: file)
             },
-            UIAction(title: String(localized: "Copy Path"), image: UIImage(systemName: "doc.on.doc")) { _ in
+            UIAction(title: String(localized: "Copy Path"), image: AmuxIcon.copy.uiImage(size: 22)) { _ in
                 UIPasteboard.general.string = file.path
             },
         ]))
@@ -536,15 +483,15 @@ final class IOSSelectableTextView: UITextView, UITextViewDelegate {
         var view: UIView? = superview
         while let current = view, !(current is IOSMessageActionsProviding) { view = current.superview }
         guard let actions = (view as? IOSMessageActionsProviding)?.messageActions else { return nil }
-        let words = (tkStorage.string as NSString).substring(with: range)
+        let words = tkStorage.attributedSubstring(from: range).wordsWithChips
         var own: [UIMenuElement] = []
         if let reply = actions.reply() {
             own.append(UIAction(
-                title: String(localized: "Reply"), image: UIImage(systemName: "arrowshape.turn.up.left")
+                title: String(localized: "Reply"), image: AmuxIcon.reply.uiImage(size: 22)
             ) { _ in reply(words) })
         }
         own.append(UIAction(
-            title: String(localized: "Copy Message"), image: UIImage(systemName: "doc.on.doc")
+            title: String(localized: "Copy Message"), image: AmuxIcon.copy.uiImage(size: 22)
         ) { _ in actions.copyMessage() })
         return UIMenu(children: [UIMenu(options: .displayInline, children: own)] + suggestedActions)
     }
@@ -596,9 +543,8 @@ private func makeUILabel(
 }
 
 @MainActor
-private func sfSymbol(_ name: String, pointSize: CGFloat, weight: UIImage.SymbolWeight) -> UIImage? {
-    let cfg = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
-    return UIImage(systemName: name, withConfiguration: cfg)
+private func glyphImage(_ icon: AmuxIcon, pointSize: CGFloat) -> UIImage {
+    icon.uiImage(size: (pointSize * 1.3).rounded())
 }
 
 // MARK: - Native Prose Subviews (RichText, CodeBlock, Quote, Table, Rule, Attachments)
@@ -1149,251 +1095,372 @@ final class IOSProseBlockListView: UIView {
 
 // MARK: - Native Attachment Chip & Image Card
 
+// MARK: - A message's attachments
+
+extension IOSFeedTheme {
+    /// Chips and pictures among a message's words, in the words' face.
+    var chipStyle: ChipStyle {
+        ChipStyle(
+            words: bodyFont, ink: inkColor, muted: inkMutedColor, faint: inkFaintColor, fill: raisedColor,
+            border: hairlineColor, waiting: sunkenColor)
+    }
+}
+
+/// What a message's attachments read and open in a chat.
 @MainActor
-private final class IOSAttachmentChipView: UIView {
-    private let iconView = UIImageView()
-    private let thumbView = UIImageView()
-    private let label = UILabel()
-    private var onTap: (() -> Void)?
-    private var theme: IOSFeedTheme = IOSFeedTheme.of(design: .app, dynamicTypeSize: .large)
-    private var hasThumb = false
-    private(set) var chipLabel = ""
+struct IOSMessageLinks {
+    let bytes: @MainActor (BlobRef) -> Data?
+    let failed: @MainActor (BlobRef) -> Bool
+    let open: @MainActor (AttachmentView) -> Void
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        layer.borderWidth = 1
-        iconView.contentMode = .scaleAspectFit
-        thumbView.contentMode = .scaleAspectFill
-        thumbView.clipsToBounds = true
-        thumbView.layer.cornerRadius = 6
-        thumbView.layer.cornerCurve = .continuous
-        thumbView.isHidden = true
-        label.numberOfLines = 1
-        label.lineBreakMode = .byTruncatingMiddle
-        addSubview(iconView)
-        addSubview(thumbView)
-        addSubview(label)
-        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
-        addGestureRecognizer(tap)
+    /// A weak hold on the chat: a cell kept past it opens nothing.
+    static func of(_ model: ChatModel) -> IOSMessageLinks {
+        IOSMessageLinks(
+            bytes: { [weak model] in model?.bytes(of: $0) },
+            failed: { [weak model] in model?.fetchFailed(of: $0) ?? false },
+            open: { [weak model] view in
+                switch view {
+                case .image(let blob), .file(let blob): model?.open(attachment: blob)
+                case .sentReview(_, let review, let text): model?.open(round: SentRound(sent: review, text: text))
+                case .text, .page, .empty: break
+                }
+            })
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
-
-    func configure(
-        view: AttachmentView, model: ChatModel, theme: IOSFeedTheme
-    ) {
-        self.theme = theme
-        backgroundColor = theme.raisedColor
-        layer.borderColor = theme.hairlineColor.cgColor
-
-        chipLabel = ChatWords.chip(view)
-        let (name, detail) = ChatWords.chipParts(view)
-        let text = detail.isEmpty ? name : "\(name) · \(detail)"
-        label.font = theme.captionFont
-        label.textColor = theme.inkMutedColor
-        label.text = text
-
-        if case .image(let blob) = view,
-           let cg = Thumbnail.made(blob.hash) ?? model.bytes(of: blob).flatMap({ Thumbnail.make($0, hash: blob.hash)?.value })
-        {
-            hasThumb = true
-            thumbView.isHidden = false
-            iconView.isHidden = true
-            thumbView.image = UIImage(cgImage: cg)
-        } else {
-            hasThumb = false
-            thumbView.isHidden = true
-            iconView.isHidden = false
-            iconView.image = sfSymbol(ChatWords.chipGlyph(view), pointSize: 12, weight: .medium)
-            iconView.tintColor = theme.inkMutedColor
-        }
-
+    /// Whether a tap on an attachment shows what it names.
+    static func opens(_ view: AttachmentView) -> Bool {
         switch view {
-        case .image(let blob), .file(let blob):
-            onTap = { [weak model] in model?.open(attachment: blob) }
-        case .sentReview(_, let review, let text):
-            onTap = { [weak model] in model?.open(round: SentRound(sent: review, text: text)) }
-        default:
-            onTap = nil
-        }
-
-        isAccessibilityElement = true
-        accessibilityIdentifier = "chat.attachment"
-        accessibilityLabel = chipLabel
-        accessibilityTraits = onTap != nil ? .button : .staticText
-        setNeedsLayout()
-    }
-
-    @objc private func tapped() { onTap?() }
-
-    override func accessibilityActivate() -> Bool {
-        guard let onTap else { return false }
-        onTap()
-        return true
-    }
-
-    func preferredSize(maxWidth: CGFloat) -> CGSize {
-        let iconW: CGFloat = hasThumb ? 28 : 16
-        let h = hasThumb ? 38 : max(28, ceil(theme.captionFont.lineHeight) + 10)
-        let maxTextW = max(1, maxWidth - 18 - iconW - 7)
-        let textW = min(maxTextW, ceil(label.sizeThatFits(CGSize(width: maxTextW, height: h)).width))
-        return CGSize(width: min(maxWidth, 18 + iconW + 7 + textW), height: h)
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        layer.cornerRadius = bounds.height / 2
-        layer.borderColor = theme.hairlineColor.cgColor
-        if hasThumb {
-            thumbView.frame = CGRect(x: 9, y: (bounds.height - 28) / 2, width: 28, height: 28)
-            label.frame = CGRect(x: 44, y: 0, width: max(0, bounds.width - 53), height: bounds.height)
-        } else {
-            iconView.frame = CGRect(x: 9, y: (bounds.height - 16) / 2, width: 16, height: 16)
-            label.frame = CGRect(x: 32, y: 0, width: max(0, bounds.width - 41), height: bounds.height)
+        case .image, .file, .sentReview: true
+        case .text, .page, .empty: false
         }
     }
 }
 
+/// The person's message as they wrote it, stacked: words with their chips
+/// and small pictures in the line, blocks, pastes cut to their first lines,
+/// and pictures on lines of their own. The Mac draws a message from the
+/// same pieces.
 @MainActor
-private final class IOSImageCardView: UIView {
-    static let boxSize = CGSize(width: 240, height: 170)
+final class IOSMessageView: UIView {
+    @MainActor
+    private enum Entry {
+        case words(IOSSelectableTextView)
+        case block(IOSProseBlockListView)
+        case paste(IOSPasteView)
+        case pictures(IOSPicturesView)
 
-    private let frameView = UIView()
-    private let imageView = UIImageView()
-    private let placeholderIcon = UIImageView()
-    private let statusLabel = UILabel()
-    private let captionLabel = UILabel()
-    private var decodeTask: Task<Void, Never>?
-    private var onTap: (() -> Void)?
-    private var named = true
-    private var theme: IOSFeedTheme = IOSFeedTheme.of(design: .app, dynamicTypeSize: .large)
-    private(set) var chipLabel = ""
+        var view: UIView {
+            switch self {
+            case .words(let v): v
+            case .block(let v): v
+            case .paste(let v): v
+            case .pictures(let v): v
+            }
+        }
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        frameView.clipsToBounds = true
-        frameView.layer.cornerCurve = .continuous
-        imageView.contentMode = .scaleAspectFit
-        placeholderIcon.contentMode = .scaleAspectFit
-        statusLabel.textAlignment = .center
-        statusLabel.numberOfLines = 2
-        captionLabel.numberOfLines = 1
-        captionLabel.lineBreakMode = .byTruncatingMiddle
-        frameView.addSubview(imageView)
-        frameView.addSubview(placeholderIcon)
-        frameView.addSubview(statusLabel)
-        addSubview(frameView)
-        addSubview(captionLabel)
-        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
-        addGestureRecognizer(tap)
+        func size(within width: CGFloat) -> CGSize {
+            switch self {
+            case .words(let v): v.measureSize(maxWidth: width)
+            case .block(let v): v.preferredBubbleSize(maxWidth: width)
+            case .paste(let v): v.size(within: width)
+            case .pictures(let v): v.size(within: width)
+            }
+        }
+    }
+
+    private static let spacing: CGFloat = 10
+    private var entries: [Entry] = []
+    private var shown: (parts: [ProsePart], expanded: Bool, opens: Bool, highlighting: CodeHighlighting, revision: Int, theme: ObjectIdentifier)?
+    private(set) var parts: [ProsePart] = []
+
+    /// - Parameters:
+    ///   - toggle: shows the rest of a cut paste, or puts it away; nil where
+    ///     it only stays cut, as a message still on its way.
+    ///   - revision: moves as an attachment's bytes land.
+    func configure(
+        parts: [ProsePart], expanded: Bool, toggle: (() -> Void)?, highlighting: CodeHighlighting, revision: Int,
+        links: IOSMessageLinks, theme: IOSFeedTheme
+    ) {
+        // Drawn again only for what it shows, so a selection in it outlasts
+        // the rows around it moving.
+        if let shown, shown.parts == parts, shown.expanded == expanded, shown.opens == (toggle != nil),
+            shown.highlighting == highlighting, shown.revision == revision, shown.theme == ObjectIdentifier(theme)
+        {
+            return
+        }
+        shown = (parts, expanded, toggle != nil, highlighting, revision, ObjectIdentifier(theme))
+        self.parts = parts
+        clear()
+        let style = theme.chipStyle
+        let pieces = MessagePiece.pieces(
+            of: parts, theme: theme.proseTheme,
+            attachments: MessageAttachments(
+                drawn: { Thumbnail.shape($0, bytes: links.bytes) != .unreadable },
+                chip: { IOSAttachmentChip($0, style: style, bytes: links.bytes).text($1) },
+                picture: { IOSPictureAttachment($0, style: style, bytes: links.bytes).text($1) }))
+        entries = pieces.map { piece in
+            switch piece {
+            case .words(let text):
+                let view = IOSSelectableTextView()
+                view.setAttributedText(text)
+                view.openChip = links.open
+                return .words(view)
+            case .block(let block):
+                let view = IOSProseBlockListView(blockSpacing: 12)
+                view.configure(blocks: [block], streaming: false, muted: false, highlighting: highlighting, theme: theme)
+                return .block(view)
+            case .paste(let text):
+                return .paste(IOSPasteView(text, expanded: expanded, toggle: toggle, theme: theme))
+            case .pictures(let blobs):
+                return .pictures(IOSPicturesView(blobs, links: links, theme: theme))
+            }
+        }
+        entries.forEach { addSubview($0.view) }
+        setNeedsLayout()
+    }
+
+    func clear() {
+        for entry in entries {
+            if case .block(let v) = entry { v.prepareForReuse() }
+            entry.view.removeFromSuperview()
+        }
+        entries.removeAll()
+    }
+
+    func forget() {
+        clear()
+        shown = nil
+        parts = []
+    }
+
+    func size(within width: CGFloat) -> CGSize {
+        let sizes = entries.map { $0.size(within: width) }
+        return CGSize(
+            width: sizes.map(\.width).max() ?? 0,
+            height: sizes.map(\.height).reduce(0, +) + Self.spacing * CGFloat(max(0, sizes.count - 1)))
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        var y: CGFloat = 0
+        for entry in entries {
+            let size = entry.size(within: bounds.width)
+            entry.view.frame = CGRect(x: 0, y: y, width: bounds.width, height: size.height)
+            y += size.height + Self.spacing
+        }
+    }
+
+    /// Every attachment the message draws, with where: for the driving door
+    /// and for VoiceOver's actions.
+    func attachments() -> [(view: AttachmentView, frame: CGRect, in: UIView)] {
+        var out: [(AttachmentView, CGRect, UIView)] = []
+        for entry in entries {
+            switch entry {
+            case .words(let v): out += v.attachmentFrames().map { ($0.view, $0.frame, v as UIView) }
+            case .pictures(let v): out += v.pictures.map { (.image($0.blob), $0.bounds, $0 as UIView) }
+            case .block, .paste: break
+            }
+        }
+        return out
+    }
+
+    var pastes: [IOSPasteView] {
+        entries.compactMap { if case .paste(let v) = $0 { v } else { nil } }
+    }
+}
+
+/// A long paste in a sent message: its first lines in the code face, set
+/// into the bubble, and a way to the rest.
+@MainActor
+final class IOSPasteView: UIView {
+    private let textView = IOSSelectableTextView()
+    private(set) var button: IOSReachingButton?
+    private let toggle: (() -> Void)?
+    private let border: UIColor
+    let expanded: Bool
+    let lines: Int
+
+    init(_ text: String, expanded: Bool, toggle: (() -> Void)?, theme: IOSFeedTheme) {
+        self.toggle = toggle
+        self.expanded = expanded
+        lines = DraftAttachment.lines(text)
+        border = theme.hairlineColor
+        super.init(frame: .zero)
+        backgroundColor = theme.raisedColor
+        layer.cornerRadius = theme.controlRadius
+        layer.cornerCurve = .continuous
+        layer.borderWidth = theme.hairlineHeight
+        let cut = MessagePiece.cut(text)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 2
+        // Cut short, each line stands on one, so a log's long lines leave
+        // its preview as tall as any other.
+        if !expanded, toggle == nil || !cut.whole, cut.text.contains("\n") { paragraph.lineBreakMode = .byTruncatingTail }
+        let shown = expanded ? (text.hasSuffix("\n") ? String(text.dropLast()) : text) : cut.text
+        textView.setAttributedText(NSAttributedString(string: shown, attributes: [
+            .font: theme.monoSmallFont, .foregroundColor: theme.inkMutedColor, .paragraphStyle: paragraph,
+        ]))
+        addSubview(textView)
+        if !cut.whole, toggle != nil {
+            let button = IOSReachingButton(type: .system)
+            button.setAttributedTitle(NSAttributedString(string: title, attributes: [
+                .font: theme.captionFont, .foregroundColor: theme.inkColor,
+            ]), for: .normal)
+            button.contentHorizontalAlignment = .leading
+            button.addTarget(self, action: #selector(toggled), for: .touchUpInside)
+            addSubview(button)
+            self.button = button
+        }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in self.setNeedsLayout() }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
-    deinit {
-        decodeTask?.cancel()
+    /// "Show all 40 lines", or "Show less" once it shows them.
+    var title: String {
+        expanded ? String(localized: "Show less")
+            : lines > MessagePiece.pasteLines ? String(localized: "Show all \(lines) lines") : String(localized: "Show all")
     }
 
-    func prepareForReuse() {
-        decodeTask?.cancel()
-        decodeTask = nil
-        imageView.image = nil
-    }
+    @objc private func toggled() { toggle?() }
 
-    func configure(blob: BlobRef, named: Bool, model: ChatModel, theme: IOSFeedTheme) {
-        decodeTask?.cancel()
-        decodeTask = nil
-        self.named = named
-        self.theme = theme
-        frameView.backgroundColor = theme.sunkenColor
-        frameView.layer.cornerRadius = theme.controlRadius
-        chipLabel = ChatWords.chip(.image(blob))
-        onTap = { [weak model] in model?.open(attachment: blob) }
-
-        let (name, detail) = ChatWords.chipParts(.image(blob))
-        captionLabel.font = theme.captionFont
-        captionLabel.textColor = theme.inkMutedColor
-        captionLabel.text = detail.isEmpty ? name : "\(name) · \(detail)"
-        captionLabel.isHidden = !named
-
-        statusLabel.font = theme.captionFont
-        statusLabel.textColor = theme.inkFaintColor
-        placeholderIcon.tintColor = theme.inkFaintColor
-
-        if let picture = Thumbnail.made(blob.hash) {
-            showPicture(picture)
-        } else if let data = model.bytes(of: blob) {
-            showWaiting(failed: false, unreadable: false)
-            let hash = blob.hash
-            decodeTask = Task { @MainActor [weak self] in
-                let made = await Task.detached { Thumbnail.make(data, hash: hash)?.value }.value
-                guard !Task.isCancelled, let self else { return }
-                if let made {
-                    self.showPicture(made)
-                } else {
-                    self.showWaiting(failed: false, unreadable: true)
-                }
-            }
-        } else {
-            showWaiting(failed: model.fetchFailed(of: blob), unreadable: false)
-        }
-
-        isAccessibilityElement = true
-        accessibilityIdentifier = "chat.attachment"
-        accessibilityLabel = chipLabel
-        accessibilityTraits = .button
-    }
-
-    private func showPicture(_ cg: CGImage) {
-        imageView.image = UIImage(cgImage: cg)
-        imageView.isHidden = false
-        placeholderIcon.isHidden = true
-        statusLabel.isHidden = true
-    }
-
-    private func showWaiting(failed: Bool, unreadable: Bool) {
-        imageView.image = nil
-        imageView.isHidden = true
-        placeholderIcon.isHidden = false
-        placeholderIcon.image = sfSymbol(failed ? "arrow.clockwise" : "photo", pointSize: 22, weight: .regular)
-        if failed {
-            statusLabel.text = String(localized: "Can’t load. Tap to try again.")
-            statusLabel.isHidden = false
-        } else if unreadable {
-            statusLabel.text = String(localized: "No preview")
-            statusLabel.isHidden = false
-        } else {
-            statusLabel.isHidden = true
-        }
-    }
-
-    @objc private func tapped() { onTap?() }
-
-    override func accessibilityActivate() -> Bool {
-        guard let onTap else { return false }
-        onTap()
-        return true
-    }
-
-    func preferredSize() -> CGSize {
-        let capH: CGFloat = named ? (5 + ceil(theme.captionFont.lineHeight)) : 0
-        return CGSize(width: Self.boxSize.width, height: Self.boxSize.height + capH)
+    func size(within width: CGFloat) -> CGSize {
+        let words = textView.measureSize(maxWidth: max(1, width - 24))
+        let least = button.map { ceil($0.intrinsicContentSize.width) } ?? 0
+        return CGSize(width: min(width, max(words.width, least) + 24), height: words.height + 18 + (button == nil ? 0 : 30))
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        frameView.frame = CGRect(origin: .zero, size: Self.boxSize)
-        imageView.frame = frameView.bounds
-        let iconY: CGFloat = statusLabel.isHidden ? (Self.boxSize.height - 28) / 2 : (Self.boxSize.height - 50) / 2
-        placeholderIcon.frame = CGRect(x: (Self.boxSize.width - 28) / 2, y: iconY, width: 28, height: 28)
-        statusLabel.frame = CGRect(x: 12, y: iconY + 34, width: Self.boxSize.width - 24, height: 32)
-        if named {
-            captionLabel.frame = CGRect(
-                x: 0, y: Self.boxSize.height + 5, width: Self.boxSize.width,
-                height: ceil(theme.captionFont.lineHeight))
+        // A layer's colour is fixed: it follows light and dark from here.
+        layer.borderColor = border.resolvedColor(with: traitCollection).cgColor
+        let height = textView.measureHeight(forWidth: max(1, bounds.width - 24))
+        textView.frame = CGRect(x: 12, y: 9, width: max(1, bounds.width - 24), height: height)
+        if let button {
+            button.frame = CGRect(x: 12, y: 9 + height + 4, width: ceil(button.intrinsicContentSize.width), height: 26)
         }
+    }
+}
+
+/// A button drawn small whose target reaches past its edges, so a thumb
+/// finds it.
+@MainActor
+final class IOSReachingButton: UIButton {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let dx = max(0, (44 - bounds.width) / 2)
+        let dy = max(0, (44 - bounds.height) / 2)
+        return bounds.insetBy(dx: -dx, dy: -dy).contains(point)
+    }
+
+    /// Activated as a tap would: inside a message read as one element it
+    /// is reached by where it stands, not as an element of its own.
+    override func accessibilityActivate() -> Bool {
+        sendActions(for: .touchUpInside)
+        return true
+    }
+}
+
+/// The pictures of a message side by side, wrapping: one at a size to be
+/// seen, several as a row to pick from. Each opens in Quick Look.
+@MainActor
+final class IOSPicturesView: UIView {
+    private static let gap: CGFloat = 6
+    let pictures: [IOSPictureView]
+
+    init(_ blobs: [BlobRef], links: IOSMessageLinks, theme: IOSFeedTheme, most: CGSize = CGSize(width: 260, height: 200)) {
+        let box = blobs.count == 1 ? most : CGSize(width: 120, height: 90)
+        pictures = blobs.map { IOSPictureView($0, box: box, fills: blobs.count > 1, links: links, theme: theme) }
+        super.init(frame: .zero)
+        pictures.forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    private func frames(within width: CGFloat) -> [CGRect] {
+        var frames: [CGRect] = []
+        var at = CGPoint.zero
+        var row: CGFloat = 0
+        for picture in pictures {
+            let size = picture.size(within: width)
+            if at.x > 0, at.x + size.width > width {
+                at = CGPoint(x: 0, y: at.y + row + Self.gap)
+                row = 0
+            }
+            frames.append(CGRect(origin: at, size: size))
+            at.x += size.width + Self.gap
+            row = max(row, size.height)
+        }
+        return frames
+    }
+
+    func size(within width: CGFloat) -> CGSize {
+        let frames = frames(within: width)
+        return CGSize(width: frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for (picture, frame) in zip(pictures, frames(within: bounds.width)) { picture.frame = frame }
+    }
+}
+
+/// One attached picture, drawn once its bytes are here and opened with a
+/// tap; until then the room it will take, marked as a picture.
+@MainActor
+final class IOSPictureView: UIControl {
+    let blob: BlobRef
+    private let box: CGSize
+    private let fills: Bool
+    private let links: IOSMessageLinks
+    private let style: ChipStyle
+    private let radius: CGFloat
+
+    /// - Parameter fills: cut to `box`, for a row of pictures one size;
+    ///   else whole within it.
+    init(_ blob: BlobRef, box: CGSize, fills: Bool, links: IOSMessageLinks, theme: IOSFeedTheme) {
+        self.blob = blob
+        self.box = box
+        self.fills = fills
+        self.links = links
+        style = theme.chipStyle
+        radius = theme.controlRadius
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        contentMode = .redraw
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = ChatWords.chip(.image(blob))
+        addTarget(self, action: #selector(tapped), for: .touchUpInside)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    func size(within width: CGFloat) -> CGSize {
+        let most = CGSize(width: min(box.width, width), height: box.height)
+        guard !fills, case .sized(let picture) = Thumbnail.shape(blob, bytes: links.bytes) else { return most }
+        // A picture smaller than its box stands at its own size, as a
+        // screenshot's points; a sliver keeps enough side to be tapped.
+        let scale = min(1, most.width / (picture.width / 2), most.height / (picture.height / 2))
+        return CGSize(
+            width: min(most.width, max(44, (picture.width / 2 * scale).rounded())),
+            height: min(most.height, max(44, (picture.height / 2 * scale).rounded())))
+    }
+
+    override func draw(_ rect: CGRect) {
+        let picture = Thumbnail.picture(blob, bytes: links.bytes) { [weak self] in self?.setNeedsDisplay() }
+        ChipDrawing.picture(
+            picture, in: bounds, radius: radius, style: style,
+            glyph: picture == nil && links.failed(blob) ? .refreshCw : .image)
+    }
+
+    @objc private func tapped() { links.open(.image(blob)) }
+
+    override func accessibilityActivate() -> Bool {
+        links.open(.image(blob))
+        return true
     }
 }
 
@@ -1405,8 +1472,8 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
 
     private enum PartView {
         case text(IOSProseBlockListView)
-        case chip(IOSAttachmentChipView)
-        case image(IOSImageCardView)
+        case chip(IOSSelectableTextView)
+        case image(IOSPicturesView)
 
         var view: UIView {
             switch self {
@@ -1438,7 +1505,6 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
         } else {
             for p in partViews {
                 if case .text(let v) = p { v.prepareForReuse() }
-                if case .image(let v) = p { v.prepareForReuse() }
                 p.view.removeFromSuperview()
             }
             partViews.removeAll(keepingCapacity: true)
@@ -1485,10 +1551,7 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
                     view.isHidden = false
                     if !sameRow { view.resetRichText() }
                 } else {
-                    if i < partViews.count {
-                        if case .image(let oldImg) = partViews[i] { oldImg.prepareForReuse() }
-                        partViews[i].view.removeFromSuperview()
-                    }
+                    if i < partViews.count { partViews[i].view.removeFromSuperview() }
                     view = IOSProseBlockListView(blockSpacing: 12)
                     bodyView.addSubview(view)
                 }
@@ -1502,17 +1565,22 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
             case .attachment(let attachment):
                 if i < partViews.count {
                     if case .text(let oldText) = partViews[i] { oldText.prepareForReuse() }
-                    if case .image(let oldImg) = partViews[i] { oldImg.prepareForReuse() }
                     partViews[i].view.removeFromSuperview()
                 }
-                if case .image(let blob) = attachment, blob.size <= Thumbnail.sizeLimit {
-                    let card = IOSImageCardView()
-                    card.configure(blob: blob, named: true, model: model, theme: theme)
-                    bodyView.addSubview(card)
-                    next.append(.image(card))
+                // A picture as itself, anything else as a chip; a tap opens
+                // either.
+                let links = IOSMessageLinks.of(model)
+                if case .image(let blob) = attachment, Thumbnail.shape(blob, bytes: links.bytes) != .unreadable {
+                    let pictures = IOSPicturesView(
+                        [blob], links: links, theme: theme, most: CGSize(width: 340, height: 300))
+                    bodyView.addSubview(pictures)
+                    next.append(.image(pictures))
                 } else {
-                    let chip = IOSAttachmentChipView()
-                    chip.configure(view: attachment, model: model, theme: theme)
+                    let chip = IOSSelectableTextView()
+                    chip.setAttributedText(
+                        IOSAttachmentChip(attachment, style: theme.chipStyle, bytes: links.bytes)
+                            .text([.font: theme.bodyFont]))
+                    chip.openChip = links.open
                     bodyView.addSubview(chip)
                     next.append(.chip(chip))
                 }
@@ -1521,7 +1589,6 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
         if partViews.count > parts.count {
             for i in parts.count..<partViews.count {
                 if case .text(let v) = partViews[i] { v.prepareForReuse() }
-                if case .image(let v) = partViews[i] { v.prepareForReuse() }
                 partViews[i].view.removeFromSuperview()
             }
         }
@@ -1552,8 +1619,8 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
         for (i, part) in partViews.enumerated() {
             switch part {
             case .text(let v): y += v.preferredHeight(forWidth: width)
-            case .chip(let v): y += v.preferredSize(maxWidth: width).height
-            case .image(let v): y += v.preferredSize().height
+            case .chip(let v): y += v.measureHeight(forWidth: width)
+            case .image(let v): y += v.size(within: width).height
             }
             if i < partViews.count - 1 { y += 8 }
         }
@@ -1574,11 +1641,11 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
                 if v.frame != frame { v.frame = frame } else { v.layoutSubviews() }
                 y += h
             case .chip(let v):
-                let sz = v.preferredSize(maxWidth: width)
+                let sz = v.measureSize(maxWidth: width)
                 v.frame = CGRect(x: 0, y: y, width: sz.width, height: sz.height)
                 y += sz.height
             case .image(let v):
-                let sz = v.preferredSize()
+                let sz = v.size(within: width)
                 v.frame = CGRect(x: 0, y: y, width: sz.width, height: sz.height)
                 y += sz.height
             }
@@ -1610,13 +1677,17 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
                     identifier: "chat.prose.render", value: "rendered",
                     view: v, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
             case .chip(let v):
-                makeReported(
-                    identifier: "chat.attachment", label: v.chipLabel,
-                    view: v, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
+                for chip in v.attachmentFrames() {
+                    makeReported(
+                        identifier: "chat.attachment", label: ChatWords.chip(chip.view), view: v, in: self,
+                        prefix: prefix, includeGeometry: includeGeometry, rect: chip.frame, into: &out)
+                }
             case .image(let v):
-                makeReported(
-                    identifier: "chat.attachment", label: v.chipLabel,
-                    view: v, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
+                for picture in v.pictures {
+                    makeReported(
+                        identifier: "chat.attachment", label: ChatWords.chip(.image(picture.blob)),
+                        view: picture, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
+                }
             }
         }
         if let closing = lastClosing, let tv = closingView, !tv.isHidden {
@@ -1678,7 +1749,7 @@ final class IOSFoldLineCell: IOSFeedCell {
         stateLabel.numberOfLines = 1
         stateLabel.lineBreakMode = .byTruncatingTail
         chevronView.contentMode = .scaleAspectFit
-        chevronView.image = sfSymbol("chevron.right", pointSize: 10, weight: .semibold)
+        chevronView.image = glyphImage(.chevronRight, pointSize: 10)
         buttonArea.addSubview(wordsLabel)
         buttonArea.addSubview(chevronView)
         buttonArea.addSubview(stateLabel)
@@ -1856,10 +1927,7 @@ final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
     override var cellKind: IOSFeedCellKind { .prompt }
     private(set) var messageActions: IOSMessageActions?
     private let bubble = UIView()
-    private var partViews: [UIView] = []
-    private var proseBlocks: [IOSProseBlockListView] = []
-    private var chipViews: [IOSAttachmentChipView] = []
-    private var imageViews: [IOSImageCardView] = []
+    private let message = IOSMessageView()
     private let captionLabel = UILabel()
 
     private var reportedIdentifier = "chat.row.prompt"
@@ -1872,6 +1940,7 @@ final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
     override init(frame: CGRect) {
         super.init(frame: frame)
         bubble.layer.cornerCurve = .continuous
+        bubble.addSubview(message)
         captionLabel.numberOfLines = 1
         captionLabel.textAlignment = .right
         bodyView.addSubview(bubble)
@@ -1880,61 +1949,31 @@ final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        clearParts()
+        message.forget()
         closingView?.isHidden = true
         lastClosing = nil
         hasCaption = false
     }
 
-    private func clearParts() {
-        for p in proseBlocks { p.prepareForReuse() }
-        for img in imageViews { img.prepareForReuse() }
-        for v in partViews { v.removeFromSuperview() }
-        partViews.removeAll(keepingCapacity: true)
-        proseBlocks.removeAll(keepingCapacity: true)
-        chipViews.removeAll(keepingCapacity: true)
-        imageViews.removeAll(keepingCapacity: true)
-    }
-
+    /// - Parameters:
+    ///   - expanded: whether a long paste in it shows every line.
+    ///   - toggle: opens a long paste or puts it away; a message on its way
+    ///     keeps its paste cut.
+    ///   - attachmentRevision: moves as an attachment's bytes land.
     func configure(
         segments: [ProsePart], steered: Bool, landing: FeedLanding? = nil, closing: TurnClosing? = nil,
+        expanded: Bool = false, toggle: (() -> Void)? = nil, attachmentRevision: Int = 0,
         model: ChatModel, environment: CellEnvironment, theme: IOSFeedTheme
     ) {
         currentTheme = theme
         messageActions = .message(segments, model: model)
-        clearParts()
 
         bubble.backgroundColor = theme.sunkenColor
         bubble.layer.cornerRadius = theme.controlRadius + 3
-
-        for part in segments {
-            switch part {
-            case .text(let markdown):
-                if !markdown.source.allSatisfy(\.isWhitespace) {
-                    let v = IOSProseBlockListView(blockSpacing: 12)
-                    v.configure(
-                        blocks: markdown.blocks, streaming: false, muted: false,
-                        highlighting: environment.codeHighlighting, theme: theme)
-                    bubble.addSubview(v)
-                    partViews.append(v)
-                    proseBlocks.append(v)
-                }
-            case .attachment(let attachment):
-                if case .image(let blob) = attachment, blob.size <= Thumbnail.sizeLimit {
-                    let card = IOSImageCardView()
-                    card.configure(blob: blob, named: true, model: model, theme: theme)
-                    bubble.addSubview(card)
-                    partViews.append(card)
-                    imageViews.append(card)
-                } else {
-                    let chip = IOSAttachmentChipView()
-                    chip.configure(view: attachment, model: model, theme: theme)
-                    bubble.addSubview(chip)
-                    partViews.append(chip)
-                    chipViews.append(chip)
-                }
-            }
-        }
+        let links = IOSMessageLinks.of(model)
+        message.configure(
+            parts: segments, expanded: expanded, toggle: landing == nil ? toggle : nil,
+            highlighting: environment.codeHighlighting, revision: attachmentRevision, links: links, theme: theme)
 
         captionLabel.font = theme.captionFont
         captionLabel.textColor = theme.inkFaintColor
@@ -1981,38 +2020,37 @@ final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
         bodyView.accessibilityLabel = steered
             ? "\(ChatWords.spoken(of: segments)), \(String(localized: "steered"))"
             : ChatWords.spoken(of: segments)
+        // The message is read as one: what in it opens, or opens out, is
+        // offered as its actions.
+        var actions: [UIAccessibilityCustomAction] = []
+        var named = Set<String>()
+        for attachment in message.attachments() where IOSMessageLinks.opens(attachment.view) {
+            let name = ChatWords.chip(attachment.view)
+            guard named.insert(name).inserted else { continue }
+            let view = attachment.view
+            actions.append(UIAccessibilityCustomAction(name: String(localized: "Open \(name)")) { _ in
+                links.open(view)
+                return true
+            })
+        }
+        if landing == nil, let toggle, let paste = message.pastes.first(where: { $0.button != nil }) {
+            actions.append(UIAccessibilityCustomAction(name: paste.title) { _ in
+                toggle()
+                return true
+            })
+        }
+        bodyView.accessibilityCustomActions = actions
         setNeedsLayout()
     }
 
-    private func bubbleMetrics(forWidth width: CGFloat) -> (size: CGSize, partFrames: [CGRect]) {
-        let maxBubbleW = max(60, width - 44)
-        let maxInnerW = max(20, maxBubbleW - 28)
-        var y: CGFloat = 10
-        var maxPartW: CGFloat = 0
-        var frames: [CGRect] = []
-        for (i, v) in partViews.enumerated() {
-            let sz: CGSize
-            if let prose = v as? IOSProseBlockListView {
-                sz = prose.preferredBubbleSize(maxWidth: maxInnerW)
-            } else if let chip = v as? IOSAttachmentChipView {
-                sz = chip.preferredSize(maxWidth: maxInnerW)
-            } else if let card = v as? IOSImageCardView {
-                sz = card.preferredSize()
-            } else {
-                sz = .zero
-            }
-            frames.append(CGRect(x: 14, y: y, width: sz.width, height: sz.height))
-            maxPartW = max(maxPartW, sz.width)
-            y += sz.height
-            if i < partViews.count - 1 { y += 6 }
-        }
-        let bubbleW = min(maxBubbleW, maxPartW + 28)
-        let bubbleH = y + 10
-        return (CGSize(width: bubbleW, height: bubbleH), frames)
+    private func bubbleSize(forWidth width: CGFloat) -> CGSize {
+        let widest = max(60, width - 44)
+        let size = message.size(within: max(20, widest - 28))
+        return CGSize(width: min(widest, size.width + 28), height: size.height + 20)
     }
 
     override func preferredBodyHeight(forWidth width: CGFloat) -> CGFloat {
-        var h = bubbleMetrics(forWidth: width).size.height
+        var h = bubbleSize(forWidth: width).height
         if hasCaption { h += 6 + ceil(currentTheme.captionFont.lineHeight) }
         h += RowGrid.prose
         if let tv = closingView, !tv.isHidden {
@@ -2022,12 +2060,11 @@ final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
     }
 
     override func layoutBody(width: CGFloat) {
-        let m = bubbleMetrics(forWidth: width)
-        bubble.frame = CGRect(x: max(0, width - m.size.width), y: 0, width: m.size.width, height: m.size.height)
-        for (v, f) in zip(partViews, m.partFrames) {
-            v.frame = f
-        }
-        var y = m.size.height
+        let size = bubbleSize(forWidth: width)
+        bubble.frame = CGRect(x: max(0, width - size.width), y: 0, width: size.width, height: size.height)
+        message.frame = bubble.bounds.insetBy(dx: 14, dy: 10)
+        message.layoutIfNeeded()
+        var y = size.height
         if hasCaption {
             y += 6
             let ch = ceil(currentTheme.captionFont.lineHeight)
@@ -2044,15 +2081,21 @@ final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
         makeReported(
             identifier: reportedIdentifier, label: reportedLabel, value: reportedValue,
             view: bubble, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
-        for chip in chipViews {
+        for attachment in message.attachments() {
             makeReported(
-                identifier: "chat.attachment", label: chip.chipLabel,
-                view: chip, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
+                identifier: "chat.attachment", label: ChatWords.chip(attachment.view), view: attachment.in, in: self,
+                prefix: prefix, includeGeometry: includeGeometry, rect: attachment.frame, into: &out)
         }
-        for card in imageViews {
+        for paste in message.pastes {
             makeReported(
-                identifier: "chat.attachment", label: card.chipLabel,
-                view: card, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
+                identifier: "chat.paste", label: String(localized: "\(paste.lines) lines"),
+                value: paste.expanded ? "expanded" : "cut", view: paste, in: self, prefix: prefix,
+                includeGeometry: includeGeometry, into: &out)
+            if let button = paste.button {
+                makeReported(
+                    identifier: "chat.paste.toggle", label: paste.title, view: button, in: self, prefix: prefix,
+                    includeGeometry: includeGeometry, into: &out)
+            }
         }
         if let closing = lastClosing, let tv = closingView, !tv.isHidden {
             makeReported(
@@ -2194,11 +2237,18 @@ extension UIFont {
 
 /// The dot that says something is running: an ink dot whose opacity eases
 /// between full and a third, in Core Animation, so it costs the main thread
-/// nothing between frames. Drawn still in front of a camera and for a reader
-/// who asked for less motion. The Mac's feed draws the same dot.
+/// nothing between frames. Drawn still in front of a camera; it fades and does
+/// not move, so it goes on for a reader who asked for less motion. The Mac's
+/// feed draws the same dot.
 @MainActor
 final class IOSWorkingDotView: UIView {
     static let side: CGFloat = 6
+
+    /// How far below the top of a line of `font` the middle of its
+    /// lowercase stands: its baseline, less half its x-height.
+    static func lowercaseMiddle(of font: UIFont) -> CGFloat {
+        (font.ascender - font.xHeight / 2).rounded()
+    }
     private let dot = CALayer()
 
     override init(frame: CGRect) {
@@ -2315,9 +2365,7 @@ final class IOSActivityCell: IOSFeedCell {
             self.ended = ended
             if let ended {
                 markView.isHidden = false
-                markView.image = UIImage(
-                    systemName: "exclamationmark.circle",
-                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
+                markView.image = glyphImage(.circleAlert, pointSize: 11)
                 markView.tintColor = theme.removedColor
                 label.attributedText = NSAttributedString(string: ended, attributes: [
                     .font: theme.detailFont, .foregroundColor: theme.inkMutedColor,
@@ -2378,11 +2426,14 @@ final class IOSActivityCell: IOSFeedCell {
     }
 
     override func layoutBody(width: CGFloat) {
-        dotView.frame = CGRect(x: 0, y: 0, width: RowGrid.cell, height: RowGrid.cell)
-        markView.frame = dotView.frame
         let textW = max(1, width - RowGrid.text)
         let h = ceil(label.sizeThatFits(CGSize(width: textW, height: .greatestFiniteMagnitude)).height)
         label.frame = CGRect(x: RowGrid.text, y: max(0, (RowGrid.cell - h) / 2), width: textW, height: h)
+        // On the middle of the first line's lowercase, where the eye reads
+        // the words' middle, at any text size.
+        let middle = label.frame.minY + IOSWorkingDotView.lowercaseMiddle(of: currentTheme.detailFont)
+        dotView.frame = CGRect(x: 0, y: middle - RowGrid.cell / 2, width: RowGrid.cell, height: RowGrid.cell)
+        markView.frame = dotView.frame
     }
 
     override func collectReportedElements(prefix: String?, includeGeometry: Bool, into out: inout [IdentifiedElement]) {
@@ -2401,7 +2452,7 @@ private struct IOSGridLineSpec {
     enum DetailFace { case mono, text }
 
     var kind: String
-    var glyph: String
+    var glyph: AmuxIcon
     var accented = false
     var failed = false
     var unresolvedFailure = false
@@ -2433,11 +2484,11 @@ private struct IOSGridLineSpec {
     /// The moment `live`'s time is read at when photographed; nil counts
     /// on this device's clock.
     var clock: Date?
-    /// An agent this row started is at work: the glyph gives way to the
-    /// working dot.
+    /// An agent this row started is at work, or the agent is at work on
+    /// this row with no step to time: the glyph gives way to the working
+    /// dot, and no time counts.
     var working = false
-    /// Whether the working dot holds still: in front of a camera, or for a
-    /// reader who asked for less motion.
+    /// Whether the working dot holds still: in front of a camera.
     var still = false
 }
 
@@ -2511,7 +2562,6 @@ private final class IOSGridLineView: UIControl {
         detailTextView?.isHidden = true
         if let below = belowView {
             if let prose = below as? IOSProseBlockListView { prose.prepareForReuse() }
-            if let img = below as? IOSImageCardView { img.prepareForReuse() }
             below.removeFromSuperview()
             belowView = nil
             belowHeight = nil
@@ -2539,7 +2589,7 @@ private final class IOSGridLineView: UIControl {
         } else {
             theme.inkFaintColor
         }
-        glyphView.image = sfSymbol(spec.unresolvedFailure ? "xmark" : spec.glyph, pointSize: 11, weight: .semibold)
+        glyphView.image = glyphImage(spec.unresolvedFailure ? .x : spec.glyph, pointSize: 11)
         glyphView.tintColor = glyphTint
         if spec.live != nil || spec.working {
             let dot = workingDot ?? {
@@ -2592,8 +2642,8 @@ private final class IOSGridLineView: UIControl {
 
         chevronView.isHidden = !spec.opens
         if spec.opens {
-            let name = spec.pushes ? "chevron.right" : (spec.open ? "chevron.up" : "chevron.down")
-            chevronView.image = sfSymbol(name, pointSize: 10, weight: .medium)
+            let name: AmuxIcon = spec.pushes ? .chevronRight : (spec.open ? .chevronUp : .chevronDown)
+            chevronView.image = glyphImage(name, pointSize: 10)
             chevronView.tintColor = theme.inkFaintColor
         }
 
@@ -2838,7 +2888,6 @@ private final class IOSGridLineView: UIControl {
             railView.frame = CGRect(x: x, y: RowGrid.cell - 2, width: theme.hairlineHeight, height: max(0, h - (RowGrid.cell - 2)))
         }
         glyphView.frame = CGRect(x: 0, y: 0, width: RowGrid.cell, height: RowGrid.cell)
-        workingDot?.frame = glyphView.frame
 
         let lineW = spec.opens ? max(1, textW - 20) : textW
         let hh = headerHeight(forTextWidth: textW)
@@ -2909,6 +2958,14 @@ private final class IOSGridLineView: UIControl {
         if spec.opens {
             chevronView.frame = CGRect(x: w - 12, y: (hh - 12) / 2, width: 12, height: 12)
         }
+        // The dot on the middle of the first line's lowercase, where the
+        // eye reads the words' middle, at any text size.
+        if let dot = workingDot {
+            let first = !verbLabel.isHidden ? verbLabel : subjectLabel
+            let middle = first.isHidden || first.font == nil
+                ? RowGrid.cell / 2 : first.frame.minY + IOSWorkingDotView.lowercaseMiddle(of: first.font)
+            dot.frame = CGRect(x: 0, y: middle - RowGrid.cell / 2, width: RowGrid.cell, height: RowGrid.cell)
+        }
 
         var y = hh
         if let l = noteLabel, !l.isHidden {
@@ -2978,14 +3035,18 @@ private final class IOSGridLineView: UIControl {
                 includeGeometry: includeGeometry,
                 into: &out)
         }
-        if let card = belowView as? IOSImageCardView {
-            makeReported(
-                identifier: "chat.attachment", label: card.chipLabel,
-                view: card, in: cell, prefix: prefix, includeGeometry: includeGeometry, into: &out)
-        } else if let chip = belowView as? IOSAttachmentChipView {
-            makeReported(
-                identifier: "chat.attachment", label: chip.chipLabel,
-                view: chip, in: cell, prefix: prefix, includeGeometry: includeGeometry, into: &out)
+        if let pictures = belowView as? IOSPicturesView {
+            for picture in pictures.pictures {
+                makeReported(
+                    identifier: "chat.attachment", label: ChatWords.chip(.image(picture.blob)),
+                    view: picture, in: cell, prefix: prefix, includeGeometry: includeGeometry, into: &out)
+            }
+        } else if let chip = belowView as? IOSSelectableTextView {
+            for attachment in chip.attachmentFrames() {
+                makeReported(
+                    identifier: "chat.attachment", label: ChatWords.chip(attachment.view), view: chip, in: cell,
+                    prefix: prefix, includeGeometry: includeGeometry, rect: attachment.frame, into: &out)
+            }
         }
     }
 }
@@ -3176,10 +3237,11 @@ final class IOSGridCell: IOSFeedCell {
     private var lastHighlighting = CodeHighlighting.plain
     private var lastHost = ""
     private var lastLive: Activity?
+    private var lastPulsing = false
     private var lastStill = false
 
     private func still(_ environment: CellEnvironment) -> Bool {
-        environment.photographed || environment.reducesMotion
+        environment.photographed
     }
 
     override func prepareForReuse() {
@@ -3216,7 +3278,7 @@ final class IOSGridCell: IOSFeedCell {
 
     func configure(
         row: Row, model: ChatModel, attachmentRevision: Int,
-        environment: CellEnvironment, theme: IOSFeedTheme, live: Activity? = nil,
+        environment: CellEnvironment, theme: IOSFeedTheme, live: Activity? = nil, pulsing: Bool = false,
         openAgent: @escaping @MainActor (AgentKey) -> Void
     ) {
         let rail = RailJoin.of(row, next: model.row(below: row.id))
@@ -3229,11 +3291,12 @@ final class IOSGridCell: IOSFeedCell {
             && lastOpened == opened && lastGroupState == groupState
             && lastAttachmentRevision == attachmentRevision && lastThemeKey == themeKey
             && lastHighlighting == environment.codeHighlighting && lastHost == environment.chatHost
-            && lastLive == live && lastStill == still(environment)
+            && lastLive == live && lastPulsing == pulsing && lastStill == still(environment)
         {
             return
         }
         lastLive = live
+        lastPulsing = pulsing
         lastStill = still(environment)
         currentTheme = theme
         lastRow = row
@@ -3254,7 +3317,7 @@ final class IOSGridCell: IOSFeedCell {
             let standing = groupState.map(ChatWords.subagentGroupStanding)
             entries.append((IOSGridLineSpec(
                 kind: "subagent-group",
-                glyph: standing == .needsYou ? "hand.raised" : "arrow.triangle.branch",
+                glyph: standing == .needsYou ? .needsYou : .gitBranch,
                 accented: standing == .needsYou,
                 failed: standing == .failed,
                 rail: group.open ? RailJoin(continues: true) : rail,
@@ -3281,7 +3344,7 @@ final class IOSGridCell: IOSFeedCell {
             case .under(let counts, let clauses, let open):
                 let words = Self.runWords(row: row, counts: counts, clauses: clauses)
                 entries.append((IOSGridLineSpec(
-                    kind: "run", glyph: "square.stack.3d.up", rail: RailJoin(continues: true),
+                    kind: "run", glyph: .layers, rail: RailJoin(continues: true),
                     verb: words, quiet: true, opens: true, open: open,
                     toggle: { [weak model] in if let run = row.run { model?.toggleRun(run) } }), nil))
                 appendKind(
@@ -3290,7 +3353,7 @@ final class IOSGridCell: IOSFeedCell {
             case .folded(let counts, let clauses, let kept):
                 let words = Self.runWords(row: row, counts: counts, clauses: clauses)
                 entries.append((IOSGridLineSpec(
-                    kind: "run", glyph: "square.stack.3d.up", rail: kept ? RailJoin(continues: true) : rail,
+                    kind: "run", glyph: .layers, rail: kept ? RailJoin(continues: true) : rail,
                     verb: words, quiet: true, opens: true, open: false,
                     toggle: { [weak model] in if let run = row.run { model?.toggleRun(run) } }), nil))
                 if kept {
@@ -3311,6 +3374,9 @@ final class IOSGridCell: IOSFeedCell {
             entries[own].spec.live = live
             entries[own].spec.clock = environment.photographedAt
         }
+        // The agent at work on this row with no step to time: the dot goes
+        // where the next step will come, on the cell's last line.
+        if pulsing, live == nil, !entries.isEmpty { entries[entries.count - 1].spec.working = true }
         for i in entries.indices { entries[i].spec.still = stillNow }
 
         for (i, entry) in entries.enumerated() {
@@ -3368,10 +3434,10 @@ final class IOSGridCell: IOSFeedCell {
             guard let d = row.decision, d.outcome == .denied, let note = d.note, !note.isEmpty else { return nil }
             return ChatWords.firstLine(note)
         }()
-        func glyph(_ phase: CallPhase, _ done: String) -> String {
+        func glyph(_ phase: CallPhase, _ done: AmuxIcon) -> AmuxIcon {
             switch phase {
-            case .denied, .asking: "hand.raised"
-            case .cancelled: "nosign"
+            case .denied, .asking: .needsYou
+            case .cancelled: .ban
             case .pending, .running, .succeeded, .failed: done
             }
         }
@@ -3380,7 +3446,9 @@ final class IOSGridCell: IOSFeedCell {
         switch row.kind {
         case .prompt(let text, let steered):
             let p = IOSPromptCell(frame: .zero)
-            p.configure(segments: text, steered: steered, model: model, environment: environment, theme: theme)
+            p.configure(
+                segments: text, steered: steered, expanded: expanded, toggle: toggle,
+                attachmentRevision: lastAttachmentRevision, model: model, environment: environment, theme: theme)
             bodyView.addSubview(p.bodyView)
             inlinePrompt = p
 
@@ -3421,14 +3489,14 @@ final class IOSGridCell: IOSFeedCell {
 
         case .thinking(let text, let open, let durationMs):
             out.append((IOSGridLineSpec(
-                kind: "thinking", glyph: "ellipsis", unresolvedFailure: unresolvedFailure, rail: rail,
+                kind: "thinking", glyph: .ellipsis, unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: ChatWords.thinking(open: open, durationMs: durationMs), quiet: true,
                 detail: expanded && !text.isEmpty ? text : nil, detailFace: .text,
                 opens: !text.isEmpty, open: expanded, toggle: toggle), nil))
 
         case .toolCall(let server, let tool, let fact, let state, let result):
             out.append((IOSGridLineSpec(
-                kind: "tool", glyph: glyph(state, "wrench.adjustable"), accented: accented(state),
+                kind: "tool", glyph: glyph(state, .wrench), accented: accented(state),
                 failed: state == .failed, unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: ChatWords.verb(state, row, wants: String(localized: "Wants to use"), doing: String(localized: "Using"), done: String(localized: "Used")),
                 subject: server.isEmpty ? tool : "\(server) · \(tool)",
@@ -3448,7 +3516,7 @@ final class IOSGridCell: IOSFeedCell {
             if let opened {
                 let standing = opened.standing
                 out.append((IOSGridLineSpec(
-                    kind: "child", glyph: standing == .needsYou ? "hand.raised" : glyph(state, "person.badge.plus"),
+                    kind: "child", glyph: standing == .needsYou ? .needsYou : glyph(state, .userPlus),
                     accented: standing == .needsYou || accented(state), failed: state == .failed,
                     unresolvedFailure: unresolvedFailure, rail: rail, verb: verb, subject: subject,
                     meta: RowMeta(ChatWords.meta([kind], row, verbPhase: state, note: false)).then(standing.words),
@@ -3456,7 +3524,7 @@ final class IOSGridCell: IOSFeedCell {
                     toggle: { openAgent(opened.agent) }, working: standing.live), nil))
             } else {
                 out.append((IOSGridLineSpec(
-                    kind: "child", glyph: glyph(state, action == .start ? "person.badge.plus" : "person.badge.minus"),
+                    kind: "child", glyph: glyph(state, action == .start ? .userPlus : .userMinus),
                     accented: accented(state), failed: state == .failed, unresolvedFailure: unresolvedFailure,
                     rail: rail, verb: verb, subject: subject,
                     meta: RowMeta(ChatWords.meta([kind], row, verbPhase: state, note: false)),
@@ -3468,7 +3536,7 @@ final class IOSGridCell: IOSFeedCell {
             let tail = [ChatWords.state(state, decided: row.decision != nil) ?? ""]
             if files.isEmpty {
                 out.append((IOSGridLineSpec(
-                    kind: "file-change", glyph: glyph(state, "plusminus"), accented: accented(state),
+                    kind: "file-change", glyph: glyph(state, .diff), accented: accented(state),
                     failed: state == .failed, unresolvedFailure: unresolvedFailure, rail: rail,
                     verb: String(localized: "Editing"),
                     meta: RowMeta(ChatWords.meta(tail, row, note: false)), quote: denial), nil))
@@ -3497,7 +3565,7 @@ final class IOSGridCell: IOSFeedCell {
             let openedTail = expanded ? StepTail(lines: tail, total: Int(lineCount), trimmed: trimmed) : nil
             if let said = ChatWords.described(description) {
                 out.append((IOSGridLineSpec(
-                    kind: "command", glyph: glyph(state, "chevron.left.forwardslash.chevron.right"),
+                    kind: "command", glyph: glyph(state, .terminal),
                     accented: accented(state), failed: state == .failed, unresolvedFailure: unresolvedFailure,
                     rail: rail, verb: said,
                     meta: RowMeta(ChatWords.meta(meta + [ChatWords.describedState(state, decided: row.decision != nil) ?? ""], row, note: false)),
@@ -3505,7 +3573,7 @@ final class IOSGridCell: IOSFeedCell {
                     quote: denial, tail: openedTail, opens: !tail.isEmpty, open: expanded, toggle: toggle), nil))
             } else {
                 out.append((IOSGridLineSpec(
-                    kind: "command", glyph: glyph(state, "chevron.left.forwardslash.chevron.right"),
+                    kind: "command", glyph: glyph(state, .terminal),
                     accented: accented(state), failed: state == .failed, unresolvedFailure: unresolvedFailure,
                     rail: rail,
                     verb: ChatWords.verb(state, row, wants: String(localized: "Wants to run"), doing: String(localized: "Running"), done: String(localized: "Ran")),
@@ -3516,7 +3584,7 @@ final class IOSGridCell: IOSFeedCell {
 
         case .explore(let verb, let subject, let state, let result):
             out.append((IOSGridLineSpec(
-                kind: "explore", glyph: glyph(state, "magnifyingglass"), accented: accented(state),
+                kind: "explore", glyph: glyph(state, .search), accented: accented(state),
                 failed: state == .failed, unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: ChatWords.explore(verb), subject: subject, file: row.reads,
                 meta: RowMeta(ChatWords.meta([ChatWords.state(state, decided: row.decision != nil) ?? ""], row, note: false)),
@@ -3529,7 +3597,7 @@ final class IOSGridCell: IOSFeedCell {
             if row.opens != nil {
                 let subject = description.isEmpty ? opened?.name ?? "" : ChatWords.firstLine(description)
                 out.append((IOSGridLineSpec(
-                    kind: "subagent", glyph: standing == .needsYou ? "hand.raised" : "arrow.triangle.branch",
+                    kind: "subagent", glyph: standing == .needsYou ? .needsYou : .gitBranch,
                     accented: standing == .needsYou, failed: standing == .failed,
                     unresolvedFailure: unresolvedFailure, rail: rail, verb: verb, subject: subject,
                     subjectFace: .text, meta: .standing(standing),
@@ -3538,7 +3606,7 @@ final class IOSGridCell: IOSFeedCell {
                     toggle: { if let opened { openAgent(opened.agent) } }, working: standing.live), nil))
             } else {
                 out.append((IOSGridLineSpec(
-                    kind: "subagent", glyph: "arrow.triangle.branch", unresolvedFailure: unresolvedFailure,
+                    kind: "subagent", glyph: .gitBranch, unresolvedFailure: unresolvedFailure,
                     rail: rail, verb: verb, subject: ChatWords.firstLine(description), subjectFace: .text,
                     meta: RowMeta.standing(standing).then(standing.live ? "" : durationMs.map(ChatWords.duration) ?? ""),
                     detail: standing.live || answer.isEmpty ? nil : answer, detailFace: .text,
@@ -3548,7 +3616,7 @@ final class IOSGridCell: IOSFeedCell {
 
         case .task(let description, let state, let result, let exitCode):
             out.append((IOSGridLineSpec(
-                kind: "task", glyph: glyph(state, "gearshape.2.fill"), failed: state == .failed,
+                kind: "task", glyph: glyph(state, .cog), failed: state == .failed,
                 unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: ChatWords.backgroundTask(state, description),
                 meta: RowMeta(state == .failed ? exitCode.map { String(localized: "exit \($0)") } ?? "" : ""),
@@ -3558,7 +3626,7 @@ final class IOSGridCell: IOSFeedCell {
         case .background(let command, let description, let running, _):
             let said = ChatWords.described(description)
             out.append((IOSGridLineSpec(
-                kind: "background", glyph: "play", unresolvedFailure: unresolvedFailure, rail: rail,
+                kind: "background", glyph: .play, unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: said ?? String(localized: "In background"),
                 subject: said == nil ? ChatWords.firstLine(command) : "",
                 meta: RowMeta(said == nil
@@ -3568,26 +3636,29 @@ final class IOSGridCell: IOSFeedCell {
                 spokenNote: said == nil ? nil : ChatWords.firstLine(command)), nil))
 
         case .image(let image, let path, let generated):
+            let links = IOSMessageLinks.of(model)
             let below: (view: UIView, height: (CGFloat) -> CGFloat)? = image.map { blob in
-                if blob.size <= Thumbnail.sizeLimit {
-                    let card = IOSImageCardView()
-                    card.configure(blob: blob, named: false, model: model, theme: theme)
-                    return (card, { _ in card.preferredSize().height + 4 })
+                if Thumbnail.shape(blob, bytes: links.bytes) != .unreadable {
+                    let pictures = IOSPicturesView([blob], links: links, theme: theme)
+                    return (pictures, { w in pictures.size(within: w).height + 4 })
                 } else {
-                    let chip = IOSAttachmentChipView()
-                    chip.configure(view: .image(blob), model: model, theme: theme)
-                    return (chip, { w in chip.preferredSize(maxWidth: w).height + 4 })
+                    let chip = IOSSelectableTextView()
+                    chip.setAttributedText(
+                        IOSAttachmentChip(.image(blob), style: theme.chipStyle, bytes: links.bytes)
+                            .text([.font: theme.bodyFont]))
+                    chip.openChip = links.open
+                    return (chip, { w in chip.measureHeight(forWidth: w) + 4 })
                 }
             }
             out.append((IOSGridLineSpec(
-                kind: "image", glyph: "photo", unresolvedFailure: unresolvedFailure, rail: rail,
+                kind: "image", glyph: .image, unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: generated ? String(localized: "Generated image") : String(localized: "Image"),
                 subject: path.isEmpty ? image?.name ?? "" : path,
                 meta: RowMeta(image.map { ChatWords.bytes($0.size) } ?? "")), below))
 
         case .slashOutput(let command, let args, let output):
             out.append((IOSGridLineSpec(
-                kind: "slash", glyph: "slash.circle", unresolvedFailure: unresolvedFailure, rail: rail,
+                kind: "slash", glyph: .slash, unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: command, subject: args,
                 detail: output.isEmpty ? nil : output, detailLines: expanded ? nil : 6,
                 opens: !output.isEmpty, open: expanded, toggle: toggle), nil))
@@ -3599,7 +3670,7 @@ final class IOSGridCell: IOSFeedCell {
         case .error(let errorKind, let message, let attempts, let gaveUp):
             let detailed = !errorKind.isEmpty && !message.isEmpty
             out.append((IOSGridLineSpec(
-                kind: "error", glyph: "exclamationmark.triangle", failed: true,
+                kind: "error", glyph: .triangleAlert, failed: true,
                 unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: errorKind.isEmpty ? ChatWords.firstLine(message) : errorKind,
                 meta: RowMeta(attempts <= 1 ? "" : gaveUp ? String(localized: "gave up after \(attempts) tries") : String(localized: "\(attempts) tries")),
@@ -3608,7 +3679,7 @@ final class IOSGridCell: IOSFeedCell {
 
         case .modelSwitch(let to, let reason):
             out.append((IOSGridLineSpec(
-                kind: "model-switch", glyph: "arrow.left.arrow.right", unresolvedFailure: unresolvedFailure,
+                kind: "model-switch", glyph: .arrowLeftRight, unresolvedFailure: unresolvedFailure,
                 rail: rail, verb: String(localized: "Switched to"), subject: to,
                 note: reason.isEmpty ? nil : reason), nil))
 
@@ -3621,7 +3692,7 @@ final class IOSGridCell: IOSFeedCell {
             default: ""
             }
             out.append((IOSGridLineSpec(
-                kind: "agent-message", glyph: to.isEmpty ? "arrow.turn.down.left" : "arrow.turn.up.right",
+                kind: "agent-message", glyph: to.isEmpty ? .cornerDownLeft : .cornerUpRight,
                 failed: sent == .rejected, unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: to.isEmpty ? String(localized: "From") : String(localized: "To"),
                 subject: to.isEmpty ? from : to, meta: RowMeta(meta),
@@ -3630,7 +3701,7 @@ final class IOSGridCell: IOSFeedCell {
 
         case .autoReview(let status, let statusWord, let risk, let rationale, _):
             out.append((IOSGridLineSpec(
-                kind: "auto-review", glyph: "checkmark.shield", unresolvedFailure: unresolvedFailure,
+                kind: "auto-review", glyph: .shieldCheck, unresolvedFailure: unresolvedFailure,
                 rail: rail, verb: ChatWords.autoReview(status, statusWord),
                 meta: RowMeta(risk.isEmpty ? "" : String(localized: "\(risk) risk")),
                 detail: expanded && !rationale.isEmpty ? rationale : nil, detailFace: .text,
@@ -3638,10 +3709,10 @@ final class IOSGridCell: IOSFeedCell {
 
         case .notice(let reason, let severity, let title, let text):
             let said = ChatWords.notice(reason, title: title, text: text)
-            let g: String = switch severity {
-            case .error: "exclamationmark.triangle"
-            case .warning: "exclamationmark.circle"
-            case .info: "info.circle"
+            let g: AmuxIcon = switch severity {
+            case .error: .triangleAlert
+            case .warning: .circleAlert
+            case .info: .info
             }
             out.append((IOSGridLineSpec(
                 kind: "notice", glyph: g, failed: severity == .error, unresolvedFailure: unresolvedFailure,
@@ -3651,7 +3722,7 @@ final class IOSGridCell: IOSFeedCell {
 
         case .unrecognized(let what, let summary):
             out.append((IOSGridLineSpec(
-                kind: "unrecognized", glyph: "questionmark.square.dashed", unresolvedFailure: unresolvedFailure,
+                kind: "unrecognized", glyph: .fileQuestion, unresolvedFailure: unresolvedFailure,
                 rail: rail, verb: String(localized: "Unreadable"), subject: what,
                 note: summary.isEmpty ? nil : ChatWords.firstLine(summary)), nil))
 
@@ -3678,7 +3749,7 @@ final class IOSGridCell: IOSFeedCell {
                 return (card, { w in card.preferredHeight(forWidth: w) + 4 })
             }()
             out.append((IOSGridLineSpec(
-                kind: "question", glyph: "questionmark.circle", accented: resolution == .open,
+                kind: "question", glyph: .circleHelp, accented: resolution == .open,
                 unresolvedFailure: unresolvedFailure, rail: rail,
                 verb: some && given == 0 ? String(localized: "Skipped") : ChatWords.resolution(resolution, answered: String(localized: "Answered")),
                 subject: some && given > 0 ? String(localized: "\(given) of \(questions.count) questions")
@@ -3700,7 +3771,7 @@ final class IOSGridCell: IOSFeedCell {
                 return (well, { w in well.preferredHeight(forWidth: w) + 4 })
             }() : nil
             out.append((IOSGridLineSpec(
-                kind: "plan", glyph: "list.bullet.rectangle", accented: open, unresolvedFailure: unresolvedFailure,
+                kind: "plan", glyph: .listChecks, accented: open, unresolvedFailure: unresolvedFailure,
                 rail: rail, verb: verb, subject: sentBack ? "" : title ?? "", subjectFace: .text,
                 meta: RowMeta(verdict == .approvedSwitching ? String(localized: "switched to \(modeName.isEmpty ? mode : modeName)") : ""),
                 quote: sentBack ? ChatWords.firstLine(note ?? "") : nil,
@@ -3713,7 +3784,7 @@ final class IOSGridCell: IOSFeedCell {
             default: String(localized: "\(ChatWords.resolution(resolution, answered: "")) \(server)’s form")
             }
             out.append((IOSGridLineSpec(
-                kind: "form", glyph: "list.bullet.clipboard", accented: resolution == .open,
+                kind: "form", glyph: .clipboardList, accented: resolution == .open,
                 unresolvedFailure: unresolvedFailure, rail: rail, verb: verb,
                 subject: resolution == .answered ? server : "",
                 detail: expanded && !message.isEmpty ? message : nil, detailFace: .text,
@@ -3724,7 +3795,7 @@ final class IOSGridCell: IOSFeedCell {
                 : resolution == .open ? String(localized: "Link from")
                 : ChatWords.resolution(resolution, answered: "")
             out.append((IOSGridLineSpec(
-                kind: "link", glyph: "link", accented: resolution == .open, unresolvedFailure: unresolvedFailure,
+                kind: "link", glyph: .link, accented: resolution == .open, unresolvedFailure: unresolvedFailure,
                 rail: rail, verb: verb, subject: server,
                 detail: expanded ? "\(message)\n\(url)" : nil, opens: true, open: expanded, toggle: toggle), nil))
 
@@ -3736,7 +3807,7 @@ final class IOSGridCell: IOSFeedCell {
             let subject = granted.map { Self.access(read: $0.read, write: $0.write, network: $0.network, hosts: hosts) } ?? asked
             let meta = granted.map { $0.forSession ? String(localized: "this session") : String(localized: "this turn") } ?? ""
             out.append((IOSGridLineSpec(
-                kind: "grant", glyph: "lock", accented: resolution == .open, unresolvedFailure: unresolvedFailure,
+                kind: "grant", glyph: .lock, accented: resolution == .open, unresolvedFailure: unresolvedFailure,
                 rail: rail, verb: verb, subject: subject, meta: RowMeta(meta),
                 detail: expanded && !reason.isEmpty ? reason : nil, detailFace: .text,
                 opens: !reason.isEmpty, open: expanded, toggle: toggle), nil))
@@ -3758,13 +3829,13 @@ final class IOSGridCell: IOSFeedCell {
         return row.run.map { ChatWords.run($0, counts: counts) } ?? ""
     }
 
-    private static func fileWords(_ file: FileRow) -> (glyph: String, verb: String, subject: String, meta: RowMeta) {
+    private static func fileWords(_ file: FileRow) -> (glyph: AmuxIcon, verb: String, subject: String, meta: RowMeta) {
         switch file.change {
-        case .edited: ("plusminus", "", file.path, .change(added: file.added, removed: file.removed))
-        case .created(let lines): ("square.and.pencil", String(localized: "Created"), file.path, RowMeta(ChatWords.lines(lines)))
-        case .deleted: ("trash", String(localized: "Deleted"), file.path, RowMeta())
-        case .moved(let to): ("arrow.right", String(localized: "Moved"), "\(file.path) → \(to)", RowMeta())
-        case .writing(let lines): ("square.and.pencil", String(localized: "Writing"), file.path, RowMeta(ChatWords.lines(lines)))
+        case .edited: (.diff, "", file.path, .change(added: file.added, removed: file.removed))
+        case .created(let lines): (.filePlus, String(localized: "Created"), file.path, RowMeta(ChatWords.lines(lines)))
+        case .deleted: (.trash, String(localized: "Deleted"), file.path, RowMeta())
+        case .moved(let to): (.fileSymlink, String(localized: "Moved"), "\(file.path) → \(to)", RowMeta())
+        case .writing(let lines): (.filePlus, String(localized: "Writing"), file.path, RowMeta(ChatWords.lines(lines)))
         }
     }
 

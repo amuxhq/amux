@@ -1,3 +1,4 @@
+load("//build:rust.bzl", "amux_files")
 load("//build:android.bzl", "HOST_UNIFFI_VM_ARGS", "amux_android_library")
 
 amux_android_library(
@@ -14,7 +15,6 @@ amux_android_library(
         "//third-party/android:androidx-compose-ui-graphics",
         "//third-party/android:androidx-compose-foundation",
         "//third-party/android:androidx-compose-material3",
-        "//third-party/android:androidx-compose-material-icons-extended",
     ],
     test_deps = [
         "//apps/android/core/runtime:runtime",
@@ -23,4 +23,11 @@ amux_android_library(
         "//third-party/android:androidx-compose-ui-test-manifest",
     ],
     test_vm_args = HOST_UNIFFI_VM_ARGS,
+)
+
+# The Kotlin sources at their paths in the checkout, for the repository
+# checks that read them (the root BUCK's icons-check).
+amux_files(
+    name = "kotlin",
+    srcs = glob(["src/**/*.kt"]),
 )

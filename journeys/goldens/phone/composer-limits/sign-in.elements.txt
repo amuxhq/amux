@@ -1,43 +1,41 @@
 shell |  | agents | 0,62,402,778
 chat |  | expired | 0,116,402,724
-chat.row.prompt | Tidy the pairing section. |  | 16,124,370,40
-chat.prose.render |  | rendered | 197,134,175,20
-chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
+chat.row.prompt | Tidy the pairing section. |  | 184,124,202,41
 chat.row.turn-line | <volatile>
-chat.row.prose | Tidied. | final | 16,234,370,20
-chat.prose.render |  | rendered | 16,234,370,20
-chat.row.prompt | Check the links. |  | 16,266,370,40
-chat.prose.render |  | rendered | 256,276,116,20
-chat.row.turn-line:2 | Failed after <t> | folded | 16,318,370,44
+chat.row.turn-line:1 | Worked for <t> |  | 16,177,370,44
+chat.row.prose | Tidied. | final | 16,236,370,33
+chat.prose.render |  | rendered | 16,236,370,21
+chat.row.prompt | Check the links. |  | 241,269,145,41
 chat.row.turn-line | <volatile>
-chat.row.turn-detail | Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token. |  | 16,382,370,61
+chat.row.turn-line:2 | Failed after <t> | folded | 16,322,370,44
+chat.row.turn-detail | Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token. |  | 16,386,370,59
 chat.foot.sign-in | Claude needs you to sign in | Sign-in failed · fake@example.com
 Run claude and sign in with /login on desk.
-Signed in elsewhere? Send a message to try again. | 12,600,378,128
-chat.field | Reply |  | 28,750,346,24
+Signed in elsewhere? Send a message to try again. | 12,588,378,134
+chat.field | Reply |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 71,779,174,44
-chat.dictate | Dictate | idle | 287,779,44,44
+chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 350,66,28,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,165,36
-chat.title | expired | expired | 76,66,165,36
- | Error |  | 29,617,17,17
- | Claude needs you to sign in |  | 58,616,204,20
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
+chat.title | expired | expired | 76,66,174,36
+ | Claude needs you to sign in |  | 60,604,210,21
  | Sign-in failed · fake@example.com
 Run claude and sign in with /login on desk.
-Signed in elsewhere? Send a message to try again. |  | 58,639,289,73
+Signed in elsewhere? Send a message to try again. |  | 60,628,293,78
+ | Reply |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 71,779,174,44
- | Dictate |  | 287,779,44,44
+ | claude-fake-1 · medium |  | 72,779,179,44
+ | Dictate |  | 291,779,44,44
  | Send |  | 335,779,44,44 (disabled)
- | Tidy the pairing section. |  | 16,124,370,40
- | Worked for <t> |  | 16,176,370,45
- | Tidied. |  | 16,234,370,20
- | Check the links. |  | 16,266,370,40
- | Failed after <t> |  | 16,318,370,44
- | Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token. |  | 16,382,370,55
+ | Tidy the pairing section. |  | 16,124,370,53
+ | Worked for <t> |  | 16,177,370,44
+ | Worked for <t> |  | 16,189,93,20
+ | Check the links. |  | 16,269,370,53
+ | Failed after <t> | folded | 16,322,370,44
+ | Failed after <t> |  | 16,334,96,20
 BackButton | Agents |  | 16,62,44,44
- | expired, /p/t/a/n/d/work · desk |  | 76,66,165,36
- | More |  | 350,66,28,36
+ | expired, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

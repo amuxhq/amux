@@ -201,13 +201,22 @@ public struct Shell: View {
         }
     }
 
+    /// A tab's name and icon, the icon filled in on the tab you are on.
+    private func tabLabel(_ tab: Tab) -> some View {
+        Label {
+            Text(tab.title)
+        } icon: {
+            tab.symbol.image(size: 26, solid: router.beneath == tab)
+        }
+    }
+
     public var body: some View {
         @Bindable var router = router
         // The system's tab bar, for the system's behaviour: it builds a tab
         // when it is first reached and keeps it, and it hides under a pushed
         // page so a conversation ends with its composer.
         TabView(selection: Binding(get: { router.beneath }, set: { router.select($0) })) {
-            SwiftUI.Tab(Tab.agents.title, systemImage: Tab.agents.symbol, value: Tab.agents) {
+            SwiftUI.Tab(value: Tab.agents) {
                 NavigationStack(path: $router.agentsPath) {
                     AgentsTab(
                         router: self.router, accounts: accounts, stores: stores,
@@ -216,13 +225,17 @@ public struct Shell: View {
                         .barUnderSheet(coveredByASheet)
                         .navigationDestination(for: Route.self) { page($0).toolbar(.hidden, for: .tabBar) }
                 }
+            } label: {
+                tabLabel(.agents)
             }
-            SwiftUI.Tab(Tab.hosts.title, systemImage: Tab.hosts.symbol, value: Tab.hosts) {
+            SwiftUI.Tab(value: Tab.hosts) {
                 NavigationStack(path: $router.hostsPath) {
                     HostsTabRoot(router: self.router, stores: stores, actions: actions)
                         .barUnderSheet(coveredByASheet)
                         .navigationDestination(for: Route.self) { page($0).toolbar(.hidden, for: .tabBar) }
                 }
+            } label: {
+                tabLabel(.hosts)
             }
         }
         .surface()
@@ -497,6 +510,8 @@ private struct ChatPage: View {
     let stores: StoreBundle
     @State private var model: ChatModel?
     @State private var failure: String?
+    /// The composer's field, where what is picked goes in at the caret.
+    @State private var field = DraftFieldHandle()
     @State private var picking: AttachChoice?
     @State private var photo: PhotosPickerItem?
     /// Photos attached from this page, so each takes its own name.
@@ -516,7 +531,7 @@ private struct ChatPage: View {
                 let now = standing ?? read()
                 ChatScreen(
                     model: model, subject: now.subject, family: now.family,
-                    deleteWarning: { [agent, stores] in await stores.deleteWarning(agent) }, actions: act)
+                    deleteWarning: { [agent, stores] in await stores.deleteWarning(agent) }, field: field, actions: act)
             } else {
                 PagePlaceholder(
                     failure.map { .failed(title: String(localized: "Couldn’t open this chat"), reason: $0) }
@@ -638,7 +653,8 @@ private struct ChatPage: View {
         guard let data = try? await item.loadTransferable(type: Data.self) else { return }
         photos += 1
         let picked = PickedAttachment.photo(data, types: item.supportedContentTypes, index: photos)
-        model?.attach(picked.data, name: picked.name, mime: picked.mime, image: picked.image)
+        guard let model else { return }
+        field.attach(picked.data, name: picked.name, mime: picked.mime, image: picked.image, to: model)
     }
 
     private func attach(file url: URL) {
@@ -653,7 +669,8 @@ private struct ChatPage: View {
         }
         guard let data = try? Data(contentsOf: url) else { return }
         let picked = PickedAttachment.file(data, name: url.lastPathComponent)
-        model?.attach(picked.data, name: picked.name, mime: picked.mime, image: picked.image)
+        guard let model else { return }
+        field.attach(picked.data, name: picked.name, mime: picked.mime, image: picked.image, to: model)
     }
 }
 
@@ -815,26 +832,59 @@ private struct NewAgentPage: View {
     @Environment(\.design) private var design
     let router: Router
     let stores: StoreBundle
+    /// The agent's first message, held here until the agent exists.
+    @State private var first = NewAgentMessage()
+    @State private var field = DraftFieldHandle()
+    @State private var picking: AttachChoice?
+    @State private var photo: PhotosPickerItem?
+    @State private var photos = 0
 
     var body: some View {
         NavigationStack {
-            NewAgent(model: stores.newAgent, hosts: stores.hosts) { action in
+            NewAgent(model: stores.newAgent, hosts: stores.hosts, first: first, field: field) { action in
                 switch action {
                 // A different machine means a different set of directories,
                 // so pointing at one asks it what it has.
                 case .point(let host): stores.point(at: host)
                 case .search: stores.searchDirectories()
                 case .pin(let directory, let on): stores.pin(directory, on)
+                case .attach(let choice): picking = choice
                 // Starting is the one thing on this screen that leaves the
                 // phone. Leaving is what the confirmation below does, when the
                 // machine says the agent exists — a screen that left on the
                 // press would be claiming something it has not been told.
-                case .start: stores.startAgent()
+                // The first message goes with the agent from here, so
+                // closing the sheet while it starts loses nothing.
+                case .start: stores.startAgent(first: first.message, files: first.files)
                 case .cancel: router.composing = false
                 }
             }
         }
         .tint(design.accentColor)
+        .photosPicker(
+            isPresented: Binding(get: { picking == .photo }, set: { if !$0 { picking = nil } }),
+            selection: $photo, matching: .images)
+        .fileImporter(
+            isPresented: Binding(get: { picking == .file }, set: { if !$0 { picking = nil } }),
+            allowedContentTypes: [.item]
+        ) { result in
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return }
+            let picked = PickedAttachment.file(data, name: url.lastPathComponent)
+            field.attach(picked.data, name: picked.name, mime: picked.mime, image: picked.image, to: first)
+        }
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            photo = nil
+            Task {
+                guard let data = try? await item.loadTransferable(type: Data.self) else { return }
+                photos += 1
+                let picked = PickedAttachment.photo(data, types: item.supportedContentTypes, index: photos)
+                field.attach(picked.data, name: picked.name, mime: picked.mime, image: picked.image, to: first)
+            }
+        }
         .onAppear { stores.startNewAgent(on: stores.hosts.online.first?.id) }
         // Opened before any machine answered, as a reopened app can be: the
         // first one to come back is chosen, as it would have been had it
@@ -844,10 +894,14 @@ private struct NewAgentPage: View {
         }
         // The sheet goes and the conversation opens over the list: going
         // back from an agent that was just started belongs at the list it
-        // joined, not at the form that made it.
+        // joined, not at the form that made it. A first message that did
+        // not go waits in its composer, which says why.
         .onChange(of: stores.newAgent.created) { _, started in
             guard let started else { return }
             router.started(started)
+            if let trouble = stores.newAgent.trouble, let chat = try? stores.chat(started) {
+                chat.firstMessage(trouble)
+            }
         }
     }
 }
@@ -1129,7 +1183,7 @@ private struct YouTabRoot: View {
             // The app's own circle in ink, as New Agent's and pairing's: the
             // system's role button takes the sheet's accent tint.
             ToolbarItem(placement: .topBarTrailing) {
-                BarButton("xmark", label: String(localized: "Close"), identifier: "you.close") {
+                BarButton(.x, label: String(localized: "Close"), identifier: "you.close") {
                     router.select(router.beneath)
                 }
             }

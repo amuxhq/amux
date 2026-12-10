@@ -1,6 +1,7 @@
 import AmuxMacScreens
 import AmuxValues
 import AmuxWords
+import CryptoKit
 import Foundation
 import Observation
 
@@ -30,10 +31,16 @@ final class StillChat: ChatSurface {
     private let agents: ChatAgents
     var frame: ChatFrame?
     var ask: AskCard?
-    var draft = ""
-    var attachments: [DraftAttachment] = []
-    func removeAttachment(at index: Int) { attachments.remove(at: index) }
-    func attach(files: [URL]) {}
+    var message = Draft(parts: [])
+    /// The bytes of the files the story shows, by hash.
+    var files: [[UInt8]: Data] = [:]
+    func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? {
+        StillFiles.take(data, name: name, mime: mime, image: image, into: &files)
+    }
+    func pastesAsAttachment(_ words: String) -> Bool { StillFiles.pastesAsAttachment(words) }
+    func bytes(of blob: BlobRef) -> Data? { files[blob.hash] }
+    func open(attachment: BlobRef) {}
+    var previewed: URL?
     var settings: SettingsView?
     func change(_ setting: SettingChange) {}
     var loadingHint = false
@@ -46,8 +53,16 @@ final class StillChat: ChatSurface {
         opened: Set<String> = [], frame: ChatFrame?, ask: AskCard? = nil, changes: ChangeTotals? = nil,
         loading: Bool = false,
         settings: SettingsView? = nil, backgroundJobs: Int = 0, agents: ChatAgents = ChatAgents(
-            agents: [], groups: [], live: .empty)
+            agents: [], groups: [], live: .empty),
+        live: LiveRow? = nil
     ) {
+        // A call in flight carries the mark itself; any other row that
+        // carries it is named by its story, as the runtime would.
+        if live == nil, case .running(let key)? = frame?.composer.activity?.kind {
+            self.live = LiveRow(row: key, timed: true)
+        } else {
+            self.live = live
+        }
         self.settings = settings
         self.agents = agents
         self.rows = rows
@@ -173,7 +188,7 @@ final class StillChat: ChatSurface {
         agents.groups.first { $0.first == group.first }?.state
     }
     var liveSubagents: GroupState { agents.live }
-    func bytes(of blob: BlobRef) -> Data? { nil }
+    let live: LiveRow?
 
     var empty: Bool { rows.isEmpty }
     var olderNotice: String? { nil }
@@ -194,13 +209,13 @@ final class StillChat: ChatSurface {
         return false
     }
     var hasMessage: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty || reviewChip != nil
+        !message.isBlank || reviewChip != nil
     }
     var sending: Bool { false }
     var slashMatches: [CommandMatch] { [] }
     func pick(_ match: CommandMatch) {}
-    func send() { draft = "" }
-    func resume() { draft = "" }
+    func send() { message = Draft(parts: []) }
+    func resume() { message = Draft(parts: []) }
     func interrupt() {}
     func stopJob(_ key: String) {}
     func withdraw(_ queued: QueuedRow) {}
@@ -361,4 +376,20 @@ final class StillReviewPage: ReviewPageSurface {
     func delete(_ id: [UInt8]) {}
     func discardDrafts() {}
     func startOver() {}
+}
+
+/// Files attached in a story: held where they are dropped, and named by what
+/// is in them as an agent's host names them.
+enum StillFiles {
+    static func take(
+        _ data: Data, name: String, mime: String, image: Bool, into files: inout [[UInt8]: Data]
+    ) -> DraftAttachment? {
+        let blob = BlobRef(hash: Array(SHA256.hash(data: data)), name: name, mime: mime, size: UInt64(data.count))
+        files[blob.hash] = data
+        return image ? .image(blob) : .file(blob)
+    }
+
+    /// About where the clients' shared rule draws the line, which a story
+    /// has no runtime to ask.
+    static func pastesAsAttachment(_ words: String) -> Bool { DraftAttachment.lines(words) >= 8 }
 }

@@ -1,26 +1,27 @@
 shell |  | agents | 0,62,402,778
 chat |  | decision-claude | 0,116,402,724
-chat.row.prompt | Check the deployment once. |  | 16,108,370,110
-chat.prose.render |  | rendered | 83,118,289,90
-chat.row.command | Wants to run, deploy --check |  | 16,230,370,80
-ask | Wants to run a command | open | 12,324,378,506
-ask.more | More |  | 338,361,44,44
-ask.subject | deploy --check |  | 28,438,346,62
-ask.choice.1 | Always allow Bash In this project, from now on |  | 28,512,346,225
-ask.choice.0 | Allow |  | 28,749,169,65
-ask.deny | Deny… |  | 205,749,169,65
-chat.more | More |  | 347,66,33,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,175,36
-chat.title | decision-claude | decision-claude | 76,66,175,36
- | Wants to run a command |  | 62,340,218,86
- | More |  | 338,361,44,44
- | deploy --check |  | 28,438,346,62
- | Always allow Bash, In this project, from now on |  | 28,512,346,225
- | Allow |  | 28,749,169,65
- | Deny… |  | 205,749,169,65
- | Check the deployment once. |  | 16,108,370,110
- | Wants to run, deploy --check |  | 16,230,370,80
+chat.row.prompt | Check the deployment once. |  | 75,82,311,116
+chat.row.command | Wants to run, deploy --check |  | 16,210,370,98
+ask | Wants to run a command | open | 12,308,378,522
+ask.more | More |  | 338,347,44,44
+ask.subject | deploy --check |  | 28,427,346,63
+ask.choice.1 | Always allow Bash In this project, from now on |  | 28,502,346,232
+ask.choice.0 | Allow |  | 28,746,169,68
+ask.deny | Deny… |  | 205,746,169,68
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,184,36
+chat.title | decision-claude | decision-claude | 76,66,184,36
+ | Wants to run a command |  | 62,324,223,91
+ | More |  | 338,347,44,44
+ | deploy --check |  | 26,422,348,73
+ | Always allow Bash, In this project, from now on |  | 28,502,346,232
+ | Allow |  | 28,746,169,68
+ | Deny… |  | 205,746,169,68
+ | Check the deployment once. |  | 16,82,370,128
+ | Wants to run, deploy --check |  | 16,210,370,98
+ | Wants to run |  | 46,210,340,42
+ | deploy --check |  | 46,254,340,40
 BackButton | Agents |  | 16,62,44,44
- | decision-claude, /p/t/a/n/d/work · desk |  | 76,66,175,36
- | More |  | 347,66,33,36
+ | decision-claude, /p/t/a/n/d/work · desk |  | 76,66,184,36
+ | More |  | 351,66,26,36
  | Back |  | 16,70,44,28

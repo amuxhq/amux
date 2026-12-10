@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.design.spillTarget
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,10 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material.icons.outlined.LaptopMac
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -106,8 +104,8 @@ internal fun rememberPairOffer(host: HostView, accountPro: Boolean?): PairOfferP
  * A laptop while the computer only waits to be opened, and a plus once it can
  * be paired with a press, so a card that cannot be pressed never shows a plus.
  */
-internal fun pairOfferIcon(offer: PairOfferPresentation): ImageVector =
-    if (offer.waiting) Icons.Outlined.LaptopMac else Icons.Outlined.AddCircleOutline
+internal fun pairOfferIcon(offer: PairOfferPresentation): AmuxIcon =
+    if (offer.waiting) AmuxIcon.Laptop else AmuxIcon.CirclePlus
 
 @Composable
 internal fun PairOfferCard(

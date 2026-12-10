@@ -1,5 +1,6 @@
 import AmuxValues
 import AmuxWords
+import CryptoKit
 import Foundation
 import Observation
 
@@ -292,6 +293,9 @@ public final class ChatModel {
     /// on the person stand, for the activity line to say while one of them
     /// waits on the person.
     public private(set) var liveSubagents: GroupState = .empty
+    /// The row carrying the live mark while the agent works; with none, its
+    /// activity takes a line of its own under the rows.
+    public private(set) var live: LiveRow?
     /// What each group of calls that opened agents comes to, by its first
     /// call, which is where its one row draws.
     public private(set) var groupStates: [String: GroupState] = [:]
@@ -315,24 +319,19 @@ public final class ChatModel {
     public private(set) var toNewest = 0
     public var draft = "" {
         didSet {
-            let edit = editing
-            editing = nil
             guard draft != oldValue, !regathering else { return }
-            movePlaces(from: oldValue, to: draft, by: edit)
+            movePlaces(from: oldValue, to: draft)
             keepDraft()
         }
     }
-    /// The edit the field made, as `type` worked it out, for the draft's
-    /// next change to move the placed attachments by.
-    @ObservationIgnored private var editing: DraftEdit?
     public private(set) var attachments: [DraftAttachment] = [] {
         didSet { if attachments != oldValue, !regathering { keepDraft() } }
     }
     /// Where each of `attachments` sits among the draft's characters, in the
-    /// same order: a paste goes where the cursor was, as the terminal and
-    /// Android place it, and the sent text marks it there. Nil for one that
-    /// follows every word: a photo or file, which has no place in the field.
-    /// The chips themselves sit above the field in this order.
+    /// same order, and where the sent text marks it. The field draws the
+    /// chips among the words and gives each one its place (`compose`); one
+    /// put back after every word has none, and follows every word typed
+    /// after it.
     @ObservationIgnored private var attachmentPlaces: [Int?] = []
     /// Set while the draft, its attachments and their places change together,
     /// so none of them is read half changed.
@@ -347,6 +346,11 @@ public final class ChatModel {
     @ObservationIgnored public var listMemory: AnyObject?
     /// Attachments still being stored.
     public private(set) var uploading = 0
+    /// The bytes of the attachments put in the draft and not stored yet, by
+    /// hash: what shows them until the agent's host can.
+    @ObservationIgnored private var storing: [[UInt8]: Data] = [:]
+    /// The newest `store` on its way, which ends after those before it.
+    @ObservationIgnored private var lastStore: Task<Void, Never>?
     /// A send or resume on its way.
     public private(set) var sending = false
     /// What went wrong with the last thing the person did, until the next.
@@ -375,9 +379,6 @@ public final class ChatModel {
     private var sentChip: ReviewChip?
     /// Dictation into the draft; the app's speech recogniser drives it.
     public var dictation = DictationState()
-    /// The field's text when a paste last left it, and when.
-    /// The last paste taken out of the draft, where the field still shows it.
-    @ObservationIgnored private var pasted: (at: Int, text: [Character])?
 
     /// - Parameters:
     ///   - loadingHintAfter: how long an empty chat waits before saying it
@@ -560,7 +561,7 @@ public final class ChatModel {
     /// An attachment's bytes where this phone holds them; asking starts the
     /// fetch, and the row changes when they land.
     public func bytes(of blob: BlobRef) -> Data? {
-        source.blob(blob.hash)
+        storing[blob.hash] ?? source.blob(blob.hash)
     }
 
     /// Fetching an attachment's bytes failed.
@@ -571,6 +572,10 @@ public final class ChatModel {
     /// Opens an attachment in the system's preview, as soon as its bytes are
     /// here: after a failure this fetches it again.
     public func open(attachment blob: BlobRef) {
+        if let data = storing[blob.hash] {
+            opened = Self.saved(data, as: blob)
+            return
+        }
         if source.blobFailed(blob.hash) { source.fetchBlob(blob.hash) }
         opening = blob
         openIfLanded()
@@ -749,6 +754,7 @@ public final class ChatModel {
             ask = moved.card
             if let kept = askKept?.ask, kept != ask?.key { askKept = nil }
         }
+        if let moved = delta.live, moved.row != live { live = moved.row }
         if let overview = delta.overview { self.overview = overview }
         if let settings = delta.settings { self.settings = settings }
         // The draft kept for the agent, read after the chat opened: put back
@@ -1011,10 +1017,30 @@ public final class ChatModel {
         return chip
     }
 
-    /// The draft as it is sent: each paste where it was pasted among the
-    /// words, and the photos and files after them.
-    private var composed: Draft {
+    /// The draft as it is sent: each attachment at its place among the
+    /// words, and those with none after them.
+    public var composed: Draft {
         Draft(words: draft, attachments: attachments, places: attachmentPlaces)
+    }
+
+    /// The draft as a field that draws the attachments among the words has
+    /// it, each one staying where the person put it, at the end too.
+    public func compose(_ written: Draft) {
+        guard written != composed else { return }
+        var places: [Int?] = []
+        var count = 0
+        for part in written.parts {
+            switch part {
+            case .text(let words): count += words.count
+            case .attachment: places.append(count)
+            }
+        }
+        regathering = true
+        draft = written.words
+        attachments = written.attachments ?? []
+        attachmentPlaces = places
+        regathering = false
+        keepDraft()
     }
 
     /// Something a command the client runs asked the screen to open; the
@@ -1183,84 +1209,6 @@ public final class ChatModel {
         draft = match.picked
     }
 
-    /// The field's edits. A long run arriving in one edit is a paste: it
-    /// leaves the draft and joins it as one inline text attachment. Only
-    /// the person's typing comes through here, so words put back into the
-    /// draft stay words.
-    ///
-    /// - Parameter caret: where the field's caret stands after the edit,
-    ///   among `text`'s characters, when it knows. What was typed ends
-    ///   there, which says which of a run of repeated characters it was;
-    ///   without it, or with a caret the field has yet to move, the edit is
-    ///   read from the two texts alone.
-    public func type(_ text: String, caret: Int? = nil) {
-        var new = Array(
-            text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n"))
-        var caret = new.count == text.count ? caret : nil
-        // The field goes on showing a paste after the draft takes it out,
-        // and sends it back with its echo of the paste and with the next
-        // keystroke; it is taken out again until the field has redrawn.
-        if let pasted, new.count >= pasted.at + pasted.text.count,
-           Array(new[pasted.at..<(pasted.at + pasted.text.count)]) == pasted.text {
-            new.removeSubrange(pasted.at..<(pasted.at + pasted.text.count))
-            caret = nil
-            redrawField()
-        } else {
-            pasted = nil
-        }
-        let old = Array(draft)
-        let edit = caret.flatMap { DraftEdit(endingAt: $0, from: old, to: new) } ?? DraftEdit(from: old, to: new)
-        var inserted = Array(new[edit.start..<edit.insertedEnd])
-        guard Bridge.pastesAsAttachment(String(inserted)) else {
-            editing = edit
-            draft = String(new)
-            return
-        }
-        var before = Array(new[..<edit.start])
-        var after = Array(new[edit.insertedEnd...])
-        // Pasting beside a word, the text view adds a space to keep the
-        // words apart; the space belongs to the sentence, not to the paste.
-        if inserted.first == " ", before.last.map({ !$0.isWhitespace }) ?? false {
-            inserted.removeFirst()
-            before.append(" ")
-        }
-        if inserted.last == " ", after.first.map({ !$0.isWhitespace }) ?? false {
-            inserted.removeLast()
-            after.insert(" ", at: 0)
-        }
-        // The paste leaves the draft: what it replaced goes, and a space
-        // kept to part it from a word stays as the edit's own.
-        let kept = before.count + after.count
-        editing = DraftEdit(start: edit.start, removedEnd: edit.removedEnd, insertedEnd: kept - (old.count - edit.removedEnd))
-        draft = String(before + after)
-        // In place order, ahead of the first one after the cursor and of
-        // the photos and files that follow every word.
-        let at = before.count
-        let index = attachmentPlaces.firstIndex { $0.map { $0 > at } ?? true } ?? attachmentPlaces.count
-        attachmentPlaces.insert(at, at: index)
-        attachments.insert(.text(name: String(localized: "Pasted text"), text: String(inserted)), at: index)
-        pasted = (at: at, text: inserted)
-        redrawField()
-    }
-
-    /// Has the field read the draft again on the next turn, once the edit
-    /// it is in the middle of is over.
-    private func redrawField() {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let draft = self.draft
-            self.draft = draft
-        }
-    }
-
-    /// Lines as the chat counts them: a last line break ends a line rather
-    /// than starting one.
-    nonisolated public static func lines(_ text: String) -> Int {
-        var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-        if lines.last?.isEmpty == true { lines.removeLast() }
-        return lines.count
-    }
-
     /// The whole of what dictation has heard so far.
     public func heard(_ text: String) {
         dictation.receive(text, draft: &draft)
@@ -1280,8 +1228,19 @@ public final class ChatModel {
         restore(kept)
     }
 
+    /// An attachment still being stored is left out of what is kept: its
+    /// bytes are nowhere yet, so a chat opened again would hold a name for
+    /// nothing. Once stored, the draft is kept again with it.
     private func keepDraft() {
-        keeping?(composed)
+        guard let keeping else { return }
+        var kept = composed
+        if !storing.isEmpty {
+            kept.parts.removeAll { part in
+                guard case .attachment(let attachment) = part, let blob = attachment.blob else { return false }
+                return storing[blob.hash] != nil
+            }
+        }
+        keeping(kept)
     }
 
     /// Puts a draft's words and attachments back ahead of what the composer
@@ -1307,16 +1266,15 @@ public final class ChatModel {
     }
 
     /// Moves each placed attachment with the words around it as the draft
-    /// goes from `old` to `new`: one before the change stays, one after it
-    /// moves by what the change added or took away, and one inside words
-    /// that were replaced goes to the end of what replaced them. The change
-    /// is the field's own edit when `type` knew it; otherwise it is read
-    /// from the two texts, which cannot tell which of a run of repeated
-    /// characters changed.
-    private func movePlaces(from old: String, to new: String, by known: DraftEdit?) {
+    /// goes from `old` to `new`, words changed from outside the field
+    /// (dictated, quoted, picked from the commands): one before the change
+    /// stays, one after it moves by what the change added or took away, and
+    /// one inside words that were replaced goes to the end of what replaced
+    /// them. The change is read from the two texts.
+    private func movePlaces(from old: String, to new: String) {
         guard attachmentPlaces.contains(where: { $0 != nil }) else { return }
         let (a, b) = (Array(old), Array(new))
-        let edit = known.flatMap { $0.fits(a, b) ? $0 : nil } ?? DraftEdit(from: a, to: b)
+        let edit = DraftEdit(from: a, to: b)
         attachmentPlaces = attachmentPlaces.map { place in
             guard let place else { return nil }
             if place <= edit.start { return place }
@@ -1334,26 +1292,51 @@ public final class ChatModel {
         return true
     }
 
-    /// Stores a photo or file and adds it to the draft once it is stored. One
-    /// the shared layer refuses (too large, or a kind the agent takes none
-    /// of) is refused in its words before anything is stored, and one that
-    /// cannot be stored is named in the notice with the reason, so it never
-    /// leaves the draft without a word.
-    @discardableResult
-    public func attach(_ data: Data, name: String, mime: String, image: Bool) -> Task<Void, Never>? {
+    /// Takes a photo or file for the field to place among the words at once,
+    /// and stores it behind: what names it is its bytes' hash, which needs no
+    /// answer from the agent's host. Nil when it is refused: the shared
+    /// layer refuses one too large, or of a kind the agent takes none of,
+    /// before anything of it is read, in the notice. One that cannot be
+    /// stored leaves the draft with its name and the reason in the notice.
+    public func store(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? {
         if refuses(name: name, mime: mime, size: data.count) { return nil }
+        let blob = BlobRef(naming: data, name: name, mime: mime)
         uploading += 1
-        notice = nil
-        return Task {
+        storing[blob.hash] = data
+        let earlier = lastStore
+        lastStore = Task {
             let stored = await source.putBlob(data, name: name, mime: mime)
             uploading -= 1
-            switch stored {
-            case .success(let blob):
-                attachmentPlaces.append(nil)
-                attachments.append(image ? .image(blob) : .file(blob))
-            case .failure(let failure):
-                notice = String(localized: "\(name) is not attached: \(failure.description)")
+            storing[blob.hash] = nil
+            if case .failure(let failure) = stored {
+                var left = composed
+                left.parts.removeAll { part in
+                    if case .attachment(let attachment) = part { attachment.blob?.hash == blob.hash } else { false }
+                }
+                compose(left)
+                notice = Self.notAttached(name, failure)
+            } else {
+                keepDraft()
             }
+            await earlier?.value
+        }
+        return image ? .image(blob) : .file(blob)
+    }
+
+    /// Returns once everything `store` took has been stored or has left the
+    /// draft.
+    public func stored() async {
+        await lastStore?.value
+    }
+
+    /// Says why a new agent's first message did not plainly reach it: the
+    /// message waits in the composer, kept there as the agent started.
+    public func firstMessage(_ trouble: FirstTrouble) {
+        notice = switch trouble {
+        case .notStored(let name, let why): Self.notAttached(name, RuntimeFailure(why))
+        case .rejected(let refusal): Self.notSent(refusal)
+        case .notConfirmed: Self.mayHaveReached
+        case .failed(let why): String(localized: "Not sent: \(why)")
         }
     }
 
@@ -1402,12 +1385,6 @@ public final class ChatModel {
             let outcome = await source.editReview([.discardDrafts])
             notice = ChatWords.reviewNotice(outcome)
         }
-    }
-
-    public func removeAttachment(at index: Int) {
-        guard attachments.indices.contains(index) else { return }
-        attachmentPlaces.remove(at: index)
-        attachments.remove(at: index)
     }
 
     /// Takes a queued prompt back; its words and attachments return to the
@@ -1576,81 +1553,15 @@ public final class ChatModel {
         }
     }
 
+    private static func notAttached(_ name: String, _ failure: RuntimeFailure) -> String {
+        String(localized: "\(name) is not attached: \(failure.description)")
+    }
+
     static let notConfirmed = String(
         localized: "The connection dropped before the agent answered.")
+    static let mayHaveReached = String(
+        localized: "The connection dropped before the agent answered. Check whether your message reached it before sending it again.")
     static let closed = String(localized: "This chat is closed.")
-}
-
-extension Draft {
-    /// Words followed by attachments.
-    public init(words: String, attachments: [DraftAttachment]) {
-        self.init(parts: (words.isEmpty ? [] : [.text(words)]) + attachments.map(DraftPart.attachment))
-    }
-
-    /// Words with each attachment at its place among their characters, in
-    /// order, and those placed nowhere after every word.
-    public init(words: String, attachments: [DraftAttachment], places: [Int?]) {
-        let characters = Array(words)
-        var parts: [DraftPart] = []
-        var trailing: [DraftAttachment] = []
-        var cursor = 0
-        for (attachment, place) in zip(attachments, places) {
-            guard let place else {
-                trailing.append(attachment)
-                continue
-            }
-            let at = min(max(place, cursor), characters.count)
-            if at > cursor {
-                parts.append(.text(String(characters[cursor..<at])))
-                cursor = at
-            }
-            parts.append(.attachment(attachment))
-        }
-        if cursor < characters.count { parts.append(.text(String(characters[cursor...]))) }
-        self.init(parts: parts + trailing.map(DraftPart.attachment))
-    }
-
-    /// Each attachment's place among the words' characters, in order; nil
-    /// for a photo or file after every word, so words typed later go before
-    /// it. A paste keeps its place wherever it is, so words typed after it
-    /// go after it as they did before it was put back.
-    public var places: [Int?] {
-        let lastWords = parts.lastIndex { if case .text = $0 { true } else { false } }
-        var count = 0
-        var places: [Int?] = []
-        for (index, part) in parts.enumerated() {
-            switch part {
-            case .text(let words): count += words.count
-            case .attachment(let attachment):
-                let pasted = if case .text = attachment { true } else { false }
-                places.append(pasted || lastWords.map { index < $0 } == true ? count : nil)
-            }
-        }
-        return places
-    }
-
-    /// The prompt's text as its host receives it: each attachment's place
-    /// marked with U+FFFC.
-    public var text: String {
-        parts.map { part in
-            if case .text(let words) = part { words } else { "\u{FFFC}" }
-        }.joined()
-    }
-
-    /// The words alone, as they go back into the field.
-    public var words: String {
-        parts.compactMap { part in
-            if case .text(let words) = part { words } else { nil }
-        }.joined()
-    }
-
-    /// The attachments in order, nil when there are none.
-    public var attachments: [DraftAttachment]? {
-        let attached = parts.compactMap { part in
-            if case .attachment(let attachment) = part { attachment } else { nil }
-        }
-        return attached.isEmpty ? nil : attached
-    }
 }
 
 /// One edit of the draft: the characters from `start` to `removedEnd` of
@@ -1673,27 +1584,6 @@ struct DraftEdit: Equatable {
         while tail < old.count - head, tail < new.count - head,
               old[old.count - 1 - tail] == new[new.count - 1 - tail] { tail += 1 }
         self.init(start: head, removedEnd: old.count - tail, insertedEnd: new.count - tail)
-    }
-
-    /// The edit that leaves the caret at `caret` in `new`: what it put in
-    /// ends there, and starts where the two texts part or at the caret,
-    /// whichever comes first. Nil when no such edit takes `old` to `new`,
-    /// as when the caret has yet to move with the edit.
-    init?(endingAt caret: Int, from old: [Character], to new: [Character]) {
-        let removedEnd = caret + old.count - new.count
-        var head = 0
-        while head < old.count, head < new.count, old[head] == new[head] { head += 1 }
-        let edit = DraftEdit(start: min(head, caret, removedEnd), removedEnd: removedEnd, insertedEnd: caret)
-        guard edit.fits(old, new) else { return nil }
-        self = edit
-    }
-
-    /// Whether this is an edit that takes `old` to `new`.
-    func fits(_ old: [Character], _ new: [Character]) -> Bool {
-        guard start >= 0, start <= removedEnd, removedEnd <= old.count, start <= insertedEnd,
-              insertedEnd <= new.count, old.count - removedEnd == new.count - insertedEnd
-        else { return false }
-        return old[..<start] == new[..<start] && old[removedEnd...] == new[insertedEnd...]
     }
 }
 
@@ -1734,4 +1624,12 @@ private final class Unopened: ChatSource, @unchecked Sendable {
     func blob(_ hash: [UInt8]) -> Data? { nil }
     func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> { .failure(notOpen) }
     func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(notOpen) }
+}
+
+extension BlobRef {
+    /// The reference the agent's host gives these bytes when it stores them:
+    /// it names a file by what is in it.
+    public init(naming data: Data, name: String, mime: String) {
+        self.init(hash: Array(SHA256.hash(data: data)), name: name, mime: mime, size: UInt64(data.count))
+    }
 }

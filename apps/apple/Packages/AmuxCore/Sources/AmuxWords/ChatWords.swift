@@ -414,14 +414,14 @@ public enum ChatWords {
         }
     }
 
-    public static func chipGlyph(_ view: AttachmentView) -> String {
+    public static func chipGlyph(_ view: AttachmentView) -> AmuxIcon {
         switch view {
-        case .image: "photo"
-        case .file: "doc"
-        case .text: "doc.plaintext"
-        case .sentReview: "text.bubble"
-        case .page: "globe"
-        case .empty: "paperclip"
+        case .image: .image
+        case .file: .file
+        case .text: .fileText
+        case .sentReview: .messageSquareText
+        case .page: .globe
+        case .empty: .paperclip
         }
     }
 
@@ -1475,13 +1475,6 @@ extension SettleWarning {
 }
 
 extension ActivityKind {
-    /// A step of the agent's running, which its own row in the feed shows;
-    /// any other activity stands in a row of its own at the feed's end.
-    public var isRunningStep: Bool {
-        if case .running = self { return true }
-        return false
-    }
-
     public var isSubagents: Bool {
         if case .subagents = self { return true }
         return false

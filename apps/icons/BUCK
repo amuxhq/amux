@@ -1,0 +1,8 @@
+load("//build:rust.bzl", "amux_files")
+
+# The icon sources at their paths in the checkout, for the root BUCK's
+# icons-check.
+amux_files(
+    name = "files",
+    srcs = glob(["*.py", "lucide/**"]),
+)

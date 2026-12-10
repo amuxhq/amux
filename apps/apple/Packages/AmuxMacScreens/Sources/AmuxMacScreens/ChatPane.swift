@@ -1,5 +1,6 @@
 import AmuxValues
 import AmuxWords
+import QuickLook
 import SwiftUI
 
 /// An open agent: its chat down the reading width, and under it the ask it
@@ -60,6 +61,7 @@ private struct Feed: View {
                     .allowsHitTesting(false)
             }
             .overlay(alignment: .bottom) { ToNewest(chat: chat) }
+            .quickLookPreview(Binding(get: { chat.previewed }, set: { chat.previewed = $0 }))
             .sheet(item: $openedSentReview) { review in
                 ReviewRoundSheet(
                     round: review.sent.round, text: review.text,
@@ -92,7 +94,7 @@ private struct ToNewest: View {
             case .newActivity?:
                 Button { chat.jumpToNewest() } label: {
                     HStack(spacing: 5) {
-                        Icon("arrow-down", size: 12)
+                        Icon(.arrowDown, size: 12)
                         Text("New activity")
                     }
                     .font(.ui(.meta, weight: .medium))
@@ -106,7 +108,7 @@ private struct ToNewest: View {
                 .help("Go to newest")
             case .arrow?:
                 Button { chat.jumpToNewest() } label: {
-                    Icon("arrow-down", size: 14)
+                    Icon(.arrowDown, size: 14)
                         .frame(width: 28, height: 28)
                         .background(Circle().fill(Palette.raised))
                         .overlay(Circle().strokeBorder(Palette.line))
@@ -196,7 +198,7 @@ private struct NativeBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                Icon("bot", size: 15).foregroundStyle(Palette.textSecondary)
+                Icon(.agent, size: 15).foregroundStyle(Palette.textSecondary)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(ChatWords.nativeRunner(chat.frame?.provider.name)).foregroundStyle(.primary)
                     Text(ended ?? ChatWords.nativeTakesNoMessages).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
@@ -247,7 +249,7 @@ private struct QueueList: View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(queue.enumerated()), id: \.offset) { _, queued in
                 HStack(spacing: 8) {
-                    Icon("clock", size: 12).foregroundStyle(Palette.textTertiary)
+                    Icon(.clock, size: 12).foregroundStyle(Palette.textTertiary)
                     Text(ChatWords.text(of: queued.text)).lineLimit(1)
                     Text(ChatWords.queued(queued)).foregroundStyle(Palette.textTertiary)
                     Spacer()

@@ -149,7 +149,7 @@ class FileScreenTest {
     }
 
     @Test
-    fun proseIsAPageUntilItsSourceIsAskedForOrALineOfItWasNamed() {
+    fun proseIsAPageUntilItsSourceIsAskedFor() {
         val prose = FileBody.Prose(
             Markdown(source = "# Title", blocks = listOf(ProseBlock.Heading(level = 1u, text = listOf(words("Title"))))),
         )
@@ -164,14 +164,14 @@ class FileScreenTest {
     }
 
     @Test
-    fun proseWithALineNamedOpensAsItsSource() {
+    fun proseWithALineNamedOpensAsAPageToo() {
         val prose = FileBody.Prose(
             Markdown(source = "# Title", blocks = listOf(ProseBlock.Heading(level = 1u, text = listOf(words("Title"))))),
         )
         show(FileScreenState(link = link, page = page(prose, line = 1, path = "/app/README.md")))
-        composeRule.onNodeWithTag(FileTags.LINES).assertIsDisplayed()
-        composeRule.onNodeWithTag(FileTags.TOGGLE).performClick()
         composeRule.onNodeWithTag(FileTags.PAGE).assertIsDisplayed()
+        composeRule.onNodeWithTag(FileTags.TOGGLE).performClick()
+        composeRule.onNodeWithTag(FileTags.LINES).assertIsDisplayed()
     }
 
     @Test

@@ -1,5 +1,11 @@
 package sh.amux.features
 
+import sh.amux.appvalues.Draft
+import sh.amux.words.EMPTY_DRAFT
+import sh.amux.words.attachments
+import sh.amux.words.draftOf
+import sh.amux.words.isBlank
+import sh.amux.words.words
 import androidx.compose.runtime.CompositionLocalProvider
 import sh.amux.uistate.Attention
 
@@ -65,6 +71,7 @@ import kotlinx.coroutines.flow.flowOf
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
+import sh.amux.uiview.LiveRow
 import sh.amux.uiview.RowState
 import sh.amux.uiview.SentReviewRef
 import sh.amux.uiview.ReviewPage
@@ -218,20 +225,24 @@ data class ChatScreenState(
     val settings: SettingsView? = null,
     val openedAgents: Map<ByteKey, OpenedAgent> = emptyMap(),
     val liveSubagents: GroupState = EMPTY_GROUP_STATE,
+    /** The row carrying the live mark; none puts the activity at the feed's end. */
+    val live: LiveRow? = null,
     val groupStates: Map<String, GroupState> = emptyMap(),
     val expanded: Set<String> = emptySet(),
     val paging: ChatPagingUi = ChatPagingUi.Idle,
     val loadingHint: Boolean = false,
     val following: Boolean = true,
     val toNewest: Int = 0,
-    val draft: String = "",
-    /** How many of the composer's edits the model had taken when it wrote [draft]. */
+    /** The draft: its words with each attachment where it was put among them. */
+    val message: Draft = EMPTY_DRAFT,
+    /** How many of the composer's edits the model had taken when it wrote [message]. */
     val draftEdits: Int = 0,
+    /** The bytes of the draft's pictures this phone holds, by hash. */
+    val draftImages: Map<ByteKey, ByteArray> = emptyMap(),
     /** Bumped each time a reply quoting the chat lands in the draft. */
     val replied: Int = 0,
     /** Whether the composer takes words, for a selection's Reply. */
     val takesReplies: Boolean = false,
-    val attachments: List<ComposerAttachmentUi> = emptyList(),
     val uploadingCount: Int = 0,
     val sending: Boolean = false,
     val canSend: Boolean = false,
@@ -329,12 +340,12 @@ data class ChatScreenCallbacks(
     val onOpenFile: (FileLink) -> Unit = {},
     val onCopyCode: (String) -> Unit = {},
     val onCopyAddress: (String) -> Unit = {},
-    val onDraftChange: (String, FieldEdit?) -> Unit = { _, _ -> },
+    val onDraftChange: (Draft) -> Unit = {},
+    val pastesAsAttachment: (String) -> Boolean = { false },
     val onSend: () -> Unit = {},
     val onResume: () -> Unit = {},
     val onInterrupt: () -> Unit = {},
-    val onAttach: (AttachChoice) -> Unit = {},
-    val onRemoveAttachment: (Int) -> Unit = {},
+    val onAttach: (AttachChoice, at: Int?) -> Unit = { _, _ -> },
     val onPickCommand: (CommandMatch) -> Unit = {},
     val onSendNow: (QueuedRow) -> Unit = {},
     val onWithdraw: (QueuedRow) -> Unit = {},
@@ -947,9 +958,10 @@ private fun ChatScreenContent(
                 settingsOpen = false
                 val token = command.sigil.ifEmpty { "/" } + command.name
                 val prefix = "$token "
-                val trimmedStart = state.draft.trimStart()
+                val words = state.message.words
+                val trimmedStart = words.trimStart()
                 when {
-                    state.draft.isBlank() -> callbacks.onDraftChange(prefix, null)
+                    state.message.isBlank -> callbacks.onDraftChange(draftOf(prefix))
                     trimmedStart == token || trimmedStart.startsWith(prefix) -> Unit
                     else -> pendingCommandPrefix = prefix
                 }
@@ -982,7 +994,7 @@ private fun ChatScreenContent(
                 TextButton(
                     onClick = {
                         pendingCommandPrefix = null
-                        callbacks.onDraftChange(commandToReplace, null)
+                        callbacks.onDraftChange(draftOf(commandToReplace, state.message.attachments))
                     },
                     modifier = Modifier.testTag(ChatScreenTags.COMMAND_REPLACE_CONFIRM),
                 ) {

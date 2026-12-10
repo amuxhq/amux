@@ -18,14 +18,14 @@
 
 
 
+
+
     Read the store's migrations and list any that rewrite a table.                                   hh:mm
 
 
   ▸ Read 2 files, searched once
-  ● Dump the store's schema
+  ● Dump the store's schema · <t>
   │   $ sqlite3 store.db .schema
-
-    Working · <t>
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ Claude runs this subagent · it takes no messages                                                       │

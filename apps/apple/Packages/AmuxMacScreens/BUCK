@@ -1,5 +1,5 @@
 load("//build:rust.bzl", "amux_files")
-load("//apps/apple:defs.bzl", "package_library", "package_tests")
+load("//apps/apple:defs.bzl", "copied", "package_library", "package_tests")
 
 # The Mac app's screens, drawn from values and reporting through actions.
 # Only the values and their words: nothing here may reach `AmuxCore`, whose
@@ -8,6 +8,7 @@ package_library(
     name = "AmuxMacScreens",
     package = "AmuxMacScreens",
     srcs = glob(["Sources/AmuxMacScreens/**/*.swift"]),
+    resources = copied("Sources/AmuxMacScreens/Resources", "Fonts") | copied("Sources/AmuxMacScreens/Resources", "Licenses"),
     deps = [
         "//apps/apple/Packages/AmuxCore:AmuxFeed",
         "//apps/apple/Packages/AmuxCore:AmuxValues",
@@ -51,4 +52,11 @@ package_tests(
 amux_files(
     name = "swift",
     srcs = glob(["**/*.swift"]),
+)
+
+# The licences of what the package carries, at their paths in the checkout,
+# for the root BUCK's icons-check.
+amux_files(
+    name = "licenses",
+    srcs = glob(["Sources/AmuxMacScreens/Resources/Licenses/*"]),
 )

@@ -76,8 +76,7 @@ public struct AgentPage: View {
             SectionHead(title: String(localized: "Tasks"), trailing: "\(tasks.done)/\(tasks.total)")
             ForEach(Array(tasks.entries.enumerated()), id: \.offset) { index, entry in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Image(systemName: Self.glyph(entry.mark))
-                        .font(.system(size: 13, weight: entry.mark == .done ? .semibold : .regular))
+                    Icon(Self.glyph(entry.mark), size: 17)
                         .foregroundStyle(entry.mark == .todo ? design.inkMuted.color : design.inkFaint.color)
                         .frame(width: 18)
                     Text(verbatim: entry.subject)
@@ -91,11 +90,11 @@ public struct AgentPage: View {
         }
     }
 
-    private static func glyph(_ mark: TaskMark) -> String {
+    private static func glyph(_ mark: TaskMark) -> AmuxIcon {
         switch mark {
-        case .done: "checkmark"
-        case .current: "circle.inset.filled"
-        case .todo: "circle"
+        case .done: .check
+        case .current: .circleDot
+        case .todo: .circle
         }
     }
 
@@ -132,8 +131,7 @@ public struct AgentPage: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 6)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                Icon(.chevronRight, size: 16)
                     .foregroundStyle(design.inkFaint.color)
             }
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
@@ -269,7 +267,7 @@ public struct AgentPage: View {
                         .reported("chat.overview.job.\(index).age.volatile")
                 }
                 if Self.stopKey(job) != nil {
-                    Image(systemName: "stop.circle")
+                    Icon(.circleStop)
                         .foregroundStyle(design.inkMuted.color)
                         .accessibilityHidden(true)
                 }

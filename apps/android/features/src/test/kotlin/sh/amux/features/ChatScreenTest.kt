@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.words.draftOf
+import sh.amux.words.words
 import sh.amux.wire.ByteKey
 
 import androidx.compose.ui.unit.dp
@@ -448,7 +450,7 @@ class ChatScreenTest {
             keys = rows.map { it.id },
             frame = baseFrame(phase = PhaseView.NeedsYou),
             ask = ask,
-            draft = "kept draft text",
+            message = draftOf("kept draft text"),
         )
 
         composeRule.setContent {
@@ -915,7 +917,7 @@ class ChatScreenTest {
             frame = baseFrame().copy(hasOlder = true),
             paging = ChatPagingUi.Failed("timeout"),
             settings = settingsWithCmd,
-            draft = "important unsent prompt",
+            message = draftOf("important unsent prompt"),
         )
 
         composeRule.setContent {
@@ -925,7 +927,7 @@ class ChatScreenTest {
                     rowSource = StaticChatRowSource(emptyList()),
                     callbacks = ChatScreenCallbacks(
                         onReachedTop = { retried += 0 },
-                        onDraftChange = { text, _ -> draftChanges += text },
+                        onDraftChange = { draftChanges += it.words },
                     ),
                 )
             }
@@ -967,7 +969,7 @@ class ChatScreenTest {
                 keys = emptyList(),
                 frame = baseFrame(),
                 settings = settingsWithCmd,
-                draft = "/compact keep context",
+                message = draftOf("/compact keep context"),
             ),
         )
 
@@ -977,7 +979,7 @@ class ChatScreenTest {
                     state = screenState,
                     rowSource = StaticChatRowSource(emptyList()),
                     callbacks = ChatScreenCallbacks(
-                        onDraftChange = { text, _ -> draftChanges += text },
+                        onDraftChange = { draftChanges += it.words },
                     ),
                 )
             }
@@ -991,7 +993,7 @@ class ChatScreenTest {
         assertTrue("existing arguments for the same command must not be overwritten", draftChanges.isEmpty())
 
         // Different command sharing a prefix prompts confirmation before overwriting.
-        screenState = screenState.copy(draft = "/compact-other")
+        screenState = screenState.copy(message = draftOf("/compact-other"))
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(ChatScreenTags.MORE).performClick()
         composeRule.onNodeWithTag(ChatScreenTags.MENU_SETTINGS).performClick()

@@ -376,7 +376,7 @@ data class AmuxDesign(
                 function = Ramp(0x4A4FA3, 0xA8ACF2),
                 comment = Ramp(0x5A5A61, 0x9B9BA2),
             ),
-            faces = Faces.Instrument,
+            faces = Faces.Geist,
             metrics = Metrics(
                 cardRadius = 16.dp,
                 controlRadius = 12.dp,

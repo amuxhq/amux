@@ -1,6 +1,9 @@
 import AmuxCore
 import AmuxDesign
+import AmuxValues
 import AmuxWords
+import Foundation
+import Observation
 import SwiftUI
 
 /// What somebody did on New Agent. Like every other screen it decides nothing
@@ -16,6 +19,8 @@ public enum NewAgentAction: Equatable, Sendable {
     case search
     /// Keep a folder among the machine's repositories, or let it go.
     case pin(Directory, Bool)
+    /// Pick a photo or file for the first message.
+    case attach(AttachChoice)
     /// Start it.
     case start
     /// Left without starting anything.
@@ -38,17 +43,30 @@ public enum NewAgentAction: Equatable, Sendable {
 /// unstated on the one control where it matters.
 public struct NewAgent: View {
     @Environment(\.design) private var design
+    @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var naming: Bool
+    /// The keyboard is up on the first message.
+    @State private var writing = false
+    /// Where the first message's chips stand in its field.
+    @State private var placed: [DraftChipPlace] = []
     private let model: NewAgentStore
     private let hosts: HostsStore
+    private let first: NewAgentMessage
+    private let field: DraftFieldHandle
     private let actions: @MainActor (NewAgentAction) -> Void
 
+    /// - Parameters:
+    ///   - first: the agent's first message, sent once it has started.
+    ///   - field: where a photo or file picked for it goes in.
     public init(
-        model: NewAgentStore, hosts: HostsStore,
+        model: NewAgentStore, hosts: HostsStore, first: NewAgentMessage = NewAgentMessage(),
+        field: DraftFieldHandle = DraftFieldHandle(),
         actions: @escaping @MainActor (NewAgentAction) -> Void
     ) {
         self.model = model
         self.hosts = hosts
+        self.first = first
+        self.field = field
         self.actions = actions
     }
 
@@ -60,6 +78,7 @@ public struct NewAgent: View {
                     VStack(alignment: .leading, spacing: 22) {
                         place
                         agent
+                        message.id(Self.messageRow)
                         name.id(Self.nameRow)
                     }
                     .padding(.horizontal, design.metrics.gutter)
@@ -79,13 +98,17 @@ public struct NewAgent: View {
                     guard focused else { return }
                     withAnimation { scroll.scrollTo(Self.nameRow, anchor: .bottom) }
                 }
+                .onChange(of: writing) { _, focused in
+                    guard focused else { return }
+                    withAnimation { scroll.scrollTo(Self.messageRow, anchor: .bottom) }
+                }
             }
         }
         .navigationTitle("New Agent")
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                BarButton("xmark", label: String(localized: "Cancel"), identifier: "new-agent.cancel") {
+                BarButton(.x, label: String(localized: "Cancel"), identifier: "new-agent.cancel") {
                     actions(.cancel)
                 }
             }
@@ -409,6 +432,52 @@ public struct NewAgent: View {
         .identified("new-agent.worktree", label: "New worktree", value: model.newWorktree ? "on" : "off")
     }
 
+    // MARK: - What it is asked first
+
+    private static let messageRow = "new-agent.message-row"
+
+    /// The first message, with photos and files among its words as the
+    /// chat's composer takes them. It goes once the agent has started, and
+    /// its files with it: the agent keeps them on its host, which has none
+    /// of them until then. Optional: an agent started without one waits for
+    /// its chat.
+    private var message: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            SectionHead(title: "First message")
+            Surface {
+                HStack(alignment: .bottom, spacing: 6) {
+                    TokenTextField(
+                        surface: first, message: first.message, placeholder: String(localized: "Optional"),
+                        lines: 3...10, handle: field, design: design, typeSize: typeSize, focused: $writing,
+                        identifier: "new-agent.message", chipsMoved: { placed = $0 })
+                        .overlay(alignment: .topLeading) { DraftChipElements(chips: placed, field: field) }
+                        .identified(
+                            "new-agent.message", label: String(localized: "First message"),
+                            value: first.message.words)
+                    Menu {
+                        Button { actions(.attach(.photo)) } label: { Label("Photo", icon: .image) }
+                        Button { actions(.attach(.file)) } label: { Label("File", icon: .file) }
+                    } label: {
+                        Icon(.paperclip, size: 21)
+                            .foregroundStyle(design.inkMuted.color)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(String(localized: "Attach"))
+                    .identified("new-agent.attach", label: String(localized: "Attach"))
+                    .padding(.trailing, -8)
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, 6)
+                .padding(.vertical, 8)
+            }
+            if let refusal = first.refusal {
+                Explain(refusal)
+                    .identified("new-agent.message.refusal", value: refusal)
+            }
+        }
+    }
+
     // MARK: - What it is called
 
     private static let nameRow = "new-agent.name-row"
@@ -477,6 +546,41 @@ public struct NewAgent: View {
     }
 }
 
+/// The first message of an agent being started, and its files: an agent's
+/// files are kept with it on its host, so they wait here until it is there,
+/// and go with the agent when it starts (`StoreBundle.startAgent`).
+@MainActor
+@Observable
+public final class NewAgentMessage: DraftSurface {
+    public var message = Draft(parts: []) {
+        // Said until the person writes on, not until the files taken along
+        // with the refused one are in.
+        didSet { if message.attachments == oldValue.attachments { refusal = nil } }
+    }
+    /// The bytes of what is attached to it, by hash.
+    @ObservationIgnored public private(set) var files: [[UInt8]: Data] = [:]
+    /// Why the last file offered was not attached.
+    public private(set) var refusal: String?
+
+    public init() {}
+
+    /// Whether the agent takes the file at all is known only once it runs;
+    /// its chat says so then.
+    public func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? {
+        let limit = Bridge.attachmentLimit
+        guard data.count <= limit else {
+            refusal = String(localized: "\(name) is not attached because it is over the \(limit / (1024 * 1024)) MB limit for attachments.")
+            return nil
+        }
+        let blob = BlobRef(naming: data, name: name, mime: mime)
+        files[blob.hash] = data
+        return image ? .image(blob) : .file(blob)
+    }
+
+    public func pastesAsAttachment(_ words: String) -> Bool { Bridge.pastesAsAttachment(words) }
+    public func bytes(of blob: BlobRef) -> Data? { files[blob.hash] }
+}
+
 /// The directories a machine has to offer, and a field for one it does not.
 ///
 /// The typed path is under the list rather than instead of it. A machine that
@@ -512,7 +616,7 @@ public struct NewAgentDirectories: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    BarButton("checkmark", label: String(localized: "Done"), identifier: "new-agent.browse.done") {
+                    BarButton(.check, label: String(localized: "Done"), identifier: "new-agent.browse.done") {
                         model.browsing = false
                     }
                 }
@@ -529,8 +633,7 @@ public struct NewAgentDirectories: View {
     private var search: some View {
         if model.listing != .unavailable {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 15, weight: .medium))
+                Icon(.search, size: 20)
                     .foregroundStyle(design.inkMuted.color)
                 TextField("Search folders", text: Binding(
                     get: { model.query },
@@ -619,8 +722,7 @@ public struct NewAgentDirectories: View {
             model.browsing = false
         } label: {
             HStack(spacing: 11) {
-                Image(systemName: recent ? "clock" : "folder")
-                    .font(.system(size: 14, weight: .medium))
+                Icon(recent ? .clock : .folder, size: 18)
                     .foregroundStyle(design.inkFaint.color)
                     .frame(width: 20)
                 VStack(alignment: .leading, spacing: 2) {
@@ -635,8 +737,7 @@ public struct NewAgentDirectories: View {
                 }
                 Spacer(minLength: 6)
                 if model.directory == repository.path {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 12, weight: .semibold))
+                    Icon(.check, size: 16)
                         .foregroundStyle(design.accent.color)
                 }
             }
@@ -659,8 +760,7 @@ public struct NewAgentDirectories: View {
         return Button {
             actions(.pin(repository, !pinned))
         } label: {
-            Image(systemName: pinned ? "pin.fill" : "pin")
-                .font(.system(size: 14, weight: .medium))
+            Icon(.pin, size: 18, solid: pinned)
                 .foregroundStyle(pinned ? design.accent.color : design.inkFaint.color)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

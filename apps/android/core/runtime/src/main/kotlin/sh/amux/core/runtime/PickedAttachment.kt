@@ -1,9 +1,9 @@
 package sh.amux.core.runtime
 
+import java.security.MessageDigest
 import sh.amux.uiview.CallPhase
-import sh.amux.appvalues.Draft
-import sh.amux.appvalues.DraftAttachment
-import sh.amux.appvalues.DraftPart
+import sh.amux.wire.BlobRef
+import sh.amux.wire.ByteKey
 import sh.amux.uiview.Row
 import sh.amux.uiview.RowKind
 import sh.amux.uiview.Segment
@@ -216,105 +216,15 @@ data class DictationState(
 }
 
 /**
- * An attachment carried by a composer draft along with its optional character
- * insertion offset inside the draft's words (`null` places it after all text).
+ * The name the agent's host gives [data] once stored: the SHA-256 of its
+ * bytes. Naming it here lets the draft show it before the host has it.
  */
-/**
- * The composer field's own account of one edit: the characters from [start]
- * to [removedEnd] of [original] were replaced by those from [start] to
- * [insertedEnd] of the new text. Placed attachments move by it exactly, where
- * comparing the two texts cannot tell which of a run of repeated characters
- * was typed or deleted.
- */
-data class DraftEdit(val original: String, val start: Int, val removedEnd: Int, val insertedEnd: Int)
-
-data class PositionedAttachment(
-    val attachment: DraftAttachment,
-    val offset: Int? = null,
+fun blobNaming(data: ByteArray, name: String, mime: String): BlobRef = BlobRef(
+    hash = ByteKey(MessageDigest.getInstance("SHA-256").digest(data)),
+    name = name,
+    mime = mime,
+    size = data.size.toULong(),
 )
-
-/** Words followed by attachments, matching the composer's chip-above-field shape. */
-fun draftOf(words: String, attachments: List<DraftAttachment> = emptyList()): Draft =
-    positionedDraftOf(
-        words = words,
-        attachments = attachments.map { PositionedAttachment(it, offset = null) },
-    )
-
-/**
- * Builds a positioned [Draft] placing each attachment with a non-null offset
- * at its character position in [words], and any unpositioned (`offset == null`)
- * attachments at the end in order.
- */
-fun positionedDraftOf(
-    words: String,
-    attachments: List<PositionedAttachment> = emptyList(),
-): Draft {
-    val positioned = attachments
-        .filter { it.offset != null }
-        .sortedBy { it.offset!!.coerceIn(0, words.length) }
-    val trailing = attachments.filter { it.offset == null }
-    val parts = buildList {
-        var cursor = 0
-        for (entry in positioned) {
-            val pos = entry.offset!!.coerceIn(cursor, words.length)
-            if (pos > cursor) {
-                add(DraftPart.Text(words.substring(cursor, pos)))
-                cursor = pos
-            }
-            add(DraftPart.Attachment(entry.attachment))
-        }
-        if (cursor < words.length) {
-            add(DraftPart.Text(words.substring(cursor)))
-        }
-        for (entry in trailing) {
-            add(DraftPart.Attachment(entry.attachment))
-        }
-    }
-    return Draft(parts = parts)
-}
-
-/**
- * Extracts each attachment with its character offset in [Draft.words], keeping
- * picked files after all text unpositioned (`offset = null`) so later typing
- * stays ahead of them, while pastes keep their place wherever they are.
- */
-fun Draft.positionedAttachments(): List<PositionedAttachment> {
-    val lastTextIndex = parts.indexOfLast { it is DraftPart.Text && it.v1.isNotEmpty() }
-    var cursor = 0
-    return buildList {
-        parts.forEachIndexed { index, part ->
-            when (part) {
-                is DraftPart.Text -> cursor += part.v1.length
-                is DraftPart.Attachment -> {
-                    // A paste keeps its place even after every word, so
-                    // words typed later go after it as they did before.
-                    val offset = if (index < lastTextIndex || part.v1 is DraftAttachment.Text) cursor else null
-                    add(PositionedAttachment(part.v1, offset = offset))
-                }
-            }
-        }
-    }
-}
-
-/**
- * The prompt's text as its host receives it: each attachment's place marked
- * with U+FFFC so providers read attachments at their placeholder positions.
- */
-val Draft.text: String
-    get() = parts.joinToString(separator = "") { part ->
-        when (part) {
-            is DraftPart.Text -> part.v1
-            is DraftPart.Attachment -> "\uFFFC"
-        }
-    }
-
-/** The words alone, as they return to the composer field. */
-val Draft.words: String
-    get() = parts.mapNotNull { (it as? DraftPart.Text)?.v1 }.joinToString(separator = "")
-
-/** The draft's attachments in order. */
-val Draft.attachments: List<DraftAttachment>
-    get() = parts.mapNotNull { (it as? DraftPart.Attachment)?.v1 }
 
 /**
  * Inside a run of tool steps, thinking, retry notices, and hidden items

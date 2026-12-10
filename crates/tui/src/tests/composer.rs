@@ -293,10 +293,13 @@ fn a_pasted_file_is_an_image_by_its_bytes() {
     let _ = state;
 }
 
+/// A pasted file is stored through `put_blob` and keeps the place it was
+/// pasted at: words typed while it is stored go after it, not before.
 #[test]
 fn ctrl_v_attaches_a_file_through_put_blob() {
     let state = chat(replies(1, 3));
     let mut view = ChatView::new(b"agent".to_vec(), 0);
+    typed(&mut view, &state, "see ");
     assert_eq!(
         view.key(&state, ctrl('v'), theme()),
         vec![ChatEffect::Paste]
@@ -313,7 +316,7 @@ fn ctrl_v_attaches_a_file_through_put_blob() {
             bytes: b"\x89PNG\r\n\x1a\n".to_vec()
         })
     );
-    typed(&mut view, &state, "see ");
+    typed(&mut view, &state, "first");
     view.attach_blob(
         &state,
         wire::BlobRef {
@@ -325,7 +328,7 @@ fn ctrl_v_attaches_a_file_through_put_blob() {
     );
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     assert!(
-        text(&buffer).contains("see [shot.png · 9 B]"),
+        text(&buffer).contains("see [shot.png · 9 B] first"),
         "{}",
         text(&buffer)
     );
@@ -333,7 +336,8 @@ fn ctrl_v_attaches_a_file_through_put_blob() {
     let [ChatEffect::Prompt { text, attachments }] = effects.as_slice() else {
         panic!("{effects:?}");
     };
-    assert_eq!(text, &format!("see {}", attachments::PLACEHOLDER));
+    assert_eq!(text, &format!("see {} first", attachments::PLACEHOLDER));
+    assert_eq!(attachments.len(), 1);
     assert!(matches!(
         attachments[0].of,
         Some(wire::attachment::Of::Image(_))

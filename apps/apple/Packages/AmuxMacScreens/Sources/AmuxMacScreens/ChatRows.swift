@@ -1,4 +1,5 @@
 import AmuxValues
+import AmuxWords
 import Foundation
 
 /// Layout constants for the native AppKit feed grid (`NativeFeedCells.swift`).
@@ -6,21 +7,12 @@ enum GridLine {
     /// The glyph's column, and where every grid row's text starts.
     static let cell: CGFloat = 18
     static let text: CGFloat = cell + 10
-}
-
-/// Helper extraction for review chips attached to a prompt.
-enum PromptBubble {
-    /// The reviews sent with the prompt.
-    static func reviews(_ segments: [Segment]) -> [SentReviewChip.Sent] {
-        segments.compactMap(review)
-    }
-
-    static func review(_ segment: Segment) -> SentReviewChip.Sent? {
-        if case .attachment(.sentReview(let comments, let sent, let text)) = segment {
-            return SentReviewChip.Sent(comments: comments, sent: sent, text: text)
-        }
-        return nil
-    }
+    /// The height of a step's line of words, its glyph centred in it.
+    static let line: CGFloat = 20
+    /// How far down the line its words start. The face sits high in its own
+    /// height: this puts the middle of the letters on the line's middle,
+    /// where the glyph, the dot and the chevron are.
+    static let words: CGFloat = 1
 }
 
 /// Model for a review chip sent into the chat: "Review · 3 comments".
@@ -43,12 +35,12 @@ enum SentReviewChip {
 extension ExploreVerb {
     /// What a step of this kind is drawn with: reading a file looks
     /// different from searching for one, and both from the web.
-    var symbol: String {
+    var symbol: AmuxIcon {
         switch self {
-        case .read: "file-text"
-        case .search: "search"
-        case .list: "folder"
-        case .fetch, .webSearch: "globe"
+        case .read: .fileText
+        case .search: .search
+        case .list: .folder
+        case .fetch, .webSearch: .globe
         }
     }
 }

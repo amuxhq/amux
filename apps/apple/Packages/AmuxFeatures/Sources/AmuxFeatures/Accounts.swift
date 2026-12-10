@@ -1,3 +1,4 @@
+import AmuxWords
 import AmuxCore
 import AmuxDesign
 import SwiftUI
@@ -99,8 +100,7 @@ struct AccountRow: View {
         if signingIn {
             SigningIn(font: .caption)
         } else if selected {
-            Image(systemName: "checkmark")
-                .font(.system(size: 13, weight: .bold))
+            Icon(.check, size: 17)
                 .foregroundStyle(design.accent.color)
                 .accessibilityHidden(true)
         } else if !entry.signedIn {
@@ -265,7 +265,7 @@ public struct YouScreen: View {
                         // taken off a phone.
                         .contextMenu {
                             Button(role: .destructive) { actions(.remove(entry.id)) } label: {
-                                Label("Remove from This Phone", systemImage: "minus.circle")
+                                Label("Remove from This Phone", icon: .circleMinus)
                             }
                         }
                         .accessibilityAction(named: "Remove from This Phone") {
@@ -280,8 +280,7 @@ public struct YouScreen: View {
                 } else {
                     Button { actions(.add) } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: "plus")
-                                .font(.system(size: 14, weight: .semibold))
+                            Icon(.plus, size: 18)
                                 .frame(width: 30)
                             Text("Add Account")
                                 .designFont(.body, design)
@@ -325,8 +324,7 @@ public struct YouScreen: View {
     private var signIn: some View {
         Button { actions(.add) } label: {
             HStack(spacing: 12) {
-                Image(systemName: "person.crop.circle")
-                    .font(.system(size: 18, weight: .regular))
+                Icon(.circleUser, size: 23)
                     .foregroundStyle(design.accent.color)
                     .frame(width: 30)
                 Text("Sign In")
@@ -550,15 +548,15 @@ public struct YouScreen: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHead(title: "Help")
             VStack(spacing: 0) {
-                glyphRow("Contact Support", glyph: "envelope", id: "support") {
+                glyphRow("Contact Support", glyph: .mail, id: "support") {
                     actions(.support)
                 }
                 rule(inset: 14)
-                glyphRow("Report a Problem", glyph: "ladybug", id: "report") {
+                glyphRow("Report a Problem", glyph: .bug, id: "report") {
                     actions(.report)
                 }
                 rule(inset: 14)
-                glyphRow("Export Diagnostics", glyph: "square.and.arrow.up", id: "dump") {
+                glyphRow("Export Diagnostics", glyph: .share, id: "dump") {
                     actions(.exportDump)
                 }
             }
@@ -618,7 +616,7 @@ public struct YouScreen: View {
     }
 
     private func glyphRow(
-        _ title: String, glyph: String, id: String, press: @escaping @MainActor () -> Void
+        _ title: String, glyph: AmuxIcon, id: String, press: @escaping @MainActor () -> Void
     ) -> some View {
         Button(action: press) {
             FieldRow(label: title, glyph: glyph)

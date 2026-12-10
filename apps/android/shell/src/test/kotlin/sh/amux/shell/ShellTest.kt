@@ -171,6 +171,7 @@ import sh.amux.words.EMPTY_GROUP_STATE
 import sh.amux.uiview.ProsePart
 import sh.amux.testsupport.plainMarkdown
 import sh.amux.testsupport.FixtureProviders
+import sh.amux.appvalues.StartedAgent
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -995,9 +996,9 @@ class ShellTest {
             override suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit> =
                 Result.success(Unit)
 
-            override suspend fun createAgent(agent: NewAgent): Result<AgentKey> {
+            override suspend fun createAgent(agent: NewAgent): Result<StartedAgent> {
                 createdRequests += agent
-                return Result.success(createdKey)
+                return Result.success(StartedAgent(agent = createdKey, trouble = null))
             }
         }
         val fakeNewAgentBridge = object : NewAgentBridge {

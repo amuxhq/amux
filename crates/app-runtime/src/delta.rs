@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use ui_state::Key;
-use ui_view::{AskCard, ChatAgents, Feed, Overview, Row, SettingsView};
+use ui_view::{AskCard, ChatAgents, Feed, LiveRow, Overview, Row, SettingsView};
 
 use crate::values::{ChatFrame, KeysMoved};
 
@@ -15,6 +15,7 @@ pub(crate) struct Sent {
     feed: Option<Feed>,
     frame: Option<ChatFrame>,
     ask: Option<Option<AskCard>>,
+    live: Option<Option<LiveRow>>,
     overview: Option<Overview>,
     settings: Option<SettingsView>,
     agents: Option<ChatAgents>,
@@ -25,10 +26,15 @@ impl Sent {
     /// and the rows that go with the move: every row new to the host, and
     /// every row it holds whose content moved. Nothing moved is None and no
     /// rows; a reload, or the first feed, hands every row over.
+    ///
+    /// A row in `touched` with an attachment goes too, though it reads as it
+    /// did: an attachment's bytes landing, or failing to, changes nothing a
+    /// row says, and being handed the row again is how the host hears of it.
     pub(crate) fn feed_moved(
         &mut self,
         feed: Feed,
         reloaded: bool,
+        touched: &[Key],
     ) -> (Option<KeysMoved>, Vec<Row>) {
         let held = match self.feed.take() {
             Some(held) if !reloaded => held,
@@ -39,7 +45,18 @@ impl Sent {
                 return (Some(KeysMoved::Reload(ids)), rows);
             }
         };
-        let changes = ui_view::feed_changes(&held, &feed);
+        let mut changes = ui_view::feed_changes(&held, &feed);
+        if !touched.is_empty() {
+            let touched: HashSet<&Key> = touched.iter().collect();
+            let attached = feed
+                .rows
+                .iter()
+                .filter(|row| touched.contains(&row.id) && row.holds_attachment())
+                .map(|row| row.id.clone());
+            changes.changed.extend(attached);
+            let mut seen = HashSet::new();
+            changes.changed.retain(|key| seen.insert(key.clone()));
+        }
         let rows = if changes.splices.is_empty() {
             match changes.changed.as_slice() {
                 [] => Vec::new(),
@@ -85,6 +102,10 @@ impl Sent {
         moved(&mut self.ask, card.clone()).then_some(card)
     }
 
+    pub(crate) fn live(&mut self, live: Option<LiveRow>) -> Option<Option<LiveRow>> {
+        moved(&mut self.live, live.clone()).then_some(live)
+    }
+
     pub(crate) fn overview(&mut self, overview: Overview) -> Option<Overview> {
         moved(&mut self.overview, overview.clone()).then_some(overview)
     }
@@ -105,4 +126,51 @@ fn moved<T: PartialEq>(held: &mut Option<T>, now: T) -> bool {
     }
     *held = Some(now);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use ui_view::{AttachmentView, Placement, ProsePart, RowKind};
+
+    use super::*;
+
+    fn prompt(id: &str, text: Vec<ProsePart>) -> Row {
+        Row {
+            id: id.to_owned(),
+            order: 0,
+            at_ms: 0,
+            kind: RowKind::Prompt {
+                text,
+                steered: false,
+            },
+            run: None,
+            placement: Placement::Own,
+            decision: None,
+            attention: false,
+            opens: None,
+            reads: None,
+            group: None,
+            closing: None,
+        }
+    }
+
+    /// A picture's bytes landing leaves its row as it was, and the host,
+    /// which drew a blank in the picture's place, must still hear of it.
+    #[test]
+    fn a_touched_row_with_an_attachment_is_handed_over_again() {
+        let picture = ProsePart::Attachment(AttachmentView::Image(wire::BlobRef::default()));
+        let feed = Feed {
+            rows: vec![prompt("picture", vec![picture]), prompt("words", vec![])],
+        };
+        let touched = ["picture".to_owned(), "words".to_owned()];
+        let mut sent = Sent::default();
+        sent.feed_moved(feed.clone(), true, &[]);
+
+        let (moved, rows) = sent.feed_moved(feed.clone(), false, &touched);
+        assert!(moved.is_none());
+        let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, ["picture"]);
+
+        assert!(sent.feed_moved(feed, false, &[]).1.is_empty());
+    }
 }

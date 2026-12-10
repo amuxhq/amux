@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.wire.ByteKey
 
 import sh.amux.design.IconSize
@@ -19,8 +21,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,7 +58,6 @@ import sh.amux.uiview.Row
 import sh.amux.uiview.RowKind
 import sh.amux.words.ChatWords
 import androidx.compose.runtime.CompositionLocalProvider
-import sh.amux.uistate.ActivityKind
 import sh.amux.uistate.ExitCause
 import sh.amux.uistate.PhaseView
 import sh.amux.words.RailJoin
@@ -217,10 +216,12 @@ internal fun ChatTranscriptList(
         null
     }
 
-    // The step running now pulses on its own row; any other activity, or
-    // why the agent failed, stands at the feed's end.
+    // The row the shared rule names carries the live mark: timed on the
+    // step at work or the open thinking, untimed on the newest step between
+    // steps. Any other activity, or why the agent failed, stands at the
+    // feed's end.
     val activity = state.frame?.composer?.activity
-    val runningKey = (activity?.kind as? ActivityKind.Running)?.key
+    val live = state.live
     val ended = (state.frame?.phase as? PhaseView.Exited)?.cause
         ?.takeIf { activity == null && it is ExitCause.Failed }
         ?.let { ChatWords.exited(it) }
@@ -263,9 +264,11 @@ internal fun ChatTranscriptList(
             key = { _, id -> id },
             contentType = { _, id -> chatRowContentType(rowSource.peekRow(id)) },
         ) { index, rowId ->
-            CompositionLocalProvider(LocalLiveStep provides if (rowId == runningKey) activity else null) {
+            val carries = live?.takeIf { it.row == rowId }
+            CompositionLocalProvider(LocalLiveStep provides activity?.takeIf { carries?.timed == true }) {
                 ChatTranscriptRowItem(
                 rowId = rowId,
+                pulsing = carries?.timed == false,
                 previousKey = state.keys.getOrNull(index - 1),
                 nextKey = state.keys.getOrNull(index + 1),
                 expanded = rowId in state.expanded,
@@ -295,6 +298,10 @@ internal fun ChatTranscriptList(
                     PromptBubbleRow(
                         parts = prompt.text,
                         steered = false,
+                        // A prompt still landing has no row to keep its
+                        // pastes open; they show their start until it lands.
+                        expanded = false,
+                        onToggleExpand = null,
                         // A prompt still landing has no row to say its image's
                         // bytes arrived, so each new chat state lets the image
                         // look again; one already decoded comes from the cache.
@@ -314,10 +321,10 @@ internal fun ChatTranscriptList(
             }
         }
 
-        if ((activity != null && runningKey == null) || ended != null) {
+        if ((activity != null && live == null) || ended != null) {
             item(key = "chat-feed-end", contentType = "feed-end") {
                 FeedEndLine(
-                    activity = activity?.takeIf { runningKey == null },
+                    activity = activity?.takeIf { live == null },
                     ended = ended,
                     subagents = state.liveSubagents,
                 )
@@ -329,6 +336,7 @@ internal fun ChatTranscriptList(
 @Composable
 private fun ChatTranscriptRowItem(
     rowId: String,
+    pulsing: Boolean,
     previousKey: String?,
     nextKey: String?,
     expanded: Boolean,
@@ -363,6 +371,7 @@ private fun ChatTranscriptRowItem(
         openedAgents = openedAgents,
         opened = opened,
         groupState = groupState,
+        pulsing = pulsing,
         roomAbove = roomAbove,
         // A new reader each time the cell's bytes land, so an image waiting
         // on them looks again; the bytes themselves are read outside
@@ -431,7 +440,7 @@ internal fun NewActivityPill(
             horizontalArrangement = Arrangement.spacedBy(Space.xs + Space.xxs),
         ) {
             Icon(
-                imageVector = Icons.Outlined.ArrowDownward,
+                icon = AmuxIcon.ArrowDown,
                 contentDescription = null,
                 tint = colors.accent,
                 modifier = Modifier.size(IconSize.Inline),
@@ -468,7 +477,7 @@ internal fun JumpToNewestButton(
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                imageVector = Icons.Outlined.ArrowDownward,
+                icon = AmuxIcon.ArrowDown,
                 contentDescription = null,
                 tint = colors.ink,
                 modifier = Modifier.size(IconSize.Row),

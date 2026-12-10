@@ -13,6 +13,8 @@
 
 
 
+
+
     Read every crate's README and check their links.                                                 hh:mm
 
 
@@ -23,8 +25,6 @@
   ▸ Read 5 files
 
     Now the views every client shares.
-
-  ▸ Read 5 files
 
                                           ↓ Jump to Bottom  ctrl+end
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use app_runtime::values::{
-    ActOutcome, AgentAct, ChatDelta, Draft, DraftAttachment, DraftPart, KeysMoved, NewAgent,
-    ReviewChange, ReviewOutcome,
+    ActOutcome, AgentAct, ChatDelta, Draft, DraftAttachment, DraftPart, HeldFile, KeysMoved,
+    NewAgent, ReviewChange, ReviewOutcome,
 };
 use app_runtime::{AppRuntime, Chat, Wake};
 use client::SystemClock;
@@ -1012,9 +1012,12 @@ async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() 
             permission: None,
             mode: Some(plan.value.clone()),
             new_worktree: true,
+            first: None,
+            files: Vec::new(),
         })
         .await
-        .unwrap();
+        .unwrap()
+        .agent;
     let card = tokio::time::timeout(PATIENCE, async {
         loop {
             if let Some(card) = runtime.fleet_card(&created) {
@@ -1032,6 +1035,90 @@ async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() 
         folder,
         "it works in a worktree of its own"
     );
+    net.shutdown().await.unwrap();
+}
+
+/// A new agent's first message goes with it: words alone in the create, a
+/// picture stored with the agent before the words that carry it are sent.
+/// Either way it is the agent's first prompt, and nothing is left behind
+/// as its draft.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_agents_first_message_goes_with_it_and_its_picture_is_stored_first() {
+    use sha2::Digest as _;
+    let topology = Topology::new().host("desk").agent(
+        AgentDecl::new("worker", "desk")
+            .kind(FakeKind::Claude)
+            .steps(vec![text("turn one"), Step::TurnEnd])
+            .prompt("go"),
+    );
+    let net = Net::start(topology).await.unwrap();
+    let (runtime, mut host) = open(&net).await;
+    let desk = net.host("desk").unwrap().host_id.as_bytes().to_vec();
+    let folder = net.host("desk").unwrap().work.display().to_string();
+    let start = |first: Draft, files: Vec<HeldFile>| NewAgent {
+        host_id: desk.clone().into(),
+        provider: "claude".into(),
+        folder: folder.clone(),
+        name: String::new(),
+        model: None,
+        effort: None,
+        permission: None,
+        mode: None,
+        new_worktree: false,
+        first: Some(first),
+        files,
+    };
+
+    let started = runtime
+        .create_agent(&start(Draft::words("Say hello"), Vec::new()))
+        .await
+        .expect("the agent starts");
+    assert_eq!(started.trouble, None);
+    let chat = opened(&runtime, &started.agent).await;
+    until(&mut host, &chat, "the first message", |chat| {
+        says(chat, "Say hello")
+    })
+    .await;
+    draft_read(&chat).await;
+    assert_eq!(chat.kept_draft(), None, "nothing waits in the composer");
+    drop(chat);
+
+    let bytes = b"a picture, as far as this test goes".to_vec();
+    let shot = wire::BlobRef {
+        hash: sha2::Sha256::digest(&bytes).to_vec(),
+        name: "shot.png".into(),
+        mime: "image/png".into(),
+        size: bytes.len() as u64,
+    };
+    let first = Draft {
+        parts: vec![
+            DraftPart::Text("What is this? ".into()),
+            DraftPart::Attachment(DraftAttachment::Image(shot.clone())),
+        ],
+    };
+    let held = HeldFile {
+        hash: shot.hash.clone().into(),
+        bytes: bytes.clone(),
+    };
+    let started = runtime
+        .create_agent(&start(first, vec![held]))
+        .await
+        .expect("the agent starts");
+    assert_eq!(started.trouble, None);
+    let chat = opened(&runtime, &started.agent).await;
+    until(&mut host, &chat, "the first message", |chat| {
+        says(chat, "What is this?")
+    })
+    .await;
+    until(
+        &mut host,
+        &chat,
+        "the picture, stored with the agent",
+        |chat| chat.blob(&shot.hash).as_deref() == Some(bytes.as_slice()),
+    )
+    .await;
+    draft_read(&chat).await;
+    assert_eq!(chat.kept_draft(), None, "nothing waits in the composer");
     net.shutdown().await.unwrap();
 }
 
@@ -1100,9 +1187,12 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
             permission: None,
             mode: None,
             new_worktree: false,
+            first: None,
+            files: Vec::new(),
         })
         .await
-        .expect("the desk starts the fake agent");
+        .expect("the desk starts the fake agent")
+        .agent;
     let card = tokio::time::timeout(PATIENCE, async {
         loop {
             if let Some(card) = runtime.fleet_card(&created) {
@@ -1188,6 +1278,8 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
             permission: None,
             mode: None,
             new_worktree: false,
+            first: None,
+            files: Vec::new(),
         })
         .await;
     assert!(refused.is_err(), "{refused:?}");

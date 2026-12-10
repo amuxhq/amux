@@ -297,6 +297,7 @@ impl ChatView {
         // the agent is doing; once the turn ends its own line, above its
         // answer, says how it went.
         let mut tail: Vec<Line<'static>> = Vec::new();
+        let mut landing = false;
         for prompt in ui_view::prompts_underway(state) {
             if prompt.lands != ui_view::Lands::Feed {
                 continue;
@@ -313,8 +314,30 @@ impl ChatView {
                 feed::clock(at_ms)
             };
             tail.extend(feed::pending_prompt(&prompt.text, &when, feed_width, theme));
+            landing = true;
         }
-        if let Some(activity) = &view.activity {
+        // The step carrying the live mark says what the agent is doing, so
+        // no line under the rows says it again. This client draws no
+        // thinking row, so thinking keeps its line.
+        let newest = ui_view::newest_row(&self.rows.rows, self.asking.as_deref(), landing);
+        self.live = ui_view::live_row(view.activity.as_ref(), newest, &self.agents.live)
+            .filter(|live| {
+                self.rows
+                    .index(&live.row)
+                    .is_some_and(|at| feed::is_step(&self.rows.rows[at]))
+            })
+            .map(|live| {
+                let time = view
+                    .activity
+                    .as_ref()
+                    .filter(|_| live.timed)
+                    .and_then(|activity| {
+                        let ms = (now_ms - activity.since_ms).max(0);
+                        (ms >= 1_000).then(|| crate::text::duration(ms - ms % 1_000))
+                    });
+                (live.row, time)
+            });
+        if let Some(activity) = view.activity.as_ref().filter(|_| self.live.is_none()) {
             tail.push(quiet_activity(
                 activity,
                 &self.agents.live,

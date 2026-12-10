@@ -1,5 +1,15 @@
 package sh.amux.features
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import sh.amux.appvalues.Draft
+import sh.amux.appvalues.DraftAttachment
+import sh.amux.appvalues.DraftPart
+import sh.amux.words.EMPTY_DRAFT
+import sh.amux.words.draftOf
 import sh.amux.wire.ByteKey
 
 
@@ -12,6 +22,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.performTextInput
@@ -70,6 +82,7 @@ import sh.amux.uistate.Waiting
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
+@OptIn(ExperimentalTestApi::class, ExperimentalFoundationApi::class)
 class ChatComposerTest {
     @get:Rule
     val composeRule = createComposeRule()
@@ -102,7 +115,7 @@ class ChatComposerTest {
         var sentCount = 0
         val emptyState = ChatComposerState(
             composer = ComposerView(mode = Composer.Send),
-            draft = "",
+            message = EMPTY_DRAFT,
             canSend = true,
         )
 
@@ -123,7 +136,7 @@ class ChatComposerTest {
         var sentCount = 0
         val state = ChatComposerState(
             composer = ComposerView(mode = Composer.Send),
-            draft = "Run the migration tests",
+            message = draftOf("Run the migration tests"),
             canSend = true,
         )
 
@@ -153,7 +166,7 @@ class ChatComposerTest {
                 ),
             ),
             phase = PhaseView.Working,
-            draft = "",
+            message = EMPTY_DRAFT,
             liveSubagents = GroupState(
                 agents = 3u,
                 running = 2u,
@@ -193,7 +206,7 @@ class ChatComposerTest {
         val emptyState = ChatComposerState(
             composer = ComposerView(mode = Composer.Resume),
             phase = PhaseView.Exited(ExitCause.Finished),
-            draft = "",
+            message = EMPTY_DRAFT,
             canResume = true,
             host = "desk",
         )
@@ -219,7 +232,7 @@ class ChatComposerTest {
         val state = ChatComposerState(
             composer = ComposerView(mode = Composer.Resume),
             phase = PhaseView.Exited(ExitCause.Finished),
-            draft = "Pick up from step 3",
+            message = draftOf("Pick up from step 3"),
             canResume = true,
             host = "desk",
         )
@@ -241,7 +254,7 @@ class ChatComposerTest {
     fun waitingModeDisablesSendAndShowsKeptDraftPlaceholder() {
         val state = ChatComposerState(
             composer = ComposerView(mode = Composer.Waiting(Waiting.DETACHED)),
-            draft = "",
+            message = EMPTY_DRAFT,
             host = "desk",
             reach = Reach.Offline(Offline.PLAIN),
             canSend = true,
@@ -369,7 +382,7 @@ class ChatComposerTest {
         }
         val state = ChatComposerState(
             composer = ComposerView(mode = Composer.Send),
-            draft = "/cmd",
+            message = draftOf("/cmd"),
             slashMatches = matches,
         )
 
@@ -392,8 +405,8 @@ class ChatComposerTest {
     @Test
     fun signInAttachmentsModelChipAndDockWork() {
         var openedSettings = false
-        val removed = mutableListOf<Int>()
-        val attached = mutableListOf<AttachChoice>()
+        val changed = mutableListOf<Draft>()
+        val attached = mutableListOf<Pair<AttachChoice, Int?>>()
 
         val blob = BlobRef(hash = ByteKey.of(4, 5), name = "screenshot.png", mime = "image/png", size = 512_000uL)
         val state = ChatComposerState(
@@ -401,7 +414,7 @@ class ChatComposerTest {
             host = "studio",
             provider = "Claude",
             signIn = SignInView(state = SignInState.SIGNED_OUT, account = "ada@example.com", message = "Session expired.", providerName = "Claude", hint = "Run claude and sign in with /login."),
-            attachments = listOf(ComposerAttachmentUi(id = "att-1", view = AttachmentView.Image(blob))),
+            message = Draft(listOf(DraftPart.Text("Look at "), DraftPart.Attachment(DraftAttachment.Image(blob)), DraftPart.Text(" now"))),
             controls = ControlsSummary(model = "Sonnet 4.6", effort = "high"),
         )
 
@@ -410,103 +423,122 @@ class ChatComposerTest {
                 ChatComposer(
                     state = state,
                     callbacks = ChatComposerCallbacks(
-                        onRemoveAttachment = { removed += it },
+                        onDraftChange = { changed += it },
                         onOpenSettings = { openedSettings = true },
-                        onAttach = { attached += it },
+                        onAttach = { choice, at -> attached += choice to at },
                     ),
                 )
             }
         }
 
         composeRule.onNodeWithTag(ChatComposerTags.SIGN_IN_NOTICE).assertIsDisplayed()
-        composeRule.onNodeWithTag(ChatComposerTags.ATTACHMENTS_ROW).assertIsDisplayed()
-        composeRule.onNodeWithTag(ChatRowTags.ATTACHMENT_REMOVE).performClick()
-        assertEquals(listOf(0), removed)
+        // The picture's chip is in the field, among the words; TalkBack
+        // takes it out by the action named for it.
+        composeRule.onNodeWithTag(ChatComposerTags.INPUT_FIELD).performCustomAccessibilityActionWithLabel("Remove screenshot.png")
+        composeRule.waitForIdle()
+        assertEquals(draftOf("Look at  now"), changed.last())
 
         composeRule.onNodeWithTag(ChatComposerTags.MODEL_CHIP).performClick()
         assertTrue(openedSettings)
 
         composeRule.onNodeWithTag(ChatComposerTags.ATTACH_BUTTON).performClick()
         composeRule.onNodeWithTag(ChatComposerTags.ATTACH_MENU_PHOTO).performClick()
-        assertEquals(listOf(AttachChoice.Photo), attached)
+        // The pick goes where the caret is: the end, as the field opened.
+        assertEquals(listOf(AttachChoice.Photo to "Look at  now".length), attached)
     }
 
     /**
-     * Stands in for the chat model's typing: a long run of inserted text
-     * becomes a chip and leaves the draft as it was around it, as
-     * `ChatModel.type` does. [answering] off holds answers back, as a model
-     * whose state has not reached the screen yet.
+     * Stands in for the chat model: it takes each draft the field hands it
+     * and answers with it, as `ChatModel.compose` does. [answering] off holds
+     * answers back, as a model whose state has not reached the screen yet.
      */
-    private class TypingModel(initial: String) {
-        var draft by mutableStateOf(initial)
+    private class ComposingModel(initial: Draft) {
+        var message by mutableStateOf(initial)
         var edits by mutableIntStateOf(0)
         var answering = true
         var heard = initial
-        val chips = mutableListOf<String>()
 
-        fun type(text: String) {
-            val old = heard
-            var head = 0
-            while (head < old.length && head < text.length && old[head] == text[head]) head++
-            var tail = 0
-            while (tail < old.length - head && tail < text.length - head &&
-                old[old.length - 1 - tail] == text[text.length - 1 - tail]
-            ) {
-                tail++
-            }
-            val inserted = text.substring(head, text.length - tail)
-            heard = if (inserted.length >= 40) {
-                chips += inserted
-                text.substring(0, head) + text.substring(text.length - tail)
-            } else {
-                text
-            }
+        fun compose(written: Draft) {
+            heard = written
             if (answering) answer()
         }
 
         fun answer() {
-            draft = heard
+            message = heard
             edits += 1
         }
     }
 
-    private fun composerOver(model: TypingModel) {
+    private fun composerOver(model: ComposingModel) {
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 ChatComposer(
                     state = ChatComposerState(
                         composer = ComposerView(mode = Composer.Send),
-                        draft = model.draft,
+                        message = model.message,
                         draftEdits = model.edits,
                     ),
-                    callbacks = ChatComposerCallbacks(onDraftChange = { text, _ -> model.type(text) }),
+                    callbacks = ChatComposerCallbacks(
+                        onDraftChange = { model.compose(it) },
+                        pastesAsAttachment = { it.length >= 40 },
+                    ),
                 )
             }
         }
     }
 
-    private fun fieldShows(text: String) {
-        composeRule.onNodeWithTag(ChatComposerTags.INPUT_FIELD)
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(text)))
+    /** The field's words, each chip's character taken out. */
+    private fun fieldShows(words: String) {
+        composeRule.onNodeWithTag(ChatComposerTags.INPUT_FIELD).assert(
+            SemanticsMatcher("shows \"$words\"") { node ->
+                node.config.getOrNull(SemanticsProperties.EditableText)?.text?.filterNot { it in DraftField.FIRST_MARK..DraftField.LAST_MARK } == words
+            },
+        )
     }
 
     private val longPaste = "a pasted log line that runs on well past forty characters"
+    private val pasted = DraftAttachment.Text(name = "Pasted text", text = longPaste)
 
     @Test
-    fun aLongPasteIntoAnEmptyFieldLeavesOnlyTheChip() {
-        val model = TypingModel("")
+    fun aLongPasteIntoAnEmptyFieldBecomesAChip() {
+        val model = ComposingModel(EMPTY_DRAFT)
         composerOver(model)
 
         composeRule.onNodeWithTag(ChatComposerTags.INPUT_FIELD).performTextInput(longPaste)
         composeRule.waitForIdle()
 
-        assertEquals(listOf(longPaste), model.chips)
+        assertEquals(Draft(listOf(DraftPart.Attachment(pasted))), model.message)
         fieldShows("")
     }
 
+    /**
+     * The symbols a terminal prompt draws from an icon font (a branch, a
+     * Powerline arrow) are private-use characters, as chips' characters
+     * are: pasted, they stay words, and a long paste holding them is a chip
+     * like any other.
+     */
     @Test
-    fun aLongPasteMidSentenceLeavesTheWordsAroundTheChip() {
-        val model = TypingModel("hello world")
+    fun iconFontSymbolsPastedInStayAsWords() {
+        val model = ComposingModel(EMPTY_DRAFT)
+        composerOver(model)
+        val prompt = "\ue0a0 main \ue0b0 \uf113 ok"
+
+        val input = composeRule.onNodeWithTag(ChatComposerTags.INPUT_FIELD)
+        input.performTextInput(prompt)
+        composeRule.waitForIdle()
+        assertEquals(draftOf(prompt), model.message)
+
+        input.performTextReplacement("")
+        composeRule.waitForIdle()
+        val log = "\ue0a0 main \ue0b0 cargo test finished with every suite passing"
+        input.performTextInput(log)
+        composeRule.waitForIdle()
+        assertEquals(Draft(listOf(DraftPart.Attachment(DraftAttachment.Text(name = "Pasted text", text = log)))), model.message)
+    }
+
+    @Test
+    fun aLongPasteMidSentenceSitsWhereItWasPasted() {
+        val model = ComposingModel(draftOf("hello world"))
         composerOver(model)
 
         val input = composeRule.onNodeWithTag(ChatComposerTags.INPUT_FIELD)
@@ -514,18 +546,53 @@ class ChatComposerTest {
         input.performTextInput(longPaste)
         composeRule.waitForIdle()
 
-        assertEquals(listOf(longPaste), model.chips)
+        assertEquals(
+            Draft(listOf(DraftPart.Text("hello "), DraftPart.Attachment(pasted), DraftPart.Text("world"))),
+            model.message,
+        )
         fieldShows("hello world")
-        // Typing goes on where the chip was put.
+        // Typing goes on after the chip.
         input.performTextInput("big ")
         composeRule.waitForIdle()
-        fieldShows("hello big world")
-        assertEquals("hello big world", model.draft)
+        assertEquals(
+            Draft(listOf(DraftPart.Text("hello "), DraftPart.Attachment(pasted), DraftPart.Text("big world"))),
+            model.message,
+        )
+    }
+
+    @Test
+    fun aChipTakenOutComesBackOnUndo() {
+        val blob = BlobRef(hash = ByteKey.of(4, 5), name = "screenshot.png", mime = "image/png", size = 512_000uL)
+        val withChip = Draft(listOf(DraftPart.Text("Look at "), DraftPart.Attachment(DraftAttachment.Image(blob)), DraftPart.Text(" now")))
+        val handed = mutableListOf<Draft>()
+        lateinit var field: DraftField
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                field = rememberDraftField(withChip, 0, { false }, { handed += it })
+                DraftTextField(
+                    field = field,
+                    images = emptyMap(),
+                    placeholder = "Message",
+                    style = AmuxTheme.typography.body,
+                    outputTransformation = null,
+                    modifier = Modifier.testTag(ChatComposerTags.INPUT_FIELD),
+                )
+            }
+        }
+        val input = composeRule.onNodeWithTag(ChatComposerTags.INPUT_FIELD)
+
+        input.performCustomAccessibilityActionWithLabel("Remove screenshot.png")
+        composeRule.waitForIdle()
+        assertEquals(draftOf("Look at  now"), handed.last())
+
+        composeRule.runOnIdle { field.state.undoState.undo() }
+        composeRule.waitForIdle()
+        assertEquals("the same attachment is back where it was", withChip, handed.last())
     }
 
     @Test
     fun aRewriteSeenAfterTheFieldMovedOnDoesNotUndoTyping() {
-        val model = TypingModel("hello")
+        val model = ComposingModel(draftOf("hello"))
         composerOver(model)
         val input = composeRule.onNodeWithTag(ChatComposerTags.INPUT_FIELD)
         input.performTextInputSelection(TextRange(5))
@@ -534,7 +601,8 @@ class ChatComposerTest {
         // screen; meanwhile an older rewrite (a send clearing the draft) does.
         composeRule.runOnIdle { model.answering = false }
         input.performTextInput("x")
-        composeRule.runOnIdle { model.draft = "" }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { model.message = EMPTY_DRAFT }
         composeRule.waitForIdle()
         fieldShows("hellox")
 
@@ -548,7 +616,34 @@ class ChatComposerTest {
         composeRule.waitForIdle()
 
         fieldShows("hello")
-        assertEquals("hello", model.draft)
-        assertEquals("hello", model.heard)
+        assertEquals(draftOf("hello"), model.message)
+    }
+
+    @Test
+    fun theCaretStaysInSightAsTheFieldGrowsPastItsHeight() {
+        val scroll = ScrollState(0)
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                val field = rememberDraftField(EMPTY_DRAFT, 0, { false }, {})
+                DraftTextField(
+                    field = field,
+                    images = emptyMap(),
+                    placeholder = "Message",
+                    style = AmuxTheme.typography.body,
+                    outputTransformation = null,
+                    scrollState = scroll,
+                    modifier = Modifier.testTag(ChatComposerTags.INPUT_FIELD),
+                )
+            }
+        }
+        val input = composeRule.onNodeWithTag(ChatComposerTags.INPUT_FIELD)
+        input.performClick()
+        for (line in 1..20) {
+            input.performTextInput(if (line == 1) "line 1" else "\nline $line")
+        }
+        composeRule.waitForIdle()
+
+        assertTrue("the field stopped growing and scrolls", scroll.maxValue > 0)
+        assertEquals("the caret's line is in sight", scroll.maxValue, scroll.value)
     }
 }

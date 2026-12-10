@@ -17,12 +17,7 @@ extension Design {
     }
 
     private func display(size: CGFloat, weight: CGFloat, style: UIFont.TextStyle) -> UIFont {
-        let wght = 0x7767_6874  // 'wght'
-        let descriptor = UIFontDescriptor(fontAttributes: [
-            .family: faces.display,
-            UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [wght: weight],
-        ])
-        let font = UIFont(descriptor: descriptor, size: size)
-        return UIFontMetrics(forTextStyle: style).scaledFont(for: font)
+        UIFontMetrics(forTextStyle: style).scaledFont(
+            for: Faces.font(family: faces.display, size: size, axis: weight, italic: false))
     }
 }

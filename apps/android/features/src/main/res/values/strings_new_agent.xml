@@ -5,6 +5,8 @@
     <string name="new_agent_section_where">Where</string>
     <string name="new_agent_section_agent">Agent</string>
     <string name="new_agent_section_name">Name</string>
+    <string name="new_agent_section_message">First message</string>
+    <string name="new_agent_message_placeholder">Ask anything</string>
     <string name="new_agent_no_hosts">Pair a device before starting an agent.</string>
     <string name="new_agent_host_label">Device</string>
     <string name="new_agent_host_sheet_title">Choose Device</string>

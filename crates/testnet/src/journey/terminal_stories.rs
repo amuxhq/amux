@@ -2570,7 +2570,13 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["Enter"])?;
     journey.wait(
         &pane,
-        |frame| frame.contains("Claude runs this subagent") && !frame.contains("ctrl+x stop"),
+        // The offer goes before the stop lands: until then the composer
+        // says it is stopping and the command still runs.
+        |frame| {
+            frame.contains("Claude runs this subagent")
+                && !frame.contains("ctrl+x stop")
+                && !frame.contains("Stopping…")
+        },
         "the subagent stopped",
     )?;
     journey.frame(&pane, "stopped")?;

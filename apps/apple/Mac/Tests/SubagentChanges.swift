@@ -2,26 +2,30 @@ import AmuxMacScreens
 import AmuxValues
 import XCTest
 
-/// The changes pane is the open agent's own folder. A provider subagent has
-/// none, so opening one from a parent whose changes are open leaves the
-/// pane shut, and going back finds the parent's changes still open.
+/// The tool window is the open chat's own: another chat's is shut until it
+/// is opened there, and going back finds it as it was left.
 @MainActor
 final class SubagentChanges: XCTestCase {
     private let parent = AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 1, count: 16))
     private let subagent = AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 2, count: 16))
 
-    func testOpeningASubagentLeavesTheChangesShutUntilItsParentIsBack() {
+    func testOpeningAnotherChatLeavesTheToolsWithTheOneTheyWereOpenedIn() {
         var place = Place(agent: parent)
         place.changes = true
         XCTAssertTrue(content.showsTools(place), "the parent's changes are open")
 
         place.agent = subagent
-        XCTAssertFalse(content.showsTools(place), "a provider subagent has no changes to show")
-        XCTAssertTrue(place.changes, "the choice stands for the next agent with a folder")
+        XCTAssertFalse(place.changes, "the next chat's tools are shut")
+        place.showFile()
+        XCTAssertEqual(place.tool, .file)
 
         place.goBack(where: { _ in true })
         XCTAssertEqual(place.agent, parent)
         XCTAssertTrue(content.showsTools(place), "back on the parent, its changes are open again")
+        XCTAssertEqual(place.tool, .review, "on the tab it was left on")
+        place.changes = false
+        place.agent = subagent
+        XCTAssertTrue(place.changes, "shutting one chat's tools leaves the other's")
     }
 
     /// A parent on this Mac and the provider subagent it started.

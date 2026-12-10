@@ -197,8 +197,7 @@ public struct ReviewScreen: View {
                 ) { target = "f/\(head.path)" }
             }
         ) {
-            Image(systemName: "list.bullet")
-                .font(.system(size: 17, weight: .semibold))
+            Icon(.list, size: 22)
                 .foregroundStyle(design.ink.color)
                 .frame(width: 36, height: 36)
         }
@@ -208,20 +207,20 @@ public struct ReviewScreen: View {
     private var more: some View {
         Menu {
             Button { session.refresh() } label: {
-                Label(String(localized: "Refresh"), systemImage: "arrow.clockwise")
+                Label(String(localized: "Refresh"), icon: .refreshCw)
             }
             if let header = page.header, header.discardDrafts {
                 Button(role: .destructive) { asking = .discardDrafts(header.drafts) } label: {
-                    Label(String(localized: "Discard Drafts"), systemImage: "trash")
+                    Label(String(localized: "Discard Drafts"), icon: .trash)
                 }
             }
             if page.header?.startOver == true {
                 Button(role: .destructive) { asking = .startOver } label: {
-                    Label(String(localized: "Start Over"), systemImage: "arrow.counterclockwise")
+                    Label(String(localized: "Start Over"), icon: .rotateCcw)
                 }
             }
         } label: {
-            Image(systemName: "ellipsis")
+            Icon(.ellipsis, fixed: true)
                 .foregroundStyle(design.ink.color)
                 .accessibilityLabel("More")
         }
@@ -335,11 +334,11 @@ public struct ReviewScreen: View {
             .id(row.key)
             .contextMenu {
                 Button { commentOnFile(index) } label: {
-                    Label(String(localized: "Comment on the File"), systemImage: "text.bubble")
+                    Label(String(localized: "Comment on the File"), icon: .messageSquareText)
                 }
                 Button { session.toggleFile(head.path) } label: {
                     Label(head.folded ? String(localized: "Open") : String(localized: "Fold"),
-                          systemImage: head.folded ? "chevron.down" : "chevron.right")
+                          icon: head.folded ? .chevronDown : .chevronRight)
                 }
             }
             .accessibilityAction(named: Text("Comment on the File")) { commentOnFile(index) }

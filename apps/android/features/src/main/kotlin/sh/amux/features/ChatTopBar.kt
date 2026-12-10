@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.design.Motion
 import androidx.compose.animation.animateColorAsState
 import sh.amux.design.ThumbTarget
@@ -20,25 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ListAlt
-import androidx.compose.material.icons.automirrored.outlined.Undo
-import androidx.compose.material.icons.outlined.AccountTree
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.NorthWest
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.RateReview
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -172,7 +155,7 @@ internal fun ChatTopBar(
                     modifier = Modifier.testTag(TestTags.NAV_BACK),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        icon = AmuxIcon.ArrowLeft,
                         contentDescription = backLabel,
                     )
                 }
@@ -276,7 +259,7 @@ internal fun ChatTopBar(
                         modifier = Modifier.testTag(ChatScreenTags.OVERVIEW_ACTION),
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ListAlt,
+                            icon = AmuxIcon.ClipboardList,
                             contentDescription = openOverviewDesc,
                             tint = colors.inkMuted,
                             modifier = Modifier.size(IconSize.Row),
@@ -290,7 +273,7 @@ internal fun ChatTopBar(
                         modifier = Modifier.testTag(ChatScreenTags.MORE),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.MoreVert,
+                            icon = AmuxIcon.EllipsisVertical,
                             contentDescription = moreLabel,
                         )
                     }
@@ -305,7 +288,7 @@ internal fun ChatTopBar(
                             text = { Text(text = stringResource(R.string.chat_menu_overview), color = colors.ink) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.ListAlt,
+                                    icon = AmuxIcon.ClipboardList,
                                     contentDescription = null,
                                     tint = colors.inkMuted,
                                 )
@@ -321,7 +304,7 @@ internal fun ChatTopBar(
                                 text = { Text(text = stringResource(R.string.chat_menu_settings), color = colors.ink) },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Outlined.Tune,
+                                        icon = AmuxIcon.Settings,
                                         contentDescription = null,
                                         tint = colors.inkMuted,
                                     )
@@ -338,7 +321,7 @@ internal fun ChatTopBar(
                                 text = { Text(text = stringResource(R.string.chat_menu_review), color = colors.ink) },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Outlined.RateReview,
+                                        icon = AmuxIcon.Review,
                                         contentDescription = null,
                                         tint = colors.inkMuted,
                                     )
@@ -356,7 +339,7 @@ internal fun ChatTopBar(
                                     text = { Text(text = stringResource(R.string.chat_menu_unpin), color = colors.ink) },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Outlined.PushPin,
+                                            icon = AmuxIcon.Pin,
                                             contentDescription = null,
                                             tint = colors.inkMuted,
                                         )
@@ -372,7 +355,7 @@ internal fun ChatTopBar(
                                     text = { Text(text = stringResource(R.string.chat_menu_pin), color = colors.ink) },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Outlined.PushPin,
+                                            icon = AmuxIcon.Pin,
                                             contentDescription = null,
                                             tint = colors.inkMuted,
                                         )
@@ -389,7 +372,7 @@ internal fun ChatTopBar(
                             text = { Text(text = stringResource(R.string.chat_menu_rename), color = colors.ink) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Outlined.Edit,
+                                    icon = AmuxIcon.Pencil,
                                     contentDescription = null,
                                     tint = colors.inkMuted,
                                 )
@@ -405,7 +388,7 @@ internal fun ChatTopBar(
                                 text = { Text(text = stringResource(R.string.chat_menu_copy_address), color = colors.ink) },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Outlined.ContentCopy,
+                                        icon = AmuxIcon.Copy,
                                         contentDescription = null,
                                         tint = colors.inkMuted,
                                     )
@@ -423,7 +406,7 @@ internal fun ChatTopBar(
                                     text = { Text(text = stringResource(R.string.chat_menu_cancel_stop), color = colors.ink) },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.AutoMirrored.Outlined.Undo,
+                                            icon = AmuxIcon.Undo2,
                                             contentDescription = null,
                                             tint = colors.inkMuted,
                                         )
@@ -440,7 +423,7 @@ internal fun ChatTopBar(
                                     text = { Text(text = stringResource(R.string.chat_menu_unsettle), color = colors.ink) },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Outlined.Unarchive,
+                                            icon = AmuxIcon.ArchiveRestore,
                                             contentDescription = null,
                                             tint = colors.inkMuted,
                                         )
@@ -456,7 +439,7 @@ internal fun ChatTopBar(
                                         text = { Text(text = stringResource(R.string.chat_menu_delete), color = colors.removed) },
                                         leadingIcon = {
                                             Icon(
-                                                imageVector = Icons.Outlined.DeleteOutline,
+                                                icon = AmuxIcon.Trash2,
                                                 contentDescription = null,
                                                 tint = colors.removed,
                                             )
@@ -474,7 +457,7 @@ internal fun ChatTopBar(
                                     text = { Text(text = stringResource(R.string.chat_menu_settle), color = colors.ink) },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Outlined.CheckCircle,
+                                            icon = AmuxIcon.Settled,
                                             contentDescription = null,
                                             tint = colors.inkMuted,
                                         )
@@ -539,7 +522,7 @@ internal fun ChatFamilyBar(
                     AmuxAttentionDot(size = 7.dp)
                 } else {
                     Icon(
-                        imageVector = Icons.Outlined.NorthWest,
+                        icon = AmuxIcon.ArrowUpLeft,
                         contentDescription = null,
                         tint = colors.inkFaint,
                         modifier = Modifier.size(12.dp),
@@ -577,7 +560,7 @@ internal fun HeldStopBanner(
             horizontalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
         ) {
             Icon(
-                imageVector = Icons.Outlined.Schedule,
+                icon = AmuxIcon.Clock,
                 contentDescription = null,
                 tint = colors.inkMuted,
                 modifier = Modifier.size(IconSize.Inline),
@@ -615,7 +598,7 @@ internal fun EndedChatBanner(message: String) {
             horizontalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             Icon(
-                imageVector = Icons.Outlined.Info,
+                icon = AmuxIcon.Info,
                 contentDescription = null,
                 tint = colors.inkMuted,
                 modifier = Modifier.size(IconSize.Inline),

@@ -1,48 +1,49 @@
 shell |  | agents | 0,62,402,778
 chat |  | asker | 0,116,402,724
-chat.row.prompt | Add a settings screen. |  | 16,76,370,40
-chat.prose.render |  | rendered | 210,86,162,20
-chat.row.question | Asking, 3 questions |  | 16,128,370,20
-ask | 3 questions | open | 12,162,378,668
-ask.more | More |  | 338,170,44,44
-ask.step.0 |  | answered | 28,218,63,44
-ask.step.1 |  | open | 97,218,55,44
-ask.step.2 |  | open | 158,218,58,44
-ask.step.review |  |  | 222,218,65,44
-ask.question | How should the settings screen be laid out? |  | 28,274,317,20
-ask.preview | Stacked |  | 28,306,346,108
-ask.option.0 | Sidebar |  | 28,425,346,80
-ask.option.1 | Stacked | selected | 28,512,346,80
-ask.option.other |  |  | 28,598,346,48
-ask.addNote.0 | Add a note |  | 28,658,94,44
+chat.row.prompt | Add a settings screen. |  | 197,67,189,41
+chat.row.question | Asking, 3 questions |  | 16,120,370,34
+ask | 3 questions | open | 12,154,378,676
+ask.more | More |  | 338,162,44,44
+ask.step.0 |  | answered | 28,210,64,44
+ask.step.1 |  | open | 98,210,55,44
+ask.step.2 |  | open | 158,210,57,44
+ask.step.review |  |  | 221,210,66,44
+ask.question | How should the settings screen be laid out? |  | 28,266,319,21
+ask.preview | Stacked |  | 28,299,346,110
+ask.option.0 | Sidebar |  | 28,421,346,84
+ask.option.1 | Stacked | selected | 28,511,346,84
+ask.option.other |  |  | 28,601,346,48
+ask.addNote.0 | Add a note |  | 28,661,101,44
 ask.skip | Skip |  | 28,714,169,44
 ask.next | Next |  | 205,714,169,44
-ask.reply | Reply instead |  | 28,770,114,44
-chat.more | More |  | 350,66,28,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,165,36
-chat.title | asker | asker | 76,66,165,36
- | 3 questions |  | 62,182,87,20
- | More |  | 338,170,44,44
- | Layout |  | 28,218,63,44
- | Entry |  | 97,218,55,44
- | Order |  | 158,218,58,44
- | Review |  | 222,218,65,44
- | How should the settings screen be laid out? |  | 28,274,317,20
- | Stacked |  | 28,306,49,16
+ask.reply | Reply instead |  | 28,770,124,44
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
+chat.title | asker | asker | 76,66,174,36
+ | 3 questions |  | 62,174,90,21
+ | More |  | 338,162,44,44
+ | Layout |  | 28,210,64,44
+ | Entry |  | 98,210,55,44
+ | Order |  | 158,210,57,44
+ | Review |  | 221,210,66,44
+ | How should the settings screen be laid out? |  | 28,266,319,21
+ | Stacked |  | 28,299,49,17
  | Relay ──────────
   Address  relay.amux.dev
 Theme ──────────
-  Palette  terminal |  | 38,336,195,68
- | Sidebar, Sections on the left, the chosen one on the right. |  | 28,425,346,80
- | Stacked, One scrolling page, a heading per section. |  | 28,512,346,80
- | Something else… |  | 28,598,346,48
- | Add a note |  | 28,670,94,20
+  Palette  terminal |  | 38,330,195,69
+ | Sidebar, Sections on the left, the chosen one on the right. |  | 28,421,346,84
+ | Stacked, One scrolling page, a heading per section. |  | 28,511,346,84
+ | Something else… |  | 28,601,346,48
+ | Add a note |  | 28,672,101,21
  | Skip |  | 28,714,169,44
  | Next |  | 205,714,169,44
- | Reply instead |  | 28,782,114,20
- | Add a settings screen. |  | 16,76,370,40
- | Asking, 3 questions |  | 16,128,370,20
+ | Reply instead |  | 28,782,124,21
+ | Add a settings screen. |  | 16,67,370,53
+ | Asking, 3 questions |  | 16,120,370,34
+ | Asking |  | 46,120,47,20
+ | 3 questions |  | 100,120,80,20
 BackButton | Agents |  | 16,62,44,44
- | asker, /p/t/a/n/d/work · desk |  | 76,66,165,36
- | More |  | 350,66,28,36
+ | asker, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

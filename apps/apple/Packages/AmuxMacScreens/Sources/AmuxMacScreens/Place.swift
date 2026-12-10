@@ -1,4 +1,5 @@
 import AmuxValues
+import AmuxWords
 import Foundation
 
 /// A part of the app the rail switches between. Each has its own sidebar
@@ -16,10 +17,10 @@ public enum Surface: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var symbol: String {
+    var symbol: AmuxIcon {
         switch self {
-        case .agents: "agents"
-        case .hosts: "server"
+        case .agents: .home
+        case .hosts: .devices
         }
     }
 }
@@ -53,13 +54,31 @@ public struct Place: Equatable, Sendable {
     public var host: [UInt8]?
     public var sidebar: Bool
     /// The right-hand tool window, with the open agent's changes and any
-    /// file opened from its chat.
-    public var changes: Bool
+    /// file opened from its chat. Each chat has its own, shut until it is
+    /// opened there, and as it was left when the chat is opened again.
+    public var changes: Bool {
+        get { tools.open }
+        set { tools.open = newValue }
+    }
     /// The tab chosen there.
-    public var tool = Tool.review
-    /// The tool window was shut until a file opened it, so closing the file
-    /// shuts it again.
-    private var openedByFile = false
+    public var tool: Tool {
+        get { tools.tool }
+        set { tools.tool = newValue }
+    }
+    private var tools: Tools {
+        get { agent.flatMap { toolsOf[$0] } ?? Tools() }
+        set { if let agent { toolsOf[agent] = newValue } }
+    }
+    private var toolsOf: [AgentKey: Tools] = [:]
+
+    private struct Tools: Equatable {
+        var open = false
+        var tool = Tool.review
+        /// The tool window was shut until a file opened it, so closing the
+        /// file shuts it again.
+        var openedByFile = false
+    }
+
     /// Edit ▸ Find asked for the agents' search: the agents sidebar
     /// focuses its field once it shows, and lowers this.
     public var finding = false
@@ -83,15 +102,13 @@ public struct Place: Equatable, Sendable {
         self.working = working
         self.host = host
         self.sidebar = sidebar
-        self.changes = changes
+        if changes { self.changes = true }
     }
 
     /// Whether the tool window shows, for an open agent that is a provider
     /// subagent (`native`) or not and has a `file` open or not. A provider
     /// subagent has no folder of its own and so no changes: with no file
-    /// open the window stays shut on one while the choice stands, and
-    /// opening a subagent from its parent's chat and coming back finds the
-    /// parent's changes still open.
+    /// open the window stays shut on one.
     public func showsTools(native: Bool, file: Bool) -> Bool {
         changes && surface == .agents && agent != nil && (!native || file)
     }
@@ -104,19 +121,19 @@ public struct Place: Equatable, Sendable {
     public mutating func showReview() {
         tool = .review
         changes = true
-        openedByFile = false
+        tools.openedByFile = false
     }
 
     public mutating func showFile() {
-        if !changes { openedByFile = true }
+        if !changes { tools.openedByFile = true }
         tool = .file
         changes = true
     }
 
     public mutating func closedFile() {
         tool = .review
-        if openedByFile { changes = false }
-        openedByFile = false
+        if tools.openedByFile { changes = false }
+        tools.openedByFile = false
     }
 
     /// Hides the sidebar when it `shown`, else shows it: a sidebar the
@@ -136,9 +153,10 @@ public struct Place: Equatable, Sendable {
     public func canGoBack(where exists: (AgentKey) -> Bool) -> Bool { back.contains(where: exists) }
     public func canGoForward(where exists: (AgentKey) -> Bool) -> Bool { forward.contains(where: exists) }
 
-    /// Forgets the agents opened, as another profile's window starts with
-    /// none to go back to.
+    /// Forgets the agents opened and how each was left, as another
+    /// profile's window starts with none to go back to.
     public mutating func forgetHistory() {
+        toolsOf = [:]
         back = []
         forward = []
     }

@@ -191,6 +191,8 @@ pub struct ChatDelta {
     #[uniffi(default = None)]
     pub ask: Option<AskMoved>,
     #[uniffi(default = None)]
+    pub live: Option<LiveMoved>,
+    #[uniffi(default = None)]
     pub overview: Option<Overview>,
     #[uniffi(default = None)]
     pub settings: Option<SettingsView>,
@@ -228,6 +230,15 @@ pub enum KeysMoved {
 pub struct AskMoved {
     #[uniffi(default = None)]
     pub card: Option<AskCard>,
+}
+
+/// The row carrying the live mark moved: the one now, if any. With none
+/// while the agent works, its activity takes a line of its own under the
+/// rows.
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
+pub struct LiveMoved {
+    #[uniffi(default = None)]
+    pub row: Option<ui_view::LiveRow>,
 }
 
 /// Everything around a chat's rows that a screen draws at once.
@@ -666,6 +677,48 @@ pub struct NewAgent {
     #[serde(default)]
     #[uniffi(default = false)]
     pub new_worktree: bool,
+    /// Its first message, if it has one. It goes with the agent, so
+    /// nothing the person sends can come before it.
+    #[serde(default)]
+    #[uniffi(default = None)]
+    pub first: Option<Draft>,
+    /// The bytes of the photos and files in `first`, which wait on the
+    /// device until the agent exists to store them.
+    #[serde(default)]
+    #[uniffi(default = [])]
+    pub files: Vec<HeldFile>,
+}
+
+/// A photo or file in a new agent's first message, by the hash its
+/// attachment names it by, with its bytes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct HeldFile {
+    pub hash: wire::ByteKey,
+    pub bytes: Vec<u8>,
+}
+
+/// An agent started, and what kept its first message from going, if
+/// anything did. The agent runs either way; what was not sent is its
+/// draft, which its chat opens with.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct StartedAgent {
+    pub agent: AgentKey,
+    #[uniffi(default = None)]
+    pub trouble: Option<FirstTrouble>,
+}
+
+/// Why a new agent's first message did not plainly reach it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+pub enum FirstTrouble {
+    /// A photo or file could not be stored with the agent, so the message
+    /// waits without it.
+    NotStored { name: String, why: String },
+    /// The agent or its host refused the message.
+    Rejected(Refusal),
+    /// The reply was lost: the message may have reached the agent.
+    NotConfirmed,
+    /// The message did not reach the agent.
+    Failed(String),
 }
 
 /// A directory a host offers to start an agent in.

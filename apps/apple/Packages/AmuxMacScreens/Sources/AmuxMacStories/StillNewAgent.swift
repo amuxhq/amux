@@ -21,7 +21,14 @@ final class StillNewAgent: NewAgentSurface {
     private var choices: [String: String] = [:]
     var newWorktree = false
     var name = ""
-    var prompt = ""
+    var message = Draft(parts: [])
+    var files: [[UInt8]: Data] = [:]
+    var refusal: String? { nil }
+    func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? {
+        StillFiles.take(data, name: name, mime: mime, image: image, into: &files)
+    }
+    func pastesAsAttachment(_ words: String) -> Bool { StillFiles.pastesAsAttachment(words) }
+    func bytes(of blob: BlobRef) -> Data? { files[blob.hash] }
     let failure: String? = nil
 
     init(

@@ -31,7 +31,7 @@ final class OpenFileTests: XCTestCase {
         XCTAssertNil(OpenableLink(url))
     }
 
-    func testProseOpensDrawnAndOpensOnItsSourceWhenALineIsNamed() async {
+    func testProseOpensDrawnEvenFromALinkToALine() async {
         let body = prose
         let drawn = OpenFile(FileLink(path: "docs/a.md")) { _ in .page(self.page(body)) }
         await drawn.read()
@@ -43,6 +43,8 @@ final class OpenFileTests: XCTestCase {
 
         let named = OpenFile(FileLink(path: "docs/a.md", line: 1)) { _ in .page(self.page(body, line: 1)) }
         await named.read()
+        XCTAssertNotNil(named.prose)
+        named.source = true
         XCTAssertEqual(named.lines, "# A")
     }
 

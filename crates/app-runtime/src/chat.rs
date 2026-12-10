@@ -18,8 +18,8 @@ use crate::coalesce::{Coalescer, WakeFn};
 use crate::delta::Sent;
 use crate::review::ReviewSession;
 use crate::values::{
-    ActOutcome, AskMoved, ChatDelta, ChatFrame, CommandOutcome, Draft, PageOutcome, ProviderLabel,
-    ReviewChange, ReviewOutcome, SendOutcome,
+    ActOutcome, AskMoved, ChatDelta, ChatFrame, CommandOutcome, Draft, LiveMoved, PageOutcome,
+    ProviderLabel, ReviewChange, ReviewOutcome, SendOutcome,
 };
 
 /// An open chat. The host hears what moved as [`ChatDelta`]s: the feed's
@@ -368,7 +368,7 @@ impl Chat {
         let mut sent = self.sent.lock().unwrap();
         let sent = sent.insert(Sent::default());
         self.changes.take();
-        let mut opening = self.moved(sent, true);
+        let mut opening = self.moved(sent, true, &[]);
         opening.review = self.review_page().and_then(|review| review.hand_over(true));
         opening
     }
@@ -380,7 +380,7 @@ impl Chat {
         let mut sent = self.sent.lock().unwrap();
         let sent = sent.as_mut()?;
         let batch = self.changes.take();
-        let mut delta = self.moved(sent, batch.reloaded);
+        let mut delta = self.moved(sent, batch.reloaded, &batch.keys);
         delta.review = self
             .review_page()
             .and_then(|review| review.hand_over(false));
@@ -388,6 +388,7 @@ impl Chat {
             || !delta.rows.is_empty()
             || delta.frame.is_some()
             || delta.ask.is_some()
+            || delta.live.is_some()
             || delta.overview.is_some()
             || delta.settings.is_some()
             || delta.agents.is_some()
@@ -396,8 +397,9 @@ impl Chat {
         moved.then_some(delta)
     }
 
-    /// Everything that moved against `sent`, from one read of the session.
-    fn moved(&self, sent: &mut Sent, reloaded: bool) -> ChatDelta {
+    /// Everything that moved against `sent`, from one read of the session;
+    /// `touched` are the items the session says changed since.
+    fn moved(&self, sent: &mut Sent, reloaded: bool, touched: &[Key]) -> ChatDelta {
         let ended = self.session.ended().map(|error| error.to_string());
         let files = self.changed_files.lock().unwrap().clone();
         let state = self.session.state();
@@ -408,9 +410,32 @@ impl Chat {
             self.read_turn(turn);
         }
         let feed = ui_view::feed_with(&state, &fold, &mut self.feed_cache.lock().unwrap());
-        let (keys, rows) = sent.feed_moved(feed, reloaded);
         drop(fold);
-        self.views(sent, &state, files, ended, keys, rows)
+        let card = ui_view::ask_card(&state);
+        let agents = match self.fleet.upgrade() {
+            Some(fleet) => ui_view::chat_agents(&state, &fleet.state()),
+            None => ui_view::ChatAgents::default(),
+        };
+        let landing = !ui_view::prompts_underway(&state).is_empty();
+        let newest = ui_view::newest_row(
+            &feed.rows,
+            card.as_ref().map(|card| card.item_key.as_str()),
+            landing,
+        );
+        let live = ui_view::live_row(
+            ui_view::composer(&state).activity.as_ref(),
+            newest,
+            &agents.live,
+        );
+        let (keys, rows) = sent.feed_moved(feed, reloaded, touched);
+        let views = Views {
+            files,
+            ended,
+            card,
+            agents,
+            live,
+        };
+        self.views(sent, &state, keys, rows, views)
     }
 
     /// The delta of rows that moved, with the views around them that moved
@@ -419,26 +444,21 @@ impl Chat {
         &self,
         sent: &mut Sent,
         state: &SessionState,
-        files: Option<GetChangesResponse>,
-        ended: Option<String>,
         keys: Option<crate::values::KeysMoved>,
         rows: Vec<Row>,
+        views: Views,
     ) -> ChatDelta {
-        let frame = frame(state, ended);
+        let frame = frame(state, views.ended);
         ChatDelta {
             chat: self.id,
             keys,
             rows,
             frame: sent.frame(frame),
-            ask: sent
-                .ask(ui_view::ask_card(state))
-                .map(|card| AskMoved { card }),
-            overview: sent.overview(ui_view::overview(state, files.as_ref())),
+            ask: sent.ask(views.card).map(|card| AskMoved { card }),
+            live: sent.live(views.live).map(|row| LiveMoved { row }),
+            overview: sent.overview(ui_view::overview(state, views.files.as_ref())),
             settings: sent.settings(ui_view::settings(state)),
-            agents: sent.agents(match self.fleet.upgrade() {
-                Some(fleet) => ui_view::chat_agents(state, &fleet.state()),
-                None => ui_view::ChatAgents::default(),
-            }),
+            agents: sent.agents(views.agents),
             review: None,
             kept_draft: self.kept_draft_once(),
         }
@@ -832,6 +852,16 @@ fn opens_agents(session: &Session) -> bool {
         .transcript()
         .iter()
         .any(|held| ui_state::opens(&held.body).is_some())
+}
+
+/// The views around the rows that one read of the session also reads the
+/// feed for.
+struct Views {
+    files: Option<GetChangesResponse>,
+    ended: Option<String>,
+    card: Option<ui_view::AskCard>,
+    agents: ui_view::ChatAgents,
+    live: Option<ui_view::LiveRow>,
 }
 
 pub(crate) fn frame(state: &SessionState, ended: Option<String>) -> ChatFrame {

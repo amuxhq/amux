@@ -1,17 +1,17 @@
-shell |  | agents | 0,62,402,504
-pin |  |  | 0,132,402,434
-pin.title |  | Pair with desk? | 16,148,179,32
-pin.instruction |  | desk | 16,188,266,20
-pin.code | Code |  | 16,250,370,22
-pin.expiry |  | 5 minutes | 16,302,318,18
+shell |  | agents | 0,62,402,510
+pin |  |  | 0,132,402,440
+pin.title |  | Pair with desk? | 16,148,186,34
+pin.instruction |  | desk | 16,190,268,21
+pin.code | Code |  | 16,253,370,22
+pin.expiry |  | 5 minutes | 16,305,321,20
 pair.close | Close |  | 20,82,40,36
- | Pair your first device |  | 16,204,239,32
- | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,244,346,37
- | Pair with desk?, Enter the code amux shows there, Pair |  | 16,305,370,60
- | Have an amux account? |  | 16,389,164,18
- | Sign In |  | 184,376,48,44
- | Switch account |  | 24,66,29,36
- | Agents |  | 16,127,116,42
+ | Pair your first device |  | 16,204,249,34
+ | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,246,351,39
+ | Pair with desk?, Enter the code amux shows there, Pair |  | 16,309,370,60
+ | Have an amux account? |  | 16,393,165,20
+ | Sign In |  | 185,380,50,46
+ | Agents |  | 16,126,118,44
+ | Switch account |  | 25,66,26,36
  | Agents |  | 111,795,94,54
  | Agents |  | 140,830,35,12
  | Devices |  | 197,795,94,54
@@ -20,12 +20,12 @@ pair.close | Close |  | 20,82,40,36
  | Agents |  | 141,830,35,12
  | Devices |  | 197,795,94,54
  | Devices |  | 225,830,39,12
- | Pair with desk? |  | 16,148,179,32
- | Enter the code amux shows on desk. |  | 16,188,266,20
- | Code | empty | 16,250,370,22
- | The code expires 5 minutes after desk prints it. |  | 16,302,318,18
+ | Pair with desk? |  | 16,148,186,34
+ | Enter the code amux shows on desk. |  | 16,190,268,21
+ | Code | empty | 16,253,370,22
+ | The code expires 5 minutes after desk prints it. |  | 16,305,321,20
  | Close |  | 20,82,40,36
- | Pair desk |  | 165,82,73,21
- | Local |  | 186,103,29,14
+ | Pair desk |  | 163,82,77,22
+ | Local |  | 186,104,30,14
  | Agents | selected | 111,795,94,54
  | Devices |  | 197,795,94,54

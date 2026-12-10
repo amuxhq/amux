@@ -26,6 +26,7 @@ import sh.amux.appvalues.Roster
 import sh.amux.uiview.SettleWarning
 import sh.amux.appvalues.SignInAnswer
 import sh.amux.appvalues.SignInOfferOutcome
+import sh.amux.appvalues.StartedAgent
 
 /**
  * One open profile's fleet and chats on [Runtime].
@@ -138,8 +139,8 @@ class Profile internal constructor(
     suspend fun roster(): Result<Roster> =
         Bridge.expectRoster(ticketed { it.roster() })
 
-    suspend fun createAgent(agent: NewAgent): Result<AgentKey> =
-        Bridge.expectAgentKey(ticketed { it.createAgent(agent = agent) })
+    suspend fun createAgent(agent: NewAgent): Result<StartedAgent> =
+        Bridge.expectStarted(ticketed { it.createAgent(agent = agent) })
 
     suspend fun directories(hostId: ByteKey, query: String, limit: UInt): Result<Directories> =
         Bridge.expectDirectories(ticketed { it.directories(hostId = hostId, query = query, limit = limit) })

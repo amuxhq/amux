@@ -1,26 +1,26 @@
 shell |  |  | 0,0,411,923
-chat |  |  | 0,0,411,923
-chat.feed |  |  | 0,118,411,674
-chat.row.<id> |  |  | 16,130,379,144
-chat.row.kind.prompt | Pasted text · 12 lines, Review · 1 comment |  | 16,130,379,132
-markdown.root | Please check |  | 225,140,96,20
-chat.attachment | Pasted text · 12 lines |  | 225,168,157,24
-markdown.root | against |  | 225,200,53,20
-chat.attachment | Review · 1 comment |  | 225,228,154,24
-chat.row.turn-line:1 | Worked for <t> |  | 16,275,379,48
+chat | Agent Info |  | 0,0,411,923
+chat.feed |  |  | 0,118,411,673
+chat.row.<id> |  |  | 16,130,379,284
+chat.row.kind.prompt | Please check, against[Review · 1 comment] |  | 16,130,379,272
+chat.row.paste | deploy log 0: rsync finished with status 0, deploy log 1: rsync finished with status 0, deploy log 2: rsync finished with status 0, deploy log 3: rsync finished with status 0, deploy log 4: rsync finished with status 0, deploy log 5: rsync finished with status 0, deploy log 6: rsync finished with status 0, deploy log 7: rsync finished with status 0, Show all 12 lines |  | 74,169,307,195
+chat.row.paste.toggle | Show all 12 lines |  | 86,323,99,17
+chat.attachment |  |  | 128,372,144,20
+chat.row.turn-line:1 |  |  | 16,414,379,48
 chat.row.turn-line | <volatile>
-chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,323,379,32
-chat.row.kind.prose |  |  | 16,323,379,20
-markdown.root | I read the review. |  | 16,323,379,20
-chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,796,387,94
-chat.field | Reply |  | 28,796,355,36
+chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,462,379,33
+chat.row.kind.prose |  |  | 16,462,379,21
+markdown.root | I read the review. |  | 16,462,379,21
+chat.grip | Agent Info |  | 363,603,48,76
+chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,795,387,94
+chat.field | Reply |  | 28,795,355,37
 chat.attach | Attach |  | 21,837,48,48
-chat.model | Chat Settings, claude-fake-1 · medium |  | 70,837,177,48
-chat.dictate | Dictate |  | 287,837,48,48
+chat.model | Chat Settings, claude-fake-1 · medium |  | 76,837,182,48
+chat.dictate | Dictate |  | 294,837,48,48
 chat.send | Send |  | 342,837,48,48 (disabled)
-chat.topBar | Back, reviewer, /p/t/a/n/d/work · desk, Open Overview, 1 file, 2 added, 1 removed, More |  | 0,0,411,118
+chat.topBar | Back, reviewer, /p/t/a/n/d/work · desk, Open agent info, 1 file, 2 added, 1 removed, More |  | 0,0,411,118
 nav.back | Back |  | 8,66,40,40
 chat.title | reviewer | reviewer | 56,62,241,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,88,130,16
+chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
 chat.changes | 1 file, 2 added, 1 removed |  | 302,72,58,29
 chat.more | More |  | 363,66,40,40

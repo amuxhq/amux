@@ -63,7 +63,7 @@ Retrofit), with OkHttp and `kotlinx.serialization` behind plain interfaces.
 | `:core:words` | Pure JVM | Wording (`ChatWords`, `FleetWords`, `FleetRow`, `DeleteWords`, `SignInWords`, `PlaceNames`, `Elapsed`, `OpenableLink`, `RowState`, `RailJoin`, `Subagents`); zero Android imports, runs on the JVM. It parses no markdown: prose arrives parsed from the shared view layer as `Markdown` blocks and inline runs, which `:features`' `MarkdownView` draws |
 | `:push` | Pure JVM | `Said.kt`, `OpenedPush`, `PushWords`, `PushAlert`, the HPKE opener (`Hpke`, `SealedPush`: `X25519` + `HKDF-SHA256` + `ChaCha20-Poly1305`, info `amux push 1`) and `PushKeyStore`; its tests open the sealed pushes the daemon's tests write (`apps/apple/Packages/AmuxPush/Tests/AmuxPushTests/Fixtures/sealed-pushes.json`, shared with the iPhone's); zero Rust and zero Android UI |
 | `:core:runtime` | Android library | Generated UniFFI bridge bindings (`amux_bridge.kt`), `CoreLoop`, `Runtime`, `Profile`, `Chat`, `RuntimeCoordinator`, `StoreBundle`, `ChatModel`, `ReviewSession`, `FileSession`, `FleetStore`, `HostsStore`, `PairingStore`, `NewAgentStore`, `AccountRegistry`, `SignInStore`, `SignInOffers`, `RemovalStore`, `DeletionStore`, `EntitlementWatch`, `AndroidLocalDiscovery`, `AndroidNetworkWatch`, `AppLifecycleObserver`, `AmuxCloudService`, `ReportStore` / `ReportAssembly`, and the `PushRegistrar` and `BillingStoreFront` seams |
-| `:design` | Android library (Compose) | Light and dark neutral grey ramp (`ground`, `raised`, `sunken`, `hairline`, `ink`, `inkMuted`, `inkFaint`), single chromatic accent, muted diff tones, bundled `InstrumentSans` and `GeistMono` fonts, tonal surfaces with `1.dp` hairlines (Material You Dynamic Color explicitly disabled), spacing, motion and 48 dp touch-target helpers (`thumbTarget`, `edgeTarget`, `spillTarget`) |
+| `:design` | Android library (Compose) | Light and dark neutral grey ramp (`ground`, `raised`, `sunken`, `hairline`, `ink`, `inkMuted`, `inkFaint`), single chromatic accent, muted diff tones, bundled Geist (words) and JetBrains Mono (code) fonts, tonal surfaces with `1.dp` hairlines (Material You Dynamic Color explicitly disabled), spacing, motion and 48 dp touch-target helpers (`thumbTarget`, `edgeTarget`, `spillTarget`) |
 | `:features` | Android library (Compose) | Pure `@Composable` screens and components (`AgentsHome`, `FirstRun`, `HostsTab`, `HostPage`, `PairingSheet`, `ChatScreen`, `ChatRows`, `ChatComposer`, `AskCardView`, `ChatOverviewSheet`, `ChatSettingsSheet`, `ReviewScreen`, `ReviewRows`, `ReviewRoundSheet`, `FileScreen`, `NewAgentScreen`, `AgentDialogs`, `SettingsScreen`, `PaywallScreen`, `AccountSheets`, `ReportSheet`, `StoreFailureScreen`) taking immutable state and action callbacks, and `CodeHighlighting`, the shared view's code colours fetched off the main thread and kept by content |
 | `:shell` | Android library (Compose) | `Router`, `Route`, `Shell` (2-tab Material 3 `NavigationBar`, left-aligned `TopAppBar`, top-right account avatar menu, full-screen Settings route, Extended FAB, predictive back), `DeepLink`, `OAuthBrowser`, `AndroidSpeechDictation`, `ShellPlatform`, `NotificationChannels`, one route composable per screen (`AgentsRoute`, `HostsRoute`, `ChatRoute`, `ReviewRoute`, `FileRoute`, `SettingsRoute`, `NewAgentRoute`) that collects its own stores, and pure per-screen mappers (`ChatMappers`, `AgentsMappers`, `HostsMappers` and the rest) |
 | `:test-support` | Android library (debug/test only) | `Door` NDJSON protocol, `ScriptedChat`, `ScriptedCloudService`, `ScriptedBillingStoreFront` and `Stories` aligned with `tests/stories.json`; never linked into `release` |
@@ -134,22 +134,67 @@ computers, so the Computers tab, the host page and the New
 Agent picker draw the group and order they are handed.
 `ChatModel` maintains the windowed row keys, `following` and `arrivalsHeld`
 state, top-edge paging, reset reloads, per-key row invalidation, persisted
-drafts, attachment checks (the shared layer's `Chat::attachment_refusal`: one
+drafts as `Draft` values (words with each attachment where it was put among
+them), attachment checks (the shared layer's `Chat::attachment_refusal`: one
 too large, or of a kind the agent takes none of, is refused in its words before
 anything is read or stored), slash-command autocomplete (`command_matches`),
-paste-as-attachment, held stops, subagent status stamping from
-`ChatAgents`. Active chats are retained
+held stops, subagent status stamping from
+`ChatAgents`. A picked photo or file is named by the SHA-256 of its bytes, as
+the agent's host names what it stores, so it goes into the draft at the caret
+at once while `put_blob` runs behind; sending waits for it, and one that
+cannot be stored leaves the draft with a notice saying why. A new agent's
+first message goes with the request that starts it (`NewAgent.first`,
+`NewAgent.files`; see [the shared start](ATTACHMENTS.md)). Active chats are retained
 through refcounted viewer leases plus a five-minute cache so moving between a
 chat and its Changes view never evicts a live chat. A route takes its lease in a `RememberObserver`, so a composition
 that is abandoned before it commits releases it; a chat already open is leased
 at once, and one that is not opens on the core thread while the route draws
 its ground.
 
+## Chat messages and the composer
+
+A message's attachments stay where they were put among its words. The
+composer's field holds each one as a character of its own, drawn as a chip
+(the picture or the kind's icon, the name, the size and a cross), so the words
+flow around it and a deletion, a cut or an undo takes it or brings it back as
+it would a letter; TalkBack removes one by the field's action named for it. A
+photo or file picked from `+` goes in at the caret, and a long paste (the
+shared layer's `pastes_as_attachment`) becomes a chip where it was pasted. The
+field grows to eight lines and then scrolls, keeping the caret in sight.
+
+A sent message draws the same chips in its line of words, a tap opening the
+file, the picture, or a sent review's round. A picture of 16 MB or less is
+drawn itself: a thumbnail in the line where words go on after it, and larger
+on a line of its own where every picture in the message ends its line. A long
+paste stands where it was pasted, cut to its first eight lines with "Show all
+N lines" to open it. Selected words copy each chip as its name in brackets.
+
+The New Agent page opens on the first message, written as in a chat, its
+files held in memory until the agent runs. The message goes with the agent
+when it starts, so the person leaving the page loses nothing and nothing
+they send can come before it. A file that cannot be stored keeps the message
+from going without it: it waits in the agent's composer, which says why. A
+chip taken out keeps its file's bytes until the page closes, so an undo puts
+it back whole; only the files the message still names go. The field gives
+each chip a private-use character the text does not hold, and any other
+private-use character, such as an icon font's symbol pasted from a terminal,
+stays a character like the rest.
+
+The working step's dot breathes on its own clock, at fifteen steps a second,
+so it keeps moving when the system's animator duration scale is off (a still
+dot would say nothing is happening), and holds still only in screenshots. It
+sits on the middle of its first line's lowercase at every text size. A fleet
+row's working mark keeps its breath of opacity and drops its scaling under
+reduced motion.
+
 ## Visual design and Android conventions
 
 The app keeps amux's visual identity: neutral grey surfaces, one chromatic
-accent, muted diff green/red, bundled `InstrumentSans` and `GeistMono`
-typefaces scaled via `sp`, and no spinners. As on iOS, the accent is the
+accent, muted diff green/red, bundled Geist for words and JetBrains Mono for
+code, as on the Mac, scaled via `sp`, and no spinners. Code is set with
+contextual alternates and ligatures off, so `->` and `!=` read as typed, and
+inline code a step smaller than the words around it, since a monospace's
+lowercase stands taller at one size. As on iOS, the accent is the
 interactive tint (the account disc, New Agent, a callout's action pill,
 switches, links, Sign In, chosen chips and the chosen-account check) and the
 mark of what needs you and what failed. It never marks a count: "2 need you"

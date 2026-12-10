@@ -24,8 +24,7 @@ struct ReviewFileHeadRow: View {
     var body: some View {
         let label = HStack(alignment: .firstTextBaseline, spacing: 8) {
             if toggle != nil {
-                Image(systemName: head.folded ? "chevron.right" : "chevron.down")
-                    .font(.system(size: 12, weight: .semibold))
+                Icon(head.folded ? .chevronRight : .chevronDown, size: 16)
                     .foregroundStyle(design.inkFaint.color)
                     .frame(width: 14)
             }
@@ -48,7 +47,7 @@ struct ReviewFileHeadRow: View {
                 Label {
                     Text(verbatim: "\(head.comments)")
                 } icon: {
-                    Image(systemName: "text.bubble")
+                    Icon(.messageSquareText)
                 }
                 .labelStyle(.titleAndIcon)
                 .designFont(.caption, design)
@@ -274,8 +273,7 @@ struct ReviewGapRow: View {
     private func ask(_ ask: ReviewContextAsk, up: Bool) -> some View {
         let words = ChatWords.reviewMore(ask, up: up)
         return Button { load(ask) } label: {
-            Image(systemName: up ? "arrow.up.to.line" : "arrow.down.to.line")
-                .font(.system(size: 13, weight: .semibold))
+            Icon(up ? .arrowUpToLine : .arrowDownToLine, size: 17)
                 .foregroundStyle(design.ink.color)
                 .frame(width: 36, height: 30)
                 .background(Capsule().fill(design.raised.color))
@@ -336,7 +334,7 @@ struct ReviewCommentCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                     if comment.changedNear {
-                        Label(ChatWords.reviewChangedNear, systemImage: "exclamationmark.circle")
+                        Label(ChatWords.reviewChangedNear, icon: .circleAlert)
                             .designFont(.caption, design)
                             .foregroundStyle(design.accent.color)
                     }
@@ -344,8 +342,7 @@ struct ReviewCommentCard: View {
             }
             .padding(.vertical, 8)
             if comment.folded {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 11, weight: .semibold))
+                Icon(.chevronDown, size: 14)
                     .foregroundStyle(design.inkFaint.color)
                     .padding(.top, 10)
             }
@@ -380,8 +377,7 @@ struct ReviewBannerCard: View {
         let words = ChatWords.reviewBanner(banner)
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: glyph)
-                    .font(.system(size: 14, weight: .medium))
+                Icon(glyph, size: 18)
                     .foregroundStyle(warns ? design.accent.color : design.inkMuted.color)
                     .accessibilityHidden(true)
                 Text(verbatim: words)
@@ -411,13 +407,13 @@ struct ReviewBannerCard: View {
         }
     }
 
-    private var glyph: String {
+    private var glyph: AmuxIcon {
         switch banner {
-        case .changedSinceYouStarted, .changedSince: "arrow.triangle.2.circlepath"
-        case .movedDrafts: "arrow.right.doc.on.clipboard"
-        case .mergeUnderway, .snapshotFailed: "exclamationmark.triangle"
-        case .unreachable: "wifi.slash"
-        case .notOffered, .notARepository, .roundGone: "info.circle"
+        case .changedSinceYouStarted, .changedSince: .refreshCw
+        case .movedDrafts: .cornerDownRight
+        case .mergeUnderway, .snapshotFailed: .triangleAlert
+        case .unreachable: .offline
+        case .notOffered, .notARepository, .roundGone: .info
         }
     }
 }

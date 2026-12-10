@@ -165,11 +165,11 @@ final class AmuxMacScreensTests: XCTestCase {
     func testStepTailAndExploreVerbHelpers() {
         XCTAssertEqual(StepTail(lines: ["a", "b"], total: 10, trimmed: true).earlier, 8)
         XCTAssertEqual(StepTail(lines: ["a", "b"], total: 1, trimmed: false).earlier, 0)
-        XCTAssertEqual(ExploreVerb.read.symbol, "file-text")
-        XCTAssertEqual(ExploreVerb.search.symbol, "search")
-        XCTAssertEqual(ExploreVerb.list.symbol, "folder")
-        XCTAssertEqual(ExploreVerb.fetch.symbol, "globe")
-        XCTAssertEqual(ExploreVerb.webSearch.symbol, "globe")
+        XCTAssertEqual(ExploreVerb.read.symbol, .fileText)
+        XCTAssertEqual(ExploreVerb.search.symbol, .search)
+        XCTAssertEqual(ExploreVerb.list.symbol, .folder)
+        XCTAssertEqual(ExploreVerb.fetch.symbol, .globe)
+        XCTAssertEqual(ExploreVerb.webSearch.symbol, .globe)
     }
 
     // MARK: - HostWords, tilde, FileSection
@@ -178,17 +178,17 @@ final class AmuxMacScreensTests: XCTestCase {
         let local = makeHost(local: true, reach: .online(.direct), group: .thisDevice, platform: .macos)
         XCTAssertTrue(HostWords.online(local))
         XCTAssertEqual(HostWords.reach(local), "This Mac")
-        XCTAssertEqual(HostWords.symbol(local), "laptop")
+        XCTAssertEqual(HostWords.symbol(local), .laptop)
 
         let linuxRevoked = makeHost(local: false, reach: .offline(.revoked), group: .offline, platform: .linux)
         XCTAssertFalse(HostWords.online(linuxRevoked))
         XCTAssertEqual(HostWords.reach(linuxRevoked), "Unpaired · pair again to reconnect")
-        XCTAssertEqual(HostWords.symbol(linuxRevoked), "server")
+        XCTAssertEqual(HostWords.symbol(linuxRevoked), .server)
 
         let phoneAway = makeHost(local: false, reach: .away, group: .away, platform: .ios)
         XCTAssertFalse(HostWords.online(phoneAway))
         XCTAssertEqual(HostWords.reach(phoneAway), "Online · needs Pro")
-        XCTAssertEqual(HostWords.symbol(phoneAway), "smartphone")
+        XCTAssertEqual(HostWords.symbol(phoneAway), .phone)
     }
 
     func testTildeAbbreviatesHomeDirectoryOnlyOnSegmentBoundaries() {

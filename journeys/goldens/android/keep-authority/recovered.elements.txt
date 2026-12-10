@@ -1,38 +1,35 @@
 shell |  |  | 0,0,411,923
 chat |  |  | 0,0,411,923
-chat.feed |  |  | 0,118,411,674
-chat.row.<id> |  |  | 16,130,379,52
-chat.row.kind.prompt |  |  | 16,130,379,40
-markdown.root | hello |  | 346,140,36,20
-chat.row.turn-line:1 | Worked for <t> |  | 16,182,379,48
+chat.feed |  |  | 0,118,411,673
+chat.row.<id> |  |  | 16,130,379,53
+chat.row.kind.prompt | hello |  | 16,130,379,40
+chat.row.turn-line:1 |  |  | 16,183,379,48
 chat.row.turn-line | <volatile>
-chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,230,379,32
-chat.row.kind.prose |  |  | 16,230,379,20
-markdown.root | Ready. |  | 16,230,379,20
-chat.row.<id> |  |  | 16,262,379,52
-chat.row.kind.prompt |  |  | 16,262,379,40
-markdown.root | Are you there? |  | 274,272,108,20
-chat.row.turn-line:2 | Worked for <t> |  | 16,314,379,48
+chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,231,379,33
+chat.row.kind.prose |  |  | 16,231,379,21
+markdown.root | Ready. |  | 16,231,379,21
+chat.row.<id> |  |  | 16,264,379,53
+chat.row.kind.prompt | Are you there? |  | 16,264,379,40
+chat.row.turn-line:2 |  |  | 16,316,379,48
 chat.row.turn-line | <volatile>
-chat.row.msg_fake<run>0000000000000004:0 |  |  | 16,362,379,32
-chat.row.kind.prose |  |  | 16,362,379,20
-markdown.root | Only this account reaches me. |  | 16,362,379,20
-chat.row.<id> |  |  | 16,394,379,52
-chat.row.kind.prompt |  |  | 16,394,379,40
-markdown.root | Still there? |  | 303,404,78,20
-chat.row.turn-line:3 | Worked for <t> |  | 16,446,379,48
+chat.row.msg_fake<run>0000000000000004:0 |  |  | 16,364,379,33
+chat.row.kind.prose |  |  | 16,364,379,21
+markdown.root | Only this account reaches me. |  | 16,364,379,21
+chat.row.<id> |  |  | 16,397,379,53
+chat.row.kind.prompt | Still there? |  | 16,397,379,40
+chat.row.turn-line:3 |  |  | 16,450,379,48
 chat.row.turn-line | <volatile>
-chat.row.msg_fake<run>0000000000000006:0 |  |  | 16,494,379,32
-chat.row.kind.prose |  |  | 16,494,379,20
-markdown.root | The relay carries us again. |  | 16,494,379,20
-chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,796,387,94
-chat.field | Reply |  | 28,796,355,36
+chat.row.msg_fake<run>0000000000000006:0 |  |  | 16,498,379,33
+chat.row.kind.prose |  |  | 16,498,379,21
+markdown.root | The relay carries us again. |  | 16,498,379,21
+chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,795,387,94
+chat.field | Reply |  | 28,795,355,37
 chat.attach | Attach |  | 21,837,48,48
-chat.model | Chat Settings, claude-fake-1 · medium |  | 70,837,177,48
-chat.dictate | Dictate |  | 287,837,48,48
+chat.model | Chat Settings, claude-fake-1 · medium |  | 76,837,182,48
+chat.dictate | Dictate |  | 294,837,48,48
 chat.send | Send |  | 342,837,48,48 (disabled)
-chat.topBar | Back, guarded, /p/t/a/n/d/work · desk, Open Overview, More |  | 0,0,411,118
+chat.topBar | Back, guarded, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
 nav.back | Back |  | 8,66,40,40
 chat.title | guarded | guarded | 56,62,299,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,88,130,16
+chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
 chat.more | More |  | 363,66,40,40

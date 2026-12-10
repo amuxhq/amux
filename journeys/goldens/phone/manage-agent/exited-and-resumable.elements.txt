@@ -1,30 +1,28 @@
 shell |  | agents | 0,62,402,778
 settled |  | signed-out | 0,174,402,666
 chat |  | helper | 0,116,402,724
-chat.row.prompt | Say hello. |  | 16,124,370,40
-chat.prose.render |  | rendered | 303,134,69,20
-chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
-chat.row.turn-line |  |  | 16,176,370,44
-chat.row.prose | Ready when you are. | final | 16,234,370,20
-chat.prose.render |  | rendered | 16,234,370,20
-chat.exited | Settled | desk | 28,720,346,20
-chat.field | Reply |  | 28,750,346,24
+chat.row.prompt | Say hello. |  | 287,124,99,41
+chat.row.turn-line |  |  | 16,177,370,44
+chat.row.turn-line:1 | Worked for <t> |  | 16,177,370,44
+chat.row.prose | Ready when you are. | final | 16,236,370,33
+chat.prose.render |  | rendered | 16,236,370,21
+chat.field | Reply |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 71,779,117,44
-chat.dictate | Dictate | idle | 228,779,44,44
-chat.resume | Resume |  | 276,779,103,44 (disabled)
-chat.more | More |  | 350,66,28,36
-chat.header | Settled | live | 76,66,85,36
-chat.title | helper | helper | 76,66,85,36
- | Settled, desk |  | 29,720,345,20
+chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.dictate | Dictate | idle | 291,779,44,44
+chat.send | Send |  | 335,779,44,44 (disabled)
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
+chat.title | helper | helper | 76,66,174,36
+ | Reply |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 |  | 71,779,117,44
- | Dictate |  | 228,779,44,44
- | Resume |  | 276,779,103,44 (disabled)
- | Say hello. |  | 16,124,370,40
- | Worked for <t> |  | 16,176,370,45
- | Ready when you are. |  | 16,234,370,20
+ | claude-fake-1 · medium |  | 72,779,179,44
+ | Dictate |  | 291,779,44,44
+ | Send |  | 335,779,44,44 (disabled)
+ | Say hello. |  | 16,124,370,53
+ | Worked for <t> |  | 16,177,370,44
+ | Worked for <t> |  | 16,189,93,20
 BackButton | Settled |  | 16,62,44,44
- | helper, Settled |  | 76,66,85,36
- | More |  | 350,66,28,36
+ | helper, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

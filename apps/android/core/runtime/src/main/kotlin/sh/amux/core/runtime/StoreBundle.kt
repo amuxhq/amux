@@ -21,6 +21,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import sh.amux.appvalues.AccountView
+import sh.amux.appvalues.Draft
+import sh.amux.uistate.Composer
+import sh.amux.wire.ByteKey
+import sh.amux.words.isBlank
+import sh.amux.words.trimmed
 import sh.amux.appvalues.AgentAct
 import sh.amux.uistate.AgentKey
 import sh.amux.appvalues.ChatDelta
@@ -35,6 +40,7 @@ import sh.amux.appvalues.PendingPair
 import sh.amux.appvalues.SignInAnswer
 import sh.amux.appvalues.SignInOfferOutcome
 import sh.amux.appvalues.SignInOfferView
+import sh.amux.appvalues.FirstTrouble
 
 /**
  * A balanced viewer lease on an open [ChatModel] in [StoreBundle].
@@ -408,6 +414,23 @@ class StoreBundle(
             keepSessions()
         }
         return caughtUp
+    }
+
+    /**
+     * Says in [agent]'s chat why its first message did not plainly go: the
+     * message waits in its composer, kept there as the agent started.
+     */
+    suspend fun firstMessageTrouble(agent: AgentKey, trouble: FirstTrouble) {
+        val lease = try {
+            acquireChat(agent)
+        } catch (_: RuntimeFailure) {
+            return
+        }
+        try {
+            lease.model.firstMessage(trouble)
+        } finally {
+            lease.release()
+        }
     }
 
     private fun evictCachedChat(agent: AgentKey) {

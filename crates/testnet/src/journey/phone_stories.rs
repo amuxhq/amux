@@ -431,29 +431,34 @@ pub(super) fn send<D: Driver>(journey: &mut D, text: &str) -> Result<(), String>
     journey.tap("chat.send")
 }
 
-/// Waits for the fleet with the agent's row on it, opening the folded
-/// section holding the row when the fleet keeps it folded away.
+/// Waits for the fleet with the agent's row on it, showing the agents at
+/// work when the row is among them: the fleet leaves those out until asked.
 pub(super) fn back_to_row<D: Driver>(
     journey: &mut D,
     agent: &str,
     left: impl Fn(&Drawn) -> bool,
 ) -> Result<(), String> {
+    const WORKING: &str = "home.working";
     let row = format!("home.row.{agent}");
-    let folds = |drawn: &Drawn| -> Vec<String> {
-        drawn
-            .names()
-            .filter(|name| name.starts_with("home.fold."))
-            .map(str::to_owned)
-            .collect()
-    };
-    let drawn = journey.wait(
-        |drawn| left(drawn) && (drawn.has(&row) || !folds(drawn).is_empty()),
-        "the fleet",
-    )?;
-    if !drawn.has(&row) {
-        for fold in folds(&drawn) {
-            journey.tap(&fold)?;
+    let hidden = |drawn: &Drawn| drawn.has(WORKING) && drawn.value(WORKING) != "shown";
+    // The agent can stop working between a look and a tap, its row coming
+    // back to the list and the section going, so each tap follows a fresh
+    // look; a tap the section's going makes miss is answered by the next.
+    for _ in 0..4 {
+        let drawn = journey.wait(
+            |drawn| left(drawn) && (drawn.has(&row) || hidden(drawn)),
+            "the fleet",
+        )?;
+        if drawn.has(&row) {
+            return Ok(());
         }
+        let _ = journey.tap(WORKING);
+        // The look after a tap must see it land: one still showing the
+        // section hidden would tap again and hide it.
+        let _ = journey.wait(
+            |drawn| drawn.has(&row) || !hidden(drawn),
+            "the agents at work shown",
+        );
     }
     journey.wait(|drawn| left(drawn) && drawn.has(&row), "the fleet")?;
     Ok(())
@@ -853,9 +858,9 @@ fn decide_plan_codex<D: Driver>(journey: &mut D) -> Proved {
     )?;
     // Opened again, so it is read at rest: the decision stands where the
     // composer was.
-    let row = format!("home.row.{agent_id}");
     journey.back()?;
-    journey.wait(|drawn| !drawn.has("chat") && drawn.has(&row), "the fleet")?;
+    back_to_row(journey, &agent_id, |drawn| !drawn.has("chat"))?;
+    let row = format!("home.row.{agent_id}");
     journey.tap(&row)?;
     journey.wait(
         |drawn| plan_card(drawn) && labelled(drawn, "Delete logs older than a month."),
@@ -1263,9 +1268,9 @@ fn composer_limits<D: Driver>(journey: &mut D) -> Proved {
     journey.wait(asked, "the sign-in notice over the composer")?;
     let refused = journey.wait_chat("desk", "expired", |chat| phase(chat) == "IDLE", "refused")?;
     reflected_once(&refused, "Check the links.")?;
-    let row = format!("home.row.{expired}");
     journey.back()?;
-    journey.wait(|drawn| !drawn.has("chat") && drawn.has(&row), "the fleet")?;
+    back_to_row(journey, &expired, |drawn| !drawn.has("chat"))?;
+    let row = format!("home.row.{expired}");
     journey.tap(&row)?;
     journey.wait(asked, "the chat again")?;
     journey.screen("sign-in", &["chat.row.turn-line"])?;
@@ -3378,6 +3383,8 @@ fn shoot<D: Driver>(journey: &mut D, label: &str) -> Result<(), String> {
         "chat.activity",
         "chat.live",
         "chat.row.command",
+        // How long the job has run.
+        "chat.overview.job.0",
     ];
     journey.reduce_motion(true)?;
     journey.screen(label, &volatile)?;
@@ -3425,8 +3432,9 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     )?;
     journey.relaunch(Launch::plain())?;
     journey.tab(Tab::Agents)?;
+    // The agent is still at work, its row in the fleet's at-work section.
+    back_to_row(journey, &quiet, |_| true)?;
     let row = format!("home.row.{quiet}");
-    journey.wait_for(&[&row])?;
     journey.tap(&row)?;
     journey.wait(
         |drawn| {
@@ -3537,16 +3545,29 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     reopen(journey, &tour, failed)?;
     shoot(journey, "failed")?;
 
-    // A background shell: the agent counts it while it runs, and its
-    // notification opens the next turn.
+    // A background shell outlives its turn. The agent is at rest, so no
+    // line says it works; the grip says its page holds something live, and
+    // the page lists the job. Its notification opens the next turn, and the
+    // grip goes with it.
     send(journey, TOUR_NIGHTLY)?;
-    let counted =
-        |drawn: &Drawn| labelled(drawn, TOUR_NIGHTLY_STARTED) && labelled(drawn, "1 in background");
-    journey.wait(counted, "the background job counted at the agent")?;
-    reopen(journey, &tour, counted)?;
+    let running = |drawn: &Drawn| {
+        labelled(drawn, TOUR_NIGHTLY_STARTED) && !at_work(drawn) && drawn.has("chat.grip")
+    };
+    journey.wait(running, "the shell running past its turn")?;
+    reopen(journey, &tour, running)?;
     shoot(journey, "background-running")?;
+    journey.tap("chat.grip")?;
+    journey.wait_for(&["chat.overview.job.0"])?;
+    shoot(journey, "background-job")?;
+    journey.tap("chat.page.back")?;
+    journey.wait(
+        |drawn| !drawn.has("chat.overview"),
+        "the agent's page closed",
+    )?;
     journey.request(open_gate("nightly-done"), None)?;
-    let notified = |drawn: &Drawn| labelled(drawn, TOUR_NIGHTLY_DONE) && !at_work(drawn);
+    let notified = |drawn: &Drawn| {
+        labelled(drawn, TOUR_NIGHTLY_DONE) && !at_work(drawn) && !drawn.has("chat.grip")
+    };
     journey.wait(notified, "the notification's turn folded")?;
     reopen(journey, &tour, notified)?;
     shoot(journey, "background-turn")?;

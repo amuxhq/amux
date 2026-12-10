@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -11,9 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -105,7 +104,7 @@ internal fun AttachmentPreviewDialog(
                     modifier = Modifier.testTag(ChatScreenTags.PREVIEW_CLOSE),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Close,
+                        icon = AmuxIcon.X,
                         contentDescription = closeLabel,
                         tint = colors.ink,
                     )
@@ -132,7 +131,7 @@ internal fun AttachmentPreviewDialog(
                         verticalArrangement = Arrangement.spacedBy(Space.m),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Description,
+                            icon = AmuxIcon.FileText,
                             contentDescription = null,
                             tint = colors.inkMuted,
                             modifier = Modifier.size(40.dp),

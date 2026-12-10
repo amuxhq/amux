@@ -26,8 +26,7 @@ struct SettingsCard: View {
                     .foregroundStyle(design.ink.color)
                 Spacer(minLength: 6)
                 Button(action: close) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
+                    Icon(.x, size: 17)
                         .foregroundStyle(design.inkMuted.color)
                         .thumbTarget(x: 12, y: 12)
                 }

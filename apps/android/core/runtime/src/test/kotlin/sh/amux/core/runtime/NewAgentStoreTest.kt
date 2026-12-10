@@ -11,12 +11,17 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import sh.amux.appvalues.Draft
+import sh.amux.appvalues.DraftAttachment
+import sh.amux.appvalues.DraftPart
+import sh.amux.words.draftOf
 import sh.amux.uistate.AgentKey
 import sh.amux.wire.AgentNameProblem
 import sh.amux.uistate.Attention
@@ -41,6 +46,9 @@ import sh.amux.uiview.Reach
 import sh.amux.wire.RouteKind
 import sh.amux.uiview.RowState
 import sh.amux.uiview.SecondLine
+import sh.amux.appvalues.StartedAgent
+import sh.amux.appvalues.HeldFile
+import sh.amux.words.blob
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NewAgentStoreTest {
@@ -230,7 +238,7 @@ class NewAgentStoreTest {
             { _, _, _ -> Result.failure(RuntimeFailure("no directories")) }
         var pinHandler: suspend (HostId, String, Boolean) -> Result<Unit> =
             { _, _, _ -> Result.success(Unit) }
-        var createHandler: suspend (NewAgent) -> Result<AgentKey> =
+        var createHandler: suspend (NewAgent) -> Result<StartedAgent> =
             { Result.failure(RuntimeFailure("not configured")) }
 
         val directoryQueries = mutableListOf<Triple<HostId, String, Int>>()
@@ -250,7 +258,7 @@ class NewAgentStoreTest {
             return pinHandler(host, path, pinned)
         }
 
-        override suspend fun createAgent(agent: NewAgent): Result<AgentKey> {
+        override suspend fun createAgent(agent: NewAgent): Result<StartedAgent> {
             createdRequests.add(agent)
             return createHandler(agent)
         }
@@ -634,7 +642,7 @@ class NewAgentStoreTest {
 
     @Test
     fun submissionPreventsDoubleSubmitSurfacesErrorsAndClearsFailureOnHostRecovery() = runTest(StandardTestDispatcher()) {
-        val gate = CompletableDeferred<Result<AgentKey>>()
+        val gate = CompletableDeferred<Result<StartedAgent>>()
         val createdKey = AgentKey(host = deskId.bytes, agent = HostId(agentUuid).bytes)
         val source = FakeNewAgentSource().apply {
             directoriesHandler = { _, _, _ -> Result.success(sampleDirectories) }
@@ -670,9 +678,9 @@ class NewAgentStoreTest {
         assertTrue(store.snapshot.ready)
 
         // Succeeding submit records created AgentKey.
-        source.createHandler = { Result.success(createdKey) }
+        source.createHandler = { Result.success(StartedAgent(agent = createdKey, trouble = null)) }
         val ok = store.submit()
-        assertEquals(Result.success(createdKey), ok)
+        assertEquals(createdKey, ok.getOrNull()?.agent)
         assertEquals(createdKey, store.snapshot.created)
         assertNotNull(store.snapshot.created)
         store.close()
@@ -850,5 +858,73 @@ class NewAgentStoreTest {
         advanceUntilIdle()
         assertEquals(ListingState.Asking, store.snapshot.listing)
         assertEquals(OfferState.Asking, store.snapshot.offers["claude"])
+    }
+
+    @Test
+    fun aFirstMessageHoldsItsFilesUntilTheAgentRuns() = runTest {
+        val store = NewAgentStore(source = FakeNewAgentSource(), scope = this)
+        store.compose(draftOf("Fix the overflow in  please"))
+
+        val picture = PickedAttachment(data = byteArrayOf(1, 2, 3), name = "sheet.png", mime = "image/png", image = true)
+        val taken = store.take(picture, at = "Fix the overflow in ".length)
+        assertNotNull(taken)
+        val blob = (taken as DraftAttachment.Image).v1
+        assertEquals(
+            Draft(
+                listOf(DraftPart.Text("Fix the overflow in "), DraftPart.Attachment(taken), DraftPart.Text(" please")),
+            ),
+            store.snapshot.message,
+        )
+        assertEquals("named by its bytes, as its host will name it", blobNaming(picture.data, "sheet.png", "image/png"), blob)
+        assertTrue(store.snapshot.files.containsKey(blob.hash))
+
+        // Taken out of the message, its bytes stay, so an undo that puts the
+        // chip back has them.
+        val withPicture = store.snapshot.message
+        store.compose(draftOf("Fix the overflow in  please"))
+        assertTrue(store.snapshot.files.containsKey(blob.hash))
+        store.compose(withPicture)
+        assertTrue(store.snapshot.files.containsKey(blob.hash))
+        store.compose(draftOf("Fix the overflow in  please"))
+
+        // One over every agent's limit is refused, saying why.
+        val huge = PickedAttachment(data = ByteArray(1), name = "huge.bin", mime = "application/octet-stream", image = false)
+        assertTrue(store.refuse(huge.name))
+        assertTrue("huge.bin" in store.snapshot.refusal.orEmpty())
+        // Said until the person writes on.
+        store.compose(draftOf("Fix it"))
+        assertNull(store.snapshot.refusal)
+        store.close()
+    }
+
+    @Test
+    fun theAgentIsStartedWithItsFirstMessageAndOnlyTheFilesItStillNames() = runTest {
+        val createdKey = AgentKey(host = deskId.bytes, agent = HostId(agentUuid).bytes)
+        val source = FakeNewAgentSource().apply {
+            directoriesHandler = { _, _, _ -> Result.success(sampleDirectories) }
+            catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
+            createHandler = { Result.success(StartedAgent(agent = createdKey, trouble = null)) }
+        }
+        val store = NewAgentStore(source = source, scope = this)
+        store.open(hosts = listOf(hostView(deskId, "desk")))
+        advanceUntilIdle()
+        store.compose(draftOf("Compare  and "))
+        val kept = PickedAttachment(data = byteArrayOf(1), name = "kept.png", mime = "image/png", image = true)
+        val dropped = PickedAttachment(data = byteArrayOf(2), name = "dropped.png", mime = "image/png", image = true)
+        val keptChip = store.take(kept, at = "Compare ".length)!!
+        store.take(dropped, at = null)
+        // The second chip is deleted again.
+        store.compose(Draft(listOf(DraftPart.Text("Compare "), DraftPart.Attachment(keptChip), DraftPart.Text(" and "))))
+
+        assertTrue(store.submit().isSuccess)
+
+        val request = source.createdRequests.single()
+        assertEquals(
+            Draft(listOf(DraftPart.Text("Compare "), DraftPart.Attachment(keptChip), DraftPart.Text(" and"))),
+            request.first,
+        )
+        assertEquals(listOf(keptChip.blob?.hash), request.files.map { it.hash })
+        assertArrayEquals(kept.data, request.files.single().bytes)
+        store.close()
     }
 }

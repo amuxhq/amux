@@ -19,9 +19,10 @@ public enum ListingState: Equatable, Sendable {
 }
 
 /// Starting an agent, as the New Agent page reads and changes it. The app adapts its
-/// new-agent store to this; a story holds one still.
+/// new-agent store to this; a story holds one still. Its message is the
+/// agent's first, sent once the agent has started.
 @MainActor
-public protocol NewAgentSurface: AnyObject {
+public protocol NewAgentSurface: DraftSurface {
     /// Every host an agent can be started on, this Mac first.
     var hosts: [HostView] { get }
     var machine: [UInt8]? { get }
@@ -62,8 +63,8 @@ public protocol NewAgentSurface: AnyObject {
     func choose(_ pick: NewAgentPick)
     var newWorktree: Bool { get set }
     var name: String { get set }
-    /// The first message, sent once the agent has started.
-    var prompt: String { get set }
+    /// Why the last file offered was not attached.
+    var refusal: String? { get }
 
     var starting: Bool { get }
     var failure: String? { get }
@@ -77,7 +78,7 @@ public protocol NewAgentSurface: AnyObject {
 /// first chip names and sends the message.
 public struct NewAgentPage: View {
     let surface: any NewAgentSurface
-    @FocusState private var focused: Bool
+    @State private var field = DraftFieldHandle()
     @State private var browsing = false
     /// The agent picker is open over the composer.
     @State private var pickingAgent = false
@@ -117,12 +118,8 @@ public struct NewAgentPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // A folder dropped from Finder is the folder to start in, when the
         // agent runs on this Mac, where Finder's folders are.
-        .dropDestination(for: URL.self) { urls, _ in
-            guard chosenHost?.local == true, let folder = urls.first(where: \.hasDirectoryPath) else { return false }
-            surface.choose(directory: folder.path)
-            return true
-        }
-        .onAppear { focused = true }
+        .dropDestination(for: URL.self) { urls, _ in urls.first(where: \.hasDirectoryPath).map(start(in:)) ?? false }
+        .onAppear { field.focus() }
         .onChange(of: chosenHost.map(HostWords.online), initial: true) { _, online in
             if let online { surface.reached(online) }
         }
@@ -134,17 +131,19 @@ public struct NewAgentPage: View {
         return Text("What should we build in \(Text(name).font(.ui(.heading, weight: .semibold)))?")
     }
 
-    private var described: Bool {
-        !surface.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    private func start(in folder: URL) -> Bool {
+        guard chosenHost?.local == true else { return false }
+        surface.choose(directory: folder.path)
+        return true
     }
+
+    private var described: Bool { !surface.message.isBlank }
 
     private var startable: Bool { surface.ready && described }
 
     private var composer: some View {
         ComposerShell(
-            placeholder: "Ask anything",
-            text: Binding(get: { surface.prompt }, set: { surface.prompt = $0 }), lines: 3...14,
-            focused: $focused,
+            surface: surface, field: field, placeholder: "Ask anything", lines: 3...14,
             submit: {
                 if startable {
                     surface.start()
@@ -153,10 +152,12 @@ public struct NewAgentPage: View {
                     // doing nothing.
                     browsing = true
                 }
-            }
+            },
+            dropFolder: start(in:)
         ) {
             EmptyView()
         } controls: {
+            AttachButton(field: field, message: "Attach files to the first message")
             Spacer(minLength: 8)
             // In the field's own row, which has room for it whatever the
             // strip under the field gives up.
@@ -277,7 +278,7 @@ public struct NewAgentPage: View {
 
     private func hostLabel(_ fit: Compaction) -> some View {
         ChipLabel(
-            icon: chosenHost.map(HostWords.lucide) ?? "monitor",
+            icon: .icon(chosenHost.map(HostWords.symbol) ?? .desktop),
             text: fit.hostName ? chosenHost.map { $0.local ? "This Mac" : PlaceNames.host($0.name) } ?? "Choose a device" : nil)
     }
 
@@ -302,7 +303,7 @@ public struct NewAgentPage: View {
                 DirectoryMark(directory: chosen, size: 16).padding(.leading, 8)
                 ChipLabel(icon: nil, text: fit.folderName ? folder : nil).padding(.leading, -2)
             } else {
-                ChipLabel(icon: "folder", text: fit.folderName ? folder : nil)
+                ChipLabel(icon: .icon(.folder), text: fit.folderName ? folder : nil)
             }
         }
     }
@@ -403,7 +404,7 @@ public struct NewAgentPage: View {
     @ViewBuilder private func permissionLabel(_ fit: Compaction) -> some View {
         if let current = permission?.current {
             ChipLabel(
-                icon: current.neverAsks ? "shield-alert" : "lock", text: fit.words ? ChatWords.permission(current) : nil,
+                icon: .icon(current.neverAsks ? .shieldAlert : .lock), text: fit.words ? ChatWords.permission(current) : nil,
                 tint: current.neverAsks ? Palette.caution : Palette.textSecondary)
         }
     }
@@ -434,8 +435,11 @@ public struct NewAgentPage: View {
     @ViewBuilder private var notes: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let failure = surface.failure {
-                Label { Text(failure).textSelection(.enabled) } icon: { Icon("triangle-alert", size: 14) }
+                Label { Text(failure).textSelection(.enabled) } icon: { Icon(.triangleAlert, size: 14) }
                     .foregroundStyle(Palette.failure)
+            }
+            if let refusal = surface.refusal {
+                Text(refusal)
             }
             if surface.listing == .unavailable {
                 Text("Couldn’t list folders on \(hostName). Type a path instead.")
@@ -636,7 +640,7 @@ public struct DirectoryChooser: View {
             if onThisMac {
                 Button(action: addRepositories) {
                     HStack(spacing: 9) {
-                        Icon("plus", size: 14).foregroundStyle(Palette.textSecondary)
+                        Icon(.plus, size: 14).foregroundStyle(Palette.textSecondary)
                             .frame(width: 16)
                         Text("Add repository…").font(.ui(.body))
                         Spacer(minLength: 0)
@@ -726,14 +730,14 @@ private struct DirectoryRow: View {
                     }
                     Spacer(minLength: 6)
                     if chosen {
-                        Icon("check", size: 14).foregroundStyle(Palette.accent)
+                        Icon(.check, size: 14).foregroundStyle(Palette.accent)
                     }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             BarButton(
-                symbol: pinned ? "pin-off" : "pin",
+                symbol: pinned ? .pinOff : .pin,
                 help: pinned ? "Remove from repositories" : "Keep in repositories", size: 14
             ) { pin(!pinned) }
             .opacity(hovering ? 1 : 0)
@@ -784,7 +788,7 @@ struct DirectoryMark: View {
         if let repository = directory.repository {
             RepositoryTile(repository: repository, size: size)
         } else {
-            Icon("folder", size: size * 0.8).foregroundStyle(Palette.textTertiary).frame(width: size, height: size)
+            Icon(.folder, size: size * 0.8).foregroundStyle(Palette.textTertiary).frame(width: size, height: size)
         }
     }
 }

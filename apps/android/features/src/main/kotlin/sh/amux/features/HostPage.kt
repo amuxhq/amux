@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.wire.ByteKey
 
 import sh.amux.design.ThumbTarget
@@ -16,9 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -514,7 +513,7 @@ private fun CopyableMonoRow(
                 modifier = Modifier.testTag(HostPageTags.COPIED_BADGE),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Check,
+                    icon = AmuxIcon.Check,
                     contentDescription = null,
                     tint = colors.inkMuted,
                     modifier = Modifier.size(IconSize.Inline),
@@ -527,7 +526,7 @@ private fun CopyableMonoRow(
             }
         } else {
             Icon(
-                imageVector = Icons.Outlined.ContentCopy,
+                icon = AmuxIcon.Copy,
                 contentDescription = null,
                 tint = colors.inkFaint,
                 modifier = Modifier.size(IconSize.Control),

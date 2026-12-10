@@ -1,4 +1,5 @@
 import AmuxValues
+import AmuxWords
 import AppKit
 import CoreImage.CIFilterBuiltins
 import SwiftUI
@@ -181,7 +182,7 @@ public struct SetupScreen: View {
             Buttons(content: content, actions: actions)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .font(.ui(.prose))
+        .font(.ui(.row))
         .textTiers()
         .background(Palette.content.ignoresSafeArea())
         .windowChrome()
@@ -244,14 +245,14 @@ public struct SetupScreen: View {
         }
     }
 
-    private func glyph(_ step: SetupStep) -> String {
+    private func glyph(_ step: SetupStep) -> AmuxIcon {
         switch step {
-        case .pairPhone: "smartphone"
-        case .keepReachable: "laptop"
-        case .signIn: "globe"
-        case .repositories: "folder-git-2"
-        case .improve: "lightbulb"
-        case .firstAgent: "smartphone"
+        case .pairPhone: .phone
+        case .keepReachable: .laptop
+        case .signIn: .globe
+        case .repositories: .folderGit2
+        case .improve: .lightbulb
+        case .firstAgent: .phone
         }
     }
 
@@ -453,7 +454,7 @@ private struct PairPhone: View {
         let pairing = content.pairing
         if let why = pairing.failed {
             HStack(spacing: 6) {
-                Icon("triangle-alert", size: 14)
+                Icon(.triangleAlert, size: 14)
                 Text("Couldn’t start pairing: \(why)")
             }
             .foregroundStyle(Palette.caution)
@@ -529,7 +530,7 @@ private struct MachineName: View {
                 TextField("Name", text: binding)
                     .textFieldStyle(.plain)
                     .multilineTextAlignment(.leading)
-                    .font(.ui(.prose, weight: .semibold))
+                    .font(.ui(.row, weight: .semibold))
                     .padding(.horizontal, 8)
                     .frame(width: 200, height: 26)
                     .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.well))
@@ -603,10 +604,10 @@ private struct KeepReachable: View {
         VStack(spacing: 16) {
             if let phone = content.paired {
                 HStack(spacing: 6) {
-                    Icon("circle-check", size: 14).foregroundStyle(Palette.accent)
+                    Icon(.circleCheck, size: 14).foregroundStyle(Palette.accent)
                     Text("Paired with \(phone.name)")
                 }
-                .font(.ui(.prose, weight: .medium))
+                .font(.ui(.row, weight: .medium))
             }
             Explain("So your phone can always reach \(content.machineName ?? "this Mac"):")
             Choices {
@@ -805,7 +806,7 @@ struct AccentCheckbox: ToggleStyle {
                         .strokeBorder(configuration.isOn ? Color.clear : Color.primary.opacity(0.3)))
                 .overlay {
                     if configuration.isOn {
-                        Icon("check", size: 11).foregroundStyle(Palette.onPrimary)
+                        Icon(.check, size: 11).foregroundStyle(Palette.onPrimary)
                     }
                 }
                 .frame(width: 16, height: 16)

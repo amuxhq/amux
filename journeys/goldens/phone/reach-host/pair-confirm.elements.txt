@@ -1,19 +1,19 @@
 shell |  | agents | 0,62,402,778
 pair-confirm |  | desk | 0,132,402,708
-pair-confirm.title |  | Pair with desk? | 16,148,179,32
-pair-confirm.name |  | desk | 16,180,39,26
+pair-confirm.title |  | Pair with desk? | 16,148,186,34
+pair-confirm.name |  | desk | 16,182,40,27
 pair-confirm.expiry | <volatile>
 pair-confirm.fingerprint | <volatile>
 pair-confirm.trust | Pair |  | 16,726,370,44
 pair-confirm.abandon | Not Now |  | 16,780,370,44
 pair.close | Close |  | 20,82,40,36
- | Pair your first device |  | 16,204,239,32
- | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,244,346,37
- | Pair with desk?, Enter the code amux shows there, Pair |  | 16,305,370,60
- | Have an amux account? |  | 16,389,164,18
- | Sign In |  | 184,376,48,44
- | Switch account |  | 24,66,29,36
- | Agents |  | 16,127,116,42
+ | Pair your first device |  | 16,204,249,34
+ | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,246,351,39
+ | Pair with desk?, Enter the code amux shows there, Pair |  | 16,309,370,60
+ | Have an amux account? |  | 16,393,165,20
+ | Sign In |  | 185,380,50,46
+ | Agents |  | 16,126,118,44
+ | Switch account |  | 25,66,26,36
  | Agents |  | 111,795,94,54
  | Agents |  | 140,830,35,12
  | Devices |  | 197,795,94,54
@@ -22,14 +22,14 @@ pair.close | Close |  | 20,82,40,36
  | Agents |  | 141,830,35,12
  | Devices |  | 197,795,94,54
  | Devices |  | 225,830,39,12
- | Pair with desk? |  | 16,148,179,32
- | Local |  | 16,186,39,20
- | You’ll see its agents here and can start new ones, which run on that device as you. Pair only with your own devices. This invitation expires in <t>. |  | 16,220,348,55
- | Fingerprint, <key> |  | 16,652,351,56
+ | Pair with desk? |  | 16,148,186,34
+ | Local |  | 16,188,40,21
+ | You’ll see its agents here and can start new ones, which run on that device as you. Pair only with your own devices. This invitation expires in <t>. |  | 16,223,354,59
+ | Fingerprint, <key> |  | 0,650,383,74
  | Pair |  | 16,726,370,44
  | Not Now |  | 16,780,370,44
  | Close |  | 20,82,40,36
- | Pair desk |  | 165,82,73,21
- | Local |  | 186,103,29,14
+ | Pair desk |  | 163,82,77,22
+ | Local |  | 186,104,30,14
  | Agents | selected | 111,795,94,54
  | Devices |  | 197,795,94,54

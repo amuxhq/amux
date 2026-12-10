@@ -8,7 +8,7 @@ import Foundation
 /// in a still one. Reads go straight through to the model, so a view that
 /// reads one row redraws when that row moves and no other.
 @MainActor
-public protocol ChatSurface: AnyObject {
+public protocol ChatSurface: DraftSurface {
     // MARK: The rows
 
     /// The id of every row the chat's feed draws, oldest first.
@@ -37,6 +37,9 @@ public protocol ChatSurface: AnyObject {
     /// the person stand, by the fleet: what the activity line says while
     /// one of them waits on the person.
     var liveSubagents: GroupState { get }
+    /// The row carrying the live mark while the agent works; nil gives the
+    /// activity a line of its own under the rows.
+    var live: LiveRow? { get }
     /// Opens or closes a finished turn's work under its line.
     /// Opens or closes a finished turn, or the running turn's earlier work,
     /// its fold being the row `id`, which the feed then holds where it
@@ -47,8 +50,10 @@ public protocol ChatSurface: AnyObject {
     var heldRow: String? { get }
     /// The reader moved the list themselves.
     func readerMoved()
-    /// An attachment's bytes, once they have landed.
-    func bytes(of blob: BlobRef) -> Data?
+    /// Shows an attachment in the system's preview, once its bytes are here.
+    func open(attachment: BlobRef)
+    /// The attachment showing in the preview, as a file.
+    var previewed: URL? { get set }
 
     // MARK: Around the rows
 
@@ -86,12 +91,6 @@ public protocol ChatSurface: AnyObject {
 
     // MARK: The composer
 
-    var draft: String { get set }
-    /// What goes with the draft: pastes, files and a review's comments.
-    var attachments: [DraftAttachment] { get }
-    func removeAttachment(at index: Int)
-    /// Adds files to the draft, each stored on the agent's host first.
-    func attach(files: [URL])
     /// What the agent offers to change, the current values marked.
     var settings: SettingsView? { get }
     func change(_ setting: SettingChange)

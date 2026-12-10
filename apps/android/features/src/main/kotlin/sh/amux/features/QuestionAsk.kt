@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -23,8 +25,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -503,7 +503,7 @@ private fun QuestionStepChip(
         ) {
             if (done && !current) {
                 Icon(
-                    imageVector = Icons.Outlined.Check,
+                    icon = AmuxIcon.Check,
                     contentDescription = null,
                     tint = content,
                     modifier = Modifier.size(IconSize.Small),
@@ -589,7 +589,7 @@ private fun QuestionOptionRow(
             ) {
                 if (isSelected) {
                     Icon(
-                        imageVector = Icons.Outlined.Check,
+                        icon = AmuxIcon.Check,
                         contentDescription = null,
                         tint = colors.raised,
                         modifier = Modifier.size(12.dp),

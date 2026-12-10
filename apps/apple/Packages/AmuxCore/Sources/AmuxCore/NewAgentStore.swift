@@ -67,6 +67,9 @@ public final class NewAgentStore {
     public private(set) var failure: String?
     /// The agent the host started, once it confirms.
     public private(set) var created: AgentKey?
+    /// What kept the started agent's first message from going, if anything
+    /// did; the message waits in its chat's composer.
+    public private(set) var trouble: FirstTrouble?
 
     /// Where the fleet's agents on each host work, newest first: what the
     /// chooser offers when the host lists nothing of its own.
@@ -391,11 +394,12 @@ public final class NewAgentStore {
         failure = nil
     }
 
-    public func started(_ result: Result<AgentKey, RuntimeFailure>) {
+    public func started(_ result: Result<StartedAgent, RuntimeFailure>) {
         starting = false
         switch result {
-        case .success(let agent):
-            created = agent
+        case .success(let started):
+            trouble = started.trouble
+            created = started.agent
         case .failure(let refusal):
             failure = refusal.description
         }

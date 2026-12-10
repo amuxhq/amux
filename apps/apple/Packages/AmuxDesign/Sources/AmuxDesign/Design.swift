@@ -206,7 +206,7 @@ public struct Design: Sendable, Equatable {
             type: Ramp(0x1A636C, 0x72C3CC),
             function: Ramp(0x4A4FA3, 0xA8ACF2),
             comment: Ramp(0x5A5A61, 0x9B9BA2)),
-        faces: .instrument,
+        faces: .geist,
         metrics: Metrics(
             cardRadius: 16, controlRadius: 12, floatRadius: 26,
             rowPadding: 12, gutter: 16, feedGap: 16,

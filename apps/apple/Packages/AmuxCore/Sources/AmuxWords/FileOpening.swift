@@ -50,8 +50,9 @@ public final class OpenFile {
     public private(set) var page: FilePage?
     public private(set) var failure: String?
     public private(set) var reading = false
-    /// A prose file shows its source rather than its prose.
-    public var source: Bool
+    /// A prose file shows its source rather than its prose, which it opens
+    /// on even from a link to a line: the line is marked in the source.
+    public var source = false
 
     @ObservationIgnored private let ask: @MainActor (FileLink) async -> Answer
     @ObservationIgnored private var asked = 0
@@ -60,8 +61,6 @@ public final class OpenFile {
     public init(_ link: FileLink, ask: @escaping @MainActor (FileLink) async -> Answer) {
         self.link = link
         self.ask = ask
-        // A link to a line is to the source: prose has no lines to open on.
-        source = link.line != nil
     }
 
     /// Reads the file now, as it is on its host. A read overtaken by a

@@ -10,6 +10,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import sh.amux.uistate.AgentKey
+import sh.amux.appvalues.Draft
+import sh.amux.appvalues.DraftAttachment
+import sh.amux.wire.ByteKey
+import sh.amux.words.ChatNotices
+import sh.amux.words.EMPTY_DRAFT
+import sh.amux.words.attachments
+import sh.amux.words.blob
+import sh.amux.words.inserting
+import sh.amux.words.isBlank
+import sh.amux.words.trimmed
 import sh.amux.wire.AgentNameProblem
 import sh.amux.wire.Catalogue
 import sh.amux.appvalues.Directories
@@ -21,6 +31,9 @@ import sh.amux.appvalues.NewAgent
 import sh.amux.uiview.NewAgentChoices
 import sh.amux.uiview.NewAgentPick
 import sh.amux.uiview.SettingsView
+import sh.amux.appvalues.FirstTrouble
+import sh.amux.appvalues.HeldFile
+import sh.amux.appvalues.StartedAgent
 
 /**
  * Runtime seam consumed by [NewAgentStore] so the store can be tested without
@@ -31,7 +44,7 @@ interface NewAgentSource {
     suspend fun hostCatalogue(host: HostId, provider: String): Result<Catalogue>
     suspend fun directories(host: HostId, query: String, limit: Int): Result<Directories>
     suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit>
-    suspend fun createAgent(agent: NewAgent): Result<AgentKey>
+    suspend fun createAgent(agent: NewAgent): Result<StartedAgent>
 }
 
 /** Wraps a live [Profile] as a [NewAgentSource]. */
@@ -45,8 +58,10 @@ fun Profile.asNewAgentSource(): NewAgentSource = object : NewAgentSource {
     override suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit> =
         pinFolder(hostId = host.bytes, path = path, pinned = pinned)
 
-    override suspend fun createAgent(agent: NewAgent): Result<AgentKey> =
-        createAgent(agent)
+    // Qualified: unqualified, the call is this override itself, and
+    // starting an agent recurses until the stack overflows.
+    override suspend fun createAgent(agent: NewAgent): Result<StartedAgent> =
+        this@asNewAgentSource.createAgent(agent)
 }
 
 /**
@@ -115,6 +130,26 @@ data class NewAgentState(
     val starting: Boolean = false,
     val failure: String? = null,
     val created: AgentKey? = null,
+    /**
+     * What kept the started agent's first message from going, if anything
+     * did; the message waits in its chat's composer.
+     */
+    val trouble: FirstTrouble? = null,
+    /**
+     * The agent's first message, its attachments where they were put among
+     * its words. It goes with the agent when it starts.
+     */
+    val message: Draft = EMPTY_DRAFT,
+    /** How many of the field's edits [message] answers. */
+    val messageEdits: Int = 0,
+    /**
+     * The bytes of every file put into the message, by hash, those taken
+     * out again too: an agent's files are kept with it on its host, so they
+     * wait here until it is there.
+     */
+    val files: Map<ByteKey, ByteArray> = emptyMap(),
+    /** Why the last file picked for the message was not attached. */
+    val refusal: String? = null,
 ) {
     val selectedHost: HostView?
         get() = machine?.let { id -> hosts.firstOrNull { it.id == id } }
@@ -546,6 +581,58 @@ class NewAgentStore(
         }
     }
 
+    /**
+     * The first message as its field has it after one of the person's
+     * edits. A refusal is said until they write on, not until the files
+     * taken along with the refused one are in. The bytes of a file taken
+     * out stay, since an undo can put its chip back; only those the message
+     * still names go with the agent.
+     */
+    fun compose(written: Draft) {
+        _state.update { current ->
+            val refusal = if (written.attachments == current.message.attachments) null else current.refusal
+            current.copy(message = written, messageEdits = current.messageEdits + 1, refusal = refusal)
+        }
+    }
+
+    /**
+     * Puts a picked photo or file into the first message at [at], counted as
+     * [Draft.text] counts, or after everything. Whether the agent takes a
+     * file of its kind is known only once it runs, and its chat says so
+     * then; here only the size every agent allows is checked.
+     */
+    fun take(picked: PickedAttachment, at: Int?): DraftAttachment? {
+        val limit = Bridge.attachmentLimit
+        if (picked.size > limit) {
+            refuse(picked.name)
+            return null
+        }
+        val blob = blobNaming(picked.data, picked.name, picked.mime)
+        val attachment = if (picked.image) DraftAttachment.Image(blob) else DraftAttachment.File(blob)
+        _state.update { current ->
+            current.copy(
+                message = current.message.inserting(attachment, at),
+                files = current.files + (blob.hash to picked.data),
+                refusal = null,
+            )
+        }
+        return attachment
+    }
+
+    /** Says [name] is not attached for being over the limit. */
+    fun refuse(name: String): Boolean {
+        _state.update { it.copy(refusal = ChatNotices.overLimit(name, Bridge.attachmentLimit)) }
+        return true
+    }
+
+    /** Says [name] could not be read, and so is not attached. */
+    fun notRead(name: String, failure: Throwable) {
+        _state.update { it.copy(refusal = ChatNotices.notAttached(name, failure.failureDescription)) }
+    }
+
+    /** Whether the shared layer takes [words], pasted, as an attachment rather than as words. */
+    fun pastesAsAttachment(words: String): Boolean = runCatching { Bridge.pastesAsAttachment(words) }.getOrDefault(false)
+
     /** Applies a model, effort, permission, or mode pick through the shared Rust rules. */
     fun pick(pick: NewAgentPick) {
         providerPicked = true
@@ -571,7 +658,7 @@ class NewAgentStore(
      * Submits the new agent request to [source], guarding against double
      * submission and surfacing any refusal in [NewAgentState.failure].
      */
-    suspend fun submit(): Result<AgentKey> {
+    suspend fun submit(): Result<StartedAgent> {
         val current = _state.value
         if (current.starting) {
             return Result.failure(RuntimeFailure("already starting"))
@@ -582,8 +669,13 @@ class NewAgentStore(
             ?: return Result.failure(RuntimeFailure("no host connection available"))
 
         _state.update { it.copy(starting = true, failure = null) }
+        val first = current.message.trimmed().takeUnless { it.isBlank }
+        val files = first?.attachments.orEmpty().mapNotNull { attachment ->
+            val hash = attachment.blob?.hash ?: return@mapNotNull null
+            current.files[hash]?.let { bytes -> HeldFile(hash = hash, bytes = bytes) }
+        }
         val result = try {
-            runtimeSource.createAgent(req)
+            runtimeSource.createAgent(req.copy(first = first, files = files))
         } catch (e: CancellationException) {
             _state.update { it.copy(starting = false) }
             throw e
@@ -591,8 +683,10 @@ class NewAgentStore(
             Result.failure(RuntimeFailure(t.failureDescription))
         }
         result.fold(
-            onSuccess = { key ->
-                _state.update { it.copy(starting = false, created = key, failure = null) }
+            onSuccess = { started ->
+                _state.update {
+                    it.copy(starting = false, created = started.agent, trouble = started.trouble, failure = null)
+                }
             },
             onFailure = { error ->
                 _state.update { it.copy(starting = false, failure = error.failureDescription) }

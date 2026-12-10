@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.design.IconSize
 import sh.amux.design.AmuxShapes
 import androidx.compose.foundation.BorderStroke
@@ -15,14 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Notes
-import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.RateReview
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -32,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -50,69 +43,22 @@ import sh.amux.wire.ByteKey
 import sh.amux.uiview.Row
 import sh.amux.words.ChatWords
 
-@Composable
-internal fun MessageAttachmentView(
-    view: AttachmentView,
-    imageBytes: (BlobRef) -> ByteArray?,
-    onOpenImage: (ByteKey, String) -> Unit,
-    onOpenAttachment: (AttachmentView) -> Unit,
-) {
-    when (view) {
-        is AttachmentView.Image -> {
-            if (view.v1.size <= RowGridMetrics.THUMBNAIL_SIZE_LIMIT.toULong()) {
-                ImageThumbnailCard(
-                    blob = view.v1,
-                    label = view.v1.name,
-                    imageBytes = imageBytes,
-                    named = true,
-                    onOpen = { onOpenImage(view.v1.hash, view.v1.name) },
-                )
-            } else {
-                AttachmentChip(
-                    view = view,
-                    onClick = { onOpenAttachment(view) },
-                )
-            }
-        }
-        is AttachmentView.File -> {
-            AttachmentChip(
-                view = view,
-                onClick = { onOpenAttachment(view) },
-            )
-        }
-        else -> {
-            AttachmentChip(
-                view = view,
-                onClick = null,
-            )
-        }
-    }
-}
-
 /**
- * Shared attachment chip used in both prompt bubbles and [ChatComposer].
+ * An attachment standing on its own as a chip, a tap opening it when
+ * [onClick] does: in the agent's replies, and a picture too large to draw.
  */
 @Composable
 fun AttachmentChip(
     view: AttachmentView,
     modifier: Modifier = Modifier,
-    thumbnailBytes: ByteArray? = null,
     onClick: (() -> Unit)? = null,
-    onRemove: (() -> Unit)? = null,
 ) {
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
     val metrics = AmuxTheme.metrics
     val parts = remember(view) { ChatWords.chipParts(view) }
     val chipLabel = remember(view) { ChatWords.chip(view) }
-    val bitmap = rememberDecodedImage(
-        bytes = thumbnailBytes,
-        maxPx = rememberPx(24.dp),
-        key = (view as? AttachmentView.Image)?.v1?.hash,
-        crop = true,
-    ).bitmapOrNull
     val openDescription = stringResource(R.string.chat_row_attachment_open_named, chipLabel)
-    val removeDescription = stringResource(R.string.chat_row_attachment_remove)
 
     val containerModifier = if (onClick != null) {
         modifier
@@ -134,30 +80,19 @@ fun AttachmentChip(
         Row(
             modifier = Modifier.padding(
                 start = Space.s + Space.xxs,
-                end = if (onRemove != null) Space.xxs else Space.s + Space.xxs,
+                end = Space.s + Space.xxs,
                 top = Space.xs,
                 bottom = Space.xs,
             ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.xs + Space.xxs),
         ) {
-            if (bitmap != null) {
-                Image(
-                    bitmap = bitmap,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(RoundedCornerShape(6.dp)),
-                )
-            } else {
-                Icon(
-                    imageVector = attachmentKindIcon(ChatWords.chipKind(view)),
-                    contentDescription = null,
-                    tint = colors.inkMuted,
-                    modifier = Modifier.size(IconSize.Small),
-                )
-            }
+            Icon(
+                icon = attachmentKindIcon(ChatWords.chipKind(view)),
+                contentDescription = null,
+                tint = colors.inkMuted,
+                modifier = Modifier.size(IconSize.Small),
+            )
             Text(
                 text = chipLabel,
                 style = typography.caption,
@@ -166,30 +101,17 @@ fun AttachmentChip(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 220.dp),
             )
-            if (onRemove != null) {
-                IconButton(
-                    onClick = onRemove,
-                    modifier = Modifier.testTag(ChatRowTags.ATTACHMENT_REMOVE),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = removeDescription,
-                        tint = colors.inkFaint,
-                        modifier = Modifier.size(IconSize.Inline),
-                    )
-                }
-            }
         }
     }
 }
 
-internal fun attachmentKindIcon(kind: ChatWords.AttachmentKind): ImageVector = when (kind) {
-    ChatWords.AttachmentKind.Image -> Icons.Outlined.Image
-    ChatWords.AttachmentKind.File -> Icons.Outlined.Description
-    ChatWords.AttachmentKind.Text -> Icons.AutoMirrored.Outlined.Notes
-    ChatWords.AttachmentKind.Review -> Icons.Outlined.RateReview
-    ChatWords.AttachmentKind.Page -> Icons.Outlined.Language
-    ChatWords.AttachmentKind.Empty -> Icons.Outlined.AttachFile
+internal fun attachmentKindIcon(kind: ChatWords.AttachmentKind): AmuxIcon = when (kind) {
+    ChatWords.AttachmentKind.Image -> AmuxIcon.Image
+    ChatWords.AttachmentKind.File -> AmuxIcon.FileText
+    ChatWords.AttachmentKind.Text -> AmuxIcon.FileText
+    ChatWords.AttachmentKind.Review -> AmuxIcon.Review
+    ChatWords.AttachmentKind.Page -> AmuxIcon.Globe
+    ChatWords.AttachmentKind.Empty -> AmuxIcon.Paperclip
 }
 
 @Composable
@@ -243,7 +165,7 @@ internal fun ImageThumbnailCard(
                     modifier = Modifier.padding(Space.m),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Image,
+                        icon = AmuxIcon.Image,
                         contentDescription = null,
                         tint = colors.inkFaint,
                         modifier = Modifier.size(28.dp),
@@ -300,7 +222,7 @@ internal fun ImagePlaceholderCard(
             horizontalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             Icon(
-                imageVector = Icons.Outlined.Image,
+                icon = AmuxIcon.Image,
                 contentDescription = null,
                 tint = colors.inkMuted,
                 modifier = Modifier.size(IconSize.Control),

@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.wire.ByteKey
 
 import androidx.compose.ui.unit.LayoutDirection
@@ -23,35 +25,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.CallMade
-import androidx.compose.material.icons.automirrored.outlined.CallReceived
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.ReportProblem
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.FrontHand
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -62,12 +42,13 @@ import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import kotlin.math.max
 import kotlin.math.min
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.input.pointer.pointerInput
@@ -123,6 +104,8 @@ object ChatRowTags {
 
     const val RUN_HEADER: String = "chat.row.run"
     const val LIVE: String = "chat.live"
+    /** The live step's dot itself, where it is drawn; TalkBack hears it as part of its row. */
+    const val LIVE_DOT: String = "chat.live.dot"
     const val DISCLOSURE: String = "chat.row.disclosure"
     const val SUBAGENT_GROUP: String = "chat.row.subagent-group"
     const val SUBAGENT_OPEN_AGENT: String = "chat.row.subagent.open"
@@ -132,7 +115,8 @@ object ChatRowTags {
     const val FILE_CHANGE_ITEM: String = "chat.row.file-change.item"
     const val IMAGE_THUMBNAIL: String = "chat.row.image.thumbnail"
     const val ATTACHMENT_CHIP: String = "chat.attachment"
-    const val ATTACHMENT_REMOVE: String = "chat.attachment.remove"
+    const val PASTE: String = "chat.row.paste"
+    const val PASTE_TOGGLE: String = "chat.row.paste.toggle"
     const val COMMAND_OUTPUT_TRIMMED: String = "chat.row.command.trimmed"
     const val COMMAND_EARLIER_LINES: String = "chat.row.command.earlier"
     const val TURN_LINE: String = "chat.row.turn-line"
@@ -184,12 +168,17 @@ internal object RowGridMetrics {
  * Renders one row of the chat's feed according to the shared chat
  * vocabulary, placed in its run as [Row.placement] says, with the words a
  * finished turn closes with under it when [Row.closing] carries them.
+ *
+ * A [pulsing] row is the newest step while the agent is between steps: the
+ * working dot breathes on its last line in place of the glyph, with no time
+ * counting, where the next step will come.
  */
 @Composable
 fun ChatRowView(
     row: Row,
     modifier: Modifier = Modifier,
     expanded: Boolean = false,
+    pulsing: Boolean = false,
     rail: RailJoin = RailJoin.NONE,
     host: String = "",
     openedAgents: Map<ByteKey, OpenedAgent> = emptyMap(),
@@ -207,6 +196,7 @@ fun ChatRowView(
         CompositionLocalProvider(
             LocalRoomAbove provides roomAbove,
             LocalOpenFile provides callbacks.onOpenFile,
+            LocalPulsingStep provides pulsing,
         ) {
             PlacedRow(
                 row = row,
@@ -390,6 +380,8 @@ private fun ChatRowKindView(
                 PromptBubbleRow(
                     parts = kind.text,
                     steered = kind.steered,
+                    expanded = expanded,
+                    onToggleExpand = { callbacks.onToggleExpand(row.id) },
                     imageBytes = imageBytes,
                     onOpenImage = callbacks.onOpenImage,
                     onOpenAttachment = callbacks.onOpenAttachment,
@@ -418,7 +410,7 @@ private fun ChatRowKindView(
         is RowKind.Thinking -> {
             GridRow(
                 kindTag = "thinking",
-                glyph = Icons.Outlined.MoreHoriz,
+                glyph = AmuxIcon.Ellipsis,
                 rail = rail,
                 verb = ChatWords.thinking(open = kind.open, durationMs = kind.durationMs),
                 quiet = true,
@@ -433,7 +425,7 @@ private fun ChatRowKindView(
             val stateWord = ChatWords.state(kind.state, decided = row.decision != null).orEmpty()
             GridRow(
                 kindTag = "explore",
-                glyph = callGlyph(kind.state, Icons.Outlined.Search),
+                glyph = callGlyph(kind.state, AmuxIcon.Search),
                 accented = isAccented(row, kind.state),
                 failed = kind.state == CallPhase.FAILED,
                 unresolvedFailure = unresolvedFailure,
@@ -482,7 +474,7 @@ private fun ChatRowKindView(
             val subject = if (kind.server.isEmpty()) kind.tool else "${kind.server} · ${kind.tool}"
             GridRow(
                 kindTag = "tool",
-                glyph = callGlyph(kind.state, Icons.Outlined.Build),
+                glyph = callGlyph(kind.state, AmuxIcon.Wrench),
                 accented = isAccented(row, kind.state),
                 failed = kind.state == CallPhase.FAILED,
                 unresolvedFailure = unresolvedFailure,
@@ -538,7 +530,7 @@ private fun ChatRowKindView(
             val verb = ChatWords.task(kind.state)
             GridRow(
                 kindTag = "task",
-                glyph = Icons.Outlined.Settings,
+                glyph = AmuxIcon.Settings,
                 failed = kind.state == CallPhase.FAILED,
                 rail = rail,
                 verb = if (subject.isEmpty()) verb else "$verb: $subject",
@@ -563,7 +555,7 @@ private fun ChatRowKindView(
             }
             GridRow(
                 kindTag = "background",
-                glyph = Icons.Outlined.PlayArrow,
+                glyph = AmuxIcon.Play,
                 rail = rail,
                 verb = said ?: stringResource(R.string.chat_row_in_background),
                 subject = if (said == null) ChatWords.firstLine(kind.command) else "",
@@ -579,7 +571,7 @@ private fun ChatRowKindView(
             val metaText = kind.image?.let { ChatWords.bytes(it.size.toLong()) }.orEmpty()
             GridRow(
                 kindTag = "image",
-                glyph = Icons.Outlined.Image,
+                glyph = AmuxIcon.Image,
                 rail = rail,
                 verb = verb,
                 subject = label,
@@ -616,7 +608,7 @@ private fun ChatRowKindView(
         is RowKind.SlashOutput -> {
             GridRow(
                 kindTag = "slash",
-                glyph = Icons.Outlined.Terminal,
+                glyph = AmuxIcon.Terminal,
                 rail = rail,
                 verb = kind.command,
                 subject = kind.args,
@@ -645,7 +637,7 @@ private fun ChatRowKindView(
             }
             GridRow(
                 kindTag = "agent-message",
-                glyph = if (received) Icons.AutoMirrored.Outlined.CallReceived else Icons.AutoMirrored.Outlined.CallMade,
+                glyph = if (received) AmuxIcon.CornerDownLeft else AmuxIcon.CornerUpRight,
                 failed = kind.sent == SendState.REJECTED,
                 rail = rail,
                 verb = stringResource(if (received) R.string.chat_row_agent_from else R.string.chat_row_agent_to),
@@ -697,7 +689,7 @@ private fun ChatRowKindView(
         is RowKind.ModelSwitch -> {
             GridRow(
                 kindTag = "model-switch",
-                glyph = Icons.Outlined.SwapHoriz,
+                glyph = AmuxIcon.ArrowLeftRight,
                 rail = rail,
                 verb = stringResource(R.string.chat_row_model_switched),
                 subject = kind.to,
@@ -714,7 +706,7 @@ private fun ChatRowKindView(
             val riskText = if (kind.risk.isEmpty()) "" else stringResource(R.string.chat_row_auto_review_risk, kind.risk)
             GridRow(
                 kindTag = "auto-review",
-                glyph = Icons.Outlined.VerifiedUser,
+                glyph = AmuxIcon.ShieldCheck,
                 rail = rail,
                 verb = ChatWords.autoReview(kind.status, kind.statusWord),
                 meta = RowMeta(riskText),
@@ -732,9 +724,9 @@ private fun ChatRowKindView(
             GridRow(
                 kindTag = "notice",
                 glyph = when (kind.severity) {
-                    NoticeSeverity.ERROR -> Icons.Outlined.ErrorOutline
-                    NoticeSeverity.WARNING -> Icons.Outlined.ReportProblem
-                    NoticeSeverity.INFO -> Icons.Outlined.Info
+                    NoticeSeverity.ERROR -> AmuxIcon.CircleAlert
+                    NoticeSeverity.WARNING -> AmuxIcon.TriangleAlert
+                    NoticeSeverity.INFO -> AmuxIcon.Info
                 },
                 failed = kind.severity == NoticeSeverity.ERROR,
                 rail = rail,
@@ -750,7 +742,7 @@ private fun ChatRowKindView(
         is RowKind.Unrecognized -> {
             GridRow(
                 kindTag = "unrecognized",
-                glyph = Icons.AutoMirrored.Outlined.HelpOutline,
+                glyph = AmuxIcon.CircleHelp,
                 rail = rail,
                 verb = stringResource(R.string.chat_row_unrecognized),
                 subject = kind.what,
@@ -767,6 +759,8 @@ private fun ChatRowKindView(
 internal fun PromptBubbleRow(
     parts: List<ProsePart>,
     steered: Boolean,
+    expanded: Boolean,
+    onToggleExpand: (() -> Unit)?,
     imageBytes: (BlobRef) -> ByteArray?,
     onOpenImage: (ByteKey, String) -> Unit,
     onOpenAttachment: (AttachmentView) -> Unit,
@@ -795,16 +789,15 @@ internal fun PromptBubbleRow(
                 color = colors.sunken,
                 contentColor = colors.ink,
             ) {
-                ProsePartsColumn(
+                MessageBody(
                     parts = parts,
-                    inBubble = true,
-                    workingNote = false,
-                    streaming = false,
+                    expanded = expanded,
                     imageBytes = imageBytes,
                     onOpenImage = onOpenImage,
                     onOpenAttachment = onOpenAttachment,
                     onOpenLink = onOpenLink,
                     onCopyCode = onCopyCode,
+                    onToggleExpand = onToggleExpand,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
@@ -881,12 +874,28 @@ private fun ProsePartsColumn(
                     }
                 }
                 is ProsePart.Attachment -> {
-                    MessageAttachmentView(
-                        view = part.v1,
-                        imageBytes = imageBytes,
-                        onOpenImage = onOpenImage,
-                        onOpenAttachment = onOpenAttachment,
-                    )
+                    // The agent's attachments stand as blocks of their own:
+                    // a picture drawn large, anything else as a chip.
+                    val view = part.v1
+                    val blob = (view as? AttachmentView.Image)?.v1
+                    if (blob != null && drawsPicture(blob)) {
+                        PictureTile(
+                            blob = blob,
+                            alone = true,
+                            imageBytes = imageBytes,
+                            onOpen = { onOpenImage(blob.hash, blob.name) },
+                            largest = ProsePicture,
+                        )
+                    } else {
+                        AttachmentChip(
+                            view = view,
+                            onClick = if (opensAttachment(view)) {
+                                { onOpenAttachment(view) }
+                            } else {
+                                null
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -902,6 +911,9 @@ private fun ProsePartsColumn(
 }
 
 private val NO_WORDS = Markdown(source = "", blocks = emptyList())
+
+/** The box a picture in the agent's reply keeps its own shape within. */
+private val ProsePicture = 280.dp to 220.dp
 
 @Composable
 private fun ErrorRowCard(
@@ -947,7 +959,7 @@ private fun ErrorRowCard(
             verticalAlignment = Alignment.Top,
         ) {
             Icon(
-                imageVector = Icons.Outlined.ErrorOutline,
+                icon = AmuxIcon.CircleAlert,
                 contentDescription = null,
                 tint = tint,
                 modifier = Modifier
@@ -978,7 +990,7 @@ private fun ErrorRowCard(
                     }
                     if (detailed) {
                         Icon(
-                            imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            icon = if (expanded) AmuxIcon.ChevronUp else AmuxIcon.ChevronDown,
                             contentDescription = stringResource(
                                 if (expanded) R.string.chat_row_collapse else R.string.chat_row_expand,
                             ),
@@ -1096,9 +1108,9 @@ internal data class RowMeta(
     }
 }
 
-internal fun callGlyph(phase: CallPhase, defaultGlyph: ImageVector): ImageVector = when (phase) {
-    CallPhase.DENIED, CallPhase.ASKING -> Icons.Outlined.FrontHand
-    CallPhase.CANCELLED -> Icons.Outlined.Block
+internal fun callGlyph(phase: CallPhase, defaultGlyph: AmuxIcon): AmuxIcon = when (phase) {
+    CallPhase.DENIED, CallPhase.ASKING -> AmuxIcon.NeedsYou
+    CallPhase.CANCELLED -> AmuxIcon.Ban
     CallPhase.PENDING, CallPhase.RUNNING, CallPhase.SUCCEEDED, CallPhase.FAILED -> defaultGlyph
 }
 
@@ -1118,6 +1130,8 @@ internal fun Modifier.runRail(
     fromGlyph: Boolean,
     color: Color,
     width: Dp,
+    /** How far below the row's top its glyph cell sits, read as the rail is drawn. */
+    glyphTop: () -> Float = { 0f },
 ): Modifier = if (!continues) {
     this
 } else {
@@ -1126,7 +1140,7 @@ internal fun Modifier.runRail(
         // the layout runs right to left.
         val fromStart = RunRail.x.toPx()
         val x = if (layoutDirection == LayoutDirection.Rtl) size.width - fromStart else fromStart
-        val top = if (fromGlyph) RunRail.top.toPx() else 0f
+        val top = if (fromGlyph) glyphTop() + RunRail.top.toPx() else 0f
         val bottom = size.height - if (fromGlyph) RowGridMetrics.RailGap.toPx() else 0f
         drawLine(
             color = color,
@@ -1149,7 +1163,7 @@ internal object RunRail {
 @Composable
 internal fun GridRow(
     kindTag: String,
-    glyph: ImageVector,
+    glyph: AmuxIcon,
     modifier: Modifier = Modifier,
     accented: Boolean = false,
     failed: Boolean = false,
@@ -1188,11 +1202,10 @@ internal fun GridRow(
     // The running step's own line, not a group's or a run's head over it;
     // folded out of sight, the head over it, or nothing on screen would say
     // the agent is at work.
-    val live = if ((kindTag == "subagent-group" || kindTag == "run") && !stepHidden) {
-        null
-    } else {
-        LocalLiveStep.current
-    }
+    val head = (kindTag == "subagent-group" || kindTag == "run") && !stepHidden
+    val live = if (head) null else LocalLiveStep.current
+    // The agent between steps: the dot waits on this one, untimed.
+    val pulsing = !head && live == null && LocalPulsingStep.current
 
     val glyphInk = when {
         unresolvedFailure || failed -> colors.removed
@@ -1208,6 +1221,9 @@ internal fun GridRow(
     val hairlinePx = metrics.hairline
 
     val gapBelow = if (rail.continues) RowGridMetrics.InRunBottom else RowGridMetrics.AfterRunBottom
+    // The glyph sits on its line's lowercase middle, lower as the reader's
+    // text grows, and the rail starts under it wherever that is.
+    val glyphTop = remember { mutableFloatStateOf(0f) }
     val railModifier = Modifier
         .fillMaxWidth()
         .runRail(
@@ -1215,6 +1231,7 @@ internal fun GridRow(
             fromGlyph = true,
             color = hairlineColor,
             width = hairlinePx,
+            glyphTop = { glyphTop.floatValue },
         )
 
     // TalkBack hears a step as one stop: its own words, read in the order
@@ -1277,17 +1294,21 @@ internal fun GridRow(
             verticalAlignment = Alignment.Top,
         ) {
             Box(
-                modifier = Modifier.size(RowGridMetrics.GlyphCell),
+                modifier = Modifier
+                    .size(RowGridMetrics.GlyphCell)
+                    .onLowercaseMiddle(this)
+                    .onPlaced { glyphTop.floatValue = it.positionInParent().y },
                 contentAlignment = Alignment.Center,
             ) {
-                if (live != null) {
-                    // The step running now, for a reader to tell the agent is at work.
-                    WorkingDot(modifier = Modifier.testTag(ChatRowTags.LIVE))
+                if (live != null || pulsing) {
+                    // The step running now, or the newest while the agent
+                    // gets to its next, for a reader to tell it is at work.
+                    WorkingDot(modifier = Modifier.testTag(ChatRowTags.LIVE_DOT))
                 } else if (working) {
                     WorkingDot()
                 } else {
                     Icon(
-                        imageVector = if (unresolvedFailure) Icons.Outlined.Close else glyph,
+                        icon = if (unresolvedFailure) AmuxIcon.X else glyph,
                         contentDescription = null,
                         tint = glyphInk,
                         modifier = Modifier.size(IconSize.Small),
@@ -1295,7 +1316,7 @@ internal fun GridRow(
                 }
             }
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).alignBy(LowercaseMiddle),
                 verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 Row(
@@ -1315,16 +1336,21 @@ internal fun GridRow(
                                 color = verbColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.marksLowercaseMiddle(typography.detail),
                             )
                         }
                         if (subject.isNotEmpty()) {
+                            val subjectStyle = if (subjectMono) typography.monoSmall else typography.detail
                             FileMarkedText(
                                 text = subjectText,
-                                style = if (subjectMono) typography.monoSmall else typography.detail,
+                                style = subjectStyle,
                                 color = if (subjectEmphasis || live != null) colors.ink else colors.inkMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false).then(subjectTap),
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .then(if (verb.isEmpty()) Modifier.marksLowercaseMiddle(subjectStyle) else Modifier)
+                                    .then(subjectTap),
                             )
                         }
                     }
@@ -1345,10 +1371,10 @@ internal fun GridRow(
                     }
                     if (opens) {
                         Icon(
-                            imageVector = when {
-                                pushes -> Icons.AutoMirrored.Outlined.KeyboardArrowRight
-                                open -> Icons.Outlined.ExpandLess
-                                else -> Icons.Outlined.ExpandMore
+                            icon = when {
+                                pushes -> AmuxIcon.ChevronRight
+                                open -> AmuxIcon.ChevronUp
+                                else -> AmuxIcon.ChevronDown
                             },
                             contentDescription = null,
                             tint = colors.inkFaint,
@@ -1420,11 +1446,18 @@ internal fun GridRow(
                     }
                 }
                 // What a line shows under it is not the running step.
-                below?.let { CompositionLocalProvider(LocalLiveStep provides null) { it() } }
+                below?.let {
+                    CompositionLocalProvider(LocalLiveStep provides null, LocalPulsingStep provides false) { it() }
+                }
             }
         }
     }
 
+    // TalkBack hears the row as one, so the dot can't say the agent is at
+    // work: the row says it, and is the one a reader finds as the live step.
+    val atWork = live != null || pulsing
+    val runningWord = stringResource(R.string.chat_row_running)
+    val liveTag = if (atWork) Modifier.testTag(ChatRowTags.LIVE) else Modifier
     Box(modifier = modifier.fillMaxWidth().testTag(ChatRowTags.kind(kindTag))) {
         if (opens) {
             ReachingTarget(
@@ -1434,13 +1467,24 @@ internal fun GridRow(
                     .clip(RoundedCornerShape(Space.s))
                     .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
                     .semantics(mergeDescendants = true) {
-                        if (stateWord != null) stateDescription = stateWord
+                        listOfNotNull(runningWord.takeIf { atWork }, stateWord)
+                            .takeIf { it.isNotEmpty() }
+                            ?.let { stateDescription = it.joinToString(", ") }
                         fileAction()
-                    },
+                    }
+                    .then(liveTag),
                 content = stepLine,
             )
         } else {
-            Box(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true, properties = fileAction)) { stepLine() }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {
+                        if (atWork) stateDescription = runningWord
+                        fileAction()
+                    }
+                    .then(liveTag),
+            ) { stepLine() }
         }
     }
 }

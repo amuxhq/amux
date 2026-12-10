@@ -159,6 +159,8 @@ public struct ChatScreen: View {
     let family: FamilyHeader?
     let deleteWarning: DeleteWarningAsk
     let actions: (ChatAction) -> Void
+    /// Where a photo or file picked for the draft goes in: at the caret.
+    let field: DraftFieldHandle
     @State private var showing: ChatOverlay?
     /// The agent's page over the chat: shut, open, or under a finger.
     @State private var page = PageReveal()
@@ -178,7 +180,7 @@ public struct ChatScreen: View {
 
     public init(
         model: ChatModel, subject: ChatSubject, family: FamilyHeader? = nil,
-        showing: ChatOverlay? = nil, deleteWarning: DeleteWarningAsk? = nil,
+        showing: ChatOverlay? = nil, deleteWarning: DeleteWarningAsk? = nil, field: DraftFieldHandle? = nil,
         actions: @escaping (ChatAction) -> Void
     ) {
         self.model = model
@@ -186,6 +188,7 @@ public struct ChatScreen: View {
         self.family = family
         self.deleteWarning = deleteWarning ?? DeleteWords.unasked
         self.actions = actions
+        self.field = field ?? DraftFieldHandle()
         _showing = State(initialValue: showing)
     }
 
@@ -216,7 +219,7 @@ public struct ChatScreen: View {
             if model.newActivity {
                 Button { model.jumpToNewest() } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "arrow.down")
+                        Icon(.arrowDown)
                         Text("New activity")
                     }
                     .designFont(.bodyEmphasis, design)
@@ -230,7 +233,7 @@ public struct ChatScreen: View {
                 .identified("chat.newActivity", label: String(localized: "New activity"), value: "shown")
             } else if !model.following {
                 Button { model.jumpToNewest() } label: {
-                    Image(systemName: "arrow.down")
+                    Icon(.arrowDown)
                         .designFont(.bodyEmphasis, design)
                         .foregroundStyle(design.ink.color)
                         .frame(width: 44, height: 44)
@@ -265,7 +268,7 @@ public struct ChatScreen: View {
                 model: model, subject: subject,
                 descendants: descendants, showing: $showing, putDown: putDown,
                 askRoom: screenHeight.map { max(0, $0 - headerHeight - Self.feedGlimpse) },
-                deleteWarning: deleteWarning, actions: actions)
+                deleteWarning: deleteWarning, field: field, actions: actions)
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: {
             screenHeight = $0.height
@@ -416,8 +419,7 @@ public struct ChatScreen: View {
         if page.open {
             ToolbarItem(placement: .topBarLeading) {
                 Button { closePage() } label: {
-                    Image(systemName: "chevron.backward")
-                        .font(.system(size: 17, weight: .semibold))
+                    Icon(.chevronLeft, size: 22, fixed: true)
                         .frame(width: 36, height: 36)
                 }
                 .accessibilityLabel(String(localized: "Back to the chat"))
@@ -456,8 +458,7 @@ public struct ChatScreen: View {
                     .lineLimit(1)
                 HStack(spacing: Space.xs) {
                     if detached || !subject.reachable {
-                        Image(systemName: "circle.dashed")
-                            .font(.system(size: 9, weight: .bold))
+                        Icon(.circleDashed, size: 12)
                             .foregroundStyle(design.inkFaint.color)
                     }
                     Text(placeLine)
@@ -545,19 +546,19 @@ public struct ChatScreen: View {
         let closed = subject.filing == .closed
         return Menu {
             Button { choose { openPage() } } label: {
-                Label("Agent Info", systemImage: "info.circle")
+                Label("Agent Info", icon: .info)
             }
-            Button { choose { showing = .rename } } label: { Label("Rename", systemImage: "pencil") }
+            Button { choose { showing = .rename } } label: { Label("Rename", icon: .pencil) }
             if !subject.native {
                 Button { choose { actions(.copyAddress) } } label: {
-                    Label("Copy Address", systemImage: "doc.on.doc")
+                    Label("Copy Address", icon: .copy)
                 }
             }
             if subject.topLevel && !closed {
                 if subject.filing == .pinned {
-                    Button { choose { actions(.unpin) } } label: { Label("Unpin", systemImage: "pin.slash") }
+                    Button { choose { actions(.unpin) } } label: { Label("Unpin", icon: .pinOff) }
                 } else {
-                    Button { choose { actions(.pin) } } label: { Label("Pin", systemImage: "pin") }
+                    Button { choose { actions(.pin) } } label: { Label("Pin", icon: .pin) }
                 }
             }
             // Closing keeps the agent to resume; only a closed one is
@@ -565,21 +566,21 @@ public struct ChatScreen: View {
             // from here.
             if subject.closeHeld {
                 Button { choose { actions(.cancelClose) } } label: {
-                    Label("Cancel Settle", systemImage: "arrow.uturn.backward")
+                    Label("Cancel Settle", icon: .undo2)
                 }
             } else if closed {
                 Button { choose { actions(.reopen) } } label: {
-                    Label("Un-settle", systemImage: "tray.and.arrow.up")
+                    Label("Un-settle", icon: .archiveRestore)
                 }
                 // A provider subagent goes with its parent.
                 if !subject.native {
                     Button(role: .destructive) { choose { showing = .delete } } label: {
-                        Label("Delete Agent", systemImage: "trash")
+                        Label("Delete Agent", icon: .trash)
                     }
                 }
             } else {
                 Button { choose { close() } } label: {
-                    Label("Settle", systemImage: "checkmark.circle")
+                    Label("Settle", icon: .settled)
                 }
             }
         } label: {
@@ -587,7 +588,7 @@ public struct ChatScreen: View {
             // the bar makes a menu with an image label its own button, sized
             // and named from the image. Framed or restyled, the label stays
             // a view of ours, and the button the bar puts over it has no name.
-            Image(systemName: "ellipsis")
+            Icon(.ellipsis, fixed: true)
                 .foregroundStyle(design.ink.color)
                 .accessibilityLabel("More")
         }
@@ -716,13 +717,17 @@ public struct ChatStanding: View {
     let askRoom: CGFloat?
     /// What the delete card asks before it says what goes with the agent.
     let deleteWarning: DeleteWarningAsk
+    let field: DraftFieldHandle
     let actions: (ChatAction) -> Void
-    @FocusState private var focused: Bool
+    /// Whether the keyboard is up on the draft. Plain state rather than
+    /// SwiftUI's focus: the field is a UIKit view, which takes and gives up
+    /// the keys itself and says so.
+    @State private var focused = false
 
     public init(
         model: ChatModel, subject: ChatSubject,
         descendants: Int = 0, showing: Binding<ChatOverlay?> = .constant(nil), putDown: Int = 0,
-        askRoom: CGFloat? = nil, deleteWarning: DeleteWarningAsk? = nil,
+        askRoom: CGFloat? = nil, deleteWarning: DeleteWarningAsk? = nil, field: DraftFieldHandle? = nil,
         actions: @escaping (ChatAction) -> Void = { _ in }
     ) {
         self.model = model
@@ -732,6 +737,7 @@ public struct ChatStanding: View {
         self.putDown = putDown
         self.askRoom = askRoom
         self.deleteWarning = deleteWarning ?? DeleteWords.unasked
+        self.field = field ?? DraftFieldHandle()
         self.actions = actions
     }
 
@@ -833,8 +839,7 @@ public struct ChatStanding: View {
     /// A close that has not gone yet, with the way to take it back.
     private var heldClose: some View {
         HStack(spacing: 10) {
-            Image(systemName: "clock")
-                .font(.system(size: 14))
+            Icon(.clock, size: 18)
                 .foregroundStyle(design.inkMuted.color)
             Text(String(localized: "Settle held · sends when \(subject.host) is back"))
                 .designFont(.detail, design)
@@ -895,7 +900,7 @@ public struct ChatStanding: View {
                 }, openReview: {
                     focused = false
                     actions(.review)
-                }, focused: $focused)
+                }, field: field, focused: $focused)
         }
     }
 
@@ -937,8 +942,7 @@ private struct FamilyLine: View {
                     if parent.familyAttention == .needsYou || parent.attention == .needsYou {
                         NeedsYouDot()
                     } else {
-                        Image(systemName: "arrow.up.left")
-                            .font(.system(size: 10, weight: .semibold))
+                        Icon(.arrowUpLeft, size: 13)
                             .foregroundStyle(design.inkFaint.color)
                     }
                     Text("From \(parent.name)")
@@ -1049,12 +1053,12 @@ private struct CloseCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .identified("chat.settle.cuts", label: cuts)
             }
-            Consequence("xmark", kept: false, String(localized: "Settling stops it now."))
+            Consequence(.x, kept: false, String(localized: "Settling stops it now."))
             if let endsForGood {
-                Consequence("xmark", kept: false, endsForGood)
-                Consequence("checkmark", kept: true, String(localized: "Its chat and edits stay."))
+                Consequence(.x, kept: false, endsForGood)
+                Consequence(.check, kept: true, String(localized: "Its chat and edits stay."))
             } else {
-                Consequence("checkmark", kept: true, String(localized: "Its chat and edits stay. A message resumes it."))
+                Consequence(.check, kept: true, String(localized: "Its chat and edits stay. A message resumes it."))
             }
             ButtonPair {
                 choiceButton(String(localized: "Cancel"), kind: .outline, id: "chat.settle.cancel", action: cancel)
@@ -1101,21 +1105,21 @@ private struct DeleteCard: View {
                 .foregroundStyle(design.ink.color)
             let lines = DeleteWords.lines(for: warning)
             if lines == nil {
-                Consequence("checkmark", kept: true, String(localized: "Its edits stay. Nothing is reverted."))
+                Consequence(.check, kept: true, String(localized: "Its edits stay. Nothing is reverted."))
             }
-            Consequence("xmark", kept: false, String(localized: "The chat is deleted on every device."))
+            Consequence(.x, kept: false, String(localized: "The chat is deleted on every device."))
             if descendants == 1 {
-                Consequence("xmark", kept: false, String(localized: "Its subagent is deleted too."))
+                Consequence(.x, kept: false, String(localized: "Its subagent is deleted too."))
             } else if descendants > 1 {
-                Consequence("xmark", kept: false, String(localized: "Its \(descendants) subagents are deleted too."))
+                Consequence(.x, kept: false, String(localized: "Its \(descendants) subagents are deleted too."))
             }
             if let lines {
                 // Until the host answers, and when it could not be asked,
                 // nothing is said to go, so the line is not marked as a loss.
-                Consequence(lines.settled ? "xmark" : "ellipsis", kept: !lines.settled, lines.workspace)
+                Consequence(lines.settled ? .x : .ellipsis, kept: !lines.settled, lines.workspace)
                     .identified("chat.delete.workspace", label: lines.workspace)
                 if let branch = lines.branch {
-                    Consequence(lines.branchKept ? "checkmark" : "xmark", kept: lines.branchKept, branch)
+                    Consequence(lines.branchKept ? .check : .x, kept: lines.branchKept, branch)
                 }
             }
             ButtonPair {

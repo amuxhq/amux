@@ -275,6 +275,12 @@ fmt:
 fmt-check:
     "{{just_executable()}}" test //:fmt-check
 
+# The apps' icons (docs/ICONS.md): `just icons` writes the Swift and Kotlin
+# they draw from, `just icons sheet --png` draws every one to
+# target/icons/ to look at, `just icons borrow NAME` copies a Lucide icon in.
+icons *ARGS:
+    {{bounded}} 300 python3 apps/icons/icons.py "$@"
+
 # Regenerate the committed protobuf bindings.
 protobuf:
     out=$({{bounded}} 600 scripts/built //crates/wire:protobuf) && rm -rf crates/wire/src/generated && cp -R "$out" crates/wire/src/generated && chmod -R u+w crates/wire/src/generated

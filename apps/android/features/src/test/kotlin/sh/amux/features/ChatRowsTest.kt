@@ -1,5 +1,6 @@
 package sh.amux.features
 
+import sh.amux.uiview.SentReviewRef
 import sh.amux.wire.ByteKey
 
 import androidx.compose.runtime.getValue
@@ -137,10 +138,61 @@ class ChatRowsTest {
             }
         }
 
-        composeRule.onNodeWithText("Update the parser").assertIsDisplayed()
+        // The file's chip sits in the line of words, and opens on a tap.
+        composeRule.onNodeWithText("Update the parser", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("steered").assertIsDisplayed()
-        composeRule.onNodeWithTag(ChatRowTags.ATTACHMENT_CHIP).performClick()
+        composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker))[0].performClick()
         assertEquals(listOf(AttachmentView.File(fileBlob)), openedAttachments)
+    }
+
+    @Test
+    fun aSentReviewsChipOpensItsRound() {
+        val review = AttachmentView.SentReview(
+            comments = 2u,
+            review = SentReviewRef(reviewId = ByteKey.of(1), round = 1u, inputId = ByteKey.of(2)),
+            text = "",
+        )
+        val opened = mutableListOf<AttachmentView>()
+        val promptRow = makeRow(
+            id = "p2",
+            kind = RowKind.Prompt(
+                text = listOf(ProsePart.Text(plainMarkdown("Fix these")), ProsePart.Attachment(review)),
+                steered = false,
+            ),
+        )
+
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                ChatRowView(row = promptRow, callbacks = ChatRowCallbacks(onOpenAttachment = { opened += it }))
+            }
+        }
+
+        composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker))[0].performClick()
+        assertEquals(listOf<AttachmentView>(review), opened)
+    }
+
+    @Test
+    fun aLongPasteShowsItsStartUntilOpened() {
+        val text = (1..30).joinToString("\n") { "line $it" }
+        val toggled = mutableListOf<String>()
+        val promptRow = makeRow(
+            id = "p3",
+            kind = RowKind.Prompt(
+                text = listOf(ProsePart.Attachment(AttachmentView.Text(name = "Pasted text", lines = 30u, text = text))),
+                steered = false,
+            ),
+        )
+
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                ChatRowView(row = promptRow, callbacks = ChatRowCallbacks(onToggleExpand = { toggled += it }))
+            }
+        }
+
+        composeRule.onNodeWithText("line 8", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("line 9", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Show all 30 lines").performClick()
+        assertEquals(listOf("p3"), toggled)
     }
 
     @Test

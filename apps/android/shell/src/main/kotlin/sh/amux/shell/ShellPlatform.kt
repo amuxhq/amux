@@ -26,7 +26,6 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import sh.amux.core.runtime.Bridge
-import sh.amux.core.runtime.ChatModel
 import sh.amux.core.runtime.PickedAttachment
 import sh.amux.core.runtime.RuntimeFailure
 import sh.amux.uiview.FileBody
@@ -454,16 +453,20 @@ object ShellPlatform {
     }
 
     /**
-     * Queries display name, size, and MIME type on [Dispatchers.IO], enforces
-     * the 64 MB attachment cap both before opening and while streaming bytes,
-     * classifies/transcodes images by their magic bytes, and uploads to [model].
+     * Reads a picked photo or file: queries display name, size, and MIME
+     * type on [Dispatchers.IO], enforces the attachment cap both before
+     * opening and while streaming bytes, and classifies/transcodes images by
+     * their magic bytes. [refuses] says, and tells the person, whether a
+     * name, kind and size are refused; [notRead] tells them a file could not
+     * be read. Null for anything not to be attached.
      */
-    suspend fun attachPickedUri(
+    suspend fun readPicked(
         context: Context,
         uri: Uri,
         isPhoto: Boolean,
-        model: ChatModel,
-    ) = model.withAttachmentPreparation {
+        refuses: (name: String, mime: String, size: Long) -> Boolean,
+        notRead: (name: String, failure: Throwable) -> Unit,
+    ): PickedAttachment? {
         val resolver = context.contentResolver
         val metadata = withContext(Dispatchers.IO) {
             var displayName: String? = null
@@ -509,8 +512,8 @@ object ShellPlatform {
         // A file the shared layer refuses by its size or kind is refused
         // before it is read; its kind is checked again once the bytes say it.
         val pickedMime = metadata.mime ?: if (isPhoto) "image/jpeg" else "application/octet-stream"
-        if (metadata.size > 0L && model.refuses(metadata.name, pickedMime, metadata.size)) {
-            return@withAttachmentPreparation
+        if (metadata.size > 0L && refuses(metadata.name, pickedMime, metadata.size)) {
+            return null
         }
 
         val limit = attachmentLimit()
@@ -523,22 +526,16 @@ object ShellPlatform {
         }
 
         val bounded = readOutcome.getOrElse { failure ->
-            model.attachCheckingSize(
-                name = metadata.name,
-                size = 0L,
-                mime = metadata.mime ?: "application/octet-stream",
-                image = false,
-                readBytes = { throw failure },
-            )
-            return@withAttachmentPreparation
+            notRead(metadata.name, failure)
+            return null
         }
 
         if (bounded.exceededLimit) {
-            model.refuses(metadata.name, pickedMime, limit + 1L)
-            return@withAttachmentPreparation
+            refuses(metadata.name, pickedMime, limit + 1L)
+            return null
         }
 
-        val classified = withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.IO) {
             classifyPickedBytes(
                 bytes = bounded.bytes,
                 name = metadata.name,
@@ -547,6 +544,5 @@ object ShellPlatform {
                 transcodeToNativeImage = { raw -> transcodeViaImageDecoder(raw, maxOutputBytes = limit) },
             )
         }
-        model.attach(classified)
     }
 }

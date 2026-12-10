@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.compose.ui.focus.focusRequester
 
 import androidx.compose.ui.focus.FocusRequester
@@ -10,17 +12,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.automirrored.outlined.CallSplit
-import androidx.compose.material.icons.outlined.ArrowCircleUp
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.RadioButtonChecked
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -58,10 +52,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.ui.graphics.Color
 import sh.amux.uiview.draftRuns
@@ -69,28 +59,8 @@ import sh.amux.design.AmuxFonts
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.foundation.text.input.OutputTransformation
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.text.TextRange
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.automirrored.outlined.ViewList
-import androidx.compose.material.icons.outlined.AccountTree
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material.icons.outlined.StopCircle
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -100,7 +70,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -113,7 +82,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -123,6 +91,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import sh.amux.design.AmuxChrome
@@ -133,7 +102,6 @@ import sh.amux.design.Space
 import sh.amux.design.thumbTarget
 import sh.amux.design.ThumbTarget
 import sh.amux.design.spillTarget
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.foundation.layout.heightIn
 import sh.amux.uistate.Activity
 import sh.amux.uiview.AttachmentView
@@ -162,7 +130,9 @@ import sh.amux.words.nativeRunner
 import sh.amux.words.nativeTakesNoMessages
 import sh.amux.words.signInDetail
 import sh.amux.uiview.ReviewChip
-import androidx.compose.material.icons.outlined.RateReview
+import sh.amux.appvalues.Draft
+import sh.amux.words.EMPTY_DRAFT
+import sh.amux.words.isBlank
 import androidx.compose.foundation.border
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
@@ -173,29 +143,6 @@ import androidx.compose.material3.AlertDialog
 enum class AttachChoice {
     Photo,
     File,
-}
-
-/**
- * One draft attachment shown in the composer's chip row.
- */
-@Immutable
-data class ComposerAttachmentUi(
-    val id: String,
-    val view: AttachmentView,
-    val thumbnailBytes: ByteArray? = null,
-) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is ComposerAttachmentUi) return false
-        return id == other.id && view == other.view && thumbnailBytes.contentEquals(other.thumbnailBytes)
-    }
-
-    override fun hashCode(): Int {
-        var result = id.hashCode()
-        result = 31 * result + view.hashCode()
-        result = 31 * result + (thumbnailBytes?.contentHashCode() ?: 0)
-        return result
-    }
 }
 
 /**
@@ -247,9 +194,12 @@ object ChatComposerTags {
 @Immutable
 data class ChatComposerState(
     val composer: ComposerView,
-    val draft: String = "",
-    /** How many of the composer's edits the model had taken when it wrote [draft]. */
+    /** The draft: its words with each attachment where it was put among them. */
+    val message: Draft = EMPTY_DRAFT,
+    /** How many of the composer's edits the model had taken when it wrote [message]. */
     val draftEdits: Int = 0,
+    /** The bytes of the draft's pictures this phone holds, by hash, for their chips. */
+    val images: Map<ByteKey, ByteArray> = emptyMap(),
     /** Bumped each time a reply quoting the chat lands in the draft: the field takes the keyboard, caret at the end. */
     val replied: Int = 0,
     val host: String = "",
@@ -268,7 +218,6 @@ data class ChatComposerState(
     val underway: List<SentPrompt> = emptyList(),
     val refused: List<RefusedPrompt> = emptyList(),
     val slashMatches: List<CommandMatch> = emptyList(),
-    val attachments: List<ComposerAttachmentUi> = emptyList(),
     val uploadingCount: Int = 0,
     /** The review's drafts the next message sends, while the agent's review holds any. */
     val reviewChip: ReviewChip? = null,
@@ -282,7 +231,7 @@ data class ChatComposerState(
     val dictationDenied: Boolean = false,
 ) {
     val hasDraft: Boolean
-        get() = draft.trim().isNotEmpty() || attachments.isNotEmpty()
+        get() = !message.isBlank
 
     /**
      * A message is the draft or the review's chip alone, which goes with or
@@ -300,12 +249,14 @@ data class ChatComposerState(
  */
 @Immutable
 data class ChatComposerCallbacks(
-    val onDraftChange: (String, FieldEdit?) -> Unit = { _, _ -> },
+    val onDraftChange: (Draft) -> Unit = {},
+    /** Whether the shared layer takes words pasted into the field as an attachment rather than as words. */
+    val pastesAsAttachment: (String) -> Boolean = { false },
     val onSend: () -> Unit = {},
     val onResume: () -> Unit = {},
     val onInterrupt: () -> Unit = {},
-    val onAttach: (AttachChoice) -> Unit = {},
-    val onRemoveAttachment: (index: Int) -> Unit = {},
+    /** Picks a photo or file to put in the draft at the caret, counted as the draft's text counts, or after everything. */
+    val onAttach: (AttachChoice, at: Int?) -> Unit = { _, _ -> },
     /** Opens the review page from the composer's review chip. */
     val onOpenReview: () -> Unit = {},
     /** Discards the review's drafts, once the person confirmed it from the chip. */
@@ -421,7 +372,7 @@ private fun SignInNoticeCard(
             verticalAlignment = Alignment.Top,
         ) {
             Icon(
-                imageVector = Icons.Outlined.ErrorOutline,
+                icon = AmuxIcon.CircleAlert,
                 contentDescription = null,
                 tint = colors.accent,
                 modifier = Modifier
@@ -485,12 +436,12 @@ private fun ChatDockCard(
                     text = preview,
                     state = stateWord,
                     warn = false,
-                    icon = Icons.Outlined.Schedule,
+                    icon = AmuxIcon.Clock,
                     modifier = Modifier.testTag(ChatComposerTags.queuedRow(index)),
                 ) {
                     if (row.canSendNow) {
                         AmuxEdgeIconButton(
-                            icon = Icons.Outlined.ArrowCircleUp,
+                            icon = AmuxIcon.CircleArrowUp,
                             contentDescription = stringResource(R.string.chat_composer_send_now),
                             onClick = { callbacks.onSendNow(row) },
                             modifier = Modifier.testTag(ChatComposerTags.queuedSendNow(index)),
@@ -498,7 +449,7 @@ private fun ChatDockCard(
                     }
                     if (row.canWithdraw) {
                         AmuxEdgeIconButton(
-                            icon = Icons.Outlined.Edit,
+                            icon = AmuxIcon.Pencil,
                             contentDescription = stringResource(R.string.chat_composer_withdraw),
                             onClick = { callbacks.onWithdraw(row) },
                             modifier = Modifier.testTag(ChatComposerTags.queuedWithdraw(index)),
@@ -518,18 +469,18 @@ private fun ChatDockCard(
                     text = preview,
                     state = statusWord,
                     warn = lost,
-                    icon = if (lost) Icons.Outlined.ErrorOutline else Icons.AutoMirrored.Outlined.Send,
+                    icon = if (lost) AmuxIcon.CircleAlert else AmuxIcon.Send,
                     modifier = Modifier.testTag(ChatComposerTags.underwayRow(index)),
                 ) {
                     if (lost) {
                         AmuxEdgeIconButton(
-                            icon = Icons.Outlined.Refresh,
+                            icon = AmuxIcon.RefreshCw,
                             contentDescription = stringResource(R.string.chat_composer_resend),
                             onClick = { callbacks.onResend(prompt.inputId) },
                             modifier = Modifier.testTag(ChatComposerTags.underwayResend(index)),
                         )
                         AmuxEdgeIconButton(
-                            icon = Icons.Outlined.Close,
+                            icon = AmuxIcon.X,
                             contentDescription = stringResource(R.string.chat_composer_discard),
                             onClick = { callbacks.onDiscard(prompt.inputId) },
                             modifier = Modifier.testTag(ChatComposerTags.underwayDiscard(index)),
@@ -551,7 +502,7 @@ private fun ChatDockCard(
                     horizontalArrangement = Arrangement.spacedBy(Space.m),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.ErrorOutline,
+                        icon = AmuxIcon.CircleAlert,
                         contentDescription = null,
                         tint = AmuxTheme.colors.removed,
                         modifier = Modifier.size(DockGlyph),
@@ -563,7 +514,7 @@ private fun ChatDockCard(
                         modifier = Modifier.weight(1f),
                     )
                     AmuxEdgeIconButton(
-                        icon = Icons.Outlined.Close,
+                        icon = AmuxIcon.X,
                         contentDescription = stringResource(R.string.chat_composer_dismiss),
                         onClick = { callbacks.onDismissRefused(prompt.inputId) },
                         modifier = Modifier.testTag(ChatComposerTags.refusedDismiss(index)),
@@ -580,7 +531,7 @@ private fun DockTrayRow(
     text: String,
     state: String,
     warn: Boolean,
-    icon: ImageVector,
+    icon: AmuxIcon,
     modifier: Modifier = Modifier,
     actions: @Composable () -> Unit,
 ) {
@@ -601,7 +552,7 @@ private fun DockTrayRow(
         horizontalArrangement = Arrangement.spacedBy(Space.m),
     ) {
         Icon(
-            imageVector = icon,
+            icon = icon,
             contentDescription = null,
             tint = if (warn) colors.accent else colors.inkMuted,
             modifier = Modifier.size(DockGlyph),
@@ -789,11 +740,12 @@ private fun StandardComposerCard(
                 }
             }
 
-            if (state.attachments.isNotEmpty() || state.uploadingCount > 0 || state.reviewChip != null) {
+            if (state.uploadingCount > 0 || state.reviewChip != null) {
                 // The field's touch area grows up from its text's foot to
-                // reach 48 dp; with chips above, that room is kept clear so
-                // the chips' targets and the field's do not overlap. A little
-                // is spared for a line drawn tighter than its line height.
+                // reach 48 dp; with the review's chip above, that room is
+                // kept clear so the chip's target and the field's do not
+                // overlap. A little is spared for a line drawn tighter than
+                // its line height.
                 val lineHeight = typography.body.lineHeight
                 val clearance = if (lineHeight.isSpecified) {
                     val line = with(LocalDensity.current) { lineHeight.toDp() }
@@ -809,13 +761,6 @@ private fun StandardComposerCard(
                     horizontalArrangement = Arrangement.spacedBy(Space.xs + Space.xxs),
                     verticalArrangement = Arrangement.spacedBy(Space.xs + Space.xxs),
                 ) {
-                    state.attachments.forEachIndexed { index, attachment ->
-                        AttachmentChip(
-                            view = attachment.view,
-                            thumbnailBytes = attachment.thumbnailBytes,
-                            onRemove = { callbacks.onRemoveAttachment(index) },
-                        )
-                    }
                     if (state.uploadingCount > 0) {
                         Text(
                             text = stringResource(R.string.chat_composer_attaching),
@@ -826,7 +771,8 @@ private fun StandardComposerCard(
                                 .testTag(ChatComposerTags.ATTACHING),
                         )
                     }
-                    // Last, as the review goes after the message's words.
+                    // The review goes after the message, so its chip stands
+                    // apart from the draft's own attachments, in the field.
                     state.reviewChip?.let { chip ->
                         ReviewChipView(
                             chip = chip,
@@ -839,8 +785,9 @@ private fun StandardComposerCard(
             }
 
             val field = rememberDraftField(
-                draft = state.draft,
+                message = state.message,
                 draftEdits = state.draftEdits,
+                pastesAsAttachment = callbacks.pastesAsAttachment,
                 onDraftChange = callbacks.onDraftChange,
             )
             val focus = remember { FocusRequester() }
@@ -852,17 +799,16 @@ private fun StandardComposerCard(
                 focus.requestFocus()
             }
             val markdown = remember(colors) { DraftMarkdown(faint = colors.inkFaint, muted = colors.inkMuted) }
-            BasicTextField(
-                state = field.state,
-                inputTransformation = field.typing,
+            // The field is drawn its text's height, so the card does not
+            // grow around a one-line draft; its touch area still reaches
+            // 48 dp, growing up into the card's padding only, since the
+            // controls' targets sit close below it.
+            DraftTextField(
+                field = field,
+                images = state.images,
+                placeholder = placeholder,
+                style = typography.body.copy(color = colors.ink),
                 outputTransformation = markdown,
-                textStyle = typography.body.copy(color = colors.ink),
-                cursorBrush = SolidColor(colors.accent),
-                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
-                // The field is drawn its text's height, so the card does not
-                // grow around a one-line draft; its touch area still reaches
-                // 48 dp, growing up into the card's padding only, since the
-                // controls' targets sit close below it.
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = Space.xxs)
@@ -870,26 +816,8 @@ private fun StandardComposerCard(
                     .focusRequester(focus)
                     .semantics { contentDescription = placeholder }
                     .testTag(ChatComposerTags.INPUT_FIELD),
-                decorator = { innerTextField ->
-                    // The target grows upward from the text, so the text
-                    // keeps to the bottom of it, where the layout put it.
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.BottomStart,
-                    ) {
-                        if (field.state.text.isEmpty()) {
-                            Text(
-                                text = placeholder,
-                                style = typography.body,
-                                color = colors.inkFaint,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        innerTextField()
-                    }
-                },
             )
+            val caret = { field.state.selection.max }
 
             val warnsPermission = state.controls?.permission?.neverAsks == true
             if (chipOwnRow && controlsChip != null) {
@@ -930,7 +858,7 @@ private fun StandardComposerCard(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Add,
+                                icon = AmuxIcon.Plus,
                                 contentDescription = null,
                                 tint = colors.ink,
                                 modifier = Modifier.size(IconSize.Control),
@@ -946,14 +874,14 @@ private fun StandardComposerCard(
                             text = { Text(text = stringResource(R.string.chat_composer_attach_photo)) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Outlined.Image,
+                                    icon = AmuxIcon.Image,
                                     contentDescription = null,
                                     tint = colors.ink,
                                 )
                             },
                             onClick = {
                                 attachMenuOpen = false
-                                callbacks.onAttach(AttachChoice.Photo)
+                                callbacks.onAttach(AttachChoice.Photo, caret())
                             },
                             modifier = Modifier.testTag(ChatComposerTags.ATTACH_MENU_PHOTO),
                         )
@@ -961,14 +889,14 @@ private fun StandardComposerCard(
                             text = { Text(text = stringResource(R.string.chat_composer_attach_file)) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Outlined.Description,
+                                    icon = AmuxIcon.FileText,
                                     contentDescription = null,
                                     tint = colors.ink,
                                 )
                             },
                             onClick = {
                                 attachMenuOpen = false
-                                callbacks.onAttach(AttachChoice.File)
+                                callbacks.onAttach(AttachChoice.File, caret())
                             },
                             modifier = Modifier.testTag(ChatComposerTags.ATTACH_MENU_FILE),
                         )
@@ -1011,7 +939,7 @@ private fun StandardComposerCard(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = if (state.dictationActive) Icons.Filled.Stop else Icons.Outlined.Mic,
+                                icon = if (state.dictationActive) AmuxIcon.Stop else AmuxIcon.Mic,
                                 contentDescription = null,
                                 tint = if (state.dictationActive) colors.accent else colors.ink,
                                 modifier = Modifier.size(IconSize.Control),
@@ -1106,7 +1034,7 @@ private fun ModelChip(
                 modifier = Modifier.weight(1f, fill = false),
             )
             Icon(
-                imageVector = Icons.Outlined.ExpandMore,
+                icon = AmuxIcon.ChevronDown,
                 contentDescription = null,
                 tint = colors.inkFaint,
                 modifier = Modifier.size(IconSize.Small),
@@ -1197,7 +1125,7 @@ private fun ComposerPrimaryControl(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Stop,
+                        icon = AmuxIcon.Stop,
                         contentDescription = null,
                         tint = colors.ground,
                         modifier = Modifier.size(IconSize.Control),
@@ -1233,7 +1161,7 @@ private fun ComposerPrimaryControl(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.ArrowUpward,
+                        icon = AmuxIcon.Send,
                         contentDescription = null,
                         tint = if (enabled) colors.ground else colors.inkFaint,
                         modifier = Modifier.size(IconSize.Control),
@@ -1276,7 +1204,7 @@ private fun NativeSubagentComposerCard(
                 horizontalArrangement = Arrangement.spacedBy(Space.m),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.AccountTree,
+                    icon = AmuxIcon.GitBranch,
                     contentDescription = null,
                     tint = colors.inkMuted,
                     modifier = Modifier.size(IconSize.Control),
@@ -1336,103 +1264,6 @@ private fun NativeSubagentComposerCard(
     }
 }
 
-/** The composer's text field: its text, and the hook that hands each typed edit to the model. */
-@Stable
-internal class DraftField(
-    val state: TextFieldState,
-    val typing: InputTransformation,
-)
-
-/**
- * One edit as the field made it: the characters from [start] to [removedEnd]
- * of [original] became those from [start] to [insertedEnd] of the new text.
- * Only the field knows which of a run of repeated characters was typed or
- * deleted, and a paste chip beside them moves by that.
- */
-@Immutable
-data class FieldEdit(val original: String, val start: Int, val removedEnd: Int, val insertedEnd: Int)
-
-/**
- * The span every change in this edit falls within, as one edit. The change
- * list is marked experimental; it is the only account of which characters an
- * edit touched, and without it a chip beside repeated characters moves to the
- * wrong side.
- */
-@OptIn(ExperimentalFoundationApi::class)
-private fun TextFieldBuffer.fieldEdit(): FieldEdit? {
-    val count = changes.changeCount
-    if (count == 0) return null
-    var start = Int.MAX_VALUE
-    var removedEnd = 0
-    var insertedEnd = 0
-    for (index in 0 until count) {
-        val original = changes.getOriginalRange(index)
-        val range = changes.getRange(index)
-        start = minOf(start, original.min, range.min)
-        removedEnd = maxOf(removedEnd, original.max)
-        insertedEnd = maxOf(insertedEnd, range.max)
-    }
-    return FieldEdit(originalText.toString(), start, removedEnd, insertedEnd)
-}
-
-/**
- * The composer's text as the field holds it.
- *
- * The field owns its text, so typing is drawn at once and never waits on the
- * chat model. Every edit the person makes (typing, pasting, dictating into
- * the keyboard) passes through [DraftField.typing], which hands it to the
- * model through [onDraftChange], with the span the edit replaced, and counts
- * it. The model answers with its
- * draft and the number of edits it has taken, [draftEdits].
- *
- * An answer that has not yet caught up with the field's edits is ignored:
- * the field is ahead of it, and the answer to its latest edit is on its way.
- * An answer that has caught up is the truth, and when its text differs from
- * the field's, the model rewrote the draft (a long paste became a chip, a
- * command was inserted, a sent message cleared it, a kept draft or dictation
- * came back). The field takes the rewrite, keeping the caret as far from the
- * end as it was, so a paste chip lands where the caret stood. A rewrite is
- * written to the field directly, not as typing, so it is never handed back.
- *
- * The answer is followed by its count as well as its text: a paste that
- * becomes a chip leaves the model's text as it was before the paste, and
- * only the count says the model has answered it.
- */
-@Composable
-internal fun rememberDraftField(
-    draft: String,
-    draftEdits: Int,
-    onDraftChange: (String, FieldEdit?) -> Unit,
-): DraftField {
-    val currentOnDraftChange by rememberUpdatedState(onDraftChange)
-    // The edits this field has handed to the model, starting from the
-    // model's own count so a field drawn again over a kept draft agrees.
-    val handed = remember { intArrayOf(draftEdits) }
-    val field = remember {
-        DraftField(
-            state = TextFieldState(initialText = draft, initialSelection = TextRange(draft.length)),
-            typing = InputTransformation {
-                if (asCharSequence().contentEquals(originalText)) return@InputTransformation
-                handed[0] += 1
-                currentOnDraftChange(asCharSequence().toString(), fieldEdit())
-            },
-        )
-    }
-
-    LaunchedEffect(draft, draftEdits) {
-        if (draftEdits < handed[0]) return@LaunchedEffect
-        handed[0] = draftEdits
-        val text = field.state.text
-        if (text.contentEquals(draft)) return@LaunchedEffect
-        val fromEnd = text.length - field.state.selection.end
-        field.state.edit {
-            replace(0, length, draft)
-            selection = TextRange((draft.length - fromEnd).coerceIn(0, draft.length))
-        }
-    }
-    return field
-}
-
 /**
  * The review's chip among the draft's attachments while the agent's review
  * holds drafts: "Review \u00B7 3 comments", and when the agent changed code
@@ -1477,7 +1308,7 @@ private fun ReviewChipView(
             horizontalArrangement = Arrangement.spacedBy(Space.xs + Space.xxs),
         ) {
             Icon(
-                imageVector = Icons.Outlined.RateReview,
+                icon = AmuxIcon.Review,
                 contentDescription = null,
                 tint = colors.accent,
                 modifier = Modifier.size(IconSize.Small),
@@ -1519,7 +1350,7 @@ private fun ReviewChipView(
             modifier = Modifier.testTag(ChatComposerTags.REVIEW_DISCARD),
         ) {
             Icon(
-                imageVector = Icons.Outlined.Close,
+                icon = AmuxIcon.X,
                 contentDescription = discardLabel,
                 tint = colors.inkFaint,
                 modifier = Modifier.size(IconSize.Inline),
@@ -1578,6 +1409,8 @@ private class DraftMarkdown(private val faint: Color, private val muted: Color) 
                         else -> Color.Unspecified
                     },
                     fontFamily = if (ink.code) AmuxFonts.Mono else null,
+                    fontFeatureSettings = if (ink.code) AmuxFonts.MonoFeatures else null,
+                    fontSize = if (ink.code) InlineCodeSize else TextUnit.Unspecified,
                     fontWeight = if (ink.bold) FontWeight.SemiBold else null,
                     fontStyle = if (ink.italic) FontStyle.Italic else null,
                 ),

@@ -1,48 +1,45 @@
 shell |  | agents | 0,62,402,778
 chat |  | soaker | 0,116,402,724
-chat.row.prompt | Start the long job. |  | 16,124,370,40
-chat.prose.render |  | rendered | 242,134,130,20
-chat.row.turn-line:1 | Stopped after <t> | folded | 16,176,370,44
-chat.row.turn-line |  |  | 16,176,370,44
-chat.row.prose | Starting the long job. | final | 16,234,370,20
-chat.prose.render |  | rendered | 16,234,370,20
-chat.row.prompt | Run the soak. |  | 16,266,370,40
-chat.prose.render |  | rendered | 274,276,98,20
-chat.row.prose | Running the soak. | streaming | 16,318,370,20
-chat.prose.render |  | rendered | 16,318,370,20
-chat.dock |  | folded | 12,571,378,120
-chat.queued.0 | Then check the logs. | queued | 12,571,378,60
-chat.queued.0.withdraw | Withdraw |  | 344,579,40,44
-chat.queued.1 | And email me. | queued | 12,631,378,60
-chat.queued.1.withdraw | Withdraw |  | 344,639,40,44
+chat.row.prompt | Start the long job. |  | 228,124,158,41
+chat.row.turn-line |  |  | 16,177,370,44
+chat.row.turn-line:1 | Stopped after <t> |  | 16,177,370,44
+chat.row.prose | Starting the long job. | final | 16,236,370,33
+chat.prose.render |  | rendered | 16,236,370,21
+chat.row.prompt | Run the soak. |  | 258,269,128,41
+chat.row.prose | Running the soak. | streaming | 16,322,370,33
+chat.prose.render |  | rendered | 16,322,370,21
 chat.activity | <volatile>
-chat.field | Queue a message |  | 28,750,346,24
+chat.dock |  |  | 12,602,378,120
+chat.queued.0 | Then check the logs. | queued | 12,602,378,60
+chat.queued.0.withdraw | Withdraw |  | 344,610,40,44
+chat.queued.1 | And email me. | queued | 12,662,378,60
+chat.queued.1.withdraw | Withdraw |  | 344,670,40,44
+chat.field | Queue a message |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | fake-model · medium |  | 71,779,163,44
-chat.dictate | Dictate | idle | 287,779,44,44
+chat.model | fake-model · medium |  | 72,779,166,44
+chat.dictate | Dictate | idle | 291,779,44,44
 chat.stop | Interrupt |  | 335,779,44,44
-chat.more | More |  | 350,66,28,36
-chat.header | /p/t/a/n/c/r/work · cabin | live | 76,66,178,36
-chat.title | soaker | soaker | 76,66,178,36
- | Clock |  | 30,594,14,14
- | Then check the logs. |  | 58,582,151,20
- | queued |  | 58,604,46,16
- | Withdraw |  | 344,579,40,44
- | Clock |  | 30,654,14,14
- | And email me. |  | 58,642,105,20
- | queued |  | 58,664,46,16
- | Withdraw |  | 344,639,40,44
- | Working · <t> |  | 28,713,346,27
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/c/r/work · cabin | live | 76,66,187,36
+chat.title | soaker | soaker | 76,66,187,36
+ | Then check the logs. |  | 58,612,150,21
+ | queued |  | 58,634,45,17
+ | Withdraw |  | 344,610,40,44
+ | And email me. |  | 58,672,103,21
+ | queued |  | 58,695,45,17
+ | Withdraw |  | 344,670,40,44
+ | Queue a message |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | fake-model · medium |  | 71,779,163,44
- | Dictate |  | 287,779,44,44
+ | fake-model |  | 72,779,166,44
+ | Dictate |  | 291,779,44,44
  | Interrupt |  | 335,779,44,44
- | Start the long job. |  | 16,124,370,40
- | Stopped after <t> |  | 16,176,370,45
- | Starting the long job. |  | 16,234,370,20
- | Run the soak. |  | 16,266,370,40
- | Running the soak. |  | 16,318,370,20
+ | Start the long job. |  | 16,124,370,53
+ | Stopped after <t> |  | 16,177,370,44
+ | Stopped after <t> |  | 16,189,112,20
+ | Run the soak. |  | 16,269,370,53
+ | Working, <t> |  | 16,355,370,28
+ | Working  <t> |  | 46,355,340,20
 BackButton | Agents |  | 16,62,44,44
- | soaker, /p/t/a/n/c/r/work · cabin |  | 76,66,178,36
- | More |  | 350,66,28,36
+ | soaker, /p/t/a/n/c/r/work · cabin |  | 76,66,187,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

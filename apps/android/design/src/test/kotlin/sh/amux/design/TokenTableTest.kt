@@ -92,15 +92,15 @@ class TokenTableTest {
             hairline        1
 
             role             face                size  weight
-            screenTitle     Instrument Sans     26    semibold  tracking -0.4
-            sectionTitle    Instrument Sans     13    semibold
-            identifier      Instrument Sans     17    semibold
-            body            Instrument Sans     16    regular
-            bodyEmphasis    Instrument Sans     16    semibold
-            detail          Instrument Sans     15    regular
-            caption         Instrument Sans     13    regular
-            mono            Geist Mono          14    regular
-            monoSmall       Geist Mono          12.5  regular
+            screenTitle     Geist               26    semibold  tracking -0.4
+            sectionTitle    Geist               13    semibold
+            identifier      Geist               17    semibold
+            body            Geist               16    regular
+            bodyEmphasis    Geist               16    semibold
+            detail          Geist               15    regular
+            caption         Geist               13    regular
+            mono            JetBrains Mono      14    regular
+            monoSmall       JetBrains Mono      12.5  regular
         """.trimIndent() + "\n"
 
         assertEquals(expected, renderTable(AmuxDesign.App))

@@ -7,8 +7,8 @@ import Observation
 /// The shared new-agent store as the Mac's New Agent page reads it, with what
 /// leaves the Mac — asking a host for its directories and offers, starting
 /// the agent — sent through the stores.
-/// Observable for the one thing it holds itself, the first message: the
-/// store's own fields are observed through it.
+/// Observable for the one thing it holds itself, the first message and its
+/// files: the store's own fields are observed through it.
 @MainActor
 @Observable
 final class MacNewAgent: NewAgentSurface {
@@ -86,11 +86,35 @@ final class MacNewAgent: NewAgentSurface {
         set { model.choose(name: newValue) }
     }
 
-    /// The first message, sent to the agent once its chat opens.
-    var prompt = ""
+    /// The first message, which goes with the agent when it starts.
+    var message = Draft(parts: []) {
+        // Said until the person writes on, not until the files taken along
+        // with the refused one are in.
+        didSet { if message.attachments == oldValue.attachments { refusal = nil } }
+    }
+    /// The bytes of what is attached to it, by hash: an agent's files are
+    /// kept with it on its host, so they wait here until it is there.
+    @ObservationIgnored private(set) var files: [[UInt8]: Data] = [:]
+    private(set) var refusal: String?
+
+    /// Whether the agent takes the file at all is known only once it runs;
+    /// its chat says so then.
+    func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? {
+        let limit = Bridge.attachmentLimit
+        guard data.count <= limit else {
+            refusal = "\(name) is not attached because it is over the \(limit / (1024 * 1024)) MB limit for attachments."
+            return nil
+        }
+        let blob = BlobRef(naming: data, name: name, mime: mime)
+        files[blob.hash] = data
+        return image ? .image(blob) : .file(blob)
+    }
+
+    func pastesAsAttachment(_ words: String) -> Bool { Bridge.pastesAsAttachment(words) }
+    func bytes(of blob: BlobRef) -> Data? { files[blob.hash] }
 
     var starting: Bool { model.starting }
     var failure: String? { model.failure }
     var ready: Bool { model.ready }
-    func start() { stores.startAgent() }
+    func start() { stores.startAgent(first: message, files: files) }
 }

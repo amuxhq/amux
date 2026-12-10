@@ -183,7 +183,7 @@ public struct HostsTab: View {
         var callouts = pairing
         if let account = model.account, account.pro != true, let away = model.awayHost {
             callouts.append(Callout(
-                id: "subscribe", glyph: "person.slash",
+                id: "subscribe", glyph: .userX,
                 title: String(localized: "\(away.name) is away"),
                 detail: String(localized: "Relayed connections need Pro"),
                 button: String(localized: "Subscribe"), act: .subscribe,
@@ -197,7 +197,7 @@ public struct HostsTab: View {
             guard let id = host.id else { return nil }
             let offer = PairOffer(host, pro: model.account?.pro)
             return Callout(
-                id: "pair.\(host.name)", glyph: offer.waiting ? "laptopcomputer" : "plus.circle",
+                id: "pair.\(host.name)", glyph: offer.waiting ? .laptop : .circlePlus,
                 title: offer.title, detail: offer.detail, button: offer.button,
                 act: offer.subscribe ? .subscribe : .pair(id),
                 identifier: offer.identifier("hosts", key(host)), inert: offer.waiting)
@@ -210,8 +210,7 @@ public struct HostsTab: View {
             if let id = host.id { actions(.open(id)) }
         } label: {
             HStack(spacing: 11) {
-                Image(systemName: glyph(host))
-                    .font(.system(size: 15, weight: .medium))
+                Icon(glyph(host), size: 20)
                     .foregroundStyle(reachable ? design.inkMuted.color : design.inkFaint.color)
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 2) {
@@ -223,8 +222,7 @@ public struct HostsTab: View {
                         .foregroundStyle(design.inkMuted.color)
                 }
                 Spacer(minLength: 6)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
+                Icon(.chevronRight, size: 14)
                     .foregroundStyle(design.inkFaint.color)
             }
             .padding(.horizontal, 14)
@@ -245,12 +243,12 @@ public struct HostsTab: View {
     /// The machine drawn as the kind of machine it said it was. A host that
     /// has not said gets the plain computer rather than a guess, because the
     /// glyph is the first thing read and a wrong one is a wrong answer.
-    private func glyph(_ host: HostView) -> String {
+    private func glyph(_ host: HostView) -> AmuxIcon {
         switch host.platform {
-        case .linux: "server.rack"
-        case .windows: "pc"
-        case .ios, .android: "iphone"
-        case .macos, .unspecified, nil: "desktopcomputer"
+        case .linux: .server
+        case .windows: .desktop
+        case .ios, .android: .phone
+        case .macos, .unspecified, nil: .desktop
         }
     }
 

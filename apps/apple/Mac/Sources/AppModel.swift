@@ -42,8 +42,9 @@ final class AppModel {
             // A note says why an agent opened; another agent makes it old.
             note = nil
             showChat(place.agent, leaving: oldValue.agent)
-            // Leaving the new-agent page leaves what was typed there.
-            if place.agent != nil { starting = nil }
+            // Leaving the new-agent page leaves what was typed there; an
+            // agent on its way took its first message with it.
+            if place.agent != nil, starting?.starting != true { starting = nil }
         }
     }
     /// The open agent's chat, while one is open.
@@ -58,7 +59,6 @@ final class AppModel {
     static let keptFeeds = 6
     /// The new-agent page's store, while the page is open.
     var starting: MacNewAgent?
-    @ObservationIgnored private var firstMessage: Task<Void, Never>?
     /// The installation's settings, as the daemon last answered them.
     private(set) var settings: MachineSettings?
     /// Setting up the open profile.
@@ -336,23 +336,16 @@ final class AppModel {
         place.agent = agent
     }
 
-    /// The new-agent page's agent started: its chat opens and the first
-    /// message goes to it as soon as the chat can take it.
+    /// The new-agent page's agent started: its chat opens, unless the person
+    /// has gone to another meanwhile. Its first message went with it; one
+    /// that did not go waits in its composer, which says why when it opens
+    /// here.
     func started(_ agent: AgentKey) {
-        let prompt = starting?.prompt.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         starting = nil
+        guard place.agent == nil else { return }
         openChat(agent)
-        guard !prompt.isEmpty else { return }
-        firstMessage = Task { [weak self] in
-            for _ in 0..<300 {
-                guard let self, !Task.isCancelled, place.agent == agent else { return }
-                if let chat, chat.model.frame?.caughtUp == true, chat.model.frame?.composer.mode == .send {
-                    chat.draft = prompt
-                    chat.send()
-                    return
-                }
-                try? await Task.sleep(for: .milliseconds(100))
-            }
+        if let trouble = stores?.newAgent.trouble, let chat = try? stores?.chat(agent) {
+            chat.firstMessage(trouble)
         }
     }
 

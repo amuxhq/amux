@@ -29,7 +29,7 @@ struct RepositoryTile: View {
                     .frame(width: size, height: size)
                     .background(shape.fill(Palette.tint(repository)))
             } else {
-                Icon(native ? "bot" : "folder", size: size * 0.5, optical: false)
+                Icon(native ? .agent : .folder, size: size * 0.5, optical: false)
                     .foregroundStyle(Palette.textSecondary)
                     .frame(width: size, height: size)
                     .background(shape.fill(Palette.well))
@@ -83,9 +83,9 @@ struct StatusMark: View {
             case .needsYou:
                 Circle().fill(Palette.you).frame(width: 7, height: 7)
             case .exited(.failed):
-                Icon("circle-alert", size: 12).foregroundStyle(Palette.failure)
+                Icon(.circleAlert, size: 12).foregroundStyle(Palette.failure)
             case .hostOffline, .hostAway:
-                Icon("cloud-off", size: 12).foregroundStyle(Palette.textTertiary)
+                Icon(.offline, size: 12).foregroundStyle(Palette.textTertiary)
             default:
                 Color.clear
             }

@@ -1,21 +1,36 @@
 shell |  | agents | 0,62,402,778
 chat |  | quiet | 0,116,402,724
-chat.row.prompt | Read every crate's README and check their links. |  | 16,124,370,63
-chat.prose.render |  | rendered | 88,134,284,43
-chat.row.earlier-work | Earlier work | folded | 16,199,370,44
- |  |  | 16,199,370,44 (disabled)
-chat.row.run | Read files | folded | 16,246,370,44
-chat.row.prose | Every README is read; checking their links now. | final | 16,292,370,20
-chat.prose.render |  | rendered | 16,292,370,20
+chat.row.prompt | Read every crate's README and check their links. |  | 71,124,315,66
+chat.row.earlier-work | Earlier work | folded | 16,202,370,44
+chat.row.run | Read files | folded | 16,261,370,34
+chat.row.prose | Every README is read; checking their links now. | final | 16,295,370,33
+chat.prose.render |  | rendered | 16,295,370,21
 chat.row.command | <volatile>
 chat.row.meta.volatile | <volatile>
-chat.activity | <volatile>
-chat.field | Queue a message |  | 28,750,346,24
+chat.live | <volatile>
+chat.field | Queue a message |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 71,779,174,44
-chat.dictate | Dictate | idle | 287,779,44,44
+chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.dictate | Dictate | idle | 291,779,44,44
 chat.stop | Interrupt |  | 335,779,44,44
-chat.more | More |  | 350,66,28,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,165,36
-chat.title | quiet | quiet | 76,66,165,36
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
+chat.title | quiet | quiet | 76,66,174,36
+ | Queue a message |  | 28,744,346,30
+ | Attach |  | 23,779,44,44
+ | claude-fake-1 · medium |  | 72,779,179,44
+ | Dictate |  | 291,779,44,44
+ | Interrupt |  | 335,779,44,44
+ | Read every crate's README and check their links. |  | 16,124,370,78
+ | Earlier work | folded | 16,202,370,44
+ | Earlier work |  | 16,214,82,20
+ | Read files | folded | 16,261,370,34
+ | Read files |  | 46,261,69,20
+ | Check every README's links, scripts/check-links crates/*/README.md, <t> |  | 16,328,370,55
+ | Check every README's links |  | 46,328,197,20
+ | <t> |  | 366,330,20,17
+ | $ scripts/check-links crates/*/README.md |  | 46,351,340,18
 BackButton | Agents |  | 16,62,44,44
+ | quiet, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | More |  | 351,66,26,36
+ | Back |  | 16,73,44,23

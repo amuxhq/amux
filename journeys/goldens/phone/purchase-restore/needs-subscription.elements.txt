@@ -1,14 +1,14 @@
 shell |  | agents | 0,62,402,778
 pair-confirm |  | needs subscription | 0,132,402,708
-pair-confirm.subscribe | Relayed connections need Pro | Pro relays connections when this phone and this device aren’t on the same network. Devices on this network connect without it. | 16,148,370,126
-pair-confirm.subscribe.buy | Subscribe |  | 16,230,370,44
-pair-confirm.notNow | Not Now |  | 16,288,370,44
+pair-confirm.subscribe | Relayed connections need Pro | Pro relays connections when this phone and this device aren’t on the same network. Devices on this network connect without it. | 16,148,370,131
+pair-confirm.subscribe.buy | Subscribe |  | 16,235,370,44
+pair-confirm.notNow | Not Now |  | 16,293,370,44
 pair.close | Close |  | 20,82,40,36
- | Pair your first device |  | 16,204,239,32
- | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,244,346,37
- | desk is online, Relayed connections need Pro, Subscribe |  | 16,305,370,60
+ | Pair your first device |  | 16,204,249,34
+ | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,246,351,39
+ | desk is online, Relayed connections need Pro, Subscribe |  | 16,309,370,60
+ | Agents |  | 16,126,118,44
  | Switch account | ada | 20,66,36,36
- | Agents |  | 16,127,116,42
  | Agents |  | 111,795,94,54
  | Agents |  | 140,830,35,12
  | Devices |  | 197,795,94,54
@@ -17,11 +17,11 @@ pair.close | Close |  | 20,82,40,36
  | Agents |  | 141,830,35,12
  | Devices |  | 197,795,94,54
  | Devices |  | 225,830,39,12
- | Relayed connections need Pro |  | 16,148,227,20
- | Pro relays connections when this phone and this device aren’t on the same network. Devices on this network connect without it. |  | 16,171,366,48
- | Subscribe |  | 16,230,370,44
- | Not Now |  | 16,288,370,44
+ | Relayed connections need Pro |  | 16,148,231,21
+ | Pro relays connections when this phone and this device aren’t on the same network. Devices on this network connect without it. |  | 16,172,369,51
+ | Subscribe |  | 16,235,370,44
+ | Not Now |  | 16,293,370,44
  | Close |  | 20,82,40,36
- | Pair a Device |  | 150,89,102,21
+ | Pair a Device |  | 148,89,106,23
  | Agents | selected | 111,795,94,54
  | Devices |  | 197,795,94,54

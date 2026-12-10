@@ -1,65 +1,59 @@
 shell |  | agents | 0,62,402,778
 chat |  | tour | 0,116,402,724
-chat.row.prompt | How does the journal rotate its files? |  | 16,124,370,40
-chat.prose.render |  | rendered | 109,134,263,20
-chat.row.turn-line:1 | Worked for <t> | open | 16,176,370,44
+chat.row.prompt | How does the journal rotate its files? |  | 91,124,295,41
 chat.row.turn-line | <volatile>
-chat.row.prose | I'll start at the journal crate's entry point. | final | 16,234,370,20
-chat.prose.render |  | rendered | 16,234,370,20
-chat.row.run | Read 1 file, searched once | folded | 16,254,370,44
-chat.row.prose | Rotation lives in the writer; reading that next. | final | 16,300,370,20
-chat.prose.render |  | rendered | 16,300,370,20
-chat.row.run | Read 1 file | folded | 16,320,370,44
-chat.row.prose | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. | final | 16,366,370,90
-chat.prose.render |  | rendered | 16,366,370,90
-chat.row.prompt | Run the store's checks. |  | 16,468,370,40
-chat.prose.render |  | rendered | 207,478,165,20
-chat.row.turn-line:2 | Worked for <t> | folded | 16,520,370,44
+chat.row.turn-line:1 | Worked for <t> | open | 16,177,370,44
+chat.row.prose | I'll start at the journal crate's entry point. | final | 16,236,370,33
+chat.prose.render |  | rendered | 16,236,370,21
+chat.row.run | Read 1 file, searched once | folded | 16,269,370,34
+chat.row.prose | Rotation lives in the writer; reading that next. | final | 16,303,370,33
+chat.prose.render |  | rendered | 16,303,370,21
+chat.row.run | Read 1 file | folded | 16,336,370,34
+chat.row.prose | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. | final | 16,370,370,108
+chat.prose.render |  | rendered | 16,370,370,96
+chat.row.prompt | Run the store's checks. |  | 189,478,197,41
 chat.row.turn-line | <volatile>
-chat.row.prose | The store's 48 tests pass, the lint is clean and the working tree has no changes. | final | 16,578,370,43
-chat.prose.render |  | rendered | 16,578,370,43
-chat.row.prompt | Draft the release notes for 0.11. |  | 16,634,370,40
-chat.prose.render |  | rendered | 151,644,221,20
-chat.row.prompt | Mention the store reset too. |  | 16,685,370,40
-chat.prose.render |  | rendered | 170,695,202,20
-chat.row.turn-line:3 | Worked for <t> | folded | 16,737,370,44
+chat.row.turn-line:2 | Worked for <t> | folded | 16,531,370,44
+chat.row.prose | The store's 48 tests pass, the lint is clean and the working tree has no changes. | final | 16,590,370,58
+chat.prose.render |  | rendered | 16,590,370,46
+chat.row.prompt | Draft the release notes for 0.11. |  | 134,648,252,41
+chat.row.prompt | Mention the store reset too. |  | 156,701,230,41
 chat.row.turn-line | <volatile>
-chat.row.prose | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. | final | 16,796,370,43
-chat.prose.render |  | rendered | 16,796,370,43
-chat.row.prompt | Soak the relay for an hour. |  | 16,851,370,40
-chat.prose.render |  | rendered | 184,861,188,20
-chat.toNewest | Go to newest | shown | 179,652,44,54
-chat.exited | Claude exited: exit code 1 | desk | 28,720,346,20
-chat.field | Reply |  | 28,750,346,24
+chat.row.turn-line:3 | Worked for <t> | folded | 16,754,370,44
+chat.row.prose | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. | final | 16,813,370,58
+chat.prose.render |  | rendered | 16,813,370,46
+chat.row.prompt | Soak the relay for an hour. |  | 166,871,220,41
+chat.toNewest | Go to newest | shown | 179,676,44,54
+chat.field | Reply |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 71,779,117,44
-chat.dictate | Dictate | idle | 228,779,44,44
-chat.resume | Resume |  | 276,779,103,44 (disabled)
-chat.more | More |  | 350,66,28,36
-chat.header | Claude exited: exit code 1 | live | 76,66,186,36
-chat.title | tour | tour | 76,66,186,36
- | Go to newest |  | 179,652,44,44
- | Claude exited: exit code 1, desk |  | 29,720,345,20
+chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.dictate | Dictate | idle | 291,779,44,44
+chat.send | Send |  | 335,779,44,44 (disabled)
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
+chat.title | tour | tour | 76,66,174,36
+ | Go to newest |  | 179,676,44,44
+ | Reply |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 |  | 71,779,117,44
- | Dictate |  | 228,779,44,44
- | Resume |  | 276,779,103,44 (disabled)
- | How does the journal rotate its files? |  | 16,124,370,40
- | Worked for <t> |  | 16,176,370,45
- | I'll start at the journal crate's entry point. |  | 16,234,370,20
- | Read 1 file, searched once |  | 16,254,370,44
- | Rotation lives in the writer; reading that next. |  | 16,300,370,20
- | Read 1 file |  | 16,320,370,44
- | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,366,370,90
- | Run the store's checks. |  | 16,468,370,40
- | Worked for <t> |  | 16,520,370,45
- | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,578,370,43
- | Draft the release notes for 0.11. |  | 16,634,370,40
- | Mention the store reset too. |  | 16,685,370,40
- | Worked for <t> |  | 16,737,370,45
- | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,796,370,43
- | Soak the relay for an hour. |  | 16,851,370,40
+ | claude-fake-1 · medium |  | 72,779,179,44
+ | Dictate |  | 291,779,44,44
+ | Send |  | 335,779,44,44 (disabled)
+ | How does the journal rotate its files? |  | 16,124,370,53
+ | Worked for <t> | open | 16,177,370,44
+ | Worked for <t> |  | 16,189,93,20
+ | Read 1 file, searched once | folded | 16,269,370,34
+ | Read 1 file, searched once |  | 46,269,178,20
+ | Read 1 file | folded | 16,336,370,34
+ | Read 1 file |  | 46,336,70,20
+ | Run the store's checks. |  | 16,478,370,53
+ | Worked for <t> | folded | 16,531,370,44
+ | Worked for <t> |  | 16,543,93,20
+ | Draft the release notes for 0.11. |  | 16,648,370,53
+ | Mention the store reset too. |  | 16,701,370,53
+ | Worked for <t> | folded | 16,754,370,44
+ | Worked for <t> |  | 16,766,93,20
+ | Soak the relay for an hour. |  | 16,871,370,53
 BackButton | Agents |  | 16,62,44,44
- | tour, Claude exited: exit code 1 |  | 76,66,186,36
- | More |  | 350,66,28,36
+ | tour, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

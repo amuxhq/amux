@@ -9,7 +9,7 @@ import org.junit.Test
 import sh.amux.core.runtime.ChatBridge
 import sh.amux.core.runtime.ChatModel
 import sh.amux.core.runtime.ChatPaging
-import sh.amux.core.runtime.text
+import sh.amux.words.text
 import sh.amux.uiview.AskBody
 import sh.amux.uiview.AskCard
 import sh.amux.uiview.CallPhase

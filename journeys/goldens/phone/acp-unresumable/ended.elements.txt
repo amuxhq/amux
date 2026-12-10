@@ -1,21 +1,20 @@
 shell |  | agents | 0,62,402,778
 settled |  | signed-out | 0,174,402,666
 chat |  | oneshot | 0,116,402,724
-chat.row.prompt | Do one thing. |  | 16,124,370,40
-chat.prose.render |  | rendered | 273,134,99,20
-chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
-chat.row.turn-line |  |  | 16,176,370,44
-chat.row.prose | Done here. | final | 16,234,370,20
-chat.prose.render |  | rendered | 16,234,370,20
-chat.ended | Ended · Fake ACP Agent can’t reopen this conversation |  | 12,765,378,65
-chat.more | More |  | 350,66,28,36
-chat.header | Settled | live | 76,66,98,36
-chat.title | oneshot | oneshot | 76,66,98,36
- | Ended · Fake ACP Agent can’t reopen this conversation |  | 28,779,284,37
- | Do one thing. |  | 16,124,370,40
- | Worked for <t> |  | 16,176,370,45
- | Done here. |  | 16,234,370,20
+chat.row.prompt | Do one thing. |  | 261,124,125,41
+chat.row.turn-line |  |  | 16,177,370,44
+chat.row.turn-line:1 | Worked for <t> |  | 16,177,370,44
+chat.row.prose | Done here. | final | 16,236,370,33
+chat.prose.render |  | rendered | 16,236,370,21
+chat.ended | Ended · Fake ACP Agent can’t reopen this conversation |  | 12,763,378,67
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/s/r/work · shed | live | 76,66,183,36
+chat.title | oneshot | oneshot | 76,66,183,36
+ | Ended · Fake ACP Agent can’t reopen this conversation |  | 28,777,288,39
+ | Do one thing. |  | 16,124,370,53
+ | Worked for <t> |  | 16,177,370,44
+ | Worked for <t> |  | 16,189,93,20
 BackButton | Settled |  | 16,62,44,44
- | oneshot, Settled |  | 76,66,98,36
- | More |  | 350,66,28,36
+ | oneshot, /p/t/a/n/s/r/work · shed |  | 76,66,183,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

@@ -7,11 +7,11 @@ import SwiftUI
 /// in the colour of what a change takes away for what goes.
 struct Consequence: View {
     @Environment(\.design) private var design
-    let glyph: String
+    let glyph: AmuxIcon
     let kept: Bool
     let text: String
 
-    init(_ glyph: String, kept: Bool, _ text: String) {
+    init(_ glyph: AmuxIcon, kept: Bool, _ text: String) {
         self.glyph = glyph
         self.kept = kept
         self.text = text
@@ -19,8 +19,7 @@ struct Consequence: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
-            Image(systemName: glyph)
-                .font(.system(size: 11, weight: .bold))
+            Icon(glyph, size: 14)
                 .foregroundStyle(kept ? design.inkMuted.color : design.removed.color)
                 .frame(width: 14)
             Text(text)
@@ -100,7 +99,7 @@ public struct FieldRow: View {
     private let label: String
     private let value: String?
     private let mono: Bool
-    private let glyph: String?
+    private let glyph: AmuxIcon?
     private let chevron: Bool
     private let tint: Color?
     /// The provider whose mark leads the value, where the value names one.
@@ -110,7 +109,7 @@ public struct FieldRow: View {
         label: String,
         value: String? = nil,
         mono: Bool = false,
-        glyph: String? = nil,
+        glyph: AmuxIcon? = nil,
         chevron: Bool = true,
         tint: Color? = nil,
         mark: String? = nil
@@ -134,8 +133,7 @@ public struct FieldRow: View {
     public var body: some View {
         HStack(spacing: 10) {
             if let glyph {
-                Image(systemName: glyph)
-                    .font(.system(size: 14, weight: .medium))
+                Icon(glyph, size: 18)
                     .foregroundStyle(design.inkMuted.color)
                     .frame(width: 20)
             }
@@ -171,8 +169,7 @@ public struct FieldRow: View {
                 }
             }
             if chevron {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
+                Icon(.chevronRight, size: 14)
                     .foregroundStyle(design.inkFaint.color)
             }
         }

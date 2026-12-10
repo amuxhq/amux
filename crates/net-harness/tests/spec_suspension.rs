@@ -132,10 +132,22 @@ async fn until_row(
 /// suspended parent across hosts, which takes it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_suspended_parent_is_woken_by_its_far_childs_report() {
-    let mut net = Net::start_with(desk_and_server(), options(Duration::from_millis(500)))
+    // Lead's turn stays open until its child is made: idle with no child, it
+    // would suspend, and a suspended agent has no process to ask for one.
+    let topology = Topology::new()
+        .host("desk")
+        .host("server")
+        .link("desk", "server")
+        .agent(lead().steps(vec![
+            waits("planned"),
+            text("A helper will run the suite."),
+            Step::TurnEnd,
+        ]));
+    let mut net = Net::start_with(topology, options(Duration::from_millis(500)))
         .await
         .unwrap();
     net.spawn_child("lead", helper("finish")).await.unwrap();
+    net.open_gate("planned").unwrap();
     net.open_gate("finish").unwrap();
     until_row(&net, "desk", "lead", "suspended", suspended).await;
     let replica = row(&net, "server", "lead").await.unwrap();

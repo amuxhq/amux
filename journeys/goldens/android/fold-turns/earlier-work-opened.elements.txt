@@ -1,56 +1,55 @@
 shell |  |  | 0,0,411,923
 chat | Go to Newest |  | 0,0,411,923
-chat.feed |  |  | 0,118,411,573
-chat.row.<id> |  |  | 16,130,379,74
-chat.row.kind.prompt |  |  | 16,130,379,62
-markdown.root | Read every crate's README and check their links. |  | 74,140,307,42
-chat.row.earlier-work:1 | Earlier work |  | 16,204,379,48
-chat.row.earlier-work | Earlier work | Expanded | 16,204,379,48
-chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,252,379,32
-chat.row.kind.prose |  |  | 16,252,379,20
-markdown.root | Starting with the journal and the store. |  | 16,252,379,20
-chat.row.toolu_fake<run>0000000000000015 |  |  | 16,284,379,36
-chat.row.run | Read 5 files |  | 16,284,379,36
-chat.row.msg_fake<run>0000000000000017:0 |  |  | 16,320,379,32
-chat.row.kind.prose |  |  | 16,320,379,20
-markdown.root | Now the views every client shares. |  | 16,320,379,20
-chat.row.toolu_fake<run>0000000000000030 |  |  | 16,352,379,36
-chat.row.run | Read 5 files |  | 16,352,379,36
-chat.row.msg_fake<run>0000000000000032:0 |  |  | 16,388,379,32
-chat.row.kind.prose |  |  | 16,388,379,20
-markdown.root | Next, the daemon and what it runs. |  | 16,388,379,20
-chat.row.toolu_fake<run>0000000000000045 |  |  | 16,420,379,36
-chat.row.run | Read 5 files |  | 16,420,379,36
-chat.row.msg_fake<run>0000000000000047:0 |  |  | 16,456,379,32
-chat.row.kind.prose |  |  | 16,456,379,20
-markdown.root | Then the clients. |  | 16,456,379,20
-chat.row.toolu_fake<run>0000000000000060 |  |  | 16,488,379,36
-chat.row.run | Read 5 files |  | 16,488,379,36
-chat.row.msg_fake<run>0000000000000062:0 |  |  | 16,523,379,32
-chat.row.kind.prose |  |  | 16,523,379,20
-markdown.root | The test harnesses come last. |  | 16,523,379,20
-chat.row.toolu_fake<run>0000000000000075 |  |  | 16,555,379,36
-chat.row.run | Read 5 files |  | 16,555,379,36
-chat.row.msg_fake<run>0000000000000077:0 |  |  | 16,591,379,32
-chat.row.kind.prose |  |  | 16,591,379,20
-markdown.root | And the odds and ends. |  | 16,591,379,20
-chat.row.toolu_fake<run>0000000000000090 |  |  | 16,623,379,36
-chat.row.run | Read 5 files |  | 16,623,379,36
-chat.row.msg_fake<run>0000000000000092:0 |  |  | 16,659,379,32
-chat.row.kind.prose |  |  | 16,659,379,20
-markdown.root | Every README is read; checking their links now. |  | 16,659,379,20
-chat.row.toolu_fake<run>0000000000000093 |  |  | 16,691,379,0
-chat.row.kind.command | Check every README's links, running, $ scripts/check-links crates/*/README.md |  | 16,691,379,0
-chat.toNewest | Go to Newest |  | 182,699,48,48
-chat.composer | Running Check every README's links · <t>, Queue a message, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Interrupt |  | 12,760,387,130
-chat.activity | <volatile>
-chat.field | Queue a message |  | 28,784,355,48
+chat.feed |  |  | 0,118,411,609
+chat.row.<id> |  |  | 16,130,379,75
+chat.row.kind.prompt | Read every crate's README and check their links. |  | 16,130,379,62
+chat.row.earlier-work:1 | Earlier work |  | 16,205,379,48
+chat.row.earlier-work | Earlier work | Expanded | 16,205,379,48
+chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,253,379,33
+chat.row.kind.prose |  |  | 16,253,379,21
+markdown.root | Starting with the journal and the store. |  | 16,253,379,21
+chat.row.toolu_fake<run>0000000000000015 |  |  | 16,286,379,36
+chat.row.run | Read 5 files |  | 16,286,379,36
+chat.row.msg_fake<run>0000000000000017:0 |  |  | 16,322,379,33
+chat.row.kind.prose |  |  | 16,322,379,21
+markdown.root | Now the views every client shares. |  | 16,322,379,21
+chat.row.toolu_fake<run>0000000000000030 |  |  | 16,354,379,36
+chat.row.run | Read 5 files |  | 16,354,379,36
+chat.row.msg_fake<run>0000000000000032:0 |  |  | 16,390,379,33
+chat.row.kind.prose |  |  | 16,390,379,21
+markdown.root | Next, the daemon and what it runs. |  | 16,390,379,21
+chat.row.toolu_fake<run>0000000000000045 |  |  | 16,423,379,36
+chat.row.run | Read 5 files |  | 16,423,379,36
+chat.row.msg_fake<run>0000000000000047:0 |  |  | 16,459,379,33
+chat.row.kind.prose |  |  | 16,459,379,21
+markdown.root | Then the clients. |  | 16,459,379,21
+chat.row.toolu_fake<run>0000000000000060 |  |  | 16,491,379,36
+chat.row.run | Read 5 files |  | 16,491,379,36
+chat.row.msg_fake<run>0000000000000062:0 |  |  | 16,527,379,33
+chat.row.kind.prose |  |  | 16,527,379,21
+markdown.root | The test harnesses come last. |  | 16,527,379,21
+chat.row.toolu_fake<run>0000000000000075 |  |  | 16,560,379,36
+chat.row.run | Read 5 files |  | 16,560,379,36
+chat.row.msg_fake<run>0000000000000077:0 |  |  | 16,596,379,33
+chat.row.kind.prose |  |  | 16,596,379,21
+markdown.root | And the odds and ends. |  | 16,596,379,21
+chat.row.toolu_fake<run>0000000000000090 |  |  | 16,629,379,36
+chat.row.run | Read 5 files |  | 16,629,379,36
+chat.row.msg_fake<run>0000000000000092:0 |  |  | 16,664,379,33
+chat.row.kind.prose |  |  | 16,664,379,21
+markdown.root | Every README is read; checking their links now. |  | 16,664,379,21
+chat.row.toolu_fake<run>0000000000000093 |  |  | 16,697,379,30
+chat.row.kind.command | Check every README's links, <t>, $ scripts/check-links crates/*/README.md |  | 16,697,379,30
+chat.live | <volatile>
+chat.toNewest | Go to Newest |  | 182,735,48,48
+chat.composer | Queue a message, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Interrupt |  | 12,795,387,94
+chat.field | Queue a message |  | 28,795,355,37
 chat.attach | Attach |  | 21,837,48,48
-chat.model | Chat Settings, claude-fake-1 · medium |  | 70,837,177,48
-chat.dictate | Dictate |  | 287,837,48,48
+chat.model | Chat Settings, claude-fake-1 · medium |  | 76,837,182,48
+chat.dictate | Dictate |  | 294,837,48,48
 chat.stop | Interrupt |  | 342,837,48,48
-chat.topBar | Back, quiet, /p/t/a/n/d/work · desk, Open Overview, More |  | 0,0,411,118
+chat.topBar | Back, quiet, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
 nav.back | Back |  | 8,66,40,40
 chat.title | quiet | quiet | 56,62,299,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,88,130,16
+chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
 chat.more | More |  | 363,66,40,40

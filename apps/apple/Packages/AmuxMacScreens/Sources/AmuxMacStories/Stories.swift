@@ -432,6 +432,13 @@ public enum Stories {
         Story("new-agent.claude") {
             MainStory(MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac))
         },
+        Story("new-agent.attachments") {
+            let page = starting()
+            StillPictures.all.forEach { page.files[$0.blob.hash] = $0.data }
+            page.message = attachedDraft
+            return MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac), starting: page)
+        },
         Story("new-agent.picker", window: .sheet) {
             AgentPicker(surface: starting())
                 .background(Color(nsColor: .windowBackgroundColor))
@@ -596,6 +603,64 @@ public enum Stories {
 
     private static let reconnectEdit = FileRow(
         path: "crates/relay/tests/reconnect.rs", change: .edited, added: 3, removed: 2, line: 40)
+
+    /// Words that stand beside an attachment, their edges kept as typed.
+    private static func said(_ words: String) -> ProsePart {
+        .text(Markdown(
+            source: words,
+            blocks: [.paragraph(text: [InlineRun(words: words.trimmingCharacters(in: .whitespacesAndNewlines))])]))
+    }
+
+    private static let log = (1...34).map { run in
+        "2026-12-07T09:14:\(String(format: "%02d", run)) relay::link  hello \(run) sent, waiting for the acknowledgement"
+    }.joined(separator: "\n")
+
+    private static let runbook = BlobRef(
+        hash: Array("runbook".utf8), name: "relay-runbook.pdf", mime: "application/pdf", size: 184_320)
+
+    /// A turn's steps so far, none of them at work.
+    private static let steppedRows: [Row] = [
+        r("r1", .prompt(text: text("Draft the release notes for 0.9.0 from the changelog."), steered: false)),
+        r("r2", .explore(verb: .read, subject: "CHANGELOG.md", state: .succeeded, result: "")),
+        r("r3", .explore(verb: .search, subject: "BREAKING", state: .succeeded, result: "")),
+        r("r4", command("git log --oneline v0.8.7..HEAD", .succeeded)),
+    ]
+
+    /// Messages with each kind of attachment among their words.
+    private static let attachedRows: [Row] = [
+        r("r1", .prompt(
+            text: [
+                said("The dashboard looks like "), .attachment(.image(StillPictures.before.blob)),
+                said(" since the deploy, but it should look like "), .attachment(.image(StillPictures.after.blob)),
+                said(". The steps to roll back are in "), .attachment(.file(runbook)), said("."),
+            ],
+            steered: false)),
+        r("r2", .prompt(
+            text: [
+                said("And this is what the relay logged:\n"),
+                .attachment(.text(name: "Pasted text", lines: 34, text: log)),
+                said("\nIs the hello being retried?"),
+            ],
+            steered: false)),
+    ]
+
+    /// A message of one picture and no words, and an answer with one.
+    private static let pictureRows: [Row] = [
+        r("r1", .prompt(text: [.attachment(.image(StillPictures.before.blob))], steered: false)),
+        r("r2", .prose(
+            text: [
+                said("The hello is never acknowledged, so the link drops. This is the same minute after the fix:"),
+                .attachment(.image(StillPictures.after.blob)),
+            ],
+            streaming: false, workingNote: false)),
+    ]
+
+    private static let attachedDraft = Draft(parts: [
+        .text("Make "), .attachment(.image(StillPictures.before.blob)),
+        .text(" match the spacing in "), .attachment(.image(StillPictures.after.blob)),
+        .text(", and check the names against "), .attachment(.text(name: "Pasted text", text: log)),
+        .text(" before you commit."),
+    ])
 
     /// The run under way: its newest step shows, under what the steps
     /// before it did.
@@ -777,10 +842,35 @@ public enum Stories {
             let chat = StillChat(
                 rows: conversationRows, work: [1: conversationWork], frame: frame(flaky.card, .idle),
                 changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
-            chat.draft =
-                "> The pairing errors all come from one table in the\n> wire crate, so they can share one string.\n\n"
-                + "Yes, but keep **each code** distinct, and rename `PairError` to *match*."
+            chat.message = Draft(
+                words: "> The pairing errors all come from one table in the\n> wire crate, so they can share one string.\n\n"
+                    + "Yes, but keep **each code** distinct, and rename `PairError` to *match*.",
+                attachments: [])
             return chat
+        },
+        chatStory("chat.attachments", flaky) {
+            let chat = StillChat(
+                rows: attachedRows, frame: frame(flaky.card, .idle),
+                changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
+            StillPictures.all.forEach { chat.files[$0.blob.hash] = $0.data }
+            chat.message = attachedDraft
+            return chat
+        },
+        chatStory("chat.picture-answer", flaky) {
+            let chat = StillChat(rows: pictureRows, frame: frame(flaky.card, .idle), settings: claude)
+            StillPictures.all.forEach { chat.files[$0.blob.hash] = $0.data }
+            return chat
+        },
+        chatStory("chat.thinking", notes) {
+            StillChat(
+                rows: steppedRows + [r("r6", .thinking(text: "", open: true, durationMs: nil))],
+                frame: frame(notes.card, .working, activity: .thinking), settings: claude,
+                live: LiveRow(row: "r6", timed: true))
+        },
+        chatStory("chat.between-steps", notes) {
+            StillChat(
+                rows: steppedRows, frame: frame(notes.card, .working, activity: .working), settings: claude,
+                live: steppedRows.last.map { LiveRow(row: $0.id, timed: false) })
         },
         chatStory("chat.asking", flaky) {
             StillChat(
@@ -1655,9 +1745,13 @@ private struct MainStory: View {
     let chat: StillChat?
     let family: FamilyHeader?
     @State private var place: Place
-    @State private var starting = Stories.starting()
+    @State private var starting: StillNewAgent
 
-    init(_ content: MainContent, place: Place = Place(), chat: StillChat? = nil, family: FamilyHeader? = nil) {
+    init(
+        _ content: MainContent, place: Place = Place(), chat: StillChat? = nil, family: FamilyHeader? = nil,
+        starting: StillNewAgent? = nil
+    ) {
+        _starting = State(initialValue: starting ?? Stories.starting())
         self.content = content
         self.chat = chat
         self.family = family

@@ -2,10 +2,6 @@ import SwiftUI
 
 /// The window's type scale. Every text size the screens use is one of
 /// these, so a change to how a kind of text reads is made once.
-///
-/// The system face takes whole points only; monospaced text takes the
-/// half steps (`small`, `callout`) as well, since at the same size it
-/// reads larger than the system face beside it.
 struct TextSize: Sendable {
     let rawValue: CGFloat
 
@@ -13,24 +9,28 @@ struct TextSize: Sendable {
     static let badge = TextSize(rawValue: 10)
     /// A rule's words, a timestamp under a bubble, a shortcut hint.
     static let caption = TextSize(rawValue: 11)
-    /// A command's output. Monospaced only.
-    static let small = TextSize(rawValue: 11.5)
+    /// A command's output. Code only.
+    static let small = TextSize(rawValue: 12)
     /// Meta beside a row's words, section heads, notes under a row.
     static let meta = TextSize(rawValue: 12)
-    /// Code in prose and in a step. Monospaced only.
-    static let callout = TextSize(rawValue: 12.5)
-    /// Rows, controls and the work in a turn.
+    /// Code in prose and in a step: smaller than the words around it, whose
+    /// lowercase is not as tall. Code only.
+    static let callout = TextSize(rawValue: 13)
+    /// Controls and what is listed in a pane.
     static let body = TextSize(rawValue: 13)
+    /// A row that names something, in the sidebar or the title row, and the
+    /// work in a turn.
+    static let row = TextSize(rawValue: 14)
     /// The person's prompt: the agent's size, so neither reads louder.
-    static let bubble = TextSize(rawValue: 14)
+    static let bubble = TextSize(rawValue: 15)
     /// The agent's prose.
-    static let prose = TextSize(rawValue: 14)
+    static let prose = TextSize(rawValue: 15)
     /// A card's title.
     static let title = TextSize(rawValue: 15)
     /// A second-level heading in prose.
-    static let proseSubheading = TextSize(rawValue: 16)
+    static let proseSubheading = TextSize(rawValue: 17)
     /// A first-level heading in prose.
-    static let proseHeading = TextSize(rawValue: 18)
+    static let proseHeading = TextSize(rawValue: 19)
     /// A page's heading.
     static let heading = TextSize(rawValue: 22)
     /// Setting up's heading.
@@ -40,14 +40,14 @@ struct TextSize: Sendable {
 }
 
 extension Font {
-    /// The system face at a step of the scale.
-    static func ui(_ size: TextSize, weight: Font.Weight = .regular) -> Font {
-        .system(size: size.rawValue, weight: weight)
+    /// The face words are set in, at a step of the scale.
+    static func ui(_ size: TextSize, weight: NSFont.Weight = .regular) -> Font {
+        Font(Faces.ui(size, weight: weight))
     }
 
-    /// The monospaced face at a step of the scale.
-    static func mono(_ size: TextSize, weight: Font.Weight = .regular) -> Font {
-        .system(size: size.rawValue, weight: weight, design: .monospaced)
+    /// The face code is set in, at a step of the scale.
+    static func mono(_ size: TextSize, weight: NSFont.Weight = .regular) -> Font {
+        Font(Faces.mono(size, weight: weight))
     }
 }
 

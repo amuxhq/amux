@@ -1,26 +1,26 @@
 shell |  | agents | 0,62,402,778
 home |  | signed-out | 0,174,402,617
-home.empty.firstRun |  | Pair your first device | 16,204,239,32
-home.empty.explain |  |  | 16,244,346,37
-home.localNetwork.primer |  |  | 16,305,351,37
-home.localNetwork.look | Look for Devices |  | 16,351,156,44
-home.empty.howToPair |  |  | 16,419,370,153
-home.empty.sendLink | Send Link |  | 52,472,106,44
-home.empty.signIn | Sign In |  | 184,584,48,44
-home.accounts | Switch account |  | 24,66,28,36
- | Pair your first device |  | 16,204,239,32
- | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,244,346,37
- | amux looks for your devices on this network, so iOS asks for local network access next. |  | 16,305,351,37
- | Look for Devices |  | 16,351,156,44
- | 1 |  | 25,423,5,16
- | Get amux on the device your agents will run on. |  | 52,421,293,39
- | Send Link |  | 52,472,106,44
- | 2 |  | 24,536,7,16
- | Open amux there, and this phone offers to pair. |  | 52,533,292,39
- | Have an amux account? |  | 16,597,164,18
- | Sign In |  | 184,584,48,44
- | Switch account |  | 24,66,29,36
- | Agents |  | 16,127,116,42
+home.empty.firstRun |  | Pair your first device | 16,204,249,34
+home.empty.explain |  |  | 16,246,351,39
+home.localNetwork.primer |  |  | 16,309,357,39
+home.localNetwork.look | Look for Devices |  | 16,358,161,44
+home.empty.howToPair |  |  | 16,426,370,157
+home.empty.sendLink | Send Link |  | 52,481,108,44
+home.empty.signIn | Sign In |  | 185,594,50,46
+home.accounts | Switch account |  | 25,66,26,36
+ | Pair your first device |  | 16,204,249,34
+ | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,246,351,39
+ | amux looks for your devices on this network, so iOS asks for local network access next. |  | 16,309,357,39
+ | Look for Devices |  | 16,358,161,44
+ | 1 |  | 25,430,6,17
+ | Get amux on the device your agents will run on. |  | 52,427,297,42
+ | Send Link |  | 52,481,108,44
+ | 2 |  | 24,544,9,17
+ | Open amux there, and this phone offers to pair. |  | 52,542,292,42
+ | Have an amux account? |  | 16,607,165,20
+ | Sign In |  | 185,594,50,46
+ | Agents |  | 16,126,118,44
+ | Switch account |  | 25,66,26,36
  | Agents |  | 111,795,94,54
  | Agents |  | 140,830,35,12
  | Devices |  | 197,795,94,54

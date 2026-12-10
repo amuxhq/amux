@@ -510,9 +510,21 @@ public final class StoreBundle {
         }
     }
 
+    /// Starts the agent New Agent describes, with `first` as its first
+    /// message and `files` the bytes of the photos and files in it, by
+    /// hash. The message goes with the agent from here, whatever becomes of
+    /// the screen that wrote it: what of it cannot go is the agent's draft
+    /// once it has started.
     @discardableResult
-    public func startAgent() -> Bool {
-        guard let request = newAgent.request, let profile else { return false }
+    public func startAgent(first: Draft? = nil, files: [[UInt8]: Data] = [:]) -> Bool {
+        guard var request = newAgent.request, let profile else { return false }
+        if let first = first?.trimmed, !first.isBlank {
+            request.first = first
+            request.files = (first.attachments ?? []).compactMap { attachment in
+                guard let blob = attachment.blob, let bytes = files[blob.hash] else { return nil }
+                return HeldFile(hash: blob.hash, bytes: bytes)
+            }
+        }
         newAgent.starts()
         Task { newAgent.started(await profile.createAgent(request)) }
         return true

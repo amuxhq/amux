@@ -161,15 +161,10 @@ thread. A chat is a `ChatModel` over an open `Chat`:
   agent's matching commands are offered above the composer, and a tap puts
   one in the draft. Which commands match, and what the draft becomes, is the
   shared view's `command_matches`; a paste becomes a text attachment by its
-  `pastes_as_attachment`, the rule the terminal follows too. The pasted text
-  is sent where the cursor was, with the draft's words on both sides of it,
-  and its place moves with the words typed around it, by the edit the field
-  made: the field's caret after each edit says which of a run of repeated
-  characters was typed or deleted, and only a caret that does not fit the
-  edit leaves the model to compare the two texts. Its chip still sits above
-  the field. A paste keeps its place when a draft is put back, at the end of
-  the words too. Photos and files have no place in the field and follow
-  every word.
+  `pastes_as_attachment`, the rule the terminal follows too. Every
+  attachment, a paste, a photo or a file, is a chip inside the field at the
+  caret, sent there with the draft's words on both sides of it; a photo or
+  file picked while the field is not showing goes after the words.
 - A multi-select question sends the options ticked and any words typed as
   "Something else" together; typing does not untick anything. A
   single-choice question sends one or the other.
@@ -416,6 +411,14 @@ own defaults, and an agent whose modes name no normal one starts in its own
 mode unless one is picked. The request names the agent by its id
 (`NewAgent.provider`), and the host starts the one kind that provider runs,
 so the phone starts what amux on that host would.
+
+A first message can be written on the page, with photos and files among its
+words as in a chat's composer. The files are held on the phone until the
+agent exists, and the message goes with the agent as it starts, its files
+stored first, so closing the sheet while it starts loses nothing and
+nothing the person sends can come before it. If a file fails to store, or
+the agent refuses the message, it waits in the chat's draft (without a
+file that was not stored), and the chat's notice says why.
 
 Words and controls never follow an agent's kind. A chat names its program
 from `ChatFrame.provider` (the host's name for it), its sign-in notice says
@@ -907,13 +910,13 @@ package may contain UIKit. A leaf is one file under `Leaves/`, wrapped in one
 representable, named there and justified by a written measurement or
 argument; `feature-lint.sh` refuses UIKit anywhere else. A name with no file
 behind it is a candidate: the question was asked and answered without a
-leaf. Every name but
-`tokenTextField` is a leaf.
+leaf. Every name is a leaf.
 
 | Name | Status | Why |
 | --- | --- | --- |
 | `transcriptList` | Leaf, `Leaves/TranscriptList.swift` | A SwiftUI stack placed every drawn row again on every arrival, about 60 ms a frame under the stream; a lazy one could not hold the reader's place. Its heights are its own: UIKit's self-sizing cost most of a frame per arrival too |
-| `tokenTextField` | Candidate | Attachments are chips beside the field, so the field is SwiftUI's own |
+| `tokenTextField` | Leaf, `Leaves/TokenTextField.swift` | An attachment is a chip at the caret, one object among the words; SwiftUI's text editors cannot hold one |
+| `attachmentChips` | Leaf, `Leaves/AttachmentChips.swift` | A chip or picture standing in a line of words is a text attachment, which only UIKit's text system lays out; drawn inside the transcript's cells and the composer's field |
 | `diffSelection` | Leaf, `Leaves/DiffSelection.swift` | SwiftUI's hold-then-drag on the review's lines kept a swipe that began on a line from scrolling the page |
 | `menuButton` | Leaf, `Leaves/MenuButton.swift` | SwiftUI's `Menu` does not pass its name or identifier to the button VoiceOver reaches |
 | `workingMotion` | Leaf, `Leaves/WorkingMotion.swift` | The activity line's rule and the working marks, animated by SwiftUI, kept a phone's main thread about 16% busy with nothing arriving and froze while it was busy |
@@ -1028,27 +1031,44 @@ What the leaf owns, and what stays in `ChatModel`:
 What would reopen it: SwiftUI's `List` or lazy stacks keeping visible
 content still when rows are inserted above, at the streaming budget.
 
-### The composer's field is SwiftUI
+### The composer's field is a UIKit text view
 
-The composer keeps a draft's attachments as chips in a row above the field,
-not as tokens inside its text. The field is SwiftUI's own
-`TextField(_:text:axis:)`, and nothing in it needs a run of text to be one
-object to the caret. `ChatModel` holds the draft and its attachments; the
-chips are the same `AttachmentChip` view wherever an attachment is drawn.
-A chip names the file cut in its middle, so the extension stays, and its
-size apart, never cut; at an accessibility text size the name may take two
-lines and the size goes under it, and the remove mark grows with the text
-inside a target of at least 44 points, which the accessibility audit checks
-on a draft holding two files at accessibility3.
-What it sends is a `Draft`: the words followed by the attachments, as
-ordered parts, which is where a sent message draws them. The parts become
-text with one placeholder per attachment only in Rust, so the phone cannot
-send an attachment without its place.
+A draft's attachments stand in its words where they were put, as on the
+Mac: a paste, a photo or a file goes in at the caret as a chip, moves with
+the words typed around it, is copied and pasted back as the attachment it
+is (elsewhere it reads as its name in brackets), and goes with one
+backspace. SwiftUI's text editors bind a `String` or an `AttributedString`,
+and neither has an attribute that makes a run one object to the caret or
+draws an `NSTextAttachment`, so the field is a `UITextView`
+(`Leaves/TokenTextField.swift`) whose chips are text attachments
+(`Leaves/AttachmentChips.swift`). It grows to eight lines, then scrolls,
+keeping the caret in view as it grows. Putting a chip in and taking one out
+are each an undo step of their own.
 
-What would reopen it: putting attachment tokens inline in the text. SwiftUI's
-text editors bind a `String` or an `AttributedString`, and neither has an
-attribute that makes a run atomic to the caret or renders an
-`NSTextAttachment`, so inline tokens would need a `UITextView` leaf.
+The field reads and writes a `DraftSurface`: the chat's `ChatModel`, or the
+New Agent page's first message, which holds its files until the agent
+exists. A picked file's bytes are taken by the surface first (the chat
+stores them behind, as the Mac does) and the chip goes in at the caret.
+The chips' frames are reported back to SwiftUI, which lays an element over
+each one: VoiceOver reads a chip by its name and offers Remove on a target
+of at least 44 points, and the door finds a chip as `chat.attachment`.
+
+A chip names the file cut in its middle, so the extension stays, with its
+size beside it in a fainter face. What it sends is a `Draft`: the words and
+attachments as ordered parts. The parts become text with one placeholder
+per attachment only in Rust, so the phone cannot send an attachment without
+its place.
+
+A sent message draws the same parts where they were written (the parts are
+cut into pieces by `MessagePiece` in `AmuxWords`, shared with the Mac): a
+file as a chip in its line, a picture alone on its line as a picture up to
+260 by 200 points, one inside a sentence as a small picture in the line,
+and a pasted text as a raised well in the monospaced face cut at eight
+lines, with "Show all N lines" to open it. A picture whose bytes have not
+arrived draws a placeholder of its size and is drawn again when they land.
+
+What would reopen it: SwiftUI's text editors drawing an attachment that the
+caret treats as one character.
 
 ### Selecting a range in a diff is a UIKit hold
 
@@ -1122,8 +1142,10 @@ plays without the app: `ActivityLine.segment(at:)` and `MarkMotion`'s
 functions are sampled at 120 a second over one period into keyframes, and
 each animation begins as far into its period as the wall clock is, so the
 motion is the one SwiftUI drew and every mark on a screen keeps the same
-phase. A still picture, for a camera or a reader who asked for less motion,
-is still drawn by SwiftUI from the same functions. With it, the main thread idles at about 2% in a working
+phase. A reader who asked for less motion still sees which agents are at
+work: each mark keeps its shape and place and only fades in and out on its
+period, as the rule does. Only a camera gets a still picture, drawn by
+SwiftUI from the same functions. With the leaf, the main thread idles at about 2% in a working
 chat and 4% on home, and the motion keeps its pace while a chat opens.
 
 What would reopen it: a SwiftUI animation that runs without updating the view

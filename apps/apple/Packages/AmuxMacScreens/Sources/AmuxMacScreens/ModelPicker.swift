@@ -15,7 +15,7 @@ struct ModelPicker: View {
         let provider: String
         let name: String
         /// Its mark, where the app carries one; else the name stands alone.
-        let glyph: String?
+        let glyph: Glyph?
         /// What stands in its way there: "Not signed in on build-box". It
         /// can still be picked, as on the phone: the page then says how to
         /// sign in, and a person who signed in elsewhere tries by sending.
@@ -105,7 +105,7 @@ struct ModelPicker: View {
         VStack(alignment: .leading, spacing: 2) {
             if models.count > 6 {
                 HStack(spacing: 6) {
-                    Icon("search", size: 13).foregroundStyle(Palette.textTertiary)
+                    Icon(.search, size: 13).foregroundStyle(Palette.textTertiary)
                     TextField("Search models", text: $query).textFieldStyle(.plain)
                 }
                 .padding(.horizontal, 8)
@@ -221,7 +221,7 @@ private struct PickerRow<Content: View>: View {
         Button(action: pick) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 content.frame(maxWidth: .infinity, alignment: .leading)
-                Icon("check", size: 12)
+                Icon(.check, size: 12)
                     .foregroundStyle(Palette.accent)
                     .opacity(selected ? 1 : 0)
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }

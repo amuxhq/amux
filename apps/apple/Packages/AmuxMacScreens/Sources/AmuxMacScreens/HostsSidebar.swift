@@ -15,7 +15,7 @@ struct HostsSidebar: View {
         VStack(spacing: 0) {
             // Where the agents' bar starts its search, in its weight.
             WindowBar(leading: 14, rule: false) {
-                Text("Devices").font(.ui(.prose, weight: .medium)).foregroundStyle(Palette.textSecondary)
+                Text("Devices").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
                 Spacer()
             }
             list
@@ -85,7 +85,7 @@ struct HostRow: View {
             HostTile(host: host, size: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(PlaceNames.host(host.name))
-                    .font(.ui(.prose, weight: .medium))
+                    .font(.ui(.row, weight: .medium))
                     .foregroundStyle(reachable ? Palette.text : Palette.text.opacity(0.75))
                     .lineLimit(1)
                     .frame(height: 20)
@@ -117,7 +117,7 @@ struct HostTile: View {
     var size: CGFloat = 30
 
     var body: some View {
-        Icon(HostWords.symbol(host), size: size * 0.5)
+        Icon(HostWords.symbol(host), size: size * 0.6, optical: false)
             .foregroundStyle(Palette.textSecondary)
             .frame(width: size, height: size)
             .background(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(Palette.well))
@@ -152,14 +152,13 @@ enum HostWords {
         }
     }
 
-    static func symbol(_ host: HostView) -> String { lucide(host) }
 
     /// The host's kind as one of the app's icons.
-    static func lucide(_ host: HostView) -> String {
+    static func symbol(_ host: HostView) -> AmuxIcon {
         switch host.platform {
-        case .ios, .android: "smartphone"
-        case .linux, .windows: "server"
-        case .macos, .unspecified, nil: "laptop"
+        case .ios, .android: .phone
+        case .linux, .windows: .server
+        case .macos, .unspecified, nil: .laptop
         }
     }
 }

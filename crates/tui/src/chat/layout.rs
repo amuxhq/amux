@@ -16,7 +16,7 @@ use ratatui::text::Line;
 /// The most entries a chat's window keeps while the reader follows the
 /// newest: every client's.
 pub use ui_runtime::CHAT_CAP as CAP;
-use ui_state::{Fold, ItemClass, Key, SessionState};
+use ui_state::{Fold, Key, SessionState};
 use ui_view::{Feed, Row, RowKind};
 
 use super::feed::{self, Header, LineHits, Placement};
@@ -167,6 +167,10 @@ pub struct Frame<'a> {
     /// the rest: the running turn's live end (your prompt on its way, the
     /// activity line).
     pub tail: &'a [Line<'static>],
+    /// The step carrying the live mark: the one drawn as under way.
+    pub live: Option<&'a Key>,
+    /// How long that step has been at work, when its line says it.
+    pub live_time: Option<&'a str>,
     /// This terminal draws images, so images leave room for thumbnails.
     pub thumbnails: bool,
     /// How the agents the held rows open stand, from the fleet: the rows
@@ -284,12 +288,9 @@ impl Frame<'_> {
                 // one the composer's box is asking about.
                 let last =
                     run.is_last() || (run.recent == Some(1) && self.asking == Some(&run.last));
-                // The step under way right now is the bright one, opened
-                // or not.
-                let current = run.live
-                    && held.is_some_and(
-                        |held| matches!(&held.class, ItemClass::Tool(tool) if tool.in_flight),
-                    );
+                // The step carrying the live mark is the bright one,
+                // opened or not.
+                let current = self.live == Some(&row.id);
                 match &row.placement {
                     ui_view::Placement::Folded { counts, kept, .. } => Placement::Folded {
                         run: run.clone(),
@@ -349,6 +350,10 @@ impl Frame<'_> {
             leader: self.leader,
             thumbnails: self.thumbnails,
             host: self.host.map(str::to_owned),
+            live_time: self
+                .live_time
+                .filter(|_| self.live == Some(&row.id))
+                .map(str::to_owned),
             ..RowFacts::default()
         };
         if expanded && matches!(row.kind, RowKind::FileChange { .. }) {

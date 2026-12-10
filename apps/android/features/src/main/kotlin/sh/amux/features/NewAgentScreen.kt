@@ -1,5 +1,12 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import sh.amux.appvalues.Draft
+import sh.amux.words.EMPTY_DRAFT
 import sh.amux.wire.ByteKey
 
 import sh.amux.design.backdrop
@@ -23,13 +30,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -103,6 +103,11 @@ object NewAgentTags {
     const val WORKTREE_SWITCH: String = "new-agent.worktree.switch"
     const val NAME_FIELD: String = "new-agent.name"
     const val NAME_ERROR: String = "new-agent.name.error"
+    const val MESSAGE_FIELD: String = "new-agent.message"
+    const val MESSAGE_ATTACH: String = "new-agent.message.attach"
+    const val MESSAGE_ATTACH_PHOTO: String = "new-agent.message.attach.photo"
+    const val MESSAGE_ATTACH_FILE: String = "new-agent.message.attach.file"
+    const val MESSAGE_REFUSAL: String = "new-agent.message.refusal"
     const val OFFER_ASKING: String = "new-agent.offer.asking"
     const val OFFER_UNAVAILABLE: String = "new-agent.offer.unavailable"
     const val OFFER_OWN: String = "new-agent.offer.own"
@@ -165,6 +170,14 @@ data class NewAgentScreenState(
     val nameProblem: AgentNameProblem? = null,
     val starting: Boolean = false,
     val failure: String? = null,
+    /** The agent's first message, delivered to its chat once it runs. */
+    val message: Draft = EMPTY_DRAFT,
+    /** How many of the message field's edits [message] answers. */
+    val messageEdits: Int = 0,
+    /** The bytes of the message's files, by hash, for its pictures' chips. */
+    val files: Map<ByteKey, ByteArray> = emptyMap(),
+    /** Why the last file picked for the message was not attached. */
+    val refusal: String? = null,
 ) {
     val selectedHost: HostView?
         get() = selectedHostId?.let { id -> hosts.firstOrNull { it.hostId == id } }
@@ -215,6 +228,10 @@ sealed interface NewAgentAction {
     data class PickSetting(val pick: NewAgentPick) : NewAgentAction
     data class SetNewWorktree(val enabled: Boolean) : NewAgentAction
     data class UpdateName(val name: String) : NewAgentAction
+    /** The first message as its field has it after an edit. */
+    data class Compose(val message: Draft) : NewAgentAction
+    /** Picks a photo or file for the first message, to go at [at], counted as the draft's text counts. */
+    data class Attach(val choice: AttachChoice, val at: Int?) : NewAgentAction
     data object Start : NewAgentAction
 }
 
@@ -238,6 +255,7 @@ fun NewAgentScreen(
     state: NewAgentScreenState,
     onAction: (NewAgentAction) -> Unit,
     modifier: Modifier = Modifier,
+    pastesAsAttachment: (String) -> Boolean = { false },
 ) {
     val colors = AmuxTheme.colors
     val fontScale = LocalDensity.current.fontScale
@@ -280,6 +298,14 @@ fun NewAgentScreen(
                     .padding(top = Space.s, bottom = Space.xl),
                 verticalArrangement = Arrangement.spacedBy(Space.l),
             ) {
+                // The message comes first, what it runs on after it, as the
+                // chat's composer is where a person starts.
+                NewAgentMessage(
+                    state = state,
+                    onAction = onAction,
+                    pastesAsAttachment = pastesAsAttachment,
+                )
+
                 // Where: host + directory + quick recent chips
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -591,6 +617,7 @@ fun NewAgentScreen(
                         )
                     }
                 }
+
             }
         }
     }
@@ -989,7 +1016,7 @@ fun NewAgentDirectoriesContent(
                 placeholder = stringResource(R.string.new_agent_browse_search_placeholder),
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Outlined.Search,
+                        icon = AmuxIcon.Search,
                         contentDescription = null,
                         tint = colors.inkMuted,
                     )
@@ -1002,7 +1029,7 @@ fun NewAgentDirectoriesContent(
                             modifier = Modifier.testTag(NewAgentTags.BROWSE_SEARCH_CLEAR),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Close,
+                                icon = AmuxIcon.X,
                                 contentDescription = clearLabel,
                                 tint = colors.inkMuted,
                                 modifier = Modifier.size(IconSize.Control),
@@ -1210,7 +1237,7 @@ private fun DirectorySection(
                         horizontalArrangement = Arrangement.spacedBy(Space.m),
                     ) {
                         Icon(
-                            imageVector = if (isRecent) Icons.Outlined.Schedule else Icons.Outlined.Folder,
+                            icon = if (isRecent) AmuxIcon.Clock else AmuxIcon.Folder,
                             contentDescription = null,
                             tint = colors.inkFaint,
                             modifier = Modifier.size(IconSize.Control),
@@ -1243,7 +1270,7 @@ private fun DirectorySection(
                         modifier = Modifier.testTag(NewAgentTags.browsePin(dir.name)),
                     ) {
                         Icon(
-                            imageVector = if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                            icon = if (pinned) AmuxIcon.Pin else AmuxIcon.Pin,
                             contentDescription = pinDesc,
                             tint = if (pinned) colors.accent else colors.inkFaint,
                             modifier = Modifier.size(IconSize.Control),
@@ -1375,5 +1402,98 @@ private fun hostPickerSubtitle(host: HostView): String = when (host.group) {
             else -> null
         }
         listOfNotNull(host.platform?.label, route).joinToString(" · ")
+    }
+}
+
+/**
+ * The agent's first message, written as in its chat's composer: words with
+ * photos and files among them where they were put, the `+` putting one at
+ * the caret. It waits here until the agent runs, then goes to its chat.
+ */
+@Composable
+private fun NewAgentMessage(
+    state: NewAgentScreenState,
+    onAction: (NewAgentAction) -> Unit,
+    pastesAsAttachment: (String) -> Boolean,
+) {
+    val colors = AmuxTheme.colors
+    val typography = AmuxTheme.typography
+    var menuOpen by remember { mutableStateOf(false) }
+    val field = rememberDraftField(
+        message = state.message,
+        draftEdits = state.messageEdits,
+        pastesAsAttachment = pastesAsAttachment,
+        onDraftChange = { onAction(NewAgentAction.Compose(it)) },
+    )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        AmuxSectionHeader(title = stringResource(R.string.new_agent_section_message))
+        AmuxRowCard(modifier = Modifier.padding(horizontal = Space.margin)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val placeholder = stringResource(R.string.new_agent_message_placeholder)
+                DraftTextField(
+                    field = field,
+                    images = state.files,
+                    placeholder = placeholder,
+                    style = typography.body.copy(color = colors.ink),
+                    outputTransformation = null,
+                    minLines = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = Space.l, end = Space.l, top = Space.m)
+                        .semantics { contentDescription = placeholder }
+                        .testTag(NewAgentTags.MESSAGE_FIELD),
+                )
+                Box(modifier = Modifier.padding(start = Space.xs, bottom = Space.xxs)) {
+                    val attachLabel = stringResource(R.string.chat_composer_attach)
+                    IconButton(
+                        onClick = { menuOpen = true },
+                        modifier = Modifier
+                            .semantics { contentDescription = attachLabel }
+                            .testTag(NewAgentTags.MESSAGE_ATTACH),
+                    ) {
+                        Icon(
+                            icon = AmuxIcon.Plus,
+                            contentDescription = null,
+                            tint = colors.ink,
+                            modifier = Modifier.size(IconSize.Control),
+                        )
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(text = stringResource(R.string.chat_composer_attach_photo)) },
+                            leadingIcon = { Icon(icon = AmuxIcon.Image, contentDescription = null, tint = colors.ink) },
+                            onClick = {
+                                menuOpen = false
+                                onAction(NewAgentAction.Attach(AttachChoice.Photo, field.state.selection.max))
+                            },
+                            modifier = Modifier.testTag(NewAgentTags.MESSAGE_ATTACH_PHOTO),
+                        )
+                        DropdownMenuItem(
+                            text = { Text(text = stringResource(R.string.chat_composer_attach_file)) },
+                            leadingIcon = { Icon(icon = AmuxIcon.FileText, contentDescription = null, tint = colors.ink) },
+                            onClick = {
+                                menuOpen = false
+                                onAction(NewAgentAction.Attach(AttachChoice.File, field.state.selection.max))
+                            },
+                            modifier = Modifier.testTag(NewAgentTags.MESSAGE_ATTACH_FILE),
+                        )
+                    }
+                }
+            }
+        }
+        val refusal = state.refusal
+        if (refusal != null) {
+            Text(
+                text = refusal,
+                style = typography.detail,
+                color = colors.removed,
+                modifier = Modifier
+                    .padding(horizontal = Space.margin)
+                    .testTag(NewAgentTags.MESSAGE_REFUSAL),
+            )
+        }
     }
 }

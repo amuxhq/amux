@@ -1,36 +1,37 @@
 shell |  | agents | 0,62,402,778
 chat |  | asker | 0,116,402,724
-chat.row.prompt | Add a settings screen. |  | 16,124,370,40
-chat.prose.render |  | rendered | 210,134,162,20
-chat.row.question | Asking, 3 questions |  | 16,176,370,20
-ask | 3 questions | open | 12,428,378,402
-ask.more | More |  | 338,436,44,44
-ask.step.0 |  | answered | 28,484,80,44
-ask.step.1 |  | answered | 114,484,72,44
-ask.step.2 |  | skipped | 192,484,75,44
-ask.step.review |  |  | 273,484,65,44
-ask.review.0 |  | answered | 28,540,346,58
-ask.review.1 |  | answered | 28,610,346,40
-ask.review.2 |  | skipped | 28,662,346,40
+chat.row.prompt | Add a settings screen. |  | 197,124,189,41
+chat.row.question | Asking, 3 questions |  | 16,177,370,34
+ask | 3 questions | open | 12,419,378,411
+ask.more | More |  | 338,427,44,44
+ask.step.0 |  | answered | 28,475,82,44
+ask.step.1 |  | answered | 116,475,73,44
+ask.step.2 |  | skipped | 194,475,75,44
+ask.step.review |  |  | 275,475,66,44
+ask.review.0 |  | answered | 28,531,346,62
+ask.review.1 |  | answered | 28,605,346,43
+ask.review.2 |  | skipped | 28,659,346,43
 ask.send | Send answers |  | 28,714,346,44
-ask.reply | Reply instead |  | 28,770,114,44
-chat.more | More |  | 350,66,28,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,165,36
-chat.title | asker | asker | 76,66,165,36
- | 3 questions |  | 62,448,87,20
- | More |  | 338,436,44,44
- | Layout |  | 28,484,80,44
- | Entry |  | 114,484,72,44
- | Order |  | 192,484,75,44
- | Review |  | 273,484,65,44
- | Layout · How should the settings screen be laid out?, Stacked |  | 28,540,346,58
- | Entry · Where should the screen open from?, “From the help panel” |  | 28,610,346,40
- | Order · Which section should come first?, Skipped |  | 28,662,346,40
+ask.reply | Reply instead |  | 28,770,124,44
+chat.more | More |  | 351,66,26,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
+chat.title | asker | asker | 76,66,174,36
+ | 3 questions |  | 62,438,90,21
+ | More |  | 338,427,44,44
+ | Layout |  | 28,475,82,44
+ | Entry |  | 116,475,73,44
+ | Order |  | 194,475,75,44
+ | Review |  | 275,475,66,44
+ | Layout · How should the settings screen be laid out?, Stacked |  | 28,531,346,62
+ | Entry · Where should the screen open from?, “From the help panel” |  | 28,605,346,43
+ | Order · Which section should come first?, Skipped |  | 28,659,346,43
  | Send answers |  | 28,714,346,44
- | Reply instead |  | 28,782,114,20
- | Add a settings screen. |  | 16,124,370,40
- | Asking, 3 questions |  | 16,176,370,20
+ | Reply instead |  | 28,782,124,21
+ | Add a settings screen. |  | 16,124,370,53
+ | Asking, 3 questions |  | 16,177,370,34
+ | Asking |  | 46,177,47,20
+ | 3 questions |  | 100,177,80,20
 BackButton | Agents |  | 16,62,44,44
- | asker, /p/t/a/n/d/work · desk |  | 76,66,165,36
- | More |  | 350,66,28,36
+ | asker, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

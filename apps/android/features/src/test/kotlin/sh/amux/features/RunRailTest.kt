@@ -1,8 +1,8 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Edit
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.ViewGroup
@@ -51,7 +51,7 @@ class RunRailTest {
                         Column {
                             GridRow(
                                 kindTag = "top",
-                                glyph = Icons.Outlined.Edit,
+                                glyph = AmuxIcon.Pencil,
                                 rail = RailJoin(continues = true),
                                 verb = "Edited",
                             )

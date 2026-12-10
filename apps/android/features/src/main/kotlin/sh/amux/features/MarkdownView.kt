@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -18,9 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -54,7 +53,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import sh.amux.design.AmuxColors
@@ -227,11 +228,14 @@ private fun annotatedRuns(
                 run.code -> if (ink == colors.inkMuted) colors.ink else colors.inkMuted
                 else -> ink
             },
-            // Inline code is mono text in the size of the words around it, muted,
-            // or in the reading ink where those words are muted themselves. It has
-            // no box: a box butts against the letters beside it and
-            // breaks into slabs where a span wraps.
+            // Inline code is mono text a step smaller than the words around
+            // it, whose lowercase stands taller than theirs at one size,
+            // muted, or in the reading ink where those words are muted
+            // themselves. It has no box: a box butts against the letters
+            // beside it and breaks into slabs where a span wraps.
             fontFamily = if (run.code) AmuxFonts.Mono else null,
+            fontFeatureSettings = if (run.code) AmuxFonts.MonoFeatures else null,
+            fontSize = if (run.code) InlineCodeSize else TextUnit.Unspecified,
             fontWeight = if (run.strong) FontWeight.SemiBold else null,
             fontStyle = if (run.emphasis) FontStyle.Italic else null,
             textDecoration = if (decorations.isEmpty()) null else TextDecoration.combine(decorations),
@@ -270,6 +274,9 @@ private fun annotatedRuns(
         }
     }
 }
+
+/** Inline code's size beside the words around it: a step smaller. */
+internal val InlineCodeSize: TextUnit = 0.875.em
 
 /** Blocks in [ink], as a reply, a list item or a quote holds them. */
 @Composable
@@ -557,7 +564,7 @@ private fun MarkdownCodeBlockView(
                     modifier = Modifier.testTag(MarkdownViewTags.CODE_COPY),
                 ) {
                     Icon(
-                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                        icon = if (copied) AmuxIcon.Check else AmuxIcon.Copy,
                         contentDescription = copyLabel,
                         tint = if (copied) colors.added else colors.inkMuted,
                         modifier = Modifier.size(IconSize.Inline),

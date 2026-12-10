@@ -133,13 +133,18 @@ pub(crate) fn working(frame: &str) -> bool {
     frame.contains("ctrl+x interrupt")
 }
 
-/// The working line counts the turn's time, which it shows once the turn
-/// has run a whole second: a frame of a running turn waits for it, so the
-/// picture does not depend on how fast the machine got there.
+/// The live line counts time, which it shows once a whole second has run:
+/// the working line under the rows, or the step carrying the live mark
+/// (`● Lint the store crate · 59s`). A frame of a running turn waits for it,
+/// so the picture does not depend on how fast the machine got there.
 pub(crate) fn timed(frame: &str) -> bool {
-    frame
-        .lines()
-        .any(|line| line.trim_start().starts_with("Working · "))
+    frame.lines().map(str::trim).any(|line| {
+        line.starts_with("Working · ")
+            || line.starts_with("● ")
+                && line.rsplit_once(" · ").is_some_and(|(_, time)| {
+                    time.starts_with(|c: char| c.is_ascii_digit()) && time.ends_with('s')
+                })
+    })
 }
 
 /// Every term shows and no turn is under way.

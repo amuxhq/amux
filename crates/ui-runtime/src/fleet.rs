@@ -606,6 +606,10 @@ impl Fleet {
         Ok((session, wanted))
     }
 
+    pub(crate) fn client(&self) -> &Client {
+        &self.inner.client
+    }
+
     /// Keeps the composer's draft for an agent with this machine's daemon,
     /// so it outlives the chat and the client; an empty one is kept too, so
     /// the chat reopens empty. Saves to one agent go in order, and one

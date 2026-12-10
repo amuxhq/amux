@@ -121,7 +121,8 @@ fn a_described_command_reads_as_its_description_over_the_command() {
         "Run the quick checks",
         ToolState::Running,
     ));
-    let state = chat(items.clone());
+    let mut state = chat(items.clone());
+    state.update(snapshot(Phase::Working, vec![], vec![]));
     let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("▸ Read 2 files"), "{screen}");
@@ -169,7 +170,7 @@ fn the_layout_keeps_the_most_recently_changed_chats() {
     let folded: HashSet<Section> = [Section::Usage].into_iter().collect();
     for n in 0..crate::app::CHATS_KEPT + 5 {
         let id = (n as u32).to_be_bytes();
-        assert!(layout.set_folds(&id, &folded));
+        assert!(layout.set_pane(&id, false, &folded));
         let key: String = id.iter().map(|b| format!("{b:02x}")).collect();
         layout.chats.get_mut(&key).unwrap().changed_ms = n as i64;
     }
@@ -181,6 +182,20 @@ fn the_layout_keeps_the_most_recently_changed_chats() {
     assert_eq!(layout.folds_of(&newest), folded);
     let leftovers = std::fs::read_dir(dir.path()).unwrap().count();
     assert_eq!(leftovers, 1, "no temporary file is left beside it");
+}
+
+/// Each chat keeps its own overview pane: opened in one, the others stay
+/// as they were left, and a chat back at the defaults is no longer named.
+#[test]
+fn each_chat_keeps_its_overview_open_or_closed() {
+    let mut layout = crate::app::Layout::default();
+    let none = HashSet::new();
+    assert!(layout.set_pane(b"one", true, &none));
+    assert!(!layout.set_pane(b"one", true, &none), "nothing moved");
+    assert!(layout.overview_of(b"one"));
+    assert!(!layout.overview_of(b"two"));
+    assert!(layout.set_pane(b"one", false, &none));
+    assert!(layout.chats.is_empty());
 }
 
 /// The header names the agent under one blank line, and the composer is

@@ -1,5 +1,7 @@
 package sh.amux.android
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -15,10 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -104,7 +102,7 @@ private fun StorybookBrowser(initialStoryId: String?) {
                             onClick = { selected = null },
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                icon = AmuxIcon.ArrowLeft,
                                 contentDescription = "Back",
                             )
                         }
@@ -217,10 +215,10 @@ private fun AppearanceToggleButton(
 ) {
     IconButton(onClick = onToggle) {
         Icon(
-            imageVector = if (appearance == Appearance.Light) {
-                Icons.Outlined.DarkMode
+            icon = if (appearance == Appearance.Light) {
+                AmuxIcon.Moon
             } else {
-                Icons.Outlined.LightMode
+                AmuxIcon.Sun
             },
             contentDescription = if (appearance == Appearance.Light) "Dark theme" else "Light theme",
             tint = AmuxTheme.colors.ink,

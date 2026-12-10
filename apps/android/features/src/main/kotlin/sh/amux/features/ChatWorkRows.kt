@@ -1,5 +1,7 @@
 package sh.amux.features
 
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
 import sh.amux.design.ThumbTarget
 import androidx.compose.foundation.layout.heightIn
 import sh.amux.design.IconSize
@@ -11,20 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.AccountTree
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.FrontHand
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.outlined.PersonRemove
-import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -80,7 +67,7 @@ internal fun RunHeaderLine(
     // the iPhone.
     GridRow(
         kindTag = "run",
-        glyph = Icons.Outlined.Layers,
+        glyph = AmuxIcon.Layers,
         rail = rail,
         verb = words,
         quiet = true,
@@ -105,7 +92,7 @@ internal fun SubagentGroupLine(
     val count = groupState?.agents?.toInt() ?: group.agents.size
     GridRow(
         kindTag = "subagent-group",
-        glyph = if (standing == AgentStanding.NEEDS_YOU) Icons.Outlined.FrontHand else Icons.Outlined.AccountTree,
+        glyph = if (standing == AgentStanding.NEEDS_YOU) AmuxIcon.NeedsYou else AmuxIcon.GitBranch,
         accented = standing == AgentStanding.NEEDS_YOU || row.attention,
         failed = standing == AgentStanding.FAILED,
         rail = rail,
@@ -151,7 +138,7 @@ internal fun CommandRowView(
         val extraState = ChatWords.describedState(kind.state, decided = row.decision != null).orEmpty()
         GridRow(
             kindTag = "command",
-            glyph = callGlyph(kind.state, Icons.Outlined.Code),
+            glyph = callGlyph(kind.state, AmuxIcon.Code),
             accented = isAccented(row, kind.state),
             failed = kind.state == CallPhase.FAILED,
             unresolvedFailure = unresolvedFailure,
@@ -177,7 +164,7 @@ internal fun CommandRowView(
         )
         GridRow(
             kindTag = "command",
-            glyph = callGlyph(kind.state, Icons.Outlined.Code),
+            glyph = callGlyph(kind.state, AmuxIcon.Code),
             accented = isAccented(row, kind.state),
             failed = kind.state == CallPhase.FAILED,
             unresolvedFailure = unresolvedFailure,
@@ -209,7 +196,7 @@ internal fun FileChangeRowView(
     if (files.isEmpty()) {
         GridRow(
             kindTag = "file-change",
-            glyph = callGlyph(state, Icons.Outlined.Edit),
+            glyph = callGlyph(state, AmuxIcon.Pencil),
             accented = isAccented(row, state),
             failed = state == CallPhase.FAILED,
             unresolvedFailure = unresolvedFailure,
@@ -246,7 +233,7 @@ internal fun FileChangeRowView(
 }
 
 private data class FilePresentation(
-    val glyph: ImageVector,
+    val glyph: AmuxIcon,
     val verb: String,
     val subject: String,
     val meta: RowMeta,
@@ -255,31 +242,31 @@ private data class FilePresentation(
 @Composable
 private fun fileChangePresentation(file: FileRow): FilePresentation = when (val change = file.change) {
     FileChangeView.Edited -> FilePresentation(
-        glyph = Icons.Outlined.Edit,
+        glyph = AmuxIcon.Pencil,
         verb = "",
         subject = file.path,
         meta = RowMeta.change(added = file.added.toInt(), removed = file.removed.toInt()),
     )
     is FileChangeView.Created -> FilePresentation(
-        glyph = Icons.Outlined.Edit,
+        glyph = AmuxIcon.Pencil,
         verb = stringResource(R.string.chat_row_file_created),
         subject = file.path,
         meta = RowMeta(ChatWords.lines(change.lines.toInt())),
     )
     FileChangeView.Deleted -> FilePresentation(
-        glyph = Icons.Outlined.DeleteOutline,
+        glyph = AmuxIcon.Trash2,
         verb = stringResource(R.string.chat_row_file_deleted),
         subject = file.path,
         meta = RowMeta(),
     )
     is FileChangeView.Moved -> FilePresentation(
-        glyph = Icons.AutoMirrored.Outlined.DriveFileMove,
+        glyph = AmuxIcon.FileSymlink,
         verb = stringResource(R.string.chat_row_file_moved),
         subject = stringResource(R.string.chat_row_file_moved_path, file.path, change.to),
         meta = RowMeta(),
     )
     is FileChangeView.Writing -> FilePresentation(
-        glyph = Icons.Outlined.Edit,
+        glyph = AmuxIcon.Pencil,
         verb = stringResource(R.string.chat_row_file_writing),
         subject = file.path,
         meta = RowMeta(ChatWords.lines(change.lines.toInt())),
@@ -325,7 +312,7 @@ internal fun ChildRowView(
         val standing = opened.standing
         GridRow(
             kindTag = "child",
-            glyph = if (standing == AgentStanding.NEEDS_YOU) Icons.Outlined.FrontHand else callGlyph(kind.state, Icons.Outlined.PersonAdd),
+            glyph = if (standing == AgentStanding.NEEDS_YOU) AmuxIcon.NeedsYou else callGlyph(kind.state, AmuxIcon.UserPlus),
             accented = standing == AgentStanding.NEEDS_YOU || isAccented(row, kind.state),
             failed = kind.state == CallPhase.FAILED || standing == AgentStanding.FAILED,
             unresolvedFailure = unresolvedFailure,
@@ -343,7 +330,7 @@ internal fun ChildRowView(
             modifier = Modifier.testTag(ChatRowTags.CHILD_OPEN_AGENT),
         )
     } else {
-        val defaultGlyph = if (kind.action == ChildAction.START) Icons.Outlined.PersonAdd else Icons.Outlined.PersonRemove
+        val defaultGlyph = if (kind.action == ChildAction.START) AmuxIcon.UserPlus else AmuxIcon.UserMinus
         GridRow(
             kindTag = "child",
             glyph = callGlyph(kind.state, defaultGlyph),
@@ -392,7 +379,7 @@ internal fun SubagentRowView(
         Column(modifier = Modifier.fillMaxWidth()) {
             GridRow(
                 kindTag = "subagent",
-                glyph = if (standing == AgentStanding.NEEDS_YOU) Icons.Outlined.FrontHand else Icons.Outlined.AccountTree,
+                glyph = if (standing == AgentStanding.NEEDS_YOU) AmuxIcon.NeedsYou else AmuxIcon.GitBranch,
                 accented = standing == AgentStanding.NEEDS_YOU || row.attention,
                 failed = standing == AgentStanding.FAILED,
                 rail = rail,
@@ -420,7 +407,7 @@ internal fun SubagentRowView(
         val durationPart = if (standing.live) "" else kind.durationMs?.let(ChatWords::duration).orEmpty()
         GridRow(
             kindTag = "subagent",
-            glyph = Icons.Outlined.AccountTree,
+            glyph = AmuxIcon.GitBranch,
             accented = standing == AgentStanding.NEEDS_YOU || row.attention,
             failed = standing == AgentStanding.FAILED,
             rail = rail,
@@ -484,7 +471,7 @@ private fun SubagentAnswerToggleBlock(
             modifier = Modifier.weight(1f),
         )
         Icon(
-            imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+            icon = if (expanded) AmuxIcon.ChevronUp else AmuxIcon.ChevronDown,
             contentDescription = null,
             tint = colors.inkFaint,
             modifier = Modifier.size(IconSize.Inline),
@@ -583,7 +570,7 @@ private fun TurnDisclosure(
         )
         if (onToggle != null) {
             Icon(
-                imageVector = if (open) Icons.Outlined.ExpandMore else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                icon = if (open) AmuxIcon.ChevronDown else AmuxIcon.ChevronRight,
                 contentDescription = null,
                 tint = ink,
                 modifier = Modifier.size(IconSize.Small),

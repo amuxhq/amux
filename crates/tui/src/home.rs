@@ -19,6 +19,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use sha2::{Digest, Sha256};
+pub use ui_runtime::HeldFile;
 use ui_state::{ActivityKind, AgentKey, Connection, DeleteWarning, FleetState};
 use ui_view::{
     ActivityLine, ExitCause, FleetRow, FleetSection, FleetView, Offline, Reach, RowState,
@@ -33,15 +34,6 @@ use crate::hosts;
 use crate::setup::{Item as Setting, Pick, Picker, Setup};
 use crate::text::{self, pad_to, push};
 use crate::theme::Theme;
-
-/// A file on a new agent's draft. Files are stored in their agent's
-/// directory, and this agent does not exist yet, so the draft holds the
-/// bytes until it does.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HeldFile {
-    pub blob: wire::BlobRef,
-    pub bytes: Vec<u8>,
-}
 
 /// What a fleet key asks the event loop to do.
 #[derive(Clone, Debug, PartialEq)]

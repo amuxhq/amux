@@ -82,7 +82,8 @@ fn a_turns_subagents_fold_into_one_row_with_where_they_stand() {
     );
     // The calls fold under the group: none draws its own row.
     assert!(!screen.contains("Running subagent"), "{screen}");
-    assert!(screen.contains("3 subagents working"), "{screen}");
+    // The group's row says they work, so no line under it says it again.
+    assert!(!screen.contains("3 subagents working"), "{screen}");
 
     let family = finished();
     let screen = chat_screen(&mut parent_view(&family), &family.state, &family);

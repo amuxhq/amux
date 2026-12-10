@@ -493,69 +493,6 @@ android_prebuilt_aar(
     visibility = ["PUBLIC"],
 )
 
-# androidx.compose.material:material-icons-core:1.7.8
-java_library(
-    name = "androidx.compose.material_material-icons-core",
-    exported_deps = [
-        ":androidx.compose.material_material-icons-core-android",
-        ":androidx.compose.ui_ui",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# androidx.compose.material:material-icons-core-android:1.7.8
-remote_file(
-    name = "androidx.compose.material_material-icons-core-android-file",
-    url = "https://maven.google.com/androidx/compose/material/material-icons-core-android/1.7.8/material-icons-core-android-1.7.8.aar",
-    sha256 = "332c06b25e662cc417fb087e76b8faa5cb249f4992ffa3360084a3d4ab882284",
-    size_bytes = 823515,
-    out = "material-icons-core-android-1.7.8.aar",
-    visibility = ["PUBLIC"],
-)
-
-android_prebuilt_aar(
-    name = "androidx.compose.material_material-icons-core-android",
-    aar = ":androidx.compose.material_material-icons-core-android-file",
-    maven_coords = "androidx.compose.material:material-icons-core-android:1.7.8",
-    deps = [
-        ":androidx.compose.ui_ui-android",
-        ":org.jetbrains.kotlin_kotlin-stdlib",
-        ":org.jetbrains.kotlin_kotlin-stdlib-common",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# androidx.compose.material:material-icons-extended:1.7.8
-java_library(
-    name = "androidx.compose.material_material-icons-extended",
-    exported_deps = [
-        ":androidx.compose.material_material-icons-core",
-        ":androidx.compose.material_material-icons-extended-android",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# androidx.compose.material:material-icons-extended-android:1.7.8
-remote_file(
-    name = "androidx.compose.material_material-icons-extended-android-file",
-    url = "https://maven.google.com/androidx/compose/material/material-icons-extended-android/1.7.8/material-icons-extended-android-1.7.8.aar",
-    sha256 = "64e86269f1106848981dd76f0046f81b46f3bd92efb22645de8fd044c0402b61",
-    size_bytes = 35720998,
-    out = "material-icons-extended-android-1.7.8.aar",
-    visibility = ["PUBLIC"],
-)
-
-android_prebuilt_aar(
-    name = "androidx.compose.material_material-icons-extended-android",
-    aar = ":androidx.compose.material_material-icons-extended-android-file",
-    maven_coords = "androidx.compose.material:material-icons-extended-android:1.7.8",
-    deps = [
-        ":androidx.compose.material_material-icons-core-android",
-        ":org.jetbrains.kotlin_kotlin-stdlib-common",
-    ],
-    visibility = ["PUBLIC"],
-)
-
 # androidx.compose.material:material-ripple:1.8.1
 java_library(
     name = "androidx.compose.material_material-ripple",
@@ -5359,12 +5296,6 @@ alias(
 alias(
     name = "androidx-compose-foundation",
     actual = ":androidx.compose.foundation_foundation",
-    visibility = ["PUBLIC"],
-)
-
-alias(
-    name = "androidx-compose-material-icons-extended",
-    actual = ":androidx.compose.material_material-icons-extended",
     visibility = ["PUBLIC"],
 )
 

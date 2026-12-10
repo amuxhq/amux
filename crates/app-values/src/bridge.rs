@@ -1,6 +1,6 @@
 //! Step outputs, lifecycle events, async act results, and errors crossing the UniFFI bridge.
 
-use ui_state::{AgentKey, DeleteWarning};
+use ui_state::DeleteWarning;
 use ui_view::{FilePage, Overview, ReviewPage};
 use wire::{BlobRef, ByteKey, Catalogue};
 
@@ -8,7 +8,7 @@ use crate::{
     ActOutcome, Bearer, ChatDelta, CommandOutcome, Directories, FleetDelta, MachineSettings,
     OnboardingState, PageOutcome, PairingStatusView, PairingWindowView, PendingPair, ProfileView,
     ReportSent, ReviewOutcome, Roster, SendOutcome, SignInCodeView, SignInOfferOutcome,
-    SignInOfferView,
+    SignInOfferView, StartedAgent,
 };
 
 /// Error returned by fallible bridge operations.
@@ -155,7 +155,7 @@ pub enum ActResult {
     Onboarding(OnboardingState),
     PairingWindow(PairingWindowView),
     Roster(Roster),
-    AgentKey(AgentKey),
+    Started(StartedAgent),
     Directories(Directories),
     DeleteWarning(Option<DeleteWarning>),
     Catalogue(Catalogue),

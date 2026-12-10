@@ -81,15 +81,18 @@ fn capture(out: &Path, only: Option<&str>) -> anyhow_free::Result {
             continue;
         }
         index.push_str(&format!("## {}\n\n{}\n\n", story.id, story.shows));
-        for (width, height) in SIZES {
+        let mut sizes = SIZES.to_vec();
+        if story.whole {
+            for (width, _) in &SIZES[..2] {
+                sizes.push((*width, whole_height(&story, *width)?));
+            }
+        }
+        for (width, height) in sizes {
             for (palette, theme) in [
                 ("dark", Theme::dark(ColorMode::TrueColor)),
                 ("light", Theme::light(ColorMode::TrueColor)),
             ] {
-                let mut scene = story.scene();
-                let mut terminal = Terminal::new(TestBackend::new(width, height))?;
-                terminal.draw(|frame| scene.draw(frame, frame.area(), theme))?;
-                let buffer = terminal.backend().buffer().clone();
+                let buffer = drawn(&story, width, height, theme)?;
                 let stem = format!("{}.{width}x{height}.{palette}", story.id);
                 std::fs::write(
                     out.join(format!("{stem}.txt")),
@@ -106,6 +109,34 @@ fn capture(out: &Path, only: Option<&str>) -> anyhow_free::Result {
     std::fs::write(out.join("index.md"), index)?;
     println!("{count} captures in {}", out.display());
     Ok(())
+}
+
+/// The story drawn at one size.
+fn drawn(
+    story: &Story,
+    width: u16,
+    height: u16,
+    theme: Theme,
+) -> Result<ratatui::buffer::Buffer, Box<dyn std::error::Error>> {
+    let mut scene = story.scene();
+    let mut terminal = Terminal::new(TestBackend::new(width, height))?;
+    terminal.draw(|frame| scene.draw(frame, frame.area(), theme))?;
+    Ok(terminal.backend().buffer().clone())
+}
+
+/// How tall a screen `width` wide must be to hold the whole story: drawn
+/// far taller than it runs, less the blank lead the screen is left with,
+/// but for one blank line.
+fn whole_height(story: &Story, width: u16) -> Result<u16, Box<dyn std::error::Error>> {
+    const TALL: u16 = 2000;
+    let buffer = drawn(story, width, TALL, Theme::dark(ColorMode::TrueColor))?;
+    let blank = |y: u16| (0..width).all(|x| buffer[(x, y)].symbol().trim().is_empty());
+    let (mut longest, mut run) = (0u16, 0u16);
+    for y in 0..TALL {
+        run = if blank(y) { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    Ok(TALL - longest.saturating_sub(1))
 }
 
 // --- browsing ----------------------------------------------------------------

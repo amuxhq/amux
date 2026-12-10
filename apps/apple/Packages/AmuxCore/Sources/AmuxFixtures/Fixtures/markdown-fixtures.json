@@ -81,6 +81,7 @@
             "ordered": false,
             "start": 1,
             "depth": 0,
+            "tight": true,
             "items": [
               {
                 "task": null,
@@ -1212,6 +1213,7 @@
             "ordered": false,
             "start": 1,
             "depth": 0,
+            "tight": true,
             "items": [
               {
                 "task": null,
@@ -1356,6 +1358,7 @@
             "ordered": true,
             "start": 1,
             "depth": 0,
+            "tight": true,
             "items": [
               {
                 "task": null,
@@ -1410,6 +1413,7 @@
             "ordered": true,
             "start": 1,
             "depth": 0,
+            "tight": true,
             "items": [
               {
                 "task": null,
@@ -1464,6 +1468,7 @@
             "ordered": true,
             "start": 1,
             "depth": 0,
+            "tight": true,
             "items": [
               {
                 "task": null,
@@ -1518,6 +1523,7 @@
             "ordered": true,
             "start": 1,
             "depth": 0,
+            "tight": true,
             "items": [
               {
                 "task": null,
@@ -1721,6 +1727,7 @@
             "ordered": false,
             "start": 1,
             "depth": 0,
+            "tight": true,
             "items": [
               {
                 "task": null,
@@ -1745,6 +1752,7 @@
                       "ordered": false,
                       "start": 1,
                       "depth": 1,
+                      "tight": true,
                       "items": [
                         {
                           "task": null,
@@ -1779,6 +1787,7 @@
             "ordered": true,
             "start": 1,
             "depth": 0,
+            "tight": true,
             "items": [
               {
                 "task": null,
@@ -2057,6 +2066,7 @@
             "ordered": true,
             "start": 9,
             "depth": 0,
+            "tight": true,
             "items": [
               {
                 "task": null,
@@ -2111,6 +2121,7 @@
             "ordered": false,
             "start": 1,
             "depth": 0,
+            "tight": true,
             "items": [
               {
                 "task": true,
@@ -2432,6 +2443,2473 @@
           "file": null
         }
       ]
+    }
+  ],
+  "gallery": [
+    {
+      "name": "table-reply",
+      "markdown": {
+        "source": "It works when the frontend reaches the backend through Vite's proxy or through the page's own hostname. It doesn't work when the backend's address is hard-coded as `localhost`.\n\nThe page opens as `http://<agent>.localhost:5173`. What happens next depends on how the frontend calls the backend:\n\n| Frontend calls the backend as | Result |\n| --- | --- |\n| A relative URL (`/api/...`) with Vite proxying it to `localhost:3000` | **Works with no changes.** The browser only talks to 5173. Vite, running on the agent's device, makes the call to 3000 locally. |\n| An address built from the page's hostname (`${location.hostname}:3000`) | **Works.** That becomes `<agent>.localhost:3000`, which goes through the preview's proxy to port 3000 on the agent's device. Nothing needs forwarding. |\n| A hard-coded address (`http://localhost:3000`, often from `VITE_API_URL`) | **Doesn't work.** The request goes to port 3000 on the phone itself. The preview shows the notice, and the fix is one of the two rows above. |\n\nYour caveat about the backend accepting the name needs to be a little wider for the second row:\n\n- **Origin.** Port 5173 calling port 3000 is a cross-origin request, so the backend must allow the origin `http://<agent>.localhost:5173`. The agent's name isn't known in advance, so the backend has to allow any name under `.localhost`, not one fixed name such as `foo.localhost`.\n- **Cookies.** These work without changes. The two ports share cookies, because cookies are scoped by name, not port.\n\nVite's hot reload uses a websocket back to the page's own host and port, so it works in every case.",
+        "blocks": [
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "It works when the frontend reaches the backend through Vite's proxy or through the page's own hostname. It doesn't work when the backend's address is hard-coded as ",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "localhost",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": true,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": ".",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "The page opens as ",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "http://<agent>.localhost:5173",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": true,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": ". What happens next depends on how the frontend calls the backend:",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Table": {
+              "alignments": [
+                "None",
+                "None"
+              ],
+              "header": [
+                [
+                  {
+                    "text": "Frontend calls the backend as",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ],
+                [
+                  {
+                    "text": "Result",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ]
+              ],
+              "rows": [
+                [
+                  [
+                    {
+                      "text": "A relative URL (",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": "/api/...",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": true,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": ") with Vite proxying it to ",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": "localhost:3000",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": true,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "Works with no changes.",
+                      "strong": true,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": " The browser only talks to 5173. Vite, running on the agent's device, makes the call to 3000 locally.",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "text": "An address built from the page's hostname (",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": "${location.hostname}:3000",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": true,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": ")",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "Works.",
+                      "strong": true,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": " That becomes ",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": "<agent>.localhost:3000",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": true,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": ", which goes through the preview's proxy to port 3000 on the agent's device. Nothing needs forwarding.",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "text": "A hard-coded address (",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": "http://localhost:3000",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": true,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": ", often from ",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": "VITE_API_URL",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": true,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": ")",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "Doesn't work.",
+                      "strong": true,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": " The request goes to port 3000 on the phone itself. The preview shows the notice, and the fix is one of the two rows above.",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "Your caveat about the backend accepting the name needs to be a little wider for the second row:",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "List": {
+              "ordered": false,
+              "start": 1,
+              "depth": 0,
+              "tight": true,
+              "items": [
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "Origin.",
+                            "strong": true,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          },
+                          {
+                            "text": " Port 5173 calling port 3000 is a cross-origin request, so the backend must allow the origin ",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          },
+                          {
+                            "text": "http://<agent>.localhost:5173",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": true,
+                            "link": null,
+                            "file": null
+                          },
+                          {
+                            "text": ". The agent's name isn't known in advance, so the backend has to allow any name under ",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          },
+                          {
+                            "text": ".localhost",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": true,
+                            "link": null,
+                            "file": null
+                          },
+                          {
+                            "text": ", not one fixed name such as ",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          },
+                          {
+                            "text": "foo.localhost",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": true,
+                            "link": null,
+                            "file": null
+                          },
+                          {
+                            "text": ".",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "Cookies.",
+                            "strong": true,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          },
+                          {
+                            "text": " These work without changes. The two ports share cookies, because cookies are scoped by name, not port.",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "Vite's hot reload uses a websocket back to the page's own host and port, so it works in every case.",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "inline",
+      "markdown": {
+        "source": "Plain words, **strong words**, *emphasis*, ***both at once***, ~~struck out~~ and `inline code` sit in one paragraph. A link to [the docs](https://amux.sh/docs), a bare address https://amux.sh/docs/guide, and a file, `crates/relay/src/dial.rs:42`, each read differently. **A strong lead with `code` inside it.** *An aside with `code` and a [link](https://amux.sh) in it.*\n\nA long token wraps where it must: `crates/ui-view/src/markdown/tests.rs::a_soft_break_in_a_file_is_a_space`, and so does `${location.hostname}:3000` beside it.",
+        "blocks": [
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "Plain words, ",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "strong words",
+                  "strong": true,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": ", ",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "emphasis",
+                  "strong": false,
+                  "emphasis": true,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": ", ",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "both at once",
+                  "strong": true,
+                  "emphasis": true,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": ", ",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "struck out",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": true,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": " and ",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "inline code",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": true,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": " sit in one paragraph. A link to ",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "the docs",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": "https://amux.sh/docs",
+                  "file": null
+                },
+                {
+                  "text": ", a bare address ",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "https://amux.sh/docs/guide",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": "https://amux.sh/docs/guide",
+                  "file": null
+                },
+                {
+                  "text": ", and a file, ",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "crates/relay/src/dial.rs:42",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": true,
+                  "link": null,
+                  "file": {
+                    "path": "crates/relay/src/dial.rs",
+                    "line": 42,
+                    "last_line": null
+                  }
+                },
+                {
+                  "text": ", each read differently. ",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "A strong lead with ",
+                  "strong": true,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "code",
+                  "strong": true,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": true,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": " inside it.",
+                  "strong": true,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": " ",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "An aside with ",
+                  "strong": false,
+                  "emphasis": true,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "code",
+                  "strong": false,
+                  "emphasis": true,
+                  "strikethrough": false,
+                  "code": true,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": " and a ",
+                  "strong": false,
+                  "emphasis": true,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "link",
+                  "strong": false,
+                  "emphasis": true,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": "https://amux.sh",
+                  "file": null
+                },
+                {
+                  "text": " in it.",
+                  "strong": false,
+                  "emphasis": true,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "A long token wraps where it must: ",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "crates/ui-view/src/markdown/tests.rs::a_soft_break_in_a_file_is_a_space",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": true,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": ", and so does ",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "${location.hostname}:3000",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": true,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": " beside it.",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "lines",
+      "markdown": {
+        "source": "Agents often write one thing to a line:\nChecked the relay logs.\nFound the dropped hello at 09:14:07.\nRetried with the settle wait; it passes.\n\nA second paragraph comes after a blank line.",
+        "blocks": [
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "Agents often write one thing to a line:\nChecked the relay logs.\nFound the dropped hello at 09:14:07.\nRetried with the settle wait; it passes.",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "A second paragraph comes after a blank line.",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "headings",
+      "markdown": {
+        "source": "# Grouping the changed files\n\nThe overview now lists files under their folders.\n\n## What changed\n\nFolders come after root files.\n\n### Next\n\nDraw the headings.\n\n#### Fourth level\n\nRarely used, but it happens.\n\n##### Fifth level\n\n###### Sixth level\n\nThe end.",
+        "blocks": [
+          {
+            "Heading": {
+              "level": 1,
+              "text": [
+                {
+                  "text": "Grouping the changed files",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "The overview now lists files under their folders.",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Heading": {
+              "level": 2,
+              "text": [
+                {
+                  "text": "What changed",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "Folders come after root files.",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Heading": {
+              "level": 3,
+              "text": [
+                {
+                  "text": "Next",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "Draw the headings.",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Heading": {
+              "level": 4,
+              "text": [
+                {
+                  "text": "Fourth level",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "Rarely used, but it happens.",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Heading": {
+              "level": 5,
+              "text": [
+                {
+                  "text": "Fifth level",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Heading": {
+              "level": 6,
+              "text": [
+                {
+                  "text": "Sixth level",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "The end.",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "lists",
+      "markdown": {
+        "source": "Three steps:\n\n1. Split the read path.\n2. Run the spec suite.\n3. Land it.\n\n- **Folders** come after root files\n- `crates/tui/src/chat/pane.rs` draws the headings\n  - nested once\n    - nested twice, with a line long enough that it has to wrap onto a second line under its own text\n- *Renames* keep their old path\n\n9. Nine\n10. Ten\n11. Eleven\n\n- [x] Write the parser\n- [ ] Port the clients\n- [ ] Draw the gallery on every client\n\nA loose list:\n\n- A loose list item with two paragraphs.\n\n  Its second paragraph is part of the same item.\n\n- The next item, with a code block:\n\n  ```sh\n  just mac storybook capture --out /tmp/stories\n  ```\n\n- And one with a quote:\n\n  > Keep surfaces neutral.",
+        "blocks": [
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "Three steps:",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "List": {
+              "ordered": true,
+              "start": 1,
+              "depth": 0,
+              "tight": true,
+              "items": [
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "Split the read path.",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "Run the spec suite.",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "Land it.",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "List": {
+              "ordered": false,
+              "start": 1,
+              "depth": 0,
+              "tight": true,
+              "items": [
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "Folders",
+                            "strong": true,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          },
+                          {
+                            "text": " come after root files",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "crates/tui/src/chat/pane.rs",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": true,
+                            "link": null,
+                            "file": {
+                              "path": "crates/tui/src/chat/pane.rs",
+                              "line": null,
+                              "last_line": null
+                            }
+                          },
+                          {
+                            "text": " draws the headings",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "List": {
+                        "ordered": false,
+                        "start": 1,
+                        "depth": 1,
+                        "tight": true,
+                        "items": [
+                          {
+                            "task": null,
+                            "blocks": [
+                              {
+                                "Paragraph": {
+                                  "text": [
+                                    {
+                                      "text": "nested once",
+                                      "strong": false,
+                                      "emphasis": false,
+                                      "strikethrough": false,
+                                      "code": false,
+                                      "link": null,
+                                      "file": null
+                                    }
+                                  ]
+                                }
+                              },
+                              {
+                                "List": {
+                                  "ordered": false,
+                                  "start": 1,
+                                  "depth": 2,
+                                  "tight": true,
+                                  "items": [
+                                    {
+                                      "task": null,
+                                      "blocks": [
+                                        {
+                                          "Paragraph": {
+                                            "text": [
+                                              {
+                                                "text": "nested twice, with a line long enough that it has to wrap onto a second line under its own text",
+                                                "strong": false,
+                                                "emphasis": false,
+                                                "strikethrough": false,
+                                                "code": false,
+                                                "link": null,
+                                                "file": null
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "Renames",
+                            "strong": false,
+                            "emphasis": true,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          },
+                          {
+                            "text": " keep their old path",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "List": {
+              "ordered": true,
+              "start": 9,
+              "depth": 0,
+              "tight": true,
+              "items": [
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "Nine",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "Ten",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "Eleven",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "List": {
+              "ordered": false,
+              "start": 1,
+              "depth": 0,
+              "tight": true,
+              "items": [
+                {
+                  "task": true,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "Write the parser",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "task": false,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "Port the clients",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "task": false,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "Draw the gallery on every client",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "A loose list:",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "List": {
+              "ordered": false,
+              "start": 1,
+              "depth": 0,
+              "tight": false,
+              "items": [
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "A loose list item with two paragraphs.",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "Its second paragraph is part of the same item.",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "The next item, with a code block:",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "Code": {
+                        "language": "sh",
+                        "code": "just mac storybook capture --out /tmp/stories",
+                        "closed": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "And one with a quote:",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "Quote": {
+                        "blocks": [
+                          {
+                            "Paragraph": {
+                              "text": [
+                                {
+                                  "text": "Keep surfaces neutral.",
+                                  "strong": false,
+                                  "emphasis": false,
+                                  "strikethrough": false,
+                                  "code": false,
+                                  "link": null,
+                                  "file": null
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "quotes",
+      "markdown": {
+        "source": "> The retry only fires when the socket closes cleanly.\n>\n> A second paragraph in the quote, with **bold**, `code` and a list:\n>\n> - one\n> - two\n>\n> > A quote inside the quote.\n\nOh **really**?",
+        "blocks": [
+          {
+            "Quote": {
+              "blocks": [
+                {
+                  "Paragraph": {
+                    "text": [
+                      {
+                        "text": "The retry only fires when the socket closes cleanly.",
+                        "strong": false,
+                        "emphasis": false,
+                        "strikethrough": false,
+                        "code": false,
+                        "link": null,
+                        "file": null
+                      }
+                    ]
+                  }
+                },
+                {
+                  "Paragraph": {
+                    "text": [
+                      {
+                        "text": "A second paragraph in the quote, with ",
+                        "strong": false,
+                        "emphasis": false,
+                        "strikethrough": false,
+                        "code": false,
+                        "link": null,
+                        "file": null
+                      },
+                      {
+                        "text": "bold",
+                        "strong": true,
+                        "emphasis": false,
+                        "strikethrough": false,
+                        "code": false,
+                        "link": null,
+                        "file": null
+                      },
+                      {
+                        "text": ", ",
+                        "strong": false,
+                        "emphasis": false,
+                        "strikethrough": false,
+                        "code": false,
+                        "link": null,
+                        "file": null
+                      },
+                      {
+                        "text": "code",
+                        "strong": false,
+                        "emphasis": false,
+                        "strikethrough": false,
+                        "code": true,
+                        "link": null,
+                        "file": null
+                      },
+                      {
+                        "text": " and a list:",
+                        "strong": false,
+                        "emphasis": false,
+                        "strikethrough": false,
+                        "code": false,
+                        "link": null,
+                        "file": null
+                      }
+                    ]
+                  }
+                },
+                {
+                  "List": {
+                    "ordered": false,
+                    "start": 1,
+                    "depth": 0,
+                    "tight": true,
+                    "items": [
+                      {
+                        "task": null,
+                        "blocks": [
+                          {
+                            "Paragraph": {
+                              "text": [
+                                {
+                                  "text": "one",
+                                  "strong": false,
+                                  "emphasis": false,
+                                  "strikethrough": false,
+                                  "code": false,
+                                  "link": null,
+                                  "file": null
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "task": null,
+                        "blocks": [
+                          {
+                            "Paragraph": {
+                              "text": [
+                                {
+                                  "text": "two",
+                                  "strong": false,
+                                  "emphasis": false,
+                                  "strikethrough": false,
+                                  "code": false,
+                                  "link": null,
+                                  "file": null
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "Quote": {
+                    "blocks": [
+                      {
+                        "Paragraph": {
+                          "text": [
+                            {
+                              "text": "A quote inside the quote.",
+                              "strong": false,
+                              "emphasis": false,
+                              "strikethrough": false,
+                              "code": false,
+                              "link": null,
+                              "file": null
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "Oh ",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "really",
+                  "strong": true,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                },
+                {
+                  "text": "?",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "tables",
+      "markdown": {
+        "source": "| Crate | Role | Lines | Tests |\n| :--- | :---: | ---: | ---: |\n| app-bridge | Shared runtime | 12,480 | 314 |\n| app-jni | Android JNI | 2,107 | 41 |\n| relay | Packet forwarding | 8,920 | 1,204 |\n\n| Setting | Default | What it does |\n| --- | --- | --- |\n| `releases_url` | `https://amux.sh/releases` | Where the supervisor looks for a newer amux. A host that cannot reach it keeps the version it has. |\n| `channel` | `stable` | Which feed to follow: **stable**, *beta* or ~~nightly~~. |\n| `relay` |  | Empty means the account's relay. |\n\n| A | B | C | D | E | F | G |\n| --- | --- | --- | --- | --- | --- | --- |\n| one | two | three | four | five | six | seven |",
+        "blocks": [
+          {
+            "Table": {
+              "alignments": [
+                "Left",
+                "Center",
+                "Right",
+                "Right"
+              ],
+              "header": [
+                [
+                  {
+                    "text": "Crate",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ],
+                [
+                  {
+                    "text": "Role",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ],
+                [
+                  {
+                    "text": "Lines",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ],
+                [
+                  {
+                    "text": "Tests",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ]
+              ],
+              "rows": [
+                [
+                  [
+                    {
+                      "text": "app-bridge",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "Shared runtime",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "12,480",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "314",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "text": "app-jni",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "Android JNI",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "2,107",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "41",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "text": "relay",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "Packet forwarding",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "8,920",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "1,204",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "Table": {
+              "alignments": [
+                "None",
+                "None",
+                "None"
+              ],
+              "header": [
+                [
+                  {
+                    "text": "Setting",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ],
+                [
+                  {
+                    "text": "Default",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ],
+                [
+                  {
+                    "text": "What it does",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ]
+              ],
+              "rows": [
+                [
+                  [
+                    {
+                      "text": "releases_url",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": true,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "https://amux.sh/releases",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": true,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "Where the supervisor looks for a newer amux. A host that cannot reach it keeps the version it has.",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "text": "channel",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": true,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "stable",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": true,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "Which feed to follow: ",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": "stable",
+                      "strong": true,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": ", ",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": "beta",
+                      "strong": false,
+                      "emphasis": true,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": " or ",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": "nightly",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": true,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    },
+                    {
+                      "text": ".",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "text": "relay",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": true,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [],
+                  [
+                    {
+                      "text": "Empty means the account's relay.",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "Table": {
+              "alignments": [
+                "None",
+                "None",
+                "None",
+                "None",
+                "None",
+                "None",
+                "None"
+              ],
+              "header": [
+                [
+                  {
+                    "text": "A",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ],
+                [
+                  {
+                    "text": "B",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ],
+                [
+                  {
+                    "text": "C",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ],
+                [
+                  {
+                    "text": "D",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ],
+                [
+                  {
+                    "text": "E",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ],
+                [
+                  {
+                    "text": "F",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ],
+                [
+                  {
+                    "text": "G",
+                    "strong": false,
+                    "emphasis": false,
+                    "strikethrough": false,
+                    "code": false,
+                    "link": null,
+                    "file": null
+                  }
+                ]
+              ],
+              "rows": [
+                [
+                  [
+                    {
+                      "text": "one",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "two",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "three",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "four",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "five",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "six",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ],
+                  [
+                    {
+                      "text": "seven",
+                      "strong": false,
+                      "emphasis": false,
+                      "strikethrough": false,
+                      "code": false,
+                      "link": null,
+                      "file": null
+                    }
+                  ]
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "code",
+      "markdown": {
+        "source": "A short block:\n\n```rust\nfn group(files: &[File]) -> Vec<Folder> {\n    todo!(\"sort by folder\")\n}\n```\n\nOne with no language and a line much longer than the column it sits in, which has to scroll sideways rather than wrap:\n\n```\n2026-12-07T09:14:07Z relay::link hello 14 sent, waiting for the acknowledgement from the dialling host before the deadline\n```\n\n```diff\n-      Code::NotFound => \"no such host\",\n+      _ => \"could not pair, check the code\",\n```\n\n---\n\nA rule above parts this from the blocks before it.",
+        "blocks": [
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "A short block:",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Code": {
+              "language": "rust",
+              "code": "fn group(files: &[File]) -> Vec<Folder> {\n    todo!(\"sort by folder\")\n}",
+              "closed": true
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "One with no language and a line much longer than the column it sits in, which has to scroll sideways rather than wrap:",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Code": {
+              "language": "",
+              "code": "2026-12-07T09:14:07Z relay::link hello 14 sent, waiting for the acknowledgement from the dialling host before the deadline",
+              "closed": true
+            }
+          },
+          {
+            "Code": {
+              "language": "diff",
+              "code": "-      Code::NotFound => \"no such host\",\n+      _ => \"could not pair, check the code\",",
+              "closed": true
+            }
+          },
+          "Rule",
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "A rule above parts this from the blocks before it.",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "file-wrapped",
+      "markdown": {
+        "source": "# iPhone app\n\n*How the iPhone app is put together.*\n\nThe iPhone app is native SwiftUI, iPhone only, with iOS 26.0 as its minimum.\n\nIt is a full amux installation in its own process: the daemon runs in the\napp, with one profile per account, and the chats and fleet are read from\nthat in-process runtime through the same services and the same client\nlibrary the terminal uses over a socket. The phone runs no agents of its own.\nIt pairs with the machines that do, reaches them directly on the local network\nor through the relay.\n\nA line that ends in a backslash\\\nbreaks there, as a hard break does.\n\n- A list item written\n  over two lines.\n- The next item.",
+        "blocks": [
+          {
+            "Heading": {
+              "level": 1,
+              "text": [
+                {
+                  "text": "iPhone app",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "How the iPhone app is put together.",
+                  "strong": false,
+                  "emphasis": true,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "The iPhone app is native SwiftUI, iPhone only, with iOS 26.0 as its minimum.",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "It is a full amux installation in its own process: the daemon runs in the app, with one profile per account, and the chats and fleet are read from that in-process runtime through the same services and the same client library the terminal uses over a socket. The phone runs no agents of its own. It pairs with the machines that do, reaches them directly on the local network or through the relay.",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "Paragraph": {
+              "text": [
+                {
+                  "text": "A line that ends in a backslash\nbreaks there, as a hard break does.",
+                  "strong": false,
+                  "emphasis": false,
+                  "strikethrough": false,
+                  "code": false,
+                  "link": null,
+                  "file": null
+                }
+              ]
+            }
+          },
+          {
+            "List": {
+              "ordered": false,
+              "start": 1,
+              "depth": 0,
+              "tight": true,
+              "items": [
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "A list item written over two lines.",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "task": null,
+                  "blocks": [
+                    {
+                      "Paragraph": {
+                        "text": [
+                          {
+                            "text": "The next item.",
+                            "strong": false,
+                            "emphasis": false,
+                            "strikethrough": false,
+                            "code": false,
+                            "link": null,
+                            "file": null
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
     }
   ]
 }

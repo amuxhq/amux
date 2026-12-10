@@ -70,10 +70,14 @@ object MarkdownFixtures {
     private data class MarkdownDto(val source: String, val blocks: List<JsonElement>)
 
     @Serializable
+    private data class ShownDto(val name: String, val markdown: MarkdownDto)
+
+    @Serializable
     private data class FileDto(
         val finished: List<MarkdownDto>,
         val streaming: List<MarkdownDto>,
         val labels: List<LabelDto>,
+        val gallery: List<ShownDto> = emptyList(),
     )
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -116,6 +120,7 @@ object MarkdownFixtures {
                 ordered = p.getValue("ordered").jsonPrimitive.boolean,
                 start = p.getValue("start").jsonPrimitive.long.toULong(),
                 depth = p.getValue("depth").jsonPrimitive.long.toUInt(),
+                tight = p.getValue("tight").jsonPrimitive.boolean,
                 items = p.getValue("items").jsonArray.map(::decodeItem),
             )
         }
@@ -156,6 +161,12 @@ object MarkdownFixtures {
     private val finished by lazy { file.finished.associate { it.source to it.toValue() } }
     private val streaming by lazy { file.streaming.associate { it.source to it.toValue() } }
     private val labels by lazy { file.labels.associate { it.source to it.runs.map(InlineRunDto::toValue) } }
+
+    /**
+     * The markdown gallery: every form a reply or a file can take, by name
+     * and in order, for a screen that draws them all.
+     */
+    val gallery: List<Pair<String, Markdown>> by lazy { file.gallery.map { it.name to it.markdown.toValue() } }
 
     /** [source] parsed; [streaming] for text still being written. A text not listed fails, naming the list. */
     fun parsed(source: String, streaming: Boolean = false): Markdown =

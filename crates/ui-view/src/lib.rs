@@ -79,7 +79,8 @@ pub use form::{
 pub use inputs::{Act, act_input, create_request};
 pub use live::{LiveRow, live_row, newest_row};
 pub use markdown::{
-    InlineRun, Markdown, ProseBlock, ProseItem, TableAlign, inline_runs, runs_text,
+    GALLERY, InlineRun, Markdown, ProseBlock, ProseItem, TableAlign, gallery, inline_runs,
+    runs_text,
 };
 pub use onboarding::{OnboardingView, SetupRun, SetupStep, next_step, onboarding_view, step_open};
 pub use overview::{

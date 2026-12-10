@@ -27,7 +27,7 @@ enum MacFeedTypography {
     static let smallMono = Faces.mono(.small)
     static let heading1Font = Faces.ui(.proseHeading, weight: .semibold)
     static let heading2Font = Faces.ui(.proseSubheading, weight: .semibold)
-    static let heading3Font = Faces.ui(.prose, weight: .semibold)
+    static let heading3Font = Faces.ui(.proseHeading3, weight: .semibold)
     static let metaItalicFont = Faces.ui(.meta, italic: true)
     static let proseDigitFont = Faces.ui(.prose, digits: true)
     static let stepDigitFont = Faces.ui(.row, digits: true)
@@ -49,16 +49,13 @@ enum MacFeedTypography {
             heading1Font: heading1Font,
             heading2Font: heading2Font,
             heading3Font: heading3Font,
+            markerFont: proseDigitFont,
             ink: quiet ? Palette.nsTextSecondary : Palette.nsProse,
             headingInk: Palette.nsText,
             secondaryInk: Palette.nsTextSecondary,
             tertiaryInk: Palette.nsTextTertiary,
             codeInk: quiet ? Palette.nsProse : Palette.nsTextSecondary,
             linkColor: nil,
-            lineSpacing: 6,
-            blockSpacing: 10,
-            listItemSpacing: 4,
-            headingTopSpacing: 6,
             underlineLinks: true)
     }
 }
@@ -215,8 +212,11 @@ final class MacSelectableTextView: NSTextView {
         tkStorage.containsAttachments ? [.string] : super.writablePasteboardTypes
     }
 
+    /// The words as written: chips as their names, and none of what the
+    /// prose is drawn with to hold a code span together or break a line
+    /// inside its paragraph.
     override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-        guard type == .string, tkStorage.containsAttachments else { return super.writeSelection(to: board, type: type) }
+        guard type == .string else { return super.writeSelection(to: board, type: type) }
         return board.setString(tkStorage.attributedSubstring(from: selectedRange()).wordsWithChips, forType: .string)
     }
 
@@ -602,6 +602,7 @@ private final class MacRichTextSegmentView: NSView {
     private var blocks: [ProseBlock] = []
     private var blockLengths: [Int] = []
     private var quiet = false
+    private var markerColumn: CGFloat?
     private var lastMeasuredWidth: CGFloat = -1
     private var cachedHeight: CGFloat = 0
 
@@ -615,31 +616,27 @@ private final class MacRichTextSegmentView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
-    func configure(blocks newBlocks: [ProseBlock], quiet: Bool) {
-        if quiet != self.quiet {
+    func configure(blocks newBlocks: [ProseBlock], quiet: Bool, markerColumn: CGFloat?) {
+        let theme = MacFeedTypography.proseTheme(quiet: quiet)
+        if quiet != self.quiet || markerColumn != self.markerColumn || blocks.isEmpty {
             self.quiet = quiet
+            self.markerColumn = markerColumn
             self.blocks = newBlocks
-            let built = NativeText.richText(newBlocks, theme: MacFeedTypography.proseTheme(quiet: quiet))
+            let built = NativeText.richText(newBlocks, theme: theme, markerColumn: markerColumn)
             textView.setAttributedText(built.text)
             blockLengths = built.blockLengths
             lastMeasuredWidth = -1
             return
         }
         guard newBlocks != blocks else { return }
-        let theme = MacFeedTypography.proseTheme(quiet: quiet)
-        if blocks.isEmpty {
-            let built = NativeText.richText(newBlocks, theme: theme)
-            textView.setAttributedText(built.text)
-            blockLengths = built.blockLengths
-        } else {
-            blockLengths = textView.updateStorage { storage in
-                NativeText.updateRichText(
-                    storage: storage,
-                    oldBlocks: blocks,
-                    oldLengths: blockLengths,
-                    newBlocks: newBlocks,
-                    theme: theme)
-            }
+        blockLengths = textView.updateStorage { storage in
+            NativeText.updateRichText(
+                storage: storage,
+                oldBlocks: blocks,
+                oldLengths: blockLengths,
+                newBlocks: newBlocks,
+                theme: theme,
+                markerColumn: markerColumn)
         }
         blocks = newBlocks
         lastMeasuredWidth = -1
@@ -662,14 +659,18 @@ private final class MacRichTextSegmentView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         guard !blocks.isEmpty else { return }
-        let built = NativeText.richText(blocks, theme: MacFeedTypography.proseTheme(quiet: quiet))
+        let built = NativeText.richText(
+            blocks, theme: MacFeedTypography.proseTheme(quiet: quiet), markerColumn: markerColumn)
         textView.setAttributedText(built.text)
         blockLengths = built.blockLengths
     }
 }
 
-/// Native fenced code block: rounded inset container, language + Copy header,
-/// horizontal scroll view, and single-pass UTF-8 span syntax highlighting.
+/// Native fenced code block: rounded inset container, horizontal scroll
+/// view, and single-pass UTF-8 span syntax highlighting. A block that names
+/// its language has a header with the language and Copy; one that names
+/// none has only Copy, floating in its top corner, so a one-line snippet is
+/// not half header.
 @MainActor
 private final class MacCodeBlockView: MacWellView {
     private let headerLabel = makeLabel(font: MacFeedTypography.metaFont, color: Palette.nsTextTertiary)
@@ -678,13 +679,16 @@ private final class MacCodeBlockView: MacWellView {
     private let textView = MacSelectableTextView()
     private var highlightState = CodeBlockHighlightState()
     private var codeText: String = ""
+    private var named = false
     private var highlightTask: Task<Void, Never>?
     private var copyResetTask: Task<Void, Never>?
     private var contentSize: NSSize = .zero
 
     private static let headerHeight: CGFloat = 26
     private static let padH: CGFloat = 12
-    private static let padTop: CGFloat = 2
+    /// Above the code under a header, and at the top of a block without one.
+    private static let padUnderHeader: CGFloat = 2
+    private static let padBare: CGFloat = 10
     private static let padBottom: CGFloat = 10
 
     init() {
@@ -707,8 +711,8 @@ private final class MacCodeBlockView: MacWellView {
         scrollView.documentView = textView
 
         addSubview(headerLabel)
-        addSubview(copyButton)
         addSubview(scrollView)
+        addSubview(copyButton)
     }
 
     deinit {
@@ -729,6 +733,11 @@ private final class MacCodeBlockView: MacWellView {
 
     func configure(language: String?, text: String, streaming: Bool, highlighting: CodeHighlighting) {
         headerLabel.stringValue = language ?? ""
+        if named != (language != nil) {
+            named = language != nil
+            needsLayout = true
+        }
+        headerLabel.isHidden = !named
         let plan = highlightState.prepare(
             language: language, text: text, streaming: streaming, highlighting: highlighting)
         if plan.unchanged { return }
@@ -762,8 +771,11 @@ private final class MacCodeBlockView: MacWellView {
         if bounds.width > 0 { layout() }
     }
 
+    private var top: CGFloat { named ? Self.headerHeight : 0 }
+    private var padTop: CGFloat { named ? Self.padUnderHeader : Self.padBare }
+
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
-        Self.headerHeight + Self.padTop + max(16, contentSize.height) + Self.padBottom
+        top + padTop + max(16, contentSize.height) + Self.padBottom
     }
 
     override func layout() {
@@ -771,14 +783,16 @@ private final class MacCodeBlockView: MacWellView {
         let w = bounds.width
         let copyWidth: CGFloat = copyButton.title.isEmpty ? 28 : 66
         headerLabel.frame = CGRect(x: Self.padH, y: 5, width: max(0, w - Self.padH - copyWidth - 8), height: 16)
-        copyButton.frame = CGRect(x: max(0, w - copyWidth - 4), y: 2, width: copyWidth, height: 22)
+        copyButton.frame = CGRect(x: max(0, w - copyWidth - 4), y: named ? 2 : 4, width: copyWidth, height: 22)
 
         let codeH = max(16, contentSize.height)
-        let scrollY = Self.headerHeight
-        let scrollH = Self.padTop + codeH + Self.padBottom
-        scrollView.frame = CGRect(x: 0, y: scrollY, width: w, height: scrollH)
-        let docW = max(w, contentSize.width + Self.padH * 2)
-        textView.textContainerInset = NSSize(width: Self.padH, height: Self.padTop)
+        let scrollH = padTop + codeH + Self.padBottom
+        // Without a header Copy stands beside the code's first line, so the
+        // code scrolls in the room left of it and never runs under it.
+        let shown = named ? w : max(0, w - copyWidth - 14)
+        scrollView.frame = CGRect(x: 0, y: top, width: shown, height: scrollH)
+        let docW = max(shown, contentSize.width + Self.padH * 2)
+        textView.textContainerInset = NSSize(width: Self.padH, height: padTop)
         textView.frame = CGRect(x: 0, y: 0, width: docW, height: scrollH)
     }
 
@@ -808,20 +822,47 @@ private final class MacCodeBlockView: MacWellView {
     }
 }
 
-/// Native markdown table view (meta font, aligned columns, header divider).
+/// A markdown table (docs/PROSE.md): open, in the table's step of the
+/// prose face, its header over a firm rule and its rows parted by faint
+/// ones. Columns are as wide as what they hold needs; a table wider than
+/// the room scrolls sideways.
 @MainActor
 private final class MacTableBlockView: NSView {
-    private var alignments: [TableAlign] = []
-    private var headerCells: [MacSelectableTextView] = []
-    private var bodyRows: [[MacSelectableTextView]] = []
-    private let divider = MacColorView(color: Palette.nsLine)
+    private struct Cell {
+        let view: MacSelectableTextView
+        let text: NSAttributedString
+        let least: CGFloat
+        let most: CGFloat
+
+        /// Sets the cell's words for a column `width` wide: held together
+        /// where they fit, broken where the text engine would where not.
+        @MainActor func fit(_ width: CGFloat) {
+            let fitted = least > width + 0.5 ? NativeText.unjoined(text) : text
+            if view.string != fitted.string { view.setAttributedText(fitted) }
+        }
+    }
+
+    private let scrollView = MacCodeScrollView()
+    private let page = MacFlippedView()
+    private var header: [Cell] = []
+    private var rows: [[Cell]] = []
+    private let headerRule = MacColorView(color: Palette.nsRule)
+    private var rowRules: [MacColorView] = []
     private var lastData: ([TableAlign], [[InlineRun]], [[[InlineRun]]])?
+    private var theme = MacFeedTypography.proseTheme(quiet: false)
 
     override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        addSubview(divider)
+        scrollView.drawsBackground = false
+        scrollView.hasHorizontalScroller = true
+        scrollView.hasVerticalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
+        scrollView.documentView = page
+        page.addSubview(headerRule)
+        addSubview(scrollView)
     }
 
     @available(*, unavailable)
@@ -830,118 +871,145 @@ private final class MacTableBlockView: NSView {
     func configure(alignments: [TableAlign], header: [[InlineRun]], rows: [[[InlineRun]]]) {
         if let last = lastData, last.0 == alignments && last.1 == header && last.2 == rows { return }
         lastData = (alignments, header, rows)
-        self.alignments = alignments
-        for v in headerCells { v.removeFromSuperview() }
-        for r in bodyRows { for v in r { v.removeFromSuperview() } }
-        headerCells.removeAll()
-        bodyRows.removeAll()
+        for cell in self.header { cell.view.removeFromSuperview() }
+        for row in self.rows { for cell in row { cell.view.removeFromSuperview() } }
+        for rule in rowRules { rule.removeFromSuperview() }
 
-        let theme = MacFeedTypography.proseTheme(quiet: false)
-        let metaBold = Faces.ui(.meta, weight: .semibold)
-        let metaReg = MacFeedTypography.metaFont
-
-        func paraStyle(col: Int) -> NSParagraphStyle {
-            let p = NSMutableParagraphStyle()
-            p.lineSpacing = 3
-            let align = col < alignments.count ? alignments[col] : .none
-            switch align {
-            case .center: p.alignment = .center
-            case .right: p.alignment = .right
-            case .left, .none: p.alignment = .left
+        let columns = max(header.count, rows.map(\.count).max() ?? 0)
+        func cell(_ runs: [InlineRun], column: Int, isHeader: Bool) -> Cell {
+            let style = NSMutableParagraphStyle()
+            style.lineSpacing = (theme.lineSpacing * 0.6).rounded()
+            switch column < alignments.count ? alignments[column] : .none {
+            case .center: style.alignment = .center
+            case .right: style.alignment = .right
+            case .left, .none: style.alignment = .left
             }
-            return p
+            let font = isHeader ? theme.tableHeaderFont : theme.tableFont
+            let text = NativeText.inline(
+                runs, font: font,
+                boldFont: isHeader ? font : nil, italicFont: nil, boldItalicFont: nil,
+                ink: isHeader ? Palette.nsText : Palette.nsProse,
+                theme: theme, paragraphStyle: style)
+            let view = MacSelectableTextView()
+            view.setAttributedText(text)
+            page.addSubview(view)
+            let extent = TableLayout.extent(text)
+            return Cell(view: view, text: text, least: extent.least, most: extent.most)
         }
-
-        for (col, runs) in header.enumerated() {
-            let tv = MacSelectableTextView()
-            tv.setAttributedText(NativeText.inline(
-                runs, font: metaBold, boldFont: metaBold, ink: Palette.nsText,
-                theme: theme, paragraphStyle: paraStyle(col: col)))
-            addSubview(tv)
-            headerCells.append(tv)
-        }
-        for row in rows {
-            var views: [MacSelectableTextView] = []
-            for (col, runs) in row.enumerated() {
-                let tv = MacSelectableTextView()
-                tv.setAttributedText(NativeText.inline(
-                    runs, font: metaReg, ink: Palette.nsProse,
-                    theme: theme, paragraphStyle: paraStyle(col: col)))
-                addSubview(tv)
-                views.append(tv)
+        func row(_ cells: [[InlineRun]], isHeader: Bool) -> [Cell] {
+            (0..<columns).map { column in
+                cell(column < cells.count ? cells[column] : [], column: column, isHeader: isHeader)
             }
-            bodyRows.append(views)
+        }
+        self.header = row(header, isHeader: true)
+        self.rows = rows.map { row($0, isHeader: false) }
+        rowRules = (0..<max(0, rows.count - 1)).map { _ in
+            let rule = MacColorView(color: Palette.nsLine)
+            page.addSubview(rule)
+            return rule
         }
         needsLayout = true
     }
 
-    private func computeLayout(forWidth width: CGFloat) -> (colWidths: [CGFloat], headerH: CGFloat, rowHeights: [CGFloat], totalH: CGFloat) {
-        let cols = max(headerCells.count, bodyRows.map(\.count).max() ?? 0)
-        guard cols > 0 else { return ([], 0, [], 0) }
-        let gap: CGFloat = 14
-        let avail = max(1, width - gap * CGFloat(max(0, cols - 1)))
-        let equalW = floor(avail / CGFloat(cols))
-        let colWidths = Array(repeating: equalW, count: cols)
+    private struct Layout {
+        var widths: [CGFloat]
+        var tableWidth: CGFloat
+        var headerHeight: CGFloat
+        var rowHeights: [CGFloat]
+        var height: CGFloat
+    }
 
-        var headerH: CGFloat = 0
-        for (c, tv) in headerCells.enumerated() {
-            headerH = max(headerH, tv.measureHeight(forWidth: colWidths[c]))
-        }
-        var rowHeights: [CGFloat] = []
-        rowHeights.reserveCapacity(bodyRows.count)
-        for row in bodyRows {
-            var rh: CGFloat = 0
-            for (c, tv) in row.enumerated() {
-                rh = max(rh, tv.measureHeight(forWidth: colWidths[c]))
+    private var cached: (width: CGFloat, layout: Layout)?
+
+    private func layout(forWidth width: CGFloat) -> Layout {
+        if let cached, abs(cached.width - width) < 0.25 { return cached.layout }
+        let all = [header] + rows
+        let columns = header.count
+        var least = Array(repeating: CGFloat(0), count: columns)
+        var most = Array(repeating: CGFloat(0), count: columns)
+        for row in all {
+            for (column, cell) in row.enumerated() {
+                least[column] = max(least[column], cell.least)
+                most[column] = max(most[column], cell.most)
             }
-            rowHeights.append(rh)
         }
-        let vGap: CGFloat = 6
-        var totalH = headerH + vGap + 1 + vGap
-        for (i, rh) in rowHeights.enumerated() {
-            totalH += rh + (i < rowHeights.count - 1 ? vGap : 0)
+        let gap = theme.tableColumnGap
+        let widths = TableLayout.columns(least: least, most: most, room: max(1, width), gap: gap)
+        let tableWidth = widths.reduce(0, +) + gap * CGFloat(max(0, columns - 1))
+        func height(_ row: [Cell]) -> CGFloat {
+            row.enumerated().map {
+                $0.element.fit(widths[$0.offset])
+                return $0.element.view.measureHeight(forWidth: max(1, widths[$0.offset]))
+            }.max() ?? 0
         }
-        return (colWidths, headerH, rowHeights, totalH)
+        let headerHeight = height(header)
+        let rowHeights = rows.map(height)
+        let pad = theme.tableRowPadding
+        // Header, a pad, the rule, then each row padded above and below,
+        // with a hairline between rows and nothing under the last.
+        var total = headerHeight + pad + 1
+        for (index, rowHeight) in rowHeights.enumerated() {
+            total += pad + rowHeight + (index < rowHeights.count - 1 ? pad + 1 : 0)
+        }
+        let layout = Layout(
+            widths: widths, tableWidth: tableWidth, headerHeight: headerHeight, rowHeights: rowHeights,
+            height: ceil(total))
+        cached = (width, layout)
+        return layout
     }
 
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
-        computeLayout(forWidth: width).totalH
+        header.isEmpty ? 0 : layout(forWidth: width).height
     }
 
     override func layout() {
         super.layout()
-        let gap: CGFloat = 14
-        let vGap: CGFloat = 6
-        let info = computeLayout(forWidth: bounds.width)
-        guard !info.colWidths.isEmpty else { return }
-
-        var x: CGFloat = 0
-        for (c, tv) in headerCells.enumerated() {
-            let cw = info.colWidths[c]
-            tv.frame = CGRect(x: x, y: 0, width: cw, height: info.headerH)
-            x += cw + gap
-        }
-        var y = info.headerH + vGap
-        divider.frame = CGRect(x: 0, y: y, width: bounds.width, height: 1)
-        y += 1 + vGap
-        for (r, row) in bodyRows.enumerated() {
-            let rh = info.rowHeights[r]
-            var rx: CGFloat = 0
-            for (c, tv) in row.enumerated() {
-                let cw = info.colWidths[c]
-                tv.frame = CGRect(x: rx, y: y, width: cw, height: rh)
-                rx += cw + gap
+        guard !header.isEmpty else { return }
+        let info = layout(forWidth: bounds.width)
+        let gap = theme.tableColumnGap
+        let pad = theme.tableRowPadding
+        scrollView.frame = bounds
+        page.frame = CGRect(x: 0, y: 0, width: max(bounds.width, info.tableWidth), height: info.height)
+        func place(_ row: [Cell], y: CGFloat, height: CGFloat) {
+            var x: CGFloat = 0
+            for (column, cell) in row.enumerated() {
+                cell.view.frame = CGRect(x: x, y: y, width: info.widths[column], height: height)
+                x += info.widths[column] + gap
             }
-            y += rh + vGap
         }
+        place(header, y: 0, height: info.headerHeight)
+        var y = info.headerHeight + pad
+        headerRule.frame = CGRect(x: 0, y: y, width: info.tableWidth, height: 1)
+        y += 1
+        for (index, row) in rows.enumerated() {
+            y += pad
+            place(row, y: y, height: info.rowHeights[index])
+            y += info.rowHeights[index] + pad
+            if index < rowRules.count {
+                rowRules[index].frame = CGRect(x: 0, y: y, width: info.tableWidth, height: 1)
+                y += 1
+            }
+        }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        if abs(newSize.width - frame.width) > 0.25 { cached = nil }
+        super.setFrameSize(newSize)
     }
 }
 
-/// Native blockquote: 3 px left bar + nested prose blocks in secondary ink.
+/// A flipped plain view: the page a table's cells are laid out on.
+@MainActor
+private final class MacFlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+/// Native blockquote: a bar, and the quote's blocks in secondary ink beside it.
 @MainActor
 private final class MacQuoteBlockView: NSView {
     private let bar = MacColorView(color: Palette.nsLine, cornerRadius: 1.5)
     private let inner = MacProseBlockListView()
+    private var theme: NativeProseTheme { MacFeedTypography.proseTheme(quiet: true) }
     override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
@@ -962,21 +1030,26 @@ private final class MacQuoteBlockView: NSView {
         inner.prepareForReuse()
     }
 
+    private var inset: CGFloat { theme.quoteBar + theme.quoteInset }
+
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
-        inner.preferredHeight(forWidth: max(1, width - 13))
+        inner.preferredHeight(forWidth: max(1, width - inset))
     }
 
     override func layout() {
         super.layout()
-        let innerW = max(1, bounds.width - 13)
+        let innerW = max(1, bounds.width - inset)
         let h = inner.preferredHeight(forWidth: innerW)
-        bar.frame = CGRect(x: 0, y: 0, width: 3, height: h)
-        inner.frame = CGRect(x: 13, y: 0, width: innerW, height: h)
+        bar.frame = CGRect(x: 0, y: 0, width: theme.quoteBar, height: h)
+        inner.frame = CGRect(x: inset, y: 0, width: innerW, height: h)
     }
 }
 
 /// Renders `[ProseBlock]` as partitioned native segments, reusing segment subviews
 /// in place across streaming tokens so finished leading segments do zero work.
+/// Each segment stands where its placement says (a block in a list's item
+/// hangs from the item's words) and as far below the one above as
+/// docs/PROSE.md spaces them.
 @MainActor
 final class MacProseBlockListView: NSView {
     @MainActor
@@ -1026,8 +1099,11 @@ final class MacProseBlockListView: NSView {
     }
 
     private var entries: [Entry] = []
-    private static let spacing: CGFloat = 10
+    private var placements: [NativeProsePlacement] = []
+    private var quiet = false
     override var isFlipped: Bool { true }
+
+    private var theme: NativeProseTheme { MacFeedTypography.proseTheme(quiet: quiet) }
 
     override func prepareForReuse() {
         super.prepareForReuse()
@@ -1036,14 +1112,17 @@ final class MacProseBlockListView: NSView {
             entry.view.removeFromSuperview()
         }
         entries.removeAll(keepingCapacity: true)
+        placements.removeAll(keepingCapacity: true)
     }
 
     func configure(blocks: [ProseBlock], streaming: Bool, quiet: Bool, highlighting: CodeHighlighting) {
-        let segments = NativeProseSegment.partition(blocks, streaming: streaming)
+        self.quiet = quiet
+        let placed = NativeProseSegment.placed(blocks, streaming: streaming, theme: theme)
         var nextEntries: [Entry] = []
-        nextEntries.reserveCapacity(segments.count)
+        nextEntries.reserveCapacity(placed.count)
 
-        for (i, segment) in segments.enumerated() {
+        for (i, placement) in placed.enumerated() {
+            let segment = placement.segment
             let entry: Entry
             if i < entries.count && entries[i].matches(segment) {
                 entry = entries[i]
@@ -1057,9 +1136,9 @@ final class MacProseBlockListView: NSView {
             }
             switch (entry, segment) {
             case (.richText(let v), .richText(let sub)):
-                v.configure(blocks: sub, quiet: quiet)
+                v.configure(blocks: sub, quiet: quiet, markerColumn: placement.markerColumn)
             case (.quote(let v), .quote(let sub)):
-                v.configure(blocks: sub, streaming: streaming && i == segments.count - 1, highlighting: highlighting)
+                v.configure(blocks: sub, streaming: streaming && i == placed.count - 1, highlighting: highlighting)
             case (.code(let v), .code(let lang, let text, let isStreaming)):
                 v.configure(language: lang, text: text, streaming: isStreaming, highlighting: highlighting)
             case (.table(let v), .table(let align, let header, let rows)):
@@ -1071,13 +1150,14 @@ final class MacProseBlockListView: NSView {
             }
             nextEntries.append(entry)
         }
-        if entries.count > segments.count {
-            for i in segments.count..<entries.count {
+        if entries.count > placed.count {
+            for i in placed.count..<entries.count {
                 entries[i].prepareForReuse()
                 entries[i].view.removeFromSuperview()
             }
         }
         entries = nextEntries
+        placements = placed
         if bounds.width > 0 { layout() }
     }
 
@@ -1091,30 +1171,35 @@ final class MacProseBlockListView: NSView {
         }
     }
 
-    func preferredHeight(forWidth width: CGFloat) -> CGFloat {
-        guard !entries.isEmpty else { return 0 }
+    /// Each entry's frame at `width`, one under another.
+    private func frames(forWidth width: CGFloat) -> [CGRect] {
+        let theme = self.theme
         var y: CGFloat = 0
+        var out: [CGRect] = []
+        out.reserveCapacity(entries.count)
         for (i, entry) in entries.enumerated() {
-            y += entry.preferredHeight(forWidth: width)
-            if i < entries.count - 1 { y += Self.spacing }
+            if i > 0 { y += NativeProsePlacement.spacing(from: placements[i - 1], to: placements[i], theme: theme) }
+            let indent = placements[i].indent
+            let w = max(1, width - indent)
+            let h = entry.preferredHeight(forWidth: w)
+            out.append(CGRect(x: indent, y: y, width: w, height: h))
+            y += h
         }
-        return y
+        return out
+    }
+
+    func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        frames(forWidth: width).last?.maxY ?? 0
     }
 
     override func layout() {
         super.layout()
-        var y: CGFloat = 0
-        let w = bounds.width
-        for (i, entry) in entries.enumerated() {
-            let h = entry.preferredHeight(forWidth: w)
-            let target = CGRect(x: 0, y: y, width: w, height: h)
+        for (entry, target) in zip(entries, frames(forWidth: bounds.width)) {
             if entry.view.frame != target {
                 entry.view.frame = target
             } else if case .richText(let rt) = entry {
                 rt.layout()
             }
-            y += h
-            if i < entries.count - 1 { y += Self.spacing }
         }
     }
 }

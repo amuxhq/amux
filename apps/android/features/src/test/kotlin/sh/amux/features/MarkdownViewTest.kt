@@ -38,6 +38,13 @@ import sh.amux.uiview.Markdown
 import sh.amux.design.AmuxDesign
 import sh.amux.uiview.FileLink
 import sh.amux.uiview.ProseBlock
+import sh.amux.uiview.ProseItem
+import sh.amux.uiview.TableAlign
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Density
 import sh.amux.words.OpenableLink
 
 @RunWith(RobolectricTestRunner::class)
@@ -73,7 +80,7 @@ class MarkdownViewTest {
         composeRule.onNodeWithTag(MarkdownViewTags.ROOT).assertIsDisplayed()
         composeRule.onNodeWithText("Release Plan").assertIsDisplayed()
         composeRule.onNodeWithText("Verification Steps").assertIsDisplayed()
-        composeRule.onNodeWithText("Check bold, italic, old, and cargo test inline.").assertIsDisplayed()
+        composeRule.onNodeWithText("Check bold, italic, old, and ${unbroken("cargo test")} inline.").assertIsDisplayed()
         composeRule.onNodeWithText("First bullet").assertIsDisplayed()
         composeRule.onNodeWithText("Nested bullet").assertIsDisplayed()
         composeRule.onNodeWithText("Step one").assertIsDisplayed()
@@ -278,12 +285,12 @@ class MarkdownViewTest {
                 }
             }
         }
-        composeRule.onNodeWithText("src/main.rs:12").performFirstLinkClick()
+        composeRule.onNodeWithText(unbroken("src/main.rs:12")).performFirstLinkClick()
         assertEquals(listOf(file), opened)
 
         opens = false
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("src/main.rs:12").assertIsDisplayed()
+        composeRule.onNodeWithText(unbroken("src/main.rs:12")).assertIsDisplayed()
         val plain = buildInlineAnnotatedString(listOf(run), AmuxDesign.App.colors(Appearance.Light))
         assertTrue(plain.getLinkAnnotations(0, plain.length).isEmpty())
         assertTrue(plain.fileMarks().isEmpty())
@@ -291,12 +298,152 @@ class MarkdownViewTest {
         // A file is marked in dots and keeps its words' ink; a web address
         // keeps its solid underline and the accent.
         val marked = buildInlineAnnotatedString(listOf(run), AmuxDesign.App.colors(Appearance.Light), onOpenFile = {})
-        assertEquals(listOf(0 until run.text.length), marked.fileMarks())
+        assertEquals(listOf(0 until unbroken(run.text).length), marked.fileMarks())
         assertTrue(marked.spanStyles.none { it.item.textDecoration == TextDecoration.Underline })
         assertEquals(plain.spanStyles, marked.spanStyles)
         assertEquals(
             TextLinkStyles(style = SpanStyle()),
             (marked.getLinkAnnotations(0, marked.length).single().item as LinkAnnotation.Clickable).styles,
         )
+    }
+
+    @Test
+    fun aCodeSpanBreaksOnlyAfterASlashAndWhenLongAtItsSpaces() {
+        val j = WORD_JOINER
+        // Every two characters joined: no break after the `$`.
+        val short = "\${location}:3000"
+        assertEquals(short.toList().joinToString(j.toString()), unbroken(short))
+        assertEquals(short, asWritten(unbroken(short)))
+        // After a `/` it may break, but not inside `//`.
+        assertEquals("a${j}/b", unbroken("a/b"))
+        assertEquals("x$j:$j/$j/y", unbroken("x://y"))
+        // Short, a span's spaces hold; long, it breaks at them.
+        assertEquals("a$j $j" + "b", unbroken("a b"))
+        val long = "cargo test --workspace --all"
+        assertEquals(long, asWritten(unbroken(long)))
+        assertTrue(unbroken(long).contains("t${j}e${j}s${j}t -$j-"))
+        assertEquals("x", unbroken("x"))
+        // A character outside the basic plane stays whole.
+        assertEquals("a\u2060\uD83D\uDE00", unbroken("a\uD83D\uDE00"))
+    }
+
+    @Test
+    fun aHeadingSitsCloserToWhatItHeadsThanToWhatCameBefore() {
+        val prose = Prose(AmuxDesign.App.typography.body, Density(1f))
+        val heading = ProseBlock.Heading(level = 2u, text = listOf(plainRun("Next")))
+        val paragraph = ProseBlock.Paragraph(listOf(plainRun("Words.")))
+        assertEquals(12f, prose.gap.value, 0.01f)
+        assertEquals(19.2f, spacing(paragraph, heading, prose.gap, prose).value, 0.01f)
+        assertEquals(6f, spacing(heading, paragraph, prose.gap, prose).value, 0.01f)
+        assertEquals(18f, spacing(paragraph, ProseBlock.Rule, prose.gap, prose).value, 0.01f)
+        assertEquals(18f, spacing(ProseBlock.Rule, heading, prose.gap, prose).value, 0.01f)
+        assertEquals(12f, spacing(paragraph, paragraph, prose.gap, prose).value, 0.01f)
+        // Sizes step down from 1.33 B to the body size at level 4; 5 and 6 share it.
+        assertEquals(16f * 1.33f, prose.heading(1).fontSize.value, 0.01f)
+        assertEquals(16f * 1.15f, prose.heading(2).fontSize.value, 0.01f)
+        assertEquals(16f * 1.05f, prose.heading(3).fontSize.value, 0.01f)
+        assertEquals(16f, prose.heading(4).fontSize.value, 0.01f)
+        assertEquals(prose.heading(4), prose.heading(6))
+    }
+
+    private fun list(tight: Boolean) = Markdown(
+        source = "",
+        blocks = listOf(
+            ProseBlock.List(
+                ordered = true,
+                start = 9uL,
+                depth = 0u,
+                tight = tight,
+                items = listOf("Nine", "Ten").map { ProseItem(task = null, blocks = listOf(ProseBlock.Paragraph(listOf(plainRun(it))))) },
+            ),
+        ),
+    )
+
+    @Test
+    fun aTightListKeepsItsItemsCloseAndALooseOnePartsThem() {
+        var tight by mutableStateOf(true)
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                MarkdownView(markdown = list(tight))
+            }
+        }
+        fun gap(): Float {
+            val nine = composeRule.onNodeWithTag(MarkdownViewTags.item(depth = 0, index = 0)).getUnclippedBoundsInRoot()
+            val ten = composeRule.onNodeWithTag(MarkdownViewTags.item(depth = 0, index = 1)).getUnclippedBoundsInRoot()
+            return (ten.top - nine.bottom).value
+        }
+        assertEquals(3f, gap(), 0.5f)
+        tight = false
+        composeRule.waitForIdle()
+        assertEquals(12f, gap(), 0.5f)
+    }
+
+    @Test
+    fun aListsMarkersEndAtOneEdgeOnTheirItemsFirstLine() {
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                MarkdownView(markdown = list(tight = true))
+            }
+        }
+        val nine = composeRule.onNodeWithTag(MarkdownViewTags.marker(depth = 0, index = 0)).getUnclippedBoundsInRoot()
+        val ten = composeRule.onNodeWithTag(MarkdownViewTags.marker(depth = 0, index = 1)).getUnclippedBoundsInRoot()
+        val words = composeRule.onNodeWithTag(MarkdownViewTags.item(depth = 0, index = 0)).getUnclippedBoundsInRoot()
+        assertEquals(nine.right, ten.right)
+        assertEquals(words.top, nine.top)
+        // The marker column, then 0.45 B to the words.
+        assertEquals(7.2f, (words.left - nine.right).value, 0.5f)
+    }
+
+    @Test
+    fun aTablesColumnsTakeTheirWidthFromWhatTheyHold() {
+        // Everything fits on one line: each column is its words' width.
+        assertEquals(listOf(40, 100), tableColumns(intArrayOf(30, 60), intArrayOf(40, 100), room = 200, gap = 10).toList())
+        // Not all of it: a narrow column takes all it needs and the wide
+        // ones share the rest evenly.
+        assertEquals(listOf(40, 100, 100), tableColumns(intArrayOf(20, 30, 30), intArrayOf(40, 400, 300), room = 260, gap = 10).toList())
+        // Two wide columns share the room evenly, a long word counting for
+        // no more than 0.4 of the room.
+        assertEquals(listOf(90, 90), tableColumns(intArrayOf(20, 150), intArrayOf(400, 900), room = 200, gap = 20).toList())
+        // A word longer than a good part of the room counts for at most an
+        // even share of it (0.4 of the room here), and breaks.
+        assertEquals(listOf(80, 110), tableColumns(intArrayOf(20, 300), intArrayOf(80, 900), room = 200, gap = 10).toList())
+        // Not even the capped words fit: the table is that wide and scrolls.
+        assertEquals(listOf(48, 48, 48), tableColumns(intArrayOf(60, 60, 60), intArrayOf(90, 90, 90), room = 100, gap = 10, narrowest = 48).toList())
+    }
+
+    @Test
+    fun aCellTooNarrowForItsCodeBreaksItWhereTheTextEngineWould() {
+        fun code(text: String) = InlineRun(text = text, strong = false, emphasis = false, strikethrough = false, code = true)
+        val table = Markdown(
+            source = "",
+            blocks = listOf(
+                ProseBlock.Table(
+                    alignments = listOf(TableAlign.NONE),
+                    header = listOf(listOf(plainRun("Address"))),
+                    rows = listOf(listOf(listOf(code("localhost:300000000000")))),
+                ),
+            ),
+        )
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                Box(modifier = Modifier.width(100.dp)) { MarkdownView(markdown = table) }
+            }
+        }
+        composeRule.onNodeWithText("localhost:\u200B300000000000").assertExists()
+    }
+
+    @Test
+    fun codeLetGoInANarrowCellBreaksAfterADotOrAColonButNotInsideTheirPairs() {
+        val z = BREAK_HERE
+        val j = WORD_JOINER
+        assertEquals("<${j}a>.$z" + "localhost:$z" + "3000", unjoined(unbroken("<a>.localhost:3000")))
+        // A `$` and an opening bracket stay with what they open.
+        assertEquals("\$$j{${j}location.${z}hostname}:${z}3000", unjoined(unbroken("\${location.hostname}:3000")))
+        assertEquals("f($j[${j}x])", unjoined(unbroken("f([x])")))
+        // Not inside `::` or `..`, and nothing else breaks.
+        assertEquals("a::${z}b..${z}c", unjoined(unbroken("a::b..c")))
+        assertEquals("abc", unjoined(unbroken("abc")))
+        // A copy takes the breaks out with the joiners.
+        assertEquals("<a>.localhost:3000", asWritten(unjoined(unbroken("<a>.localhost:3000"))))
     }
 }

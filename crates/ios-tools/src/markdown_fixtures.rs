@@ -153,6 +153,14 @@ struct Fixtures {
     streaming: Vec<Markdown>,
     /// Labels, read for their inline markdown.
     labels: Vec<Label>,
+    /// The markdown gallery, in order.
+    gallery: Vec<Shown>,
+}
+
+#[derive(Serialize)]
+struct Shown {
+    name: String,
+    markdown: Markdown,
 }
 
 #[derive(Serialize)]
@@ -177,6 +185,13 @@ pub fn generate() -> String {
             .map(|source| Label {
                 source: (*source).to_owned(),
                 runs: inline_runs(source),
+            })
+            .collect(),
+        gallery: ui_view::gallery()
+            .into_iter()
+            .map(|(name, markdown)| Shown {
+                name: name.to_owned(),
+                markdown,
             })
             .collect(),
     };

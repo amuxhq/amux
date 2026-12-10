@@ -58,9 +58,9 @@ device, too.
 Preview on** your device. The preview sends that name to the agent's
 device as well.
 
-**Opening a page elsewhere.** A link in the page to another site opens in
-your browser, not in the preview. A preview only shows pages of the
-agent's device.
+**Other sites.** An address you type for another site opens in your
+browser, as a preview is for the agent's device. A link in the page to
+another site opens in the preview.
 
 ## Pages the agent wrote
 

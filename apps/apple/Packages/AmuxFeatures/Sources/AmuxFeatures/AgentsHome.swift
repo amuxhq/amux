@@ -749,8 +749,7 @@ public struct AgentsHome: View {
 
     private func agentRow(_ row: FleetRow) -> some View {
         let state = row.state
-        let content = AgentRowView(
-            row: row, state: state, namesDevice: model.namesDevices, now: model.orderedAt)
+        let content = AgentRowView(row: row, state: state, now: model.orderedAt)
         return openable(row, state, content)
             .padding(.horizontal, Space.margin)
     }
@@ -784,9 +783,9 @@ public struct AgentsHome: View {
         if let second = FleetWords.secondLine(
             row.secondLine, provider: row.card.providerName, now: model.orderedAt
         ) {
-            parts.append(second.text)
+            parts.append(second)
         }
-        parts.append(FleetCardFace(row: row, now: model.orderedAt, namesDevice: true).place)
+        parts.append(row.card.placeAndDevice)
         parts.append(row.age(at: model.orderedAt) + " ago")
         return parts.joined(separator: ", ")
     }
@@ -1194,13 +1193,10 @@ struct AgentRowView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let row: FleetRow
     let state: RowState
-    /// Whether the first line names the device: the list spans more
-    /// than one.
-    let namesDevice: Bool
     let now: Date
 
     var body: some View {
-        let face = FleetCardFace(row: row, now: now, namesDevice: namesDevice)
+        let face = FleetCardFace(row: row, now: now)
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 RepositoryTileView(repository: row.card.repository, native: row.native)
@@ -1270,7 +1266,7 @@ struct AgentRowView: View {
                 .foregroundStyle(color(words.tone))
                 // What an agent is asking is worth a second line; what it
                 // is doing is a glance.
-                .lineLimit(state.needsYou || row.memberAsks || typeSize.isAccessibilitySize ? 2 : 1)
+                .lineLimit(state.needsYou || typeSize.isAccessibilitySize ? 2 : 1)
                 .reported("home.row.\(row.id).second")
         }
     }

@@ -2325,7 +2325,6 @@ fn tint(line: Line<'static>, chosen: bool, width: usize, theme: Theme) -> Line<'
 fn mark(row: &FleetRow, theme: Theme) -> (&'static str, Style) {
     match row.card.state {
         RowState::HostAway | RowState::HostOffline => ("○", theme.faint()),
-        _ if row.member_asks => ("●", theme.attention()),
         RowState::NeedsYou => ("●", theme.attention()),
         RowState::Working => ("●", theme.text()),
         RowState::Starting | RowState::Idle => ("○", theme.muted()),

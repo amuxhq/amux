@@ -228,7 +228,7 @@ struct FleetSidebar: View {
     private func item(_ row: FleetRow) -> some View {
         FleetRowView(
             row: row, now: fleet.now, selected: selected == row.card.agent,
-            namesDevice: fleet.namesDevices, quick: quick(row), slim: place.settled
+            quick: quick(row), slim: place.settled
         )
         .onTapGesture {
             place.open(row.card.agent, browsing: false)
@@ -399,12 +399,6 @@ struct FleetRowView: View {
     let row: FleetRow
     let now: Date
     let selected: Bool
-    /// The first line names the device: the list spans more than one.
-    /// Never on a device's own page, where it goes without saying.
-    var namesDevice = false
-    /// The surface the row sits on. Kept for callers; the row draws on
-    /// whatever is under it.
-    var ground: Color = Palette.content
     var quick: [QuickAction] = []
     /// One line: a settled agent, out of the way.
     var slim = false
@@ -441,7 +435,7 @@ struct FleetRowView: View {
             .overlay(shape.strokeBorder(selected ? Palette.selectionRing : .clear))
     }
 
-    private var face: FleetCardFace { FleetCardFace(row: row, now: now, namesDevice: namesDevice) }
+    private var face: FleetCardFace { FleetCardFace(row: row, now: now) }
 
     private var fullBody: some View {
         let face = self.face

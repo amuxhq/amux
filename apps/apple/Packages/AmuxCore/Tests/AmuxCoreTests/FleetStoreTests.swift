@@ -26,7 +26,7 @@ enum Cards {
 
     static func row(
         _ index: Int, _ name: String, attention: Attention = .idle, minutesAgo: Double = 1,
-        children: UInt32 = 0, family: Attention? = nil,
+        family: Attention? = nil,
         members: UInt32 = 1, memberAsks: Bool = false,
         kind: Kind = .claude, provider: String? = nil, reach: Reach = .online(.direct), host: HostId = desk,
         filing: Filing = .open, state: RowState? = nil
@@ -40,7 +40,7 @@ enum Cards {
                 provider: provider ?? (kind == .codex ? "codex" : "claude"),
                 providerName: provider ?? (kind == .codex ? "Codex" : "Claude"),
                 attention: attention,
-                state: state ?? live(attention),
+                state: state ?? (memberAsks ? .needsYou : live(attention)),
                 exitCause: attention == .exited ? .ended : nil,
                 branch: nil,
                 folder: "/Users/pat/source/\(name)",
@@ -49,7 +49,7 @@ enum Cards {
                     .timeIntervalSince1970 * 1000),
                 host: "desk",
                 hostReach: reach,
-                children: children,
+                place: name, placeAndDevice: name,
                 familyAttention: family ?? attention,
                 members: members,
                 descendants: 0,
@@ -66,7 +66,7 @@ enum Cards {
     /// loudest member, in the order given. The fleet's counts are the rows'
     /// unless given, as they are where a family's head speaks for somebody.
     static func view(
-        _ rows: [FleetRow], needYou: Int? = nil, working: Int? = nil, namesDevices: Bool = false
+        _ rows: [FleetRow], needYou: Int? = nil, working: Int? = nil
     ) -> FleetView {
         var sections: [SectionKind: FleetSection] = [:]
         for row in rows {
@@ -85,8 +85,7 @@ enum Cards {
         return FleetView(
             sections: [SectionKind.pinned, .needsYou, .live, .closed].compactMap { sections[$0] },
             needYou: needYou.map(UInt32.init) ?? counted([.needsYou]),
-            working: working.map(UInt32.init) ?? counted([.working, .starting]),
-            namesDevices: namesDevices)
+            working: working.map(UInt32.init) ?? counted([.working, .starting]))
     }
 
     private static func section(_ kind: SectionKind) -> FleetSection {
@@ -187,15 +186,6 @@ final class FleetStoreTests: XCTestCase {
         XCTAssertEqual(fleet.rows[0].secondLine, .lastSaid("Done: the tests pass."))
     }
 
-    func testTheStoreKeepsWhetherRowsNameTheirDevice() {
-        let fleet = FleetStore(now: Cards.now)
-        fleet.show(Cards.view([Cards.row(1, "a")]), hosts: [])
-        XCTAssertFalse(fleet.namesDevices)
-        fleet.show(Cards.view([Cards.row(1, "a")], namesDevices: true), hosts: [])
-        XCTAssertTrue(fleet.namesDevices)
-        XCTAssertTrue(fleet.still().namesDevices)
-    }
-
     func testTheSubtitleCountsWhoNeedsYou() {
         let fleet = FleetStore(now: Cards.now)
         fleet.show(Cards.view([Cards.row(1, "a", attention: .working), Cards.row(2, "b")]), hosts: [])
@@ -211,7 +201,7 @@ final class FleetStoreTests: XCTestCase {
     func testAFamilyCountsTheMembersItStandsFor() {
         let fleet = FleetStore(now: Cards.now)
         // The lead stands for itself and the helper that needs you.
-        let lead = Cards.row(1, "lead", children: 1, family: .needsYou, members: 2, memberAsks: true)
+        let lead = Cards.row(1, "lead", family: .needsYou, members: 2, memberAsks: true)
         fleet.show(Cards.view([lead, Cards.row(3, "other")], needYou: 1), hosts: [])
         XCTAssertEqual(fleet.subtitle, "1 need you · 3 agents")
         XCTAssertEqual(fleet.needYou, 1)

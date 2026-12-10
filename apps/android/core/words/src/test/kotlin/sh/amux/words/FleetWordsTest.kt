@@ -26,7 +26,7 @@ class FleetWordsTest {
     private val locale = Locale.US
 
     private fun said(line: SecondLine, provider: String = "Claude"): String? =
-        FleetWords.secondLine(line, provider = provider, now = now, zone = zone, locale = locale)?.text
+        FleetWords.secondLine(line, provider = provider, now = now, zone = zone, locale = locale)
 
     private fun asks(wants: Wants, more: Int = 0): SecondLine =
         SecondLine.Said(Said.Ask(key = "k", wants = wants, why = "", more = more))
@@ -45,10 +45,6 @@ class FleetWordsTest {
         assertEquals("Has a plan for you to decide", said(asks(Wants.Plan(""))))
         assertEquals("Which base?", said(asks(Wants.Question("Which base?"))))
         assertEquals("linear: Sign in", said(asks(Wants.Other("linear", "Sign in\nnow"))))
-        assertEquals(
-            FleetWords.Ink.Ask,
-            FleetWords.secondLine(asks(Wants.Plan("")), provider = "Codex", now = now)?.ink,
-        )
     }
 
     @Test
@@ -58,20 +54,14 @@ class FleetWordsTest {
 
     @Test
     fun aStuckAgentWarnsAndSaysWhenItCanGoOn() {
-        val signedOut = FleetWords.secondLine(SecondLine.Said(Said.SignedOut), provider = "Codex", now = now)
-        assertEquals("Signed out of Codex", signedOut?.text)
-        assertEquals(FleetWords.Ink.Warning, signedOut?.ink)
+        assertEquals("Signed out of Codex", said(SecondLine.Said(Said.SignedOut), provider = "Codex"))
         assertEquals("Signed out of Claude", said(SecondLine.Said(Said.SignedOut)))
         assertEquals("Signed out of OpenCode", said(SecondLine.Said(Said.SignedOut), provider = "OpenCode"))
         assertEquals("Usage limit reached", said(SecondLine.Said(Said.UsageLimit(null))))
         assertEquals("Usage limit reached", said(SecondLine.Said(Said.UsageLimit(nowMs - 1L))))
         assertTrue(said(SecondLine.Said(Said.UsageLimit(nowMs + 3_600_000L)))!!.startsWith("Usage limit reached · resets "))
-        val failed = FleetWords.secondLine(SecondLine.Said(Said.Failed("Connection refused\nretry")), provider = "Codex", now = now)
-        assertEquals("Connection refused", failed?.text)
-        assertEquals(FleetWords.Ink.Warning, failed?.ink)
-        val revoked = FleetWords.secondLine(SecondLine.HostRevoked, provider = "Claude", now = now)
-        assertEquals("Unpaired by its device · pair again to reach it", revoked?.text)
-        assertEquals(FleetWords.Ink.Warning, revoked?.ink)
+        assertEquals("Connection refused", said(SecondLine.Said(Said.Failed("Connection refused\nretry")), provider = "Codex"))
+        assertEquals("Unpaired by its device · pair again to reach it", said(SecondLine.HostRevoked))
     }
 
     @Test
@@ -80,9 +70,7 @@ class FleetWordsTest {
         assertNull(said(SecondLine.Exited(ExitCause.Ended)))
         assertNull(said(SecondLine.Blank))
         assertNull(said(SecondLine.LastSaid("")))
-        val failed = FleetWords.secondLine(SecondLine.Exited(ExitCause.Failed("Codex exited: code 1")), provider = "Codex", now = now)
-        assertEquals("Codex exited: code 1", failed?.text)
-        assertEquals(FleetWords.Ink.Error, failed?.ink)
+        assertEquals("Codex exited: code 1", said(SecondLine.Exited(ExitCause.Failed("Codex exited: code 1")), provider = "Codex"))
         assertEquals("Done: the tests pass.", said(SecondLine.LastSaid("Done: the tests pass.")))
     }
 

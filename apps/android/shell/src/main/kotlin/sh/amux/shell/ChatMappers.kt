@@ -21,7 +21,6 @@ import sh.amux.uiview.FleetRow
 import sh.amux.appvalues.HostView
 import sh.amux.uiview.Reach
 import sh.amux.wire.RouteKind
-import sh.amux.words.FleetCardFace
 import sh.amux.words.name
 
 /** Pure mappers from a chat's model state and its fleet row to the chat screen's state. */
@@ -35,7 +34,6 @@ object ChatMappers {
     fun toChatSubject(
         agent: AgentKey,
         fleetRow: FleetRow?,
-        namesDevices: Boolean = false,
         frame: ChatFrame?,
         host: HostView?,
         connecting: Boolean,
@@ -47,8 +45,7 @@ object ChatMappers {
                 name = frame?.name?.takeIf { it.isNotEmpty() } ?: fleetRow.name,
                 host = card.host,
                 directory = card.folder,
-                repository = FleetCardFace.repository(fleetRow),
-                namesDevice = namesDevices,
+                cardPlace = card.placeAndDevice,
                 branch = card.branch,
                 reach = card.hostReach,
                 connecting = connecting,

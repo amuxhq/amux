@@ -698,10 +698,9 @@ private fun FleetListContent(
                 ) { index, row ->
                     AgentListRow(
                         row = row,
-                        namesDevice = state.namesDevices,
                         now = nowInstant,
                         showDivider = index < closedRows.lastIndex,
-                                                onOpen = { onOpenRow(row) },
+                        onOpen = { onOpenRow(row) },
                         onOpenMenu = { onOpenRowMenu(row) },
                         onMenuAction = { action -> onRowMenuAction(row, action) },
                     )
@@ -731,7 +730,6 @@ private fun FleetListContent(
             ) { index, row ->
                 AgentListRow(
                     row = row,
-                    namesDevice = state.namesDevices,
                     now = nowInstant,
                     showDivider = index < liveRows.lastIndex,
                     onOpen = { onOpenRow(row) },
@@ -763,7 +761,6 @@ private fun FleetListContent(
                 ) { index, row ->
                     AgentListRow(
                         row = row,
-                        namesDevice = state.namesDevices,
                         now = nowInstant,
                         showDivider = index < closedSection.rows.lastIndex,
                         onOpen = { onOpenRow(row) },
@@ -780,7 +777,6 @@ private fun FleetListContent(
 @Composable
 private fun AgentListRow(
     row: FleetRow,
-    namesDevice: Boolean,
     now: Instant,
     showDivider: Boolean,
     onOpen: () -> Unit,
@@ -795,7 +791,7 @@ private fun AgentListRow(
     val isLargeText = density.fontScale >= 1.3f
 
     // The card's three lines, as every client words them.
-    val face = remember(row, now, namesDevice) { FleetCardFace.of(row, now, namesDevice = namesDevice) }
+    val face = remember(row, now) { FleetCardFace.of(row, now) }
     val age = row.age(at = now)
     val words = face.words
     val wordsAnnotated = remember(row, words, typography) {
@@ -814,7 +810,7 @@ private fun AgentListRow(
             rowState.spoken(PlaceNames.host(row.hostName))?.let(::add)
             if (row.memberAsks) add(spokenMember)
             words?.text?.takeIf { it.isNotEmpty() }?.let(::add)
-            add(FleetCardFace.of(row, now, namesDevice = true).place)
+            add(row.card.placeAndDevice)
             add(spokenAgo)
         }.joinToString(", ")
     }
@@ -934,7 +930,7 @@ private fun AgentListRow(
                         text = wordsAnnotated,
                         style = typography.detail,
                         color = toneColor(words.tone),
-                        maxLines = if (rowState.needsYou || row.memberAsks || isLargeText) 2 else 1,
+                        maxLines = if (rowState.needsYou || isLargeText) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )

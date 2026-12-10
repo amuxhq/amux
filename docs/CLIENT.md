@@ -422,8 +422,8 @@ directly (a name, a path, a count the state holds), but never works out a judgem
 | `settings(state)`, `setting_input(kind, change)` | What the agent offers to change (models, efforts, permissions, modes, commands), each choice named and its current one marked; whether each setting is offered, which the catalogue alone decides; and the input a pick sends. |
 | `controls(state)` | The `ControlsSummary` beside the composer: the running model by its one name, the effort in force, and the permission and mode only while they are not the agent's normal ones. |
 | `new_agent_settings(catalogue, chosen)`, `new_agent_pick(catalogue, chosen, pick)` | A new agent's settings from its host's catalogue, in the settings view's own choices (what can be set at start, the chosen ones marked, the normal mode in force when none is chosen, a chosen value the host does not list kept); and what is chosen after a pick: another model starts at its default effort and gives up a permission it does not take for the normal one, and picking the normal mode leaves the mode unchosen. |
-| `fleet_view(fleet, local_host, lines, expand, keep)`, `session_line(state)` | Home's sections (needs you, live, exited) with each family in its loudest member's section, newest since-when first, whether each starts folded, and every row's second line; the fleet-wide counts of agents that need you and that are working; what one session knows for that line. |
-| `fleet_card(fleet, local_host, agent_id)`, `family_header(fleet, local_host, agent_id)` | One agent's card (name, branch, host and its reach, its row state, how it ended, family counts, whether it is a provider subagent, its provider id and the name its host's descriptor gives it, else the name `wire::agents::display_name` knows the id by (Claude, Codex, a built-in ACP agent), else the id), and a chat's family header with how many of the family need you. |
+| `fleet_view(fleet, local_host, lines, keep)`, `session_line(state)` | Home's sections (pinned, needs you, live, settled), each listing family heads only, in the section of the family's loudest member, newest since-when first; whether each starts folded; every row's second line, and its card's state (`NeedsYou` when the head speaks for a member that asks); each card's place, with its device when the listed rows span devices; the fleet-wide counts of agents that need you and that are working; what one session knows for that line. |
+| `fleet_card(fleet, local_host, agent_id)`, `family_header(fleet, local_host, agent_id)` | One agent's card (name, branch, host and its reach, its place (repository, else folder, else device) with its device when the whole fleet spans devices, its row state, how it ended, family counts, whether it is a provider subagent, its provider id and the name its host's descriptor gives it, else the name `wire::agents::display_name` knows the id by (Claude, Codex, a built-in ACP agent), else the id), and a chat's family header with how many of the family need you. |
 | `opened_agent(fleet, agent_id)`, `group_state(fleet, agents)`, `chat_agents(state, fleet)` | The agent a call row opens as its fleet row has it (its key to open, its title else its name, its kind, its `PhaseView`), or None when the fleet does not hold it; what a group's agents come to (`GroupState`: running, needing you, idle, finished, ended, failed, unknown); and every agent a chat's held rows open with each group's state, which the phone is handed when the fleet moves. |
 | `toggle_group(state, member, open)`, `toggle_run(state, member, open)` | Opens or closes the group a call belongs to, or the run a step belongs to, in the set the client's `FoldState` holds for it. |
 | `reach(fleet, local_host, host)` | How this machine reaches a host: online over a route; away, meaning only that the relay refused it for the account's free plan and upgrading reaches it; or offline, for a reason this machine can name (this machine is signed out, or the host no longer trusts it) or for none. |
@@ -639,10 +639,13 @@ only. [ATTACHMENTS.md](ATTACHMENTS.md) covers blobs, sent reviews and delivery t
 ### The fleet
 
 `Fleet::connect` subscribes to the inventory; `FleetState` holds hosts, agent rows with their phase,
-since-when and git facts, and families. `fleet_view` puts each family in the section of its loudest member
-(needs you, running, exited) and orders families by since-when, newest first, with expanded families' members
-beneath their parents. Since-when moves only when an agent's state does, so rows never move while an agent
-streams. A folded family whose head does not need the person carries the member that does.
+since-when and git facts, and families. `fleet_view` lists each family's head only, in the section of the
+family's loudest member (needs you, live), or pinned or settled as the person filed the head, and orders
+families by since-when, newest first. A family's members are never listed: they are reached from the head's
+chat. Since-when moves only when an agent's state does, so rows never move while an agent streams. A head that
+does not need the person speaks for the newest member that does: its card's state is `NeedsYou` and its second
+line is what the member asks, and `member_asks` is set only so a client can word it (a screen reader's "a
+subagent needs you").
 
 Each row's second line goes by the state the inventory row says, in words its session supplies: the snapshot's
 notice, the same one a push says, when it needs you; when working, the newest step it took since it last said

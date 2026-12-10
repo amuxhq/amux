@@ -166,10 +166,12 @@ data class ChatSubject(
     val name: String,
     val host: String = "",
     val directory: String = "",
-    /** The repository it works in, as its fleet card names it: the repository's name, else its folder's. */
-    val repository: String = "",
-    /** The fleet lists agents on more than one device, so the header names this one's, as its card does. */
-    val namesDevice: Boolean = false,
+    /**
+     * Where it works, as its fleet card says it (`FleetCard.placeAndDevice`):
+     * "amux", or "amux · studio" when the fleet spans devices. Empty until
+     * the fleet has its card.
+     */
+    val cardPlace: String = "",
     val branch: String? = null,
     val reach: Reach = Reach.Online(RouteKind.DIRECT),
     val connecting: Boolean = false,
@@ -184,19 +186,9 @@ data class ChatSubject(
     val reachable: Boolean
         get() = reach is Reach.Online
 
-    /**
-     * "amux", or "amux · studio" when the fleet spans devices; the device
-     * alone for an agent with no folder of its own.
-     */
+    /** The card's place; the device alone before the fleet has the card. */
     val located: String
-        get() {
-            val device = PlaceNames.host(host)
-            return when {
-                repository.isEmpty() -> device
-                !namesDevice || device.isEmpty() -> repository
-                else -> "$repository · $device"
-            }
-        }
+        get() = cardPlace.ifEmpty { PlaceNames.host(host) }
 
 
     fun toOverviewUi(): ChatSubjectUi = ChatSubjectUi(

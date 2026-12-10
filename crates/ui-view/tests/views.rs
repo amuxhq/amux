@@ -501,7 +501,7 @@ fn a_settled_child_is_not_counted_in_its_family() {
     // Only the head is listed: its subagents are its own business.
     assert_eq!(home(&view), vec![(SectionKind::Live, "parent".into())]);
     let parent = &view.sections[0].rows[0].card;
-    assert_eq!((parent.children, parent.members), (1, 2));
+    assert_eq!(parent.members, 2);
     // A search does not find it through its family either.
     let only_stopped = |agent: &wire::Agent| agent.name == "stopped";
     let view = fleet_view(&fleet, b"a", &no_sessions(), &only_stopped);
@@ -580,6 +580,7 @@ fn the_fleet_places_families_by_filing_then_by_their_loudest_member_newest_first
     // The parent speaks for the child that needs you, which is not listed.
     let parent = &view.sections[1].rows[0];
     assert!(parent.member_asks);
+    assert_eq!(parent.card.state, RowState::NeedsYou);
     assert_eq!(parent.second_line, SecondLine::Blank);
     assert!(!view.sections[1].rows[1].member_asks);
     // A filter keeps a family when any member matches.
@@ -590,8 +591,8 @@ fn the_fleet_places_families_by_filing_then_by_their_loudest_member_newest_first
     assert_eq!((view.need_you, view.working), (2, 1));
     let card = fleet_card(&fleet, b"a", b"parent").unwrap();
     assert_eq!(
-        (card.attention, card.family_attention, card.children),
-        (Attention::Idle, Attention::NeedsYou, 1)
+        (card.attention, card.family_attention),
+        (Attention::Idle, Attention::NeedsYou)
     );
     // The family still counts its two members.
     assert_eq!(card.members, 2);
@@ -3707,22 +3708,49 @@ fn header_counts_leave_out_agents_whose_host_is_out_of_reach() {
     );
 }
 
-/// A list of agents on one device leaves the device unsaid; once it holds
-/// agents from two, each row names its own.
+/// Every client's first line of a card, and its chat's header, read one
+/// place: the repository's name, else the folder's, else the device's,
+/// with the device after it once the list spans two devices, and unsaid
+/// while it holds one device's agents. A Mac's
+/// ".local" is left off, and a folder at the root names no folder.
 #[test]
-fn rows_name_their_device_only_when_the_list_spans_two() {
+fn a_card_names_its_place_and_its_device_only_when_the_list_spans_two() {
     let mut fleet = FleetState::new();
-    fleet.update(fleet_row("desk", "here", Phase::Idle, None, 1));
-    let view = fleet_view(&fleet, b"desk", &no_sessions(), &|_| true);
-    assert!(!view.names_devices);
-    fleet.update(fleet_row("laptop", "there", Phase::Idle, None, 2));
-    let view = fleet_view(&fleet, b"desk", &no_sessions(), &|_| true);
-    assert!(view.names_devices);
-    // A filter that leaves one device's agents leaves the device unsaid.
-    let view = fleet_view(&fleet, b"desk", &no_sessions(), &|agent| {
-        agent.name == "here"
-    });
-    assert!(!view.names_devices);
+    fleet.update(host_entry("desk.local", None));
+    fleet.update(host_entry("laptop", None));
+    let mut here = fleet_entry("desk.local", "here", Phase::Idle, None, 1);
+    here.folder = "/Users/ada/source/amux/".into();
+    fleet.update(listed(here));
+    let places = |fleet: &FleetState, keep: &dyn Fn(&wire::Agent) -> bool| {
+        fleet_view(fleet, b"desk.local", &no_sessions(), keep)
+            .sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .map(|row| (row.card.place.clone(), row.card.place_and_device.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        places(&fleet, &|_| true),
+        [("amux".to_owned(), "amux".to_owned())]
+    );
+    let mut root = fleet_entry("laptop", "root", Phase::Idle, None, 2);
+    root.folder = "/".into();
+    fleet.update(listed(root));
+    assert_eq!(
+        places(&fleet, &|_| true),
+        [
+            ("laptop".to_owned(), "laptop".to_owned()),
+            ("amux".to_owned(), "amux · desk".to_owned()),
+        ]
+    );
+    // Filtered to one device, the list leaves the device unsaid; a card
+    // read on its own goes by the whole fleet.
+    assert_eq!(
+        places(&fleet, &|agent| agent.name == "here"),
+        [("amux".to_owned(), "amux".to_owned())]
+    );
+    let card = fleet_card(&fleet, b"desk.local", b"here").unwrap();
+    assert_eq!(card.place_and_device, "amux · desk");
 }
 
 /// A family whose head's host is out of reach still speaks for a reachable
@@ -3753,6 +3781,11 @@ fn a_reachable_childs_ask_shows_on_a_head_whose_host_is_out_of_reach() {
     assert!(
         head.member_asks,
         "the head speaks for its reachable child's ask"
+    );
+    assert_eq!(
+        head.card.state,
+        RowState::NeedsYou,
+        "the row needs the person, though the head's own host is away"
     );
     assert_eq!(view.need_you, 1, "the child is counted, the head is not");
 }

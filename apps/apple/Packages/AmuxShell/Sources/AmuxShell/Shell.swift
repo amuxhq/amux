@@ -620,11 +620,7 @@ private struct ChatPage: View {
             name: name.isEmpty ? agent.description : name,
             host: host?.name ?? row?.hostName ?? "",
             directory: row?.workingDirectory ?? card?.folder ?? "",
-            repository: card.map { card in
-                card.repository.map(\.name).flatMap { $0.isEmpty ? nil : $0 }
-                    ?? (card.folder as NSString).lastPathComponent
-            } ?? "",
-            namesDevice: stores.fleet.namesDevices,
+            cardPlace: card?.placeAndDevice ?? "",
             branch: card?.branch,
             reach: host?.reach ?? row?.hostReach ?? .offline(.plain),
             connecting: host?.group == .connecting,

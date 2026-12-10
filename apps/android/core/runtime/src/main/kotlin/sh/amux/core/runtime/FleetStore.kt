@@ -35,8 +35,6 @@ data class FleetState(
     val sections: List<FleetSection> = emptyList(),
     val needYou: Int = 0,
     val working: Int = 0,
-    /** The rows are on more than one device, so each names its own. */
-    val namesDevices: Boolean = false,
     val hosts: Map<HostId, HostView> = emptyMap(),
     val flipped: Set<SectionKind> = emptySet(),
     val filter: FleetFilter = FleetFilter(words = "", only = null),
@@ -125,7 +123,6 @@ class FleetStore(
                 rows = allRows,
                 needYou = view.needYou.toInt(),
                 working = view.working.toInt(),
-                namesDevices = view.namesDevices,
                 orderedAtMs = orderedAt,
                 heldAway = nextHeldAway,
             )

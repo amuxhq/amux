@@ -54,7 +54,7 @@ final class SubagentChanges: XCTestCase {
                 phaseSinceMs: 0,
                 host: "this Mac",
                 hostReach: .online(.direct),
-                children: native ? 0 : 1,
+                place: "amux", placeAndDevice: "amux",
                 familyAttention: .working,
                 members: native ? 1 : 2,
                 descendants: native ? 0 : 1,

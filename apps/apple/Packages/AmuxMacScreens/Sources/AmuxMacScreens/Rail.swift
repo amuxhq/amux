@@ -39,8 +39,7 @@ struct Rail: View {
     /// say it: the head itself, or a subagent its head speaks for.
     private func badge(_ surface: Surface) -> Int {
         guard surface == .agents else { return 0 }
-        return content.fleet.live.flatMap(\.rows)
-            .filter { $0.state == .needsYou || $0.memberAsks }.count
+        return content.fleet.live.flatMap(\.rows).filter { $0.state == .needsYou }.count
     }
 }
 

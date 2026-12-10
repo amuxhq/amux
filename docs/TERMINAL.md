@@ -127,29 +127,30 @@ Below it, `+ New Agent`, then the agents in sections drawn alike (a fold marker,
 folded until opened. Pinned and Settled hold the families the person filed there, newest filed first; within the
 other sections agents are listed by when each last changed state (a turn starting or ending, an ask opening or
 answered), newest first, so a row never moves while an agent streams. The sections, their order and each row's second line come from the shared
-fleet view every client draws. A family sits in its loudest member's section;
-`→`, `←` or Space shows and hides its members, indented under their parent. A settled member (one its parent
-stopped, or the person settled) is not listed or counted under its family: it is done with, and kept only so its
-parent can start it again.
+fleet view every client draws. Only the agents the person started are listed: each family's head, in its loudest
+member's section. Its children (agents it started, and subagents Claude or Codex runs for it) are its own business,
+reached from its chat; there is no unfolding a family in the list. A settled member (one its parent stopped, or the
+person settled) is not counted with its family: it is done with, and kept only so its parent can start it again.
 
 Each row is the agent's mark (`○` idle, starting, exited or on a host that is away; `●` working; `●` in the
-attention ink when it needs you), its name, its branch when it works in a repository, then faint which agent it is,
+attention ink when it or one of its family needs you), its name, then faint which agent it is,
 by the name its host gives it (`Claude`, `Codex`, `OpenCode`), its folder from `~` and its host when that is not this machine, and at
 the right how long it has been in its state. Short of room, the folder is cut from the left down to its last name,
 then the host goes, then the agent. The second line says what the agent's state calls for: what it asks (`wants to
 run cargo test -p auth`), the newest step it took since it last spoke, what it last said, or why it cannot go on (`signed out of
 Codex`, `usage limit reached`); why it exited (`finished`, a crash in red). An agent on a host that is away keeps
 the line it last had, its faint mark saying the host is out of reach. A starting
-agent has no second line. A folded family whose member needs you says that member's name and what it asks. The
+agent has no second line. A head speaking for a member that needs you reads as needing you, and its second line says
+what that member asks, without naming the member. The
 highlighted row is tinted, with half a line of the tint above and below; under the pointer or the
 keys alike, and it shows `[x]` in place of its age to settle the agent, or delete it once it is settled.
 A terminal that gives no background to tint marks it with `›` instead. `+ New Agent` and the section headings
 highlight the same way, tinted or marked, so a keyboard user always sees where Enter lands.
 
-A subagent Claude or Codex runs for an agent (Claude's Agent tool, a Codex child thread) is listed under that agent
-like any child, by the title the provider gave it, with `Claude subagent` or `Codex subagent` where a folder would
-be: it works in its parent's folder and has none of its own. It has no terminal, so `a` offers nothing on it, and it
-goes with its parent, so once settled it shows no `[x]` and `x` does not delete it.
+A subagent Claude or Codex runs for an agent (Claude's Agent tool, a Codex child thread) is listed only when its
+parent is not in the fleet, by the title the provider gave it, with `Claude subagent` or `Codex subagent` where a
+folder would be: it works in its parent's folder and has none of its own. It has no terminal, so `a` offers nothing
+on it, and it goes with its parent, so once settled it shows no `[x]` and `x` does not delete it.
 
 On a row, `r` renames it in place (Enter saves, Esc cancels), `p` pins or unpins an agent with no parent, and `x`
 settles it, or deletes it once it is settled. Settling asks first in a small window (Enter confirms, Esc cancels)
@@ -562,7 +563,6 @@ stops the agent or answers an ask; clearing a field and stopping the agent are n
 | Home End or `g` `G` | First or last |
 | Enter | Open the chat; on a section heading, fold or unfold it |
 | `/` | Filter by name, folder or host |
-| → ← or Space | Show or hide a family's agents |
 | `n` | A new agent |
 | `r` | Rename, in place |
 | `x` | Settle (asking first only when it cuts work short), or delete a settled agent, asking first |

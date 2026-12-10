@@ -144,7 +144,7 @@ struct AppWindow: View {
             profiles: model.profiles, profile: model.selected,
             fleet: FleetContent(
                 sections: stores?.fleet.sections ?? [], loaded: stores?.fleet.loaded ?? false,
-                now: stores?.fleet.orderedAt ?? Date(), namesDevices: stores?.fleet.namesDevices ?? false),
+                now: stores?.fleet.orderedAt ?? Date()),
             hosts: stores?.hosts.hosts ?? [], thisMac: stores?.hosts.local,
             toFinish: model.setup?.toFinish ?? 0, problem: model.problem, note: model.note,
             signingIn: model.signingIn, signInCode: model.signInCode?.userCode,

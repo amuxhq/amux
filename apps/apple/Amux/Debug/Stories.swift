@@ -47,7 +47,7 @@ extension ComponentCatalog {
                 return section.rows.isEmpty ? nil : section
             }
             stores.view = FleetView(
-                sections: sections, needYou: stores.view.needYou, working: stores.view.working, namesDevices: true)
+                sections: sections, needYou: stores.view.needYou, working: stores.view.working)
             stores.fleet.show(stores.view, hosts: stores.hostViews)
             return stores
         },
@@ -181,7 +181,7 @@ enum StoryFleet {
             FleetSection(kind: .live, families: UInt32(live.count), foldedByDefault: false, rows: live),
             FleetSection(kind: .closed, families: 3, foldedByDefault: true, rows: stopped),
         ]
-        let view = FleetView(sections: sections, needYou: 2, working: 3, namesDevices: true)
+        let view = FleetView(sections: sections, needYou: 2, working: 3)
         var studio = studio
         if away { studio.reach = .away }
         var stores = Self.stores(
@@ -296,7 +296,9 @@ enum StoryFleet {
                 provider: kind == .codex ? "codex" : "claude",
                 providerName: kind == .codex ? "Codex" : "Claude",
                 attention: attention,
-                state: state ?? live(attention),
+                // The runtime reads a head speaking for an asking member as
+                // needing the person.
+                state: state ?? (memberAsks ? .needsYou : live(attention)),
                 exitCause: exit,
                 branch: branch,
                 folder: native ? "" : "/Users/ada/src/\(name)",
@@ -304,7 +306,10 @@ enum StoryFleet {
                 phaseSinceMs: ms(minutesAgo: minutes),
                 host: host.name,
                 hostReach: reach,
-                children: children,
+                // The home stories list agents on two devices, so every
+                // card names its device.
+                place: native ? PlaceNames.host(host.name) : name,
+                placeAndDevice: native ? PlaceNames.host(host.name) : "\(name) · \(PlaceNames.host(host.name))",
                 familyAttention: attention,
                 members: children + 1,
                 descendants: children,

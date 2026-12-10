@@ -76,8 +76,6 @@ data class AgentsHomeState(
     val sections: List<FleetSection> = emptyList(),
     val needYou: Int = 0,
     val working: Int = 0,
-    /** The rows are on more than one device, so each names its own. */
-    val namesDevices: Boolean = false,
     val machines: List<HostView> = emptyList(),
     val discoveredHosts: List<HostView> = emptyList(),
     val filter: FleetFilter = FleetFilter(words = "", only = null),

@@ -14,7 +14,7 @@ final class FleetWordsTests: XCTestCase {
     private var nowMs: Int64 { Int64(now.timeIntervalSince1970 * 1_000) }
 
     private func said(_ line: SecondLine, provider: String = "Claude") -> String? {
-        FleetWords.secondLine(line, provider: provider, now: now)?.text
+        FleetWords.secondLine(line, provider: provider, now: now)
     }
 
     private func asks(_ wants: Wants, more: UInt32 = 0) -> SecondLine {
@@ -32,8 +32,6 @@ final class FleetWordsTests: XCTestCase {
         XCTAssertEqual(said(asks(.question(text: "Which base?"))), "Which base?")
         XCTAssertEqual(
             said(asks(.other(server: "linear", text: "Sign in\nnow"))), "linear: Sign in")
-        XCTAssertEqual(
-            FleetWords.secondLine(asks(.plan(title: "")), provider: "Codex", now: now)?.ink, .ask)
     }
 
     func testAWorkingAgentNamesItsStep() {
@@ -41,10 +39,7 @@ final class FleetWordsTests: XCTestCase {
     }
 
     func testAStuckAgentWarnsAndSaysWhenItCanGoOn() {
-        let signedOut = FleetWords.secondLine(
-            .said(.signedOut), provider: "Codex", now: now)
-        XCTAssertEqual(signedOut?.text, "Signed out of Codex")
-        XCTAssertEqual(signedOut?.ink, .warning)
+        XCTAssertEqual(said(.said(.signedOut), provider: "Codex"), "Signed out of Codex")
         XCTAssertEqual(
             said(.said(.signedOut)), "Signed out of Claude")
         XCTAssertEqual(
@@ -57,10 +52,7 @@ final class FleetWordsTests: XCTestCase {
         XCTAssertTrue(
             said(.said(.usageLimit(resetsAtMs: nowMs + 3_600_000)))?
                 .hasPrefix("Usage limit reached · resets ") == true)
-        let failed = FleetWords.secondLine(
-            .said(.failed(message: "Connection refused\nretry")), provider: "Codex", now: now)
-        XCTAssertEqual(failed?.text, "Connection refused")
-        XCTAssertEqual(failed?.ink, .warning)
+        XCTAssertEqual(said(.said(.failed(message: "Connection refused\nretry")), provider: "Codex"), "Connection refused")
     }
 
     func testWhatTheStateWordAlreadySaysIsNotSaidAgain() {
@@ -68,9 +60,7 @@ final class FleetWordsTests: XCTestCase {
         XCTAssertNil(said(.exited(.ended)))
         XCTAssertNil(said(.blank))
         XCTAssertNil(said(.lastSaid("")))
-        let failed = FleetWords.secondLine(.exited(.failed("code 1")), provider: "Codex", now: now)
-        XCTAssertEqual(failed?.text, "Code 1")
-        XCTAssertEqual(failed?.ink, .error)
+        XCTAssertEqual(said(.exited(.failed("code 1")), provider: "Codex"), "Code 1")
         XCTAssertEqual(said(.lastSaid("Done: the tests pass.")), "Done: the tests pass.")
     }
 

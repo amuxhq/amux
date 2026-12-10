@@ -9,12 +9,10 @@ public struct ChatSubject: Equatable, Sendable {
     public let name: String
     public let host: String
     public let directory: String
-    /// The repository it works in, as its fleet card names it: the
-    /// repository's name, else its folder's.
-    public let repository: String
-    /// The fleet lists agents on more than one device, so the header names
-    /// this one's, as the agent's card does.
-    public let namesDevice: Bool
+    /// Where it works, as its fleet card says it (`FleetCard.placeAndDevice`):
+    /// "amux", or "amux · Studio" when the fleet spans devices. Empty until
+    /// the fleet has its card.
+    public let cardPlace: String
     /// The branch its directory has checked out, when it is in a repository.
     public let branch: String?
     /// How this phone reaches the agent's host.
@@ -47,8 +45,8 @@ public struct ChatSubject: Equatable, Sendable {
     public let provider: String
 
     public init(
-        name: String, host: String, directory: String, repository: String = "",
-        namesDevice: Bool = false, branch: String? = nil, reach: Reach,
+        name: String, host: String, directory: String, cardPlace: String = "",
+        branch: String? = nil, reach: Reach,
         connecting: Bool = false, descendants: Int = 0, backgroundJobs: Int = 0, closeHeld: Bool = false,
         filing: Filing = .open, topLevel: Bool = true,
         native: Bool = false, settle: SettleWarning? = nil, provider: String = ""
@@ -56,8 +54,7 @@ public struct ChatSubject: Equatable, Sendable {
         self.name = name
         self.host = host
         self.directory = directory
-        self.repository = repository
-        self.namesDevice = namesDevice
+        self.cardPlace = cardPlace
         self.branch = branch
         self.reach = reach
         self.connecting = connecting
@@ -73,13 +70,9 @@ public struct ChatSubject: Equatable, Sendable {
 
     public var reachable: Bool { reach.online }
 
-    /// The repository, and the device when the fleet names devices; the
-    /// device alone for an agent with no folder of its own.
+    /// The card's place; the device alone before the fleet has the card.
     private var located: String {
-        let device = PlaceNames.host(host)
-        if repository.isEmpty { return device }
-        if !namesDevice || device.isEmpty { return repository }
-        return "\(repository) · \(device)"
+        cardPlace.isEmpty ? PlaceNames.host(host) : cardPlace
     }
 
     /// "amux", "amux · Studio" when the fleet spans devices, or why the

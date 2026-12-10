@@ -11,16 +11,13 @@ public struct FleetContent: Sendable {
     public var loaded: Bool
     /// The clock ages are read against.
     public var now: Date
-    /// The rows are on more than one device, so each names its own.
-    public var namesDevices: Bool
 
     public init(
-        sections: [FleetSection] = [], loaded: Bool = true, now: Date = Date(), namesDevices: Bool = false
+        sections: [FleetSection] = [], loaded: Bool = true, now: Date = Date()
     ) {
         self.sections = sections
         self.loaded = loaded
         self.now = now
-        self.namesDevices = namesDevices
     }
 
     /// Every section but the settled agents'.
@@ -522,7 +519,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
         HStack(spacing: 6) {
             RepositoryTile(repository: row.card.repository, size: 16, native: row.native)
             if repository {
-                Text(row.card.repository?.name ?? FleetCardFace.folder(row))
+                Text(row.card.place)
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
                     .fixedSize()

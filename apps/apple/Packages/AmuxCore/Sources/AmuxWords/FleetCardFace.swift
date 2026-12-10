@@ -48,10 +48,9 @@ public struct FleetCardFace: Equatable, Sendable {
         }
     }
 
-    /// The repository's name, else the folder's, else the device's.
-    public let repository: String
-    /// The device it runs on, when the list names devices.
-    public let device: String?
+    /// The first line's words: where the agent works, "amux", or "amux ·
+    /// build-box" when the list names devices (`FleetCard.placeAndDevice`).
+    public let place: String
     public let pinned: Bool
     /// The status the age gives way to; nil for an agent at rest.
     public let status: Status?
@@ -66,25 +65,14 @@ public struct FleetCardFace: Equatable, Sendable {
     /// subagent its parent's provider runs, which the parent's row names.
     public let provider: (id: String, name: String)?
 
-    /// The first line's words: "amux", or "amux · build-box" when the list
-    /// names devices.
-    public var place: String {
-        guard let device else { return repository }
-        return "\(repository) · \(device)"
-    }
-
-    /// `namesDevice` adds the device to the first line: the list holds
-    /// agents from more than one (`FleetView.namesDevices`) and is not a
-    /// page of one device's own.
-    public init(row: FleetRow, now: Date, namesDevice: Bool = false) {
+    public init(row: FleetRow, now: Date) {
         let card = row.card
         let state = row.state
-        repository = card.repository.map(\.name).flatMap { $0.isEmpty ? nil : $0 } ?? Self.folder(row)
-        device = namesDevice ? PlaceNames.host(row.hostName) : nil
+        place = card.placeAndDevice
         pinned = row.pinned
         name = row.name
         status = Self.status(row)
-        dimmed = !row.memberAsks && {
+        dimmed = {
             switch state {
             case .settled, .idle, .exited(.ended), .exited(.finished): return true
             default: return false
@@ -95,21 +83,14 @@ public struct FleetCardFace: Equatable, Sendable {
     }
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.repository == rhs.repository && lhs.device == rhs.device && lhs.pinned == rhs.pinned
+        lhs.place == rhs.place && lhs.pinned == rhs.pinned
             && lhs.status == rhs.status && lhs.name == rhs.name && lhs.dimmed == rhs.dimmed
             && lhs.words?.text == rhs.words?.text && lhs.words?.tone == rhs.words?.tone
             && lhs.provider?.id == rhs.provider?.id && lhs.provider?.name == rhs.provider?.name
     }
 
-    /// The folder's own name, which is how a person knows a repository;
-    /// the device's when there is no folder.
-    public static func folder(_ row: FleetRow) -> String {
-        let folder = (row.workingDirectory as NSString).lastPathComponent
-        return folder.isEmpty ? row.hostName : folder
-    }
-
     private static func status(_ row: FleetRow) -> Status? {
-        if row.memberAsks || row.state == .needsYou {
+        if row.state == .needsYou {
             return Status(mark: .needsYou, word: String(localized: "Needs you"), tone: .you, since: nil)
         }
         switch row.state {
@@ -135,7 +116,7 @@ public struct FleetCardFace: Equatable, Sendable {
             return (String(localized: "Settle held · sends when \(row.hostName) is back"), .caution)
         }
         if let line = FleetWords.secondLine(row.secondLine, provider: row.card.providerName, now: now) {
-            return (line.text, .quiet)
+            return (line, .quiet)
         }
         // A kind this build cannot read says so; the status says the rest.
         if row.state == .unsupported {
@@ -156,10 +137,10 @@ public struct FleetCardFace: Equatable, Sendable {
 extension FleetRow {
     /// An agent at work, which is not news until it stops: a list leaves
     /// it out unless the person shows the agents at work. Never a pinned
-    /// one, which stays where the person put it, nor one speaking for a
-    /// subagent waiting on the person.
+    /// one, which stays where the person put it. One speaking for a
+    /// subagent waiting on the person reads as needing them, not at work.
     public var atWork: Bool {
-        guard !pinned, !memberAsks else { return false }
+        guard !pinned else { return false }
         switch state {
         case .working, .starting: return true
         default: return false

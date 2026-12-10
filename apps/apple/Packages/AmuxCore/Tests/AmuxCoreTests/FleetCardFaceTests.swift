@@ -27,7 +27,7 @@ final class FleetCardFaceTests: XCTestCase {
         let row = Cards.row(1, "flaky-e2e", attention: .working, minutesAgo: 4)
         let face = FleetCardFace(row: row, now: Cards.now)
         XCTAssertEqual(face.status?.text(at: Cards.now), "Working 4m")
-        XCTAssertEqual(face.repository, "flaky-e2e")
+        XCTAssertEqual(face.place, "flaky-e2e")
     }
 
     func testAWaitingCardSaysNeedsYouAndAnIdleOneItsAge() {
@@ -39,13 +39,14 @@ final class FleetCardFaceTests: XCTestCase {
         XCTAssertTrue(idle.dimmed)
     }
 
-    /// The first line is the repository, with the device after it only
-    /// when the list names devices; never the branch.
-    func testTheFirstLineNamesTheDeviceOnlyWhenTheListDoes() {
+    /// The first line is the card's place as the runtime words it, the
+    /// device after it when the list names devices; never the branch.
+    func testTheFirstLineIsTheCardsPlace() {
         var row = Cards.row(1, "amux")
         row.card.branch = "fix-auth"
         XCTAssertEqual(FleetCardFace(row: row, now: Cards.now).place, "amux")
-        XCTAssertEqual(FleetCardFace(row: row, now: Cards.now, namesDevice: true).place, "amux · desk")
+        row.card.placeAndDevice = "amux · desk"
+        XCTAssertEqual(FleetCardFace(row: row, now: Cards.now).place, "amux · desk")
     }
 
     /// The third line is the agent's own words, whatever its state, and is

@@ -581,7 +581,7 @@ final class PhoneDecisionsTests: XCTestCase {
             phaseSinceMs: 0,
             host: "desk",
             hostReach: .online(.direct),
-            children: 0,
+            place: "src", placeAndDevice: "src",
             familyAttention: .idle,
             members: 1,
             descendants: 0,

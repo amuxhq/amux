@@ -46,8 +46,14 @@ pub struct FleetCard {
     pub phase_since_ms: i64,
     pub host: String,
     pub host_reach: Reach,
-    /// Children in the fleet, and how loud the family is.
-    pub children: u32,
+    /// Where it works, as a person knows it: its repository's name, else
+    /// its folder's, else its device's. "amux".
+    pub place: String,
+    /// The place, and its device after it when the agents listed beside it
+    /// span more than one device: "amux · build-box". What its card's first
+    /// line and its chat's header say.
+    pub place_and_device: String,
+    /// How loud the family is.
     pub family_attention: Attention,
     /// The whole family below and including this agent: what a folded
     /// family stands for when a client counts its fleet.
@@ -142,10 +148,6 @@ pub struct FleetView {
     /// settled one, which is put away, and while it exits reads as starting.
     pub need_you: u32,
     pub working: u32,
-    /// The rows listed are on more than one device, so each names its
-    /// device after its repository; with one device it goes without saying.
-    #[uniffi(default = false)]
-    pub names_devices: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
@@ -183,9 +185,10 @@ pub struct FleetRow {
     /// The agent's own words under its name, by its state; for a head
     /// speaking for a member, the member's question.
     pub second_line: SecondLine,
-    /// A member of the family, not the head, waits on the person: the row
-    /// reads as needing them and says what the member asks, without naming
-    /// the member, which the list does not show.
+    /// A member of the family, not the head, waits on the person: the
+    /// card's state is `NeedsYou` and the second line says what the member
+    /// asks, without naming the member, which the list does not show. Only
+    /// for wording, such as what a screen reader says of the row.
     #[uniffi(default = false)]
     pub member_asks: bool,
 }
@@ -442,10 +445,29 @@ fn section_of(attention: Attention) -> SectionKind {
     }
 }
 
-fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> FleetCard {
+/// `names_devices`: the agents listed beside this one span more than one
+/// device, so its place names its device too.
+fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent, names_devices: bool) -> FleetCard {
     let at = ui_state::agent_key(agent);
     let attention = ui_state::attention(agent);
+    let repository = Repository::of_checkout(
+        agent.git().and_then(|git| git.checkout.as_deref()),
+        &agent.folder,
+    );
+    let host = fleet
+        .host(&agent.host_id)
+        .map(|host| host.name().to_owned())
+        .unwrap_or_default();
+    let place = place(repository.as_ref(), &agent.folder, &host);
+    let device = device_name(&host);
+    let place_and_device = if names_devices && !device.is_empty() && place != device {
+        format!("{place} · {device}")
+    } else {
+        place.clone()
+    };
     FleetCard {
+        place,
+        place_and_device,
         name: without_direction_controls(ui_state::shown_name(agent)),
         handle: without_direction_controls(&agent.name),
         kind: agent.kind(),
@@ -457,17 +479,10 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> FleetCard {
             .then(|| ui_state::exit_cause(fleet.host(&agent.host_id), agent)),
         branch: agent.git().and_then(|git| git.branch.clone()),
         folder: agent.folder.clone(),
-        repository: Repository::of_checkout(
-            agent.git().and_then(|git| git.checkout.as_deref()),
-            &agent.folder,
-        ),
+        repository,
         phase_since_ms: agent.status().phase_since_ms,
-        host: fleet
-            .host(&agent.host_id)
-            .map(|host| host.name().to_owned())
-            .unwrap_or_default(),
+        host,
         host_reach: reach(fleet, local_host, &agent.host_id),
-        children: fleet.listed_children(&at).count() as u32,
         family_attention: fleet.family_attention(&at).unwrap_or(Attention::Exited),
         members: fleet.listed_family(&at).len() as u32,
         descendants: agent.descendants,
@@ -481,6 +496,46 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> FleetCard {
         native: agent.native.is_some(),
         agent: at,
     }
+}
+
+/// Where an agent works, as a person knows it: its repository's name, else
+/// its folder's own name, else its device's, for an agent with no folder
+/// (a subagent, which works in its parent's) or one at a filesystem root.
+fn place(repository: Option<&Repository>, folder: &str, host: &str) -> String {
+    if let Some(repository) = repository.filter(|repository| !repository.name.is_empty()) {
+        return repository.name.clone();
+    }
+    let folder = folder
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default();
+    if folder.is_empty() {
+        device_name(host).to_owned()
+    } else {
+        folder.to_owned()
+    }
+}
+
+/// A device's name without the ".local" a Mac adds to it on its own
+/// network: every Mac has it, so it tells devices apart not at all and
+/// costs a quarter of the line.
+fn device_name(host: &str) -> &str {
+    const SUFFIX: &str = ".local";
+    match host.len().checked_sub(SUFFIX.len()) {
+        Some(at)
+            if at > 0 && host.is_char_boundary(at) && host[at..].eq_ignore_ascii_case(SUFFIX) =>
+        {
+            &host[..at]
+        }
+        _ => host,
+    }
+}
+
+/// Whether agents on `hosts` span more than one device, so each place
+/// names its device; with one device it goes without saying.
+fn spans_devices<'a>(hosts: impl IntoIterator<Item = &'a [u8]>) -> bool {
+    hosts.into_iter().collect::<BTreeSet<_>>().len() > 1
 }
 
 /// Which agents home lists: those whose row says the words, narrowed to
@@ -599,6 +654,9 @@ pub fn fleet_view(
         b.1.cmp(&a.1)
             .then_with(|| ui_state::agent_key(a.2).cmp(&ui_state::agent_key(b.2)))
     });
+    // The rows listed span more than one device, so each names its device
+    // after its place; with one device it goes without saying.
+    let names_devices = spans_devices(families.iter().map(|family| family.2.host_id.as_slice()));
     let sections: Vec<FleetSection> = [
         SectionKind::Pinned,
         SectionKind::NeedsYou,
@@ -617,7 +675,7 @@ pub fn fleet_view(
         }
         let rows = heads
             .iter()
-            .map(|head| row(fleet, local_host, lines, head))
+            .map(|head| row(fleet, local_host, lines, head, names_devices))
             .collect();
         Some(FleetSection {
             kind,
@@ -639,16 +697,9 @@ pub fn fleet_view(
             .filter(|agent| wanted.contains(&placed(fleet, local_host, agent)))
             .count() as u32
     };
-    let devices: BTreeSet<&[u8]> = sections
-        .iter()
-        .flat_map(|section| &section.rows)
-        .map(|row| row.card.agent.host.as_slice())
-        .collect();
-    let names_devices = devices.len() > 1;
     FleetView {
         need_you: counted(&[Attention::NeedsYou]),
         working: counted(&[Attention::Working, Attention::Starting]),
-        names_devices,
         sections,
     }
 }
@@ -661,8 +712,9 @@ fn row(
     local_host: &[u8],
     lines: &HashMap<AgentKey, SessionLine>,
     agent: &Agent,
+    names_devices: bool,
 ) -> FleetRow {
-    let card_ = card(fleet, local_host, agent);
+    let mut card_ = card(fleet, local_host, agent, names_devices);
     // Whether the head needs the person is judged as its row shows it: a
     // head whose host is out of reach is only as it last said, so its old
     // ask must not keep the row from speaking for a member that asks now.
@@ -691,6 +743,12 @@ fn row(
         ),
         None => second_line(fleet, local_host, agent, lines.get(&card_.agent)),
     };
+    // The row needs the person whatever its head is doing: the member that
+    // asks is reachable (it was placed as needing the person), and every
+    // client reads the card's state alone.
+    if member.is_some() {
+        card_.state = RowState::NeedsYou;
+    }
     FleetRow {
         card: card_,
         second_line,
@@ -967,10 +1025,18 @@ fn live_descendants(fleet: &FleetState, agent: &AgentKey) -> u32 {
     count
 }
 
+/// Whether the whole fleet, unfiltered, spans more than one device: what a
+/// card read on its own (a chat's, a family's) names its device by.
+fn whole_fleet_names_devices(fleet: &FleetState) -> bool {
+    spans_devices(fleet.roots().map(|root| root.host_id.as_slice()))
+}
+
+/// One agent's card, as its chat reads it. Its place names its device when
+/// the whole fleet spans devices, whatever home's filter lists.
 pub fn fleet_card(fleet: &FleetState, local_host: &[u8], agent_id: &[u8]) -> Option<FleetCard> {
     fleet
         .find(agent_id)
-        .map(|agent| card(fleet, local_host, agent))
+        .map(|agent| card(fleet, local_host, agent, whole_fleet_names_devices(fleet)))
 }
 
 /// A chat's family: its parent, its children, how loud the whole family
@@ -993,13 +1059,14 @@ pub fn family_header(
 ) -> Option<FamilyHeader> {
     let agent = fleet.find(agent_id)?;
     let at = ui_state::agent_key(agent);
+    let names_devices = whole_fleet_names_devices(fleet);
     let parent = fleet
         .parent(&at)
-        .map(|parent| card(fleet, local_host, parent));
+        .map(|parent| card(fleet, local_host, parent, names_devices));
     let children: Vec<FleetCard> = fleet
         .listed_children(&at)
         .filter_map(|child| fleet.agent(child))
-        .map(|child| card(fleet, local_host, child))
+        .map(|child| card(fleet, local_host, child, names_devices))
         .collect();
     if parent.is_none() && children.is_empty() {
         return None;

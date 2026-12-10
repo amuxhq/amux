@@ -169,7 +169,10 @@ public enum Stories {
         branch: String = "main", reach: Reach = .online(.direct), state: RowState? = nil,
         agent: HostProvider = agents[0]
     ) -> FleetCard {
-        FleetCard(
+        let place = repository(folder)?.name ?? host
+        // The stories' fleets span this Mac and the build box, so every card
+        // names its device, as the runtime's do.
+        return FleetCard(
             agent: AgentKey(host: host == machine ? Array(repeating: 1, count: 16) : elsewhere, agent: Array(repeating: number, count: 16)),
             name: name,
             handle: name,
@@ -185,7 +188,8 @@ public enum Stories {
             phaseSinceMs: Int64(Date.now.timeIntervalSince1970 * 1000) - ago * 1000,
             host: host,
             hostReach: reach,
-            children: children,
+            place: place,
+            placeAndDevice: place == host ? place : "\(place) · \(host)",
             familyAttention: attention,
             members: children + 1,
             descendants: children,
@@ -275,7 +279,7 @@ public enum Stories {
                 .lastSaid("Cold start is 410 ms on the M1.")),
         ])
 
-    private static let busy = FleetContent(sections: [pinned, needsYou, live, settled], namesDevices: true)
+    private static let busy = FleetContent(sections: [pinned, needsYou, live, settled])
 
     /// Deleting an agent whose worktree goes, once its host answers with
     /// `answer`; a host that never answers when nil.
@@ -689,6 +693,7 @@ public enum Stories {
     private static var auditor: FleetRow {
         var head = card(12, "Audit the pairing code", on: machine, .working, children: 4, ago: 50, branch: "pairing-audit")
         head.familyAttention = .needsYou
+        head.state = .needsYou
         return row(
             head, .said(.ask(key: "a", wants: .run(command: "cargo check --target x86_64-pc-windows-msvc"), why: "", more: 0)),
             memberAsks: true)

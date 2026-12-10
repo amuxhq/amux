@@ -78,7 +78,8 @@ class FleetStoreTest {
             phaseSinceMs = phaseSinceMs,
             host = "desk",
             hostReach = Reach.Online(RouteKind.DIRECT),
-            children = (members - 1).toUInt(),
+            place = "repo",
+            placeAndDevice = "repo",
             familyAttention = Attention.WORKING,
             members = members.toUInt(),
             descendants = 0u,
@@ -119,7 +120,6 @@ class FleetStoreTest {
                 sections = listOf(liveSection, closedSection),
                 needYou = 2u,
                 working = 3u,
-                namesDevices = true,
             ),
             hosts = listOf(
                 makeHost(localHost, "Pixel", local = true),
@@ -132,7 +132,6 @@ class FleetStoreTest {
         assertTrue(state.loaded)
         assertEquals(2, state.needYou)
         assertEquals(3, state.working)
-        assertTrue(state.namesDevices)
         // Each family stands for its members: 3 + 1 + 4 = 8 open agents; closed excluded.
         assertEquals("2 need you · 8 agents", state.subtitle)
         assertEquals(8_000L, state.orderedAtMs)

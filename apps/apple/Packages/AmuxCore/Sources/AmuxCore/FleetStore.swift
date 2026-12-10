@@ -22,8 +22,6 @@ public final class FleetStore {
     /// or starting, whatever is folded.
     public private(set) var needYou = 0
     public private(set) var working = 0
-    /// The rows are on more than one device, so each names its own.
-    public private(set) var namesDevices = false
     /// Trusted hosts by id, this phone included.
     public private(set) var hosts: [HostId: HostView] = [:]
     /// Trusted hosts other than this phone, in the runtime's order.
@@ -69,7 +67,6 @@ public final class FleetStore {
         rows = sections.flatMap(\.rows)
         needYou = Int(view.needYou)
         working = Int(view.working)
-        namesDevices = view.namesDevices
         if let newest = rows.map(\.lastActivity).max(), newest > orderedAt { orderedAt = newest }
         holdAway()
         if !markedFirstFrame && !self.rows.isEmpty {
@@ -92,7 +89,6 @@ public final class FleetStore {
         still.sections = sections
         still.needYou = needYou
         still.working = working
-        still.namesDevices = namesDevices
         still.hosts = hosts
         still.machines = machines
         still.flipped = flipped

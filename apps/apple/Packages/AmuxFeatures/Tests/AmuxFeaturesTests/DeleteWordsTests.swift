@@ -36,7 +36,7 @@ final class DeleteWordsTests: XCTestCase {
                 phaseSinceMs: 0,
                 host: "Studio.local",
                 hostReach: .online(.direct),
-                children: 0,
+                place: "amux", placeAndDevice: "amux",
                 familyAttention: .exited,
                 members: 1,
                 descendants: descendants,

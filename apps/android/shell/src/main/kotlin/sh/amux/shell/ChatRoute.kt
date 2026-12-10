@@ -326,7 +326,6 @@ internal fun ChatRoute(
     }
 
     val fleetRow by stores.fleet.state.collectPart(agent) { it.row(agent) }
-    val namesDevices by stores.fleet.state.collectPart(Unit) { it.namesDevices }
     val hostId = remember(agent) { HostId.fromBytes(agent.host) }
     val host by stores.hosts.state.collectPart(hostId) { hosts -> hostId?.let(hosts::host) }
     val connecting = host?.group == HostGroup.CONNECTING
@@ -337,11 +336,10 @@ internal fun ChatRoute(
 
     // An agent still being made has no name of its own yet.
     val newAgent = if (chatState.starting != null) stringResource(R.string.shell_chat_new_agent) else null
-    val subject = remember(agent, fleetRow, namesDevices, chatState.frame, host, connecting, newAgent) {
+    val subject = remember(agent, fleetRow, chatState.frame, host, connecting, newAgent) {
         ChatMappers.toChatSubject(
             agent = agent,
             fleetRow = fleetRow,
-            namesDevices = namesDevices,
             frame = chatState.frame,
             host = host,
             connecting = connecting,

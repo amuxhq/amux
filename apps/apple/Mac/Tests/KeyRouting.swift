@@ -469,7 +469,7 @@ final class KeyRouting: XCTestCase {
             phaseSinceMs: 0,
             host: "here",
             hostReach: .online(.direct),
-            children: 0,
+            place: "amux", placeAndDevice: "amux",
             familyAttention: attention,
             members: 1,
             descendants: 0,

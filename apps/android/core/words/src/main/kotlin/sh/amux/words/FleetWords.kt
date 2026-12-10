@@ -1,7 +1,6 @@
 package sh.amux.words
 
 import sh.amux.push.PushWords
-import sh.amux.push.Said
 import sh.amux.uistate.ExitCause
 import sh.amux.appvalues.RelayLink
 import sh.amux.uiview.SecondLine
@@ -15,22 +14,6 @@ import java.util.Locale
  */
 object FleetWords {
     /**
-     * How loud a second line reads. What an agent asks is the loudest line
-     * on home; a line that says the agent cannot go on warns.
-     */
-    enum class Ink {
-        Ask,
-        Quiet,
-        Warning,
-        Error,
-    }
-
-    data class Line(
-        val text: String,
-        val ink: Ink,
-    )
-
-    /**
      * Null when there is nothing to say (starting, or nothing known yet),
      * and for what the row's state word already says: that its host is away,
      * or that it exited with no cause.
@@ -41,30 +24,16 @@ object FleetWords {
         now: Instant = Instant.now(),
         zone: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault(),
-    ): Line? {
-        return when (line) {
-            is SecondLine.Said -> {
-                val ink = if (line.v1 is Said.Ask) Ink.Ask else Ink.Warning
-                Line(
-                    PushWords.body(
-                        line.v1,
-                        provider = provider,
-                        now = now,
-                        zone = zone,
-                        locale = locale,
-                    ),
-                    ink,
-                )
-            }
-            is SecondLine.Step -> Line(ChatWords.firstLine(line.v1.words), Ink.Quiet)
-            is SecondLine.LastSaid -> if (line.v1.isEmpty()) null else Line(line.v1, Ink.Quiet)
-            is SecondLine.Exited -> when (val cause = line.v1) {
-                is ExitCause.Failed -> Line(ChatWords.exited(cause), Ink.Error)
-                ExitCause.Finished, ExitCause.Ended -> null
-            }
-            SecondLine.HostRevoked -> Line("Unpaired by its device · pair again to reach it", Ink.Warning)
-            SecondLine.Blank -> null
+    ): String? = when (line) {
+        is SecondLine.Said -> PushWords.body(line.v1, provider = provider, now = now, zone = zone, locale = locale)
+        is SecondLine.Step -> ChatWords.firstLine(line.v1.words)
+        is SecondLine.LastSaid -> line.v1.ifEmpty { null }
+        is SecondLine.Exited -> when (val cause = line.v1) {
+            is ExitCause.Failed -> ChatWords.exited(cause)
+            ExitCause.Finished, ExitCause.Ended -> null
         }
+        SecondLine.HostRevoked -> "Unpaired by its device · pair again to reach it"
+        SecondLine.Blank -> null
     }
 
     /** What home says under its title: who needs you, else how many work. */

@@ -1,6 +1,7 @@
 package sh.amux.testsupport
 
 import sh.amux.wire.ByteKey
+import sh.amux.words.PlaceNames
 
 import sh.amux.features.AccountUi
 import sh.amux.features.AgentsHomeState
@@ -117,7 +118,6 @@ internal object StoryFleet {
             sections = sections,
             needYou = 2,
             working = 3,
-            namesDevices = true,
             machines = listOf(desk, studioHost, pi),
             discoveredHosts = if (nearby) listOf(laptop) else emptyList(),
             orderedAtMs = NOW_MS,
@@ -228,12 +228,17 @@ internal object StoryFleet {
             provider = FixtureProviders.of(kind).first.provider,
             providerName = FixtureProviders.of(kind).first.name,
             attention = attention,
-            state = state ?: liveState(attention, exit, filing),
+            // The runtime reads a head speaking for an asking member as needing
+            // the person.
+            state = state ?: if (memberAsks) RowState.NeedsYou else liveState(attention, exit, filing),
             folder = if (native) "" else "/Users/ada/src/$name",
             phaseSinceMs = NOW_MS - minutes * MINUTE_MS,
             host = host.name,
             hostReach = reach,
-            children = children.toUInt(),
+            // The home stories list agents on several devices, so every card
+            // names its device.
+            place = if (native) PlaceNames.host(host.name) else name,
+            placeAndDevice = if (native) PlaceNames.host(host.name) else "$name · ${PlaceNames.host(host.name)}",
             familyAttention = attention,
             members = (children + 1).toUInt(),
             descendants = children.toUInt(),

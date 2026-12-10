@@ -103,7 +103,7 @@ how the starter comes.
 | Laravel (`artisan serve` with Vite) | 13.11 | Yes, with one line | In `vite.config.js`, add `server: { hmr: { host: 'my-app-7c2e.localhost' } }` with your preview's name, copied from the menu |
 | Jupyter | JupyterLab 4.6 | Yes | Start it with `jupyter lab --ServerApp.allow_remote_access=True` |
 | Hugo | 0.172 | Yes | Start it with `hugo server --baseURL / --appendPort=false` |
-| ASP.NET Core (`dotnet watch`) | .NET 10.0 | The page loads; live reload doesn't | See below |
+| ASP.NET Core (`dotnet watch`) | .NET 11.0 | Yes, with one setting | Start it with `DOTNET_WATCH_AUTO_RELOAD_WS_ORIGINS=my-app-7c2e.localhost` in its environment, with your preview's name, copied from the menu |
 
 ## When a page calls `localhost` directly
 
@@ -132,10 +132,12 @@ Laravel's Vite plugin writes the address Vite listens on, such as
 scripts and styles from it. Setting `server.hmr.host` to the preview's
 name, as in the table, makes those links use the name instead.
 
-`dotnet watch` injects a live-reload script that connects to
-`wss://localhost` on ports of its own, so its live reload doesn't reach
-the agent's device. The page itself works; reload it by hand after an edit,
-or set `DOTNET_WATCH_SUPPRESS_BROWSER_REFRESH=1` to stop the script.
+`dotnet watch` refuses live reload to a page at a name it wasn't told
+about, which is what the setting in the table is for. It needs the .NET 11
+SDK. With the .NET 10 SDK tried here (10.0.100), live reload connects to
+`localhost` instead and doesn't reach the agent's device: reload the page
+by hand after an edit, or set `DOTNET_WATCH_SUPPRESS_BROWSER_REFRESH=1` to
+stop the script.
 
 On the Mac, a preview of another device blocks the page's literal
 `localhost` calls instead of letting them reach your Mac, where your own

@@ -329,17 +329,28 @@ def hello():
     ),
     Starter(
         name="ASP.NET Core",
-        version="dotnet-sdk@10.0.100 webapp",
+        version="dotnet-sdk@11.0.101 webapp",
         needs=["dotnet"],
+        ready=("dotnet --version | grep -q '^11\\.'", "needs the .NET 11 SDK"),
         scaffold=[
-            "dotnet new webapp -o app --framework net10.0",
+            "dotnet new webapp -o app --framework net11.0",
             f"cd app && perl -0pi -e 's/app.Run\\(\\);/app.MapGet(\"\\/api\\/hello\", () => \"{BACKEND}\");\\n\\napp.Run();/' Program.cs",
             "cd app && dotnet build",
         ],
         serve="cd app && dotnet watch --non-interactive run --urls http://127.0.0.1:{port}",
         edit=("app/Pages/Index.cshtml", "Welcome", EDITED),
+        # A Razor page's edit makes dotnet watch's own script reload it.
+        shows="reloaded",
         fetch=("/api/hello", BACKEND),
-        env={"DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"},
+        # dotnet watch's reload socket comes through the page's own address
+        # from .NET 11, and refuses a page whose host it was not told of.
+        # Earlier SDKs connect to localhost on ports of their own.
+        env={
+            "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+            "DOTNET_NOLOGO": "1",
+            "DOTNET_WATCH_AUTO_RELOAD_WS_ORIGINS": "asp-net-core-7c2e.localhost",
+        },
+        config="DOTNET_WATCH_AUTO_RELOAD_WS_ORIGINS=<the preview's name>",
     ),
     Starter(
         name="Hugo",

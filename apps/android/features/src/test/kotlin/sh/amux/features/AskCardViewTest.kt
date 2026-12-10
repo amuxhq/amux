@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
@@ -34,6 +35,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import sh.amux.core.runtime.NativeChatBridge
+import sh.amux.design.AmuxFonts
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.uiview.AskBody
@@ -43,6 +45,7 @@ import sh.amux.uiview.Choice
 import sh.amux.uiview.ChoiceOutcome
 import sh.amux.uiview.FilePatch
 import sh.amux.uiview.HunkStart
+import sh.amux.uiview.InlineRun
 import sh.amux.uiview.PatchHunk
 import sh.amux.uiview.FieldProblem
 import sh.amux.uiview.FormField
@@ -888,6 +891,49 @@ class AskCardViewTest {
         composeRule.onNodeWithTag(AskReviewTags.ASK_REPLY_INPUT).assertIsDisplayed()
         composeRule.runOnIdle { backDispatcher.onBackPressed() }
         composeRule.onNodeWithText("Question one?").assertIsDisplayed()
+    }
+
+    /** A command or path in the agent's question is in the code face, in its options and their details too. */
+    @Test
+    fun aQuestionsCodeIsInTheCodeFace() {
+        fun runs(words: String, code: String) = listOf(
+            plainRun(words),
+            InlineRun(text = code, strong = false, emphasis = false, strikethrough = false, code = true),
+        )
+        val question = QuestionView(
+            header = "",
+            question = "Run `just test`",
+            multiSelect = false,
+            options = listOf(
+                OptionView(
+                    label = "Yes, `just`",
+                    description = "Takes `2m`",
+                    preview = "",
+                    recommended = false,
+                    labelRuns = runs("Yes, ", "just"),
+                    descriptionRuns = runs("Takes ", "2m"),
+                ),
+            ),
+            allowOther = false,
+            secret = false,
+            headerRuns = emptyList(),
+            questionRuns = runs("Run ", "just test"),
+        )
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                AskCardView(
+                    reducer = NativeChatBridge,
+                    card = card(body = AskBody.Question(listOf(question)), choices = emptyList()),
+                    onAction = {},
+                )
+            }
+        }
+        for ((words, code) in listOf("Run just test" to "just test", "Yes, just" to "just", "Takes 2m" to "2m")) {
+            val drawn = composeRule.onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode()
+                .config[SemanticsProperties.Text].single()
+            val mono = drawn.spanStyles.filter { it.item.fontFamily == AmuxFonts.Mono }
+            assertEquals(words, listOf(code), mono.map { drawn.substring(it.start, it.end) })
+        }
     }
 
     @Test

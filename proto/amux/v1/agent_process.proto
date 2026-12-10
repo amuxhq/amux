@@ -81,8 +81,8 @@ message ForkFrom {
   string session = 1;
   // The folder the conversation ran in, where its provider keeps it.
   string folder = 2;
-  // A chat from outside amux: the agent's chat opens with a "Continued
-  // from" row and the chat's earlier turns under it.
+  // A chat from outside amux: the agent's chat opens with the turns it had
+  // there.
   bool outside = 3;
 }
 

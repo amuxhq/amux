@@ -316,12 +316,9 @@ public enum ChatWords {
         case .restarted: String(localized: "Restarted")
         case .exited: String(localized: "Ended")
         case .daemonLost: String(localized: "amux stopped")
-        // "Continued from Claude Code": the chat came from outside amux.
-        case .continued: String(localized: "Continued from")
         case .unspecified: String(localized: "Session")
         }
-        if cause.isEmpty { return word }
-        return kind == .continued ? "\(word) \(cause)" : "\(word) · \(cause)"
+        return cause.isEmpty ? word : "\(word) · \(cause)"
     }
 
     /// "Compacted · 148k → 22k"; "Compacted while idle · 248k → 31k" for one

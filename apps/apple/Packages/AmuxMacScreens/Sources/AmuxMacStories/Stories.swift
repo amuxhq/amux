@@ -188,8 +188,7 @@ public enum Stories {
         Story("onboarding.repositories", window: .setup) {
             SetupStory(
                 SetupContent(
-                    step: .repositories, machineName: machine,
-                    outsideAgents: ["Claude Code", "Codex", "Antigravity"]),
+                    step: .repositories, machineName: machine, recentChats: 7),
                 choices: repositories)
         },
         Story("onboarding.home-cards") {
@@ -478,19 +477,6 @@ public enum Stories {
         ])
     }
 
-    /// Chats this Mac had outside amux, as "Continue a Chat…" lists them.
-    static var outsideChats: [OutsideChat] {
-        let now = UInt64(Date().timeIntervalSince1970 * 1000)
-        return [
-            OutsideChat(
-                provider: "claude", session: "c-1", folder: home("/src/website"),
-                title: "Annual toggle overlaps the pricing cards", lastActiveMs: now - 3_600_000, prompts: 14),
-            OutsideChat(
-                provider: "codex", session: "x-1", folder: home("/src/amux"),
-                title: "Flaky relay reconnect test", lastActiveMs: now - 26 * 3_600_000, prompts: 22),
-        ]
-    }
-
     /// What a Claude agent offers to change, as a chat's settings hold it.
     @MainActor static var claude: SettingsView { starting().settings! }
 
@@ -504,16 +490,6 @@ public enum Stories {
             page.message = attachedDraft
             return MainStory(
                 MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac), starting: page)
-        },
-        Story("new-agent.continue-offered") {
-            MainStory(
-                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
-                starting: starting().with(outside: outsideChats))
-        },
-        Story("new-agent.continuing") {
-            MainStory(
-                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
-                starting: starting().with(outside: outsideChats, continuing: true))
         },
         Story("new-agent.picker", window: .sheet) {
             AgentPicker(surface: starting())

@@ -1508,18 +1508,6 @@ impl State {
                 cause: format!("{} opened a session amux cannot read", self.agent),
             });
         };
-        if let Some(continued) = self.open_with.take_continued() {
-            let drafts = crate::continued::drafts(
-                &continued.from,
-                &continued.turns,
-                |boundary| item_body(acp_item::Kind::Boundary(boundary)),
-                || item_body(acp_item::Kind::Prompt(wire::Prompt::default())),
-                || item_body(acp_item::Kind::Message(wire::Text { complete: true })),
-            );
-            for draft in drafts {
-                self.shared.item(emit, draft);
-            }
-        }
         if let Some(session) = setup.session_id
             && self.session_id.as_ref() != Some(&session)
         {

@@ -84,7 +84,7 @@ pub use markdown::{
 };
 pub use onboarding::{
     CANT_FIND_AFTER, HomeCard, OnboardingView, SetupOrder, SetupRun, SetupStep, home_cards,
-    next_step, onboarding_view, setup_order, setup_part, started_from, step_open,
+    next_step, onboarding_view, recent_chats_in, setup_order, setup_part, started_from, step_open,
 };
 pub use overview::{
     ChangeTotals, ChangedFile, Changes, Comparison, FileStatus, Folder, JobRow, JobStop, Overview,

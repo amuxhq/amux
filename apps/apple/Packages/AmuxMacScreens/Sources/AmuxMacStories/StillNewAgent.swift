@@ -42,23 +42,6 @@ final class StillNewAgent: NewAgentSurface {
         listing = .ready
     }
 
-    var outside: [OutsideChat] = []
-    private(set) var continuing: OutsideChat?
-    func continueChat(_ chat: OutsideChat?) {
-        continuing = chat
-        if let chat {
-            chosen = chat.provider
-            directory = chat.folder
-        }
-    }
-    /// The same, with chats from outside amux to continue, the first of
-    /// them chosen when `continuing`.
-    func with(outside: [OutsideChat], continuing: Bool = false) -> Self {
-        self.outside = outside
-        if continuing { continueChat(outside.first) }
-        return self
-    }
-
     func point(at host: [UInt8]) { machine = host }
     func reached(_ online: Bool) {}
 

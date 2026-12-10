@@ -256,6 +256,19 @@ pub fn home_cards(onboarding: &wire::Onboarding) -> Vec<HomeCard> {
     cards
 }
 
+/// How many recent chats started outside amux setup would bring in with
+/// these repositories kept: what "Bring in 7 recent chats" says. 0 hides
+/// the line.
+pub fn recent_chats_in(onboarding: &wire::Onboarding, kept: &[String]) -> u32 {
+    onboarding
+        .recent_chats
+        .iter()
+        .filter(|recent| kept.contains(&recent.folder))
+        .map(|recent| recent.chats)
+        .sum::<u32>()
+        .min(wire::RECENT_CHATS_BROUGHT_IN)
+}
+
 /// The device that started `agent`, when it is the first agent a paired
 /// device started here: what the agent says it was "Started from".
 pub fn started_from(onboarding: &wire::Onboarding, agent: &[u8]) -> Option<String> {
@@ -463,6 +476,27 @@ mod tests {
             parts(away),
             [Some(1), Some(3), Some(3), Some(2), Some(4), None]
         );
+    }
+
+    /// The count follows the repositories kept, and stops at what setup
+    /// brings in.
+    #[test]
+    fn recent_chats_are_counted_in_the_repositories_kept() {
+        let recent = |folder: &str, chats| wire::RecentChats {
+            folder: folder.into(),
+            chats,
+        };
+        let now = wire::Onboarding {
+            recent_chats: vec![recent("/src/app", 4), recent("/src/site", 9)],
+            ..Default::default()
+        };
+        let count = |kept: &[&str]| {
+            let kept: Vec<String> = kept.iter().map(|&path| path.to_owned()).collect();
+            recent_chats_in(&now, &kept)
+        };
+        assert_eq!(count(&["/src/app", "/src/other"]), 4);
+        assert_eq!(count(&["/src/app", "/src/site"]), 10);
+        assert_eq!(count(&[]), 0);
     }
 
     /// Home offers the phone while it has one and no device has started an

@@ -369,7 +369,6 @@ impl Home {
         };
     }
 
-    /// The create call failed: the draft is the person's again.
     /// Opens the new agent's screen with `setup`: a chat's own settings,
     /// copied to start a sibling.
     pub fn new_agent(&mut self, setup: Setup) {
@@ -422,13 +421,6 @@ impl Home {
             return;
         };
         setup.take_folders(host, folders);
-    }
-
-    /// The chats outside amux `host` has, for the new agent being set up.
-    pub fn take_outside(&mut self, host: &[u8], chats: Vec<wire::OutsideChat>) {
-        if let Some(setup) = self.draft.setup.as_mut().filter(|_| self.draft.open) {
-            setup.take_outside(host, chats);
-        }
     }
 
     /// The hosts modal, from a chat's `<leader> h`.
@@ -1036,7 +1028,6 @@ impl Home {
                 KeyCode::Char('h') => Some(Setting::Host),
                 KeyCode::Char('w') => Some(Setting::Worktree),
                 KeyCode::Char('a') => Some(Setting::Kind),
-                KeyCode::Char('c') => Some(Setting::Continue),
                 _ => None,
             };
             if let Some(item) = item {
@@ -1122,7 +1113,6 @@ impl Home {
             Setting::Folder => "Folder",
             Setting::Host => "Device",
             Setting::Worktree => "Worktree",
-            Setting::Continue => "Continue a chat",
         };
         let choices = setup.choices(item, fleet);
         let typed = setup.takes_typed(item);
@@ -2054,7 +2044,6 @@ impl Home {
                         ("d", "folder", Setting::Folder),
                         ("h", "device", Setting::Host),
                         ("w", "worktree", Setting::Worktree),
-                        ("c", "continue a chat", Setting::Continue),
                     ]
                     .into_iter()
                     .filter(|(_, _, item)| offers(*item))

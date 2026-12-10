@@ -1420,7 +1420,7 @@ fn launch(conversation: Option<&str>) -> Event {
                 "/opt/amux".into(),
                 vec!["internal".into(), "mcp".into(), "/agents/a".into()],
             )),
-            continued: None,
+            earlier_turns: Vec::new(),
         }
         .fact(),
     )

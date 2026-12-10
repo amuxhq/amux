@@ -908,7 +908,7 @@ pub struct State {
     offers_changed: bool,
 }
 
-fn item_body(kind: acp_item::Kind) -> Vec<u8> {
+pub(crate) fn item_body(kind: acp_item::Kind) -> Vec<u8> {
     AcpItem { kind: Some(kind) }.encode_to_vec()
 }
 
@@ -1654,7 +1654,6 @@ impl State {
             wire::Boundary {
                 kind: kind as i32,
                 exit: (kind == wire::BoundaryKind::Exited).then_some(exit),
-                continued_from: String::new(),
             },
         );
     }
@@ -1698,11 +1697,6 @@ impl State {
     }
 
     fn draw_opening(&mut self, emit: &mut Emit) {
-        // A chat continued from outside amux draws where it came from
-        // first, once the copy is made.
-        if self.open_with.outside && self.start != opening::Start::Done {
-            return;
-        }
         if let Some(entry) = self.shared.opening_to_draw() {
             let kind = if self.incarnation > 1 {
                 wire::BoundaryKind::Resumed

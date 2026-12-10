@@ -1471,20 +1471,6 @@ enum CatalogFixtures {
     /// The catalogue's clock, where a view reads ages and resets against it.
     static let now = Date(timeIntervalSince1970: 1_790_000_000)
 
-    /// Chats started on desk outside amux, newest first. Dated from the wall
-    /// clock, as the picker ages them.
-    static var outsideChats: [OutsideChat] {
-        let now = UInt64(Date().timeIntervalSince1970 * 1000)
-        return [
-            OutsideChat(
-                provider: "claude", session: "c-1", folder: "/Users/ada/src/amux",
-                title: "Retry the relay handshake on timeout", lastActiveMs: now - 2 * 3_600_000, prompts: 6),
-            OutsideChat(
-                provider: "codex", session: "x-1", folder: "/Users/ada/src/website",
-                title: "Tidy the pricing page copy", lastActiveMs: now - 26 * 3_600_000, prompts: 3),
-        ]
-    }
-
     /// An activity `ms` into what it names, by the catalogue's clock.
     static func activity(_ kind: ActivityKind, for ms: Int64) -> Activity {
         let since = Int64(now.timeIntervalSince1970 * 1_000) - ms
@@ -2019,13 +2005,6 @@ extension ComponentCatalog {
         newAgent("refused", provider: "claude", signedIn: true) { store in
             store.starts()
             store.started(.failure(RuntimeFailure("desk refused: ~/src/amux is not a git repository")))
-        },
-        newAgent("continue-offered", provider: "claude", signedIn: true) { store in
-            store.outsideListed(.success(CatalogFixtures.outsideChats), asked: store.askingOutside())
-        },
-        newAgent("continuing", provider: "claude", signedIn: true) { store in
-            store.outsideListed(.success(CatalogFixtures.outsideChats), asked: store.askingOutside())
-            store.continueChat(CatalogFixtures.outsideChats[0])
         },
         newAgent("no-repositories", provider: "claude", signedIn: true, browsing: true) { store in
             store.listed(.success(Directories(recent: [], repositories: [], history: [])), asked: store.asking())

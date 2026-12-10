@@ -45,7 +45,7 @@ public struct SetupChoices: Sendable {
     public var alsoTicked: Bool
     public var repositories: [SetupRepository]
     public var autoReports: Bool
-    /// "Bring in your recent chats", ticked until the person says otherwise.
+    /// "Bring in 7 recent chats", ticked until the person says otherwise.
     public var bringIn: Bool
 
     public init(
@@ -98,9 +98,9 @@ public struct SetupContent {
     /// signed out.
     public var account: String?
     public var repositoriesLoaded: Bool
-    /// The agents recent chats outside amux were found in; empty hides
-    /// "Bring in your recent chats".
-    public var outsideAgents: [String]
+    /// How many recent chats started outside amux the repositories kept
+    /// have to bring in; 0 hides the line.
+    public var recentChats: Int
     /// The name being typed when the screen opens renaming this Mac.
     public var renaming: String?
 
@@ -112,7 +112,7 @@ public struct SetupContent {
         signInCode: String? = nil, accepting: Bool = false,
         pairing: PairingContent = PairingContent(), paired: PairedDevice? = nil,
         also: PairedDevice? = nil, offering: String? = nil, offer: SignInOfferView? = nil,
-        account: String? = nil, repositoriesLoaded: Bool = true, outsideAgents: [String] = [],
+        account: String? = nil, repositoriesLoaded: Bool = true, recentChats: Int = 0,
         renaming: String? = nil
     ) {
         self.step = step
@@ -135,7 +135,7 @@ public struct SetupContent {
         self.offer = offer
         self.account = account
         self.repositoriesLoaded = repositoriesLoaded
-        self.outsideAgents = outsideAgents
+        self.recentChats = recentChats
         self.renaming = renaming
     }
 
@@ -395,7 +395,7 @@ private struct Buttons: View {
                 Button("Use Another Account") { actions.declineOffer() }
                     .buttonStyle(PillButtonStyle())
                     .disabled(content.accepting)
-                Button("Continue as \(offer.email.isEmpty ? offer.accountName : offer.email)") { actions.signIn() }
+                Button("Continue") { actions.signIn() }
                     .buttonStyle(PillButtonStyle(prominent: true))
                     .keyboardShortcut(.defaultAction)
                     .disabled(content.accepting)
@@ -555,9 +555,14 @@ private struct Welcome: View {
             }
             .toggleStyle(AccentCheckbox())
             .padding(.top, 20)
-            Note("amux counts how it’s used, never what you write. Turn that off anytime in Settings.")
-                .padding(.leading, 24)
-                .padding(.top, 6)
+            HStack(spacing: 4) {
+                Note("amux counts how it’s used, never what you write.")
+                if let page = URL(string: "https://amux.sh/docs/understand/what-amux-sends") {
+                    InlineLink("What amux sends") { actions.open(page) }.font(.ui(.meta))
+                }
+            }
+            .padding(.leading, 24)
+            .padding(.top, 6)
         }
     }
 
@@ -575,8 +580,9 @@ private struct ReadyRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Icon(.agent, size: 16)
+            Icon(ProviderMark.glyph(provider.provider) ?? .icon(.agent), size: 18, brand: true, optical: false)
                 .foregroundStyle(Palette.textSecondary)
+                .opacity(provider.installed ? 1 : 0.5)
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 1) {
                 Text(name)
@@ -1010,20 +1016,33 @@ private struct SignIn: View {
                         ? "Your phone and this Mac will find each other through your amux account, on any network."
                         : "At home, \(content.paired?.name ?? "your phone") connects straight to \(name). Sign in so it can connect when you’re out too, through amux’s relay.")
                 if content.signingIn {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Continue in your browser. Check the code matches:")
-                            .font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-                        if let code = content.signInCode, !code.isEmpty {
-                            Text(code)
-                                .font(.mono(.title, weight: .semibold))
-                                .tracking(1.5)
-                                .textSelection(.enabled)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(RoundedRectangle(cornerRadius: Radius.well, style: .continuous).fill(Palette.well))
+                    // The code is what to look at, and the wait is all there
+                    // is to do: both in the middle, where the eye rests.
+                    VStack(spacing: 14) {
+                        VStack(spacing: 10) {
+                            Text("Continue in your browser. Check the code matches:")
+                                .font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+                            if let code = content.signInCode, !code.isEmpty {
+                                Text(code)
+                                    .font(.mono(.title, weight: .semibold))
+                                    .tracking(1.5)
+                                    .textSelection(.enabled)
+                            }
                         }
-                        Waiting("Waiting for the browser…").padding(.top, 4)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 18)
+                        .frame(maxWidth: 400)
+                        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.raised))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.edge))
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("Waiting for the browser…")
+                        }
+                        .font(.ui(.meta))
+                        .foregroundStyle(Palette.textSecondary)
                     }
+                    .frame(maxWidth: 400)
                     .padding(.top, 20)
                 } else if let phone = content.also {
                     Choices {
@@ -1058,11 +1077,12 @@ private struct Repositories: View {
             } else {
                 list.padding(.top, 18)
                 drop.padding(.top, 10)
-                if !content.outsideAgents.isEmpty {
+                if content.recentChats > 0 {
                     Toggle(isOn: $choices.bringIn) {
                         Choice(
-                            title: "Bring in your recent chats",
-                            detail: "The 10 most recent from \(ListWords.and(content.outsideAgents)) in these repositories. Write to one to continue it here or on your phone.")
+                            title: content.recentChats == 1
+                                ? "Bring in 1 recent chat" : "Bring in \(content.recentChats) recent chats",
+                            detail: "From Claude Code and Codex in these repositories, over the last two weeks. Write to one to continue a copy here or on your phone.")
                     }
                     .toggleStyle(AccentCheckbox())
                     .padding(.top, 16)
@@ -1152,17 +1172,6 @@ private struct Repositories: View {
         panel.message = "Choose folders for agents to work in."
         guard panel.runModal() == .OK else { return }
         actions.addFolders(panel.urls)
-    }
-}
-
-/// "a, b and c", as a sentence lists things.
-enum ListWords {
-    static func and(_ items: [String]) -> String {
-        switch items.count {
-        case 0: ""
-        case 1: items[0]
-        default: items.dropLast().joined(separator: ", ") + " and " + items[items.count - 1]
-        }
     }
 }
 

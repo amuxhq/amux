@@ -2202,7 +2202,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         &pane,
         &[
             "Welcome to amux",
-            "This device is called desk.",
+            "Your phone will see it as desk",
             "Send a report automatically when something goes wrong",
             "enter continue",
         ],
@@ -2250,10 +2250,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     journey.type_text(&asking, &pin)?;
     journey.keys(&asking, &["Enter"])?;
     journey.wait_terms(&asking, &["Paired with desk", "AMUX_EXIT_0"])?;
-    let keep = journey.wait_terms(
-        &pane,
-        &["So your phone reaches desk", "Paired with laptop ✓"],
-    )?;
+    let keep = journey.wait_terms(&pane, &["Keep desk ready", "✓ Paired with laptop"])?;
     if keep.contains("Start amux when you log in") {
         return Err(format!(
             "a desk with no supervisor offered to start at login:\n{keep}"
@@ -2425,7 +2422,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     Ok(vec![
         "a first `amux` opened setting up on Welcome, before home; reports were ticked there".to_owned(),
         format!("pairing showed a code ({code_rows} rows) beside the PIN"),
-        "the six digits it showed paired the laptop, and it said `Paired with laptop ✓`".to_owned(),
+        "the six digits it showed paired the laptop, and it said `✓ Paired with laptop`".to_owned(),
         format!("signing in opened the browser at the approval page for {code}; approved, the laptop was offered the account and signed in as jordan@example.com"),
         "quit at repositories, the next `amux` resumed past the steps done".to_owned(),
         "the repository Claude Code ran in was offered ticked and kept beside a typed folder".to_owned(),

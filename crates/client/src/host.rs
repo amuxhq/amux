@@ -53,26 +53,6 @@ impl Host {
         Ok(wire::Catalogue::decode(answer.bytes.as_slice()).ok())
     }
 
-    /// Chats a person had outside amux on this host, newest first, in
-    /// `folder` or under it (any folder when empty), at most `limit` (the
-    /// host's cap when 0).
-    pub async fn outside_chats(
-        &self,
-        folder: &str,
-        limit: u32,
-    ) -> Result<Vec<wire::OutsideChat>, RpcError> {
-        let request = wire::ListOutsideChatsRequest {
-            folder: folder.to_owned(),
-            limit,
-        };
-        Ok(self
-            .stub()?
-            .list_outside_chats(request)
-            .await?
-            .into_inner()
-            .chats)
-    }
-
     /// Pins `path` at the end of this host's repositories, or unpins it.
     /// The folders themselves are read from the host's entry in the
     /// inventory, which says the change once the host has made it.

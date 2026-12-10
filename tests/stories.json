@@ -92,6 +92,12 @@
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
+      "name": "onboarding.welcome-over-ssh",
+      "shows": "Welcome over SSH, saying why the account comes before the phone.",
+      "clients": ["terminal"],
+      "why": "Only the terminal runs over SSH; the Mac app is on the machine it sets up."
+    },
+    {
       "name": "onboarding.sign-in-over-ssh",
       "shows": "Signing in over SSH, where no browser opens: the code to check and a QR code of the link.",
       "clients": ["terminal"],
@@ -341,16 +347,6 @@
       "shows": "A first message with pictures and a long paste among its words, before the agent exists.",
       "clients": ["mac"],
       "why": "The phones and the terminal draw a draft's attachments as composer examples: one piece of a screen, not a screen."
-    },
-    {
-      "name": "new-agent.continue-offered",
-      "shows": "Starting an agent where chats started outside amux can be continued: the chats offered, newest first.",
-      "clients": ["phone", "terminal", "mac"]
-    },
-    {
-      "name": "new-agent.continuing",
-      "shows": "A new agent that continues a chat started outside amux: the chat named, its agent and folder chosen.",
-      "clients": ["phone", "terminal", "mac"]
     },
     {
       "name": "new-agent.picker",

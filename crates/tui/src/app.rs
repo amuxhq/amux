@@ -404,11 +404,6 @@ pub enum AppEvent {
         hash: Vec<u8>,
         catalogue: wire::Catalogue,
     },
-    /// The chats a host has from outside amux, for a new agent there.
-    OutsideChats {
-        host: Vec<u8>,
-        chats: Vec<wire::OutsideChat>,
-    },
 }
 
 /// A host, a provider, and the catalogue hash the host named when asked.
@@ -1058,7 +1053,6 @@ impl App {
                 }
                 self.host_offers.insert(hash, catalogue);
             }
-            AppEvent::OutsideChats { host, chats } => self.home.take_outside(&host, chats),
             AppEvent::Started { agent, open } => {
                 self.home.started();
                 let key = ui_state::agent_key(&agent);
@@ -2220,7 +2214,6 @@ impl App {
         }
         self.ask_host_offers();
         self.ask_folders();
-        self.ask_outside_chats();
         let Some(chat) = &mut self.chat else {
             return;
         };
@@ -2275,26 +2268,6 @@ impl App {
         if !setup.holds_folders(&host, &folders) {
             self.home.take_folders(&host, &folders);
         }
-    }
-
-    /// While a new agent is being set up: the chats its host has from
-    /// outside amux, for "Continue a chat…", asked once each time the
-    /// screen opens on a host. Held as none meanwhile; a host that cannot
-    /// say leaves the choice off.
-    fn ask_outside_chats(&mut self) {
-        let Some(setup) = self.home.open_setup() else {
-            return;
-        };
-        if setup.holds_outside() {
-            return;
-        }
-        let host = setup.host.clone();
-        setup.take_outside(&host, Vec::new());
-        let desk = self.client.host(&host);
-        self.spawn(async move {
-            let chats = desk.outside_chats("", 0).await.ok()?;
-            Some(AppEvent::OutsideChats { host, chats })
-        });
     }
 
     /// While a new agent is being set up: what its host offers for each
@@ -2598,8 +2571,6 @@ fn sibling_setup(
         worktree: false,
         copied: (None, None),
         folders: None,
-        outside: None,
-        continued: None,
     }
 }
 

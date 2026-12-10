@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use anyhow::{Result, anyhow, bail};
 use futures_util::StreamExt as _;
 use uuid::Uuid;
+use wire::create_agent_request::ContinueFrom;
 use wire::{
     Agent, CreateAgentRequest, DumpRequest, Filing, HostEntry, Input, Kind, Lifecycle, Phase,
     PromptInput, PromptSubmission, Refusal, inventory_event, send_input_response,
@@ -398,32 +399,11 @@ pub async fn create(client: &Client, host: &[u8], create: Create) -> Result<()> 
     }
     let provider = create.agent.provider().to_owned();
     let folder = cwd.to_string_lossy().into_owned();
-    let session = match (create.resume, create.continue_newest) {
-        (Some(session), _) => Some(session),
-        (None, true) => {
-            let chats = client
-                .host(host)
-                .outside_chats(&folder, 0)
-                .await
-                .map_err(crate::refused)?;
-            let newest = chats
-                .into_iter()
-                .find(|chat| chat.provider == provider && chat.folder == folder)
-                .ok_or_else(|| {
-                    anyhow!(
-                        "no {} chat from outside amux to continue in {folder}",
-                        wire::agents::name_or_id(&provider)
-                    )
-                })?;
-            Some(newest.session)
-        }
+    let continue_from = match (create.resume, create.continue_newest) {
+        (Some(session), _) => Some(ContinueFrom::Session(session)),
+        (None, true) => Some(ContinueFrom::NewestSession(wire::Empty {})),
         (None, false) => None,
     };
-    let continue_from = session.map(|session| wire::ContinueFrom {
-        session,
-        folder: folder.clone(),
-        ..Default::default()
-    });
     let agent = client
         .host(host)
         .agents()

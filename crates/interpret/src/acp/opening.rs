@@ -49,9 +49,6 @@ pub(super) struct OpenWith {
     /// incarnation saved, the folders the session may also read, and
     /// amux's tool server.
     launch: crate::Launch,
-    /// The fork copies a chat from outside amux.
-    #[serde(default)]
-    pub(super) outside: bool,
 }
 
 impl OpenWith {
@@ -60,13 +57,7 @@ impl OpenWith {
             folder: spec.folder.clone(),
             fork: spec.fork.as_ref().map(|fork| fork.session.clone()),
             launch: crate::Launch::default(),
-            outside: spec.fork.as_ref().is_some_and(|fork| fork.outside),
         }
-    }
-
-    /// What a chat continued from outside amux opens with, once.
-    pub(super) fn take_continued(&mut self) -> Option<crate::Continued> {
-        self.launch.continued.take()
     }
 
     fn servers(&self) -> Vec<McpServer> {

@@ -70,14 +70,6 @@ public protocol NewAgentSurface: DraftSurface {
     var failure: String? { get }
     var ready: Bool { get }
     func start()
-
-    /// The chosen host's chats from outside amux, newest first.
-    var outside: [OutsideChat] { get }
-    /// The outside chat the agent continues a copy of.
-    var continuing: OutsideChat? { get }
-    /// Continues a copy of `chat`, in its own agent and folder; nil starts
-    /// a new chat.
-    func continueChat(_ chat: OutsideChat?)
 }
 
 /// Starting an agent the way a chat starts: an empty page
@@ -477,8 +469,7 @@ public struct NewAgentPage: View {
             if let agent, surface.machine != nil, surface.offer == .unavailable {
                 Text("Couldn’t get \(agent.name)’s options from \(hostName). It’ll start with the defaults there.")
             }
-            continueRow
-            if !recent.isEmpty, surface.failure == nil, surface.continuing == nil {
+            if !recent.isEmpty, surface.failure == nil {
                 // As many as fit on one line: a row wider than the window
                 // would push the composer off its edges.
                 ViewThatFits(in: .horizontal) {
@@ -491,53 +482,6 @@ public struct NewAgentPage: View {
         .font(.ui(.meta))
         .foregroundStyle(Palette.textSecondary)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// "Continue a Chat…": the host's chats from outside amux, or the one
-    /// being continued, which a click lets go.
-    @ViewBuilder private var continueRow: some View {
-        if let chat = surface.continuing {
-            HStack(spacing: 6) {
-                Icon(.messageSquareText, size: 14)
-                Text("Continues \(Text("“\(chat.title)”").foregroundStyle(Palette.text)) from \(providerName(chat.provider))")
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Button { surface.continueChat(nil) } label: { Icon(.x, size: 12) }
-                    .buttonStyle(HoverButtonStyle())
-                    .help("Start a new chat instead")
-            }
-        } else if !surface.outside.isEmpty {
-            Menu {
-                ForEach(surface.outside, id: \.session) { chat in
-                    Button {
-                        surface.continueChat(chat)
-                    } label: {
-                        Text(chat.title)
-                        Text("\(providerName(chat.provider)) · \(PlaceNames.path(chat.folder)) · \(ago(chat.lastActiveMs))")
-                    }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Icon(.messageSquareText, size: 14)
-                    Text("Continue a Chat…")
-                }
-            }
-            .buttonStyle(HoverButtonStyle())
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Continue a chat from Claude Code, Codex or another agent as a copy here")
-        }
-    }
-
-    private func providerName(_ provider: String) -> String {
-        surface.agents.first { $0.provider == provider }?.name ?? provider
-    }
-
-    /// How long ago a chat was last active, in the words a menu has room
-    /// for.
-    private func ago(_ ms: UInt64) -> String {
-        let seconds = Date().timeIntervalSince1970 - TimeInterval(ms) / 1000
-        return RelativeDateTimeFormatter().localizedString(fromTimeInterval: -max(0, seconds))
     }
 
     /// Folders to start in, one click away, each saying where it is on
@@ -573,11 +517,8 @@ struct HomeCardView: View {
     let open: @MainActor () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Icon(glyph, size: 22)
-                .foregroundStyle(Palette.textSecondary)
-                .frame(width: 44, height: 44)
-                .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.well))
+        HStack(alignment: card == .trial ? .top : .center, spacing: 14) {
+            picture
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.ui(.body, weight: .semibold))
                 Text(detail)
@@ -602,10 +543,14 @@ struct HomeCardView: View {
         .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.edge))
     }
 
-    private var glyph: AmuxIcon {
+    @ViewBuilder private var picture: some View {
         switch card {
-        case .tryFromPhone: .phone
-        case .trial: .globe
+        case .tryFromPhone: PhoneToTap()
+        case .trial:
+            Icon(.globe, size: 22)
+                .foregroundStyle(Palette.textSecondary)
+                .frame(width: 44, height: 44)
+                .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.well))
         }
     }
 
@@ -621,6 +566,46 @@ struct HomeCardView: View {
         case .tryFromPhone: "Tap + and pick a repository. The agent runs on this Mac and opens here."
         case .trial: "Reach this Mac from any network through amux’s relay."
         }
+    }
+}
+
+/// A phone with its + pinging: where the card says to tap.
+private struct PhoneToTap: View {
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    var body: some View {
+        TimelineView(.animation(paused: reducesMotion)) { timeline in
+            let time = timeline.date.timeIntervalSinceReferenceDate
+            // Out over most of the beat, then a rest before the next.
+            let ping = min(time.truncatingRemainder(dividingBy: 2.2) / 1.54, 1)
+            Canvas { context, _ in draw(context, ping: reducesMotion ? 1 : ping) }
+        }
+        .frame(width: 44, height: 56)
+        .accessibilityHidden(true)
+    }
+
+    private func draw(_ context: GraphicsContext, ping: Double) {
+        let ink = Palette.textSecondary
+        let bar = { (x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) in
+            Path(roundedRect: CGRect(x: x, y: y, width: width, height: height), cornerRadius: height * 0.3)
+        }
+        context.stroke(
+            Path(roundedRect: CGRect(x: 4, y: 2, width: 30, height: 50), cornerRadius: 7), with: .color(ink),
+            lineWidth: 1.6)
+        context.fill(bar(14, 5.4, 10, 2.4), with: .color(ink.opacity(0.7)))
+        context.fill(bar(9, 13, 20, 5), with: .color(ink.opacity(0.2)))
+        context.fill(bar(9, 21, 14, 5), with: .color(ink.opacity(0.12)))
+        let middle = CGPoint(x: 26, y: 43)
+        let round = { (radius: CGFloat) in
+            Path(ellipseIn: CGRect(x: middle.x - radius, y: middle.y - radius, width: 2 * radius, height: 2 * radius))
+        }
+        context.stroke(round(5 + 7 * ping), with: .color(Palette.text.opacity(0.7 * (1 - ping))), lineWidth: 1.2)
+        context.fill(round(5), with: .color(Palette.text))
+        var plus = Path()
+        plus.addLines([CGPoint(x: middle.x, y: middle.y - 2.4), CGPoint(x: middle.x, y: middle.y + 2.4)])
+        plus.addLines([CGPoint(x: middle.x - 2.4, y: middle.y), CGPoint(x: middle.x + 2.4, y: middle.y)])
+        context.stroke(
+            plus, with: .color(Palette.content), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
     }
 }
 

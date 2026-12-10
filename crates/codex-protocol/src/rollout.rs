@@ -1,10 +1,10 @@
-//! Codex's own rollout file, read only for what a scan of chats needs.
+//! Codex's own rollout file, read for two things only: which chats a person
+//! had outside amux, and the prompts and replies of one of them.
 //!
 //! Codex writes `~/.codex/sessions/<year>/<month>/<day>/rollout-*.jsonl`,
 //! one JSON object a line: the first describes the session
-//! (`session_meta`), later ones its events. A continued chat's history comes
-//! from Codex's own `thread/fork`, never from this file, so this reader
-//! knows the session's facts and counts the person's prompts, and skips
+//! (`session_meta`), later ones its events. This reader knows the session's
+//! facts, the person's prompts and the text of Codex's replies, and skips
 //! everything else, including any line it cannot read.
 
 use std::io::BufRead;
@@ -22,31 +22,25 @@ pub enum Driver {
     Subagent,
 }
 
-/// What a scan needs from a rollout.
+/// What a rollout says by its first prompt.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RolloutFacts {
-    /// The thread's id: what `thread/fork` takes.
-    pub session: String,
+pub struct Opening {
     pub folder: String,
     pub driver: Driver,
     /// The program that drove Codex, by the name it gave: `codex_cli_rs`,
     /// `codex_exec`, an app's own.
     pub originator: Option<String>,
-    /// Whether Codex made this thread as a fork of another.
-    pub forked: bool,
-    /// Prompts the person wrote.
-    pub prompts: u32,
-    /// The first prompt, for a title.
-    pub first_prompt: Option<String>,
-    /// The newest line's time; 0 when none carried one.
-    pub last_active_ms: u64,
+    pub first_prompt: String,
 }
 
-/// The facts of a rollout, or `None` when its first line is not a session's
-/// description.
-pub fn facts(log: impl BufRead) -> Option<RolloutFacts> {
-    let mut lines = log.lines().map_while(Result::ok);
-    let first: Line = serde_json::from_str(&lines.next()?).ok()?;
+/// How a chat opened, reading no further than its first prompt; `None` when
+/// the first line is not a session's description, or no prompt follows.
+pub fn opening(log: impl BufRead) -> Option<Opening> {
+    let mut lines = log
+        .lines()
+        .map_while(Result::ok)
+        .map(|line| serde_json::from_str::<Line>(&line).ok());
+    let first = lines.next()??;
     if first.kind.as_deref() != Some("session_meta") {
         return None;
     }
@@ -57,55 +51,97 @@ pub fn facts(log: impl BufRead) -> Option<RolloutFacts> {
         (Some(serde_json::Value::String(_)) | None, _) => Driver::Person,
         (Some(_), _) => Driver::Subagent,
     };
-    let mut facts = RolloutFacts {
-        session: meta.id?,
+    let first_prompt = lines.flatten().find_map(|line| match line.said()? {
+        Said::Prompt(text) => Some(text),
+        _ => None,
+    })?;
+    Some(Opening {
         folder: meta.cwd?,
         driver,
         originator: meta.originator,
-        forked: meta.forked_from_id.is_some_and(|id| !id.is_empty()),
-        prompts: 0,
-        first_prompt: None,
-        last_active_ms: first.timestamp.as_deref().and_then(parse_ms).unwrap_or(0),
-    };
-    for line in lines {
-        let Ok(line) = serde_json::from_str::<Line>(&line) else {
-            continue;
-        };
-        if let Some(at) = line.timestamp.as_deref().and_then(parse_ms) {
-            facts.last_active_ms = facts.last_active_ms.max(at);
-        }
-        if line.kind.as_deref() != Some("event_msg") {
-            continue;
-        }
-        let Some(event) = line
-            .payload
-            .and_then(|payload| serde_json::from_value::<Event>(payload).ok())
-        else {
-            continue;
-        };
-        let Some(item) = event
-            .item
-            .filter(|_| event.kind.as_deref() == Some("item_completed"))
-        else {
-            continue;
-        };
-        if item.kind.as_deref() != Some("UserMessage") {
-            continue;
-        }
-        facts.prompts += 1;
-        if facts.first_prompt.is_none() {
-            let text: Vec<&str> = item
-                .content
-                .iter()
-                .filter_map(|part| part.text.as_deref())
-                .collect();
-            let text = text.join("\n");
-            if !text.trim().is_empty() {
-                facts.first_prompt = Some(text.trim().to_owned());
+        first_prompt,
+    })
+}
+
+/// One past turn: what the person wrote, and the answer that ended it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RolloutTurn {
+    pub prompt: String,
+    pub reply: String,
+    /// When the person sent the prompt; 0 when the line carried no time.
+    pub at_ms: u64,
+}
+
+/// Prompts and replies, in order: a turn's reply is its final answer, else
+/// its last message. A turn the person went back on is dropped, as Codex
+/// drops it.
+pub fn turns(log: impl BufRead) -> Vec<RolloutTurn> {
+    let mut turns: Vec<RolloutTurn> = Vec::new();
+    // Whether the newest turn's reply is its final answer.
+    let mut answered = false;
+    let lines = log.lines().map_while(Result::ok);
+    for line in lines.filter_map(|line| serde_json::from_str::<Line>(&line).ok()) {
+        let at_ms = line.timestamp.as_deref().and_then(parse_ms).unwrap_or(0);
+        match line.said() {
+            Some(Said::Prompt(prompt)) => {
+                answered = false;
+                turns.push(RolloutTurn {
+                    prompt,
+                    reply: String::new(),
+                    at_ms,
+                });
             }
+            Some(Said::Reply { text, commentary }) => {
+                if let Some(turn) = turns.last_mut()
+                    && !(commentary && answered)
+                {
+                    turn.reply = text;
+                    answered = !commentary;
+                }
+            }
+            Some(Said::WentBack(dropped)) => {
+                turns.truncate(turns.len().saturating_sub(dropped));
+            }
+            None => {}
         }
     }
-    Some(facts)
+    turns
+}
+
+/// What one line of a rollout says of the conversation.
+enum Said {
+    Prompt(String),
+    Reply {
+        text: String,
+        commentary: bool,
+    },
+    /// The person went back this many turns.
+    WentBack(usize),
+}
+
+impl Line {
+    fn said(self) -> Option<Said> {
+        if self.kind.as_deref() != Some("event_msg") {
+            return None;
+        }
+        let event: Event = serde_json::from_value(self.payload?).ok()?;
+        match event.kind.as_deref()? {
+            "thread_rolled_back" => Some(Said::WentBack(event.num_turns?)),
+            "item_completed" => {
+                let item = event.item?;
+                match item.kind.as_deref()? {
+                    "UserMessage" => Some(Said::Prompt(item.text())),
+                    "AgentMessage" => Some(Said::Reply {
+                        text: item.text(),
+                        commentary: item.phase.as_deref() == Some("commentary"),
+                    })
+                    .filter(|said| !matches!(said, Said::Reply { text, .. } if text.is_empty())),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -118,12 +154,10 @@ struct Line {
 
 #[derive(Deserialize)]
 struct Meta {
-    id: Option<String>,
     cwd: Option<String>,
     originator: Option<String>,
     source: Option<serde_json::Value>,
     thread_source: Option<String>,
-    forked_from_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -131,14 +165,28 @@ struct Event {
     #[serde(rename = "type")]
     kind: Option<String>,
     item: Option<Item>,
+    num_turns: Option<usize>,
 }
 
 #[derive(Deserialize)]
 struct Item {
     #[serde(rename = "type")]
     kind: Option<String>,
+    phase: Option<String>,
     #[serde(default)]
     content: Vec<Part>,
+}
+
+impl Item {
+    /// The text parts joined; an image adds nothing.
+    fn text(&self) -> String {
+        let text: Vec<&str> = self
+            .content
+            .iter()
+            .filter_map(|part| part.text.as_deref())
+            .collect();
+        text.join("\n").trim().to_owned()
+    }
 }
 
 #[derive(Deserialize)]

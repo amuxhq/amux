@@ -392,6 +392,12 @@
       "clients": ["phone", "terminal", "mac"]
     },
     {
+      "name": "chat.question",
+      "shows": "A chat whose agent asks the person a question with a long body and described options, in the composer's place.",
+      "clients": ["mac"],
+      "why": "The Mac's question card is where long questions crowded; the phone and terminal draw questions in their own sheets."
+    },
+    {
       "name": "chat.subagents",
       "shows": "A parent whose turn started several subagents at once: one row saying how many and where they stand (2 running · 1 waiting on you · 1 done), opening to each call, and each call opening its subagent's chat.",
       "clients": ["phone", "terminal", "mac"]

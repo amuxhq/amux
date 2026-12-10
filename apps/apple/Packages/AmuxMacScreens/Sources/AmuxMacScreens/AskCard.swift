@@ -44,7 +44,7 @@ struct AskCardView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
                 Icon(asks ? .messageCircleQuestion : .shield, size: 14)
                     .foregroundStyle(asks ? Palette.question : Palette.you)
@@ -64,8 +64,12 @@ struct AskCardView: View {
             default: choices
             }
         }
+        // What the agent asks is read as its prose is: the chat's size,
+        // ink and leading, not a control's.
         .font(.ui(.prose))
-        .padding(16)
+        .foregroundStyle(Palette.prose)
+        .lineSpacing(6)
+        .padding(20)
         .background(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).fill(Palette.card))
         // The hand says it waits on the person; the card itself stays calm.
         .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Palette.edge))
@@ -93,7 +97,6 @@ struct AskCardView: View {
         case .command(let command, let cwd, let reason, let description):
             if !description.isEmpty || !reason.isEmpty {
                 Text(description.isEmpty ? reason : description)
-                    .lineSpacing(4)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Mono(text: command, folder: cwd.isEmpty ? nil : PlaceNames.path(cwd))
@@ -434,8 +437,9 @@ private struct Question: View {
     let onToggle: (UInt32) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(question.question).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 14) {
+            words(question.questionRuns, else: question.question).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(question.options.enumerated()), id: \.offset) { index, option in
                 let number = UInt32(index)
                 Button {
@@ -444,10 +448,13 @@ private struct Question: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Icon(mark(number), size: 14)
                             .foregroundStyle(picked.contains(number) ? Palette.accent : Palette.textSecondary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(option.label)
+                        VStack(alignment: .leading, spacing: 3) {
+                            words(option.labelRuns, else: option.label).font(.ui(.row)).foregroundStyle(Palette.text)
                             if !option.description.isEmpty {
-                                Text(option.description).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+                                words(option.descriptionRuns, else: option.description)
+                                    .font(.ui(.body)).foregroundStyle(Palette.textSecondary)
+                                    .lineSpacing(2)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         Spacer(minLength: 0)
@@ -455,6 +462,7 @@ private struct Question: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+            }
             }
             if question.allowOther {
                 if question.secret {
@@ -464,7 +472,12 @@ private struct Question: View {
                 }
             }
         }
-        .font(.ui(.body))
+    }
+
+    /// The words as the agent formatted them, its `code` in the code face
+    /// as the chat sets it; the plain words where none came.
+    private func words(_ runs: [InlineRun], else plain: String) -> Text {
+        runs.isEmpty ? Text(verbatim: plain) : Inline.text(runs)
     }
 
     private func mark(_ number: UInt32) -> AmuxIcon {

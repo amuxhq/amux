@@ -890,6 +890,40 @@ public enum Stories {
                     state: .open),
                 changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
         },
+        chatStory("chat.question", flaky) {
+            StillChat(
+                rows: askRows, frame: frame(flaky.card, .needsYou),
+                ask: AskCard(
+                    kind: .claude, key: "q", itemKey: "r7", position: 1, count: 1,
+                    body: .question([
+                        QuestionView(
+                            header: "Watchman",
+                            question: "Watchman, which every worktree's Buck2 shares, has run out of file handles: it "
+                                + "holds about 39,000 open files, roughly 5,000 per tree. Buck2 in this tree can't start "
+                                + "until that's fixed. May I restart Watchman? Each tree's Buck2 reconnects and "
+                                + "re-crawls once, and a build running right now in another tree could fail.",
+                            headerRuns: [], questionRuns: [], multiSelect: false,
+                            options: [
+                                OptionView(
+                                    label: "Restart it",
+                                    description: "I run `watchman shutdown-server` now and carry on building.",
+                                    preview: "", recommended: true, labelRuns: [],
+                                    descriptionRuns: [
+                                        InlineRun(text: "I run ", strong: false, emphasis: false, strikethrough: false, code: false),
+                                        InlineRun(text: "watchman shutdown-server", strong: false, emphasis: false, strikethrough: false, code: true),
+                                        InlineRun(text: " now and carry on building.", strong: false, emphasis: false, strikethrough: false, code: false),
+                                    ]),
+                                OptionView(
+                                    label: "I'll handle it",
+                                    description: "I wait. You restart Watchman, or close some trees, and tell me when it's done.",
+                                    preview: "", recommended: false, labelRuns: [], descriptionRuns: []),
+                            ],
+                            allowOther: true, secret: false)
+                    ]),
+                    choices: [], replyInstead: true, stopsTurn: false, defaultToNo: false,
+                    state: .open),
+                changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
+        },
         Story("chat.subagents") {
             MainStory(
                 delegating,

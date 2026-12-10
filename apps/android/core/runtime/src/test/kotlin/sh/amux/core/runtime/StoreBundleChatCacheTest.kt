@@ -5,6 +5,9 @@ import sh.amux.wire.ByteKey
 
 import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import sh.amux.appvalues.StartedAgent
+import sh.amux.appvalues.NewAgent
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -318,4 +321,80 @@ class StoreBundleChatCacheTest {
             bundle.attach(null)
             assertEquals(versionBefore + 1, bundle.profileVersion.value)
         }
+
+    private fun launching(words: String): Launch {
+        val starting = Bridge.startingAgent(
+            NewAgent(
+                hostId = host.bytes,
+                provider = "claude",
+                folder = "/src/amux",
+                name = "",
+                effort = null,
+                mode = null,
+                model = null,
+                newWorktree = false,
+                agentId = ByteKey.EMPTY,
+                inputId = ByteKey.EMPTY,
+                permission = null,
+                first = draftOf(words),
+            ),
+        )
+        return Launch(starting = starting, files = emptyMap())
+    }
+
+    @Test
+    fun aNewAgentsChatOpensOnItsFirstMessageDrawnAsSentBeforeTheAgentIsMade() = runTest(StandardTestDispatcher()) {
+        val opened = mutableListOf<FakeOpenChat>()
+        val bundle = StoreBundle(
+            account = AccountId("ada"),
+            scope = this,
+            opener = { key -> FakeOpenChat(id = 7uL, agent = key).also { opened.add(it) } },
+        )
+        val made = CompletableDeferred<Result<StartedAgent>>()
+        val launch = launching("Say hello")
+        val heard = mutableListOf<Result<StartedAgent>>()
+
+        val agent = bundle.startAgent(launch, create = { made.await() }, done = { heard.add(it) })
+
+        // At the press: the chat is there, on the message, with nothing opened.
+        assertEquals(launch.starting.key, agent)
+        val model = bundle.leaseCached(agent)!!.model
+        val prompt = launch.starting.prompt!!
+        assertEquals(launch.starting.agent.inputId, prompt.inputId)
+        assertEquals(listOf(prompt), model.snapshot.landingInFeed)
+        advanceTimeBy(10_000)
+        assertFalse(model.snapshot.loadingHint)
+        assertTrue(opened.isEmpty())
+
+        // Made: the same model connects to the chat and keeps drawing the
+        // message until the chat's own row for it arrives.
+        made.complete(Result.success(StartedAgent(agent = agent, trouble = null)))
+        runCurrent()
+        assertSame(opened.single(), model.source)
+        assertEquals(listOf(prompt), model.snapshot.landingInFeed)
+        model.apply(ChatDelta(chat = 7uL, rows = emptyList(), keys = KeysMoved.Reload(listOf("prompt"))))
+        assertTrue(model.snapshot.landingInFeed.isEmpty())
+        assertTrue(heard.single().isSuccess)
+        bundle.closeChats()
+    }
+
+    @Test
+    fun aNewAgentThatIsNotMadeTakesItsChatWithIt() = runTest(StandardTestDispatcher()) {
+        val bundle = StoreBundle(
+            account = AccountId("ada"),
+            scope = this,
+            opener = { key -> FakeOpenChat(id = 8uL, agent = key) },
+        )
+        val heard = mutableListOf<Result<StartedAgent>>()
+
+        val agent = bundle.startAgent(
+            launching("Say hello"),
+            create = { Result.failure(RuntimeFailure("host is away")) },
+            done = { heard.add(it) },
+        )
+        runCurrent()
+
+        assertEquals("host is away", heard.single().exceptionOrNull()?.message)
+        assertEquals(null, bundle.leaseCached(agent))
+    }
 }

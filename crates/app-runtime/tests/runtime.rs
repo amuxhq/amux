@@ -1014,6 +1014,8 @@ async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() 
             new_worktree: true,
             first: None,
             files: Vec::new(),
+            agent_id: Default::default(),
+            input_id: Default::default(),
         })
         .await
         .unwrap()
@@ -1067,13 +1069,26 @@ async fn a_new_agents_first_message_goes_with_it_and_its_picture_is_stored_first
         new_worktree: false,
         first: Some(first),
         files,
+        agent_id: Default::default(),
+        input_id: Default::default(),
     };
 
+    // Started as a client starts one: its key and its message's id chosen
+    // first, so its chat can draw the message as sent before the create.
+    let starting = app_runtime::starting(start(Draft::words("Say hello"), Vec::new()));
+    let prompt = starting.prompt.clone().expect("a message to draw");
+    assert_eq!(prompt.input_id, starting.agent.input_id);
+    assert_eq!(prompt.lands, ui_view::Lands::Feed);
+    assert!(
+        format!("{:?}", prompt.text).contains("Say hello"),
+        "{prompt:?}"
+    );
     let started = runtime
-        .create_agent(&start(Draft::words("Say hello"), Vec::new()))
+        .create_agent(&starting.agent)
         .await
         .expect("the agent starts");
     assert_eq!(started.trouble, None);
+    assert_eq!(started.agent, starting.key, "the agent is the one chosen");
     let chat = opened(&runtime, &started.agent).await;
     until(&mut host, &chat, "the first message", |chat| {
         says(chat, "Say hello")
@@ -1100,11 +1115,17 @@ async fn a_new_agents_first_message_goes_with_it_and_its_picture_is_stored_first
         hash: shot.hash.clone().into(),
         bytes: bytes.clone(),
     };
+    let starting = app_runtime::starting(start(first, vec![held]));
+    assert!(
+        starting.prompt.is_some(),
+        "a picture alone is a message to draw"
+    );
     let started = runtime
-        .create_agent(&start(first, vec![held]))
+        .create_agent(&starting.agent)
         .await
         .expect("the agent starts");
     assert_eq!(started.trouble, None);
+    assert_eq!(started.agent, starting.key, "the agent is the one chosen");
     let chat = opened(&runtime, &started.agent).await;
     until(&mut host, &chat, "the first message", |chat| {
         says(chat, "What is this?")
@@ -1189,6 +1210,8 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
             new_worktree: false,
             first: None,
             files: Vec::new(),
+            agent_id: Default::default(),
+            input_id: Default::default(),
         })
         .await
         .expect("the desk starts the fake agent")
@@ -1280,6 +1303,8 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
             new_worktree: false,
             first: None,
             files: Vec::new(),
+            agent_id: Default::default(),
+            input_id: Default::default(),
         })
         .await;
     assert!(refused.is_err(), "{refused:?}");

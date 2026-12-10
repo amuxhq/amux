@@ -26,6 +26,8 @@ import sh.amux.uiview.HighlightedCode
 import sh.amux.appvalues.MachineSettings
 import sh.amux.uiview.NewAgentChoices
 import sh.amux.uiview.NewAgentPick
+import sh.amux.appvalues.NewAgent
+import sh.amux.appvalues.StartingAgent
 import sh.amux.appvalues.OnboardingState
 import sh.amux.uiview.Overview
 import sh.amux.appvalues.PageOutcome
@@ -84,6 +86,8 @@ object Bridge {
 
     fun newAgentSettings(catalogue: Catalogue, chosen: NewAgentChoices): SettingsView =
         sh.amux.bridge.newAgentSettings(catalogue = catalogue, chosen = chosen)
+
+    fun startingAgent(agent: NewAgent): StartingAgent = sh.amux.bridge.startingAgent(agent = agent)
 
     fun newAgentPick(
         catalogue: Catalogue,

@@ -1715,6 +1715,7 @@ impl App {
                 let events = self.events.clone();
                 self.spawn(async move {
                     let first = FirstMessage {
+                        input_id: Vec::new(),
                         text,
                         attachments,
                         files,

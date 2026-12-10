@@ -29,6 +29,9 @@ pub struct HeldFile {
 /// by [`ui_view::PLACEHOLDER`], and the bytes of those not stored yet.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FirstMessage {
+    /// The id the message goes under, chosen by the caller so a chat can
+    /// draw it before the agent exists; empty, a fresh one.
+    pub input_id: Vec<u8>,
     pub text: String,
     pub attachments: Vec<Attachment>,
     pub files: Vec<HeldFile>,
@@ -75,9 +78,16 @@ impl Fleet {
         first: FirstMessage,
     ) -> Result<Started, RpcError> {
         let client = self.client();
+        let mut first = first;
+        if first.input_id.is_empty() {
+            first.input_id = inputs::input_id();
+        }
         if first.files.is_empty() {
             if !first.is_blank() {
-                request.initial_prompt = Some(inputs::submission(&first.text, first.attachments));
+                request.initial_prompt = Some(wire::PromptSubmission {
+                    input_id: first.input_id.clone(),
+                    ..inputs::submission(&first.text, first.attachments)
+                });
             }
             let agent = client.host(host).agents().create(request).await?;
             return Ok(Started {
@@ -120,7 +130,10 @@ impl Fleet {
             attachments: first.attachments.clone(),
         };
         let trouble = match inputs::prompt(agent.kind(), &first.text, first.attachments) {
-            Some(input) => trouble(client.agent(agent).send_input(input).await),
+            Some(mut input) => {
+                input.input_id = first.input_id;
+                trouble(client.agent(agent).send_input(input).await)
+            }
             None => Some(FirstTrouble::Rejected(Refusal::of(
                 wire::Refusal::Unsupported,
             ))),

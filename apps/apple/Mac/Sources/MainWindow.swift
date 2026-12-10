@@ -25,6 +25,16 @@ struct AppWindow: View {
                 } inspector: {
                     tools
                 }
+                // The chat opens as the person sends, the first message
+                // drawn as sent while the host makes the agent; a refusal
+                // brings them back to the page, which says why.
+                .onChange(of: model.stores?.newAgent.launching) { launched, launching in
+                    if let launching, model.starting != nil {
+                        model.launched(launching)
+                    } else if let launched, model.stores?.newAgent.failure != nil {
+                        model.startFailed(launched)
+                    }
+                }
                 .onChange(of: model.stores?.newAgent.created) { _, created in
                     if let created, model.starting != nil { model.started(created) }
                 }

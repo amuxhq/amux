@@ -67,6 +67,12 @@ extension Bridge {
         AmuxCore.highlightFile(path: path, text: text)
     }
 
+    /// A new agent with its id and its first message's chosen, for its chat
+    /// to open at once with the message drawn as sent; create its `agent`.
+    public static func starting(_ agent: NewAgent) -> StartingAgent {
+        AmuxCore.startingAgent(agent: agent)
+    }
+
     public static func pastesAsAttachment(_ pasted: String) -> Bool {
         AmuxCore.pastesAsAttachment(pasted: pasted)
     }

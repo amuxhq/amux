@@ -65,6 +65,7 @@ import sh.amux.uiview.Row
 import sh.amux.uiview.RowKind
 import sh.amux.uiview.Run
 import sh.amux.uiview.SentPrompt
+import sh.amux.appvalues.SendOutcome
 import sh.amux.uiview.SentReviewRef
 import sh.amux.uiview.Segment
 import sh.amux.uiview.SettingChange
@@ -329,6 +330,11 @@ data class ChatUiState(
      */
     val draftEdits: Int = 0,
     /**
+     * A new agent's first message, drawn as sent while the agent is made
+     * and until the chat draws a row of its own.
+     */
+    val starting: SentPrompt? = null,
+    /**
      * The composer's chip while the agent's review holds drafts: "Review ·
      * 3 comments". From the agent's row, so it shows on every client of the
      * agent, and the next send carries the drafts. Its ✕ discards them, once
@@ -382,7 +388,10 @@ data class ChatUiState(
         get() = frame != null && frame.composer.mode !is Composer.Native && frame.composer.mode != Composer.Ended
 
     val landingInFeed: List<SentPrompt>
-        get() = frame?.underway.orEmpty().filter { it.lands == Lands.FEED }
+        get() {
+            val underway = frame?.underway.orEmpty().filter { it.lands == Lands.FEED }
+            return if (starting != null && keys.isEmpty()) listOf(starting) + underway else underway
+        }
 
     val landingInQueue: List<SentPrompt>
         get() = frame?.underway.orEmpty().filter { it.lands == Lands.QUEUE }
@@ -423,7 +432,7 @@ data class ChatUiState(
  * with the chat.
  */
 class ChatModel(
-    val source: ChatSource,
+    source: ChatSource = Unopened,
     scope: CoroutineScope,
     private val bridge: ChatBridge = NativeChatBridge,
     private val attachmentDir: File = File(System.getProperty("java.io.tmpdir", "/tmp"), "amux-attachments"),
@@ -431,6 +440,10 @@ class ChatModel(
     blobCacheMaxBytes: Long = DEFAULT_BLOB_CACHE_BYTES,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    /** The chat the model reads and acts on; [Unopened] until [connect] hands it one. */
+    var source: ChatSource = source
+        private set
+
     private val work: Job = SupervisorJob()
 
     // Cancelled with the scope it was given, without being its child: a child
@@ -478,6 +491,12 @@ class ChatModel(
      * hash: what shows them until the agent's host can.
      */
     private val storing = mutableMapOf<ByteKey, ByteArray>()
+
+    /** A new agent's first message while it is drawn as sent; see [starts]. */
+    private var starting: SentPrompt? = null
+
+    /** The bytes of that message's photos and files, which its host may not hold yet. */
+    private var started: Map<ByteKey, ByteArray> = emptyMap()
 
     /**
      * The hashes of files that could not be stored, so left the draft. The
@@ -565,22 +584,63 @@ class ChatModel(
     val reviewChip: ReviewChip? get() = _state.value.reviewChip
 
     init {
-        val opening = source.opening()
+        open(this.source.opening())
+        if (mutableKeys.isEmpty() && loadingHintAfterMs >= 0L) {
+            waitForRows(loadingHintAfterMs)
+        }
+    }
+
+    private fun open(opening: ChatDelta) {
         val openingKeys = opening.keys
         if (openingKeys is KeysMoved.Reload) {
             holdKeys(openingKeys.v1)
         }
         fill(opening.rows)
         if (opening.frame?.ended == null) {
-            source.keptDraft()?.let { restoreWithoutSaving(it) }
+            source.keptDraft()?.takeIf { message.isBlank }?.let { restoreWithoutSaving(it) }
             keeping = { draft -> source.keep(draft) }
         }
         show(opening)
         recomputeSlashMatches()
         publish()
-        if (mutableKeys.isEmpty() && loadingHintAfterMs >= 0L) {
-            waitForRows(loadingHintAfterMs)
-        }
+    }
+
+    /**
+     * The chat opened, for a model made before it could be: the model reads
+     * its opening and acts on it from now on.
+     */
+    fun connect(chat: ChatSource) {
+        source = chat
+        open(chat.opening())
+    }
+
+    /**
+     * Opens the chat of an agent still being made on its first message,
+     * drawn as sent, with the bytes of its photos and files; nothing else
+     * draws until [connect].
+     */
+    fun starts(prompt: SentPrompt?, files: Map<ByteKey, ByteArray> = emptyMap()) {
+        starting = prompt
+        started = files
+        loadingHint = false
+        loadingHintJob?.cancel()
+        loadingHintJob = null
+        publish()
+    }
+
+    /**
+     * The agent was made, its first message having not plainly reached it,
+     * so the message waits in the composer instead; or it was not made.
+     */
+    fun startEnded() {
+        starting = null
+        publish()
+    }
+
+    /** The chat could not be opened; the screen says why. */
+    fun failedToOpen(why: String) {
+        notice = why
+        publish()
     }
 
     /** Stops draft persistence (e.g. when the agent has been deleted). */
@@ -733,6 +793,7 @@ class ChatModel(
     /** Cached or runtime-held attachment bytes for [hash]. */
     fun blob(hash: ByteKey): ByteArray? {
         storing[hash]?.let { return it }
+        started[hash]?.let { return it }
         blobCache.get(hash)?.let { return it }
         val loaded = source.blob(hash) ?: return null
         blobCache.put(hash, loaded)
@@ -990,7 +1051,7 @@ class ChatModel(
         loadingHintJob?.cancel()
         loadingHintJob = scope.launch {
             delay(delayMs)
-            if (mutableKeys.isEmpty()) {
+            if (mutableKeys.isEmpty() && starting == null) {
                 loadingHint = true
                 publish()
             }
@@ -1821,6 +1882,7 @@ class ChatModel(
             activitySubject = activitySubject,
             draftImages = draftImages(),
             draftEdits = draftEdits,
+            starting = starting,
             reviewChip = currentReviewChip(),
             roundOpened = roundOpened,
         )
@@ -1863,4 +1925,38 @@ class ChatModel(
         /** Default in-memory LRU cache budget for fetched attachment blobs (32 MiB). */
         const val DEFAULT_BLOB_CACHE_BYTES: Long = 32L * 1024L * 1024L
     }
+}
+
+/**
+ * The source of a chat still opening: it holds nothing, and every act
+ * answers that the chat is not open, as a closed chat's do.
+ */
+internal object Unopened : ChatSource {
+    private val notOpen get() = RuntimeFailure("This chat is still opening.")
+
+    override fun opening(): ChatDelta = ChatDelta(chat = 0uL, rows = emptyList())
+    override fun follow(following: Boolean) = Unit
+    override fun rowsFor(keys: List<String>): List<Row> = emptyList()
+    override suspend fun send(draft: Draft): Result<SendOutcome> = Result.failure(notOpen)
+    override suspend fun answer(ask: String, choice: Int, note: String?): ActOutcome? = null
+    override suspend fun answerQuestions(ask: String, responses: List<QuestionResponse>): ActOutcome? = null
+    override suspend fun replyInstead(ask: String, text: String, soFar: List<QuestionResponse>): ActOutcome? = null
+    override suspend fun answerForm(ask: String, values: List<FormValue>): ActOutcome? = null
+    override fun toggleRun(member: String) = Unit
+    override fun toggleGroup(member: String) = Unit
+    override fun toggleTurn(turn: ULong) = Unit
+    override suspend fun withdraw(inputId: ByteKey): ActOutcome? = null
+    override fun draftOf(inputId: ByteKey): Draft? = null
+    override suspend fun sendNow(inputId: ByteKey): ActOutcome? = null
+    override suspend fun resend(inputId: ByteKey): SendOutcome? = null
+    override fun discard(inputId: ByteKey) = Unit
+    override suspend fun interrupt(): ActOutcome? = null
+    override suspend fun stopJob(key: String): ActOutcome? = null
+    override suspend fun changeSetting(setting: SettingChange): ActOutcome? = null
+    override suspend fun resume(draft: Draft): ActOutcome? = null
+    override suspend fun pageOlder(): PageOutcome? = null
+    override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef> = Result.failure(notOpen)
+    override fun blob(hash: ByteKey): ByteArray? = null
+    override suspend fun openOverview(comparison: Comparison): Result<Overview> = Result.failure(notOpen)
+    override suspend fun readFile(link: FileLink): Result<FilePage> = Result.failure(notOpen)
 }

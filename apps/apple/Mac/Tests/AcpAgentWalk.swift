@@ -125,7 +125,7 @@ final class AcpAgentWalk: XCTestCase {
             XCTAssertEqual(starting.settings?.models, [], "nothing listed before its first conversation")
         }
         starting.message = Draft(words: prompt, attachments: [])
-        XCTAssertTrue(stores.startAgent(first: starting.message, files: starting.files))
+        XCTAssertNotNil(stores.startAgent(first: starting.message, files: starting.files))
         try await until("\(provider) started") { stores.newAgent.created != nil }
         let agent = try XCTUnwrap(stores.newAgent.created)
         model.started(agent)

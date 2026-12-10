@@ -40,7 +40,7 @@ import sh.amux.appvalues.PendingPair
 import sh.amux.appvalues.SignInAnswer
 import sh.amux.appvalues.SignInOfferOutcome
 import sh.amux.appvalues.SignInOfferView
-import sh.amux.appvalues.FirstTrouble
+import sh.amux.appvalues.StartedAgent
 
 /**
  * A balanced viewer lease on an open [ChatModel] in [StoreBundle].
@@ -107,7 +107,8 @@ class StoreBundle(
     var trusts: (() -> Unit)? = null
 
     private data class CachedChat(
-        val chat: OpenChat,
+        /** Null while the agent is still being made: its chat opens once it is. */
+        val chat: OpenChat?,
         val model: ChatModel,
     )
 
@@ -120,6 +121,9 @@ class StoreBundle(
     private val warming = mutableSetOf<AgentKey>()
     private val viewedAtMs = mutableMapOf<AgentKey, Long>()
     private val expiryJobs = mutableMapOf<AgentKey, Job>()
+
+    /** The agents being made, whose chats stay while they are. */
+    private val launching = mutableSetOf<AgentKey>()
 
     init {
         fleet.actions = object : FleetActions {
@@ -380,7 +384,7 @@ class StoreBundle(
         val now = clock()
         val toClose = mutableListOf<AgentKey>()
         for (agent in models.keys) {
-            if ((shownCounts[agent] ?: 0) > 0 || agent in warming) continue
+            if ((shownCounts[agent] ?: 0) > 0 || agent in warming || agent in launching) continue
             val lastViewed = viewedAtMs[agent]
             if (lastViewed != null && now - lastViewed < sessionRetentionMs) continue
             toClose.add(agent)
@@ -417,20 +421,62 @@ class StoreBundle(
     }
 
     /**
-     * Says in [agent]'s chat why its first message did not plainly go: the
-     * message waits in its composer, kept there as the agent started.
+     * Starts the agent [launch] describes: its chat opens at once on its
+     * first message, drawn as sent, while [create] makes the agent on its
+     * host, and connects once it is made. If it is not, the chat goes;
+     * either way [done] hears how it went. The work runs on the bundle's
+     * scope, so the screen that started it can go.
      */
-    suspend fun firstMessageTrouble(agent: AgentKey, trouble: FirstTrouble) {
-        val lease = try {
-            acquireChat(agent)
-        } catch (_: RuntimeFailure) {
+    fun startAgent(
+        launch: Launch,
+        create: suspend (Launch) -> Result<StartedAgent>,
+        done: (Result<StartedAgent>) -> Unit = {},
+    ): AgentKey {
+        val agent = launch.starting.key
+        val model = ChatModel(scope = scope, bridge = chatBridge, attachmentDir = attachmentDir)
+        model.starts(launch.starting.prompt, launch.files)
+        models[agent] = CachedChat(chat = null, model = model)
+        launching += agent
+        scope.launch {
+            val result = try {
+                create(launch)
+            } finally {
+                launching -= agent
+            }
+            result.fold(
+                onSuccess = { started ->
+                    // A message that did not plainly go waits in the composer.
+                    if (started.trouble != null) model.startEnded()
+                    if (models[agent]?.model === model) connect(agent, model)
+                    started.trouble?.let(model::firstMessage)
+                },
+                onFailure = {
+                    model.startEnded()
+                    if (models[agent]?.model === model) evictCachedChat(agent)
+                },
+            )
+            done(result)
+            keepSessions()
+        }
+        return agent
+    }
+
+    /** Opens the chat of an agent just made under the model already drawing it. */
+    private suspend fun connect(agent: AgentKey, model: ChatModel) {
+        val opened = try {
+            openChat(agent)
+        } catch (f: RuntimeFailure) {
+            model.startEnded()
+            model.failedToOpen(f.failureDescription)
             return
         }
-        try {
-            lease.model.firstMessage(trouble)
-        } finally {
-            lease.release()
+        if (models[agent]?.model !== model) {
+            opened.close()
+            return
         }
+        chats[opened.id] = opened to { delta -> models[agent]?.model?.apply(delta) }
+        models[agent] = CachedChat(chat = opened, model = model)
+        model.connect(opened)
     }
 
     private fun evictCachedChat(agent: AgentKey) {
@@ -440,7 +486,7 @@ class StoreBundle(
         viewedAtMs.remove(agent)
         val cached = models.remove(agent) ?: return
         cached.model.close()
-        closeChat(cached.chat)
+        cached.chat?.let(::closeChat)
     }
 
     /** Stops any active dictation state on open chat models (e.g. when the Activity backgrounds). */

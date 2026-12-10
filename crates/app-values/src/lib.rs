@@ -687,6 +687,27 @@ pub struct NewAgent {
     #[serde(default)]
     #[uniffi(default = [])]
     pub files: Vec<HeldFile>,
+    /// The agent the create makes, and the input its first message goes
+    /// under: chosen before the host is asked ([`StartingAgent`]), so its
+    /// chat can open with the message drawn as sent. Empty, the create
+    /// chooses each.
+    #[serde(default)]
+    pub agent_id: wire::ByteKey,
+    #[serde(default)]
+    pub input_id: wire::ByteKey,
+}
+
+/// A new agent about to be asked for, with its id and its first message's
+/// chosen: the chat a client opens on `key` at once draws `prompt` as sent
+/// until the agent's own row of it lands.
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
+pub struct StartingAgent {
+    /// What to create: `agent` with both ids filled.
+    pub agent: NewAgent,
+    pub key: AgentKey,
+    /// None for an agent started without a message.
+    #[uniffi(default = None)]
+    pub prompt: Option<ui_view::SentPrompt>,
 }
 
 /// A photo or file in a new agent's first message, by the hash its

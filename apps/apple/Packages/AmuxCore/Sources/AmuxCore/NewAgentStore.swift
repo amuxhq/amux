@@ -65,6 +65,9 @@ public final class NewAgentStore {
     public private(set) var typedName: String?
     public private(set) var starting = false
     public private(set) var failure: String?
+    /// The agent being started, from the press until the host answers:
+    /// its chat opens on it at once, the first message drawn as sent.
+    public private(set) var launching: AgentKey?
     /// The agent the host started, once it confirms.
     public private(set) var created: AgentKey?
     /// What kept the started agent's first message from going, if anything
@@ -386,16 +389,20 @@ public final class NewAgentStore {
             hostId: machine.bytes, provider: provider, folder: directory,
             name: chosenName,
             model: model, effort: effort, permission: permission, mode: mode,
-            newWorktree: newWorktree)
+            newWorktree: newWorktree,
+            // Chosen as it starts (`StoreBundle.startAgent`).
+            agentId: [], inputId: [])
     }
 
-    public func starts() {
+    public func starts(_ agent: AgentKey) {
         starting = true
         failure = nil
+        launching = agent
     }
 
     public func started(_ result: Result<StartedAgent, RuntimeFailure>) {
         starting = false
+        launching = nil
         switch result {
         case .success(let started):
             trouble = started.trouble

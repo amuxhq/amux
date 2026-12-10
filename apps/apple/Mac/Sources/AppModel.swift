@@ -336,14 +336,25 @@ final class AppModel {
         place.agent = agent
     }
 
-    /// The new-agent page's agent started: its chat opens, unless the person
-    /// has gone to another meanwhile. Its first message went with it; one
-    /// that did not go waits in its composer, which says why when it opens
-    /// here.
+    /// The new-agent page's agent is on its way: its chat opens at once,
+    /// the first message drawn as sent while the host makes the agent. The
+    /// page's store stays until the host answers, so a refusal can bring
+    /// the person back to what they wrote.
+    func launched(_ agent: AgentKey) {
+        openChat(agent)
+    }
+
+    /// The host did not make the agent: the person is back on the page,
+    /// with what they wrote and why, unless they went elsewhere meanwhile.
+    func startFailed(_ agent: AgentKey) {
+        recent.removeAll { $0.agent == agent }
+        if place.agent == agent { place.agent = nil }
+    }
+
+    /// The new-agent page's agent started. Its first message went with it;
+    /// one that did not go waits in its composer, which says why.
     func started(_ agent: AgentKey) {
         starting = nil
-        guard place.agent == nil else { return }
-        openChat(agent)
         if let trouble = stores?.newAgent.trouble, let chat = try? stores?.chat(agent) {
             chat.firstMessage(trouble)
         }

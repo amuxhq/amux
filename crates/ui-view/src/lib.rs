@@ -56,7 +56,7 @@ pub use code::{CodeRun, HighlightedCode, LineKind, TokenKind, line_hash};
 pub use composer::{
     CONTEXT_NEAR_FULL_PERCENT, CommandMatch, ComposerView, ContextView, DraftInk, DraftRun, Lands,
     PASTE_CHARS, PASTE_LINES, QueuedRow, RefusedPrompt, SentPrompt, SignInView, Underway, Untaken,
-    command_matches, composer, context, draft_inks, draft_runs, pastes_as_attachment,
+    command_matches, composer, context, draft_inks, draft_runs, first_prompt, pastes_as_attachment,
     prompts_underway, queue_rows, quote_block, quoted, refused_prompts, sign_in, untaken,
     untaken_by, untaken_file,
 };

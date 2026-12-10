@@ -307,6 +307,8 @@ class NewAgentStoreTest {
                 mode = null,
                 model = null,
                 newWorktree = false,
+                agentId = ByteKey.EMPTY,
+                inputId = ByteKey.EMPTY,
                 permission = null,
             ),
             s.request,
@@ -357,6 +359,8 @@ class NewAgentStoreTest {
                 mode = "plan",
                 model = "gpt-6-astra",
                 newWorktree = true,
+                agentId = ByteKey.EMPTY,
+                inputId = ByteKey.EMPTY,
                 permission = "auto",
             ),
             store.snapshot.request,
@@ -925,6 +929,35 @@ class NewAgentStoreTest {
         )
         assertEquals(listOf(keptChip.blob?.hash), request.files.map { it.hash })
         assertArrayEquals(kept.data, request.files.single().bytes)
+        store.close()
+    }
+
+    @Test
+    fun startingPicksTheAgentsIdsAndANewAgentNotMadeKeepsItsMessage() = runTest {
+        val source = FakeNewAgentSource().apply {
+            directoriesHandler = { _, _, _ -> Result.success(sampleDirectories) }
+            catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
+            createHandler = { Result.failure(RuntimeFailure("host is away")) }
+        }
+        val store = NewAgentStore(source = source, scope = this)
+        store.open(hosts = listOf(hostView(deskId, "desk")))
+        advanceUntilIdle()
+        store.compose(draftOf("Say hello"))
+
+        val launch = store.begin()!!
+        val starting = launch.starting
+        assertTrue(store.snapshot.starting)
+        assertNull(store.begin())
+        assertEquals(starting.agent.agentId, starting.key.agent)
+        assertEquals(deskId.bytes, starting.key.host)
+        assertTrue(starting.agent.inputId.isNotEmpty())
+        assertEquals(starting.agent.inputId, starting.prompt?.inputId)
+
+        assertTrue(store.create(launch).isFailure)
+        assertEquals(starting.agent, source.createdRequests.single())
+        assertFalse(store.snapshot.starting)
+        assertEquals("host is away", store.snapshot.failure)
+        assertEquals(draftOf("Say hello"), store.snapshot.message)
         store.close()
     }
 }

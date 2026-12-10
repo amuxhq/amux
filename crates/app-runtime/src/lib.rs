@@ -37,6 +37,7 @@ use ui_state::AgentKey;
 use ui_view::{FamilyHeader, FleetCard, FleetView, Repository, SettleWarning};
 use values::{
     AgentAct, Directories, Directory, FirstTrouble, HostProvider, NewAgent, StartedAgent,
+    StartingAgent,
 };
 pub use values::{FleetDelta, HostView};
 use wire::{DumpRequest, Filing};
@@ -292,7 +293,11 @@ impl AppRuntime {
             mode: agent.mode.clone(),
         };
         let request = wire::CreateAgentRequest {
-            agent_id: ui_runtime::inputs::input_id(),
+            agent_id: if agent.agent_id.0.is_empty() {
+                ui_runtime::inputs::input_id()
+            } else {
+                agent.agent_id.0.clone()
+            },
             name: Some(agent.name.clone()).filter(|name| !name.is_empty()),
             folder: agent.folder.clone(),
             new_workspace: agent.new_worktree,
@@ -563,8 +568,36 @@ fn first_message(agent: &NewAgent) -> ui_runtime::FirstMessage {
         })
         .collect();
     ui_runtime::FirstMessage {
+        input_id: agent.input_id.0.clone(),
         text,
         attachments,
         files,
+    }
+}
+
+/// `agent` with its id and its first message's chosen, the key its chat
+/// opens on, and the message as that chat draws it until the agent's own
+/// row of it lands: what a client opens at the press, before asking the
+/// host ([`AppRuntime::create_agent`]) to make the agent.
+pub fn starting(mut agent: NewAgent) -> StartingAgent {
+    if agent.agent_id.0.is_empty() {
+        agent.agent_id = wire::ByteKey(ui_runtime::inputs::input_id());
+    }
+    if agent.input_id.0.is_empty() {
+        agent.input_id = wire::ByteKey(ui_runtime::inputs::input_id());
+    }
+    let prompt = agent
+        .first
+        .as_ref()
+        .map(values::Draft::to_prompt)
+        .filter(|(text, attachments)| !text.trim().is_empty() || !attachments.is_empty())
+        .map(|(text, attachments)| ui_view::first_prompt(&text, &attachments, &agent.input_id.0));
+    StartingAgent {
+        key: AgentKey {
+            host: agent.host_id.0.clone(),
+            agent: agent.agent_id.0.clone(),
+        },
+        prompt,
+        agent,
     }
 }

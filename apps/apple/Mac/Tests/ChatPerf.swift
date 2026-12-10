@@ -167,7 +167,7 @@ final class ChatPerf: XCTestCase {
         try await until("what \(provider) offers") { starting.offer == .offered }
         starting.message = Draft(words: prompt, attachments: [])
         let before = stores.newAgent.created
-        XCTAssertTrue(stores.startAgent(first: starting.message, files: starting.files))
+        XCTAssertNotNil(stores.startAgent(first: starting.message, files: starting.files))
         try await until("\(provider) started") { stores.newAgent.created.map { $0 != before } ?? false }
         let agent = try XCTUnwrap(stores.newAgent.created)
         model.started(agent)

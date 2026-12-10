@@ -40,6 +40,11 @@ public struct PreviewPane: View {
                     .opacity(page.failure == nil ? 1 : 0)
                 if let failure = page.failure {
                     PreviewFailureView(failure: failure, retry: page.reload)
+                } else if page.blank {
+                    ToolMessage(
+                        symbol: .globe, title: "Open a page on \(page.device)",
+                        detail: "Type a port like 5173, or an address.\n"
+                            + "Here, localhost means \(page.device).")
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -51,7 +56,7 @@ public struct PreviewPane: View {
         HStack(spacing: 2) {
             BarButton(symbol: .chevronLeft, help: "Back", disabled: !page.canGoBack) { page.goBack() }
             BarButton(symbol: .chevronRight, help: "Forward", disabled: !page.canGoForward) { page.goForward() }
-            BarButton(symbol: .refreshCw, help: "Reload", size: 14) { page.reload() }
+            BarButton(symbol: .refreshCw, help: "Reload", size: 14, disabled: page.blank) { page.reload() }
             addressField
                 .padding(.horizontal, 6)
             Menu {
@@ -62,6 +67,7 @@ public struct PreviewPane: View {
                 }
                 .disabled(page.realAddress == nil)
                 Button("Reload") { page.reload() }
+                    .disabled(page.blank)
             } label: {
                 Icon(.ellipsis, size: 16, optical: false)
                     .foregroundStyle(Palette.textSecondary)
@@ -103,7 +109,10 @@ public struct PreviewPane: View {
         .background(
             RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
                 .fill(Palette.hover))
-        .onAppear { typing = page.address }
+        .onAppear {
+            typing = page.address
+            editing = page.blank
+        }
         .onChange(of: page.address) { _, address in if !editing { typing = address } }
         .onChange(of: editing) { _, now in if !now { typing = page.address } }
     }
@@ -147,24 +156,11 @@ struct PreviewFailureView: View {
     let retry: @MainActor () -> Void
 
     var body: some View {
-        VStack(spacing: 10) {
-            Icon(symbol, size: 28).foregroundStyle(Palette.textTertiary)
-            Text(failure.title)
-                .font(.ui(.title, weight: .semibold))
-                .foregroundStyle(Palette.text)
-                .multilineTextAlignment(.center)
-            Text(failure.detail)
-                .font(.ui(.body))
-                .foregroundStyle(Palette.textSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 360)
+        ToolMessage(symbol: symbol, title: failure.title, detail: failure.detail) {
             Button("Try Again", action: retry)
                 .controlSize(.large)
                 .padding(.top, 6)
         }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Palette.content)
     }
 
     private var symbol: AmuxIcon {
@@ -179,93 +175,36 @@ struct PreviewFailureView: View {
     }
 }
 
-/// A new tab in the tool window: an address field for a page on the
-/// agent's device, and a tile per tool. Typing a port (`5173`) or an
-/// address (`localhost:3000/admin`) opens it in this tab's place.
-public struct NewToolTab: View {
-    /// The device pages open on; nil when the agent cannot be previewed.
-    let device: String?
-    /// Whether the agent has a folder of its own to review.
-    let reviews: Bool
-    let openTyped: @MainActor (String) -> Void
-    let openReview: @MainActor () -> Void
-    @State private var typing = ""
-    @FocusState private var editing: Bool
+/// Words in the middle of a tool that has nothing else to show, with what
+/// can be done about it under them.
+struct ToolMessage<Actions: View>: View {
+    let symbol: AmuxIcon
+    let title: String
+    let detail: String
+    @ViewBuilder var actions: Actions
 
-    public init(
-        device: String?, reviews: Bool, openTyped: @escaping @MainActor (String) -> Void,
-        openReview: @escaping @MainActor () -> Void
-    ) {
-        self.device = device
-        self.reviews = reviews
-        self.openTyped = openTyped
-        self.openReview = openReview
-    }
-
-    public var body: some View {
-        VStack(spacing: 22) {
-            if let device {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Open a page on \(device)")
-                        .font(.ui(.title, weight: .semibold))
-                        .foregroundStyle(Palette.text)
-                    HStack(spacing: 8) {
-                        Icon(.globe, size: 14).foregroundStyle(Palette.textTertiary)
-                        TextField("Port or address, like 5173 or localhost:3000/admin", text: $typing)
-                            .textFieldStyle(.plain)
-                            .font(.ui(.row))
-                            .focused($editing)
-                            .onSubmit { if !typing.isEmpty { openTyped(typing) } }
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 34)
-                    .background(
-                        RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.well))
-                    Text("localhost here means \(device), through amux.")
-                        .font(.ui(.meta))
-                        .foregroundStyle(Palette.textTertiary)
-                }
-                .frame(maxWidth: 420)
-            } else {
-                Text("Pages of this agent’s device can’t be previewed: switch on Workspaces and Tunnels in the device’s experiments.")
-                    .font(.ui(.body))
-                    .foregroundStyle(Palette.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 360)
-            }
-            HStack(spacing: 12) {
-                if reviews {
-                    tile(.review, "Review", "The agent’s changes", action: openReview)
-                }
-                if device != nil {
-                    tile(.globe, "Browser", "A page on the device") { editing = true }
-                }
-            }
+    var body: some View {
+        VStack(spacing: 10) {
+            Icon(symbol, size: 28).foregroundStyle(Palette.textTertiary)
+            Text(title)
+                .font(.ui(.title, weight: .semibold))
+                .foregroundStyle(Palette.text)
+                .multilineTextAlignment(.center)
+            Text(detail)
+                .font(.ui(.body))
+                .foregroundStyle(Palette.textSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 360)
+            actions
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.content)
-        .onAppear { editing = device != nil }
     }
+}
 
-    private func tile(
-        _ symbol: AmuxIcon, _ title: String, _ detail: String, action: @escaping @MainActor () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
-                Icon(symbol, size: 18).foregroundStyle(Palette.textSecondary)
-                Text(title).font(.ui(.body, weight: .medium)).foregroundStyle(Palette.text)
-                Text(detail).font(.ui(.meta)).foregroundStyle(Palette.textTertiary)
-            }
-            .frame(width: 150, alignment: .leading)
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.card))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                    .strokeBorder(Palette.edge, lineWidth: 0.5))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+extension ToolMessage where Actions == EmptyView {
+    init(symbol: AmuxIcon, title: String, detail: String) {
+        self.init(symbol: symbol, title: title, detail: detail) { EmptyView() }
     }
 }

@@ -278,6 +278,8 @@ final class AppModel {
             if recent.count > Self.keptFeeds { recent.removeFirst(recent.count - Self.keptFeeds) }
             chat = entry.chat
             feed = entry.feed
+            // A chat drawn anew has no file open.
+            if entry.chat.file == nil { place.close(.file) }
         } catch {
             problem = error.description
         }
@@ -331,13 +333,11 @@ final class AppModel {
         starting = MacNewAgent(stores: stores)
     }
 
-    /// Whether the tool window shows for the agent open now: a provider
-    /// subagent has no changes of its own, and shows it only for a file.
-    var toolsShown: Bool { place.showsTools(native: native, file: chat?.file != nil) }
-
-    var shownTool: Tool { place.shownTool(native: native, file: chat?.file != nil) }
-
-    private var native: Bool { place.agent.flatMap { row($0) }?.native == true }
+    /// Whether the agent open now has tools to show.
+    var offersTools: Bool {
+        guard let agent = place.agent, let row = row(agent) else { return false }
+        return place.offersTools(native: row.native, previews: previewDevice(agent) != nil)
+    }
 
     // MARK: - Previews
 
@@ -360,10 +360,9 @@ final class AppModel {
         if let page = previews?.page(for: agent, asWritten: url) { show(page) }
     }
 
-    /// Opens what was typed into a new tab, in the new tab's place.
-    func openTyped(_ typed: String, from agent: AgentKey) {
-        let page = previews?.page(for: agent, typed: typed) { NSWorkspace.shared.open($0) }
-        if let page { show(page, replacingNewTab: true) }
+    /// Opens a blank browser tab, to type a port or an address into.
+    func openBrowser(for agent: AgentKey) {
+        if let page = previews?.blankPage(for: agent) { show(page) }
     }
 
     /// Opens an `.html` file the agent named as a page read from its
@@ -373,7 +372,7 @@ final class AppModel {
         guard case .success(let read) = await chat.model.source.readFile(link) else {
             // Unreadable: the File tab says why.
             chat.open(file: link)
-            place.showFile()
+            place.show(.file)
             return
         }
         let device = PlaceNames.host(row.hostName)
@@ -383,24 +382,25 @@ final class AppModel {
 
     func closeBrowser(_ id: UUID) {
         pages.removeValue(forKey: id)?.close()
-        place.closeBrowser(id)
+        place.close(.browser(id))
     }
 
     /// What each of the open agent's browser tabs is called.
     var browserTitles: [UUID: String] {
         var titles: [UUID: String] = [:]
-        for id in place.browsers {
+        for case .browser(let id) in place.tabs {
             guard let page = pages[id] else { continue }
-            titles[id] = page.title.isEmpty ? (page.address.isEmpty ? page.label : page.address) : page.title
+            titles[id] = page.blank ? "Browser"
+                : page.title.isEmpty ? (page.address.isEmpty ? page.label : page.address) : page.title
         }
         return titles
     }
 
-    private func show(_ page: PreviewPage, replacingNewTab: Bool = false) {
+    private func show(_ page: PreviewPage) {
         let id = UUID()
         page.openElsewhere = { NSWorkspace.shared.open($0) }
         pages[id] = page
-        place.showBrowser(id, replacingNewTab: replacingNewTab)
+        place.show(.browser(id))
     }
 
     /// Opens an agent's chat from elsewhere: the host page, a relative on

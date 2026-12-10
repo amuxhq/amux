@@ -687,14 +687,32 @@
       "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
     },
     {
-      "name": "browser.new-tab",
-      "shows": "A new tab beside the chat: an address field for a page on the agent's device, and the tools a tab can hold.",
+      "name": "browser.blank",
+      "shows": "A blank browser tab beside the chat, waiting for a port or an address.",
       "clients": ["mac"],
       "why": "Only the Mac has a tool window of tabs beside the chat."
     },
     {
-      "name": "browser.new-tab-unavailable",
-      "shows": "A new tab for an agent whose device can't be previewed: what to switch on, and the tools that remain.",
+      "name": "tools.page",
+      "shows": "The tool window with no tabs: the agent's tools, each to open in a tab.",
+      "clients": ["mac"],
+      "why": "Only the Mac has a tool window of tabs beside the chat."
+    },
+    {
+      "name": "tools.page-no-browser",
+      "shows": "The tools where the agent's device can't be previewed: Browser says what it needs.",
+      "clients": ["mac"],
+      "why": "Only the Mac has a tool window of tabs beside the chat."
+    },
+    {
+      "name": "tools.new-tab",
+      "shows": "A new tab beside the review's, listing the tools.",
+      "clients": ["mac"],
+      "why": "Only the Mac has a tool window of tabs beside the chat."
+    },
+    {
+      "name": "tools.tabs-crowded",
+      "shows": "More tabs than fit: the strip scrolls and + stays in view.",
       "clients": ["mac"],
       "why": "Only the Mac has a tool window of tabs beside the chat."
     },

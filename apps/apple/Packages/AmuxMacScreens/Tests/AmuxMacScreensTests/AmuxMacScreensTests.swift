@@ -62,40 +62,101 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertFalse(place.canGoForward(where: live.contains))
     }
 
-    func testAFileOpensTheToolsAndLeavesThemAsTheyWere() {
-        let a = AgentKey(host: [1], agent: [1])
-        var place = Place(surface: .agents, agent: a)
-        place.showFile()
-        XCTAssertTrue(place.showsTools(native: false, file: true))
-        XCTAssertEqual(place.shownTool(native: false, file: true), .file)
-        place.closedFile()
-        XCTAssertFalse(place.changes, "the file opened the tools, so closing it shuts them")
-
-        place.showReview()
-        place.showFile()
-        place.closedFile()
-        XCTAssertTrue(place.changes, "the review was open before the file, and still is")
-        XCTAssertEqual(place.shownTool(native: false, file: false), .review)
+    func testTheToolsOpenOnThePageThatListsThemNotOnAReview() {
+        var place = Place(agent: AgentKey(host: [1], agent: [1]))
+        place.toolsOpen.toggle()
+        XCTAssertTrue(place.showsTools)
+        XCTAssertEqual(place.tabs, [])
+        XCTAssertNil(place.tab, "with no tab, the window lists the tools")
     }
 
-    func testAProviderSubagentShowsTheToolsForAFileAlone() {
-        let place = Place(surface: .agents, agent: AgentKey(host: [1], agent: [1]), changes: true)
-        XCTAssertFalse(place.showsTools(native: true, file: false))
-        XCTAssertTrue(place.showsTools(native: true, file: true))
-        XCTAssertEqual(place.shownTool(native: true, file: true), .file, "it has no review to show")
+    func testEachToolOpensInOneTabAfterTheLast() {
+        let page = UUID()
+        var place = Place(agent: AgentKey(host: [1], agent: [1]))
+        place.show(.review)
+        place.show(.browser(page))
+        place.show(.file)
+        XCTAssertEqual(place.tabs, [.review, .browser(page), .file])
+        XCTAssertEqual(place.tab, .file)
+
+        place.show(.review)
+        XCTAssertEqual(place.tabs, [.review, .browser(page), .file], "the review has its tab already")
+        XCTAssertEqual(place.tab, .review)
     }
 
-    func testPlaceShowsChangesHidesForNativeSubagentAndToggleSidebarReclaimsTools() {
-        let a = AgentKey(host: [1], agent: [1])
-        var place = Place(surface: .agents, agent: a, sidebar: true, changes: true)
-        XCTAssertTrue(place.showsTools(native: false, file: false))
-        XCTAssertFalse(place.showsTools(native: true, file: false))
+    func testEveryTabClosesAndTheLastShutsTheWindow() {
+        let page = UUID()
+        var place = Place(agent: AgentKey(host: [1], agent: [1]))
+        for tab in [Tool.review, .file, .browser(page)] { place.show(tab) }
 
+        place.select(.review)
+        place.close(.review)
+        XCTAssertEqual(place.tabs, [.file, .browser(page)])
+        XCTAssertEqual(place.tab, .file, "the tab after it")
+        place.close(.browser(page))
+        XCTAssertEqual(place.tab, .file, "closing another leaves the one showing")
+        place.show(.review)
+        place.close(.review)
+        XCTAssertEqual(place.tab, .file, "with none after it, the one before")
+
+        place.close(.file)
+        XCTAssertFalse(place.showsTools)
+        place.toolsOpen = true
+        XCTAssertNil(place.tab, "opened again, it lists the tools")
+    }
+
+    func testANewTabGivesWayToTheToolOpenedFromIt() {
+        var place = Place(agent: AgentKey(host: [1], agent: [1]), tool: .review)
+        place.show(.newTab)
+        place.show(.newTab)
+        XCTAssertEqual(place.tabs, [.review, .newTab], "one new tab at a time")
+        place.show(.file)
+        XCTAssertEqual(place.tabs, [.review, .file])
+
+        place.show(.newTab)
+        place.show(.review)
+        XCTAssertEqual(place.tabs, [.review, .file], "a tool already open shows, and the new tab goes")
+        XCTAssertEqual(place.tab, .review)
+
+        place.show(.newTab)
+        place.select(.file)
+        XCTAssertEqual(place.tabs, [.review, .file, .newTab], "going to another tab leaves it")
+    }
+
+    func testTabsHugTheirTitlesThenTheWidestGiveWayFirst() {
+        XCTAssertEqual(TabRow.widths([90, 120], in: 400), [90, 120], "no wider than their titles")
+        XCTAssertEqual(TabRow.widths([90, 340], in: 400), [90, 200], "nor than the widest a tab goes")
+        XCTAssertEqual(TabRow.widths([90, 200, 200], in: 398), [90, 150, 150], "short titles stay whole")
+        XCTAssertEqual(TabRow.widths([200, 200], in: 100), [104, 104], "never narrower than a title reads at")
+        XCTAssertEqual(TabRow.widths([], in: 100), [])
+    }
+
+    func testACrowdedStripScrollsNoFurtherThanTheOpenTabNeeds() {
+        // Ten tabs take 1076 points; 264 show two and a bit.
+        XCTAssertEqual(TabRow.offset(showing: 9, of: 10, in: 264, from: 0), 812, "the last, to the end")
+        XCTAssertEqual(TabRow.offset(showing: 4, of: 10, in: 264, from: 0), 272, "its far edge comes into view")
+        XCTAssertEqual(TabRow.offset(showing: 4, of: 10, in: 264, from: 300), 300, "one in view stays put")
+        XCTAssertEqual(TabRow.offset(showing: 0, of: 10, in: 264, from: 812), 0)
+        XCTAssertEqual(TabRow.offset(showing: 9, of: 10, in: 444, from: 812), 632, "a wider strip leaves no gap")
+        XCTAssertEqual(TabRow.widths([90, 200, 200], in: 320), [104, 104, 104], "all one width once it scrolls")
+    }
+
+    func testAProviderSubagentHasToolsOnceThereIsOneToShow() {
+        var place = Place(agent: AgentKey(host: [1], agent: [1]))
+        XCTAssertTrue(place.offersTools(native: false, previews: false))
+        XCTAssertFalse(place.offersTools(native: true, previews: false), "it has no folder to review")
+        XCTAssertTrue(place.offersTools(native: true, previews: true))
+        place.show(.file)
+        XCTAssertTrue(place.offersTools(native: true, previews: false))
+    }
+
+    func testToggleSidebarReclaimsTools() {
+        var place = Place(agent: AgentKey(host: [1], agent: [1]), tool: .review)
         // When sidebar is requested but hidden by narrow layout (shown == false),
-        // toggling closes changes so the sidebar comes back.
+        // toggling closes the tools so the sidebar comes back.
         place.toggleSidebar(shown: false)
         XCTAssertTrue(place.sidebar)
-        XCTAssertFalse(place.changes)
+        XCTAssertFalse(place.toolsOpen)
 
         place.toggleSidebar(shown: true)
         XCTAssertFalse(place.sidebar)

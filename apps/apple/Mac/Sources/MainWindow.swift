@@ -90,28 +90,27 @@ struct AppWindow: View {
     }
 
     @ViewBuilder private var tools: some View {
-        if let chat = model.chat, let agent = model.place.agent, model.toolsShown {
-            switch model.shownTool {
-            case .file where chat.file != nil:
-                FilePane(
-                    file: chat.file!, open: agentActions(agent).openFile,
-                    here: model.isLocal(agent)
-                        ? .init(edit: { model.openInEditor($0) }, reveal: { model.reveal($0) }) : nil)
+        if let chat = model.chat, let agent = model.place.agent, model.place.showsTools {
+            switch model.place.tab {
+            case .review:
+                ChangesPane(chat: chat)
+            case .file:
+                if let file = chat.file {
+                    FilePane(
+                        file: file, open: agentActions(agent).openFile,
+                        here: model.isLocal(agent)
+                            ? .init(edit: { model.openInEditor($0) }, reveal: { model.reveal($0) }) : nil)
+                }
             case .browser(let id):
                 if let page = model.pages[id] {
                     // Each tab keeps its own web view as the tabs switch.
                     PreviewPane(page: page).id(id)
                 }
-            case .newTab:
-                NewToolTab(
-                    device: model.previewDevice(agent), reviews: model.row(agent)?.native != true,
-                    openTyped: { model.openTyped($0, from: agent) },
-                    openReview: {
-                        model.place.closeNewTab()
-                        model.place.showReview()
-                    })
-            default:
-                ChangesPane(chat: chat)
+            case .newTab, nil:
+                ToolsPage(
+                    reviews: model.row(agent)?.native != true, changes: model.chat?.changes,
+                    device: model.previewDevice(agent), openReview: { model.place.show(.review) },
+                    openBrowser: { model.openBrowser(for: agent) })
             }
         }
     }
@@ -122,7 +121,7 @@ struct AppWindow: View {
         // A provider subagent has no folder, so no changes pane to open:
         // the choice would only carry over to the next agent opened.
         return AgentActions(
-            openChanges: { if model.row(agent)?.native != true { model.place.showReview() } },
+            openChanges: { if model.row(agent)?.native != true { model.place.show(.review) } },
             openAgent: { model.openChat($0) },
             openFile: { link in
                 if isPage(path: link.path) {
@@ -130,15 +129,14 @@ struct AppWindow: View {
                     return
                 }
                 model.chat?.open(file: link)
-                model.place.showFile()
+                model.place.show(.file)
             },
             closeFile: {
                 model.chat?.closeFile()
-                model.place.closedFile()
+                model.place.close(.file)
             },
             openWeb: { model.openWeb($0, from: agent) },
             openAsPreview: { model.openAsPreview($0, from: agent) },
-            openTyped: { model.openTyped($0, from: agent) },
             closeBrowser: { model.closeBrowser($0) },
             previewDevice: { model.previewDevice(agent) })
     }

@@ -39,9 +39,10 @@ how previews work may change in any release.
 or `[::1]` on any port opens in a preview of the agent's device. Any other
 link opens in your browser, as before.
 
-- **On the Mac**, the page opens in a browser tab beside the chat, next to
-  Review. Open more tabs with **+**: type a port (`5173`) or an address
-  (`localhost:3000/admin`) into a new tab.
+- **On the Mac**, the page opens in a tab beside the chat. To open one
+  yourself, show the tools (⌥⌘I), pick **Browser** and type a port (`5173`)
+  or an address (`localhost:3000/admin`). **+** after the last tab opens
+  another.
 - **On your iPhone or Android phone**, the page opens over the chat. Type a
   port or an address into the field at the top to go somewhere else on the
   device. To go back a page, swipe from the edge or use the menu on an

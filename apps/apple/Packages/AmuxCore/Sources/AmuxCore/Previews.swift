@@ -61,20 +61,12 @@ extension PreviewRules {
         return page
     }
 
-    /// A tab of the agent's workspace opening what the person typed;
-    /// `elsewhere` is handed an address that is not the workspace's.
-    public func page(for agent: AgentKey, typed: String, elsewhere: (URL) -> Void) -> PreviewPage? {
+    /// A blank tab of the agent's workspace, for the person to type an
+    /// address into.
+    public func blankPage(for agent: AgentKey) -> PreviewPage? {
         guard let target = target(agent) else { return nil }
-        switch typedAddress(typed: typed, name: target.name) {
-        case .preview(let url):
-            let page = PreviewPage(
-                source: .workspace(workspace(target)), rules: .bridge, device: target.device, label: target.label)
-            page.open(url)
-            return page
-        case .elsewhere(let url):
-            if let url = URL(string: url) { elsewhere(url) }
-            return nil
-        }
+        return PreviewPage(
+            source: .workspace(workspace(target)), rules: .bridge, device: target.device, label: target.label)
     }
 
     /// A tab showing the `.html` file at `path` on the agent's device, read

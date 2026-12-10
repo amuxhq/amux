@@ -19,8 +19,6 @@ public struct AgentActions {
     /// Opens any link in a browser tab as it is written, its host sent to
     /// the agent's device: for developers' own names for their machine.
     public var openAsPreview: @MainActor (URL) -> Void
-    /// Opens what was typed into a new tab's address field.
-    public var openTyped: @MainActor (String) -> Void
     public var closeBrowser: @MainActor (UUID) -> Void
     /// The device the agent's links preview on, when they can.
     public var previewDevice: @MainActor () -> String?
@@ -30,7 +28,6 @@ public struct AgentActions {
         openFile: @escaping @MainActor (FileLink) -> Void = { _ in }, closeFile: @escaping @MainActor () -> Void = {},
         openWeb: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
         openAsPreview: @escaping @MainActor (URL) -> Void = { _ in },
-        openTyped: @escaping @MainActor (String) -> Void = { _ in },
         closeBrowser: @escaping @MainActor (UUID) -> Void = { _ in },
         previewDevice: @escaping @MainActor () -> String? = { nil }
     ) {
@@ -40,7 +37,6 @@ public struct AgentActions {
         self.closeFile = closeFile
         self.openWeb = openWeb
         self.openAsPreview = openAsPreview
-        self.openTyped = openTyped
         self.closeBrowser = closeBrowser
         self.previewDevice = previewDevice
     }

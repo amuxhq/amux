@@ -72,6 +72,9 @@ import WebKit
         if case .workspace(let workspace) = source { workspace.opened() }
     }
 
+    /// Nothing has been opened here yet.
+    public var blank: Bool { requested == nil }
+
     /// The real address, for the menu: under `.localhost`, which also
     /// works in the developer's own browser on the workspace's device.
     public var realAddress: String? { webView?.url?.absoluteString }
@@ -86,6 +89,9 @@ import WebKit
     /// page address is made here.
     public func open(_ url: String) {
         stopRetrying()
+        // Asked for from now, not once its web view is ready: the tab is
+        // blank until then.
+        requested = url
         Task { await start(url) }
     }
 

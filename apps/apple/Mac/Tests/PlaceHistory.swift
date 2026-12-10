@@ -25,17 +25,17 @@ final class PlaceHistory: XCTestCase {
     }
 
     func testTheToggleHidesASidebarOnScreen() {
-        var place = Place(agent: first, changes: true)
+        var place = Place(agent: first, tool: .review)
         place.toggleSidebar(shown: true)
         XCTAssertFalse(place.sidebar)
-        XCTAssertTrue(place.changes, "hiding the sidebar leaves the tools be")
+        XCTAssertTrue(place.toolsOpen, "hiding the sidebar leaves the tools be")
     }
 
     func testTheToggleBringsBackASidebarTheToolsSetAside() {
         // On, but the window too narrow for it beside the tools.
-        var place = Place(agent: first, sidebar: true, changes: true)
+        var place = Place(agent: first, sidebar: true, tool: .review)
         place.toggleSidebar(shown: false)
         XCTAssertTrue(place.sidebar)
-        XCTAssertFalse(place.changes, "the sidebar comes back in the tools' place")
+        XCTAssertFalse(place.toolsOpen, "the sidebar comes back in the tools' place")
     }
 }

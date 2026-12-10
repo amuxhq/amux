@@ -311,7 +311,7 @@ final class KeyRouting: XCTestCase {
     func testTheTitleRowsDividerStandsOnTheToolWindowsEdge() throws {
         for width: CGFloat in [1100, 1283] {
             var place = Place(agent: Self.key(1))
-            place.showReview()
+            place.show(.review)
             let fleet = FleetContent(sections: [Self.section([Self.row(1, .idle)])])
             var content = MainContent(profiles: [], fleet: fleet)
             content.opened = OpenAgentBar(branch: "main", changes: nil, family: nil, file: nil, actions: AgentActions())

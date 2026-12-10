@@ -456,12 +456,13 @@ struct BarButton: View {
 /// Lights up under the pointer and while pressed, as toolbar buttons do.
 struct HoverButtonStyle: ButtonStyle {
     var active = false
+    var radius = Radius.row
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(
-                RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(
                         configuration.isPressed
                             ? Palette.pressed : (hovering || active ? Palette.hover : .clear)))

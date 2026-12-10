@@ -31,14 +31,23 @@ import Network
 
     /// A page of the workspace on `build-box`, opened at `path`.
     static func page(_ path: String, problem: PreviewProblem? = nil) -> PreviewPage {
+        let page = PreviewPage(
+            source: .workspace(workspace(problem: problem)), rules: rules, device: device, label: folder)
+        page.open("http://\(name):5173\(path)")
+        return page
+    }
+
+    private static func workspace(problem: PreviewProblem?) -> PreviewWorkspace {
         let target = PreviewTarget(
             hostId: [2], device: device, workspaceId: "6f1d2c4e-8a3b-5c7d-9e0f-1a2b3c4d5e6f", name: name,
             label: folder)
-        let workspace = PreviewWorkspace(
+        return PreviewWorkspace(
             target: target, account: "story", device: StillDevice(problem: problem), blocksThisDevice: true)
-        let page = PreviewPage(source: .workspace(workspace), rules: rules, device: device, label: folder)
-        page.open("http://\(name):5173\(path)")
-        return page
+    }
+
+    /// A browser tab with no address typed yet.
+    static func blank() -> PreviewPage {
+        PreviewPage(source: .workspace(workspace(problem: nil)), rules: rules, device: device, label: folder)
     }
 
     /// The report an agent wrote, opened from its chat.

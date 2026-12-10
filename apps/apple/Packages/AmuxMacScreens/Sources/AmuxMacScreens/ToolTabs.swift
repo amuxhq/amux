@@ -3,85 +3,183 @@ import AmuxWords
 import SwiftUI
 
 /// A tab in the tool column's strip.
-struct ToolTabItem {
-    let tool: Tool
-    let symbol: AmuxIcon
+struct ToolTabItem: Identifiable {
+    let id: Tool
+    /// None for a new tab, which is no tool yet.
+    let symbol: AmuxIcon?
     let title: String
-    /// Counts the tab carries beside its name: a review's +n −n.
-    let counts: ChangeTotals?
-    /// Closes the tool; nil where the tab has no close button.
-    let close: (@MainActor () -> Void)?
+    let close: @MainActor () -> Void
 }
 
-/// The tool column's tabs on the title row above it, then whatever goes at
-/// the strip's end: a + for a new tab, and the tools toggle. Tabs share the
-/// strip evenly up to their widest. Review opens from the tools toggle, a
-/// file from where the agent named it, a page from a link or a new tab.
+/// The tool column's tabs on the title row above it. Each is as wide as its
+/// title, with the + for a new one straight after the last, as a browser
+/// has it; what belongs to the whole column (`end`) keeps to the far right.
+/// Tabs that no longer fit narrow together, and past their narrowest the
+/// strip scrolls, the + staying in view at its end.
 struct ToolStrip<End: View>: View {
     let tabs: [ToolTabItem]
-    let selected: Int
+    let selected: Tool?
     let select: @MainActor (Tool) -> Void
+    let newTab: @MainActor () -> Void
     @ViewBuilder let end: End
+    @State private var position = ScrollPosition()
+    @State private var offset: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(Array(tabs.enumerated()), id: \.offset) { index, tab in
-                ToolTab(item: tab, selected: index == selected) { select(tab.tool) }
-                    .frame(maxWidth: 220)
+            GeometryReader { proxy in
+                // The + and the gap before it.
+                let room = proxy.size.width - 32
+                let least = TabRow.least(tabs.count)
+                HStack(spacing: 4) {
+                    if least > room {
+                        ScrollView(.horizontal) { row.frame(width: least) }
+                            .scrollIndicators(.never)
+                            .scrollPosition($position)
+                            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, now in
+                                offset = now
+                            }
+                            // The open tab stays in view as the column's
+                            // width changes, asked for once the scroll view
+                            // has it.
+                            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { _, room in
+                                reveal(in: room)
+                            }
+                            .onChange(of: selected) { reveal(in: room) }
+                            .onChange(of: tabs.count) { reveal(in: room) }
+                    } else {
+                        row
+                    }
+                    // The tools page offers with no tabs what + would open.
+                    if !tabs.isEmpty {
+                        BarButton(symbol: .plus, help: "New Tab", size: 15, action: newTab)
+                    }
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
             }
-            Spacer(minLength: 4)
+            .frame(height: 28)
             end
         }
         .padding(.leading, 8)
     }
+
+    private func reveal(in room: CGFloat) {
+        guard let at = tabs.firstIndex(where: { $0.id == selected }) else { return }
+        position.scrollTo(x: TabRow.offset(showing: at, of: tabs.count, in: room, from: offset))
+    }
+
+    private var row: some View {
+        TabRow {
+            ForEach(tabs) { tab in
+                ToolTab(item: tab, selected: tab.id == selected) { select(tab.id) }
+            }
+        }
+    }
 }
 
-/// One of the tool column's tabs: the one showing filled and ringed, the
-/// others only words until the pointer is on them; its close button shows
-/// on the one showing and under the pointer.
+/// Tabs side by side, each as wide as its title up to a limit. When they
+/// don't fit, the widest give way first, to the narrowest a title reads at.
+struct TabRow: Layout {
+    static let gap: CGFloat = 4
+    static let narrowest: CGFloat = 104
+    static let widest: CGFloat = 200
+
+    /// The room `count` tabs take at their narrowest.
+    static func least(_ count: Int) -> CGFloat { max(0, CGFloat(count) * (narrowest + gap) - gap) }
+
+    /// How far a strip of `count` tabs at their narrowest scrolls to have
+    /// the one at `index` wholly in `room`: no further than it must from
+    /// where it is, so a tab in view stays under the pointer that chose it.
+    static func offset(showing index: Int, of count: Int, in room: CGFloat, from now: CGFloat) -> CGFloat {
+        let start = CGFloat(index) * (narrowest + gap)
+        let shown = min(max(now, start + narrowest - room), start)
+        return max(0, min(shown, least(count) - room))
+    }
+
+    /// The tabs' widths in `room`, from the ones they would have.
+    static func widths(_ ideal: [CGFloat], in room: CGFloat) -> [CGFloat] {
+        let ideal = ideal.map { min($0, widest) }
+        var left = room - gap * CGFloat(max(0, ideal.count - 1))
+        guard ideal.reduce(0, +) > left else { return ideal }
+        // Scrolling: all one width, so where each lies is known.
+        guard least(ideal.count) < room else { return ideal.map { _ in narrowest } }
+        // The narrowest first: each has an even share of what is left, and
+        // what it doesn't need goes to the wider ones after it.
+        var widths = ideal
+        for (done, at) in ideal.indices.sorted(by: { ideal[$0] < ideal[$1] }).enumerated() {
+            let share = left / CGFloat(ideal.count - done)
+            widths[at] = min(ideal[at], max(share, narrowest))
+            left -= widths[at]
+        }
+        return widths
+    }
+
+    private func widths(_ proposal: ProposedViewSize, _ subviews: Subviews) -> [CGFloat] {
+        Self.widths(subviews.map { $0.sizeThatFits(.unspecified).width }, in: proposal.width ?? .infinity)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let widths = widths(proposal, subviews)
+        return CGSize(
+            width: widths.reduce(0, +) + Self.gap * CGFloat(max(0, widths.count - 1)),
+            height: subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (subview, width) in zip(subviews, widths(ProposedViewSize(bounds.size), subviews)) {
+            subview.place(
+                at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(width: width, height: nil))
+            x += width + Self.gap
+        }
+    }
+}
+
+/// One of the tool column's tabs. The one showing is raised off the frame
+/// as the sidebar's open row is; the others are words, and fill under the
+/// pointer. Every tab keeps its close button in view, so none is hunted for
+/// and no title moves as the pointer passes.
 struct ToolTab: View {
     let item: ToolTabItem
     let selected: Bool
-    var select: @MainActor () -> Void = {}
+    let select: @MainActor () -> Void
     @State private var hovering = false
 
     var body: some View {
         HStack(spacing: 6) {
-            Icon(item.symbol, size: 13)
-                .foregroundStyle(selected ? Palette.textSecondary : Palette.textTertiary)
+            if let symbol = item.symbol {
+                Icon(symbol, size: 14)
+                    .foregroundStyle(selected ? Palette.text : Palette.textSecondary)
+            }
             Text(item.title)
                 .font(.ui(.body))
                 .foregroundStyle(selected ? Palette.text : Palette.textSecondary)
                 .lineLimit(1)
-            if let counts = item.counts, counts.files > 0 {
-                ChangeCounts(changes: counts).font(.ui(.meta))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: item.close) {
+                Icon(.x, size: 12, optical: false)
+                    .foregroundStyle(selected || hovering ? Palette.textSecondary : Palette.textTertiary)
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
             }
-            Spacer(minLength: 0)
-            if let close = item.close {
-                Button(action: close) {
-                    Icon(.x, size: 12, optical: false)
-                        .foregroundStyle(Palette.textSecondary)
-                        .frame(width: 18, height: 18)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(HoverButtonStyle())
-                .opacity(selected || hovering ? 1 : 0)
-                .help("Close tab")
-            }
+            .buttonStyle(HoverButtonStyle(radius: Radius.tag))
+            .help("Close Tab")
+            .accessibilityLabel("Close \(item.title)")
         }
         .padding(.leading, 10)
         .padding(.trailing, 5)
         .frame(height: 28)
         .background(
             RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                .fill(selected || hovering ? Palette.hover : .clear))
+                .fill(selected ? Palette.selection : hovering ? Palette.hover : .clear))
         .overlay(
             RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                .strokeBorder(selected ? Palette.edge : .clear, lineWidth: 0.5))
+                .strokeBorder(selected ? Palette.selectionRing : .clear, lineWidth: 0.5))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .accessibilityElement(children: .combine)
         .onTapGesture(perform: select)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(item.title)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default, select)
     }

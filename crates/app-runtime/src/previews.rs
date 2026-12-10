@@ -16,7 +16,7 @@
 //! any other way is bound again on the same port too.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -69,6 +69,9 @@ pub(crate) struct Previews {
 struct Open {
     task: JoinHandle<()>,
     problem: Arc<Mutex<Option<PreviewProblem>>>,
+    /// The app was suspended while connections were open, past the grace
+    /// the links are held for: they ended, and the page needs loading again.
+    cut: Arc<AtomicBool>,
 }
 
 impl Drop for Open {
@@ -102,22 +105,34 @@ impl Previews {
                 Err(error) => Some(problem_of(&error, &opened.host, opened.port, &device)),
             };
         });
+        let live = Arc::<AtomicUsize>::default();
         let watch = Watch {
             observe,
-            live: vec![Arc::default(), LIVE.clone()],
+            live: vec![live.clone(), LIVE.clone()],
         };
-        let task = tokio::spawn(serve(listener, port, tunnels, watch));
+        let cut = Arc::<AtomicBool>::default();
+        let task = tokio::spawn(serve(listener, port, tunnels, watch, live, cut.clone()));
         let preview = self.next.fetch_add(1, Ordering::Relaxed) + 1;
         self.open
             .lock()
             .unwrap()
-            .insert(preview, Open { task, problem });
+            .insert(preview, Open { task, problem, cut });
         Ok(PreviewProxy { preview, port })
     }
 
     /// Stops a preview's proxy; the connections it carries end.
     pub(crate) fn close(&self, preview: u64) {
         self.open.lock().unwrap().remove(&preview);
+    }
+
+    /// Whether the preview's connections were cut by a suspension since
+    /// it was last asked; asking clears it.
+    pub(crate) fn cut(&self, preview: u64) -> bool {
+        self.open
+            .lock()
+            .unwrap()
+            .get(&preview)
+            .is_some_and(|open| open.cut.swap(false, Ordering::SeqCst))
     }
 
     /// What the preview's last connection ran into, when it failed: none
@@ -134,8 +149,17 @@ impl Previews {
 /// Serves SOCKS5 on `listener`, and on `port` again whenever its socket
 /// fails or the app resumes from suspension, until the preview closes. A
 /// port something else took meanwhile is tried again until it is free:
-/// another port would not reach a web view holding this one.
-async fn serve(listener: TcpListener, port: u16, tunnels: client::tunnels::Tunnels, watch: Watch) {
+/// another port would not reach a web view holding this one. A suspension
+/// that finds connections still open (`live`) marks them `cut`: the links
+/// close under them.
+async fn serve(
+    listener: TcpListener,
+    port: u16,
+    tunnels: client::tunnels::Tunnels,
+    watch: Watch,
+    live: Arc<AtomicUsize>,
+    cut: Arc<AtomicBool>,
+) {
     let mut awake = AWAKE.subscribe();
     let mut listener = Some(listener);
     loop {
@@ -159,7 +183,11 @@ async fn serve(listener: TcpListener, port: u16, tunnels: client::tunnels::Tunne
                 tokio::time::sleep(REBIND).await;
             }
             // Dropping the accept loop closes the listening socket.
-            _suspended = suspended => {}
+            _suspended = suspended => {
+                if live.load(Ordering::SeqCst) > 0 {
+                    cut.store(true, Ordering::SeqCst);
+                }
+            }
         }
     }
 }
@@ -184,7 +212,10 @@ fn problem_of(error: &RpcError, host: &str, port: u16, device: &str) -> PreviewP
         (Some(ErrorCode::PermissionDenied), Some(ErrorReason::PaymentRequired)) => (
             PreviewProblemKind::PlanLapsed,
             format!("{device} is reachable only through the relay"),
-            error.to_string(),
+            format!(
+                "Previews through the relay need a subscription. On the same network as {device}, \
+                 they connect directly."
+            ),
         ),
         (Some(ErrorCode::PermissionDenied), None) => (
             PreviewProblemKind::NotTheDevice,

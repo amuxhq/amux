@@ -1914,6 +1914,13 @@ impl AmuxProfile {
         self.with_inner(|inner| inner.app.close_preview(preview));
     }
 
+    /// Whether a suspension cut the preview's open connections since this
+    /// was last asked; asking clears it.
+    pub fn preview_cut(&self, preview: u64) -> bool {
+        self.with_inner(|inner| inner.app.preview_cut(preview))
+            .unwrap_or(false)
+    }
+
     /// Why the preview's last connection failed, in words for its pane.
     pub fn preview_problem(&self, preview: u64) -> Option<app_values::PreviewProblem> {
         self.with_inner(|inner| inner.app.preview_problem(preview))

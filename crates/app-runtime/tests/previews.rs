@@ -176,7 +176,10 @@ async fn a_preview_opens_pages_on_its_device_and_keeps_its_port_across_suspensio
 
     // Suspension closes the listener; a connection already open keeps
     // carrying (the links decide when it ends), and resuming binds the
-    // same port, which the web view's data store still names.
+    // same port, which the web view's data store still names. The open
+    // connections are marked cut, for the page to load again; asking
+    // clears it.
+    assert!(!runtime.preview_cut(proxy.preview));
     app_runtime::previews_suspend();
     tokio::time::timeout(PATIENCE, async {
         while TcpStream::connect(("127.0.0.1", proxy.port)).await.is_ok() {
@@ -185,6 +188,14 @@ async fn a_preview_opens_pages_on_its_device_and_keeps_its_port_across_suspensio
     })
     .await
     .expect("the listener closed on suspension");
+    tokio::time::timeout(PATIENCE, async {
+        while !runtime.preview_cut(proxy.preview) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("a suspension with connections open marked them cut");
+    assert!(!runtime.preview_cut(proxy.preview), "asking cleared it");
     round_trip(&mut page, b"held while suspended\n").await;
     app_runtime::previews_resume();
     let mut resumed = until_opens(proxy.port, echo).await;

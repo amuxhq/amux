@@ -240,6 +240,12 @@ impl AppRuntime {
         self.previews.close(preview);
     }
 
+    /// Whether a suspension cut the preview's open connections since this
+    /// was last asked: its page needs loading again.
+    pub fn preview_cut(&self, preview: u64) -> bool {
+        self.previews.cut(preview)
+    }
+
     /// Why the preview's last connection failed, while no later one opened.
     pub fn preview_problem(&self, preview: u64) -> Option<values::PreviewProblem> {
         self.previews.problem(preview)

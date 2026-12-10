@@ -134,11 +134,17 @@ private final class MenuClosure: NSObject {
     @objc func run() { action() }
 }
 
-/// A view a file link in the text below it opens through: the chat's feed,
-/// and the File tab.
+/// A view a link in the text below it opens through: the chat's feed, and
+/// the File tab. A file opens in the File tab; a web address in a browser
+/// tab when it means the agent's machine, else in the system's browser.
 @MainActor
 protocol MacFileOpening: AnyObject {
     func open(file: FileLink)
+    func open(web url: URL)
+    /// The device a link would open as a preview on, from its menu; nil
+    /// where links do not preview.
+    var previewDevice: String? { get }
+    func openAsPreview(_ url: URL)
 }
 
 extension NSView {
@@ -224,6 +230,10 @@ final class MacSelectableTextView: NSTextView {
     /// in a message the composer can answer.
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event)
+        if let menu, let preview = previewItem(for: event) {
+            menu.insertItem(preview, at: 0)
+            menu.insertItem(.separator(), at: 1)
+        }
         let range = selectedRange()
         var view: NSView? = superview
         while let current = view, !(current is MacFeedCell) { view = current.superview }
@@ -358,13 +368,33 @@ final class MacSelectableTextView: NSTextView {
     override func clicked(onLink link: Any, at charIndex: Int) {
         if let url = link as? URL, let file = FileLink(url: url) {
             fileOpening?.open(file: file)
-        } else if let url = link as? URL {
-            NSWorkspace.shared.open(url)
-        } else if let str = link as? String, let url = OpenableLink(string: str)?.url {
-            NSWorkspace.shared.open(url)
+        } else if let url = webLink(link) {
+            if let opening = fileOpening { opening.open(web: url) } else { NSWorkspace.shared.open(url) }
         } else {
             super.clicked(onLink: link, at: charIndex)
         }
+    }
+
+    private func webLink(_ link: Any) -> URL? {
+        if let url = link as? URL, FileLink(url: url) == nil { return url }
+        if let string = link as? String { return OpenableLink(string: string)?.url }
+        return nil
+    }
+
+    /// "Open as Preview on <device>" for the web link under the pointer.
+    private func previewItem(for event: NSEvent) -> NSMenuItem? {
+        guard let opening = fileOpening, let device = opening.previewDevice else { return nil }
+        let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+        guard index < tkStorage.length, let link = tkStorage.attribute(.link, at: index, effectiveRange: nil),
+            let url = webLink(link), ["http", "https"].contains(url.scheme?.lowercased() ?? "")
+        else { return nil }
+        let item = NSMenuItem(
+            title: String(localized: "Open as Preview on \(device)"), action: #selector(MenuClosure.run),
+            keyEquivalent: "")
+        let closure = MenuClosure { [weak opening] in opening?.openAsPreview(url) }
+        item.target = closure
+        item.representedObject = closure
+        return item
     }
 }
 

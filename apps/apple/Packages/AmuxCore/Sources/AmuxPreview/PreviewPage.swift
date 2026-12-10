@@ -1,0 +1,317 @@
+import AmuxValues
+import Foundation
+import Observation
+import WebKit
+
+/// One browser tab: a web view showing pages of an agent's workspace,
+/// where `localhost` means the workspace's device, or an `.html` file from
+/// the chat. It holds what its pane draws (the address, the title, how far
+/// a load has got, why a page did not load, and a notice when the page
+/// reaches for this device's own `localhost`) and what its buttons do.
+@MainActor @Observable public final class PreviewPage {
+    public enum Source {
+        /// Pages of the workspace, through its proxy.
+        case workspace(PreviewWorkspace)
+        /// An `.html` file on the agent's device and the files beside it,
+        /// read through `read`.
+        case file(path: String, read: @Sendable (String) async -> Result<PageFile, PreviewFailure>)
+    }
+
+    /// The address as the address field shows it.
+    public private(set) var address = ""
+    public private(set) var title = ""
+    /// How far the current load has got, 0 to 1; 1 once it has finished.
+    public private(set) var progress = 1.0
+    public private(set) var loading = false
+    public private(set) var canGoBack = false
+    public private(set) var canGoForward = false
+    /// Why no page shows, instead of WebKit's own error page.
+    public private(set) var failure: PreviewFailure?
+    /// The first literal loopback address the page has called since it
+    /// loaded, which reached this device rather than the workspace's.
+    public private(set) var notice: String?
+    /// Said once the page was loaded again because the app was away long
+    /// enough for its connections to close.
+    public private(set) var reloaded: String?
+    /// The web view, once the page has somewhere to load from.
+    public private(set) var webView: WKWebView?
+
+    /// The device the workspace lives on, as the person knows it.
+    public let device: String
+    /// The workspace as an address field labels it: its folder; for a
+    /// file, the file's name.
+    public let label: String
+    /// Opens an address that is not the workspace's in the system's
+    /// browser.
+    public var openElsewhere: @MainActor (URL) -> Void = { _ in }
+
+    private let source: Source
+    private let rules: PreviewRules
+    private var delegate: Delegate?
+    private var watching: [NSKeyValueObservation] = []
+    private var closed = false
+    /// The last address asked for, to try again.
+    private var requested: String?
+
+    public init(source: Source, rules: PreviewRules, device: String, label: String) {
+        self.source = source
+        self.rules = rules
+        self.device = device
+        self.label = label
+        if case .workspace(let workspace) = source { workspace.opened() }
+    }
+
+    /// The real address, for the menu: under `.localhost`, which also
+    /// works in the developer's own browser on the workspace's device.
+    public var realAddress: String? { webView?.url?.absoluteString }
+
+    /// The workspace's name under `.localhost`; none for a file.
+    private var name: String? {
+        if case .workspace(let workspace) = source { workspace.target.name } else { nil }
+    }
+
+    /// Loads `url`: an address the preview opens as it is, already
+    /// re-pointed for a workspace (`PreviewRules.link`); for a file, its
+    /// page address is made here.
+    public func open(_ url: String) {
+        Task { await start(url) }
+    }
+
+    /// Opens the file the page was made for.
+    public func openFile() {
+        guard case .file(let path, _) = source else { return }
+        open(rules.pageURL(PageFiles.base, path))
+    }
+
+    /// Opens an address the person typed: the workspace's own in the
+    /// preview, anything else in the system's browser.
+    public func submit(_ typed: String) {
+        guard let name else { return }
+        switch rules.typed(typed, name) {
+        case .preview(let url): open(url)
+        case .elsewhere(let url): if let url = URL(string: url) { openElsewhere(url) }
+        }
+    }
+
+    /// Opens a link that is not the workspace's own as written, sending
+    /// its host through the proxy: for developers with names of their own
+    /// that mean their machine (`myapp.test`).
+    public func openAsWritten(_ url: URL) {
+        if case .workspace(let workspace) = source, let host = url.host() { workspace.allow(host) }
+        open(url.absoluteString)
+    }
+
+    /// Loads the page again, or tries again the address that never loaded.
+    public func reload() {
+        failure = nil
+        if let webView, webView.url != nil {
+            webView.reload()
+        } else if let requested {
+            open(requested)
+        }
+    }
+
+    public func goBack() { webView?.goBack() }
+    public func goForward() { webView?.goForward() }
+
+    public func dismissNotice() { notice = nil }
+
+    public func dismissReloaded() { reloaded = nil }
+
+    /// The app runs again: a page whose connections the suspension cut
+    /// loads again, saying why, rather than sitting half-loaded.
+    public func resumed() {
+        guard case .workspace(let workspace) = source, workspace.wasCut(), webView?.url != nil else { return }
+        reloaded = previewReloaded(device: device)
+        webView?.reload()
+    }
+
+    /// Ends the tab: its connections close with the workspace's last tab.
+    public func close() {
+        guard !closed else { return }
+        closed = true
+        watching = []
+        webView?.stopLoading()
+        if case .workspace(let workspace) = source { workspace.closed() }
+    }
+
+    // MARK: - Loading
+
+    private func start(_ raw: String) async {
+        guard let url = URL(string: raw) else { return }
+        requested = raw
+        failure = nil
+        reloaded = nil
+        if webView == nil {
+            guard let made = await makeWebView() else { return }
+            webView = made
+        }
+        webView?.load(URLRequest(url: url))
+    }
+
+    private func makeWebView() async -> WKWebView? {
+        let configuration = WKWebViewConfiguration()
+        let content = configuration.userContentController
+        content.addUserScript(PreviewScripts.observer)
+        let delegate = Delegate(page: self)
+        self.delegate = delegate
+        content.add(delegate, name: PreviewScripts.handler)
+        switch source {
+        case .workspace(let workspace):
+            switch await workspace.ready() {
+            case .success: break
+            case .failure(let failure):
+                self.failure = failure
+                return nil
+            }
+            configuration.websiteDataStore = workspace.store
+            if workspace.blocksThisDevice, let rules = await PreviewScripts.blockingRules() {
+                content.add(rules)
+            }
+        case .file(_, let read):
+            configuration.websiteDataStore = .nonPersistent()
+            configuration.setURLSchemeHandler(
+                PageFiles(read: read, pagePath: rules.pagePath), forURLScheme: PageFiles.scheme)
+        }
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = delegate
+        view.uiDelegate = delegate
+        #if os(iOS)
+            view.allowsBackForwardNavigationGestures = true
+        #endif
+        view.isInspectable = true
+        watching = [
+            view.observe(\.title) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.title = view.title ?? "" }
+            },
+            view.observe(\.url) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.moved(to: view.url) }
+            },
+            view.observe(\.estimatedProgress) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.progress = view.estimatedProgress }
+            },
+            view.observe(\.isLoading) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.loading = view.isLoading }
+            },
+            view.observe(\.canGoBack) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
+            },
+            view.observe(\.canGoForward) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.canGoForward = view.canGoForward }
+            },
+        ]
+        return view
+    }
+
+    private func moved(to url: URL?) {
+        guard let url else { return }
+        address = shown(url)
+    }
+
+    private func shown(_ url: URL) -> String {
+        if let name { return rules.shown(url.absoluteString, name) }
+        return label
+    }
+
+    // MARK: - What the web view reports
+
+    /// A top-level navigation to a literal loopback address goes to the
+    /// workspace's name instead; anything not a web address leaves the app.
+    fileprivate func decide(_ action: WKNavigationAction) -> WKNavigationActionPolicy {
+        guard let url = action.request.url else { return .allow }
+        let scheme = url.scheme?.lowercased() ?? ""
+        if scheme == PageFiles.scheme { return .allow }
+        guard scheme == "http" || scheme == "https" else {
+            if action.targetFrame?.isMainFrame ?? true, scheme != "about", scheme != "blob", scheme != "data" {
+                openElsewhere(url)
+                return .cancel
+            }
+            return .allow
+        }
+        guard action.targetFrame?.isMainFrame ?? true, let name,
+            let repointed = rules.link(url.absoluteString, name), repointed != url.absoluteString
+        else { return .allow }
+        open(repointed)
+        return .cancel
+    }
+
+    fileprivate func started() {
+        failure = nil
+        notice = nil
+    }
+
+    fileprivate func failed(_ error: any Error) {
+        let error = error as NSError
+        // A load another replaced, or the person stopped, is no failure.
+        if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
+        if error.domain == "WebKitErrorDomain", error.code == 102 { return }
+        if case .workspace(let workspace) = source, let problem = workspace.problem() {
+            failure = PreviewFailure(problem)
+        } else {
+            failure = PreviewFailure(
+                kind: .failed, title: "This page didn’t load", detail: error.localizedDescription)
+        }
+    }
+
+    fileprivate func called(_ address: String) {
+        if notice == nil { notice = address }
+    }
+
+    /// The web view's delegates, apart from the page so the page need not
+    /// be an Objective-C object.
+    private final class Delegate: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+        weak var page: PreviewPage?
+
+        init(page: PreviewPage) { self.page = page }
+
+        func webView(
+            _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+            decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
+        ) {
+            decisionHandler(page?.decide(action) ?? .allow)
+        }
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            page?.started()
+        }
+
+        func webView(
+            _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error
+        ) {
+            page?.failed(error)
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
+            page?.failed(error)
+        }
+
+        /// A link that opens a new window opens in this tab.
+        func webView(
+            _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+            for action: WKNavigationAction, windowFeatures: WKWindowFeatures
+        ) -> WKWebView? {
+            if action.targetFrame == nil { webView.load(action.request) }
+            return nil
+        }
+
+        func userContentController(
+            _ controller: WKUserContentController, didReceive message: WKScriptMessage
+        ) {
+            if let address = message.body as? String { page?.called(address) }
+        }
+    }
+}
+
+/// The notice's words, the same on the Mac and the phone.
+public func previewNotice(address: String, device: String, thisDevice: String) -> String {
+    "This page is calling \(address) directly, which reaches this \(thisDevice), not \(device)."
+}
+
+/// Said when a page was loaded again after the app was away, the same on
+/// the Mac and the phone.
+public func previewReloaded(device: String) -> String {
+    "The connection to \(device) closed while amux was in the background, so the page loaded again."
+}
+
+/// Where the notice's "Learn more" goes.
+public let previewGuide = URL(string: "https://amux.sh/docs/use/previews")!

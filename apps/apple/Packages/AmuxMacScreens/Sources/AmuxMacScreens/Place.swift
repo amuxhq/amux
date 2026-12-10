@@ -25,10 +25,15 @@ public enum Surface: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// What the tool window shows: the agent's review, or a file it named.
-public enum Tool: Sendable {
+/// What the tool window shows: the agent's review, a file it named, a
+/// browser tab previewing its workspace, or a new tab to open a tool from.
+public enum Tool: Hashable, Sendable {
     case review
     case file
+    /// A browser tab, by its id; the app holds its page.
+    case browser(UUID)
+    /// An address field and a tile per tool.
+    case newTab
 }
 
 /// Where the window is: the surface, what is open on it, and which panes
@@ -74,10 +79,18 @@ public struct Place: Equatable, Sendable {
     private struct Tools: Equatable {
         var open = false
         var tool = Tool.review
-        /// The tool window was shut until a file opened it, so closing the
-        /// file shuts it again.
+        /// The tool window was shut until a file or a page opened it, so
+        /// closing the last of them shuts it again.
         var openedByFile = false
+        /// The browser tabs open, in the order they opened.
+        var browsers: [UUID] = []
+        var newTab = false
     }
+
+    /// The open agent's browser tabs, in the order they opened.
+    public var browsers: [UUID] { tools.browsers }
+    /// Whether the open agent has a new tab open.
+    public var newTab: Bool { tools.newTab }
 
     /// Edit ▸ Find asked for the agents' search: the agents sidebar
     /// focuses its field once it shows, and lowers this.
@@ -110,12 +123,19 @@ public struct Place: Equatable, Sendable {
     /// subagent has no folder of its own and so no changes: with no file
     /// open the window stays shut on one.
     public func showsTools(native: Bool, file: Bool) -> Bool {
-        changes && surface == .agents && agent != nil && (!native || file)
+        changes && surface == .agents && agent != nil && (!native || file || !browsers.isEmpty || newTab)
     }
 
-    /// The tool shown of those the open agent has.
+    /// The tool shown of those the open agent has: the one chosen while
+    /// it stands; else its file, else its newest browser tab, else what
+    /// it has.
     public func shownTool(native: Bool, file: Bool) -> Tool {
-        file && (native || tool == .file) ? .file : .review
+        let open: [Tool] = (native ? [] : [.review]) + (file ? [.file] : []) + browsers.map { .browser($0) }
+            + (newTab ? [.newTab] : [])
+        if open.contains(tool) { return tool }
+        if file { return .file }
+        if let last = browsers.last { return .browser(last) }
+        return open.first ?? .review
     }
 
     public mutating func showReview() {
@@ -131,9 +151,50 @@ public struct Place: Equatable, Sendable {
     }
 
     public mutating func closedFile() {
-        tool = .review
-        if tools.openedByFile { changes = false }
-        tools.openedByFile = false
+        tool = browsers.last.map { .browser($0) } ?? .review
+        if tools.openedByFile, browsers.isEmpty, !newTab { changes = false }
+        if browsers.isEmpty, !newTab { tools.openedByFile = false }
+    }
+
+    /// Shows the browser tab `id`, opening it among the agent's tabs; a
+    /// new tab it was opened from gives way to it.
+    public mutating func showBrowser(_ id: UUID, replacingNewTab: Bool = false) {
+        if !changes { tools.openedByFile = true }
+        if !tools.browsers.contains(id) { tools.browsers.append(id) }
+        if replacingNewTab { tools.newTab = false }
+        tool = .browser(id)
+        changes = true
+    }
+
+    /// Closes the browser tab `id`; the tab before it shows.
+    public mutating func closeBrowser(_ id: UUID) {
+        guard let at = tools.browsers.firstIndex(of: id) else { return }
+        tools.browsers.remove(at: at)
+        if tool == .browser(id) {
+            let before = at > 0 ? tools.browsers[at - 1] : tools.browsers.first
+            tool = before.map { .browser($0) } ?? (newTab ? .newTab : .review)
+        }
+        if tools.openedByFile, browsers.isEmpty, !newTab, tool != .file { changes = false }
+    }
+
+    /// Opens a new tab, or shows the one open.
+    public mutating func showNewTab() {
+        if !changes { tools.openedByFile = true }
+        tools.newTab = true
+        tool = .newTab
+        changes = true
+    }
+
+    public mutating func closeNewTab() {
+        tools.newTab = false
+        if tool == .newTab { tool = browsers.last.map { .browser($0) } ?? .review }
+        if tools.openedByFile, browsers.isEmpty, tool != .file { changes = false }
+    }
+
+    /// Every browser tab open for any agent, so the app can let go of the
+    /// pages no place holds.
+    public var allBrowsers: Set<UUID> {
+        Set(toolsOf.values.flatMap(\.browsers))
     }
 
     /// Hides the sidebar when it `shown`, else shows it: a sidebar the

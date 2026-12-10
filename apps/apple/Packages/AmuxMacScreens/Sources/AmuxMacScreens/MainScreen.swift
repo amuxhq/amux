@@ -351,6 +351,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                         tabs: toolTabs, selected: toolTabs.firstIndex { $0.tool == shownTool } ?? 0,
                         select: { if $0 == .review { place.showReview() } else { place.tool = $0 } }
                     ) {
+                        BarButton(symbol: .plus, help: "New Tab", size: 15) { place.showNewTab() }
                         toolToggle
                     }
                     .padding(.trailing, Self.toggleInset)
@@ -378,16 +379,26 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// review's tab has no close of its own: the tools toggle shuts both.
     private var toolTabs: [ToolTabItem] {
         let file = content.opened?.file
+        let alone = file == nil && place.browsers.isEmpty && !place.newTab
         var tabs: [ToolTabItem] = []
         if ownAgent != nil {
             let close: @MainActor () -> Void = { place.changes = false }
             tabs.append(ToolTabItem(
-                tool: .review, symbol: .review, title: "Review", counts: nil, close: file == nil ? close : nil))
+                tool: .review, symbol: .review, title: "Review", counts: nil, close: alone ? close : nil))
         }
         if let file {
             tabs.append(ToolTabItem(
                 tool: .file, symbol: .fileText, title: file, counts: nil,
                 close: { content.opened?.actions.closeFile() }))
+        }
+        for id in place.browsers {
+            tabs.append(ToolTabItem(
+                tool: .browser(id), symbol: .globe, title: content.opened?.browserTitles[id] ?? "Page", counts: nil,
+                close: { content.opened?.actions.closeBrowser(id) }))
+        }
+        if place.newTab {
+            tabs.append(ToolTabItem(
+                tool: .newTab, symbol: .plus, title: "New Tab", counts: nil, close: { place.closeNewTab() }))
         }
         return tabs
     }
@@ -398,7 +409,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// Shows or hides the tool window; while it is hidden, the open agent's
     /// change counts ride on it, so what the window would show is in view.
     @ViewBuilder private var toolToggle: some View {
-        if ownAgent != nil || content.opened?.file != nil {
+        if ownAgent != nil || content.opened?.file != nil || !place.browsers.isEmpty {
             Button {
                 place.changes.toggle()
             } label: {

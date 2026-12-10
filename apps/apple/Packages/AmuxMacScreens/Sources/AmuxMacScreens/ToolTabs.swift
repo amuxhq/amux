@@ -14,9 +14,9 @@ struct ToolTabItem {
 }
 
 /// The tool column's tabs on the title row above it, then whatever goes at
-/// the strip's end. Tabs share the strip evenly up to their widest. There is
-/// no + to open another tool: Review opens from the tools toggle and a file
-/// from where the agent named it.
+/// the strip's end: a + for a new tab, and the tools toggle. Tabs share the
+/// strip evenly up to their widest. Review opens from the tools toggle, a
+/// file from where the agent named it, a page from a link or a new tab.
 struct ToolStrip<End: View>: View {
     let tabs: [ToolTabItem]
     let selected: Int

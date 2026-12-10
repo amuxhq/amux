@@ -6,6 +6,7 @@ import Foundation
 import Observation
 import SwiftUI
 import UIKit
+import WebKit
 import UserNotifications
 
 /// What a driver reaches through the door: the running app itself.
@@ -130,6 +131,11 @@ final class DoorHost {
             return await tap(identifier, after: after)
         case .choose(let label): await still(); return choose(label)
         case .back: await still(); return back()
+        case .tapLink(let text):
+            await still()
+            guard let window = DoorWindow.current else { return .error("no window on screen") }
+            return TranscriptLinks.tap(reading: text, under: window) ? .ack : .error("no link reads \(text)")
+        case .web(let script): return await web(script)
         case .perform(let identifier, let action): await still(); return perform(action, on: identifier)
         case .type(let identifier, let text): await still(); return type(text, into: identifier)
         case .clear(let identifier): await still(); return clear(identifier)
@@ -655,6 +661,25 @@ final class DoorHost {
     /// button is required on screen and the stack it belongs to goes back as
     /// its press makes it. It is found by the system's identifier, not by
     /// what it says: an ask card has a Back of its own, between questions.
+    /// Evaluates `script` in the web view on screen, as JSON.
+    private func web(_ script: String) async -> DoorReply {
+        guard let window = DoorWindow.current else { return .error("no window on screen") }
+        var queue: [UIView] = [window]
+        var found: WKWebView?
+        while let view = queue.popLast() {
+            if let web = view as? WKWebView, web.window != nil { found = web; break }
+            queue.append(contentsOf: view.subviews)
+        }
+        guard let web = found else { return .error("no page on screen") }
+        do {
+            let value = try await web.callAsyncJavaScript(
+                "return JSON.stringify(\(script));", arguments: [:], in: nil, contentWorld: .page)
+            return .web(value: value as? String ?? "null", url: web.url?.absoluteString ?? "")
+        } catch {
+            return .error("the page's script failed: \(error.localizedDescription)")
+        }
+    }
+
     private func back() -> DoorReply {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
         guard let button = VisibleTree.find("BackButton", in: window) else {

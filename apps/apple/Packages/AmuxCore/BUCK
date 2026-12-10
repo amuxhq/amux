@@ -88,6 +88,17 @@ package_library(
     srcs = glob(["Sources/AmuxFeed/**/*.swift"]),
 )
 
+# The previews' browser, the same on the phone and the Mac: a web view per
+# tab, each workspace's web data and proxy setting, and the script and
+# rules it puts into pages. It never links the bridge (the rules it needs
+# are handed in), so the Mac's storybook can draw its states.
+package_library(
+    name = "AmuxPreview",
+    package = "AmuxCore",
+    srcs = glob(["Sources/AmuxPreview/**/*.swift"]),
+    deps = [":AmuxValues"],
+)
+
 # Prose parsed by the Rust parser for screens drawn without the bridge: the
 # storybooks, the catalogue and the client tests.
 package_library(
@@ -106,6 +117,7 @@ package_library(
     deps = [
         ":AmuxAppFFI",
         ":AmuxBridgeArchive",
+        ":AmuxPreview",
         ":AmuxValues",
         ":AmuxWords",
         ":LaunchClock",
@@ -117,7 +129,7 @@ package_tests(
     name = "AmuxCoreTests",
     package = "AmuxCore",
     srcs = glob(["Tests/AmuxCoreTests/**/*.swift"]),
-    deps = [":AmuxCore", ":AmuxFeed", ":AmuxWords", ":AmuxFixtures"],
+    deps = [":AmuxCore", ":AmuxFeed", ":AmuxPreview", ":AmuxWords", ":AmuxFixtures"],
     # The record a Mac advertises, which the phone's parser is held to.
     test_srcs = ["//crates/link-layer:tests/fixtures/discovery/advertisement.json"],
 )

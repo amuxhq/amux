@@ -39,6 +39,9 @@ public enum Route: Hashable, Sendable {
     /// A file on one agent's computer, opened from where the agent named
     /// it or from another file.
     case file(AgentKey, FileLink)
+    /// A page of one agent's workspace, where `localhost` means its
+    /// device, or an `.html` file it named, opened from its chat.
+    case browser(AgentKey, BrowserOpening)
     case host(HostId)
     /// The agents the person has closed, behind the row at the foot of
     /// the list.
@@ -53,7 +56,7 @@ public enum Route: Hashable, Sendable {
     /// its tab with it, so the tab bar always agrees with what is on screen.
     public var tab: Tab {
         switch self {
-        case .conversation, .changes, .file, .closed: .agents
+        case .conversation, .changes, .file, .browser, .closed: .agents
         case .host: .hosts
         case .paywall(let from): from
         }
@@ -66,11 +69,22 @@ public enum Route: Hashable, Sendable {
         case .conversation: "conversation"
         case .changes: "changes"
         case .file: "file"
+        case .browser: "browser"
         case .host: "host"
         case .closed: "settled"
         case .paywall: "paywall"
         }
     }
+}
+
+/// What a browser page opens with.
+public enum BrowserOpening: Hashable, Sendable {
+    /// A link from the chat that means the agent's machine.
+    case link(URL)
+    /// A link opened as it is written, its host sent to the agent's device.
+    case asWritten(URL)
+    /// An `.html` file the agent named, read from its device.
+    case file(FileLink)
 }
 
 /// Pairing with one machine, raised as a sheet over whichever tab asked.

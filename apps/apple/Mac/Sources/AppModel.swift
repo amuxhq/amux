@@ -1,5 +1,6 @@
 import AmuxCore
 import AmuxMacScreens
+import AmuxPreview
 import AmuxValues
 import AmuxWords
 import AppKit
@@ -72,6 +73,12 @@ final class AppModel {
     private(set) var problem: String?
     /// A newer version of the app, staged and swapped in when the app quits.
     private(set) var update: AppUpdate?
+
+    /// The browser tabs open for any agent, by id: the place names them,
+    /// the model holds their pages.
+    private(set) var pages: [UUID: PreviewPage] = [:]
+    /// The open profile's previews: each workspace's web data and proxy.
+    private var previews: Previews? { stores?.previews }
 
     @ObservationIgnored private(set) var runtime: Runtime?
     @ObservationIgnored private var profile: Profile?
@@ -163,6 +170,8 @@ final class AppModel {
         chat = nil
         feed = nil
         recent = []
+        for page in pages.values { page.close() }
+        pages = [:]
         stores?.closeChats()
         stores?.attach(nil)
         stores = nil
@@ -213,7 +222,8 @@ final class AppModel {
     private func moved(_ moved: Moved, in id: String) {
         guard selected == id else { return }
         switch moved {
-        case .fleet, .chat: stores?.moved(moved)
+        case .fleet, .chat:
+            stores?.moved(moved)
         case .signInOffers(let offers):
             stores?.moved(moved)
             setup?.offersMoved(offers)
@@ -328,6 +338,70 @@ final class AppModel {
     var shownTool: Tool { place.shownTool(native: native, file: chat?.file != nil) }
 
     private var native: Bool { place.agent.flatMap { row($0) }?.native == true }
+
+    // MARK: - Previews
+
+    /// The device the agent's pages are previewed on, when they can be.
+    func previewDevice(_ agent: AgentKey) -> String? { previews?.target(agent)?.device }
+
+    /// Opens a web link from the agent's chat: in a browser tab when it
+    /// means the agent's machine, else in the system's browser.
+    func openWeb(_ url: URL, from agent: AgentKey) {
+        guard let page = previews?.page(for: agent, link: url.absoluteString) else {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        show(page)
+    }
+
+    /// Opens a link as written in a browser tab, its host sent to the
+    /// agent's device.
+    func openAsPreview(_ url: URL, from agent: AgentKey) {
+        if let page = previews?.page(for: agent, asWritten: url) { show(page) }
+    }
+
+    /// Opens what was typed into a new tab, in the new tab's place.
+    func openTyped(_ typed: String, from agent: AgentKey) {
+        let page = previews?.page(for: agent, typed: typed) { NSWorkspace.shared.open($0) }
+        if let page { show(page, replacingNewTab: true) }
+    }
+
+    /// Opens an `.html` file the agent named as a page read from its
+    /// device, the files beside it loading with it.
+    func openPage(_ link: FileLink, from agent: AgentKey) async {
+        guard let chat, let row = row(agent) else { return }
+        guard case .success(let read) = await chat.model.source.readFile(link) else {
+            // Unreadable: the File tab says why.
+            chat.open(file: link)
+            place.showFile()
+            return
+        }
+        let device = PlaceNames.host(row.hostName)
+        guard let previews else { return }
+        show(previews.page(file: read.path, name: read.name, device: device, chat: chat.model.source))
+    }
+
+    func closeBrowser(_ id: UUID) {
+        pages.removeValue(forKey: id)?.close()
+        place.closeBrowser(id)
+    }
+
+    /// What each of the open agent's browser tabs is called.
+    var browserTitles: [UUID: String] {
+        var titles: [UUID: String] = [:]
+        for id in place.browsers {
+            guard let page = pages[id] else { continue }
+            titles[id] = page.title.isEmpty ? (page.address.isEmpty ? page.label : page.address) : page.title
+        }
+        return titles
+    }
+
+    private func show(_ page: PreviewPage, replacingNewTab: Bool = false) {
+        let id = UUID()
+        page.openElsewhere = { NSWorkspace.shared.open($0) }
+        pages[id] = page
+        place.showBrowser(id, replacingNewTab: replacingNewTab)
+    }
 
     /// Opens an agent's chat from elsewhere: the host page, a relative on
     /// the card, or the new-agent page once its agent started.

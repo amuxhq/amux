@@ -1,5 +1,6 @@
 import AppKit
 import AmuxMacScreens
+import AmuxPreview
 import AmuxFixtures
 import AmuxValues
 import Foundation
@@ -1621,6 +1622,29 @@ public enum Stories {
         return chat
     }
 
+    // MARK: - Browser tabs
+
+    /// The chat with a browser tab open beside it on `page`.
+    private static func browserStory(_ name: String, page: @escaping @MainActor @Sendable () -> PreviewPage) -> Story {
+        Story(name) {
+            let id = UUID(uuidString: "00000000-0000-0000-0000-00000000b0b0")!
+            return MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                place: {
+                    var place = Place(agent: flaky.card.agent)
+                    place.showBrowser(id)
+                    return place
+                }(), chat: browsing(), pages: [id: page()], previewDevice: StillPreviews.device)
+        }
+    }
+
+    /// The conversation a browser tab opens beside.
+    @MainActor private static func browsing() -> StillChat {
+        StillChat(
+            rows: conversationRows, work: [1: conversationWork], openTurns: [1], frame: frame(flaky.card, .idle),
+            changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
+    }
+
     // MARK: - Settings
 
     private static let pinnedFolders = [home("/src/amux"), home("/src/website")]
@@ -1681,6 +1705,33 @@ public enum Stories {
                     return place
                 }(), chat: readingAFile())
         },
+        browserStory("browser.page") { StillPreviews.page("/") },
+        browserStory("browser.file") { StillPreviews.file() },
+        browserStory("browser.notice") { StillPreviews.page("/orders") },
+        browserStory("browser.nothing-listening") { StillPreviews.page("/", problem: StillPreviews.problem(.nothingListening)) },
+        browserStory("browser.unreachable") { StillPreviews.page("/", problem: StillPreviews.problem(.unreachable)) },
+        browserStory("browser.plan-lapsed") { StillPreviews.page("/", problem: StillPreviews.problem(.planLapsed)) },
+        browserStory("browser.tunnels-off") { StillPreviews.page("/", problem: StillPreviews.problem(.tunnelsOff)) },
+        browserStory("browser.not-the-device") { StillPreviews.page("/", problem: StillPreviews.problem(.notTheDevice)) },
+        browserStory("browser.failed") { StillPreviews.page("/", problem: StillPreviews.problem(.failed)) },
+        Story("browser.new-tab") {
+            MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                place: {
+                    var place = Place(agent: flaky.card.agent)
+                    place.showNewTab()
+                    return place
+                }(), chat: browsing(), previewDevice: StillPreviews.device)
+        },
+        Story("browser.new-tab-unavailable") {
+            MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                place: {
+                    var place = Place(agent: flaky.card.agent)
+                    place.showNewTab()
+                    return place
+                }(), chat: browsing())
+        },
         Story("settings.machine", window: .settings) {
             SettingsScreen(
                 state: .ready(machineSettings), account: SettingsAccount(profile: signedIn),
@@ -1723,6 +1774,7 @@ private struct MainStory: View {
         if place.surface == .agents, place.agent != nil {
             opened.opened = OpenAgentBar(
                 branch: chat?.frame?.git?.branch, changes: chat?.changes, family: family, file: chat?.file?.name,
+                previewDevice: previewDevice, browserTitles: pages.mapValues { $0.title.isEmpty ? $0.label : $0.title },
                 actions: actions)
         }
         return opened
@@ -1738,23 +1790,30 @@ private struct MainStory: View {
             closeFile: {
                 chat?.closeFile()
                 place.closedFile()
-            })
+            },
+            closeBrowser: { id in place.closeBrowser(id) },
+            previewDevice: { previewDevice })
     }
 
     let content: MainContent
     let chat: StillChat?
     let family: FamilyHeader?
+    /// The browser tabs open beside the chat.
+    let pages: [UUID: PreviewPage]
+    let previewDevice: String?
     @State private var place: Place
     @State private var starting: StillNewAgent
 
     init(
         _ content: MainContent, place: Place = Place(), chat: StillChat? = nil, family: FamilyHeader? = nil,
-        starting: StillNewAgent? = nil
+        starting: StillNewAgent? = nil, pages: [UUID: PreviewPage] = [:], previewDevice: String? = nil
     ) {
         _starting = State(initialValue: starting ?? Stories.starting())
         self.content = content
         self.chat = chat
         self.family = family
+        self.pages = pages
+        self.previewDevice = previewDevice
         _place = State(initialValue: place)
     }
 
@@ -1776,9 +1835,16 @@ private struct MainStory: View {
             }
         } inspector: {
             if let chat, opened.showsTools(place) {
-                if opened.shownTool(place) == .file, let file = chat.file {
-                    FilePane(file: file, open: actions.openFile, here: .init(edit: { _ in }, reveal: { _ in }))
-                } else {
+                switch opened.shownTool(place) {
+                case .file where chat.file != nil:
+                    FilePane(file: chat.file!, open: actions.openFile, here: .init(edit: { _ in }, reveal: { _ in }))
+                case .browser(let id) where pages[id] != nil:
+                    PreviewPane(page: pages[id]!).id(id)
+                case .newTab:
+                    NewToolTab(
+                        device: previewDevice, reviews: true, openTyped: { _ in },
+                        openReview: { place.showReview() })
+                default:
                     ChangesPane(chat: chat)
                 }
             }

@@ -1,4 +1,5 @@
 import AmuxCore
+import AmuxPreview
 import AmuxDesign
 import AmuxFeatures
 import AmuxWords
@@ -395,6 +396,8 @@ public struct Shell: View {
             ChangesPage(agent: agent, router: router, stores: stores)
         case .file(let agent, let link):
             FilePageHost(agent: agent, link: link, router: router, stores: stores)
+        case .browser(let agent, let opening):
+            BrowserPageHost(agent: agent, opening: opening, router: router, stores: stores)
         case .paywall(let from):
             PaywallPage(from: from, router: router, model: paywall, actions: actions)
         case .closed:
@@ -477,6 +480,68 @@ private struct FilePageHost: View {
         .task {
             guard file == nil, let model = try? stores.chat(agent) else { return }
             file = model.file(link)
+        }
+    }
+}
+
+/// A browser page over an agent's chat: a page of its workspace through
+/// the profile's previews, or an `.html` file read through its chat. A
+/// file that cannot be read opens as a file instead, which says why.
+private struct BrowserPageHost: View {
+    let agent: AgentKey
+    let opening: BrowserOpening
+    let router: Router
+    let stores: StoreBundle
+    @State private var page: PreviewPage?
+    @State private var unreadable: FileLink?
+    /// The agent's pages cannot be previewed now.
+    @State private var unavailable = false
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Group {
+            if let page {
+                BrowserScreen(page: page)
+            } else if let unreadable {
+                FilePageHost(agent: agent, link: unreadable, router: router, stores: stores)
+            } else if unavailable {
+                PagePlaceholder(
+                    .failed(
+                        title: String(localized: "This page can’t be previewed"),
+                        reason: String(
+                            localized: "Previews need Workspaces and Tunnels switched on in the device’s experiments.")),
+                    identifier: "browser")
+            } else {
+                PagePlaceholder(.waiting(String(localized: "Opening the page")), identifier: "browser")
+            }
+        }
+        .task {
+            guard page == nil, unreadable == nil else { return }
+            page = await opened()
+            page?.openElsewhere = { openURL($0) }
+            unavailable = page == nil && unreadable == nil
+        }
+        // The page's connections close with it; coming back opens it again.
+        .onDisappear {
+            page?.close()
+            page = nil
+        }
+    }
+
+    private func opened() async -> PreviewPage? {
+        guard let previews = stores.previews else { return nil }
+        switch opening {
+        case .link(let url): return previews.page(for: agent, link: url.absoluteString)
+        case .asWritten(let url): return previews.page(for: agent, asWritten: url)
+        case .file(let link):
+            guard let chat = try? stores.chat(agent),
+                case .success(let read) = await chat.source.readFile(link)
+            else {
+                unreadable = link
+                return nil
+            }
+            let device = PlaceNames.host(stores.fleet.rows.first { $0.card.agent == agent }?.hostName ?? "")
+            return previews.page(file: read.path, name: read.name, device: device, chat: chat.source)
         }
     }
 }
@@ -614,7 +679,8 @@ private struct ChatPage: View {
             topLevel: card?.topLevel ?? true,
             native: card?.native ?? false,
             settle: stores.settleWarning(agent),
-            provider: card?.providerName ?? "")
+            provider: card?.providerName ?? "",
+            previewDevice: stores.previews?.target(agent)?.device)
         let family = stores.profile?.family(agent)
         return Standing(subject: subject, family: family, listed: row != nil)
     }
@@ -640,7 +706,19 @@ private struct ChatPage: View {
             }
         case .copyAddress: copy(subject.address)
         case .open(let other): router.open(.conversation(other))
+        // An `.html` file opens as a page, the files beside it with it.
+        case .openFile(let link) where isPage(path: link.path):
+            router.open(.browser(agent, .file(link)))
         case .openFile(let link): router.open(.file(agent, link))
+        case .openWeb(let url):
+            if let target = stores.previews?.target(agent),
+                previewLink(url: url.absoluteString, name: target.name) != nil
+            {
+                router.open(.browser(agent, .link(url)))
+            } else {
+                openURL(url)
+            }
+        case .openAsPreview(let url): router.open(.browser(agent, .asWritten(url)))
         case .review: router.open(.changes(agent))
         case .dictate:
             if let model { speech.toggle(model) }

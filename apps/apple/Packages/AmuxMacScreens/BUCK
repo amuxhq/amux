@@ -11,6 +11,7 @@ package_library(
     resources = copied("Sources/AmuxMacScreens/Resources", "Fonts") | copied("Sources/AmuxMacScreens/Resources", "Licenses"),
     deps = [
         "//apps/apple/Packages/AmuxCore:AmuxFeed",
+        "//apps/apple/Packages/AmuxCore:AmuxPreview",
         "//apps/apple/Packages/AmuxCore:AmuxValues",
         "//apps/apple/Packages/AmuxCore:AmuxWords",
     ],
@@ -25,6 +26,7 @@ package_library(
     deps = [
         ":AmuxMacScreens",
         "//apps/apple/Packages/AmuxCore:AmuxFixtures",
+        "//apps/apple/Packages/AmuxCore:AmuxPreview",
         "//apps/apple/Packages/AmuxCore:AmuxValues",
         "//apps/apple/Packages/AmuxCore:AmuxWords",
     ],

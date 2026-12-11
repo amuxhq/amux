@@ -50,6 +50,7 @@ import sh.amux.design.Space
 import sh.amux.design.thumbTarget
 import sh.amux.wire.BlobRef
 import sh.amux.uiview.GroupState
+import sh.amux.uiview.Lands
 import sh.amux.uiview.Offline
 import sh.amux.uiview.OpenedAgent
 import sh.amux.uiview.Placement
@@ -209,8 +210,10 @@ internal fun ChatTranscriptList(
         } else {
             null
         }
-    } else if (state.empty) {
-        // Read from its host and still empty: nothing has been said yet.
+    } else if (state.empty && state.frame?.underway.orEmpty().none { it.lands == Lands.FEED }) {
+        // Read from its host and still empty: nothing has been said yet. A
+        // message on its way to the feed, as a new agent's first one is
+        // while its pictures upload, has been said, so the chat is not empty.
         ChatScreenTags.EMPTY to stringResource(R.string.chat_empty)
     } else {
         null

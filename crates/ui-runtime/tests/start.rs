@@ -106,6 +106,15 @@ async fn a_new_agents_chat_opens_at_once_and_streams_once_it_is_made_and_then_li
     // What the person writes next goes after the first message, so nothing
     // says the chat is catching up.
     assert_eq!(chat.state().composer(), ui_state::Composer::Send);
+    // Home lists the agent from the press, as it was asked for, though the
+    // inventory does not yet.
+    {
+        let state = fleet.state();
+        let row = state.agent(&key(b"new")).expect("listed from the press");
+        assert_eq!(row.phase(), wire::Phase::Starting);
+        assert_eq!(row.folder, "/src");
+        assert!(state.listed(&key(b"new")).is_none());
+    }
 
     // Words alone go with the create, under the id the chat draws them by.
     let (request, reply) = calls.create().await;
@@ -128,6 +137,27 @@ async fn a_new_agents_chat_opens_at_once_and_streams_once_it_is_made_and_then_li
     inventory.send(inventory_agent(named(b"new")));
     let (agent, tail) = streams.answer(&mut calls).await;
     assert_eq!((agent.as_slice(), tail), (&b"new"[..], CHAT.tail));
+    {
+        let state = fleet.state();
+        assert!(state.listed(&key(b"new")).is_some());
+        // The stand-in went through the fleet's trace, which replays to it.
+        assert_eq!(state.trace().replay(), *state);
+    }
+    // Subscribed, and its first snapshot not here yet: the message still
+    // reads as sending and the composer as sending, not catching up.
+    until(chat.changed(), || {
+        (chat.state().connection() == ui_state::Connection::Live).then_some(())
+    })
+    .await;
+    assert_eq!(chat.state().composer(), ui_state::Composer::Send);
+    assert_eq!(
+        ui_view::chat_problem(
+            &chat.state(),
+            ui_view::Reach::Online(wire::RouteKind::Local),
+            None
+        ),
+        None
+    );
     serve_first(&streams, b"new", b"in-1");
     until(chat.changed(), || chat.state().caught_up().then_some(())).await;
     assert!(!chat.starting());
@@ -147,7 +177,7 @@ async fn a_new_agent_listed_before_its_create_answers_streams_once_it_does() {
     // has come back: still nothing to stream until it does.
     inventory.send(inventory_agent(named(b"new")));
     until(fleet.changed(), || {
-        fleet.state().agent(&key(b"new")).is_some().then_some(())
+        fleet.state().listed(&key(b"new")).is_some().then_some(())
     })
     .await;
     let held = fleet.session(&key(b"new")).expect("held from the press");
@@ -214,6 +244,10 @@ async fn a_start_its_host_refuses_ends_its_chat_and_hands_back_what_followed() {
     assert!(!chat.starting());
     assert!(chat.ended().is_some(), "the chat reads as ended");
     assert!(fleet.session(&key(b"new")).is_none());
+    assert!(
+        fleet.state().agent(&key(b"new")).is_none(),
+        "home no longer lists it"
+    );
     fleet.close(&key(b"new"));
     calls.none().await;
 }

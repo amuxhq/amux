@@ -108,4 +108,13 @@ class RouterTest {
         assertTrue(router.close(Route.Settled))
         assertNull(router.snapshot.topRoute)
     }
+
+    @Test
+    fun closingAPageUnderAnotherTakesItOutOfTheStack() {
+        val router = Router()
+        router.push(Route.Settled)
+        router.push(Route.Settings)
+        assertFalse(router.close(Route.Settled))
+        assertEquals(listOf<Route>(Route.Settings), router.snapshot.agentsStack)
+    }
 }

@@ -532,6 +532,24 @@ fn composer_draft(editor: &crate::editor::Editor) -> wire::Draft {
     }
 }
 
+/// Opens `agent`'s chat with a full tail, and the draft kept for it.
+async fn opened(fleet: &Fleet, agent: AgentKey) -> AppEvent {
+    let window = Window {
+        tail: ui_runtime::OPEN_TAIL_ENTRIES,
+        cap: CAP,
+    };
+    let result = fleet
+        .open(&agent, window)
+        .await
+        .map_err(|error| error.to_string());
+    let kept = fleet.kept_draft(&agent).await;
+    AppEvent::Opened {
+        agent,
+        result,
+        kept,
+    }
+}
+
 /// Why the open chat can no longer be served.
 struct ChatGone {
     /// In the person's terms.
@@ -1125,22 +1143,7 @@ impl App {
         }
         self.opening = Some(agent.clone());
         let fleet = self.fleet.clone();
-        self.spawn(async move {
-            let window = Window {
-                tail: ui_runtime::OPEN_TAIL_ENTRIES,
-                cap: CAP,
-            };
-            let result = fleet
-                .open(&agent, window)
-                .await
-                .map_err(|error| error.to_string());
-            let kept = fleet.kept_draft(&agent).await;
-            Some(AppEvent::Opened {
-                agent,
-                result,
-                kept,
-            })
-        });
+        self.spawn(async move { Some(opened(&fleet, agent).await) });
     }
 
     /// Parks a closed chat in the LRU warm pool, evicting the oldest entry
@@ -1775,11 +1778,18 @@ impl App {
                 let start = self.fleet.start(&setup.host, request, first);
                 let agent = start.key.clone();
                 // The chat opens at the press, the first message drawn as
-                // sent while the host makes the agent.
+                // sent while the host makes the agent. The answer is asked
+                // for once it has: a refusal closes the chat, so one that
+                // came first would leave nothing to close.
                 if open {
-                    self.open(agent.clone());
+                    self.opening = Some(agent.clone());
                 }
+                let fleet = self.fleet.clone();
+                let events = self.events.clone();
                 self.spawn(async move {
+                    if open {
+                        let _ = events.send(opened(&fleet, agent.clone()).await);
+                    }
                     Some(match start.answered().await {
                         Ok(made) => AppEvent::Started {
                             agent: Box::new(made),

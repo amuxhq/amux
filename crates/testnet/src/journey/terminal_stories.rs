@@ -2513,6 +2513,9 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
         &[
             "▸ 4 subagents · 1 running · 1 waiting on you · 2 done",
             "rotates it at 64 MB",
+            // The line over the composer says how long from its first
+            // second on.
+            "  2 subagents · 1 running · 1 waiting on you · ",
         ],
     )?;
     journey.frame(&pane, "grouped")?;

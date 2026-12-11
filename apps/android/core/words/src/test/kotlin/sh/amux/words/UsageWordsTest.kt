@@ -64,7 +64,7 @@ class UsageWordsTest {
         fun said(vararg missing: String) = UsageWords.nothingUsed(
             ActivityView(
                 range = ActivityRange.WEEK,
-                all = ActivitySummary(used(0), emptyList(), emptyList(), emptyList(), emptyList()),
+                all = ActivitySummary(used(0), emptyList(), emptyList(), emptyList(), emptyList(), emptyList()),
                 accounts = emptyList(),
                 devices = 2u,
                 missing = missing.toList(),

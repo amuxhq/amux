@@ -76,7 +76,7 @@ final class UsageWordsTests: XCTestCase {
 
     func testNothingUsedIsSaidOnlyWhenADeviceAnswered() {
         func activity(missing: [String]) -> ActivityView {
-            let none = ActivitySummary(used: used(0), bars: [], models: [], repositories: [], agents: [])
+            let none = ActivitySummary(used: used(0), bars: [], providers: [], models: [], repositories: [], agents: [])
             return ActivityView(range: .week, all: none, accounts: [], devices: 2, missing: missing)
         }
         XCTAssertEqual(UsageWords.nothingUsed(activity(missing: ["desk"])), "Nothing used in the last 7 days")

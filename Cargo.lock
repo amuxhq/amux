@@ -5314,6 +5314,7 @@ dependencies = [
  "provider-fakes",
  "replay-support",
  "serde_json",
+ "sha2",
  "thiserror 2.0.20",
  "tokio",
  "tonic",

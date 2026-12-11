@@ -1117,14 +1117,14 @@
         }
       }
     },
-    "%@ offers its account, so this phone can reach it through the relay." : {
+    "%@ offers its account, so with Pro this phone can reach it through the relay." : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/SignInOffer.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ offers its account, so this phone can reach it through the relay."
+            "value" : "%@ offers its account, so with Pro this phone can reach it through the relay."
           }
         }
       }
@@ -4993,14 +4993,14 @@
         }
       }
     },
-    "Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account: sign in on both, and this phone finds %@ wherever it is." : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+    "Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account, from any network: sign in on both. That needs Pro." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account: sign in on both, and this phone finds %@ wherever it is."
+            "value" : "Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account, from any network: sign in on both. That needs Pro."
           }
         }
       }
@@ -9805,14 +9805,14 @@
         }
       }
     },
-    "Then this phone can reach %@ through the relay." : {
+    "Then with Pro this phone can reach %@ through the relay." : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/SignInOffer.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Then this phone can reach %@ through the relay."
+            "value" : "Then with Pro this phone can reach %@ through the relay."
           }
         }
       }

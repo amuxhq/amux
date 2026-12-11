@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use client::{Client, Clock, EventStream, NotSent, RpcError};
 use futures_util::{FutureExt as _, StreamExt as _};
 use prost::Message as _;
+use sha2::{Digest as _, Sha256};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use ui_state::{
@@ -24,9 +25,10 @@ use ui_view::SessionLine;
 use wire::dump::{ClientSessionEvents, ClientSessionHistory, ClientTraced, client_traced};
 use wire::{
     Agent, BlobRef, DumpRequest, GetChangesResponse, HostEntry, Input, PromptSubmission,
-    SendInputResponse, SessionEvent, send_input_response, session_event,
+    SendInputResponse, SessionEvent, attachment, send_input_response, session_event,
 };
 
+use crate::start::HeldFile;
 use crate::trace::{DriverError, DriverEvent, DriverTrace, Ring, TraceEvent};
 
 /// Prefixes the reason of a dump a chat's transcript asked for.
@@ -58,7 +60,7 @@ pub const TURN_PAGE_ITEMS: u32 = 200;
 /// The largest picture a session keeps the bytes of when it is attached:
 /// the largest the Mac reads down to a thumbnail (its `Thumbnails.limit`).
 /// A larger one is drawn as a chip, which needs no bytes.
-pub(crate) const KEPT_PICTURE_BYTES: usize = 16 * 1024 * 1024;
+const KEPT_PICTURE_BYTES: usize = 16 * 1024 * 1024;
 /// Why an input sent while a new agent was being made did not go.
 const NOT_MADE: &str = "the agent was not started";
 
@@ -195,6 +197,9 @@ pub(crate) struct Inner {
     asked: Mutex<Asked>,
     /// Whether the agent exists to be subscribed to.
     making: watch::Sender<Making>,
+    /// The files attached while a new agent was being made, whose own
+    /// directory they are stored in: each stays until it is stored there.
+    held: Mutex<Vec<HeldFile>>,
     /// None while a new agent's first message is on its way; then whether
     /// the agent was made. What this client sends meanwhile waits for it.
     first: watch::Sender<Option<bool>>,
@@ -276,6 +281,7 @@ impl Inner {
             catalogues,
             asked: Mutex::default(),
             making: watch::Sender::new(making),
+            held: Mutex::default(),
             first: watch::Sender::new(Some(true)),
             prompts: tokio::sync::Mutex::default(),
         })
@@ -568,14 +574,58 @@ impl Inner {
         }
     }
 
-    /// Waits while the create of the agent is out: whether it was made.
-    async fn made(&self) -> bool {
-        let mut making = self.making.subscribe();
-        let made = making
-            .wait_for(|making| !matches!(making, Making::Asked { .. }))
-            .await
-            .map(|making| *making != Making::Refused);
-        made.unwrap_or(false)
+    fn held(&self) -> MutexGuard<'_, Vec<HeldFile>> {
+        self.held
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    /// Holds a file until the agent exists to store it, its picture drawn
+    /// from here meanwhile.
+    fn hold(&self, held: &mut Vec<HeldFile>, file: HeldFile) {
+        if let Some(picture) = picture(&file.blob.mime, &file.bytes) {
+            self.model().blobs.insert(file.blob.hash.clone(), picture);
+        }
+        if !held.iter().any(|other| other.blob.hash == file.blob.hash) {
+            held.push(file);
+        }
+    }
+
+    /// The bytes of a file held for its agent, which are nowhere else yet.
+    fn held_bytes(&self, hash: &[u8]) -> Option<Arc<[u8]>> {
+        let held = self.held();
+        let file = held.iter().find(|file| file.blob.hash == hash)?;
+        Some(file.bytes.as_slice().into())
+    }
+
+    /// Stores the held files `wanted` picks with the agent, now that it
+    /// exists, or says which could not be and why. One that could not stays
+    /// held, so the next message that carries it stores it first.
+    async fn store_held(&self, wanted: impl Fn(&BlobRef) -> bool) -> Result<(), String> {
+        let files: Vec<BlobRef> = self
+            .held()
+            .iter()
+            .filter(|file| wanted(&file.blob))
+            .map(|file| file.blob.clone())
+            .collect();
+        let mut stored = Ok(());
+        for BlobRef {
+            hash, name, mime, ..
+        } in files
+        {
+            let same = |file: &HeldFile| file.blob.hash == hash;
+            let Some(file) = self.held().iter().find(|file| same(file)).cloned() else {
+                continue;
+            };
+            match self.agent.put_blob(&name, &mime, file.bytes).await {
+                Ok(_) => self.held().retain(|file| !same(file)),
+                Err(error) if stored.is_ok() => {
+                    stored = Err(format!("{name} could not be attached: {error}"));
+                }
+                Err(_) => {}
+            }
+        }
+        stored
     }
 
     /// Waits while a new agent's first message is on its way, so nothing
@@ -607,18 +657,39 @@ impl Inner {
         self.deliver(id, input).await
     }
 
-    /// Sends an input whose optimistic row is drawn, and applies what
-    /// became of it.
+    /// Sends an input whose optimistic row is drawn, after any file it
+    /// carries that is still held here, and applies what became of it.
     async fn deliver(&self, id: InputId, input: Input) -> Sent {
-        let outcome = match self.agent.send_input(input).await {
-            Ok(reply) => InputOutcome::Reply(reply),
-            // The connection failed, or the node carried the input to the
-            // agent's host and lost the answer: it may or may not have
-            // arrived.
-            Err(error) if error.uncertain() => InputOutcome::Lost,
-            // Any other refusal never reached the agent, which is a
-            // rejection, never uncertain.
-            Err(error) => refused(error),
+        let carried = match InputWhat::of(&input) {
+            InputWhat::Prompt { attachments, .. } => attachments,
+            _ => Vec::new(),
+        };
+        let stored = self
+            .store_held(|held| {
+                carried.iter().any(|attachment| {
+                    matches!(
+                        &attachment.of,
+                        Some(attachment::Of::Image(blob) | attachment::Of::File(blob))
+                            if blob.hash == held.hash
+                    )
+                })
+            })
+            .await;
+        let outcome = match stored {
+            Ok(()) => match self.agent.send_input(input).await {
+                Ok(reply) => InputOutcome::Reply(reply),
+                // The connection failed, or the node carried the input to
+                // the agent's host and lost the answer: it may or may not
+                // have arrived.
+                Err(error) if error.uncertain() => InputOutcome::Lost,
+                // Any other refusal never reached the agent, which is a
+                // rejection, never uncertain.
+                Err(error) => refused(error),
+            },
+            Err(why) => InputOutcome::Reply(rejected(wire::Rejected {
+                refusal: wire::Refusal::Unspecified as i32,
+                detail: Some(why),
+            })),
         };
         self.apply(Msg::Sent(id.clone(), outcome.clone()));
         Sent { id, outcome }
@@ -646,6 +717,12 @@ impl Inner {
         self.apply(Msg::Blob { hash, status });
         fetched
     }
+}
+
+/// The bytes to draw an attached picture from; None for any other file, and
+/// for a picture too large to draw as more than a chip.
+fn picture(mime: &str, bytes: &[u8]) -> Option<Arc<[u8]>> {
+    (mime.starts_with("image/") && bytes.len() <= KEPT_PICTURE_BYTES).then(|| bytes.into())
 }
 
 fn rejected(refusal: wire::Rejected) -> SendInputResponse {
@@ -818,9 +895,9 @@ impl Session {
     /// A session on an agent its host has not made yet, from `agent` as the
     /// create asks for it: `first`, the new agent's first message, is drawn
     /// as sent from now and tracked as any input this client sends, and
-    /// `held` are the bytes of the pictures in it, drawn from here. Nothing
-    /// streams until [`Session::made`] and [`Session::listed`] have both
-    /// been said, in either order.
+    /// `files` are those it carries, held here. Nothing streams until
+    /// [`Session::made`] and [`Session::listed`] have both been said, in
+    /// either order.
     pub(crate) fn new_agent(
         client: Client,
         agent: Agent,
@@ -828,7 +905,7 @@ impl Session {
         clock: Arc<dyn Clock>,
         catalogues: Arc<Catalogues>,
         first: Option<Input>,
-        held: Vec<(Vec<u8>, Arc<[u8]>)>,
+        files: Vec<HeldFile>,
     ) -> Session {
         let inner = Inner::new(
             client,
@@ -840,7 +917,9 @@ impl Session {
             Making::Asked { listed: false },
         );
         inner.first.send_replace(None);
-        inner.model().blobs.extend(held);
+        for file in files {
+            inner.hold(&mut inner.held(), file);
+        }
         if let Some(first) = first {
             inner.apply(Msg::Send(first));
         }
@@ -870,17 +949,25 @@ impl Session {
         })
     }
 
-    /// The new agent's first message went, or did not: what the person
-    /// sent meanwhile goes now.
-    pub(crate) fn first_gone(&self) {
+    /// The new agent's first message went, or did not: the files attached
+    /// since are stored, and what the person sent meanwhile goes. A file
+    /// that could not be stored is tried again with the message carrying it,
+    /// which says why if it still cannot.
+    pub(crate) async fn first_gone(&self) {
+        let _ = self.inner.store_held(|_| true).await;
         self.inner.first.send_replace(Some(true));
     }
 
     /// The host did not make the agent: the session ends with why, and
     /// nothing sent to it goes. Answers the prompts waiting behind `first`,
-    /// the first message, in the order they were sent: they leave the
-    /// session, so no chat gives them back beside whoever takes them.
-    pub(crate) fn refuse(&self, error: RpcError, first: &[u8]) -> Vec<wire::Draft> {
+    /// the first message, in the order they were sent, and every file held
+    /// for the agent: they leave the session, so no chat gives them back
+    /// beside whoever takes them.
+    pub(crate) fn refuse(
+        &self,
+        error: RpcError,
+        first: &[u8],
+    ) -> (Vec<wire::Draft>, Vec<HeldFile>) {
         let waiting: Vec<(InputId, wire::Draft)> = self
             .state()
             .inputs()
@@ -901,13 +988,15 @@ impl Session {
             self.inner.apply(Msg::Discard(id.clone()));
         }
         self.inner.making.send_replace(Making::Refused);
+        let files = std::mem::take(&mut *self.inner.held());
         self.inner.first.send_replace(Some(false));
         self.inner.note(DriverEvent::Ended {
             error: DriverError::from(&error),
         });
         self.inner.model().ended = Some(error);
         self.inner.changed.send_replace(());
-        waiting.into_iter().map(|(_, draft)| draft).collect()
+        let sent = waiting.into_iter().map(|(_, draft)| draft).collect();
+        (sent, files)
     }
 
     /// Whether the session's agent is still being made, or made and not
@@ -1418,7 +1507,7 @@ impl Session {
         self.inner.model().state.capabilities()
     }
 
-    /// An attachment's bytes, if fetched. A missing one starts its fetch,
+    /// An attachment's bytes, if fetched or still held for its agent. A missing one starts its fetch,
     /// and the rows that show it change when it lands; until then they
     /// draw a placeholder from the reference.
     pub fn blob(&self, hash: &[u8]) -> Option<Arc<[u8]>> {
@@ -1429,6 +1518,9 @@ impl Session {
             }
             model.state.blob(hash)
         };
+        if let Some(bytes) = self.inner.held_bytes(hash) {
+            return Some(bytes);
+        }
         if status == BlobStatus::Missing {
             self.fetch_blob(hash);
         }
@@ -1459,6 +1551,9 @@ impl Session {
     /// A fetch already under way is waited for, so a thumbnail still
     /// downloading or a second click never downloads the bytes twice.
     pub async fn attachment(&self, hash: &[u8]) -> Result<Arc<[u8]>, RpcError> {
+        if let Some(bytes) = self.inner.held_bytes(hash) {
+            return Ok(bytes);
+        }
         let mut changed = self.changed();
         loop {
             let status = {
@@ -1504,21 +1599,47 @@ impl Session {
     /// than fetching back from the host what it was just sent. Any other
     /// file is drawn as a chip from its reference, so its bytes are not
     /// kept, nor is a picture too large to draw as more than a chip.
+    ///
+    /// An agent's files are stored with it, so one attached while the agent
+    /// is being made is held here and answered at once, named by its hash
+    /// as the host names what it stores. It is stored once the agent is
+    /// made, before any message that carries it goes.
     pub async fn put_blob(
         &self,
         name: &str,
         mime: &str,
         bytes: Vec<u8>,
     ) -> Result<BlobRef, RpcError> {
-        let kept = (mime.starts_with("image/") && bytes.len() <= KEPT_PICTURE_BYTES)
-            .then(|| Arc::<[u8]>::from(bytes.as_slice()));
-        // An agent's files are stored with it, so not before it exists.
-        if !self.inner.made().await {
-            return Err(RpcError::Refused(wire::Error::new(
-                wire::ErrorCode::FailedPrecondition,
-                NOT_MADE,
-            )));
+        {
+            // Read under the lock, so a file is held before the start takes
+            // what was held, or not at all.
+            let mut held = self.inner.held();
+            let making = *self.inner.making.borrow();
+            match making {
+                Making::Asked { .. } => {
+                    let blob = BlobRef {
+                        hash: Sha256::digest(&bytes).to_vec(),
+                        size: bytes.len() as u64,
+                        name: name.to_owned(),
+                        mime: mime.to_owned(),
+                    };
+                    let file = HeldFile {
+                        blob: blob.clone(),
+                        bytes,
+                    };
+                    self.inner.hold(&mut held, file);
+                    return Ok(blob);
+                }
+                Making::Refused => {
+                    return Err(RpcError::Refused(wire::Error::new(
+                        wire::ErrorCode::FailedPrecondition,
+                        NOT_MADE,
+                    )));
+                }
+                Making::Made | Making::Open => {}
+            }
         }
+        let kept = picture(mime, &bytes);
         let stored = self.inner.agent.put_blob(name, mime, bytes).await?;
         if let Some(kept) = kept {
             self.inner.model().blobs.insert(stored.hash.clone(), kept);

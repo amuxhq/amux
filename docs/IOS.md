@@ -418,8 +418,8 @@ words as in a chat's composer. The files are held on the phone until the
 agent exists, and the message goes with the agent as it starts, its files
 stored first, so closing the sheet while it starts loses nothing and
 nothing the person sends can come before it. If a file fails to store, or
-the agent refuses the message, it waits in the chat's draft (without a
-file that was not stored), and the chat's notice says why.
+the agent refuses the message, it waits in the chat's draft, files and all,
+and the chat's notice says why.
 
 Words and controls never follow an agent's kind. A chat names its program
 from `ChatFrame.provider` (the host's name for it), its sign-in notice says

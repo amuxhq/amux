@@ -99,9 +99,9 @@
     <!-- Account sheets & dialogs -->
     <string name="account_sheet_sign_in_title">Sign In</string>
     <string name="account_sheet_offer_received_title">Sign in as %1$s?</string>
-    <string name="account_sheet_offer_received_detail">%1$s offers its account, so this phone can reach it through the relay.</string>
+    <string name="account_sheet_offer_received_detail">%1$s offers its account, so with Pro this phone can reach it through the relay.</string>
     <string name="account_sheet_offer_sending_title">Sign in %1$s as %2$s too?</string>
-    <string name="account_sheet_offer_sending_detail">Then this phone can reach %1$s through the relay.</string>
+    <string name="account_sheet_offer_sending_detail">Then with Pro this phone can reach %1$s through the relay.</string>
     <string name="account_sheet_offer_accept">Accept</string>
     <string name="account_sheet_offer_decline">Decline</string>
     <string name="account_sheet_offer_send">Offer</string>

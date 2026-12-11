@@ -716,8 +716,8 @@ class NewAgentStore(
     /**
      * Waits for the host's answer to the start of [agent]: whether it was
      * made. If not, [NewAgentState.failure] says why, with everything
-     * chosen and written kept, what was written in its chat meanwhile
-     * after the first message, for the person to try again.
+     * chosen and written kept, what was written and attached in its chat
+     * meanwhile after the first message, for the person to try again.
      */
     suspend fun started(agent: AgentKey): Boolean {
         val answer = checkNotNull(source) { "nothing starts without a source" }.startAnswer(agent)
@@ -728,6 +728,7 @@ class NewAgentStore(
                 starting = false,
                 failure = failure,
                 message = refused?.asked?.first ?: it.message,
+                files = it.files + refused?.asked?.files.orEmpty().associate { file -> file.hash to file.bytes },
             )
         }
         return failure == null

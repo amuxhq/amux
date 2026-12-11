@@ -46,16 +46,20 @@ fn shot() -> BlobRef {
     }
 }
 
+fn image(blob: BlobRef) -> Attachment {
+    Attachment {
+        of: Some(wire::attachment::Of::Image(blob)),
+        ..Default::default()
+    }
+}
+
 /// Words and a picture, whose bytes the client holds until the agent
 /// exists to store them.
 fn with_picture(input: &[u8]) -> FirstMessage {
     FirstMessage {
         input_id: input.to_vec(),
         text: format!("look {}", ui_view::PLACEHOLDER),
-        attachments: vec![Attachment {
-            of: Some(wire::attachment::Of::Image(shot())),
-            ..Default::default()
-        }],
+        attachments: vec![image(shot())],
         files: vec![HeldFile {
             blob: shot(),
             bytes: b"png".to_vec(),
@@ -236,12 +240,28 @@ async fn a_chat_opens_after_its_host_already_refused_it() {
     calls.none().await;
 }
 
+fn disk_full() -> RpcError {
+    RpcError::Refused(wire::Error::new(
+        wire::ErrorCode::ResourceExhausted,
+        "the disk is full",
+    ))
+}
+
+/// Why the chat gives back the prompt sent under `input`.
+fn given_back(chat: &Session, input: &[u8]) -> String {
+    match first_state(chat, input) {
+        Some(InputState::Rejected(refusal)) => refusal.detail.unwrap_or_default(),
+        other => panic!("the message comes back: {other:?}"),
+    }
+}
+
 /// A first message with a picture goes after the create, as the agent's
 /// files are stored with it. The picture draws from the held bytes from
-/// the press; when it cannot be stored, the chat gives the message back
-/// without it, saying why, as it does any prompt the agent refused.
+/// the press; when it cannot be stored, the chat gives the whole message
+/// back, saying why, as it does any prompt the agent refused. Sent again,
+/// it stores the picture first.
 #[tokio::test]
-async fn a_picture_that_could_not_be_stored_gives_the_first_message_back_without_it() {
+async fn a_picture_that_could_not_be_stored_comes_back_with_its_message_and_is_tried_again() {
     let (fleet, mut calls, _inventory) = fleet_of(vec![]).await;
     let start = fleet.start(HOST_A, asked(b"new"), with_picture(b"in-1"));
     let chat = fleet.open(&key(b"new"), CHAT).await.unwrap();
@@ -256,24 +276,155 @@ async fn a_picture_that_could_not_be_stored_gives_the_first_message_back_without
         (stored.agent_id.as_slice(), stored.bytes.as_slice()),
         (&b"new"[..], &b"png"[..])
     );
-    reply
-        .send(Err(RpcError::Refused(wire::Error::new(
-            wire::ErrorCode::ResourceExhausted,
-            "the disk is full",
-        ))))
-        .ok();
-    start.answered().await.expect("the agent is made");
-
-    let first = chat.state().inputs().get(b"in-1").cloned();
-    let first = first.expect("the message is shown");
-    let InputState::Rejected(refusal) = &first.state else {
-        panic!("the message comes back: {:?}", first.state);
-    };
-    let why = refusal.detail.as_deref().unwrap_or_default();
+    reply.send(Err(disk_full())).ok();
+    until(chat.changed(), || {
+        matches!(first_state(&chat, b"in-1"), Some(InputState::Rejected(_))).then_some(())
+    })
+    .await;
+    let why = given_back(&chat, b"in-1");
     assert!(why.starts_with("shot.png could not be attached"), "{why}");
-    let mut words_alone = ui_runtime::inputs::prompt(Kind::Codex, "look ", Vec::new()).unwrap();
-    words_alone.input_id = b"in-1".to_vec();
-    assert_eq!(first.input, words_alone, "given back without the picture");
+    let mut whole = chat.state().inputs().get(b"in-1").unwrap().input.clone();
+    assert_eq!(
+        whole,
+        prompt(b"in-1", "look \u{FFFC}", &[shot()]),
+        "given back whole"
+    );
+    // What was held is tried once more as the start ends.
+    let (_, reply) = calls.put_blob().await;
+    reply.send(Err(disk_full())).ok();
+    start.answered().await.expect("the agent is made");
+    calls.none().await;
+
+    whole.input_id = b"in-2".to_vec();
+    let sending = chat.clone();
+    tokio::spawn(async move { sending.send(whole).await });
+    let (stored, reply) = calls.put_blob().await;
+    assert_eq!(stored.bytes, b"png");
+    reply.send(Ok(shot())).ok();
+    let (sent, _reply) = calls.send_input().await;
+    assert_eq!(sent.input.unwrap().input_id, b"in-2");
+}
+
+fn prompt(id: &[u8], text: &str, pictures: &[BlobRef]) -> wire::Input {
+    let attachments = pictures.iter().cloned().map(image).collect();
+    let mut input = ui_runtime::inputs::prompt(Kind::Codex, text, attachments).unwrap();
+    input.input_id = id.to_vec();
+    input
+}
+
+/// A picture attached in the chat of an agent being made is the person's to
+/// send at once, as the agent does not have to exist to name it. It is
+/// stored once the agent is made, before the message that carries it goes.
+#[tokio::test]
+async fn a_picture_attached_while_the_agent_is_made_is_stored_before_its_message_goes() {
+    let (fleet, mut calls, _inventory) = fleet_of(vec![]).await;
+    let start = fleet.start(HOST_A, asked(b"new"), words(b"in-1", "hello"));
+    let chat = fleet.open(&key(b"new"), CHAT).await.unwrap();
+    let (_, create) = calls.create().await;
+    let picture = chat
+        .put_blob("late.png", "image/png", b"late".to_vec())
+        .await
+        .expect("answered before the host has");
+    assert_eq!((picture.name.as_str(), picture.size), ("late.png", 4));
+    assert_eq!(chat.blob(&picture.hash).as_deref(), Some(&b"late"[..]));
+    let input = prompt(b"in-2", "\u{FFFC}", std::slice::from_ref(&picture));
+    let sending = chat.clone();
+    tokio::spawn(async move { sending.send(input).await });
+    until(chat.changed(), || first_state(&chat, b"in-2").map(drop)).await;
+    calls.none().await;
+
+    create.send(Ok(named(b"new"))).ok();
+    let (stored, reply) = calls.put_blob().await;
+    assert_eq!(
+        (stored.agent_id.as_slice(), stored.bytes.as_slice()),
+        (&b"new"[..], &b"late"[..])
+    );
+    assert_eq!(
+        (stored.name, stored.mime),
+        ("late.png".into(), "image/png".into())
+    );
+    calls.none().await;
+    reply.send(Ok(picture)).ok();
+    start.answered().await.expect("the agent is made");
+    let (sent, _reply) = calls.send_input().await;
+    assert_eq!(sent.input.unwrap().input_id, b"in-2");
+    calls.none().await;
+}
+
+/// The same picture left in the composer is stored before the daemon is
+/// handed the draft that names it.
+#[tokio::test]
+async fn a_picture_left_in_a_new_agents_composer_is_stored_before_its_draft_is_kept() {
+    let (fleet, mut calls, _inventory) = fleet_of(vec![]).await;
+    let start = fleet.start(HOST_A, asked(b"new"), words(b"in-1", "hello"));
+    let chat = fleet.open(&key(b"new"), CHAT).await.unwrap();
+    let (_, create) = calls.create().await;
+    let picture = chat
+        .put_blob("late.png", "image/png", b"late".to_vec())
+        .await
+        .unwrap();
+    let left = wire::Draft {
+        text: ui_view::PLACEHOLDER.into(),
+        attachments: vec![image(picture.clone())],
+    };
+    fleet.keep_draft(&key(b"new"), left.clone());
+    create.send(Ok(named(b"new"))).ok();
+    let (_, reply) = calls.put_blob().await;
+    calls.none().await;
+    reply.send(Ok(picture)).ok();
+    let (kept, reply) = calls.update_draft().await;
+    assert_eq!(kept.draft, Some(left.clone()));
+    reply.send(Ok(left)).ok();
+    start.answered().await.expect("the agent is made");
+    calls.none().await;
+}
+
+/// A host that refuses the agent leaves its files nowhere to be stored: the
+/// start hands back those attached in its chat, sent or not, beside the
+/// first message's, for the client to put back with the words.
+#[tokio::test]
+async fn a_start_its_host_refuses_hands_back_the_files_attached_meanwhile() {
+    let (fleet, mut calls, _inventory) = fleet_of(vec![]).await;
+    let start = fleet.start(HOST_A, asked(b"new"), with_picture(b"in-1"));
+    let chat = fleet.open(&key(b"new"), CHAT).await.unwrap();
+    let (_, create) = calls.create().await;
+    let sent = chat
+        .put_blob("sent.png", "image/png", b"sent".to_vec())
+        .await
+        .unwrap();
+    let left = chat
+        .put_blob("left.txt", "text/plain", b"left".to_vec())
+        .await
+        .unwrap();
+    let opened = chat.attachment(&left.hash).await;
+    assert_eq!(opened.as_deref(), Ok(&b"left"[..]), "it opens from here");
+    assert_eq!(chat.blob(&left.hash).as_deref(), Some(&b"left"[..]));
+    let input = prompt(b"in-2", "\u{FFFC}", std::slice::from_ref(&sent));
+    let sending = chat.clone();
+    tokio::spawn(async move { sending.send(input).await });
+    until(chat.changed(), || first_state(&chat, b"in-2").map(drop)).await;
+
+    create.send(Err(refused())).ok();
+    let why = start.answered().await.expect_err("the host refuses it");
+    assert_eq!(why.sent[0].attachments, [image(sent.clone())]);
+    let held = |blob: BlobRef, bytes: &[u8]| HeldFile {
+        blob,
+        bytes: bytes.to_vec(),
+    };
+    assert_eq!(
+        why.files,
+        [
+            held(shot(), b"png"),
+            held(sent, b"sent"),
+            held(left, b"left")
+        ]
+    );
+    assert!(
+        chat.put_blob("too-late.png", "image/png", b"x".to_vec())
+            .await
+            .is_err(),
+        "there is nothing to hold it for"
+    );
     calls.none().await;
 }
 

@@ -1,9 +1,22 @@
 
-  Reach it from anywhere                                                                             ○ ○ ● ○
+  amux                                                      ✓ Welcome   ✓ Phone   ● Account   ○ Repositories
 
-  Sign in to reach desk from your phone on any network, not just this one.
+
+  Reach this Mac from anywhere
+  Optional. laptop already connects on this network. Signing in to amux lets it
+  connect from anywhere else too.
+
+
+    Your phone         Connects                Needs
+    ────────────────────────────────────────────────────────────────────
+    On this network    directly                nothing
+    Anywhere else      through amux's relay    Pro, same account on both
+
+    The relay carries encrypted traffic. It can't read your chats or code.
+
 
   › [x] Also sign in laptop
+        Your phone will ask you to confirm.
 
 
 
@@ -18,17 +31,4 @@
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-  enter sign in   space change   esc later
+  enter sign in   space toggle   esc later

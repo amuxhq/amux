@@ -1,18 +1,16 @@
 
-  Reach it from anywhere                                                                             ○ ○ ● ○
+  amux                                                      ✓ Welcome   ✓ Phone   ● Account   ○ Repositories
 
-  Sign in to reach desk from your phone on any network, not just this one.
 
-  › [x] Also sign in laptop
-
-  Approve amux in your browser. It should show CODE-1.
-
-  Waiting for you to sign in…
+  Sign in with your browser
+  Check that your browser shows this code, then approve it there.
 
 
 
+     CODE-1
 
 
+  ● Waiting for your browser…
 
 
 
@@ -31,4 +29,6 @@
 
 
 
-  esc later
+
+
+  esc cancel

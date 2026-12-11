@@ -435,14 +435,17 @@ impl Home {
 
     /// The create call failed: the draft takes the person's settings back
     /// and says why, with `later`, what was written in the agent's chat
-    /// meanwhile, after its own words. False when the draft was left
-    /// meanwhile, so the error has nowhere to show; the words wait in it.
+    /// meanwhile, after its own words, and `files`, what was attached there.
+    /// False when the draft was left meanwhile, so the error has nowhere to
+    /// show; the words wait in it.
     pub fn start_failed(
         &mut self,
         error: String,
         later: impl IntoIterator<Item = wire::Draft>,
+        files: Vec<HeldFile>,
     ) -> bool {
         self.draft.starting = false;
+        self.draft.files.extend(files);
         for draft in later {
             if !draft.text.is_empty() || !draft.attachments.is_empty() {
                 self.draft.editor.restore(&draft.text, draft.attachments);

@@ -83,7 +83,7 @@ until you do it or dismiss it.
    signed in here. If neither is, install and sign in to one; the list
    updates by itself. Here too: whether to send a report automatically when
    something goes wrong (off unless you turn it on), and a line saying amux
-   sends usage counts, which you can turn off in Settings. Neither ever
+   counts how it's used, which you can turn off in Settings. Neither ever
    includes your chats, code or file names. See
    [What amux sends](../understand/what-amux-sends.md).
 2. **Connect your phone.** A QR code and a six-digit code that pair your
@@ -91,23 +91,29 @@ until you do it or dismiss it.
    phone's camera, or enter the code in the amux app. If you don't have the
    app yet, the QR code takes you to the App Store or Google Play. If your
    phone can't find this device after half a minute, amux says why that
-   usually happens and offers to pair through your amux account instead. See
+   usually happens and offers to pair through your amux account instead, from
+   any network, which needs
+   [Pro](https://amux.sh/docs/account/plans-and-billing/). See
    [Connect your phone](connect-your-phone.md).
 3. **Paired.** **Start amux when you log in**, and keep the device awake
    while it's plugged in (on battery it stays awake only while an agent
    works). Both are ticked; **Space** changes one and **Enter** applies them.
    This is what lets your phone reach the device whenever you need it.
-4. **Reach it from anywhere.** Signing in to an amux account, so your phone
-   reaches this device when you're away from this network. Your phone then
-   connects through amux's relay, which is part of
-   [Pro](https://amux.sh/docs/account/plans-and-billing/).
-   Skip it if you only use amux at home.
+4. **Your account.** Optional. On the same network your phone connects
+   without one. Signing in to amux lets it connect from anywhere else too,
+   through amux's relay, which is part of
+   [Pro](https://amux.sh/docs/account/plans-and-billing/). The relay can't
+   read your chats or code.
 5. **Repositories.** The folders Claude Code and Codex worked in lately,
    ticked. New agents offer these first. **+ Add a repository…** adds
-   another. Below them, ticked, is an offer to bring in your recent Claude
+   another; **Enter** finishes. Below them, ticked, is an offer to bring in your recent Claude
    Code and Codex chats from the repositories ticked, up to ten, so you can
    carry on with them here or from your phone. See
    [Continue a chat](../use/continue-a-chat.md).
+
+Over SSH your phone may well be on another network, so the account step comes
+before connecting your phone. It's still optional: skip it, and a phone on
+that machine's own network pairs with the code.
 
 Setting up then lands on the home screen, which suggests trying it from your
 phone: tap **+** in the app and pick a repository. The agent runs on this

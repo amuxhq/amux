@@ -1,17 +1,15 @@
 
-  Repositories                                                                                       ○ ○ ○ ●
-
-  New agents start in a repository. These are where Claude Code and Codex ran lately:
-
-  › [x] /tmp/journey/aj-xxxxxxxx/net/desk/home/code/app
-    + Add a repository…
+  amux                                                      ✓ Welcome   ○ Phone   ✓ Account   ● Repositories
 
 
+  Where should agents work?
+  Claude and Codex ran here lately. New agents offer the ticked ones first.
 
 
-
-
-
+        Repository    Folder
+    ─────────────────────────────────────────────────────────────────────
+  › [x] app           /tmp/journey/aj-xxxxxxxx/net/desk/home/code/app
+    +   Add a repository…
 
 
 
@@ -31,4 +29,6 @@
 
 
 
-  enter continue   space tick   esc later
+
+
+  enter finish   space toggle   esc later

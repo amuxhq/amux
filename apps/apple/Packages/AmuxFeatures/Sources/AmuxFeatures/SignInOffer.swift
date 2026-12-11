@@ -74,9 +74,9 @@ public struct SignInOfferPanel: View {
     private var detail: String {
         switch prompt {
         case .offered(let offer):
-            String(localized: "\(offer.hostName) offers its account, so this phone can reach it through the relay.")
+            String(localized: "\(offer.hostName) offers its account, so with Pro this phone can reach it through the relay.")
         case .offering(let host, _):
-            String(localized: "Then this phone can reach \(host.name) through the relay.")
+            String(localized: "Then with Pro this phone can reach \(host.name) through the relay.")
         }
     }
 

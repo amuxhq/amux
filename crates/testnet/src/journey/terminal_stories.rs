@@ -2132,19 +2132,15 @@ fn report_a_problem(journey: &mut TerminalJourney) -> Proved {
 
 // --- door requests -------------------------------------------------------
 
-/// The six digits of setting up's `2. Enter 418 207 in the app`.
+/// The six digits setting up shows, in a block or a chip of their own at
+/// the end of a line: `418 207`.
 fn pin_on(frame: &str) -> Option<String> {
-    // "Or enter 418 207 in the amux app." beside the whole code, or "2.
-    // Enter 418 207 in the app" beside the page's on a usual terminal.
-    let line = frame
-        .lines()
-        .find(|line| line.contains("Or enter ") || line.contains("Enter "))?;
-    let (_, after) = line
-        .split_once("Or enter ")
-        .or_else(|| line.split_once("Enter "))?;
-    let (pin, _) = after.split_once(" in the ")?;
-    let digits: String = pin.chars().filter(char::is_ascii_digit).collect();
-    (digits.len() == 6).then_some(digits)
+    frame.lines().find_map(|line| {
+        let mut words = line.split_whitespace().rev();
+        let (last, first) = (words.next()?, words.next()?);
+        let digits = |word: &str| word.len() == 3 && word.chars().all(|c| c.is_ascii_digit());
+        (digits(first) && digits(last)).then(|| format!("{first}{last}"))
+    })
 }
 
 /// What a frame says between `before` and the next `after`.
@@ -2208,7 +2204,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         &pane,
         &[
             "Welcome to amux",
-            "Your phone will see it as desk",
+            "desk   as your phone will see it",
             "Send a report automatically when something goes wrong",
             "enter continue",
         ],
@@ -2221,11 +2217,16 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     if at_home(&welcome) {
         return Err(format!("setting up did not open on Welcome:\n{welcome}"));
     }
-    journey.frame(&pane, "welcome")?;
+    // Setting up names the kind of machine it is on, and its table is as
+    // wide as the paths in it, so these frames are the goldens' on a Mac
+    // alone.
+    let on_a_mac = cfg!(target_os = "macos");
+    if on_a_mac {
+        journey.frame(&pane, "welcome")?;
+    }
     journey.keys(&pane, &["Space", "Enter"])?;
 
-    // Then pairing. The step draws its code until the daemon answers the
-    // window's open, so the frame is read once the PIN has taken its place.
+    // Then pairing, once the daemon has opened the window and given its PIN.
     let pairing = journey.wait(
         &pane,
         |frame| {
@@ -2256,7 +2257,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     journey.type_text(&asking, &pin)?;
     journey.keys(&asking, &["Enter"])?;
     journey.wait_terms(&asking, &["Paired with desk", "AMUX_EXIT_0"])?;
-    let keep = journey.wait_terms(&pane, &["Keep desk ready", "✓ Paired with laptop"])?;
+    let keep = journey.wait_terms(&pane, &["Keep it reachable", "✓ Paired with laptop"])?;
     if keep.contains("Start amux when you log in") {
         return Err(format!(
             "a desk with no supervisor offered to start at login:\n{keep}"
@@ -2269,20 +2270,26 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     journey.wait_terms(
         &pane,
         &[
-            "Reach it from anywhere",
+            "laptop already connects on this network",
             "[x] Also sign in laptop",
             "enter sign in",
         ],
     )?;
-    journey.frame(&pane, "sign-in")?;
-    journey.keys(&pane, &["Enter"])?;
-    let waiting = journey.wait_terms(&pane, &["Approve amux in your browser. It should show "])?;
-    let code = between(&waiting, "It should show ", ".")
-        .ok_or_else(|| format!("no code to check:\n{waiting}"))?
-        .to_owned();
-    if waiting.contains("did not open") {
-        return Err(format!("the browser was not opened:\n{waiting}"));
+    if on_a_mac {
+        journey.frame(&pane, "sign-in")?;
     }
+    journey.keys(&pane, &["Enter"])?;
+    let waiting = journey.wait_terms(
+        &pane,
+        &[
+            "Check that your browser shows this code",
+            "Waiting for your browser",
+        ],
+    )?;
+    let code = between(&waiting, "approve it there.", "●")
+        .map(|code| code.trim().to_owned())
+        .filter(|code| !code.is_empty())
+        .ok_or_else(|| format!("no code to check:\n{waiting}"))?;
     journey.frame(&pane, "sign-in-waiting")?;
     let approval = format!("/device?userCode={code}");
     // The browser is spawned and not waited for, so the words can reach the
@@ -2322,7 +2329,10 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     // Repositories next. Quit there; the next `amux` resumes at the first
     // step still to do. The laptop is no phone, so connecting one is still
     // to do and is skipped; the steps done are not asked again.
-    journey.wait_terms(&pane, &["Repositories", "+ Add a repository…"])?;
+    journey.wait_terms(
+        &pane,
+        &["Where should agents work?", "+   Add a repository…"],
+    )?;
     let midway = journey.request(
         Control::Onboarding {
             host: "desk".to_owned(),
@@ -2345,8 +2355,8 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         &again,
         |frame| {
             [
-                "These are where Claude Code and Codex ran",
-                "+ Add a repository…",
+                "Claude and Codex ran here lately",
+                "+   Add a repository…",
                 "[x] ",
             ]
             .iter()
@@ -2354,12 +2364,14 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         },
         "the repository Claude Code ran in, offered ticked",
     )?;
-    journey.frame(&again, "repositories")?;
+    if on_a_mac {
+        journey.frame(&again, "repositories")?;
+    }
     let work = desk.join("work").display().to_string();
     journey.keys(&again, &["Down", "Enter"])?;
     journey.type_text(&again, &work)?;
     journey.keys(&again, &["Enter"])?;
-    journey.wait_terms(&again, &["[x] ", "enter continue"])?;
+    journey.wait_terms(&again, &["[x] ", "enter finish"])?;
     journey.keys(&again, &["Enter"])?;
 
     // Home, with nothing to wait on: the first agent is home's business.

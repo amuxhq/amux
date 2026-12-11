@@ -108,10 +108,11 @@ fn desk_entry() -> wire::HostEntry {
     let mut codex = crate::sessions::offered("codex", "Codex", wire::Kind::Codex);
     codex.installed = false;
     codex.signed_in = None;
-    desk.providers = vec![
-        crate::sessions::offered("claude", "Claude", wire::Kind::Claude),
-        codex,
-    ];
+    let mut claude = crate::sessions::offered("claude", "Claude", wire::Kind::Claude);
+    if let Some(descriptor) = claude.descriptor.as_mut() {
+        descriptor.version = "2.1.340 (Claude Code)".to_owned();
+    }
+    desk.providers = vec![claude, codex];
     desk
 }
 
@@ -197,7 +198,7 @@ pub fn welcome() -> SetupScene {
     )
 }
 
-/// Welcome over SSH: the account comes first, and the screen says why.
+/// Welcome over SSH: the machine by its name, and the account next.
 pub fn welcome_over_ssh() -> SetupScene {
     opened_over(
         SetupStep::Welcome,
@@ -230,30 +231,65 @@ pub fn pair_cant_find() -> SetupScene {
     scene
 }
 
+/// The desk's steps and fleet with its account signed in, opened on
+/// pairing: over SSH, where the account comes first.
+fn pair_signed_in(tier: wire::Tier, tailscale: bool) -> SetupScene {
+    let mut now = after_welcome();
+    now.steps[3].state = StepState::Done as i32;
+    if let Some(reach) = now.reach.as_mut().filter(|_| tailscale) {
+        reach.tailscale_address = "100.88.14.3".to_owned();
+    }
+    let mut scene = opened_over(SetupStep::PairPhone, now, fleet(false), true);
+    scene.onboarding.account_changed(&profile_on(tier));
+    scene.onboarding.pairing_opened(window(), NOW);
+    scene
+}
+
 /// Over SSH, signed in first: the phone pairs through the account with the
 /// PIN.
 pub fn pair_through_account() -> SetupScene {
-    let mut now = after_welcome();
-    now.steps[3].state = StepState::Done as i32;
-    let mut scene = opened_over(SetupStep::PairPhone, now, fleet(false), true);
+    pair_signed_in(wire::Tier::Pro, false)
+}
+
+/// The same with the desk on Tailscale: a code the phone can scan there.
+pub fn pair_account_first_tailscale() -> SetupScene {
+    pair_signed_in(wire::Tier::Pro, true)
+}
+
+/// The same on the free plan, whose relay connects no phone.
+pub fn pair_free_plan() -> SetupScene {
+    pair_signed_in(wire::Tier::Free, false)
+}
+
+/// Over SSH: the account step, before signing in.
+pub fn account_over_ssh() -> SetupScene {
+    opened_over(SetupStep::SignIn, after_welcome(), fleet(false), true)
+}
+
+/// Over SSH with the account put off: a phone on the desk's network still
+/// pairs with the code.
+pub fn pair_over_ssh() -> SetupScene {
+    let mut scene = account_over_ssh();
+    scene.key(KeyCode::Esc);
     scene.onboarding.pairing_opened(window(), NOW);
     scene
+}
+
+fn sign_in_code() -> wire::SignInCode {
+    wire::SignInCode {
+        verification_uri: "https://amux.sh/device".to_owned(),
+        verification_uri_complete: "https://amux.sh/device?user_code=WDJB-MJHT".to_owned(),
+        user_code: "WDJB-MJHT".to_owned(),
+        expires_at_ms: NOW + 600_000,
+    }
 }
 
 /// Over SSH, signing in: the device code and a QR code of the link, since
 /// no browser opens there.
 pub fn sign_in_over_ssh() -> SetupScene {
-    let mut scene = opened_over(SetupStep::SignIn, after_welcome(), fleet(false), true);
+    let mut scene = account_over_ssh();
     scene.key(KeyCode::Enter);
-    scene.onboarding.sign_in_code(
-        wire::SignInCode {
-            verification_uri: "https://amux.sh/device".to_owned(),
-            verification_uri_complete: "https://amux.sh/device?user_code=WDJB-MJHT".to_owned(),
-            user_code: "WDJB-MJHT".to_owned(),
-            expires_at_ms: NOW + 600_000,
-        },
-        false,
-    );
+    scene.onboarding.sign_in_code(sign_in_code(), false);
     scene
 }
 
@@ -320,20 +356,19 @@ pub fn sign_in() -> SetupScene {
     scene
 }
 
-/// The browser opened at the approval page; it did not here, so the link
-/// shows, with the code to check.
+/// The browser opened at the approval page: the code to check there.
 pub fn sign_in_waiting() -> SetupScene {
     let mut scene = sign_in();
     scene.key(KeyCode::Enter);
-    scene.onboarding.sign_in_code(
-        wire::SignInCode {
-            verification_uri: "https://amux.sh/device".to_owned(),
-            verification_uri_complete: "https://amux.sh/device?user_code=WDJB-MJHT".to_owned(),
-            user_code: "WDJB-MJHT".to_owned(),
-            expires_at_ms: NOW + 600_000,
-        },
-        false,
-    );
+    scene.onboarding.sign_in_code(sign_in_code(), true);
+    scene
+}
+
+/// No browser opened: where to go and the code, on any device.
+pub fn sign_in_unopened() -> SetupScene {
+    let mut scene = sign_in();
+    scene.key(KeyCode::Enter);
+    scene.onboarding.sign_in_code(sign_in_code(), false);
     scene
 }
 
@@ -492,8 +527,20 @@ pub fn repositories_add() -> SetupScene {
     scene
 }
 
-/// A profile signed in to Jordan's account on a Pro trial.
+/// A profile signed in to Jordan's account on a Pro trial, or signed out.
 pub fn profile(signed_in: bool) -> wire::Profile {
+    if signed_in {
+        return profile_on(wire::Tier::Pro);
+    }
+    let mut profile = profile_on(wire::Tier::Pro);
+    profile.cloud = Some(wire::CloudStanding {
+        standing: Some(wire::cloud_standing::Standing::Unbound(wire::Empty {})),
+    });
+    profile
+}
+
+/// A profile signed in to Jordan's account on the plan `tier`.
+fn profile_on(tier: wire::Tier) -> wire::Profile {
     use wire::cloud_standing::Standing;
     wire::Profile {
         id: b"profile".to_vec(),
@@ -501,15 +548,11 @@ pub fn profile(signed_in: bool) -> wire::Profile {
         email: "jordan@example.com".to_owned(),
         account_name: "Jordan".to_owned(),
         cloud: Some(wire::CloudStanding {
-            standing: Some(if signed_in {
-                Standing::SignedIn(wire::RelayLink {
-                    state: Some(wire::relay_link::State::Connected(wire::RelayConnected {
-                        tier: wire::Tier::Pro as i32,
-                    })),
-                })
-            } else {
-                Standing::Unbound(wire::Empty {})
-            }),
+            standing: Some(Standing::SignedIn(wire::RelayLink {
+                state: Some(wire::relay_link::State::Connected(wire::RelayConnected {
+                    tier: tier as i32,
+                })),
+            })),
         }),
         ..Default::default()
     }

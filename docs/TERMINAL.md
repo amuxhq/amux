@@ -94,55 +94,66 @@ key in a key line too.
 
 While the profile has a step of setting up still to do that nobody skipped, bare `amux` opens it full screen before
 home, at the first such step, and each step asks the daemon whether it is still needed, so a step finished on the
-phone or another terminal is not asked again. The top line is the step's title, with four dots at the right for
-where the run is; Esc on every step is `later`, which skips it, and the last one goes home. Setting up ends on
-home: the first agent is home's business, not a step. The steps, in order:
+phone or another terminal is not asked again. The top line is home's, `amux` at the left, with the steps by name at
+the right: `✓ Welcome ● Phone ○ Account ○ Repositories`, ticked once done and dotted on the one shown (a narrow window
+names that one alone, `2 of 4`). Under it come the step's title and a sentence, then sections headed as home heads its
+lists and small tables. A window of 30 rows or more gets more air. Esc on every step is `later`, which skips it, and
+the last one goes home. Setting up ends on home: the first agent is home's business, not a step. The machine is `this
+Mac` (`this device` off a Mac), or its name over SSH.
 
-- **Welcome to amux.** `Agents run on desk. Follow, answer and start them from your phone.`, then a column of
-  checks: `✓ amux   Your phone will see it as desk` (`r` renames it in place), and a line for Claude Code and Codex
-  each: `✓ Claude   Signed in`, or, unticked, `Not signed in · <how to sign in>`, `Not installed · <where to get it>`
-  or `Checking…` until the daemon has asked. Once every check is in and none is ready, `Install and sign in to one of
-  them, then come back; this list updates by itself.` Where the account comes before the phone, it says why: `You're
-  connected to desk over SSH, so your phone probably isn't on its network. You'll sign in first, and your phone finds
-  desk through your account.` Then `Send a report automatically when something goes wrong`, unticked, with `Never your
-  chats, code, or file names.` under it, and one line: `amux sends usage counts, never your chats,
-  code, or file names. Turn them off in Settings.`
-- **Connect your phone.** `Scan with your phone's camera to pair. No amux yet? It opens the App Store or Google
-  Play.` and `Or enter 418 207 in the amux app.` beside a QR code, then `Waiting for your phone…`. The code holds
-  the pairing link, the device's name in it: scanned by a phone without amux it opens the store, with amux it pairs
-  at once, with no PIN. The code takes 41 columns by 21 rows, so it shows beside the steps from about 83 columns by
-  32 rows; a usual 80 by 24 window shows the code of the page alone instead, which still sends the phone to the
-  store, with the steps numbered `1. Scan to get amux from the App Store or Google Play` and `2. Enter 418 207 in
-  the app`, and one too small even for that says how many columns and rows it needs. After half a minute with no
-  phone, `Phone can't find this Mac?` (`device` off a Mac) says why (another Wi-Fi, a guest or office network
-  that keeps devices apart, a VPN) and `a` pairs through the account instead: signing in first if needed, then a
-  PIN the phone enters once both are signed in to the same account. The pairing window is asked for ten minutes
-  and renewed half a minute before it ends, with a fresh PIN, except while a phone is confirming; leaving the step,
-  or quitting, closes it. While a phone proves the PIN it reads `Your phone is pairing…`; five wrong PINs close the
-  window and `n` opens a new one.
-- **Keep desk ready.** `✓ Paired with Jordan's iPhone`, `So your phone can reach desk whenever you need it.`, then `Start
-  amux when you log in` (only where a supervisor can) and `Keep this Mac awake while it's plugged in` (`device`
-  off a Mac), both ticked; Space changes one, Enter applies them. It is asked once: pairing a phone after it was
-  answered goes on to the next step still to do, or home, which says `paired with Jordan's iPhone`.
-- **Reach it from anywhere.** Signing in, so the phone reaches this machine off the local network. When the phone
-  just paired is signed out, `Also sign in Jordan's iPhone` is ticked and, once signed in, the phone is offered the
-  account. Enter opens the browser at the approval page (`$BROWSER` when set, else the system's handler) and shows
-  the code to check. Over SSH, or when no browser opens, it says where to sign in on another device
-  (`https://amux.sh/device`) and the code to enter there, beside a QR code of the link that does both; a window too
-  small for the QR code shows the address and the code alone. Approving there
-  only confirms the sign-in: Pro is offered on home later. When a paired host already signed in offers its
-  account, the step asks `Sign in as jordan@example.com (from Jordan's iPhone)?` instead: Enter accepts, `n`
-  declines and the browser sign-in is offered. On a machine already signed in, the step shows only after pairing a
-  phone that is signed out, as `Sign in your phone too`: Enter offers the phone the account, and the phone asks to
-  confirm. The pairing screen waits up to three seconds for the phone to say whether it is signed in.
-- **Repositories.** `New agents start in a repository.`, the folders Claude Code and Codex ran in lately, ticked,
-  and `+ Add a repository…` for a typed path, which the daemon checks as it saves. Under them, when chats started
-  outside amux were found, `Bring in 7 recent chats`, ticked: those from the last two weeks in the repositories
-  ticked, the ten newest at most, counted again as repositories are ticked and unticked. They come in as stopped
-  agents, each continuing a copy of its chat when written to; the originals stay as they were. Enter adds the ticked repositories to those already chosen and goes home.
+What the words say of an account follows what is true of one: a phone on the same network pairs and connects with no
+account, so nothing before the account step asks for one, and signing in is called optional. What it adds is reaching
+the machine from any other network, which goes through amux's relay, and the relay carries connections and pairing
+only on Pro. The step says so before the person signs in, not after.
 
-Over SSH, where the phone cannot scan the screen, signing in comes before the phone, and the phone pairs through
-the account with the PIN shown.
+The steps, in order:
+
+- **Welcome to amux.** `This Mac` holds the name the phone will see (`r` renames it in place). `Agents` has a row for
+  Claude Code and Codex each, with its version: `✓ signed in`, `○ not signed in` with how to, `○ not installed` with
+  where to get it, or `○ checking…` until the daemon has asked. Once every check is in and none is ready, `Install and
+  sign in to one of them, then come back; this list updates by itself.` `Privacy` has `Send a report automatically
+  when something goes wrong`, unticked, and says once that amux counts how it's used and that Settings turns that off.
+- **Connect your phone.** A QR code on the left; on the right `Scan the QR code` and `Or type this in the app` with
+  the six digits in a block, then `Waiting for your phone…`. The code holds the pairing link, the device's name in it:
+  scanned by a phone without amux it opens the store, with amux it pairs at once, with no digits. It takes 45 columns
+  by 23 rows with its margin, so it shows from 87 columns by 33 rows; a usual 80 by 24 window shows the code of the
+  page alone instead, which still sends the phone to the store, under `Get the app`, with the digits under `Type this
+  in the app`, and one too small even for that says how many columns and rows it needs. After half a minute with no
+  phone, `Phone can't find this Mac?` says why (not on the same network; guest or office Wi-Fi, or a VPN) and `a`
+  pairs through the account instead, which it says needs Pro. The pairing window is asked for ten minutes and renewed
+  half a minute before it ends, with a fresh PIN, except while a phone is confirming; leaving the step, or quitting,
+  closes it. While a phone proves the PIN it reads `Your phone is pairing…`; five wrong PINs close the window and `n`
+  opens a new one.
+- **Paired.** `✓ Paired with Jordan's iPhone`, then `Keep it reachable`: `Start amux when you log in` (only where a
+  supervisor can) and `Keep this Mac awake while it's plugged in`, both ticked; Space changes one, Enter applies them.
+  It is asked once: pairing a phone after it was answered goes on to the next step still to do, or home, which says
+  `paired with Jordan's iPhone`. With pairing put off, the same choices show under `Keep this Mac reachable`.
+- **Reach this Mac from anywhere.** The account step. A table says what a phone needs on this network (nothing) and
+  anywhere else (amux's relay, so Pro and the same account on both), and a line that the relay can't read chats or
+  code. When the phone just paired is signed out, `Also sign in Jordan's iPhone` is ticked and, once signed in, the
+  phone is offered the account. Enter opens the browser at the approval page (`$BROWSER` when set, else the system's
+  handler) and shows the code to check; Esc then cancels the sign-in and stays on the step. Over SSH, or when no
+  browser opens, it says where to sign in on another device (`https://amux.sh/device`) and the code to enter there,
+  beside a QR code of the link that does both; a window too small for the QR code shows the address and the code
+  alone. When a paired host already signed in offers its account, the step asks `Sign in as jordan@example.com?`
+  instead: Enter accepts, `n` declines and the browser sign-in is offered. On a machine already signed in, the step
+  shows only after pairing a phone that is signed out, as `Sign in Jordan's iPhone too?`: Enter offers the phone the
+  account, and the phone asks to confirm. The pairing screen waits up to three seconds for the phone to say whether it
+  is signed in.
+- **Where should agents work?** A table of the repositories Claude Code and Codex ran in lately, ticked, each with its
+  folder and how many recent chats it has, and `+ Add a repository…` for a typed path, which the daemon checks as it
+  saves. A list longer than the window scrolls with the focus. Under it, when chats started outside amux were found,
+  `Bring in 7 recent chats`, ticked: those from the last two weeks in the repositories ticked, the ten newest at most,
+  counted again as repositories are ticked and unticked. They come in as stopped agents, each continuing a copy of its
+  chat when written to; the originals stay as they were. Enter finishes from every row but the one that adds: it adds
+  the ticked repositories to those already chosen and goes home.
+
+Over SSH, and on a machine with no private network address, the account comes before the phone, since the phone is
+probably on another network. Signed in, the phone pairs through the account: it lists this machine under Devices and
+takes the digits. On the free plan the screen says instead that the relay can't connect the phone yet, what works on
+the machine's own network, and where to get Pro. On Tailscale the QR code shows beside the steps too, for a phone on
+the same Tailscale network, where there is room. With the account put off, the ordinary pairing screen shows, saying
+that the phone has to be on the machine's network, and `a` goes back to signing in.
 
 Home then offers what is left as cards under `+ New Agent`, each marked `◇`: `Try it from Jordan's iPhone: tap +
 and pick a repository` until an agent has been started from the phone, and, once an agent has finished a turn on a
@@ -624,10 +635,11 @@ stops the agent or answers an ask; clearing a field and stopping the agent are n
 |---|---|
 | ↑ ↓ or `k` `j` | Move between choices |
 | Space | Tick or untick the highlighted choice |
-| Enter | The step's action: apply, sign in, accept, add a folder |
-| `r` | Rename this machine, on the pairing step |
+| Enter | The step's action: apply, sign in, accept, add a folder, finish |
+| `r` | Rename this machine, on Welcome |
+| `a` | Pair through the account, where the pairing step offers it |
 | `n` | A new pairing window after too many wrong PINs; decline an offered account |
-| Esc | Later: skip the step |
+| Esc | Later: skip the step; while signing in, cancel it |
 
 ### Chat
 

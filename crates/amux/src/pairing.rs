@@ -27,14 +27,7 @@ fn upgrade_url() -> String {
 /// no connection between hosts: what makes a host only the relay reaches
 /// one this machine cannot pair with.
 pub fn on_free(profile: &wire::Profile) -> bool {
-    use wire::cloud_standing::Standing;
-    use wire::relay_link::State;
-    matches!(
-        profile.cloud.as_ref().and_then(|cloud| cloud.standing.as_ref()),
-        Some(Standing::SignedIn(wire::RelayLink {
-            state: Some(State::Connected(connected)),
-        })) if connected.tier() == wire::Tier::Free
-    )
+    profile.tier() == Some(wire::Tier::Free)
 }
 
 /// What `amux pair <target>` names.

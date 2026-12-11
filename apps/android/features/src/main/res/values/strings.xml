@@ -184,7 +184,7 @@
     <string name="pairing_unreachable_title_generic">Can’t reach that device</string>
     <string name="pairing_unreachable_detail">Is your phone on the same Wi-Fi? Guest and office networks keep devices apart, and a VPN on either one can hide it.</string>
     <string name="pairing_unreachable_through_account">Pair Through My Account</string>
-    <string name="pairing_unreachable_through_account_detail">Sign in here and on %1$s with the same amux account, and this phone finds it wherever it is.</string>
+    <string name="pairing_unreachable_through_account_detail">Sign in here and on %1$s with the same amux account, and this phone finds it on any network. That needs Pro.</string>
     <string name="pairing_through_account_title">Pair through your account</string>
     <string name="pairing_through_account_detail_host">On %1$s, choose Pair Through My Account and sign in with the same account. It then shows under Devices here: tap it and enter the code it shows.</string>
     <string name="pairing_through_account_detail_generic">On the device, choose Pair Through My Account and sign in with the same account. It then shows under Devices here: tap it and enter the code it shows.</string>

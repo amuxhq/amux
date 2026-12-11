@@ -709,7 +709,7 @@ private struct PairPhone: View {
                 .font(.ui(.meta))
                 .padding(.top, 16)
             if content.pairsThroughAccount {
-                Note("Your phone reaches this Mac through amux’s relay, encrypted end to end.")
+                Note("From another network, your phone reaches this Mac through amux’s relay, encrypted end to end. That needs Pro.")
                     .padding(.top, 14)
             }
         }
@@ -750,7 +750,7 @@ private struct PairPhone: View {
             }
             .foregroundStyle(Palette.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
-            Text("Or pair through your amux account: sign in here and on your phone, and the phone finds this Mac wherever it is.")
+            Text("Or pair through your amux account, from any network: sign in here and on your phone. That needs Pro.")
                 .foregroundStyle(Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
@@ -984,13 +984,13 @@ private struct SignIn: View {
                 Heading(
                     "Sign in \(phone.name) too",
                     account.isEmpty
-                        ? "Sign \(phone.name) in to this Mac’s account, so it can reach \(name) from any network."
-                        : "Sign \(phone.name) in as \(account), so it can reach \(name) from any network.")
+                        ? "Sign \(phone.name) in to this Mac’s account, so with Pro it can reach \(name) from any network."
+                        : "Sign \(phone.name) in as \(account), so with Pro it can reach \(name) from any network.")
                 Note("Your phone will ask you to confirm.").padding(.top, 12)
             } else if let offer = content.offer {
                 Heading(
                     "Reach it from anywhere",
-                    "You’re signed in to amux on \(offer.hostName). Use the same account here, and your phone can reach \(name) on any network.")
+                    "You’re signed in to amux on \(offer.hostName). Use the same account here, and with Pro your phone can reach \(name) on any network.")
                 HStack(spacing: 12) {
                     Text(String((offer.email.isEmpty ? offer.accountName : offer.email).prefix(1)).uppercased())
                         .font(.ui(.body, weight: .semibold))
@@ -1013,8 +1013,8 @@ private struct SignIn: View {
                 Heading(
                     content.pairsThroughAccount ? "Sign in to pair from anywhere" : "Reach it from anywhere",
                     content.pairsThroughAccount
-                        ? "Your phone and this Mac will find each other through your amux account, on any network."
-                        : "At home, \(content.paired?.name ?? "your phone") connects straight to \(name). Sign in so it can connect when you’re out too, through amux’s relay.")
+                        ? "Sign in here and on your phone, and they can find each other on any network. That needs Pro."
+                        : "Optional. \(content.paired?.name ?? "Your phone") connects on this network without an account. With Pro, signing in lets it connect from anywhere else too, through amux’s relay.")
                 if content.signingIn {
                     // The code is what to look at, and the wait is all there
                     // is to do: both in the middle, where the eye rests.
@@ -1055,6 +1055,9 @@ private struct SignIn: View {
                     .padding(.top, 20)
                 } else {
                     Note("Signing in opens your browser.").padding(.top, 14)
+                }
+                if !content.signingIn {
+                    Note("The relay carries encrypted traffic. It can’t read your chats or code.").padding(.top, 12)
                 }
             }
         }

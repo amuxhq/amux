@@ -562,6 +562,12 @@ impl Profile {
             _ => None,
         }
     }
+
+    /// The plan the account is on; None while the relay link is not up, when
+    /// the daemon holds no word of it.
+    pub fn tier(&self) -> Option<Tier> {
+        self.relay_connected().map(RelayConnected::tier)
+    }
 }
 
 impl Online {

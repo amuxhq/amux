@@ -97,22 +97,10 @@ fn capitalized(name: &str) -> String {
 /// reads it: "Pro" or "Free"; nothing while the relay link is not up, when
 /// the daemon holds no word of it.
 pub fn plan_words(profile: &wire::Profile) -> String {
-    use wire::cloud_standing::Standing;
-    use wire::relay_link::State;
-    let connected = match profile
-        .cloud
-        .as_ref()
-        .and_then(|cloud| cloud.standing.as_ref())
-    {
-        Some(Standing::SignedIn(wire::RelayLink {
-            state: Some(State::Connected(connected)),
-        })) => connected,
-        _ => return String::new(),
-    };
-    match connected.tier() {
-        wire::Tier::Pro => "Pro".to_owned(),
-        wire::Tier::Free => "Free".to_owned(),
-        wire::Tier::Unspecified => String::new(),
+    match profile.tier() {
+        Some(wire::Tier::Pro) => "Pro".to_owned(),
+        Some(wire::Tier::Free) => "Free".to_owned(),
+        Some(wire::Tier::Unspecified) | None => String::new(),
     }
 }
 

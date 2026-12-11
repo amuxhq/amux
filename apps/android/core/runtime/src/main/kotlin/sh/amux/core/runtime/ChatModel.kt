@@ -363,8 +363,7 @@ data class ChatUiState(
             !sending &&
             uploading == 0 &&
             hasMessage &&
-            frame.composer.mode == Composer.Send &&
-            frame.caughtUp
+            frame.composer.mode == Composer.Send
 
     val canResume: Boolean
         get() = frame != null &&

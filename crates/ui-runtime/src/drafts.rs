@@ -99,7 +99,7 @@ impl Drafts {
     }
 
     /// The agent is being started: its saves wait here until
-    /// [`Drafts::made`] or [`Drafts::refused`].
+    /// [`Drafts::made`] or [`Drafts::failed`].
     pub(crate) fn hold(&self, agent: &AgentKey) {
         self.saves(agent).pending().1 = To::Held;
     }
@@ -126,19 +126,22 @@ impl Drafts {
         }
     }
 
-    /// The agent was not made: what was held for it, and nothing more is
-    /// kept.
-    pub(crate) fn refused(&self, agent: &AgentKey) -> Option<wire::Draft> {
+    /// The start failed: what was held for the agent. Nothing more is kept
+    /// for one that was not made; one that `may_exist`, the answer to its
+    /// create being lost, keeps its drafts as any agent does.
+    pub(crate) fn failed(&self, agent: &AgentKey, may_exist: bool) -> Option<wire::Draft> {
         let held = self.held(agent);
-        *self.saves(agent).pending() = (None, To::Nowhere);
+        let to = if may_exist { To::Daemon } else { To::Nowhere };
+        *self.saves(agent).pending() = (None, to);
         held
     }
 
     pub(crate) async fn kept(&self, client: &Client, agent: &AgentKey) -> Option<wire::Draft> {
-        if let Some(held) = self.held(agent) {
-            return Some(held);
-        }
         let saves = self.saves(agent);
+        // The daemon has nothing for an agent still being started.
+        if saves.pending().1 == To::Held {
+            return self.held(agent);
+        }
         let _turn = saves.turn.lock().await;
         saves.flush(client, &agent.agent).await;
         let draft = client.drafts().get(&agent.agent).await.unwrap_or_default();

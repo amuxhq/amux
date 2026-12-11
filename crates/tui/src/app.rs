@@ -1080,12 +1080,7 @@ impl App {
                 .open(&agent, window)
                 .await
                 .map_err(|error| error.to_string());
-            // An agent still being made has no draft kept: what of its
-            // first message does not go comes back as a refused prompt.
-            let kept = match &result {
-                Ok(session) if !session.agent_exists() => None,
-                _ => fleet.kept_draft(&agent).await,
-            };
+            let kept = fleet.kept_draft(&agent).await;
             Some(AppEvent::Opened {
                 agent,
                 result,

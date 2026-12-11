@@ -916,6 +916,16 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(model.draft, "Run the tests.")
     }
 
+    /// A new agent's chat has nothing to catch up on: what is written before
+    /// its host has made it goes behind the first message.
+    func testANewAgentsChatSendsBeforeItsHostHasMadeIt() async {
+        let source = FakeChat(rows: [], frame: frame(mode: .send, caughtUp: false))
+        let model = ChatModel(source: source)
+        model.draft = "And then the docs."
+        await model.send()?.value
+        XCTAssertEqual(source.sent.map(\.text), ["And then the docs."])
+    }
+
     func testAnExitedAgentResumesWithTheDraft() async {
         let source = FakeChat(rows: [], frame: frame(mode: .resume, phase: .exited(cause: .ended)))
         let model = ChatModel(source: source)

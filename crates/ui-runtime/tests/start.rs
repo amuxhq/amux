@@ -329,6 +329,67 @@ async fn a_first_message_refused_with_no_chat_on_it_waits_as_the_agents_draft() 
     calls.none().await;
 }
 
+/// A parked chat still has the new agent's session: a first message that
+/// did not go waits there to be given back, not in a draft the parked
+/// composer would overwrite.
+#[tokio::test]
+async fn a_first_message_refused_under_a_parked_chat_is_the_chats_to_give_back() {
+    let (fleet, mut calls, _inventory) = fleet_of(vec![]).await;
+    let start = fleet.start(HOST_A, asked(b"new"), with_picture(b"in-1"));
+    let chat = fleet.open(&key(b"new"), CHAT).await.unwrap();
+    let (_, reply) = calls.create().await;
+    fleet.park(&key(b"new"), CHAT);
+    reply.send(Ok(named(b"new"))).ok();
+    let (_, reply) = calls.put_blob().await;
+    reply.send(Ok(shot())).ok();
+    let (_, reply) = calls.send_input().await;
+    reply.send(Ok(rejected(wire::Refusal::Unsupported))).ok();
+    start.answered().await.expect("the agent is made");
+    assert_eq!(ui_view::refused_prompts(&chat.state()).len(), 1);
+    calls.none().await;
+}
+
+/// Prompts sent behind the first message go one after another, in the
+/// order they were sent.
+#[tokio::test]
+async fn prompts_behind_the_first_message_go_in_order() {
+    let (fleet, mut calls, _inventory) = fleet_of(vec![]).await;
+    let start = fleet.start(HOST_A, asked(b"new"), words(b"in-1", "hello"));
+    let chat = fleet.open(&key(b"new"), CHAT).await.unwrap();
+    let (_, create) = calls.create().await;
+    for id in [b"in-2", b"in-3"] {
+        let mut input = ui_runtime::inputs::prompt(Kind::Codex, "more", Vec::new()).unwrap();
+        input.input_id = id.to_vec();
+        let sending = chat.clone();
+        tokio::spawn(async move { sending.send(input).await });
+        until(chat.changed(), || first_state(&chat, id).map(|_| ())).await;
+    }
+    create.send(Ok(named(b"new"))).ok();
+    start.answered().await.expect("the agent is made");
+    let (sent, reply) = calls.send_input().await;
+    assert_eq!(sent.input.unwrap().input_id, b"in-2");
+    calls.none().await;
+    reply.send(Ok(accepted(false))).ok();
+    let (sent, _reply) = calls.send_input().await;
+    assert_eq!(sent.input.unwrap().input_id, b"in-3");
+}
+
+/// A create whose answer was lost may have made the agent, so what is left
+/// in its composer from then on is kept.
+#[tokio::test]
+async fn an_agent_whose_create_lost_its_answer_keeps_its_drafts() {
+    let (fleet, mut calls, _inventory) = fleet_of(vec![]).await;
+    let start = fleet.start(HOST_A, asked(b"new"), words(b"in-1", "hello"));
+    let (_, reply) = calls.create().await;
+    reply
+        .send(Err(RpcError::Transport("the link dropped".into())))
+        .ok();
+    start.answered().await.expect_err("nobody knows");
+    fleet.keep_draft(&key(b"new"), draft("next"));
+    let (kept, _reply) = calls.update_draft().await;
+    assert_eq!(kept.draft, Some(draft("next")));
+}
+
 /// Two starts under way, answered out of order: each answers for its own
 /// agent, and each chat holds its own message and outcome.
 #[tokio::test]

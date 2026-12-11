@@ -198,6 +198,9 @@ pub(crate) struct Inner {
     /// None while a new agent's first message is on its way; then whether
     /// the agent was made. What this client sends meanwhile waits for it.
     first: watch::Sender<Option<bool>>,
+    /// Held while a prompt waits for the first message or is on its way:
+    /// prompts reach the agent in the order they were sent.
+    prompts: tokio::sync::Mutex<()>,
 }
 
 /// Where a session's agent stands as a thing to stream and send to. A
@@ -274,6 +277,7 @@ impl Inner {
             asked: Mutex::default(),
             making: watch::Sender::new(making),
             first: watch::Sender::new(Some(true)),
+            prompts: tokio::sync::Mutex::default(),
         })
     }
 
@@ -588,6 +592,10 @@ impl Inner {
         }
         let id = input.input_id.clone();
         self.apply(Msg::Send(input.clone()));
+        let _turn = match InputWhat::of(&input) {
+            InputWhat::Prompt { .. } => Some(self.prompts.lock().await),
+            _ => None,
+        };
         if !self.first_gone().await {
             let outcome = InputOutcome::Reply(rejected(wire::Rejected {
                 refusal: wire::Refusal::Unspecified as i32,

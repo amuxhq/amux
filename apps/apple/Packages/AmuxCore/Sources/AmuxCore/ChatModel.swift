@@ -972,10 +972,11 @@ public final class ChatModel {
 
     /// Sending waits for the rows to be current and the agent live; the draft
     /// never does. A chat that is not current sends nothing: the draft stays
-    /// in the composer, which says why, until the chat is current again.
+    /// in the composer, which says why, until the chat is current again. A new
+    /// agent's chat sends from the start, behind its first message.
     public var canSend: Bool {
         guard let frame, !sending, uploading == 0, hasMessage else { return false }
-        return frame.composer.mode == .send && frame.caughtUp
+        return frame.composer.mode == .send
     }
 
     /// Whether the composer takes words: a provider subagent's chat, and

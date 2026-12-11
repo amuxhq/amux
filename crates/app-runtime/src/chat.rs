@@ -184,12 +184,6 @@ impl Chat {
     /// so dropping the chat closes it at once. A draft that cannot be read
     /// is one the person never sees again, not a chat that cannot open.
     pub(crate) fn read_kept_draft(&self) {
-        // An agent still being made has no draft kept; what of its first
-        // message does not go comes back as a refused prompt.
-        if !self.session.agent_exists() {
-            *self.kept.lock().unwrap() = Kept::Read(None);
-            return;
-        }
         let (Some(fleet), kept, changes) = (
             self.fleet.upgrade(),
             Arc::downgrade(&self.kept),

@@ -225,7 +225,7 @@ impl Starting {
         let agent = match made {
             Ok(agent) => agent,
             Err(error) => {
-                let unsent = self.fleet.drafts().refused(&self.key);
+                let unsent = self.fleet.drafts().failed(&self.key, error.uncertain());
                 let sent = self.session.upgrade().map_or_else(Vec::new, |session| {
                     session.refuse(error.clone(), &first.input_id)
                 });
@@ -322,7 +322,7 @@ impl Starting {
     fn not_gone(&self, agent: &Agent, id: &[u8], kept: wire::Draft, refused: Option<String>) {
         let session = self.session.upgrade();
         if let Some(session) = &session
-            && self.fleet.shown(&self.key, session)
+            && self.fleet.in_chat(&self.key, session)
         {
             let Some(why) = refused else {
                 return;

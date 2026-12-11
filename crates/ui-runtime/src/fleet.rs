@@ -361,10 +361,11 @@ impl Inner {
         self.sessions().insert(key, slot);
     }
 
-    /// Whether a chat shows `session` on `key` now.
-    pub(crate) fn shown(&self, key: &AgentKey, session: &Arc<Session>) -> bool {
+    /// Whether a chat has `session` on `key`, on screen or parked: a parked
+    /// one shows what came to the session meanwhile when it is back.
+    pub(crate) fn in_chat(&self, key: &AgentKey, session: &Arc<Session>) -> bool {
         self.sessions().get(key).is_some_and(|slot| {
-            slot.viewers > 0
+            (slot.viewers > 0 || slot.warm > 0)
                 && slot
                     .session
                     .get()

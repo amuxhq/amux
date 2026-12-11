@@ -1180,6 +1180,15 @@ class ChatModelTest {
         model.toggleGroup(callCell.row!!.group!!)
         source.deliver(model)
         assertEquals(listOf("p1", "c1", "c2"), listOf("p1", "c1", "c2").filter(::drawn))
+    /** A new agent's chat has nothing to catch up on: what is written before its host has made it goes behind the first message. */
+    @Test
+    fun aNewAgentsChatSendsBeforeItsHostHasMadeIt() = runTest {
+        val source = FakeChat(emptyList(), chatFrame(mode = Composer.Send, caughtUp = false))
+        val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
+        model.setDraft("And then the docs.")
+        assertTrue(model.canSend)
+    }
+
     }
 
     @Test

@@ -914,9 +914,17 @@ fn a_new_agent_asks_for_a_new_worktree_and_shows_why_a_start_failed() {
     assert!(!setup.request(b"id".to_vec(), None).new_workspace);
     let screen = home_screen(&mut home, &fleet, theme());
     assert!(!screen.contains("Could not start"), "{screen}");
-    // Left meanwhile, the draft has nowhere to say it.
+    // Left meanwhile, the draft has nowhere to say it, and what was written
+    // since waits in it all the same.
     home.key(&fleet, key(KeyCode::Esc));
-    assert!(!home.start_failed(refused.to_owned(), []));
+    let last = wire::Draft {
+        text: "and ship it".to_owned(),
+        ..Default::default()
+    };
+    assert!(!home.start_failed(refused.to_owned(), [last]));
+    home.key(&fleet, key(KeyCode::Char('n')));
+    let screen = home_screen(&mut home, &fleet, theme());
+    assert!(screen.contains("and ship it"), "{screen}");
 }
 
 #[test]

@@ -43,7 +43,7 @@ final class AppModel {
             note = nil
             showChat(place.agent, leaving: oldValue.agent)
             // Leaving the new-agent page leaves what was typed there; what
-            // was sent comes back if its host refuses it (`startFailed`).
+            // was sent comes back if its host refuses it (`returned`).
             if place.agent != nil { starting = nil }
         }
     }
@@ -59,6 +59,8 @@ final class AppModel {
     static let keptFeeds = 6
     /// The new-agent page's store, while the page is open.
     var starting: MacNewAgent?
+    /// A start its host refused, kept until the new-agent page opens with it.
+    @ObservationIgnored private var returned: RefusedStart?
     /// The installation's settings, as the daemon last answered them.
     private(set) var settings: MachineSettings?
     /// Setting up the open profile.
@@ -164,6 +166,8 @@ final class AppModel {
         chat = nil
         feed = nil
         recent = []
+        returned = nil
+        starting = nil
         stores?.closeChats()
         stores?.attach(nil)
         stores = nil
@@ -317,19 +321,21 @@ final class AppModel {
     }
 
     /// Readies the new-agent page's store, once per visit: its host's
-    /// folders and offers are asked for as it opens.
+    /// folders and offers are asked for as it opens. After a refused start it
+    /// opens as that was sent, with why.
     func prepareNewAgent() {
         guard starting == nil, let stores else { return }
         stores.startNewAgent(on: stores.hosts.local?.id)
-        starting = newAgentPage(stores)
-    }
-
-    /// The new-agent page, whose agent's chat opens as it is sent, the
-    /// first message drawn as sent while the host makes the agent.
-    private func newAgentPage(_ stores: StoreBundle) -> MacNewAgent {
         let page = MacNewAgent(stores: stores)
+        // Its agent's chat opens as it is sent, the first message drawn as
+        // sent while the host makes the agent.
         page.sent = { [weak self] in self?.openChat($0) }
-        return page
+        if let refused = returned {
+            returned = nil
+            stores.bringBack(refused)
+            page.bringBack(refused.asked)
+        }
+        starting = page
     }
 
     /// Whether the tool window shows for the agent open now: a provider
@@ -348,16 +354,21 @@ final class AppModel {
     }
 
     /// The host did not make the agent: the person is back on the page it
-    /// was sent from, with what they wrote and why, unless they went
-    /// elsewhere meanwhile.
+    /// was sent from, with what they wrote and why. One who went elsewhere
+    /// meanwhile, or is writing to the next agent, is told, and finds it on
+    /// the page when they next open it.
     func startFailed(_ refused: RefusedStart) {
         recent.removeAll { $0.agent == refused.agent }
-        guard place.agent == refused.agent, let stores else { return }
-        stores.bringBack(refused)
-        let page = newAgentPage(stores)
-        page.bringBack(refused.asked)
-        starting = page
-        place.agent = nil
+        returned = refused
+        if place.agent == refused.agent {
+            place.agent = nil
+            prepareNewAgent()
+        } else if place.agent == nil, starting?.message.isBlank == true {
+            starting = nil
+            prepareNewAgent()
+        } else {
+            note = "Could not start the agent: \(refused.reason)"
+        }
     }
 
     /// The agent's folder, when it is on this Mac, for Show in Finder. An

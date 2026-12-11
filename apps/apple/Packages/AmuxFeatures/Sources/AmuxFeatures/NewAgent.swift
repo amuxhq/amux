@@ -77,7 +77,6 @@ public struct NewAgent: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 22) {
                         place
-                        if !model.outside.isEmpty || model.continuing != nil { continuing }
                         agent
                         message.id(Self.messageRow)
                         name.id(Self.nameRow)
@@ -263,43 +262,6 @@ public struct NewAgent: View {
             .padding(.vertical, 1)
         }
         .scrollIndicators(.hidden)
-    }
-
-    // MARK: - A chat from outside amux
-
-    /// "Continue a chat": a chat the person had on the machine in Claude
-    /// Code, Codex or another agent, continued here as a copy, in its own
-    /// agent and folder. The original is left as it was.
-    private var continuing: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            SectionHead(title: "Continue a chat")
-            Surface { continuePicker }
-        }
-    }
-
-    private var continuePicker: some View {
-        let now = Date().timeIntervalSince1970
-        let items = [
-            MenuItem(title: String(localized: "A new chat"), chosen: model.continuing == nil) {
-                model.continueChat(nil)
-            }
-        ] + model.outside.map { chat in
-            let agent = model.agents.first { $0.provider == chat.provider }?.name ?? chat.provider
-            let ago = RelativeDateTimeFormatter().localizedString(
-                fromTimeInterval: -max(0, now - TimeInterval(chat.lastActiveMs) / 1000))
-            return MenuItem(
-                title: chat.title,
-                subtitle: "\(agent) · \((chat.folder as NSString).lastPathComponent) · \(ago)",
-                chosen: model.continuing?.session == chat.session
-            ) { model.continueChat(chat) }
-        }
-        let current = model.continuing?.title ?? String(localized: "A new chat")
-        return MenuButton(
-            name: String(localized: "Continue a chat, \(current)"), identifier: "new-agent.continue",
-            items: items, value: model.continuing?.session
-        ) {
-            FieldRow(label: String(localized: "Chat"), value: current, truncation: .tail)
-        }
     }
 
     // MARK: - What runs there

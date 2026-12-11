@@ -155,10 +155,20 @@ message Onboarding {
   // Home offers the trial: signed in on the free plan, an agent here has
   // finished a turn, and the person has not dismissed the offer.
   bool trial_offer = 7;
-  // The agents (by display name, "Claude Code", "Codex") recent chats
-  // started outside amux were found in, for Repositories' "Bring in your
-  // recent chats" line. Empty hides it, and once they have been brought in.
-  repeated string outside_chat_agents = 8;
+  // How many Claude Code and Codex chats from the last fourteen days each
+  // repository has, for Repositories' "Bring in 7 recent chats" line: the
+  // client adds up the repositories ticked. Found once a step is shown;
+  // empty before that, and once they have been brought in.
+  repeated RecentChats recent_chats = 8;
+}
+
+// A chat is its repository's alone: a linked worktree's are its main
+// clone's, as Folder offers it, and one outside any repository is the
+// folder's it ran in.
+message RecentChats {
+  // The repository, as the host's entry names the folder it offers.
+  string folder = 1;
+  uint32 chats = 2;
 }
 
 // From the same addresses a pairing code carries; nothing is probed.
@@ -220,11 +230,18 @@ message AnswerOnboardingRequest {
     OfferRole sign_in_offer_shown = 6;
     // Home's trial card dismissed, for good.
     Empty dismiss_trial_offer = 7;
+    // Repositories confirmed, the folders to keep pinned already. This
+    // answers the step; done(REPOSITORIES) is refused.
+    RepositoriesKept repositories_kept = 8;
   }
-  // With done(REPOSITORIES): bring in the ten most recent chats started
-  // outside amux in the repositories kept, none older than fourteen days,
-  // as stopped agents. Done once per profile.
-  bool bring_in_recent_chats = 8;
+}
+
+message RepositoriesKept {
+  // Bring in the ten most recent of the chats Onboarding.recent_chats
+  // counts, from the repositories kept, as stopped agents that each show
+  // the chat so far and continue a copy once written to. Done once per
+  // profile.
+  bool bring_in_recent_chats = 1;
 }
 
 message AnswerOnboardingResponse {

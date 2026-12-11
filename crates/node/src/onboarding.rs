@@ -46,10 +46,7 @@ pub(crate) const STEPS: [Id; 6] = [
 /// seeing it happen. The first agent is both: a paired device starting one
 /// does it, and so does dismissing home's card.
 pub(crate) fn confirmed_by_person(step: Id) -> bool {
-    matches!(
-        step,
-        Id::Welcome | Id::KeepReachable | Id::Repositories | Id::FirstAgent
-    )
+    matches!(step, Id::Welcome | Id::KeepReachable | Id::FirstAgent)
 }
 
 /// Whether a step's answers are the installation's rather than one
@@ -132,9 +129,9 @@ pub(crate) struct Facts {
 pub(crate) struct Onboarding {
     path: PathBuf,
     stored: Mutex<Stored>,
-    /// Per profile, the agents recent outside chats were found in: looked
-    /// for in the background, never kept.
-    found: Mutex<BTreeMap<Uuid, Vec<String>>>,
+    /// Per profile, how many recent chats started outside amux each
+    /// repository has: looked for in the background, never kept.
+    found: Mutex<BTreeMap<Uuid, Vec<wire::RecentChats>>>,
     /// Rings whenever what is kept, or found, changes.
     changed: watch::Sender<()>,
 }
@@ -310,10 +307,19 @@ impl Onboarding {
         Ok(first)
     }
 
+    fn brought_in(&self, profile: ProfileId) -> bool {
+        let stored = self.stored.lock().unwrap();
+        let of = stored.profiles.get(&profile);
+        of.is_some_and(|of| of.brought_in)
+    }
+
     /// Where `profile` stands on what is kept for home: the first agent a
     /// device started, whether to offer the trial on the free plan, and
-    /// the agents recent outside chats were found in.
-    fn home_facts(&self, profile: ProfileId) -> (Option<wire::FirstAgent>, bool, Vec<String>) {
+    /// the recent chats there are to bring in.
+    fn home_facts(
+        &self,
+        profile: ProfileId,
+    ) -> (Option<wire::FirstAgent>, bool, Vec<wire::RecentChats>) {
         let stored = self.stored.lock().unwrap();
         let of = stored.profiles.get(&profile).cloned().unwrap_or_default();
         drop(stored);
@@ -334,10 +340,10 @@ impl Onboarding {
         (first, of.turn_finished && !of.trial_dismissed, found)
     }
 
-    /// The agents recent outside chats were found in for `profile`, as just
-    /// looked for.
-    pub(crate) fn found(&self, profile: ProfileId, agents: Vec<String>) {
-        let moved = self.found.lock().unwrap().insert(profile, agents.clone()) != Some(agents);
+    /// The recent chats there are to bring in for `profile`, as just looked
+    /// for.
+    pub(crate) fn found(&self, profile: ProfileId, chats: Vec<wire::RecentChats>) {
+        let moved = self.found.lock().unwrap().insert(profile, chats.clone()) != Some(chats);
         if moved {
             self.changed.send_replace(());
         }
@@ -470,7 +476,7 @@ impl Registry {
             paired_phone: paired_phone.unwrap_or_default(),
             first_agent,
             trial_offer: facts.signed_in && free_plan && turn_finished,
-            outside_chat_agents: found,
+            recent_chats: found,
         }
     }
 
@@ -500,7 +506,6 @@ impl Registry {
         let mut answered = installation.onboarding.subscribe();
         let mut moved = installation.moved.subscribe();
         let mut hosts = runtime.subscribe_hosts();
-        runtime.look_for_outside_chats();
         let installation = Arc::downgrade(&installation);
         let runtime = Arc::downgrade(&runtime);
         let (sent, received) = mpsc::channel(4);
@@ -582,34 +587,31 @@ impl Registry {
                 }
                 kept(onboarding.confirm(profile, done))?;
                 record(done, analytics::StepOutcome::Done);
-                if done == Id::Repositories
-                    && request.bring_in_recent_chats
-                    && kept(onboarding.bring_in(profile))?
-                {
-                    let runtime = runtime.clone();
-                    tokio::spawn(async move { runtime.bring_in_recent_chats().await });
+            }
+            Some(Answer::RepositoriesKept(answer)) => {
+                kept(onboarding.confirm(profile, Id::Repositories))?;
+                record(Id::Repositories, analytics::StepOutcome::Done);
+                if answer.bring_in_recent_chats && kept(onboarding.bring_in(profile))? {
+                    tokio::spawn(runtime.clone().bring_in_recent_chats());
                 }
-                if done == Id::Repositories {
-                    let kept =
-                        u32::try_from(runtime.launch().repositories.len()).unwrap_or(u32::MAX);
-                    // What the step offered to keep: the folders Claude Code
-                    // and Codex ran in lately, read from their history. The
-                    // host's entry no longer lists as history those the
-                    // step just pinned, so it cannot say how many there were.
-                    let home = runtime.home().map(Path::to_owned);
-                    let runtime = runtime.clone();
-                    tokio::task::spawn_blocking(move || {
-                        let suggested = home.map_or(0, |home| {
-                            crate::suggestions::suggest(&home, std::time::SystemTime::now()).len()
-                        });
-                        runtime
-                            .analytics()
-                            .record(analytics::Event::RepositoriesChosen {
-                                kept,
-                                suggested: u32::try_from(suggested).unwrap_or(u32::MAX),
-                            });
+                let pinned = u32::try_from(runtime.launch().repositories.len()).unwrap_or(u32::MAX);
+                // What the step offered to keep: the folders Claude Code
+                // and Codex ran in lately, read from their history. The
+                // host's entry no longer lists as history those the
+                // step just pinned, so it cannot say how many there were.
+                let home = runtime.home().map(Path::to_owned);
+                let runtime = runtime.clone();
+                tokio::task::spawn_blocking(move || {
+                    let suggested = home.map_or(0, |home| {
+                        crate::suggestions::suggest(&home, std::time::SystemTime::now()).len()
                     });
-                }
+                    runtime
+                        .analytics()
+                        .record(analytics::Event::RepositoriesChosen {
+                            kept: pinned,
+                            suggested: u32::try_from(suggested).unwrap_or(u32::MAX),
+                        });
+                });
             }
             Some(Answer::Skip(raw)) => {
                 let skipped = step(raw)?;
@@ -619,13 +621,17 @@ impl Registry {
             Some(Answer::Shown(raw)) => {
                 let shown = step(raw)?;
                 record(shown, analytics::StepOutcome::Shown);
+                // Counted from the first screen on, so Repositories has them
+                // when it opens.
+                if !onboarding.brought_in(profile) {
+                    runtime.look_for_recent_chats();
+                }
                 // The step offers where Claude Code and Codex ran lately,
                 // which the host otherwise reads again only every few
                 // minutes: read it now, so a session from moments ago is
                 // offered too. The entry tells the client when it moves.
                 if shown == Id::Repositories {
                     runtime.refresh_folders();
-                    runtime.look_for_outside_chats();
                 }
             }
             Some(Answer::SignInOfferShown(raw)) => {
@@ -772,8 +778,12 @@ mod tests {
         onboarding.dismiss_trial(desk).unwrap();
         assert!(!onboarding.home_facts(desk).1, "dismissed for good");
 
-        onboarding.found(desk, vec!["Claude Code".into(), "Codex".into()]);
-        assert_eq!(onboarding.home_facts(desk).2, ["Claude Code", "Codex"]);
+        let recent = vec![wire::RecentChats {
+            folder: "/src/app".into(),
+            chats: 3,
+        }];
+        onboarding.found(desk, recent.clone());
+        assert_eq!(onboarding.home_facts(desk).2, recent);
         assert!(onboarding.bring_in(desk).unwrap(), "the first time");
         assert!(!onboarding.bring_in(desk).unwrap(), "only once");
         assert!(

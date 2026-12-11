@@ -117,8 +117,4 @@ final class MacNewAgent: NewAgentSurface {
     var failure: String? { model.failure }
     var ready: Bool { model.ready }
     func start() { stores.startAgent(first: message, files: files) }
-
-    var outside: [OutsideChat] { model.outside }
-    var continuing: OutsideChat? { model.continuing }
-    func continueChat(_ chat: OutsideChat?) { model.continueChat(chat) }
 }

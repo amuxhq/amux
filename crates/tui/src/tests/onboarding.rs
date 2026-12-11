@@ -196,13 +196,16 @@ fn a_pairing_made_before_the_window_opened_is_not_this_one() {
 fn the_machine_is_renamed_from_welcome() {
     let mut scene = scenes::welcome_rename();
     let drawn = screen(&mut scene, 110, 34);
-    assert!(drawn.contains("This device is called ▎ studio"), "{drawn}");
+    assert!(
+        drawn.contains("Your phone will see it as ▎ studio"),
+        "{drawn}"
+    );
     assert!(drawn.contains("enter save"), "{drawn}");
     assert_eq!(
         press(&mut scene, KeyCode::Enter),
         [SetupEffect::Rename("studio".into())]
     );
-    assert!(screen(&mut scene, 110, 34).contains("This device is called studio."));
+    assert!(screen(&mut scene, 110, 34).contains("Your phone will see it as studio"));
 }
 
 /// Welcome says which agents can start here and asks about reports; usage
@@ -216,9 +219,9 @@ fn welcome_shows_readiness_and_asks_about_reports() {
         drawn.contains("● ○ ○ ○"),
         "the first of four parts: {drawn}"
     );
-    assert!(drawn.contains("Claude · ✓ Signed in"), "{drawn}");
+    assert!(drawn.contains("✓ Claude   Signed in"), "{drawn}");
     assert!(
-        drawn.contains("Codex · Not installed · https://developers.openai.com/codex/cli"),
+        drawn.contains("· Codex    Not installed · https://developers.openai.com/codex/cli"),
         "{drawn}"
     );
     assert!(
@@ -296,14 +299,32 @@ fn over_ssh_the_phone_pairs_through_the_account() {
     );
     let mut scene = scenes::pair_through_account();
     let drawn = screen(&mut scene, 110, 34);
-    assert!(drawn.contains("sign in with the same account"), "{drawn}");
+    assert!(
+        drawn.contains("Open amux on your phone, signed in"),
+        "{drawn}"
+    );
     assert!(drawn.contains("418 207"), "{drawn}");
     assert_eq!(code_rows(&drawn), 0, "{drawn}");
-    // Signing in over SSH shows the link as a code for the phone's camera.
+    // Welcome says why the order changed, with the usage notice still in
+    // view in a usual window.
+    let drawn = screen(&mut scenes::welcome_over_ssh(), 80, 24);
+    assert!(
+        drawn.contains("You're connected to desk over SSH") && drawn.contains("off in Settings."),
+        "{drawn}"
+    );
+    // Signing in over SSH shows the link as a code for the phone's camera,
+    // in a usual window too; one too small for it says where to go.
     let mut scene = scenes::sign_in_over_ssh();
-    let drawn = screen(&mut scene, 110, 50);
-    assert!(drawn.contains("No browser opens over SSH"), "{drawn}");
-    assert!(code_rows(&drawn) > 0, "{drawn}");
+    for (width, height) in [(110, 50), (80, 24)] {
+        let drawn = screen(&mut scene, width, height);
+        assert!(drawn.contains("No browser opens over SSH"), "{drawn}");
+        assert!(drawn.contains("WDJB-MJHT"), "{drawn}");
+        assert!(code_rows(&drawn) > 0, "{drawn}");
+    }
+    let drawn = screen(&mut scene, 60, 24);
+    assert_eq!(code_rows(&drawn), 0, "{drawn}");
+    assert!(drawn.contains("On your phone or laptop, go to"), "{drawn}");
+    assert!(drawn.contains("https://amux.sh/device"), "{drawn}");
 }
 
 #[test]
@@ -311,7 +332,7 @@ fn paired_it_asks_to_keep_the_machine_connected_and_applies_both_choices() {
     let mut scene = scenes::paired();
     assert_eq!(scene.onboarding.step, SetupStep::KeepReachable);
     let drawn = screen(&mut scene, 110, 34);
-    assert!(drawn.contains(&format!("Paired with {PHONE} ✓")), "{drawn}");
+    assert!(drawn.contains(&format!("✓ Paired with {PHONE}")), "{drawn}");
     assert!(drawn.contains("[x] Start amux when you log in"), "{drawn}");
     assert!(
         drawn.contains("[x] Keep this Mac awake while it's plugged in"),
@@ -392,10 +413,10 @@ fn signing_in_offers_the_phone_just_paired_the_account_when_ticked() {
     assert_eq!(press(&mut scene, KeyCode::Enter), [SetupEffect::SignIn]);
     let mut waiting = scenes::sign_in_waiting();
     let drawn = screen(&mut waiting, 110, 34);
-    assert!(drawn.contains("It should show WDJB-MJHT."), "{drawn}");
+    assert!(drawn.contains("The browser did not open"), "{drawn}");
     assert!(
-        drawn.contains("https://amux.sh/device?user_code=WDJB-MJHT"),
-        "the link shows when the browser did not open: {drawn}"
+        drawn.contains("https://amux.sh/device") && drawn.contains("WDJB-MJHT"),
+        "where to go and the code, when the browser did not open: {drawn}"
     );
     let fleet = waiting.fleet.clone();
     let effects = waiting.onboarding.signed_in(&fleet);
@@ -584,7 +605,6 @@ fn repositories_pin_the_ticked_folders_and_the_ones_typed() {
                 "/Users/jordan/notes".into(),
                 "/srv/typed".into(),
             ],
-            step: SetupStep::Repositories,
             bring_in_recent_chats: true,
         }]
     );
@@ -598,36 +618,78 @@ fn repositories_pin_the_ticked_folders_and_the_ones_typed() {
     assert_eq!(effects, [SetupEffect::Home]);
 }
 
-/// The daemon found recent chats: a ticked box names where, and unticked
-/// they stay where they are.
+/// The daemon counts recent chats by canonical path, so a folder typed any
+/// other way is added under that one, and once.
 #[test]
-fn repositories_offer_to_bring_in_recent_chats() {
+fn a_typed_folder_is_added_under_its_canonical_path() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("inside")).unwrap();
+    let canonical = os::fs::canonical(dir.path()).unwrap();
+    let canonical = canonical.to_str().unwrap();
     let mut scene =
-        scenes::repositories_offered(vec![folder("/srv/ran", wire::FolderKind::History)]);
-    let drawn = screen(&mut scene, 110, 34);
-    assert!(drawn.contains("[x] Bring in your recent chats"), "{drawn}");
-    assert!(drawn.contains("from Claude Code and Codex"), "{drawn}");
-    press(&mut scene, KeyCode::Down);
-    press(&mut scene, KeyCode::Down);
+        scenes::repositories_offered(vec![folder(canonical, wire::FolderKind::History)]);
     press(&mut scene, KeyCode::Char(' '));
+    press(&mut scene, KeyCode::Down);
+    press(&mut scene, KeyCode::Enter);
+    let typed = dir.path().join("inside").join("..");
+    for c in typed.to_str().unwrap().chars() {
+        press(&mut scene, KeyCode::Char(c));
+    }
+    press(&mut scene, KeyCode::Enter);
+    assert_eq!(
+        press(&mut scene, KeyCode::Enter),
+        [SetupEffect::Pin {
+            paths: vec![canonical.into()],
+            bring_in_recent_chats: false,
+        }]
+    );
+}
+
+/// The box counts the recent chats in the repositories ticked, as they are
+/// ticked, and goes when those have none.
+#[test]
+fn repositories_offer_to_bring_in_the_recent_chats_they_have() {
+    let mut scene = scenes::repositories();
+    let drawn = screen(&mut scene, 110, 34);
+    assert!(drawn.contains("[x] Bring in 7 recent chats"), "{drawn}");
+    // The folder the scene unticked, ticked again: capped at ten.
+    press(&mut scene, KeyCode::Char(' '));
+    let drawn = screen(&mut scene, 110, 34);
+    assert!(drawn.contains("Bring in 10 recent chats"), "{drawn}");
+    for key in [KeyCode::Char(' '), KeyCode::Up, KeyCode::Char(' ')] {
+        press(&mut scene, key);
+    }
+    let drawn = screen(&mut scene, 110, 34);
+    assert!(drawn.contains("Bring in 5 recent chats"), "{drawn}");
+    // Unticked, they stay where they are.
+    for _ in 0..4 {
+        press(&mut scene, KeyCode::Down);
+    }
+    press(&mut scene, KeyCode::Char(' '));
+    assert!(screen(&mut scene, 110, 34).contains("[ ] Bring in 5"));
     press(&mut scene, KeyCode::Up);
     press(&mut scene, KeyCode::Up);
     assert_eq!(
         press(&mut scene, KeyCode::Enter),
         [SetupEffect::Pin {
-            paths: vec!["/srv/ran".into()],
-            step: SetupStep::Repositories,
+            paths: vec![
+                "/Users/jordan/src/amux".into(),
+                "/Users/jordan/notes".into()
+            ],
             bring_in_recent_chats: false,
         }]
     );
-    // Nothing found: no box, nothing brought in.
+    // None in what is kept: no box, nothing brought in.
     let mut scene =
         scenes::repositories_offered(vec![folder("/srv/ran", wire::FolderKind::History)]);
-    let mut none = scenes::steps([StepState::Done; 6]);
-    none.steps[4].state = StepState::Needed as i32;
-    let fleet = scene.fleet.clone();
-    scene.onboarding.steps_changed(none, &fleet);
     assert!(!screen(&mut scene, 110, 34).contains("Bring in"));
+    assert_eq!(
+        press(&mut scene, KeyCode::Enter),
+        [SetupEffect::Pin {
+            paths: vec!["/srv/ran".into()],
+            bring_in_recent_chats: false,
+        }]
+    );
 }
 
 fn folder(path: &str, kind: wire::FolderKind) -> wire::Folder {
@@ -658,8 +720,7 @@ fn a_pinned_folder_is_not_asked_about_again() {
         effects,
         [SetupEffect::Pin {
             paths: vec!["/srv/ran".into()],
-            step: SetupStep::Repositories,
-            bring_in_recent_chats: true,
+            bring_in_recent_chats: false,
         }]
     );
 }

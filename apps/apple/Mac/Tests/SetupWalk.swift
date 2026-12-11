@@ -80,6 +80,16 @@ final class SetupWalk: XCTestCase {
             setup.choices.repositories.map { URL(filePath: $0.path).lastPathComponent }, ["website", "amux"],
             "where Claude Code and Codex ran, newest first")
 
+        // Picked through a link, a folder already listed is the same one.
+        let website = try XCTUnwrap(setup.choices.repositories.first)
+        let link = daemon.dir.appending(path: "linked")
+        try FileManager.default.createSymbolicLink(
+            at: link, withDestinationURL: URL(filePath: website.path))
+        setup.choices.repositories[0].ticked = false
+        setup.add(link)
+        XCTAssertEqual(setup.choices.repositories.count, 2)
+        XCTAssertEqual(setup.choices.repositories.first?.ticked, true)
+
         setup.later()
         XCTAssertNil(setup.step, "the first agent is home's card, never a screen")
 

@@ -98,11 +98,13 @@ phone or another terminal is not asked again. The top line is the step's title, 
 where the run is; Esc on every step is `later`, which skips it, and the last one goes home. Setting up ends on
 home: the first agent is home's business, not a step. The steps, in order:
 
-- **Welcome to amux.** The machine's name (`This device is called desk. Your phone will show this name.`; `r`
-  renames it in place), then `Agents on this device:` with a line for Claude Code and Codex each: `✓ Signed in`,
-  `Not signed in · <how to sign in>`, `Not installed · <where to get it>`, or `Checking…` until the daemon has
-  asked. Once every check is in and none is ready, `Install and sign in to one of them, then come back; this list
-  updates by itself.` Then `Send a report automatically when something goes wrong`, unticked, with `Never your
+- **Welcome to amux.** `Agents run on desk. Follow, answer and start them from your phone.`, then a column of
+  checks: `✓ amux   Your phone will see it as desk` (`r` renames it in place), and a line for Claude Code and Codex
+  each: `✓ Claude   Signed in`, or, unticked, `Not signed in · <how to sign in>`, `Not installed · <where to get it>`
+  or `Checking…` until the daemon has asked. Once every check is in and none is ready, `Install and sign in to one of
+  them, then come back; this list updates by itself.` Where the account comes before the phone, it says why: `You're
+  connected to desk over SSH, so your phone probably isn't on its network. You'll sign in first, and your phone finds
+  desk through your account.` Then `Send a report automatically when something goes wrong`, unticked, with `Never your
   chats, code, or file names.` under it, and one line: `amux sends usage counts to help improve it, never your
   code or chats. You can turn this off in Settings.`
 - **Connect your phone.** `Scan with your phone's camera to pair. No amux yet? It opens the App Store or Google
@@ -118,14 +120,16 @@ home: the first agent is home's business, not a step. The steps, in order:
   and renewed half a minute before it ends, with a fresh PIN, except while a phone is confirming; leaving the step,
   or quitting, closes it. While a phone proves the PIN it reads `Your phone is pairing…`; five wrong PINs close the
   window and `n` opens a new one.
-- **Paired.** `Paired with Jordan's iPhone ✓`, `So your phone reaches desk whenever you need it:`, then `Start
+- **Keep desk ready.** `✓ Paired with Jordan's iPhone`, `So your phone can reach desk whenever you need it.`, then `Start
   amux when you log in` (only where a supervisor can) and `Keep this Mac awake while it's plugged in` (`device`
   off a Mac), both ticked; Space changes one, Enter applies them. It is asked once: pairing a phone after it was
   answered goes on to the next step still to do, or home, which says `paired with Jordan's iPhone`.
 - **Reach it from anywhere.** Signing in, so the phone reaches this machine off the local network. When the phone
   just paired is signed out, `Also sign in Jordan's iPhone` is ticked and, once signed in, the phone is offered the
   account. Enter opens the browser at the approval page (`$BROWSER` when set, else the system's handler) and shows
-  the code to check; when no browser opens it shows the link, and over SSH a QR code of it too. Approving there
+  the code to check. Over SSH, or when no browser opens, it says where to sign in on another device
+  (`https://amux.sh/device`) and the code to enter there, beside a QR code of the link that does both; a window too
+  small for the QR code shows the address and the code alone. Approving there
   only confirms the sign-in: Pro is offered on home later. When a paired host already signed in offers its
   account, the step asks `Sign in as jordan@example.com (from Jordan's iPhone)?` instead: Enter accepts, `n`
   declines and the browser sign-in is offered. On a machine already signed in, the step shows only after pairing a
@@ -133,9 +137,9 @@ home: the first agent is home's business, not a step. The steps, in order:
   confirm. The pairing screen waits up to three seconds for the phone to say whether it is signed in.
 - **Repositories.** `New agents start in a repository.`, the folders Claude Code and Codex ran in lately, ticked,
   and `+ Add a repository…` for a typed path, which the daemon checks as it saves. Under them, when chats started
-  outside amux were found, `Bring in your recent chats`, ticked: the ten most recent from the last two weeks in the
-  repositories kept come in as stopped agents, each continuing a copy of its chat when written to; the originals
-  stay as they were. Enter adds the ticked repositories to those already chosen and goes home.
+  outside amux were found, `Bring in 7 recent chats`, ticked: those from the last two weeks in the repositories
+  ticked, the ten newest at most, counted again as repositories are ticked and unticked. They come in as stopped
+  agents, each continuing a copy of its chat when written to; the originals stay as they were. Enter adds the ticked repositories to those already chosen and goes home.
 
 Over SSH, where the phone cannot scan the screen, signing in comes before the phone, and the phone pairs through
 the account with the PIN shown.
@@ -208,12 +212,6 @@ says is signed out reads `Codex (not signed in)` on the edge, and in the agent p
 signing in (`not signed in · Run codex login.`). Long lists filter as you type; the folder's panel lists the
 host's folders as its entry says them (repositories, then where its agents and Claude Code and Codex ran lately), and takes a typed path; hosts that are away cannot be picked. Shift+Tab steps Codex's or an ACP agent's mode,
 or Claude's permissions that still ask, as in a chat; an ACP agent starts on its own mode until one is picked.
-When the host found chats started outside amux (in Claude Code, Codex, or an ACP agent that can copy its
-sessions), the edge ends in `Continue a chat…`, and `ctrl+s` then `c` opens them, newest first, each with its
-agent, folder and age (`Retry the relay handshake on timeout · Claude · ~/src/amux · 2h ago`), under `A new chat`.
-Picking one takes its agent and folder, and the edge reads `continues “Retry the relay h…”`; the new agent starts
-as a copy of that chat, history and all, and the original is left as it was. Picking another agent or host starts a
-new chat again. A chat amux already continued is not offered again.
 `p` opens one panel for the permission and the mode, a headed section for each the agent offers (both for
 Claude, Codex and Antigravity; the modes alone for OpenCode and Grok, whose modes are not permissions), and the
 key line names it `p permission` where there is a permission section and `p mode` where there are only modes. A permission picked while the
@@ -762,6 +760,7 @@ only with all of its callers:
 | `amux relay` | The cloud relay's service unit: the relay in the foreground, from the configuration `--config` names. See [CLOUD.md](CLOUD.md). |
 | `amux internal agent <dir>` | The daemon: one agent's process. |
 | `amux internal catalogue <provider>` | The daemon: asks a provider what it offers on this host. |
+| `amux internal history <dir>` | The daemon: reads the turns of a chat started outside amux into the journal of the agent continuing it. |
 | `amux internal mcp <dir>` | An agent's provider: amux's tool server. |
 | `amux internal ssh-pair` | SSH, on the far host of an SSH pairing. |
 | `amux internal ssh-link` | SSH, on the far host of every SSH link after it. |

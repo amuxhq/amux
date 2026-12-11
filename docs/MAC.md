@@ -425,9 +425,14 @@ and Escape or Not Now skips it. The window is 960 by 580 while it shows: the
 step's words and choices on the left, with Not Now, four dots for where the
 run is and the step's own action along the foot, and on the right one line
 drawing (`SetupDrawing`) that builds across the steps: the Mac with an agent
-typing on it, the phone arriving and linking, the relay when signing in, the
-folders fanning in. Only live motion moves on its own, and it holds still
-under Reduce Motion. Setting up ends on the agent list; the first agent is
+at work, the phone arriving and linking, the relay when signing in, the
+folders fanning in. The Mac's screen runs as a chat does: a prompt, steps
+landing under a dot that is always on the newest, a short reply, and the next
+prompt. Once a phone is linked, a step now and then waits on the person: the
+question travels to the phone, through the relay's padlock where that is the
+way, a tap answers it, and the agent carries on. Every frame is read from the
+time alone (`AgentAtWork`), so any moment of it can be drawn, and it holds
+still under Reduce Motion. Setting up ends on the agent list; the first agent is
 home's business, not a step.
 
 | Screen | What it does |
@@ -436,8 +441,8 @@ home's business, not a step.
 | Connect your phone | A QR code the app draws for the window's link, which carries the Mac's name, beside "Scan with your phone’s camera." and "Or open amux on your phone and enter" with the PIN (large, monospaced and selectable); then "Waiting for your phone…", "Your phone is pairing…" as a phone joins, and a lockout with New Code after wrong PINs. After half a minute with no phone, "Phone can’t find this Mac?" opens help: the same Wi-Fi, guest and office networks, a VPN, and Pair Through My Account. The window is renewed before it ends unless a phone is joining, and closed when the screen leaves or the app quits. |
 | Pair through your account | Signing in first, when needed, then the PIN the phone enters once it is signed in to the same account and finds the Mac under Devices; when the Mac shares a Tailscale network with the phone, a QR code that dials it directly beside the PIN. Signing in first makes this the order: Welcome, sign in, then the phone. |
 | Keep <Mac> ready | "Paired with <phone>" once a phone paired, then start at login and keep awake, both ticked, applied on Continue. |
-| Reach it from anywhere | Sign In… runs `WebSignIn`; the browser's approval page only confirms the sign-in. "Sign in <phone> too" is ticked when the phone just paired is signed out, and after the sign-in the Mac offers it the account. When a paired machine offers its account instead, the screen offers Continue as <email>, with Use Another Account for the browser sign-in. On a Mac already signed in, the step shows only after pairing a phone that is signed out, as "Sign in <phone> too". |
-| Where should agents work? | The repositories Claude Code and Codex ran in lately, each with a checkbox, and a drop zone for folders, with Choose… for the open panel. Under them, when chats started outside amux were found, "Bring in your recent chats", ticked: the ten most recent from the last two weeks in these repositories come in as stopped agents, each continuing a copy when written to. |
+| Reach it from anywhere | Sign In… runs `WebSignIn`; the browser's approval page only confirms the sign-in. "Sign in <phone> too" is ticked when the phone just paired is signed out, and after the sign-in the Mac offers it the account. When a paired machine offers its account instead, the screen shows that account, with Continue to use it and Use Another Account for the browser sign-in. On a Mac already signed in, the step shows only after pairing a phone that is signed out, as "Sign in <phone> too". |
+| Where should agents work? | The repositories Claude Code and Codex ran in lately, each with a checkbox, and a drop zone for folders, with Choose… for the open panel. Under them, when chats started outside amux were found, "Bring in 7 recent chats", ticked: those from the last two weeks in the repositories ticked, the ten newest at most, counted again as repositories are ticked and unticked. They come in as stopped agents, each continuing a copy when written to. |
 
 Steps left skipped show as "Finish Setting Up (n)" above the agent list,
 which walks them again or, dismissed, stops offering them. New Agent offers
@@ -446,12 +451,6 @@ agent has been started from the phone, and "Try Pro free" once an agent has
 finished a turn on a Free account, whose See the Trial… opens the account
 service's offer page. Each card's × puts it away for good. The first agent a
 phone starts here opens with "Started from <phone>".
-
-When the host found chats started outside amux, New Agent's settings row
-ends in "Continue a Chat…", a menu of them, newest first, with their agent,
-repository and age. Picking one takes its agent and folder, and the row
-reads "Continues “<title>” from <agent>", × to start a new chat again; the
-agent starts as a copy of that chat and the original is left as it was.
 
 ## Settings
 

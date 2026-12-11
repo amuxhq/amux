@@ -1014,7 +1014,6 @@ async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() 
             new_worktree: true,
             first: None,
             files: Vec::new(),
-            continues: None,
         })
         .await
         .unwrap()
@@ -1068,7 +1067,6 @@ async fn a_new_agents_first_message_goes_with_it_and_its_picture_is_stored_first
         new_worktree: false,
         first: Some(first),
         files,
-        continues: None,
     };
 
     let started = runtime
@@ -1191,7 +1189,6 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
             new_worktree: false,
             first: None,
             files: Vec::new(),
-            continues: None,
         })
         .await
         .expect("the desk starts the fake agent")
@@ -1283,7 +1280,6 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
             new_worktree: false,
             first: None,
             files: Vec::new(),
-            continues: None,
         })
         .await;
     assert!(refused.is_err(), "{refused:?}");

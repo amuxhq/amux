@@ -455,6 +455,12 @@ pub fn bytes_received() -> u64 {
     client::received_bytes() + node::socket::received_bytes()
 }
 
+/// How many recent chats setup would bring in with these repositories kept.
+#[uniffi::export]
+pub fn recent_chats_in(onboarding: app_values::OnboardingState, kept: Vec<String>) -> u32 {
+    ui_view::recent_chats_in(&(&onboarding).into(), &kept)
+}
+
 #[uniffi::export]
 pub fn agent_name_problem(name: String) -> Option<wire::AgentNameProblem> {
     ui_view::agent_name_problem(&name)
@@ -1799,15 +1805,6 @@ impl AmuxProfile {
                 app.directories(&host_id, &query, limit).await,
                 ActResult::Directories,
             )
-        })
-    }
-
-    pub fn outside_chats(&self, host_id: ByteKey) -> u64 {
-        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
-            return 0;
-        };
-        self.start_act(async move {
-            map_result(app.outside_chats(&host_id).await, ActResult::OutsideChats)
         })
     }
 

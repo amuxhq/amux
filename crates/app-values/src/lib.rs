@@ -695,39 +695,6 @@ pub struct NewAgent {
     #[serde(default)]
     #[uniffi(default = [])]
     pub files: Vec<HeldFile>,
-    /// A chat started outside amux that the agent continues a copy of;
-    /// its provider and folder are the chat's own.
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub continues: Option<OutsideChat>,
-}
-
-/// A chat a person had outside amux on a host, in Claude Code, Codex or
-/// an ACP agent that can fork: what "Continue a chat…" lists.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct OutsideChat {
-    /// The provider's id, as the host's entry lists it.
-    pub provider: String,
-    /// The provider's own id for the chat.
-    pub session: String,
-    pub folder: String,
-    pub title: String,
-    pub last_active_ms: u64,
-    /// How many prompts the person wrote in it.
-    pub prompts: u32,
-}
-
-impl From<wire::OutsideChat> for OutsideChat {
-    fn from(chat: wire::OutsideChat) -> Self {
-        OutsideChat {
-            provider: chat.provider,
-            session: chat.session,
-            folder: chat.folder,
-            title: chat.title,
-            last_active_ms: chat.last_active_ms,
-            prompts: chat.prompts,
-        }
-    }
 }
 
 /// A photo or file in a new agent's first message, by the hash its
@@ -1081,13 +1048,20 @@ pub struct OnboardingState {
     pub first_agent: Option<FirstAgentStarted>,
     /// Home's cards, in order.
     pub cards: Vec<ui_view::HomeCard>,
-    /// The agents recent chats outside amux were found in, for setup's
-    /// "Bring in your recent chats" line; empty hides it.
-    pub outside_chat_agents: Vec<String>,
+    /// How many recent chats started outside amux each repository has, for
+    /// `recent_chats_in` to count in the ones kept.
+    pub recent_chats: Vec<RecentChats>,
     /// Which comes first for an app on the machine, the phone or the
     /// account: an app is never over SSH, so only the machine's addresses
     /// decide.
     pub order: ui_view::SetupOrder,
+}
+
+/// A repository's recent Claude Code and Codex chats started outside amux.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct RecentChats {
+    pub folder: String,
+    pub chats: u32,
 }
 
 /// The first agent a paired device started on this machine.
@@ -1143,7 +1117,14 @@ impl From<&wire::Onboarding> for OnboardingState {
                     device_name: first.device_name.clone(),
                 }),
             cards: ui_view::home_cards(onboarding),
-            outside_chat_agents: onboarding.outside_chat_agents.clone(),
+            recent_chats: onboarding
+                .recent_chats
+                .iter()
+                .map(|recent| RecentChats {
+                    folder: recent.folder.clone(),
+                    chats: recent.chats,
+                })
+                .collect(),
             order: ui_view::setup_order(onboarding.reach.as_ref(), false),
         }
     }
@@ -1179,7 +1160,14 @@ impl From<&OnboardingState> for wire::Onboarding {
                 device_name: first.device_name.clone(),
             }),
             trial_offer: state.cards.contains(&ui_view::HomeCard::Trial),
-            outside_chat_agents: state.outside_chat_agents.clone(),
+            recent_chats: state
+                .recent_chats
+                .iter()
+                .map(|recent| wire::RecentChats {
+                    folder: recent.folder.clone(),
+                    chats: recent.chats,
+                })
+                .collect(),
         }
     }
 }
@@ -1190,7 +1178,7 @@ pub enum OnboardingAnswer {
     /// The step is on screen: counted, nothing kept.
     Shown(SetupStep),
     /// The person confirmed a step only they can confirm: welcome,
-    /// keeping it reachable, the repositories, home's first-agent card.
+    /// keeping it reachable, home's first-agent card.
     Done(SetupStep),
     /// Repositories confirmed, bringing in the recent chats started
     /// outside amux when `bring_in_recent_chats`.
@@ -1208,16 +1196,9 @@ pub enum OnboardingAnswer {
 impl OnboardingAnswer {
     /// The request that carries the answer for `profile_id`.
     pub fn request(self, profile_id: Vec<u8>) -> wire::AnswerOnboardingRequest {
-        let bring_in_recent_chats = matches!(
-            self,
-            OnboardingAnswer::RepositoriesKept {
-                bring_in_recent_chats: true
-            }
-        );
         wire::AnswerOnboardingRequest {
             profile_id,
             answer: Some(self.into()),
-            bring_in_recent_chats,
         }
     }
 }
@@ -1228,9 +1209,11 @@ impl From<OnboardingAnswer> for wire::answer_onboarding_request::Answer {
         match answer {
             OnboardingAnswer::Shown(step) => Answer::Shown(step.id() as i32),
             OnboardingAnswer::Done(step) => Answer::Done(step.id() as i32),
-            OnboardingAnswer::RepositoriesKept { .. } => {
-                Answer::Done(SetupStep::Repositories.id() as i32)
-            }
+            OnboardingAnswer::RepositoriesKept {
+                bring_in_recent_chats,
+            } => Answer::RepositoriesKept(wire::RepositoriesKept {
+                bring_in_recent_chats,
+            }),
             OnboardingAnswer::DismissTrialOffer => Answer::DismissTrialOffer(wire::Empty {}),
             OnboardingAnswer::Skip(step) => Answer::Skip(step.id() as i32),
             OnboardingAnswer::Dismiss => Answer::Dismiss(wire::Empty {}),

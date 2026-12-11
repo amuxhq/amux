@@ -104,9 +104,9 @@ until you do it or dismiss it.
    Skip it if you only use amux at home.
 5. **Repositories.** The folders Claude Code and Codex worked in lately,
    ticked. New agents offer these first. **+ Add a repository…** adds
-   another. **Bring in your recent chats**, ticked, brings your ten most
-   recent Claude Code and Codex chats from those repositories into amux, so
-   you can carry on with them here or from your phone. See
+   another. Below them, ticked, is an offer to bring in your recent Claude
+   Code and Codex chats from the repositories ticked, up to ten, so you can
+   carry on with them here or from your phone. See
    [Continue a chat](../use/continue-a-chat.md).
 
 Setting up then lands on the home screen, which suggests trying it from your

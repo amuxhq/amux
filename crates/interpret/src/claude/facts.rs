@@ -131,8 +131,8 @@ impl State {
             if super::is_tools_withheld(&fact.payload) {
                 self.tools_withheld = true;
             }
-            if let Some(continued) = crate::Launch::of(&fact).and_then(|launch| launch.continued) {
-                self.continued(emit, &continued);
+            if let Some(launch) = crate::Launch::of(&fact) {
+                self.earlier_turns(emit, &launch.earlier_turns);
                 self.hold_opening = false;
             }
             return;
@@ -525,6 +525,10 @@ impl State {
     }
 
     pub(super) fn exited(&mut self, emit: &mut Emit, exit: wire::IncarnationEnd) {
+        // A first prompt still waiting for a continued chat's earlier turns
+        // waits no more: the person sees what they wrote.
+        self.hold_opening = false;
+        self.draw_opening(emit);
         emit.end_incarnation(exit.clone());
         // Before its subagents end: one still running is work cut off.
         self.shared.provider_exited_as(&exit);

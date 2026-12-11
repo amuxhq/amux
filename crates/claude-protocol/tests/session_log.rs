@@ -1,6 +1,6 @@
 //! The minimal reader of Claude Code's own session log.
 
-use claude_protocol::session_log::{LogFacts, LoggedTurn, facts, turns};
+use claude_protocol::session_log::{LoggedTurn, Opening, opening, title, turns};
 
 const LOG: &str = r#"{"type":"user","sessionId":"s1","cwd":"/work/app","entrypoint":"cli","timestamp":"2026-12-01T10:00:00.000Z","isSidechain":false,"isMeta":true,"message":{"role":"user","content":"Caveat: added by Claude"}}
 {"type":"user","sessionId":"s1","cwd":"/work/app","entrypoint":"cli","timestamp":"2026-12-01T10:00:01.000Z","isSidechain":false,"message":{"role":"user","content":"Remember the word lantern"}}
@@ -41,48 +41,34 @@ fn turns_keep_prompts_and_the_last_reply_text() {
 }
 
 #[test]
-fn facts_count_prompts_and_take_claudes_title() {
-    let facts = facts(LOG.as_bytes()).unwrap();
+fn a_chat_opens_at_its_first_prompt_and_takes_claudes_title() {
     assert_eq!(
-        facts,
-        LogFacts {
-            session: "s1".into(),
+        opening(LOG.as_bytes()),
+        Some(Opening {
             folder: "/work/app".into(),
-            last_active_ms: 1_796_122_803_000,
-            prompts: 2,
-            sidechain: true,
             interactive: true,
-            title: "Remembering a word".into(),
-        }
+            first_prompt: "Remember the word lantern".into(),
+        })
     );
+    assert_eq!(title(LOG.as_bytes()).as_deref(), Some("Remembering a word"));
 }
 
 #[test]
-fn an_sdk_session_is_not_interactive_and_titles_from_its_prompt() {
-    let log = r#"{"type":"user","sessionId":"s2","cwd":"/w","entrypoint":"sdk-cli","timestamp":"2026-12-01T10:00:00Z","message":{"content":"\n  Fix the build\nthen test"}}"#;
-    let facts = facts(log.as_bytes()).unwrap();
-    assert!(!facts.interactive);
-    assert_eq!(facts.prompts, 1);
-    assert_eq!(facts.title, "Fix the build");
-    assert_eq!(facts.last_active_ms, 1_796_119_200_000);
+fn an_sdk_session_is_not_interactive() {
+    let log = r#"{"type":"user","sessionId":"s2","cwd":"/w","entrypoint":"sdk-cli","timestamp":"2026-12-01T10:00:00Z","message":{"content":"Fix the build"}}"#;
+    assert!(!opening(log.as_bytes()).unwrap().interactive);
+    assert_eq!(title(log.as_bytes()), None);
 }
 
+/// A log of nothing but a subagent's rows, or of none this reader knows, is
+/// no chat.
 #[test]
-fn a_file_with_no_session_rows_has_no_facts() {
-    assert_eq!(
-        facts(r#"{"type":"summary","summary":"x"}"#.as_bytes()),
-        None
-    );
-    assert_eq!(facts("".as_bytes()), None);
-}
-
-#[test]
-fn a_long_title_is_cut_on_a_character() {
-    let log = format!(
-        r#"{{"type":"user","sessionId":"s","cwd":"/w","message":{{"content":"{}"}}}}"#,
-        "é".repeat(100)
-    );
-    let title = facts(log.as_bytes()).unwrap().title;
-    assert_eq!(title.chars().count(), 81);
-    assert!(title.ends_with('…'));
+fn a_log_without_a_prompt_has_no_opening() {
+    for log in [
+        "",
+        r#"{"type":"summary","summary":"x"}"#,
+        r#"{"type":"user","cwd":"/w","entrypoint":"cli","isSidechain":true,"message":{"content":"look around"}}"#,
+    ] {
+        assert_eq!(opening(log.as_bytes()), None, "{log}");
+    }
 }

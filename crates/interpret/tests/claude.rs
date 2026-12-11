@@ -4176,12 +4176,10 @@ fn notifications<'a>(
         .collect()
 }
 
-/// A chat continued from outside amux opens with where it came from and
-/// each earlier turn as its prompt and answer, told by the agent process
-/// before Claude speaks; the person's new prompt waits below them.
-#[test]
-fn a_continued_chat_opens_with_its_earlier_turns_above_the_new_prompt() {
-    let spec = wire::AgentSpec {
+/// An agent whose first process copies a chat from outside amux, with a
+/// prompt to carry on with.
+fn continuing() -> wire::AgentSpec {
+    wire::AgentSpec {
         agent_id: b"agent".to_vec(),
         incarnation: 1,
         fork: Some(wire::ForkFrom {
@@ -4200,21 +4198,43 @@ fn a_continued_chat_opens_with_its_earlier_turns_above_the_new_prompt() {
             })),
         }),
         ..Default::default()
-    };
+    }
+}
+
+/// Claude ended before the earlier turns came: what the person wrote still
+/// shows, above the end.
+#[test]
+fn a_continued_chats_prompt_shows_when_claude_never_starts() {
+    let (mut state, _) = Claude::initial(&continuing());
+    let ended = Claude::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(1),
+            signal: None,
+        },
+    );
+    let at = |found: &dyn Fn(&wire::Item) -> bool| ended.step.items.iter().position(found);
+    let prompt = at(&|item| item.input_id == b"p1").expect("the prompt");
+    let end = at(&|item| item.key == "boundary:2").expect("the end");
+    assert!(prompt < end, "{:#?}", ended.step.items);
+}
+
+/// A chat continued from outside amux opens with each earlier turn as its
+/// prompt and answer, told by the agent process before Claude speaks; the person's new prompt waits below them.
+#[test]
+fn a_continued_chat_opens_with_its_earlier_turns_above_the_new_prompt() {
+    let spec = continuing();
     let (mut state, first) = Claude::initial(&spec);
     assert!(
         first.items.iter().all(|item| item.input_id != b"p1"),
         "the new prompt waits for the earlier turns"
     );
     let launch = interpret::Launch {
-        continued: Some(interpret::Continued {
-            from: "Claude".into(),
-            turns: vec![interpret::PastTurn {
-                prompt: "Remember lantern".into(),
-                reply: "OK".into(),
-                at_ms: Some(5),
-            }],
-        }),
+        earlier_turns: vec![interpret::PastTurn {
+            prompt: "Remember lantern".into(),
+            reply: "OK".into(),
+            at_ms: Some(5),
+        }],
         ..Default::default()
     };
     let stepped = Claude::step(&mut state, Event::Fact(launch.fact()));
@@ -4224,18 +4244,15 @@ fn a_continued_chat_opens_with_its_earlier_turns_above_the_new_prompt() {
         .iter()
         .map(|item| item.key.as_str())
         .collect();
-    assert_eq!(
-        &keys[..3],
-        ["continued", "continued:0:prompt", "continued:0:reply"]
-    );
-    assert_eq!(stepped.step.items[1].text, "Remember lantern");
-    assert_eq!(stepped.step.items[1].at_ms, 5);
-    assert_eq!(stepped.step.items[2].text, "OK");
+    assert_eq!(&keys[..2], ["continued:0:prompt", "continued:0:reply"]);
+    assert_eq!(stepped.step.items[0].text, "Remember lantern");
+    assert_eq!(stepped.step.items[0].at_ms, 5);
+    assert_eq!(stepped.step.items[1].text, "OK");
     let prompt = stepped
         .step
         .items
         .iter()
         .position(|item| item.input_id == b"p1")
         .expect("the new prompt is drawn once the earlier turns are");
-    assert!(prompt > 2);
+    assert!(prompt > 1);
 }

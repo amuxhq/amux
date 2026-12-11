@@ -19,7 +19,6 @@ fn answer(answer: Answer) -> Request<AnswerOnboardingRequest> {
     Request::new(AnswerOnboardingRequest {
         profile_id: Vec::new(),
         answer: Some(answer),
-        ..Default::default()
     })
 }
 
@@ -103,7 +102,9 @@ async fn answers_move_the_steps_and_outlive_a_restart() {
     assert_eq!(refused.code(), tonic::Code::InvalidArgument, "{refused:?}");
 
     let done = door
-        .answer_onboarding(answer(Answer::Done(Id::Repositories as i32)))
+        .answer_onboarding(answer(Answer::RepositoriesKept(
+            wire::RepositoriesKept::default(),
+        )))
         .await
         .unwrap()
         .into_inner()

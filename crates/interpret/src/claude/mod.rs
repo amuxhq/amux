@@ -961,7 +961,7 @@ impl State {
     }
 
     /// Draws the first prompt while Claude is still starting.
-    fn draw_opening(&mut self, emit: &mut Emit) {
+    pub(super) fn draw_opening(&mut self, emit: &mut Emit) {
         if self.hold_opening {
             return;
         }
@@ -971,17 +971,10 @@ impl State {
         }
     }
 
-    /// The chat continued from outside amux opens with where it came from
-    /// and its earlier turns, before anything of this process.
-    pub(super) fn continued(&mut self, emit: &mut Emit, continued: &crate::Continued) {
-        let drafts = crate::continued::drafts(
-            &continued.from,
-            &continued.turns,
-            |boundary| item_body(claude_item::Kind::Boundary(boundary)),
-            || item_body(claude_item::Kind::Prompt(wire::Prompt::default())),
-            || item_body(claude_item::Kind::Message(wire::Text { complete: true })),
-        );
-        for draft in drafts {
+    /// The chat continued from outside amux opens with its earlier turns,
+    /// before anything of this process.
+    pub(super) fn earlier_turns(&mut self, emit: &mut Emit, turns: &[crate::PastTurn]) {
+        for draft in crate::continued::drafts(wire::Kind::Claude, turns) {
             self.shared.item(emit, draft);
         }
     }

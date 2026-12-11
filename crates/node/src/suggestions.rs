@@ -168,7 +168,7 @@ fn cwd_in(path: &Path, lines: usize, cwd: impl Fn(Line) -> Option<PathBuf>) -> O
 /// The repository a directory is in, as it is now: its working tree, and
 /// for a linked worktree the clone it was made from, which is the one a
 /// person means.
-fn repository(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn repository(dir: &Path) -> Option<PathBuf> {
     let (root, main) = git_facts::working_tree(dir)?;
     Some(main.unwrap_or(root))
 }

@@ -197,6 +197,16 @@ pub fn welcome() -> SetupScene {
     )
 }
 
+/// Welcome over SSH: the account comes first, and the screen says why.
+pub fn welcome_over_ssh() -> SetupScene {
+    opened_over(
+        SetupStep::Welcome,
+        steps([StepState::Needed; 6]),
+        fleet(false),
+        true,
+    )
+}
+
 fn after_welcome() -> wire::Onboarding {
     let mut now = steps([StepState::Needed; 6]);
     now.steps[0].state = StepState::Done as i32;
@@ -402,6 +412,14 @@ pub fn sign_in_phone() -> SetupScene {
     scene
 }
 
+/// The recent chats each of [`repositories`]' folders has.
+const RECENT: [(&str, u32); 4] = [
+    ("/Users/jordan/src/amux", 4),
+    ("/Users/jordan/src/amuxcloud", 2),
+    ("/Users/jordan/work/payments-api", 3),
+    ("/Users/jordan/notes", 1),
+];
+
 fn later_steps() -> wire::Onboarding {
     let mut now = steps([
         StepState::Done,
@@ -411,7 +429,13 @@ fn later_steps() -> wire::Onboarding {
         StepState::Needed,
         StepState::Needed,
     ]);
-    now.outside_chat_agents = vec!["Claude Code".to_owned(), "Codex".to_owned()];
+    now.recent_chats = RECENT
+        .iter()
+        .map(|&(folder, chats)| wire::RecentChats {
+            folder: folder.to_owned(),
+            chats,
+        })
+        .collect();
     now
 }
 

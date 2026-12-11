@@ -252,13 +252,6 @@ impl HostService for Fleet {
     ) -> Result<Response<wire::PinFolderResponse>, Status> {
         Err(Status::unimplemented("pin"))
     }
-
-    async fn list_outside_chats(
-        &self,
-        _: Request<wire::ListOutsideChatsRequest>,
-    ) -> Result<Response<wire::ListOutsideChatsResponse>, Status> {
-        Err(Status::unimplemented("outside chats"))
-    }
 }
 
 #[tonic::async_trait]

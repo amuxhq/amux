@@ -341,6 +341,9 @@ enum Internal {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Write the earlier turns of the chat an agent continues into its
+    /// journal, before any provider runs for it.
+    History { dir: PathBuf },
     /// Serve amux's tools over stdio to the agent in the directory.
     Mcp { dir: PathBuf },
     /// The far end of an SSH pairing, over stdin and stdout.
@@ -391,6 +394,9 @@ fn main() -> ExitCode {
         } => ExitCode::from(
             agent::catalogue::main(&provider, &command, &args, &out).clamp(0, 255) as u8,
         ),
+        Command::Internal {
+            command: Internal::History { dir },
+        } => ExitCode::from(agent::history::main(&dir).clamp(0, 255) as u8),
         Command::Daemon => {
             // SAFETY: no other thread exists yet.
             let pipe = unsafe { node::InheritedPipe::take() };
@@ -874,8 +880,8 @@ mod tests {
                 "help",
             ]
         );
-        // Every line here but `internal agent` and `internal catalogue` is
-        // run by something an earlier build wrote or a host at another
+        // Every line here but `internal agent`, `internal catalogue` and
+        // `internal history` is run by something an earlier build wrote or a host at another
         // version: a login item or service unit, a supervisor handing over to
         // the release it installed, a running agent's provider, a paired
         // host over SSH. Those lines keep parsing in every later build; a
@@ -895,6 +901,7 @@ mod tests {
             &["amux", "daemon"],
             &["amux", "relay"],
             &["amux", "internal", "agent", "/dir"],
+            &["amux", "internal", "history", "/dir"],
             &["amux", "internal", "mcp", "/dir"],
             &["amux", "internal", "ssh-pair"],
             &["amux", "internal", "ssh-link", "--profile", "abc"],

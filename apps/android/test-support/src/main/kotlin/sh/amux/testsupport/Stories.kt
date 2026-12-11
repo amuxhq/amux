@@ -61,8 +61,6 @@ import sh.amux.features.NewAgentListingUi
 import sh.amux.features.NewAgentOfferUi
 import sh.amux.features.NewAgentScreen
 import sh.amux.features.NewAgentScreenState
-import sh.amux.features.NewAgentContinueSheetContent
-import sh.amux.appvalues.OutsideChat
 import sh.amux.features.PairingPhaseUi
 import sh.amux.features.PairingSheetContent
 import sh.amux.features.PairingSheetState
@@ -417,25 +415,6 @@ object Stories {
             )
         },
 
-        Story(
-            id = "new-agent.continuing",
-            area = "New Agent",
-            title = "New agent continuing a chat",
-            description = "A chat started outside amux picked to continue: its agent and folder chosen, and a note that the original is left as it is.",
-        ) {
-            NewAgentScreen(state = continuingState(), onAction = {})
-        },
-        Story(
-            id = "new-agent.continue-offered",
-            area = "New Agent",
-            title = "Continue a chat",
-            description = "The device's chats from outside amux, newest first, each with its agent, folder and when it was last active.",
-        ) {
-            val state = continuingState().copy(continues = null)
-            SheetStoryFrame(background = { NewAgentScreen(state = state, onAction = {}) }) {
-                NewAgentContinueSheetContent(state = state, onAction = {}, onDismiss = {})
-            }
-        },
 
         // --- Chat ----------------------------------------------------------
         Story(
@@ -1908,42 +1887,6 @@ object Stories {
             discovered = found,
             accountPro = pro,
             awayHostName = paired.firstOrNull { it.reach == Reach.Away }?.name,
-            nowMs = NOW_MS,
-        )
-    }
-
-    /** The New Agent form on a device with chats from outside amux, one picked. */
-    private fun continuingState(): NewAgentScreenState {
-        val chats = listOf(
-            OutsideChat(
-                provider = "claude",
-                session = "c-pricing",
-                folder = "/Users/ada/src/website",
-                title = "Annual toggle overlaps the pricing cards",
-                lastActiveMs = (NOW_MS - 2 * 3_600_000L).toULong(),
-                prompts = 14u,
-            ),
-            OutsideChat(
-                provider = "codex",
-                session = "x-harbor",
-                folder = "/Users/ada/src/harbor",
-                title = "Map the harbor tides",
-                lastActiveMs = (NOW_MS - 26 * 3_600_000L).toULong(),
-                prompts = 3u,
-            ),
-            OutsideChat(
-                provider = "claude",
-                session = "c-relay",
-                folder = "/Users/ada/src/amux",
-                title = "Flaky relay reconnect test",
-                lastActiveMs = (NOW_MS - 3 * 86_400_000L).toULong(),
-                prompts = 22u,
-            ),
-        )
-        return newAgentState().copy(
-            outsideChats = chats,
-            continues = chats.first(),
-            directory = chats.first().folder,
             nowMs = NOW_MS,
         )
     }

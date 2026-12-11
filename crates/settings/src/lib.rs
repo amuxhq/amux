@@ -581,6 +581,16 @@ impl InstallationConfig {
         if needs.is_empty() || !changed.iter().any(|key| NIGHTLY_KEYS.contains(key)) {
             return None;
         }
+        let off: Vec<&str> = needs
+            .iter()
+            .copied()
+            .filter(|key| changed.contains(key))
+            .collect();
+        // A change that turns nothing the channel needs off (turning one of
+        // them on, say) only brings the file nearer to what nightly needs.
+        if !changed.contains(&"channel") && off.is_empty() {
+            return None;
+        }
         Some(if changed.contains(&"channel") {
             let commands: Vec<String> = needs
                 .iter()
@@ -594,10 +604,6 @@ impl InstallationConfig {
                 commands.join(", ")
             )
         } else {
-            let off: Vec<&str> = needs
-                .into_iter()
-                .filter(|key| changed.contains(key))
-                .collect();
             format!(
                 "nightly builds send usage counts and reports, so {} stays on while the channel \
                  is nightly; switch to stable first (`amux config set channel stable`)",
@@ -997,6 +1003,11 @@ mod tests {
         assert!(why.contains("telemetry stays on"), "{why}");
         assert!(why.contains("`amux config set channel stable`"), "{why}");
         assert_eq!(both_off.nightly_refusal(&["ui.theme"]), None);
+        assert_eq!(
+            nightly("telemetry = true\n").nightly_refusal(&["telemetry"]),
+            None,
+            "turning one on is a step towards what nightly needs"
+        );
         assert_eq!(
             nightly("auto_reports = true\n").nightly_refusal(&["channel"]),
             None

@@ -397,6 +397,12 @@ impl SettingsScreen {
             .map(|(.., hit)| hit.clone());
         match hit {
             Some(Hit::Key(key)) => self.key(key),
+            // A click on a row answers the nightly question no; only its
+            // own keys answer yes.
+            Some(Hit::Row(_)) if self.confirming_nightly => {
+                self.confirming_nightly = false;
+                Vec::new()
+            }
             Some(Hit::Row(row)) => {
                 self.focus = row;
                 self.change()

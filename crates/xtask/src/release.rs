@@ -187,8 +187,7 @@ pub(crate) fn channel_trusted(
     source: &str,
     channel: &str,
 ) -> Result<Vec<[u8; 32]>, Box<dyn std::error::Error>> {
-    let nightly = parse_keys_file(source, NIGHTLY_KEYS)
-        .ok_or_else(|| format!("{KEYS_FILE} defines no valid {NIGHTLY_KEYS}"))?;
+    let nightly = parse_keys_file(source, NIGHTLY_KEYS).unwrap_or_default();
     Ok(release::channel_keys(
         channel,
         &trusted_keys(source)?,
@@ -407,6 +406,10 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    // CI may have tagged a nightly while this built: take its tags and ask
+    // again, so no two builds share a version.
+    git(&root, &["fetch", "--quiet", "--tags", "origin"])?;
+    may_release(&root, &tag, &wanted, "HEAD")?;
     let tag_message = format!("amux {wanted}\n\n{digests}");
     git(&root, &["tag", "-a", &tag, "-m", &tag_message])?;
     git(&root, &["push", "origin", &tag])?;
@@ -572,6 +575,28 @@ fn publish_nightly(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::erro
     may_release(&root, &tag, &wanted, &commit)?;
 
     let digests = write_checksums(&out, &shipped(&version, false))?;
+    // The manifest is signed before anything is published, and created with
+    // the release: a release without one would hold the newest unstamped.txt
+    // and no manifest, and every later nightly would match it and stop.
+    let repository = repository_name()?;
+    let targets = manifest_targets(&repository, &tag, &version, |asset| {
+        let bytes = std::fs::read(out.join(asset))?;
+        Ok((release::sha256_of(&bytes), bytes.len() as u64))
+    })?;
+    let mut manifest = Manifest {
+        channel: release::NIGHTLY.to_owned(),
+        rollout: None,
+        targets,
+        signature: Default::default(),
+    };
+    manifest.signature = release::sign(&seed, &manifest);
+    release::verify_manifest(&manifest, release::NIGHTLY, &trusted)?;
+    let file = out.join(format!("{}.json", release::NIGHTLY));
+    std::fs::write(
+        &file,
+        format!("{}\n", serde_json::to_string_pretty(&manifest)?),
+    )?;
+
     let tag_message = format!("amux {wanted} (nightly)\n\n{digests}");
     git(
         &root,
@@ -602,34 +627,9 @@ fn publish_nightly(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::erro
         "--generate-notes".to_owned(),
     ];
     gh_args.extend(release_files(&out, &version, false));
+    gh_args.push(file.to_string_lossy().into_owned());
     let gh_refs: Vec<&str> = gh_args.iter().map(String::as_str).collect();
     gh(&gh_refs)?;
-
-    let repository = repository_name()?;
-    let targets = manifest_targets(&repository, &tag, &version, |asset| {
-        let bytes = std::fs::read(out.join(asset))?;
-        Ok((release::sha256_of(&bytes), bytes.len() as u64))
-    })?;
-    let mut manifest = Manifest {
-        channel: release::NIGHTLY.to_owned(),
-        rollout: None,
-        targets,
-        signature: Default::default(),
-    };
-    manifest.signature = release::sign(&seed, &manifest);
-    release::verify_manifest(&manifest, release::NIGHTLY, &trusted)?;
-    let file = out.join(format!("{}.json", release::NIGHTLY));
-    std::fs::write(
-        &file,
-        format!("{}\n", serde_json::to_string_pretty(&manifest)?),
-    )?;
-    gh(&[
-        "release",
-        "upload",
-        &tag,
-        &file.to_string_lossy(),
-        "--clobber",
-    ])?;
     println!("published {tag}; amux.sh serves its nightly.json once the build host fetches it");
     Ok(())
 }
@@ -652,7 +652,7 @@ fn pull_nightly(to: &Path) -> Result<(), Box<dyn std::error::Error>> {
         "https://api.github.com/repos/{repository}/releases?per_page=50"
     ))?;
     let Some((tag, url)) = newest_nightly(&serde_json::from_slice(&releases)?) else {
-        println!("no nightly release carries a manifest yet");
+        println!("no release carries a nightly manifest yet");
         return Ok(());
     };
     let bytes = curl(&url)?;
@@ -663,10 +663,27 @@ fn pull_nightly(to: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let manifest: Manifest = serde_json::from_slice(&bytes)?;
     check_pulled(&manifest, &repository, &tag, &trusted)?;
     let scratch = tempfile_dir(to)?;
+    let served = serve_checked(&root, &manifest, &tag, &bytes, &scratch, to);
+    let _ = std::fs::remove_dir_all(&scratch);
+    served?;
+    println!("serving {tag}");
+    Ok(())
+}
+
+/// Downloads every file `manifest` names into `scratch`, and moves `bytes`
+/// into place at `to` once each hashes to its entry.
+fn serve_checked(
+    root: &Path,
+    manifest: &Manifest,
+    tag: &str,
+    bytes: &[u8],
+    scratch: &Path,
+    to: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     for (target, build) in &manifest.targets {
         let file = scratch.join("download");
         run(
-            &root,
+            root,
             "curl",
             &[
                 "-fsSL",
@@ -690,10 +707,8 @@ fn pull_nightly(to: &Path) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let staged = scratch.join("nightly.json");
-    std::fs::write(&staged, &bytes)?;
+    std::fs::write(&staged, bytes)?;
     std::fs::rename(&staged, to)?;
-    let _ = std::fs::remove_dir_all(&scratch);
-    println!("serving {tag}");
     Ok(())
 }
 
@@ -729,8 +744,11 @@ fn curl(url: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     Ok(output.stdout)
 }
 
-/// The newest nightly release in GitHub's list of releases that carries a
-/// manifest, and where its manifest downloads from.
+/// The newest release in GitHub's list that carries a nightly manifest, and
+/// where that manifest downloads from: CI's nightlies, and a stable release
+/// the operator deployed to nightly (`deploy --channel nightly`), which is
+/// how machines on nightly move up to it, or take a build that trusts a
+/// new nightly key.
 pub(crate) fn newest_nightly(releases: &serde_json::Value) -> Option<(String, String)> {
     let name = format!("{}.json", release::NIGHTLY);
     releases
@@ -739,7 +757,6 @@ pub(crate) fn newest_nightly(releases: &serde_json::Value) -> Option<(String, St
         .filter(|entry| entry["draft"] != true)
         .filter_map(|entry| {
             let tag = entry["tag_name"].as_str()?;
-            tag.starts_with("nightly-v").then_some(())?;
             let version = tag_version(tag)?;
             let url = entry["assets"]
                 .as_array()?
@@ -1671,7 +1688,8 @@ mod tests {
         assert!(asked.contains(&"Amux-1.2.3.zip".to_owned()));
     }
 
-    /// The build host serves the newest nightly that carries a manifest.
+    /// The build host serves the newest release that carries a nightly
+    /// manifest, a stable one deployed to nightly among them.
     #[test]
     fn the_newest_nightly_with_a_manifest_is_pulled() {
         let asset = |tag: &str| {
@@ -1683,7 +1701,7 @@ mod tests {
         let releases = serde_json::json!([
             {"tag_name": "nightly-v0.12.3", "draft": false, "assets": []},
             {"tag_name": "nightly-v0.12.2", "draft": false, "assets": [asset("nightly-v0.12.2")]},
-            {"tag_name": "v0.12.4", "draft": false, "assets": [asset("v0.12.4")]},
+            {"tag_name": "v0.12.0", "draft": false, "assets": [asset("v0.12.0")]},
             {"tag_name": "nightly-v0.12.9", "draft": true, "assets": [asset("nightly-v0.12.9")]},
             {"tag_name": "nightly-v0.12.1", "draft": false, "assets": [asset("nightly-v0.12.1")]},
         ]);
@@ -1693,6 +1711,14 @@ mod tests {
                 "nightly-v0.12.2".to_owned(),
                 "https://example.test/nightly-v0.12.2/nightly.json".to_owned()
             ))
+        );
+        let mut deployed = releases.as_array().unwrap().clone();
+        deployed.push(serde_json::json!(
+            {"tag_name": "v0.12.4", "draft": false, "assets": [asset("v0.12.4")]}
+        ));
+        assert_eq!(
+            newest_nightly(&serde_json::Value::Array(deployed)).map(|(tag, _)| tag),
+            Some("v0.12.4".to_owned())
         );
         assert_eq!(newest_nightly(&serde_json::json!([])), None);
     }

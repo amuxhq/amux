@@ -41,6 +41,11 @@ JOBS = {
 PUBLISH_NEEDS = ["linux", "windows", "macos-tests", "macos-journeys", "mac-app"]
 # The runs a scheduled run counts as having judged its commit already.
 FULL_EVENTS = {"schedule", "workflow_dispatch"}
+# The job that publishes a nightly, or finds nothing changed: a commit is
+# judged only once it has passed, so a full run that published nothing (one
+# started by hand without publishing, or whose nightly failed) leaves the
+# commit for the next scheduled run.
+PUBLISHED = "Publish the nightly"
 TAG_PATTERNS = ["v[0-9]*", "nightly-v[0-9]*"]
 # What the phone apps' releases commit, their version numbers alone: a run
 # that passed the commit before such a commit vouches for it too, so cutting
@@ -82,6 +87,16 @@ def green(runs: list[tuple[str, dict[str, str]]], wanted: list[str], events: set
     names = [JOBS[key] for key in wanted]
     return any(
         (events is None or event in events) and all(jobs.get(name) == "success" for name in names)
+        for event, jobs in runs
+    )
+
+
+def judged(runs: list[tuple[str, dict[str, str]]]) -> bool:
+    """Whether one full run passed every job and published its nightly."""
+    return any(
+        event in FULL_EVENTS
+        and jobs.get(PUBLISHED) == "success"
+        and all(jobs.get(name) == "success" for name in JOBS.values())
         for event, jobs in runs
     )
 
@@ -189,9 +204,12 @@ def plan_in_ci() -> int:
         "version": os.environ.get("INPUT_VERSION", ""),
     }
     sha = git("rev-parse", "HEAD").strip()
-    already = event == "schedule" and green(runs_at(sha), list(JOBS), FULL_EVENTS)
+    already = event == "schedule" and judged(runs_at(sha))
     tags = git("tag", "--list", *TAG_PATTERNS).split()
     outputs, why = plan(event, inputs, already, tags)
+    # Only main's commits are published, whatever a run by hand asks.
+    if outputs["publish"] == "true" and os.environ.get("GITHUB_REF") != "refs/heads/main":
+        raise SystemExit("ci_green plan: a nightly is published only from main")
     # Step outputs are read as `needs.plan.outputs.macos_tests`.
     lines = [f"{key.replace('-', '_')}={value}" for key, value in outputs.items()]
     if os.environ.get("GITHUB_OUTPUT"):

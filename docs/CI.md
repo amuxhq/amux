@@ -140,14 +140,15 @@ by hand (`gh workflow run ci.yml --ref main`). Its first job, `plan`
 and the other jobs' `if` reads the answer:
 
 - A scheduled run whose commit already has a full run (scheduled or by
-  hand) in which every one of the six jobs passed runs nothing, so a quiet
-  main is not judged again every six hours. Otherwise it runs all six,
+  hand) in which every one of the six jobs passed and the nightly was
+  published, or found unchanged, runs nothing, so a quiet main is not
+  judged again every six hours. Otherwise it runs all six,
   each on the run's own commit (`github.sha`), and publishes a nightly
   once they pass ([Nightly builds](#nightly-builds)).
 - A run by hand runs the jobs its `jobs` input names (`all`, or some of
   `linux`, `windows`, `macos-tests`, `macos-journeys`, `mac-app`,
-  `iphone`), and publishes a nightly only when `publish_nightly` is set,
-  at `version` when that is given. `cold` starts the macOS jobs without
+  `iphone`), and publishes a nightly only when `publish_nightly` is set
+  and it runs on `main`, at `version` when that is given. `cold` starts the macOS jobs without
   their kept stores, to time them cold.
 
 Passed means `success`. A job that was skipped, cancelled, replaced by a

@@ -601,8 +601,6 @@ pub fn settings_page(signed_in: bool) -> SettingsScene {
     scene
 }
 
-/// The settings screen just after Suspension was switched on, while amux
-/// restarts to run it, scrolled to the experiments.
 /// On nightly builds, with usage counts and reports locked on, and the
 /// focus on Nightly builds.
 pub fn settings_nightly() -> SettingsScene {
@@ -616,6 +614,8 @@ pub fn settings_nightly() -> SettingsScene {
     scene
 }
 
+/// The settings screen just after Suspension was switched on, while amux
+/// restarts to run it, scrolled to the experiments.
 pub fn settings_applying() -> SettingsScene {
     let mut scene = settings_page(true);
     let mut settings = scene.screen.settings().clone();

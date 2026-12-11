@@ -54,8 +54,9 @@ env:
 
 jobs:
   # What a full run does (scripts/ci_green.py plan): a scheduled one runs
-  # every job unless a full run passed this commit already, and publishes a
-  # nightly; one started by hand runs the jobs it names. Its reasons are in
+  # every job unless a full run passed this commit and published its
+  # nightly already, and publishes a nightly; one started by hand runs the
+  # jobs it names. Its reasons are in
   # the run's summary. A push or pull request skips it, and runs the Linux
   # gate alone.
   plan:
@@ -774,6 +775,17 @@ jobs:
           cat "$RUNNER_TEMP/nativelink.log"; exit 1
       - name: Build xtask
         run: cargo build --locked -q -p xtask
+      # Everything builds before the certificate is imported, so no build
+      # action (a dependency's build script among them) runs beside an
+      # unlocked keychain that signs without asking; xtask's own builds of
+      # the same targets below are then Buck2's no-ops.
+      - name: Build the Mac's amux and the Mac app
+        timeout-minutes: 120
+        run: |
+          scripts/buck2 build --target-platforms root//build/platforms:macos-shipping-release \
+            --prefer-local //crates/amux:amux-macos-release
+          scripts/buck2 build --target-platforms root//build/platforms:macos-shipping-release \
+            //apps/apple:AmuxMac
       # A keychain of the job's own, first in the search list so `security
       # find-identity` and `codesign` find the certificate in it.
       - name: Import the Developer ID certificate

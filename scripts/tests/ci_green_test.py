@@ -61,8 +61,16 @@ class Green(unittest.TestCase):
     def test_the_job_names_are_the_workflows(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         named = set(re.findall(r"^    name: (.+)$", workflow, re.MULTILINE))
-        for name in ci_green.JOBS.values():
+        for name in [*ci_green.JOBS.values(), ci_green.PUBLISHED]:
             self.assertIn(name, named)
+
+    def test_a_commit_is_judged_once_its_nightly_is_published(self):
+        published = {**full(), ci_green.PUBLISHED: "success"}
+        self.assertTrue(ci_green.judged([("schedule", published)]))
+        self.assertFalse(ci_green.judged([("workflow_dispatch", full())]), "tested, never published")
+        self.assertFalse(ci_green.judged([("schedule", {**full(), ci_green.PUBLISHED: "failure"})]))
+        self.assertFalse(ci_green.judged([("push", published)]))
+        self.assertFalse(ci_green.judged([("schedule", {**published, "Windows": "skipped"})]))
 
 
 class Vouching(unittest.TestCase):

@@ -941,13 +941,14 @@ installation chose the nightly channel take it; nothing else does.
   release shipped: the run compares the digests of what Buck2 built, before
   any version was stamped in, with that release's `unstamped.txt`, so a
   change to docs or tests alone makes no machine restart.
-- **Otherwise** `publish-nightly` tags `nightly-v<version>` on the commit,
-  creates its GitHub Release as a prerelease that is never marked latest,
-  signs `nightly.json` with the nightly key and uploads it to the release.
+- **Otherwise** `publish-nightly` signs `nightly.json` with the nightly
+  key, tags `nightly-v<version>` on the commit, and creates its GitHub
+  Release, manifest included, as a prerelease that is never marked latest.
 
 The build host serves it. `just amux pull-nightly FILE` reads the
-repository's releases from GitHub, takes the newest `nightly-v*` that
-carries a `nightly.json`, and writes it to `FILE` only once its signature
+repository's releases from GitHub, takes the newest that carries a
+`nightly.json` (a nightly, or a stable release deployed to nightly with
+`just amux deploy <version> --channel nightly`), and writes it to `FILE` only once its signature
 is a key the checkout trusts for nightlies, every entry is that release's
 file at that release's version, and every file hashes to its entry; when a
 check fails, the file served stays the last good one. A systemd timer on

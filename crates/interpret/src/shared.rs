@@ -2530,6 +2530,20 @@ pub(crate) fn opener_first(watch: &mut Watch, turn: &OpenTurn) {
 /// Clients print these fields as they are, `amux ls` straight to a
 /// terminal, so every field made of a provider's or an agent's words goes
 /// through this one cleaner.
+/// What a person's prompt says the conversation is about, for its provider
+/// to title: the prompt, or a command's arguments (`/goal` and the plan it
+/// is given), or nothing for a bare command such as `/clear`.
+pub fn titled_by(prompt: &str) -> Option<&str> {
+    let prompt = prompt.trim();
+    let about = match prompt.strip_prefix('/') {
+        Some(command) => command
+            .split_once(char::is_whitespace)
+            .map_or("", |(_, arguments)| arguments.trim()),
+        None => prompt,
+    };
+    (!about.is_empty()).then_some(about)
+}
+
 fn shown_title(title: &str) -> Option<String> {
     let title = without_terminal_codes(title);
     let title = title.trim();
@@ -3087,6 +3101,16 @@ fn meter_moved(last: &wire::ContextMeter, now: &wire::ContextMeter) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_command_is_titled_by_its_arguments_and_a_bare_one_not_at_all() {
+        assert_eq!(titled_by("  Fix the login bug "), Some("Fix the login bug"));
+        assert_eq!(titled_by("/goal Implement the plan in PLAN.md"), Some("Implement the plan in PLAN.md"));
+        assert_eq!(titled_by("/goal\n  Ship the release"), Some("Ship the release"));
+        assert_eq!(titled_by("/clear"), None);
+        assert_eq!(titled_by("/compact   "), None);
+        assert_eq!(titled_by("   "), None);
+    }
     use wire::ClaudeAsk;
 
     use super::*;

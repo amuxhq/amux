@@ -117,12 +117,10 @@ impl State {
     /// A person's prompt reached the thread: asks for a title if one is
     /// still wanted and this process has not tried.
     pub(super) fn ask_title(&mut self, emit: &mut Emit, prompt: &str) {
-        let prompt = prompt.trim();
-        if self.titling != Titling::Unasked
-            || !self.shared.wants_title()
-            || prompt.is_empty()
-            || prompt.starts_with('/')
-        {
+        let Some(prompt) = crate::shared::titled_by(prompt) else {
+            return;
+        };
+        if self.titling != Titling::Unasked || !self.shared.wants_title() {
             return;
         }
         self.titling = Titling::Preparing {

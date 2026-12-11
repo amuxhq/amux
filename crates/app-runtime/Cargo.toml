@@ -10,6 +10,7 @@ autotests = false
 [dependencies]
 app-values = { workspace = true }
 client = { workspace = true }
+futures-util = { workspace = true }
 prost = { workspace = true }
 tokio = { workspace = true }
 ui-runtime = { workspace = true }
@@ -18,6 +19,10 @@ ui-view = { workspace = true }
 wire = { workspace = true }
 
 [dev-dependencies]
+agent-dir = { workspace = true }
+tempfile = { workspace = true }
+terminal = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 models = { workspace = true }
 provider-fakes = { workspace = true }
 serde_json = { workspace = true }

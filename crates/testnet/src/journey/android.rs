@@ -458,6 +458,9 @@ impl AndroidJourney {
             .env("TMP", scratch)
             .env("TEMP", scratch)
             .env("AMUX_TEST_DISCOVERY_MODE", "disabled")
+            // Terminals run one shell on every Mac, not this one's.
+            .env("SHELL", "/bin/zsh")
+            .env("ZDOTDIR", root.join("journeys/fixtures/shell"))
             .env("RUST_LOG", rust_log())
             .env(net_harness::PREBUILT_ENV, binaries.dir())
             .stdout(Stdio::piped())
@@ -1065,6 +1068,20 @@ impl Driver for AndroidJourney {
     }
     fn quit(&mut self) -> Result<(), String> {
         AndroidJourney::quit(self)
+    }
+    /// Home, then the app's icon, which brings its task back as it was.
+    fn leave_and_return(&mut self, while_away: Duration) -> Result<(), String> {
+        let home = ["shell", "input", "keyevent", "KEYCODE_HOME"];
+        self.adb(&home, Duration::from_secs(30))?;
+        std::thread::sleep(while_away);
+        let icon = format!(
+            "am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {ACTIVITY}"
+        );
+        self.adb(&["shell", &icon], Duration::from_secs(60))?;
+        self.record
+            .actions
+            .push(format!("{while_away:?} behind the home screen"));
+        Ok(())
     }
     /// Every request carries the launch's door token, which the door
     /// refuses to answer without; it never appears in an error.

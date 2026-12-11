@@ -320,6 +320,12 @@ impl Registry {
         {
             return Err(ProfileRefusal::AgentsRunning);
         }
+        // A terminal outlives the daemon, so one left running would outlive
+        // the profile with nothing to find it by.
+        if let Some(runtime) = &runtime {
+            let terminals = runtime.terminals();
+            let _ = tokio::task::spawn_blocking(move || terminals.end_all_blocking()).await;
+        }
         let hosted = installation.hosted.lock().unwrap().remove(&id);
         let closed = runtime.as_ref().map(|runtime| runtime.driver().closed());
         if let Some(hosted) = hosted {

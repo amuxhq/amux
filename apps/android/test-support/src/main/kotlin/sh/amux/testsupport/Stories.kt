@@ -119,6 +119,11 @@ import sh.amux.uiview.SettingsView
 import sh.amux.uistate.Waiting
 import sh.amux.features.FileScreen
 import sh.amux.features.FileScreenState
+import sh.amux.features.TerminalCallbacks
+import sh.amux.features.TerminalListContent
+import sh.amux.features.TerminalScreen
+import sh.amux.features.TerminalScreenState
+import sh.amux.appvalues.TerminalSelection
 import sh.amux.features.ReviewScreen
 import sh.amux.features.ReviewScreenState
 import sh.amux.features.ReviewCommentSheetContent
@@ -188,6 +193,7 @@ object Stories {
     )
 
     private val F = CatalogFixtures
+    private val T = TerminalStory
 
     val all: List<Story> = listOf(
         // --- Fleet ---------------------------------------------------------
@@ -1386,6 +1392,115 @@ object Stories {
         fileStory("large-text", "A file (large text)", "Code at Android's largest text size.", fontScale = LARGEST_FONT_SCALE) {
             FileScreenState(link = FileStory.link, page = FileStory.code)
         },
+        // --- Terminal ------------------------------------------------------
+        terminalStory("idle", "A terminal", "A prompt waiting after two commands, a line between each, with the shell's suggestion for the next in grey.") {
+            T.idle
+        },
+        terminalStory("running", "A command running", "A build under way, the cursor at the end of what it printed.") {
+            T.running
+        },
+        terminalStory("failed", "A failed command", "The command that failed marked in the margin, and a fresh prompt under it.") {
+            T.failed
+        },
+        terminalStory("exited", "A shell that ended", "The last screen, with a new terminal a tap away where the keys were.") {
+            T.exited
+        },
+        terminalStory("sized-elsewhere", "Sized for another device", "A terminal at the size of the Mac that opened it last, its lines whole, and the button that takes it back.") {
+            T.sizedElsewhere
+        },
+        terminalStory("reconnecting", "Out of reach", "A terminal whose device cannot be reached: its last screen stays, dimmed.") {
+            T.reconnecting
+        },
+        terminalStory("full-screen", "A full-screen program", "A program drawing the whole screen in box-drawing characters, its lines joined, with a program's keys.") {
+            T.fullScreen
+        },
+        terminalStory("pager", "A pager", "A log in a pager, with q, Space and the arrows on the key row.") {
+            T.pager
+        },
+        terminalStory("palette", "Every cell", "The sixteen named colours, the cube and the greys, each style and underline, wide characters, and the box-drawing and block characters.") {
+            T.everything
+        },
+        terminalStory("control-armed", "Control armed", "The Control key on for the next key.") {
+            T.controlArmed
+        },
+        terminalStory("control-locked", "Control locked", "The Control key locked on, a bar under it.") {
+            T.controlLocked
+        },
+        terminalStory("keyboard-up", "With the keyboard up", "The key row as it is over the keyboard, which its last key puts away.", keyboardShown = true) {
+            T.idle
+        },
+        terminalStory("selection", "Lines selected", "Part of an error held between its handles, with Copy and Send to Chat over it.", selection = T.selection) {
+            T.failed
+        },
+        terminalStory("notice", "Nothing captured", "Why output did not reach the chat, over the terminal.") {
+            T.failed.copy(notice = "The output could not be read.")
+        },
+        terminalStory("opening", "Opening a terminal", "The page before the terminal's first screen.") {
+            TerminalScreenState()
+        },
+        terminalStory("unavailable", "A terminal that did not open", "Why, in the device's words, and another try.") {
+            TerminalScreenState(failure = "The shell /bin/fish could not be started: no such file")
+        },
+        terminalStory("gone", "A terminal that is gone", "One that ended while the phone was away, with a new one to open.") {
+            T.failed.copy(gone = true)
+        },
+        terminalStory("off", "Terminals off", "An agent whose device offers no terminals.") {
+            TerminalScreenState(notOffered = true)
+        },
+        terminalStory("large-text", "A terminal (large text)", "A terminal at Android's largest text size.", fontScale = LARGEST_FONT_SCALE) {
+            T.failed
+        },
+        Story(
+            id = "terminal.list",
+            area = "Terminal",
+            title = "The workspace's terminals",
+            description = "The terminals of a workspace, the one used last first: one whose last command failed, one running, one waiting and one ended.",
+        ) {
+            SheetStoryFrame(background = { TerminalScreen(state = T.failed, callbacks = TerminalCallbacks(), keyboardShown = false) }) {
+                TerminalListContent(terminals = T.terminals, open = "a1", onOpen = {}, onNew = {}, onClose = {})
+            }
+        },
+        Story(
+            id = "chat.message-terminal",
+            area = "Chat",
+            title = "Terminal output in a message",
+            description = "A failed command's output sent to the agent as a card in its own colours, and two rows of a screen.",
+        ) {
+            StoryChatScreen(chat(rows = T.messages(), frame = ScriptedChat.frame(phase = PhaseView.Idle), strip = opus))
+        },
+        Story(
+            id = "chat.message-terminal-open",
+            area = "Chat",
+            title = "Terminal output opened",
+            description = "The sent output opened to all of it.",
+        ) {
+            StoryChatScreen(
+                chat(
+                    rows = T.messages(),
+                    frame = ScriptedChat.frame(phase = PhaseView.Idle),
+                    strip = opus,
+                    expanded = setOf(T.CARD_ROW),
+                ),
+            )
+        },
+        Story(
+            id = "composer.terminal",
+            area = "Chat",
+            title = "Terminal output in the draft",
+            description = "A command's output among a draft's words, as a chip.",
+        ) {
+            StoryChatScreen(
+                chat(
+                    rows = F.conversation,
+                    frame = ScriptedChat.frame(phase = PhaseView.Idle),
+                    strip = opus,
+                    message = T.draft(),
+                    canSend = true,
+                ),
+            )
+        },
+
+        // --- Draft ---------------------------------------------------------
         Story(
             id = "composer.reply",
             area = "Chat",
@@ -1592,6 +1707,31 @@ object Stories {
         fontScale = fontScale,
     ) {
         FileScreen(state = remember { state() }, onAction = {})
+    }
+
+    // --- Terminal -------------------------------------------------------------
+
+    private fun terminalStory(
+        id: String,
+        title: String,
+        description: String,
+        fontScale: Float = 1.0f,
+        selection: TerminalSelection? = null,
+        keyboardShown: Boolean = false,
+        state: () -> TerminalScreenState,
+    ): Story = Story(
+        id = "terminal.$id",
+        area = "Terminal",
+        title = title,
+        description = description,
+        fontScale = fontScale,
+    ) {
+        TerminalScreen(
+            state = remember { state() },
+            callbacks = TerminalCallbacks(),
+            selection = selection,
+            keyboardShown = keyboardShown,
+        )
     }
 
     // --- Chats ----------------------------------------------------------------

@@ -1,0 +1,17 @@
+load("//build:rust.bzl", "amux_rust_library", "amux_rust_test", "cargo_deps")
+
+DEPS = cargo_deps()
+
+# The shell integration scripts are compiled in (include_str!), so they are
+# sources too.
+amux_rust_library(
+    srcs = glob(["src/**/*.rs", "shell/**"]),
+    deps = DEPS,
+    test_deps = ["//third-party/rust:tempfile"],
+)
+
+# Starts real shells (zsh, and bash and fish where installed).
+amux_rust_test(
+    name = "integration",
+    deps = DEPS + ["//third-party/rust:tempfile"],
+)

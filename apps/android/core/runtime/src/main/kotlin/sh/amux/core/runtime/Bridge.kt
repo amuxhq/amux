@@ -39,6 +39,7 @@ import sh.amux.appvalues.ReviewOutcome
 import sh.amux.uiview.ReviewPage
 import sh.amux.appvalues.Roster
 import sh.amux.appvalues.SendOutcome
+import sh.amux.appvalues.TerminalOutcome
 import sh.amux.uiview.SettingsView
 import sh.amux.appvalues.SignInOfferOutcome
 import sh.amux.appvalues.StartedAgent
@@ -295,6 +296,12 @@ object Bridge {
 
     internal fun expectReviewPage(result: ActResult): Result<ReviewPage?> = when (result) {
         is ActResult.ReviewPage -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectTerminalOutcome(result: ActResult): Result<TerminalOutcome> = when (result) {
+        is ActResult.TerminalOutcome -> Result.success(result.v1)
         is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }

@@ -4,6 +4,7 @@ import sh.amux.appvalues.Draft
 import sh.amux.appvalues.DraftAttachment
 import sh.amux.appvalues.DraftPart
 import sh.amux.uiview.AttachmentView
+import sh.amux.uiview.TerminalCard
 import sh.amux.wire.BlobRef
 
 // A draft is the person's message before it goes: runs of words with each
@@ -123,6 +124,9 @@ val DraftAttachment.blob: BlobRef?
         is DraftAttachment.Image -> v1
         is DraftAttachment.File -> v1
         is DraftAttachment.Text, is DraftAttachment.Page -> null
+        // Captured on the agent's host, which holds it already: the phone
+        // neither stores it nor reads it back.
+        is DraftAttachment.Terminal -> null
     }
 
 /** The attachment as a chip shows it. */
@@ -131,6 +135,20 @@ val DraftAttachment.view: AttachmentView
         is DraftAttachment.Image -> AttachmentView.Image(v1)
         is DraftAttachment.File -> AttachmentView.File(v1)
         is DraftAttachment.Text -> AttachmentView.Text(name = name, lines = lines(text).toUInt(), text = text)
+        // The rows its card draws stay in the bytes the host made: a draft
+        // shows a chip, which names it.
+        is DraftAttachment.Terminal -> AttachmentView.Terminal(
+            TerminalCard(
+                name = v1.name,
+                command = v1.command,
+                exitCode = v1.exitCode,
+                durationMs = null,
+                cwd = "",
+                text = v1.text,
+                file = v1.file,
+                tail = emptyList(),
+            ),
+        )
         is DraftAttachment.Page -> AttachmentView.Page(
             title = v1.title.ifEmpty { v1.url },
             comments = v1.comments.size.toUInt(),

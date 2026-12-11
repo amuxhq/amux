@@ -515,6 +515,9 @@ class ChatModel(
     var reviewPage: ReviewSession? = null
         private set
 
+    /** The workspace's terminals and the one open on the chat. */
+    val terminal: TerminalSession = TerminalSession(source = source, scope = this.scope)
+
     /**
      * The chip a send carried the review's drafts under, held back until the
      * agent's row says something new of them: the host marks the drafts sent
@@ -612,6 +615,7 @@ class ChatModel(
         fill(delta.rows)
         show(delta)
         delta.review?.let { page -> reviewPage?.apply(page) }
+        terminal.apply(list = delta.terminals, delta = delta.terminal)
         if (delta.rows.isNotEmpty()) {
             openIfLanded()
         }
@@ -1423,6 +1427,17 @@ class ChatModel(
             earlier?.join()
         }
         return drafted
+    }
+
+    /**
+     * Puts a capture of a terminal into the draft, at [at] or at its end.
+     * The agent's host made it and holds it, so there is nothing to store.
+     */
+    fun attachCapture(capture: DraftAttachment, at: Int? = null) {
+        notice = null
+        message = message.inserting(capture, at)
+        keepDraft()
+        publish()
     }
 
     /** Returns once everything [attach] took has been stored or has left the draft. */

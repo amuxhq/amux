@@ -36,6 +36,11 @@ public enum Route: Hashable, Sendable {
     case conversation(AgentKey)
     /// The changes one agent has made, opened from its conversation.
     case changes(AgentKey)
+    /// A terminal of one agent's workspace, over its conversation: the one
+    /// named, or the one used last. The page can move on to another
+    /// terminal, so a notification's `tap` is told apart from the last one's
+    /// about the same terminal, and opens what it names again.
+    case terminal(AgentKey, String? = nil, tap: Int = 0)
     /// A file on one agent's computer, opened from where the agent named
     /// it or from another file.
     case file(AgentKey, FileLink)
@@ -53,7 +58,7 @@ public enum Route: Hashable, Sendable {
     /// its tab with it, so the tab bar always agrees with what is on screen.
     public var tab: Tab {
         switch self {
-        case .conversation, .changes, .file, .closed: .agents
+        case .conversation, .changes, .terminal, .file, .closed: .agents
         case .host: .hosts
         case .paywall(let from): from
         }
@@ -65,6 +70,7 @@ public enum Route: Hashable, Sendable {
         switch self {
         case .conversation: "conversation"
         case .changes: "changes"
+        case .terminal: "terminal"
         case .file: "file"
         case .host: "host"
         case .closed: "settled"

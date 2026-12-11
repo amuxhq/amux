@@ -32,8 +32,8 @@ public struct Design: Sendable, Equatable {
     /// not the accent or a neutral grey, and the exception is deliberate: green and red are a
     /// convention about what changed, while the accent is this app's one word
     /// for "something is waiting for you". A diff is not that, so it must not
-    /// borrow the word. Both are muted well below a signal green and red so
-    /// that a page of them still reads as text.
+    /// borrow the word. The green is cooler than a string's in ``Syntax``, so
+    /// strings stand out on an added line.
     public let added: Ramp
     public let removed: Ramp
 
@@ -73,12 +73,10 @@ public struct Design: Sendable, Equatable {
     /// The colours code is drawn in, the second exception to the neutral
     /// ramp. Code is read by its tokens, and every editor and terminal an
     /// agent's code comes from colours them, so a block drawn in one ink
-    /// reads as a wall. They are kept quiet so a page of code does not
-    /// out-shout the accent: dark, desaturated hues on light and pale ones
-    /// on dark, none of them the accent's azure (code is never waiting for
-    /// anyone) nor the green and red of a change, which an edit card lays
-    /// under its lines. Each holds 4.5:1 or more on the code well and on
-    /// both of an edit card's tints, in both appearances.
+    /// reads as a wall. They are One Dark Pro's, and in light One Light's,
+    /// the same the terminal draws its own in, each moved from the published
+    /// one only as far as it needs to hold 4.5:1 on the code well and on
+    /// both of an edit card's tints.
     public struct Syntax: Sendable, Equatable {
         public let keyword: Ramp
         public let string: Ramp
@@ -192,20 +190,15 @@ public struct Design: Sendable, Equatable {
         // white, so the two read as one colour and white stays legible on it.
         accent: Ramp(0x0071C2, 0x3B90DF),
         onAccent: Ramp(0xFFFFFF, 0xFFFFFF),
-        // Read off the approved drawings rather than picked afresh, so the
-        // arithmetic on a chip and the body of a diff are the same green and
-        // the same red the design was signed off in.
-        added: Ramp(0x29854F, 0x70C78C),
-        removed: Ramp(0xA8333D, 0xE68080),
-        // Violet, brick, ochre, teal, indigo and a grey that recedes, each
-        // set to read on the well and under an edit's tints.
+        added: Ramp(0x087F51, 0x3DBE7E),
+        removed: Ramp(0xCB3544, 0xE05561),
         syntax: Syntax(
-            keyword: Ramp(0x873A9A, 0xD49CE6),
-            string: Ramp(0x964220, 0xE89F7A),
-            number: Ramp(0x755600, 0xD9B65C),
-            type: Ramp(0x1A636C, 0x72C3CC),
-            function: Ramp(0x4A4FA3, 0xA8ACF2),
-            comment: Ramp(0x5A5A61, 0x9B9BA2)),
+            keyword: Ramp(0xA626A4, 0xC678DD),
+            string: Ramp(0x1F7220, 0x98C379),
+            number: Ramp(0xAE3F00, 0xD8905A),
+            type: Ramp(0x885A01, 0xE5C07B),
+            function: Ramp(0x2859D7, 0x61AFEF),
+            comment: Ramp(0x62626A, 0x898E98)),
         faces: .geist,
         metrics: Metrics(
             cardRadius: 16, controlRadius: 12, floatRadius: 26,

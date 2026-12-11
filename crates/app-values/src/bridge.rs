@@ -170,5 +170,6 @@ pub enum ActResult {
     ReviewOutcome(ReviewOutcome),
     ReviewPage(Option<ReviewPage>),
     BlobRef(BlobRef),
+    TerminalOutcome(crate::TerminalOutcome),
     Err(String),
 }

@@ -140,6 +140,15 @@ private struct AppCommands: Commands {
             Button(model.toolsShown ? "Hide Tools" : "Show Tools") { model.place.changes.toggle() }
                 .keyboardShortcut("i", modifiers: [.option, .command])
                 .disabled(!ready || model.place.agent.flatMap { model.row($0) }.map { $0.native } ?? true)
+            Button(model.shownTool == .terminal && model.toolsShown ? "Hide Terminal" : "Terminal") {
+                if model.shownTool == .terminal, model.toolsShown {
+                    model.place.changes = false
+                } else {
+                    model.place.showTerminal()
+                }
+            }
+            .keyboardShortcut("`", modifiers: .control)
+            .disabled(!ready || model.chat?.model.terminals?.offered != true)
             Divider()
             Button("Agents") { model.place.surface = .agents }
                 .keyboardShortcut("1")

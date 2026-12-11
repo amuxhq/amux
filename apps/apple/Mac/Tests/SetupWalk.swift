@@ -233,6 +233,12 @@ final class ScratchDaemon {
         Self.run(Self.amux, ["server", "stop"], environment: environment)
     }
 
+    /// Stops the daemon and starts it again, as an update does.
+    func restart() {
+        stop()
+        Self.run(Self.amux, ["server", "start"], environment: environment)
+    }
+
     /// Two repositories in the home, and the session logs that say Codex
     /// ran in one two days ago and Claude Code in the other yesterday.
     private func seedSessions() throws -> [URL] {
@@ -319,6 +325,31 @@ final class Stage {
     func close() {
         window.contentView = nil
         window.close()
+    }
+
+    /// With `AMUX_MAC_CAPTURES` set, keeps a photograph of the window as it
+    /// stands there under `name`. Drawing a view into a bitmap leaves a
+    /// scrolling list and the glass blank, so the window is put past the
+    /// edge of every display, behind everything, and the window server
+    /// photographs it, as the storybook's captures are taken.
+    func keep(_ name: String) async throws {
+        guard let out = ProcessInfo.processInfo.environment["AMUX_MAC_CAPTURES"] else { return }
+        window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+        XCTAssertEqual(window.frame.origin.x, -20000, "the window stays past the edge of every display")
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(1200))
+        let photograph = unsafeBitCast(
+            dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
+            to: (@convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?).self)
+        let includingWindow: UInt32 = 1 << 3
+        let framing: UInt32 = 1 << 0 | 1 << 3
+        let image = try XCTUnwrap(
+            photograph(.null, includingWindow, UInt32(window.windowNumber), framing)?.takeRetainedValue())
+        let folder = URL(filePath: out)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+            .write(to: folder.appending(path: "\(name).png"))
     }
 }
 

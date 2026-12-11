@@ -1,0 +1,29 @@
+[package]
+name = "terminal"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "The terminal process: one shell, its emulator and its views"
+publish = false
+autotests = false
+
+[dependencies]
+agent-dir = { workspace = true }
+ghostty-vt = { workspace = true }
+os = { workspace = true }
+portable-pty = { workspace = true }
+prost = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+wire = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[lints]
+workspace = true

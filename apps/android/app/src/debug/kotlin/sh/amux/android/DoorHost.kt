@@ -16,6 +16,7 @@ import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
@@ -789,7 +790,7 @@ internal object DoorHost {
         val located = findByTag(identifier)
             ?: return DoorReply.Error("no element named $identifier")
         val target = findEditableNode(located.node)
-            ?: return DoorReply.Error("$identifier does not take text")
+            ?: return typeOnKeyboard(identifier, text)
         if (SemanticsProperties.Disabled in target.config) {
             return DoorReply.Error("$identifier is disabled")
         }
@@ -813,6 +814,22 @@ internal object DoorHost {
             }
         }
         return DoorReply.Error("failed to type into $identifier")
+    }
+
+    /**
+     * Types into what takes keys and holds no text, as a terminal does: each word and each
+     * Return goes to the focused view as the on-screen keyboard sends it.
+     */
+    private suspend fun typeOnKeyboard(identifier: String, text: String): DoorReply {
+        val typing = activityRef?.get()?.window?.currentFocus
+            ?.takeIf { it.onCheckIsTextEditor() }
+            ?.onCreateInputConnection(EditorInfo())
+            ?: return DoorReply.Error("$identifier does not take text")
+        for (line in text.split(Regex("(?<=\n)|(?=\n)")).filter { it.isNotEmpty() }) {
+            typing.commitText(line, 1)
+        }
+        awaitFrame()
+        return DoorReply.Ack
     }
 
     private suspend fun paste(identifier: String, text: String): DoorReply {
@@ -1196,6 +1213,7 @@ internal object DoorHost {
             is Route.Conversation -> "conversation"
             is Route.Review -> "review"
             is Route.File -> "file"
+            is Route.Terminal -> "terminal"
             is Route.Host -> "host"
             Route.Settled -> "settled"
             Route.Settings -> "settings"

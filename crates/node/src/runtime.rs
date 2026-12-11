@@ -160,6 +160,9 @@ pub struct Launch {
     /// wt's home for the workspaces experiment's wt trees; none for wt's own
     /// default, `$WT_HOME` or else `~/.wt`. Read when a profile opens.
     pub wt_home: Option<PathBuf>,
+    /// How long a terminal's command must have run for its end, with nobody
+    /// watching, to be pushed to the person's phones.
+    pub terminal_push_after_ms: u64,
 }
 
 /// The bytes of stored rows a profile keeps for the agents this host runs;
@@ -207,6 +210,7 @@ impl Default for Launch {
             experiments: settings::experiments::Enabled::none(),
             suspension: Default::default(),
             wt_home: None,
+            terminal_push_after_ms: crate::terminals::PUSH_AFTER_MS,
         }
     }
 }
@@ -527,6 +531,9 @@ pub struct ProfileRuntime {
     pub(crate) me: Weak<ProfileRuntime>,
     /// The network edge, once the profile is in service.
     edge: std::sync::OnceLock<Arc<crate::edge::Edge>>,
+    /// The terminals of this host's workspaces, from the first call that
+    /// needs them (the terminals experiment's).
+    terminals: std::sync::OnceLock<Arc<crate::terminals::Terminals>>,
     /// What the shell keeps of replication; the core keeps the rest.
     pub(crate) replicas: Mutex<crate::replicas::Replicas>,
     /// Replica blob files by last read, indexed at the first sweep.
@@ -854,6 +861,7 @@ impl ProfileRuntime {
             workspaces,
             me: me.clone(),
             edge: std::sync::OnceLock::new(),
+            terminals: std::sync::OnceLock::new(),
             replicas: Mutex::new(crate::replicas::Replicas::default()),
             replica_blobs: Mutex::new(None),
             hosts: watch::Sender::new(Vec::new()),
@@ -1038,6 +1046,28 @@ impl ProfileRuntime {
 
     pub(crate) fn offers(&self) -> &crate::offers::Offers {
         &self.offers
+    }
+
+    /// This profile's terminals: their folders swept, and the running ones
+    /// dialled, on the first call.
+    pub(crate) fn terminals(&self) -> Arc<crate::terminals::Terminals> {
+        self.terminals
+            .get_or_init(|| {
+                let (finished, heard) = tokio::sync::mpsc::unbounded_channel();
+                tokio::spawn(crate::terminals::push_finished(self.me.clone(), heard));
+                crate::terminals::Terminals::start(
+                    &self.dir,
+                    self.launch().install_path.clone(),
+                    Duration::from_millis(self.launch().terminal_push_after_ms),
+                    finished,
+                )
+            })
+            .clone()
+    }
+
+    /// This profile's terminals, if anything has needed them yet.
+    pub(crate) fn terminals_started(&self) -> Option<Arc<crate::terminals::Terminals>> {
+        self.terminals.get().cloned()
     }
 
     pub fn agent_dir(&self, id: AgentId) -> PathBuf {

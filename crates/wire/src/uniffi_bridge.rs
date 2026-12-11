@@ -222,6 +222,12 @@ pub enum SaidData {
     Died {
         detail: String,
     },
+    TerminalFinished {
+        terminal: String,
+        command: String,
+        exit_code: Option<i32>,
+        duration_ms: u64,
+    },
 }
 
 impl From<Wants> for WantsData {
@@ -280,6 +286,17 @@ uniffi::custom_type!(Said, SaidData, {
         Said::UsageLimit { resets_at_ms } => SaidData::UsageLimit { resets_at_ms },
         Said::Failed { message } => SaidData::Failed { message },
         Said::Died { detail } => SaidData::Died { detail },
+        Said::TerminalFinished {
+            terminal,
+            command,
+            exit_code,
+            duration_ms,
+        } => SaidData::TerminalFinished {
+            terminal,
+            command,
+            exit_code,
+            duration_ms,
+        },
     },
     try_lift: |data| Ok(match data {
         SaidData::Ask { key, wants, why, more } => Said::Ask {
@@ -292,5 +309,16 @@ uniffi::custom_type!(Said, SaidData, {
         SaidData::UsageLimit { resets_at_ms } => Said::UsageLimit { resets_at_ms },
         SaidData::Failed { message } => Said::Failed { message },
         SaidData::Died { detail } => Said::Died { detail },
+        SaidData::TerminalFinished {
+            terminal,
+            command,
+            exit_code,
+            duration_ms,
+        } => Said::TerminalFinished {
+            terminal,
+            command,
+            exit_code,
+            duration_ms,
+        },
     }),
 });

@@ -15,6 +15,7 @@ mod host {
     pub(super) mod files;
     pub(super) mod offers;
     pub(super) mod reviews;
+    pub(super) mod terminals;
 }
 mod local;
 mod peer;
@@ -45,6 +46,7 @@ pub(crate) fn routes(runtime: &Weak<ProfileRuntime>, entry: Entry) -> RoutesBuil
     host::changes::mount(&mut routes, runtime, entry);
     host::files::mount(&mut routes, runtime, entry);
     host::reviews::mount(&mut routes, runtime, entry);
+    host::terminals::mount(&mut routes, runtime, entry);
     if entry == Entry::Link {
         peer::mount(&mut routes, runtime);
     }

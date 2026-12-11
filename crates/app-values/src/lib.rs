@@ -5,11 +5,13 @@
 uniffi::setup_scaffolding!("amux_values");
 
 mod bridge;
+mod terminal;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
 pub use bridge::*;
 use serde::{Deserialize, Serialize};
+pub use terminal::*;
 use ui_state::{AgentKey, Connection, InputState, Key, PhaseView, Refusal};
 use ui_view::{
     AskCard, ChatAgents, ComposerView, ContextView, ControlsSummary, FleetView, HostGroup,
@@ -210,6 +212,13 @@ pub struct ChatDelta {
     /// back if nothing has been typed meanwhile.
     #[uniffi(default = None)]
     pub kept_draft: Option<Draft>,
+    /// The workspace's terminals, whole, when the list moved while the
+    /// chat follows it.
+    #[uniffi(default = None)]
+    pub terminals: Option<TerminalListView>,
+    /// What moved in the terminal open on the chat.
+    #[uniffi(default = None)]
+    pub terminal: Option<TerminalDelta>,
 }
 
 /// How the feed's row ids moved. An id never changes and rows never trade
@@ -328,6 +337,26 @@ pub enum DraftAttachment {
     /// Comments on a web page, whose screenshots were stored with put_blob
     /// first.
     Page(wire::PageReview),
+    /// A terminal's command, rows or screen, captured on the agent's host:
+    /// its text inline, or a stored file when long, with what the chat's
+    /// terminal card draws.
+    Terminal(TerminalAttachment),
+}
+
+/// A capture of a terminal, as a draft holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct TerminalAttachment {
+    /// The file name the agent sees: `cargo-output.txt`.
+    pub name: String,
+    /// The command it is of; empty for rows or a screen.
+    pub command: String,
+    pub exit_code: Option<i32>,
+    /// The text, when short enough to travel inline.
+    pub text: Option<String>,
+    /// The stored file, when not.
+    pub file: Option<BlobRef>,
+    /// The terminal's entry, as the attachment carries it.
+    pub card: Vec<u8>,
 }
 
 impl DraftAttachment {
@@ -341,6 +370,24 @@ impl DraftAttachment {
                 text: text.clone(),
             }),
             DraftAttachment::Page(page) => Of::Page(page.clone()),
+            DraftAttachment::Terminal(terminal) => {
+                let of = match (&terminal.file, &terminal.text) {
+                    (Some(file), _) => Of::File(file.clone()),
+                    (None, text) => Of::Text(wire::InlineText {
+                        name: terminal.name.clone(),
+                        text: text.clone().unwrap_or_default(),
+                    }),
+                };
+                let mut experimental = std::collections::BTreeMap::new();
+                experimental.insert(
+                    wire::experimental::TERMINAL_CAPTURE.version().to_owned(),
+                    terminal.card.clone(),
+                );
+                return wire::Attachment {
+                    of: Some(of),
+                    experimental,
+                };
+            }
         };
         wire::Attachment {
             of: Some(of),
@@ -352,6 +399,22 @@ impl DraftAttachment {
     /// with nothing in it.
     pub fn from_wire(attachment: &wire::Attachment) -> Option<DraftAttachment> {
         use wire::attachment::Of;
+        if let Some(capture) = wire::experimental::TERMINAL_CAPTURE.get(&attachment.experimental) {
+            let (name, text, file) = match attachment.of.as_ref()? {
+                Of::Text(inline) => (inline.name.clone(), Some(inline.text.clone()), None),
+                Of::File(blob) => (blob.name.clone(), None, Some(blob.clone())),
+                _ => return None,
+            };
+            return Some(DraftAttachment::Terminal(TerminalAttachment {
+                name,
+                command: capture.command,
+                exit_code: capture.exit_code,
+                text,
+                file,
+                card: attachment.experimental[wire::experimental::TERMINAL_CAPTURE.version()]
+                    .clone(),
+            }));
+        }
         Some(match attachment.of.as_ref()? {
             Of::Image(blob) => DraftAttachment::Image(blob.clone()),
             Of::File(blob) => DraftAttachment::File(blob.clone()),

@@ -1,6 +1,7 @@
 import AmuxCore
 import AmuxDesign
 import AmuxFeatures
+import AmuxTerminal
 import AmuxWords
 import PhotosUI
 import StoreKit
@@ -393,6 +394,8 @@ public struct Shell: View {
             ChatPage(agent: agent, router: router, stores: stores)
         case .changes(let agent):
             ChangesPage(agent: agent, router: router, stores: stores)
+        case .terminal(let agent, let id, _):
+            TerminalPageHost(agent: agent, terminal: id, router: router, stores: stores).id(route)
         case .file(let agent, let link):
             FilePageHost(agent: agent, link: link, router: router, stores: stores)
         case .paywall(let from):
@@ -454,6 +457,35 @@ private struct ChangesPage: View {
             session = model.openReviewPage()
         }
         .onDisappear { if session != nil { chat?.closeReviewPage() } }
+    }
+}
+
+/// A terminal of the agent's workspace, pushed over its chat, which stays
+/// open under it and carries its screen.
+private struct TerminalPageHost: View {
+    let agent: AgentKey
+    let terminal: String?
+    let router: Router
+    let stores: StoreBundle
+    @State private var chat: ChatModel?
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Group {
+            if let chat {
+                TerminalPage(surface: chat, terminal: terminal, openLink: open) { router.pop() }
+            } else {
+                PagePlaceholder(.waiting(String(localized: "Opening a terminal")), identifier: "terminal")
+            }
+        }
+        .onAppear { if chat == nil { chat = try? stores.chat(agent) } }
+    }
+
+    private func open(_ link: TerminalLink) {
+        switch link.kind {
+        case .url: if let url = URL(string: link.target) { openURL(url) }
+        case .path: router.open(.file(agent, FileLink(path: link.target, line: link.line)))
+        }
     }
 }
 
@@ -585,6 +617,8 @@ private struct ChatPage: View {
         listed = stores.fleet.row(agent) != nil
         do {
             model = try stores.chat(agent)
+            // The menu offers a terminal where the agent's device does.
+            model?.followTerminals()
         } catch {
             failure = error.description
         }
@@ -642,6 +676,7 @@ private struct ChatPage: View {
         case .open(let other): router.open(.conversation(other))
         case .openFile(let link): router.open(.file(agent, link))
         case .review: router.open(.changes(agent))
+        case .terminal: router.open(.terminal(agent))
         case .dictate:
             if let model { speech.toggle(model) }
         case .dictationSettings:

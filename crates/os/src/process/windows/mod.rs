@@ -663,7 +663,11 @@ pub(super) fn async_pipe(
     ))
 }
 
-pub(super) fn unblock_signals() {}
+pub(super) fn unblock_signals() {
+    // SAFETY: no handler is passed; this only clears the process's flag to
+    // ignore CTRL_C_EVENT.
+    unsafe { windows_sys::Win32::System::Console::SetConsoleCtrlHandler(None, 0) };
+}
 
 pub(super) fn exit_signal(_status: &std::process::ExitStatus) -> Option<i32> {
     None
@@ -1153,6 +1157,14 @@ impl ProcessRef {
         }
         wait::signalled(self.raw())?.await;
         Ok(())
+    }
+
+    pub(super) fn hang_up(&self) -> io::Result<()> {
+        self.kill()
+    }
+
+    pub(super) fn in_foreground(&self) -> Option<bool> {
+        None
     }
 
     pub(super) fn suspend(&self) -> io::Result<()> {

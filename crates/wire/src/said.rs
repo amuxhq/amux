@@ -96,6 +96,17 @@ pub enum Said {
     /// The process ended unexpectedly: pushed, never on a row, which has the
     /// exit from the inventory.
     Died { detail: String },
+    /// A long command in a terminal of the agent's workspace finished while
+    /// nobody watched it: pushed, never on a row. Under the terminals
+    /// experiment.
+    TerminalFinished {
+        /// The terminal, by its id.
+        terminal: String,
+        command: String,
+        /// None when the shell did not say.
+        exit_code: Option<i32>,
+        duration_ms: u64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

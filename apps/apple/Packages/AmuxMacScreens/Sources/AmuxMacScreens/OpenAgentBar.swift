@@ -11,15 +11,22 @@ public struct AgentActions {
     /// Opens a file the agent named in the File tab.
     public var openFile: @MainActor (FileLink) -> Void
     public var closeFile: @MainActor () -> Void
+    /// Opens the workspace's terminal in the tool window.
+    public var openTerminal: @MainActor () -> Void
+    /// Closes its tab, ending a terminal left idle at its prompt.
+    public var closeTerminal: @MainActor () -> Void
 
     public init(
         openChanges: @escaping @MainActor () -> Void = {}, openAgent: @escaping @MainActor (AgentKey) -> Void = { _ in },
-        openFile: @escaping @MainActor (FileLink) -> Void = { _ in }, closeFile: @escaping @MainActor () -> Void = {}
+        openFile: @escaping @MainActor (FileLink) -> Void = { _ in }, closeFile: @escaping @MainActor () -> Void = {},
+        openTerminal: @escaping @MainActor () -> Void = {}, closeTerminal: @escaping @MainActor () -> Void = {}
     ) {
         self.openChanges = openChanges
         self.openAgent = openAgent
         self.openFile = openFile
         self.closeFile = closeFile
+        self.openTerminal = openTerminal
+        self.closeTerminal = closeTerminal
     }
 }
 
@@ -32,16 +39,22 @@ public struct OpenAgentBar {
     public var family: FamilyHeader?
     /// The name of the file open in the File tab; nil when none is.
     public var file: String?
+    /// The workspace's terminals, when its device offers them.
+    public var terminals: TerminalListView?
+    /// The terminal on screen, for its tab.
+    public var terminal: TerminalItem?
     public var actions: AgentActions
 
     public init(
         branch: String? = nil, changes: ChangeTotals? = nil, family: FamilyHeader? = nil, file: String? = nil,
-        actions: AgentActions = AgentActions()
+        terminals: TerminalListView? = nil, terminal: TerminalItem? = nil, actions: AgentActions = AgentActions()
     ) {
         self.branch = branch
         self.changes = changes
         self.family = family
         self.file = file
+        self.terminals = terminals
+        self.terminal = terminal
         self.actions = actions
     }
 }

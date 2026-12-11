@@ -73,8 +73,10 @@ panel, repository tiles, rows, tabs, chips, cards).
   is on this Mac, then pins, settles, renames and deletes it. Rename and Delete ask in the window,
   whichever menu they came from.
 - **The tool window's tabs** stand on the title row over the tool column
-  while it is open: Review, and the file last opened from the chat, under
-  its name, with room for terminals and browsers as tabs later. The open tab
+  while it is open: Review, the file last opened from the chat, under its
+  name, and Terminal, with room for browsers as tabs later. Terminal is one
+  tab, whose pane's own bar switches between the workspace's terminals, so
+  four shells do not crowd out the other tools. The open tab
   is lifted on a faint fill with a hairline ring. Review's × closes the tool
   window; the file's closes the file, and the tool window with it when there
   is nothing else to show.

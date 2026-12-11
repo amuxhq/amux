@@ -61,6 +61,8 @@ paths to the `.md` files, so they work both here and on the site.
 - [Reviews](REVIEWS.md) — reviewing an agent's changes round by round: the experimental service, snapshots kept
   out of the repository, pinned git, comparisons, comments and where they sit, rounds closing as the agent takes
   them, what the agent reads, and the page every client draws.
+- [Terminals](TERMINALS.md) — shells in an agent's workspace, emulated on its device and drawn as a grid by every
+  client: the process, views and size, frames, captures for the chat, the push, and what was rejected.
 - [Supervisor](SUPERVISOR.md) — `amux supervise`, login items, stopping, updates and channels, overlap and
   rollback, keep-awake.
 

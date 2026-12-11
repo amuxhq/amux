@@ -1,0 +1,15 @@
+shell |  |  | 0,0,411,923
+chat |  |  | 0,0,411,923
+chat.feed |  |  | 0,118,411,673
+chat.empty | Nothing here yet. Write to the agent below to start. |  | 16,146,379,20
+chat.composer | Reply, $ sh ./check.sh · exit 3, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,795,387,94
+chat.field | Reply, $ sh ./check.sh · exit 3 | ⁠⁠ | 28,795,355,37
+chat.attach | Attach |  | 21,837,48,48
+chat.model | Chat Settings, claude-fake-1 · medium |  | 76,837,182,48
+chat.dictate | Dictate |  | 294,837,48,48
+chat.send | Send |  | 342,837,48,48
+chat.topBar | Back, builder, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
+nav.back | Back |  | 8,66,40,40
+chat.title | builder | builder | 56,62,299,48
+chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
+chat.more | More |  | 363,66,40,40

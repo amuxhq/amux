@@ -351,11 +351,13 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                         tabs: toolTabs, selected: toolTabs.firstIndex { $0.tool == shownTool } ?? 0,
                         select: { if $0 == .review { place.showReview() } else { place.tool = $0 } }
                     ) {
+                        terminalButton
                         toolToggle
                     }
                     .padding(.trailing, Self.toggleInset)
                 }
             } else {
+                terminalButton
                 toolToggle.padding(.trailing, Self.toggleInset)
             }
         }
@@ -374,20 +376,27 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     }
 
     /// The tools the open agent has: its review, unless it has no folder to
-    /// review, and the file opened from its chat. While both stand, the
-    /// review's tab has no close of its own: the tools toggle shuts both.
+    /// review, the file opened from its chat and the workspace's terminal.
+    /// Beside another, the review's tab has no close of its own: the tools
+    /// toggle shuts them all.
     private var toolTabs: [ToolTabItem] {
         let file = content.opened?.file
         var tabs: [ToolTabItem] = []
         if ownAgent != nil {
             let close: @MainActor () -> Void = { place.changes = false }
             tabs.append(ToolTabItem(
-                tool: .review, symbol: .review, title: "Review", counts: nil, close: file == nil ? close : nil))
+                tool: .review, symbol: .review, title: "Review", counts: nil, close: file == nil && !place.terminal ? close : nil))
         }
         if let file {
             tabs.append(ToolTabItem(
                 tool: .file, symbol: .fileText, title: file, counts: nil,
                 close: { content.opened?.actions.closeFile() }))
+        }
+        if place.terminal {
+            let item = content.opened?.terminal
+            tabs.append(ToolTabItem(
+                tool: .terminal, symbol: .terminal, title: item.map(TerminalWords.name) ?? "Terminal", counts: nil,
+                standing: .init(item), close: { content.opened?.actions.closeTerminal() }))
         }
         return tabs
     }
@@ -395,10 +404,29 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// The room the window's buttons, the sidebar toggle and history take.
     private static var leftCluster: CGFloat { Metrics.windowButtons + 3 * 28 + 2 * 6 + 8 }
 
+    /// Opens the workspace's terminal; gone while its tab shows, and where
+    /// the agent's device offers none.
+    @ViewBuilder private var terminalButton: some View {
+        if content.opened?.terminals?.offered == true, !(inspecting && shownTool == .terminal) {
+            // A command left running, its view closed, is in view here.
+            let running = content.opened?.terminals?.terminals.first { $0.state == .running }
+            BarButton(
+                symbol: .terminal, help: running.map { "\($0.command) is running (⌃`)" } ?? "Terminal (⌃`)"
+            ) {
+                content.opened?.actions.openTerminal()
+            }
+            .overlay(alignment: .topTrailing) {
+                if running != nil {
+                    Circle().fill(Palette.accent).frame(width: 6, height: 6).padding(4)
+                }
+            }
+        }
+    }
+
     /// Shows or hides the tool window; while it is hidden, the open agent's
     /// change counts ride on it, so what the window would show is in view.
     @ViewBuilder private var toolToggle: some View {
-        if ownAgent != nil || content.opened?.file != nil {
+        if ownAgent != nil || content.opened?.file != nil || place.terminal {
             Button {
                 place.changes.toggle()
             } label: {

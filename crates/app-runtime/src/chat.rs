@@ -17,10 +17,30 @@ use wire::{BlobRef, GetChangesResponse, send_input_response};
 use crate::coalesce::{Coalescer, WakeFn};
 use crate::delta::Sent;
 use crate::review::ReviewSession;
+use crate::terminal::{TerminalSession, TerminalsFollow, reaching};
 use crate::values::{
     ActOutcome, AskMoved, ChatDelta, ChatFrame, CommandOutcome, Draft, LiveMoved, PageOutcome,
     ProviderLabel, ReviewChange, ReviewOutcome, SendOutcome,
 };
+
+/// The terminal open on a chat, or on its way.
+#[derive(Default)]
+struct OpenTerminal {
+    session: Option<Arc<TerminalSession>>,
+    /// Opens and closes so far: an open that finds another has come since
+    /// shows nothing.
+    asked: u64,
+    /// What was typed while the terminal asked for is on its way.
+    early: Option<Vec<crate::values::TerminalKeyPress>>,
+    /// The view's size and appearance, whatever is open.
+    size: wire::experimental::TerminalSize,
+    dark: bool,
+    /// The terminal last left without closing it, which closing its tab
+    /// still ends.
+    left: Option<String>,
+    /// The last thing asked was to close, on purpose.
+    closed: bool,
+}
 
 /// An open chat. The host hears what moved as [`ChatDelta`]s: the feed's
 /// splices, the rows that changed, and the views around them, each only
@@ -52,6 +72,10 @@ pub struct Chat {
     sent: Mutex<Option<Sent>>,
     /// The review page open on the chat.
     review: Mutex<Option<Arc<ReviewSession>>>,
+    /// The workspace's terminals, while a list on the chat shows them.
+    terminals: Mutex<Option<Arc<TerminalsFollow>>>,
+    /// The terminal open on the chat.
+    terminal: Mutex<OpenTerminal>,
 }
 
 impl Chat {
@@ -134,6 +158,8 @@ impl Chat {
             kept: Arc::new(Mutex::new(Kept::Reading)),
             sent: Mutex::new(None),
             review: Mutex::new(None),
+            terminals: Mutex::new(None),
+            terminal: Mutex::default(),
         })
     }
 
@@ -370,6 +396,12 @@ impl Chat {
         self.changes.take();
         let mut opening = self.moved(sent, true, &[]);
         opening.review = self.review_page().and_then(|review| review.hand_over(true));
+        opening.terminals = self
+            .terminals_followed()
+            .and_then(|list| list.hand_over(true));
+        opening.terminal = self
+            .terminal()
+            .and_then(|terminal| terminal.hand_over(true));
         opening
     }
 
@@ -384,6 +416,12 @@ impl Chat {
         delta.review = self
             .review_page()
             .and_then(|review| review.hand_over(false));
+        delta.terminals = self
+            .terminals_followed()
+            .and_then(|list| list.hand_over(false));
+        delta.terminal = self
+            .terminal()
+            .and_then(|terminal| terminal.hand_over(false));
         let moved = delta.keys.is_some()
             || !delta.rows.is_empty()
             || delta.frame.is_some()
@@ -393,7 +431,9 @@ impl Chat {
             || delta.settings.is_some()
             || delta.agents.is_some()
             || delta.review.is_some()
-            || delta.kept_draft.is_some();
+            || delta.kept_draft.is_some()
+            || delta.terminals.is_some()
+            || delta.terminal.is_some();
         moved.then_some(delta)
     }
 
@@ -461,6 +501,8 @@ impl Chat {
             agents: sent.agents(views.agents),
             review: None,
             kept_draft: self.kept_draft_once(),
+            terminals: None,
+            terminal: None,
         }
     }
 
@@ -549,6 +591,224 @@ impl Chat {
     /// delta carries it again.
     pub fn close_review(&self) {
         drop(self.review.lock().unwrap().take());
+    }
+
+    /// A wake for something the chat holds open, which moves in its
+    /// deltas.
+    fn holder_wake(self: &Arc<Self>) -> crate::coalesce::WakeFn {
+        let watched = Arc::downgrade(self);
+        Arc::new(move || {
+            if let Some(chat) = watched.upgrade() {
+                chat.changes.push(Vec::new(), false, true);
+            }
+        })
+    }
+
+    /// Follows the workspace's terminals, for a list on the chat; the list
+    /// moves in the chat's deltas until it is let go.
+    pub fn follow_terminals(self: &Arc<Self>) {
+        let mut terminals = self.terminals.lock().unwrap();
+        if terminals.is_none() {
+            *terminals = Some(TerminalsFollow::start(
+                self.session.terminals(),
+                self.holder_wake(),
+            ));
+        }
+    }
+
+    /// Stops following the workspace's terminals.
+    pub fn unfollow_terminals(&self) {
+        drop(self.terminals.lock().unwrap().take());
+    }
+
+    fn terminals_followed(&self) -> Option<Arc<TerminalsFollow>> {
+        self.terminals.lock().unwrap().clone()
+    }
+
+    /// The terminal open on the chat.
+    pub fn terminal(&self) -> Option<Arc<TerminalSession>> {
+        self.terminal.lock().unwrap().session.clone()
+    }
+
+    /// A key typed at the open terminal, or at one on its way, which gets
+    /// it once open.
+    pub fn press_terminal(&self, press: crate::values::TerminalKeyPress) {
+        let session = {
+            let mut open = self.terminal.lock().unwrap();
+            if let Some(early) = &mut open.early {
+                early.push(press);
+                return;
+            }
+            open.session.clone()
+        };
+        if let Some(session) = session {
+            session.press(press);
+        }
+    }
+
+    /// The terminal's view changed size, with one open or on its way.
+    pub fn resize_terminal(&self, cols: u32, rows: u32) {
+        let session = {
+            let mut open = self.terminal.lock().unwrap();
+            open.size = wire::experimental::TerminalSize { cols, rows };
+            open.session.clone()
+        };
+        if let Some(session) = session {
+            session.resize(cols, rows);
+        }
+    }
+
+    /// The app's appearance flipped, with a terminal open or on its way.
+    pub fn terminal_appearance(&self, dark: bool) {
+        let session = {
+            let mut open = self.terminal.lock().unwrap();
+            open.dark = dark;
+            open.session.clone()
+        };
+        if let Some(session) = session {
+            session.appearance(dark);
+        }
+    }
+
+    /// Opens a terminal on the chat at the view's size: `id`, or with none
+    /// the one used last, or a new one when there is none or `new` asks.
+    /// The terminal open before is left at once, not closed. One asked for
+    /// and then left, or overtaken by another, is never shown.
+    pub async fn open_terminal(
+        self: &Arc<Self>,
+        id: Option<String>,
+        new: bool,
+        cols: u32,
+        rows: u32,
+        dark: bool,
+    ) -> crate::values::TerminalOutcome {
+        use crate::values::TerminalOutcome;
+        let terminals = self.session.terminals();
+        let size = wire::experimental::TerminalSize { cols, rows };
+        let (asked, before) = {
+            let mut open = self.terminal.lock().unwrap();
+            open.asked += 1;
+            open.size = size;
+            open.dark = dark;
+            open.early = Some(Vec::new());
+            open.left = None;
+            open.closed = false;
+            let before = open.session.take();
+            (open.asked, before.map(|session| session.id().to_owned()))
+        };
+        let opened = self.find_terminal(&terminals, id, new, size).await;
+        let mut open = self.terminal.lock().unwrap();
+        if open.asked != asked {
+            if let (Ok(id), true) = (opened, open.closed) {
+                self.close_left(&open, id);
+            }
+            return TerminalOutcome::Done;
+        }
+        let early = open.early.take().unwrap_or_default();
+        let (id, early, outcome) = match (opened, before) {
+            (Ok(id), _) => (id, early, TerminalOutcome::Done),
+            // Back to the one open before; what was typed was not for it.
+            (Err(error), Some(before)) => (before, Vec::new(), crate::terminal::failure(&error)),
+            (Err(error), None) => return crate::terminal::failure(&error),
+        };
+        let session =
+            TerminalSession::open(terminals, id, open.size, open.dark, self.holder_wake());
+        for press in early {
+            session.press(press);
+        }
+        open.session = Some(session);
+        drop(open);
+        self.changes.push(Vec::new(), false, true);
+        outcome
+    }
+
+    /// Ends a terminal no view here shows any more, if it waits at its
+    /// prompt and no other device views it.
+    fn close_left(&self, open: &OpenTerminal, id: String) {
+        tokio::spawn(crate::terminal::close_left(
+            self.session.terminals(),
+            id,
+            open.size,
+            open.dark,
+        ));
+    }
+
+    /// The terminal an open is for, made when it is a new one.
+    async fn find_terminal(
+        &self,
+        terminals: &client::terminals::AgentTerminals,
+        id: Option<String>,
+        new: bool,
+        size: wire::experimental::TerminalSize,
+    ) -> Result<String, client::RpcError> {
+        let create = || {
+            reaching(|| {
+                let terminals = terminals.clone();
+                async move { terminals.create(Some(size)).await }
+            })
+        };
+        match (id, new) {
+            (Some(id), false) => Ok(id),
+            (_, true) => Ok(create().await?.id),
+            (None, false) => {
+                let used = match self.terminals_followed().and_then(|list| list.list()) {
+                    Some(list) => list
+                        .terminals
+                        .iter()
+                        .filter(|item| item.state != crate::values::TerminalRunState::Exited)
+                        .max_by_key(|item| item.used_at_ms)
+                        .map(|item| item.id.clone()),
+                    None => crate::terminal::used_last(
+                        &reaching(|| crate::terminal::read_list(terminals.clone())).await?,
+                    ),
+                };
+                match used {
+                    Some(id) => Ok(id),
+                    None => Ok(create().await?.id),
+                }
+            }
+        }
+    }
+
+    /// Leaves the terminal open on the chat, or on its way. `on_purpose`
+    /// (its tab closed, not the app backgrounded) ends it too when it waits
+    /// at its prompt and no other device views it; so does closing the tab
+    /// of one left earlier, as another tab was chosen.
+    pub fn close_terminal(&self, on_purpose: bool) {
+        let mut open = self.terminal.lock().unwrap();
+        open.asked += 1;
+        open.early = None;
+        open.closed = on_purpose;
+        match (open.session.take(), on_purpose) {
+            (Some(terminal), true) => {
+                if !terminal.close() {
+                    self.close_left(&open, terminal.id().to_owned());
+                }
+            }
+            (Some(terminal), false) => open.left = Some(terminal.id().to_owned()),
+            (None, true) => {
+                if let Some(left) = open.left.take() {
+                    self.close_left(&open, left);
+                }
+            }
+            (None, false) => {}
+        }
+    }
+
+    /// Ends a terminal, killing what runs in it.
+    pub async fn end_terminal(&self, id: &str) -> crate::values::TerminalOutcome {
+        match self.session.terminals().end(id).await {
+            Ok(_) => crate::values::TerminalOutcome::Done,
+            Err(error) => crate::terminal::failure(&error),
+        }
+    }
+
+    /// Names a terminal; an empty name gives it back its derived one.
+    pub async fn rename_terminal(&self, id: &str, name: &str) -> crate::values::TerminalOutcome {
+        match self.session.terminals().rename(id, name).await {
+            Ok(_) => crate::values::TerminalOutcome::Done,
+            Err(error) => crate::terminal::failure(&error),
+        }
     }
 
     /// Makes `changes` to the agent's review, all of them or none: on the
@@ -830,6 +1090,8 @@ impl Drop for Chat {
     fn drop(&mut self) {
         self.watcher.abort();
         self.close_review();
+        self.unfollow_terminals();
+        self.close_terminal(false);
         if let Some(fleet) = self.fleet.upgrade() {
             fleet.close(&self.agent);
         }

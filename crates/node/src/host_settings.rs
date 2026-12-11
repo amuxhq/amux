@@ -750,7 +750,8 @@ mod tests {
             [
                 ("workspaces", "workspaces/1", false),
                 ("suspension", "suspension/1", false),
-                ("reviews", "reviews/1", false)
+                ("reviews", "reviews/1", false),
+                ("terminals", "terminals/1", false)
             ]
         );
         assert!(wire.experiments.iter().all(|e| !e.description.is_empty()));
@@ -795,10 +796,13 @@ mod tests {
         };
         // Started with neither, both are being applied; with one, the other.
         // The one left off and not running is not being applied.
-        assert_eq!(applying(&[]), [(true, true), (true, true), (false, false)]);
+        assert_eq!(
+            applying(&[]),
+            [(true, true), (true, true), (false, false), (false, false)]
+        );
         assert_eq!(
             applying(&[&settings::experiments::SUSPENSION]),
-            [(true, true), (true, false), (false, false)]
+            [(true, true), (true, false), (false, false), (false, false)]
         );
         let both = [
             &settings::experiments::WORKSPACES,
@@ -806,7 +810,7 @@ mod tests {
         ];
         assert_eq!(
             applying(&both),
-            [(true, false), (true, false), (false, false)]
+            [(true, false), (true, false), (false, false), (false, false)]
         );
 
         // Off again; the name this build does not know stays.

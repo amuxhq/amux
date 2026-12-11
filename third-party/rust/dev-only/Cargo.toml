@@ -24,10 +24,9 @@ doctest = false
 [dependencies]
 portable-pty = { workspace = true }
 proptest = { workspace = true }
-vt100 = { workspace = true }
 
 [package.metadata.cargo-shear]
-ignored = ["portable-pty", "proptest", "vt100"]
+ignored = ["portable-pty", "proptest"]
 
 [lints]
 workspace = true

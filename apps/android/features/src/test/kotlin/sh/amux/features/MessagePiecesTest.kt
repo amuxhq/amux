@@ -7,6 +7,7 @@ import sh.amux.uiview.AttachmentView
 import sh.amux.uiview.Markdown
 import sh.amux.uiview.ProseBlock
 import sh.amux.uiview.ProsePart
+import sh.amux.uiview.TerminalCard
 import sh.amux.wire.BlobRef
 import sh.amux.wire.ByteKey
 
@@ -69,6 +70,27 @@ class MessagePiecesTest {
 
         assertEquals(3, pieces.size)
         assertEquals(MessagePiece.Paste("a\nb\nc"), pieces[1])
+    }
+
+    @Test
+    fun aTerminalsOutputStandsWhereItWasSent() {
+        val output = AttachmentView.Terminal(
+            TerminalCard(
+                name = "cargo-output.txt",
+                command = "cargo test",
+                exitCode = 101,
+                durationMs = null,
+                cwd = "",
+                text = "FAILED",
+                file = null,
+                tail = emptyList(),
+            ),
+        )
+        val pieces = messagePieces(listOf(text("Why "), ProsePart.Attachment(output), text(" does it fail?")))
+
+        assertEquals(3, pieces.size)
+        assertEquals(MessagePiece.Terminal(output), pieces[1])
+        assertEquals("output in the message opens in its card", false, opensAttachment(output))
     }
 
     @Test

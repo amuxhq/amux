@@ -196,16 +196,28 @@ fn is_volatile(identifier: &str, named: &[&str]) -> bool {
     identifier.ends_with(VOLATILE) || named.contains(&identifier)
 }
 
-/// What is drawn, without the tab roots a pushed page covers: they are
-/// still laid out underneath, where nobody can see them, and keep changing
-/// (a fleet re-sorting behind a chat).
+/// What is drawn, without what a pushed page covers: the tab roots, and the
+/// chat under a terminal. They are still laid out underneath, where nobody
+/// can see them, and keep changing (a fleet re-sorting behind a chat, a
+/// chat's changes being counted behind a terminal).
 fn uncovered(elements: &[Value]) -> Vec<Value> {
-    let paged = paged(elements);
+    let covered = covered(elements);
     elements
         .iter()
-        .filter(|element| !(paged && tab_root(identifier(element))))
+        .filter(|element| !covered(identifier(element)))
         .cloned()
         .collect()
+}
+
+/// Whether a page of `elements` covers the one a name is drawn in.
+fn covered(elements: &[Value]) -> impl Fn(&str) -> bool + use<> {
+    let paged = paged(elements);
+    let terminal = elements
+        .iter()
+        .any(|element| identifier(element) == "terminal");
+    move |name| {
+        (paged && tab_root(name)) || (terminal && (name == "chat" || name.starts_with("chat.")))
+    }
 }
 
 /// Whether a page pushed over a tab is drawn, hiding the tab's root.
@@ -371,7 +383,7 @@ impl Drawn {
     /// What the app's door reported: the elements of a tab not showing, or
     /// of the tab a pushed page covers, are drawn but not seen.
     pub(crate) fn on(elements: &[Value], screen: Option<&str>) -> Drawn {
-        let paged = paged(elements);
+        let covered = covered(elements);
         let mut named: Vec<(String, Value)> = Vec::new();
         let mut seen = Vec::new();
         for element in elements {
@@ -383,7 +395,7 @@ impl Drawn {
                 name = format!("{base}#{count}");
             }
             named.push((name, element.clone()));
-            seen.push(!(paged && tab_root(base)) && on_screen(base, screen));
+            seen.push(!covered(base) && on_screen(base, screen));
         }
         Drawn { named, seen }
     }
@@ -703,6 +715,9 @@ impl PhoneJourney {
             .env("TMP", scratch)
             .env("TEMP", scratch)
             .env("AMUX_TEST_DISCOVERY_MODE", "disabled")
+            // Terminals run one shell on every Mac, not this one's.
+            .env("SHELL", "/bin/zsh")
+            .env("ZDOTDIR", root.join("journeys/fixtures/shell"))
             .env("RUST_LOG", rust_log())
             .env(net_harness::PREBUILT_ENV, binaries.dir())
             .stdout(Stdio::piped())
@@ -1230,6 +1245,19 @@ impl Driver for PhoneJourney {
     fn quit(&mut self) -> Result<(), String> {
         PhoneJourney::quit(self)
     }
+    fn leave_and_return(&mut self, while_away: Duration) -> Result<(), String> {
+        simctl(
+            &["launch", &self.udid, "com.apple.Preferences"],
+            Duration::from_secs(60),
+        )?;
+        self.app(json!({"kind": "awaitBackground", "seconds": 20}))?;
+        std::thread::sleep(while_away);
+        simctl(&["launch", &self.udid, BUNDLE_ID], Duration::from_secs(60))?;
+        self.record
+            .actions
+            .push(format!("{while_away:?} behind another app"));
+        Ok(())
+    }
     fn app_within(&self, request: Value, timeout: Duration) -> Result<Value, AppError> {
         ask(self.door(), &request, timeout)
     }
@@ -1700,6 +1728,12 @@ pub(crate) mod tests {
             .map(|e| identifier(e).to_owned())
             .collect();
         assert_eq!(left, ["chat"]);
+        let under = covered(&[
+            json!({"identifier": "chat"}),
+            json!({"identifier": "terminal"}),
+        ]);
+        assert!(under("chat") && under("chat.more"));
+        assert!(!under("terminal") && !under("terminal.more"));
         assert!(on_screen("home.row.x", Some("agents")));
         assert!(!on_screen("home.row.x", Some("hosts")));
         assert!(on_screen("chat.field", Some("hosts")));

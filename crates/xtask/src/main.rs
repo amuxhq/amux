@@ -125,6 +125,7 @@ const INTERNAL_PROTO_FILES: &[&str] = &[
     "amux/dump/session.proto",
     "amux/experimental/reviews.proto",
     "amux/experimental/suspension.proto",
+    "amux/experimental/terminals.proto",
     "amux/experimental/workspaces.proto",
 ];
 

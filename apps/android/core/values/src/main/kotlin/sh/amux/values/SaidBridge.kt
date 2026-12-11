@@ -18,6 +18,12 @@ fun liftSaid(data: SaidData): PushSaid = when (data) {
     is SaidData.UsageLimit -> PushSaid.UsageLimit(resetsAtMs = data.resetsAtMs)
     is SaidData.Failed -> PushSaid.Failed(message = data.message)
     is SaidData.Died -> PushSaid.Died(detail = data.detail)
+    is SaidData.TerminalFinished -> PushSaid.TerminalFinished(
+        terminal = data.terminal,
+        command = data.command,
+        exitCode = data.exitCode,
+        durationMs = data.durationMs.toLong(),
+    )
 }
 
 fun lowerSaid(said: PushSaid): SaidData = when (said) {
@@ -31,6 +37,12 @@ fun lowerSaid(said: PushSaid): SaidData = when (said) {
     is PushSaid.UsageLimit -> SaidData.UsageLimit(resetsAtMs = said.resetsAtMs)
     is PushSaid.Failed -> SaidData.Failed(message = said.message)
     is PushSaid.Died -> SaidData.Died(detail = said.detail)
+    is PushSaid.TerminalFinished -> SaidData.TerminalFinished(
+        terminal = said.terminal,
+        command = said.command,
+        exitCode = said.exitCode,
+        durationMs = said.durationMs.toULong(),
+    )
 }
 
 private fun liftWants(data: WantsData): Wants = when (data) {

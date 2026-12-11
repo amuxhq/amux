@@ -113,6 +113,8 @@ public enum ChatAction: Equatable, Sendable {
     case openFile(FileLink)
     /// The agent's uncommitted changes, from the header's changes chip.
     case review
+    /// The workspace's terminals, from the header's menu.
+    case terminal
     /// Start or stop dictating into the draft.
     case dictate
     /// Dictation was refused: open the app's page in Settings.
@@ -547,6 +549,9 @@ public struct ChatScreen: View {
         return Menu {
             Button { choose { openPage() } } label: {
                 Label("Agent Info", icon: .info)
+            }
+            if model.terminals?.offered == true {
+                Button { choose { actions(.terminal) } } label: { Label("Terminal", icon: .terminal) }
             }
             Button { choose { showing = .rename } } label: { Label("Rename", icon: .pencil) }
             if !subject.native {

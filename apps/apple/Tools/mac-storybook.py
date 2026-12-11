@@ -24,6 +24,7 @@ MAC = ROOT / "apps/apple/Mac"
 WATCHED = [
     MAC / "Storybook",
     ROOT / "apps/apple/Packages/AmuxMacScreens",
+    ROOT / "apps/apple/Packages/AmuxCore/Sources/AmuxTerminal",
     ROOT / "apps/apple/Packages/AmuxCore/Sources/AmuxWords",
     ROOT / "apps/apple/BUCK",
     LIST,

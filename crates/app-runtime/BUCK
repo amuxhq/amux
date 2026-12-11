@@ -3,6 +3,9 @@ load("//build:rust.bzl", "amux_rust_library", "amux_rust_test", "cargo_deps")
 DEPS = cargo_deps()
 
 TEST_DEPS = [
+    "//crates/agent-dir:agent-dir",
+    "//crates/terminal:terminal",
+    "//third-party/rust:tempfile",
     "//crates/models:models",
     "//crates/provider-fakes:provider-fakes",
     "//crates/net-harness:net-harness",

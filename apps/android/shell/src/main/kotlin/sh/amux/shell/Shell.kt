@@ -227,6 +227,12 @@ fun Shell(
                         stores = stores,
                         router = router,
                     )
+                    is Route.Terminal -> TerminalRoute(
+                        agent = route.agent,
+                        asked = route.id,
+                        stores = stores,
+                        router = router,
+                    )
                     is Route.Host -> HostRoute(
                         host = route.host,
                         stores = stores,

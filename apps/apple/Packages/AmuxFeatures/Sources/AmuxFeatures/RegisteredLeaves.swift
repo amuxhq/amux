@@ -81,4 +81,9 @@ public enum RegisteredLeaves: String, CaseIterable, Sendable {
     /// wrapped line above the one it opens on. The leaf is one text view
     /// that lays out what it shows and draws its own line numbers.
     case fileLines
+    /// Built on an argument rather than a measurement: a terminal takes every
+    /// key as it is typed, tells a tap from a hold, a scroll and a pinch on
+    /// one grid of cells, and draws a screen that changes many times a
+    /// second. SwiftUI takes text only through a text field.
+    case terminalGridView
 }

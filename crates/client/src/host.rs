@@ -112,6 +112,12 @@ impl Agent {
         crate::reviews::AgentReviews::new(self.to.clone(), self.id_owned())
     }
 
+    /// The terminals of the agent's workspace, under the terminals
+    /// experiment.
+    pub fn terminals(&self) -> crate::terminals::AgentTerminals {
+        crate::terminals::AgentTerminals::new(self.to.clone(), self.id_owned())
+    }
+
     /// Input for the agent's interpreter, answered with its verdict.
     pub async fn send_input(&self, input: Input) -> Result<SendInputResponse, RpcError> {
         let request = wire::SendInputRequest {

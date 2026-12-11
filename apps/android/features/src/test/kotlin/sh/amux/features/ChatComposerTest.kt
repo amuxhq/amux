@@ -2,6 +2,7 @@ package sh.amux.features
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
@@ -487,11 +488,12 @@ class ChatComposerTest {
         }
     }
 
-    /** The field's words, each chip's character taken out. */
+    /** The field's words, each chip's character and the joiners around it taken out. */
     private fun fieldShows(words: String) {
         composeRule.onNodeWithTag(ChatComposerTags.INPUT_FIELD).assert(
             SemanticsMatcher("shows \"$words\"") { node ->
-                node.config.getOrNull(SemanticsProperties.EditableText)?.text?.filterNot { it in DraftField.FIRST_MARK..DraftField.LAST_MARK } == words
+                node.config.getOrNull(SemanticsProperties.EditableText)?.text
+                    ?.filterNot { it in DraftField.FIRST_MARK..DraftField.LAST_MARK || it == DraftField.JOINER } == words
             },
         )
     }
@@ -588,6 +590,30 @@ class ChatComposerTest {
         composeRule.runOnIdle { field.state.undoState.undo() }
         composeRule.waitForIdle()
         assertEquals("the same attachment is back where it was", withChip, handed.last())
+    }
+
+    @Test
+    fun aChipAloneHasALineAsTallAsWordsHave() {
+        val blob = BlobRef(hash = ByteKey.of(4, 5), name = "screenshot.png", mime = "image/png", size = 512_000uL)
+        val chip = DraftPart.Attachment(DraftAttachment.Image(blob))
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                Column {
+                    for ((tag, draft) in listOf("words" to draftOf("now"), "chip" to Draft(listOf(chip)))) {
+                        DraftTextField(
+                            field = rememberDraftField(draft, 0, { false }, {}),
+                            images = emptyMap(),
+                            placeholder = "Message",
+                            style = AmuxTheme.typography.body,
+                            outputTransformation = null,
+                            modifier = Modifier.testTag(tag),
+                        )
+                    }
+                }
+            }
+        }
+        val height = { tag: String -> composeRule.onNodeWithTag(tag).fetchSemanticsNode().size.height }
+        assertEquals(height("words"), height("chip"))
     }
 
     @Test

@@ -95,6 +95,14 @@ struct AppWindow: View {
                     file: file, open: agentActions(agent).openFile,
                     here: model.isLocal(agent)
                         ? .init(edit: { model.openInEditor($0) }, reveal: { model.reveal($0) }) : nil)
+            } else if model.shownTool == .terminal {
+                TerminalPane(surface: chat.model, focus: $model.place.focusingTerminal) { link in
+                    switch link.kind {
+                    case .url: if let url = URL(string: link.target) { NSWorkspace.shared.open(url) }
+                    case .path: agentActions(agent).openFile(FileLink(path: link.target, line: link.line))
+                    }
+                }
+                .id(agent)
             } else {
                 ChangesPane(chat: chat)
             }
@@ -116,6 +124,11 @@ struct AppWindow: View {
             closeFile: {
                 model.chat?.closeFile()
                 model.place.closedFile()
+            },
+            openTerminal: { model.place.showTerminal() },
+            closeTerminal: {
+                model.chat?.model.closeTerminal()
+                model.place.closedTerminal()
             })
     }
 
@@ -152,7 +165,8 @@ struct AppWindow: View {
         guard model.place.surface == .agents, let agent = model.place.agent else { return nil }
         return OpenAgentBar(
             branch: model.chat?.frame?.git?.branch, changes: model.chat?.changes, family: model.family(agent),
-            file: model.chat?.file?.name, actions: agentActions(agent))
+            file: model.chat?.file?.name, terminals: model.chat?.model.terminals,
+            terminal: model.chat?.model.terminalOnScreen, actions: agentActions(agent))
     }
 
     private var actions: MainActions {

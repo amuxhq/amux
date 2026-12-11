@@ -60,6 +60,7 @@ pub(crate) fn shared<D: Driver>() -> Vec<(&'static str, Tell<D>)> {
         ("account-sign-in", account_sign_in),
         ("one-tap-sign-in", one_tap_sign_in),
         ("report", report),
+        ("terminal", terminal),
         ("accessibility", accessibility),
     ]
 }
@@ -1493,6 +1494,103 @@ pub(super) fn open_settled<D: Driver>(journey: &mut D, agent: &str) -> Result<()
         "the Settled page",
     )?;
     Ok(())
+}
+
+/// A terminal in the agent's workspace: what is typed reaches the shell as
+/// it is typed, a failed command goes into the chat, and the screen is the
+/// same after the app was away.
+fn terminal<D: Driver>(journey: &mut D) -> Proved {
+    let work = journey.ready().root.join("desk/work");
+    review_repository(&work)?;
+    std::fs::write(
+        work.join("check.sh"),
+        "printf 'case one \\033[32mok\\033[0m\\ncase two \\033[31mFAILED\\033[0m\\n'\nexit 3\n",
+    )
+    .map_err(|error| error.to_string())?;
+
+    journey.launch(Launch::plain())?;
+    pair_by_code(journey, "desk")?;
+    open_agent(journey, "builder")?;
+    journey.tap("chat.more")?;
+    journey.choose("Terminal")?;
+    let shows = |drawn: &Drawn, text: &str| drawn.value("terminal.grid").contains(text);
+    journey.wait(
+        |drawn| shows(drawn, "work $"),
+        "a prompt in the agent's folder",
+    )?;
+
+    // The shell's own grey suggestion, taken with the row's arrow.
+    journey.type_text("terminal.grid", "git sta")?;
+    journey.wait(
+        |drawn| shows(drawn, "git status --short"),
+        "the shell's suggestion",
+    )?;
+    journey.screen("terminal-suggestion", &[])?;
+    journey.tap("terminal.key.right")?;
+    journey.type_text("terminal.grid", "\n")?;
+    journey.wait(|drawn| shows(drawn, " M deploy.sh"), "what git says")?;
+
+    journey.type_text("terminal.grid", "sh ./check.sh\n")?;
+    journey.wait(|drawn| shows(drawn, "case two FAILED"), "the failed check")?;
+    journey.screen("terminal-failed", &[])?;
+
+    // Behind another app for longer than iOS lets a link live.
+    let before = journey.elements()?.value("terminal.grid").to_owned();
+    journey.leave_and_return(Duration::from_secs(10))?;
+    journey.wait(
+        |drawn| !labelled(drawn, "Reconnecting…") && drawn.value("terminal.grid") == before,
+        "the same screen, connected again",
+    )?;
+
+    // The failed command, into the composer, and then to the agent.
+    journey.perform("terminal.grid", "Send “sh ./check.sh” to Chat")?;
+    journey.wait(
+        |drawn| drawn.has("chat.field") && labelled(drawn, "$ sh ./check.sh"),
+        "the command in the composer",
+    )?;
+    journey.screen("terminal-in-composer", &[])?;
+    journey.type_text("chat.field", "Why does this fail?")?;
+    journey.wait(|drawn| drawn.enabled("chat.send"), "the message ready")?;
+    journey.tap("chat.send")?;
+    journey.wait(
+        |drawn| labelled(drawn, "The check fails on its second case"),
+        "the agent's answer",
+    )?;
+    // The agent reads its folder's changes as the turn ends.
+    journey.wait_for(&["chat.changes"])?;
+    journey.screen("terminal-card", &[])?;
+    let received = journey.provider_input("builder", "what the agent read")?;
+    if !received.iter().any(|line| line.contains("case two FAILED")) {
+        return Err(format!("the agent was not sent the output: {received:?}"));
+    }
+
+    // Opened again, it is the same shell, and still takes what is typed.
+    journey.tap("chat.more")?;
+    journey.choose("Terminal")?;
+    journey.wait(|drawn| shows(drawn, "case two FAILED"), "the same terminal")?;
+    journey.type_text("terminal.grid", "echo still $((40+2))\n")?;
+    journey.wait(|drawn| shows(drawn, "still 42"), "the shell's answer")?;
+
+    // The workspace's terminals, each with what it said last.
+    journey.tap("terminal.switcher")?;
+    journey.wait(
+        |drawn| {
+            drawn.iter().any(|(name, element)| {
+                name != "terminal.grid"
+                    && element["label"]
+                        .as_str()
+                        .is_some_and(|label| label.contains("still 42"))
+            })
+        },
+        "the terminal in the list, with its last line",
+    )?;
+    Ok(vec![
+        "the shell drew its suggestion as the words were typed, and the row's arrow accepted it".to_owned(),
+        "after ten seconds behind another app the terminal drew the same screen, connected".to_owned(),
+        "the failed command went into the composer from the terminal, and the agent read its output".to_owned(),
+        "opened again from the chat, the terminal was the same shell with the same screen".to_owned(),
+        "the list of terminals showed the last line the shell's command printed".to_owned(),
+    ])
 }
 
 fn attachment_or_review<D: Driver>(journey: &mut D) -> Proved {
@@ -3638,7 +3736,8 @@ mod tests {
     use super::super::phone::tests::{DESK, element};
     use super::*;
 
-    const NATIVE: [&str; 12] = [
+    const NATIVE: [&str; 13] = [
+        "terminal",
         "account-sign-in",
         "one-tap-sign-in",
         "purchase-restore",

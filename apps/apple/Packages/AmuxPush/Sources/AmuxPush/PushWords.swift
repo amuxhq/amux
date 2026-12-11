@@ -27,7 +27,34 @@ public enum PushWords {
             return said.isEmpty
                 ? String(localized: "Stopped unexpectedly")
                 : String(localized: "Stopped unexpectedly: \(said)")
+        case .terminalFinished(_, let command, let exitCode, let durationMs):
+            return terminal(command: command, exitCode: exitCode, durationMs: durationMs)
         }
+    }
+
+    /// A terminal's command that finished: "cargo test failed · exit 101 ·
+    /// 3m 12s".
+    public static func terminal(command: String, exitCode: Int32?, durationMs: UInt64) -> String {
+        let named = firstLine(command)
+        let took = duration(durationMs)
+        switch (named.isEmpty, exitCode) {
+        case (true, let code?) where code != 0:
+            return String(localized: "A command failed · exit \(code) · \(took)")
+        case (true, _):
+            return String(localized: "A command finished · \(took)")
+        case (false, let code?) where code != 0:
+            return String(localized: "\(named) failed · exit \(code) · \(took)")
+        case (false, _):
+            return String(localized: "\(named) finished · \(took)")
+        }
+    }
+
+    /// How long a command ran: "45s", "3m 12s", "1h 4m".
+    public static func duration(_ ms: UInt64) -> String {
+        let seconds = ms / 1000
+        if seconds < 60 { return "\(seconds)s" }
+        if seconds < 3_600 { return "\(seconds / 60)m \(seconds % 60)s" }
+        return "\(seconds / 3_600)h \(seconds % 3_600 / 60)m"
     }
 
     /// The provider's reason for an ask, which a notification has room for

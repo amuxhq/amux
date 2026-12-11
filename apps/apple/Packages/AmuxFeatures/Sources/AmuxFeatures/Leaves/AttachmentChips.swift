@@ -92,7 +92,7 @@ final class IOSAttachmentChip: NSTextAttachment, @unchecked Sendable {
         guard drafted == nil else { return false }
         switch view {
         case .image, .file, .sentReview: return true
-        case .text, .page, .empty: return false
+        case .text, .page, .terminal, .empty: return false
         }
     }
 

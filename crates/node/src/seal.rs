@@ -81,9 +81,19 @@ fn uuid(bytes: &[u8]) -> Result<String, SealError> {
 
 /// `push`, sealed to one recipient's public key, as base64.
 pub(crate) fn seal_push(push: &Push, push_key: &[u8]) -> Result<String, SealError> {
-    let notice = wire::Notice::decode(push.notice.as_slice())
-        .map_err(|error| SealError::Notice(error.to_string()))?;
-    let said = Said::of(notice).ok_or_else(|| SealError::Notice("it says nothing".to_owned()))?;
+    let said = match &push.terminal {
+        Some(finished) => Said::TerminalFinished {
+            terminal: finished.terminal.clone(),
+            command: finished.command.clone(),
+            exit_code: finished.exit_code,
+            duration_ms: finished.duration_ms,
+        },
+        None => {
+            let notice = wire::Notice::decode(push.notice.as_slice())
+                .map_err(|error| SealError::Notice(error.to_string()))?;
+            Said::of(notice).ok_or_else(|| SealError::Notice("it says nothing".to_owned()))?
+        }
+    };
     let (host, agent) = (uuid(&push.host_id)?, uuid(&push.agent_id)?);
     let plain = |notice: Said| -> Result<Vec<u8>, SealError> {
         serde_json::to_vec(&Sealed {
@@ -152,6 +162,7 @@ mod tests {
                 })),
             }
             .encode_to_vec(),
+            terminal: None,
             recipients: Vec::new(),
         }
     }
@@ -219,6 +230,7 @@ mod tests {
             revision: 1,
             name: "refactor-auth".to_owned(),
             notice: Notice { of: Some(of) }.encode_to_vec(),
+            terminal: None,
             recipients: Vec::new(),
         };
         let run = |command: &str| {
@@ -320,7 +332,32 @@ mod tests {
                     )),
                 })),
             ),
+            (
+                "a terminal's command failed",
+                terminal("cargo test --workspace", Some(101), 192_000),
+            ),
+            (
+                "a terminal's command finished",
+                terminal("npm run build", Some(0), 45_500),
+            ),
         ]
+    }
+
+    fn terminal(command: &str, exit_code: Option<i32>, duration_ms: u64) -> Push {
+        Push {
+            host_id: vec![0x11; 16],
+            agent_id: vec![0x22; 16],
+            revision: 1,
+            name: "refactor-auth".to_owned(),
+            notice: Vec::new(),
+            terminal: Some(daemon_core::payload::TerminalFinished {
+                terminal: "0123456789ab".to_owned(),
+                command: command.to_owned(),
+                exit_code,
+                duration_ms,
+            }),
+            recipients: Vec::new(),
+        }
     }
 
     /// The committed fixture still opens, and what this code seals now still

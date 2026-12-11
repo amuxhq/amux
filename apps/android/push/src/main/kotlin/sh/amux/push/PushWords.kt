@@ -49,6 +49,30 @@ object PushWords {
             val detail = firstLine(said.detail)
             if (detail.isEmpty()) "Stopped unexpectedly" else "Stopped unexpectedly: $detail"
         }
+        is Said.TerminalFinished -> terminal(said.command, said.exitCode, said.durationMs)
+    }
+
+    /** A terminal's command that finished: "cargo test failed · exit 101 · 3m 12s". */
+    fun terminal(command: String, exitCode: Int?, durationMs: Long): String {
+        val named = firstLine(command)
+        val took = duration(durationMs)
+        val failed = exitCode != null && exitCode != 0
+        return when {
+            named.isEmpty() && failed -> "A command failed · exit $exitCode · $took"
+            named.isEmpty() -> "A command finished · $took"
+            failed -> "$named failed · exit $exitCode · $took"
+            else -> "$named finished · $took"
+        }
+    }
+
+    /** How long a command ran: "45s", "3m 12s", "1h 4m". */
+    fun duration(ms: Long): String {
+        val seconds = ms / 1000
+        return when {
+            seconds < 60 -> "${seconds}s"
+            seconds < 3_600 -> "${seconds / 60}m ${seconds % 60}s"
+            else -> "${seconds / 3_600}h ${seconds % 3_600 / 60}m"
+        }
     }
 
     /**

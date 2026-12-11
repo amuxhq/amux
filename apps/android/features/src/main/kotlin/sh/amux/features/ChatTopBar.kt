@@ -109,10 +109,12 @@ internal fun ChatTopBar(
     changes: ChangeTotals?,
     hasOverviewHighlights: Boolean,
     settingsAvailable: Boolean,
+    terminalsOffered: Boolean,
     onBack: () -> Unit,
     onOpenOverview: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenReview: () -> Unit,
+    onOpenTerminal: () -> Unit,
     onPin: () -> Unit,
     onUnpin: () -> Unit,
     onOpenRename: () -> Unit,
@@ -331,6 +333,23 @@ internal fun ChatTopBar(
                                     onOpenReview()
                                 },
                                 modifier = Modifier.testTag(ChatScreenTags.MENU_REVIEW),
+                            )
+                        }
+                        if (terminalsOffered) {
+                            DropdownMenuItem(
+                                text = { Text(text = stringResource(R.string.chat_menu_terminal), color = colors.ink) },
+                                leadingIcon = {
+                                    Icon(
+                                        icon = AmuxIcon.Terminal,
+                                        contentDescription = null,
+                                        tint = colors.inkMuted,
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenTerminal()
+                                },
+                                modifier = Modifier.testTag(ChatScreenTags.MENU_TERMINAL),
                             )
                         }
                         if (subject.topLevel && !closed) {

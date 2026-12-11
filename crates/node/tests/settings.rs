@@ -539,7 +539,8 @@ async fn several_switches_in_a_row_want_one_restart_once_they_stay_put() {
         [
             ("workspaces", true, true),
             ("suspension", true, true),
-            ("reviews", false, false)
+            ("reviews", false, false),
+            ("terminals", false, false),
         ]
     );
 
@@ -580,7 +581,8 @@ async fn a_switch_flipped_back_or_an_unknown_name_wants_no_restart() {
         [
             ("workspaces", false, false),
             ("suspension", false, false),
-            ("reviews", false, false)
+            ("reviews", false, false),
+            ("terminals", false, false),
         ]
     );
     // A name another build has, as `amux config set` or an editor writes it;
@@ -605,7 +607,8 @@ async fn a_switch_flipped_back_or_an_unknown_name_wants_no_restart() {
         [
             ("workspaces", false, false),
             ("suspension", false, false),
-            ("reviews", false, false)
+            ("reviews", false, false),
+            ("terminals", false, false),
         ]
     );
 
@@ -665,6 +668,7 @@ async fn a_running_experiments_own_settings_want_a_restart_as_its_module_reads_t
                 ("workspaces", false, false),
                 ("suspension", true, true),
                 ("reviews", false, false),
+                ("terminals", false, false),
             ])
         .then_some(())
         .ok_or(format!("{listed:?}"))

@@ -88,11 +88,23 @@ const SZOMB: u32 = 5;
 
 #[cfg(target_os = "macos")]
 pub(super) fn live_row(pid: i32) -> std::io::Result<Row> {
+    let info = bsd_info(pid)?;
+    let started = info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec;
+    Ok(Row {
+        pid,
+        ppid: info.pbi_ppid as i32,
+        started,
+        zombie: info.pbi_status == SZOMB,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn bsd_info(pid: i32) -> std::io::Result<libc::proc_bsdinfo> {
     let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
     let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
     // SAFETY: the buffer holds one proc_bsdinfo, and is read only when the
     // kernel wrote all of it.
-    let info = unsafe {
+    unsafe {
         let written = libc::proc_pidinfo(
             pid,
             libc::PROC_PIDTBSDINFO,
@@ -103,15 +115,16 @@ pub(super) fn live_row(pid: i32) -> std::io::Result<Row> {
         if written != size {
             return Err(std::io::Error::last_os_error());
         }
-        info.assume_init()
-    };
-    let started = info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec;
-    Ok(Row {
-        pid,
-        ppid: info.pbi_ppid as i32,
-        started,
-        zombie: info.pbi_status == SZOMB,
-    })
+        Ok(info.assume_init())
+    }
+}
+
+/// The process group `pid` is in, and the one its terminal has in the
+/// foreground; none when it has no terminal.
+#[cfg(target_os = "macos")]
+pub(super) fn groups(pid: i32) -> Option<(i32, i32)> {
+    let info = bsd_info(pid).ok()?;
+    (info.e_tpgid != 0).then_some((info.pbi_pgid as i32, info.e_tpgid as i32))
 }
 
 /// The row `sysctl(KERN_PROC_PID)` gives, which an exited, unreaped
@@ -253,6 +266,24 @@ pub(super) fn parse_stat(pid: i32, stat: &[u8]) -> Option<Row> {
         started,
         zombie: state == "Z" || state == "X",
     })
+}
+
+/// The process group `pid` is in, and the one its terminal has in the
+/// foreground; none when it has no terminal (a foreground group of -1).
+/// They are the third and sixth fields after the command name.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub(super) fn groups(pid: i32) -> Option<(i32, i32)> {
+    let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
+    let after = stat.iter().rposition(|&byte| byte == b')')? + 1;
+    let mut fields = std::str::from_utf8(&stat[after..]).ok()?.split_whitespace();
+    let group = fields.nth(2)?.parse().ok()?;
+    let foreground = fields.nth(2)?.parse().ok()?;
+    (foreground > 0).then_some((group, foreground))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
+pub(super) fn groups(_pid: i32) -> Option<(i32, i32)> {
+    None
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]

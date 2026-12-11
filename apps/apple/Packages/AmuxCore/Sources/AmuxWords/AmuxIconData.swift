@@ -68,6 +68,8 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
     case home
     case image
     case info
+    case keyboard
+    case keyboardOff = "keyboard-off"
     case laptop
     case layers
     case lightbulb
@@ -201,6 +203,8 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
         case .home: [.stroke("M10 20.5H6.75A2.75 2.75 0 0 1 4 17.75V11.2A2.75 2.75 0 0 1 5.05 9.05L10.3 4.85A2.75 2.75 0 0 1 13.7 4.85L18.95 9.05A2.75 2.75 0 0 1 20 11.2V17.75A2.75 2.75 0 0 1 17.25 20.5H14V17A2 2 0 0 0 10 17Z")]
         case .image: [.stroke("M5.0 3.0H19.0A2.0 2.0 0 0 1 21.0 5.0V19.0A2.0 2.0 0 0 1 19.0 21.0H5.0A2.0 2.0 0 0 1 3.0 19.0V5.0A2.0 2.0 0 0 1 5.0 3.0Z"), .stroke("M7.0 9.0A2.0 2.0 0 1 0 11.0 9.0A2.0 2.0 0 1 0 7.0 9.0Z"), .stroke("m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21")]
         case .info: [.stroke("M2.0 12.0A10.0 10.0 0 1 0 22.0 12.0A10.0 10.0 0 1 0 2.0 12.0Z"), .stroke("M12 16v-4"), .stroke("M12 8h.01")]
+        case .keyboard: [.stroke("M10 8h.01"), .stroke("M12 12h.01"), .stroke("M14 8h.01"), .stroke("M16 12h.01"), .stroke("M18 8h.01"), .stroke("M6 8h.01"), .stroke("M7 16h10"), .stroke("M8 12h.01"), .stroke("M4.0 4.0H20.0A2.0 2.0 0 0 1 22.0 6.0V18.0A2.0 2.0 0 0 1 20.0 20.0H4.0A2.0 2.0 0 0 1 2.0 18.0V6.0A2.0 2.0 0 0 1 4.0 4.0Z")]
+        case .keyboardOff: [.stroke("M20 4a2 2 0 0 1 2 2"), .stroke("M22 6v10.41"), .stroke("M7 16h9"), .stroke("M9.69 4H20"), .stroke("M14 8h.01"), .stroke("M18 8h.01"), .stroke("m2 2 20 20"), .stroke("M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2"), .stroke("M6 8h.01"), .stroke("M8 12h.01")]
         case .laptop: [.stroke("M7 5H17A3 3 0 0 1 20 8V13A3 3 0 0 1 17 16H7A3 3 0 0 1 4 13V8A3 3 0 0 1 7 5Z"), .stroke("M2.5 19.25H21.5")]
         case .layers: [.stroke("M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"), .stroke("M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"), .stroke("M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17")]
         case .lightbulb: [.stroke("M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"), .stroke("M9 18h6"), .stroke("M10 22h4")]

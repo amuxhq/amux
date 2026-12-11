@@ -639,6 +639,72 @@
       "why": "The terminal and the phone draw the page alone, as component examples."
     },
     {
+      "name": "terminal.idle",
+      "shows": "A terminal in the agent's workspace beside its chat, waiting at a prompt after a command that went well.",
+      "clients": ["mac"],
+      "why": "The terminal is a terminal already; the phones draw theirs as component examples."
+    },
+    {
+      "name": "terminal.running",
+      "shows": "A terminal with a command under way: the tab turns while it runs.",
+      "clients": ["mac"],
+      "why": "The terminal is a terminal already; the phones draw theirs as component examples."
+    },
+    {
+      "name": "terminal.failed",
+      "shows": "A terminal after commands one by one: a line between each, the failed one marked in the margin and its exit status on the tab.",
+      "clients": ["mac"],
+      "why": "The terminal is a terminal already; the phones draw theirs as component examples."
+    },
+    {
+      "name": "terminal.sent",
+      "shows": "A failed command sent into the chat from the terminal beside it: the message draws it as a card, with how it ended and its last lines.",
+      "clients": ["mac"],
+      "why": "The terminal is a terminal already; the phones draw theirs as component examples."
+    },
+    {
+      "name": "terminal.exited",
+      "shows": "A terminal whose shell ended, with a new one a press away.",
+      "clients": ["mac"],
+      "why": "The terminal is a terminal already; the phones draw theirs as component examples."
+    },
+    {
+      "name": "terminal.sized-elsewhere",
+      "shows": "A terminal drawn at the size of another device that opened it last, and the button that takes it back.",
+      "clients": ["mac"],
+      "why": "The terminal is a terminal already; the phones draw theirs as component examples."
+    },
+    {
+      "name": "terminal.reconnecting",
+      "shows": "A terminal whose device cannot be reached: the last screen stays, dimmed.",
+      "clients": ["mac"],
+      "why": "The terminal is a terminal already; the phones draw theirs as component examples."
+    },
+    {
+      "name": "terminal.full-screen",
+      "shows": "A program drawing the whole screen in box-drawing characters.",
+      "clients": ["mac"],
+      "why": "The terminal is a terminal already; the phones draw theirs as component examples."
+    },
+    {
+      "name": "terminal.powerline",
+      "shows": "A prompt drawn in powerline segments.",
+      "clients": ["mac"],
+      "why": "The terminal is a terminal already; the phones draw theirs as component examples."
+    },
+    {
+      "name": "terminal.palette",
+      "shows": "Every named colour and style a cell can have, wide characters, and box drawing.",
+      "clients": ["mac"],
+      "why": "The terminal is a terminal already; the phones draw theirs as component examples."
+    },
+    {
+      "name": "terminal.unavailable",
+      "shows": "A terminal that could not be opened: why, and Try Again.",
+      "clients": ["mac"],
+      "why": "The terminal is a terminal already; the phones draw theirs as component examples."
+    },
+    {
       "name": "settings.signed-in",
       "shows": "The whole app with the settings sheet raised: the account, this phone and help.",
       "clients": ["phone"],

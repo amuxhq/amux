@@ -1790,3 +1790,326 @@ fn says_row(chat: &Chat, key: &str, wanted: &str) -> bool {
         .iter()
         .any(|row| format!("{:?}", row.kind).contains(wanted))
 }
+
+/// What the app holds of the terminal open on a chat, from its deltas.
+#[derive(Default)]
+struct Drawn {
+    header: Option<app_runtime::values::TerminalHeader>,
+    lines: Vec<app_runtime::values::TerminalLine>,
+    terminals: Option<app_runtime::values::TerminalListView>,
+}
+
+impl Drawn {
+    fn take(&mut self, delta: ChatDelta) {
+        if let Some(list) = delta.terminals {
+            self.terminals = Some(list);
+        }
+        let Some(terminal) = delta.terminal else {
+            return;
+        };
+        if terminal.full || self.lines.len() != terminal.header.rows as usize {
+            self.lines = vec![Default::default(); terminal.header.rows as usize];
+        }
+        for at in terminal.lines {
+            if let Some(line) = self.lines.get_mut(at.index as usize) {
+                *line = at.line;
+            }
+        }
+        self.header = Some(terminal.header);
+    }
+
+    fn text(&self) -> Vec<String> {
+        self.lines
+            .iter()
+            .map(|line| {
+                let mut text = String::new();
+                for span in &line.spans {
+                    while text.chars().count() < span.column as usize {
+                        text.push(' ');
+                    }
+                    text.push_str(&span.text);
+                }
+                text.trim_end().to_owned()
+            })
+            .collect()
+    }
+}
+
+/// Takes the chat's deltas until `check` holds of what the app draws.
+async fn drawn_until(
+    host: &mut Host,
+    chat: &Chat,
+    drawn: &mut Drawn,
+    what: &str,
+    check: impl Fn(&Drawn) -> bool,
+) {
+    let wake = Wake::Chat(chat.id());
+    let found = tokio::time::timeout(PATIENCE, async {
+        loop {
+            if check(drawn) {
+                return;
+            }
+            host.next(wake).await;
+            while let Some(delta) = chat.delta() {
+                drawn.take(delta);
+            }
+        }
+    })
+    .await;
+    assert!(
+        found.is_ok(),
+        "never saw {what}; the screen:\n{}",
+        drawn.text().join("\n")
+    );
+}
+
+/// A terminal opened on a chat moves in the chat's deltas: the workspace's
+/// list shows it, its screen arrives, typing reaches its shell, and a
+/// command captured comes back as an attachment for the composer that
+/// keeps the terminal's card. Closing it on purpose at its prompt ends it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_opens_on_a_chat_and_a_command_goes_to_the_composer() {
+    use app_runtime::values::{
+        TerminalCaptureOf, TerminalKeyPress, TerminalOutcome, TerminalRunState,
+    };
+    let topology = Topology::new()
+        .host_decl(net_harness::HostDecl {
+            name: "desk".to_owned(),
+            experiments: vec!["terminals".to_owned()],
+            ..net_harness::HostDecl::default()
+        })
+        .agent(
+            AgentDecl::new("worker", "desk")
+                .kind(FakeKind::Claude)
+                .steps(vec![text("hello"), Step::TurnEnd])
+                .prompt("go"),
+        );
+    let net = Net::start(topology).await.unwrap();
+    let (runtime, mut host) = open(&net).await;
+    let chat = opened(&runtime, &worker(&net)).await;
+    let mut drawn = Drawn::default();
+    chat.follow_terminals();
+    drawn_until(&mut host, &chat, &mut drawn, "the empty list", |drawn| {
+        drawn
+            .terminals
+            .as_ref()
+            .is_some_and(|list| list.offered && list.terminals.is_empty())
+    })
+    .await;
+
+    let opened = chat.open_terminal(None, false, 80, 24, true).await;
+    assert_eq!(opened, TerminalOutcome::Done);
+    drawn_until(
+        &mut host,
+        &chat,
+        &mut drawn,
+        "the shell's prompt",
+        |drawn| {
+            drawn.header.as_ref().is_some_and(|header| {
+                header.connected
+                    && header.sized_here
+                    && header.item.state == TerminalRunState::Prompt
+            })
+        },
+    )
+    .await;
+    assert_eq!(
+        drawn.terminals.as_ref().map(|list| list.terminals.len()),
+        Some(1),
+        "the list shows the new terminal"
+    );
+
+    let terminal = chat.terminal().expect("a terminal open on the chat");
+    terminal.press(TerminalKeyPress::Text {
+        text: "echo hello-$((6*7))\r".to_owned(),
+    });
+    drawn_until(
+        &mut host,
+        &chat,
+        &mut drawn,
+        "the command's mark",
+        |drawn| {
+            drawn.text().iter().any(|line| line == "hello-42")
+                && drawn.lines.iter().any(|line| {
+                    line.mark.as_ref().is_some_and(|mark| {
+                        mark.command == "echo hello-$((6*7))" && mark.exit_code == Some(0)
+                    })
+                })
+        },
+    )
+    .await;
+    let row = drawn
+        .lines
+        .iter()
+        .find_map(|line| line.mark.as_ref().filter(|mark| mark.exit_code == Some(0)))
+        .unwrap()
+        .row;
+
+    let captured = terminal.capture(TerminalCaptureOf::Command { row }).await;
+    let TerminalOutcome::Captured {
+        attachment: DraftAttachment::Terminal(capture),
+    } = captured
+    else {
+        panic!("not a terminal's capture: {captured:?}");
+    };
+    assert_eq!(capture.command, "echo hello-$((6*7))");
+    assert_eq!(capture.exit_code, Some(0));
+    let text = capture.text.clone().expect("short output travels inline");
+    assert!(text.contains("hello-42"), "{text}");
+    // Sent, it is a text attachment the agent reads, carrying the card.
+    let sent = DraftAttachment::Terminal(capture.clone()).to_wire();
+    assert!(
+        wire::experimental::TERMINAL_CAPTURE
+            .get(&sent.experimental)
+            .is_some()
+    );
+    assert_eq!(
+        DraftAttachment::from_wire(&sent),
+        Some(DraftAttachment::Terminal(capture))
+    );
+
+    chat.close_terminal(true);
+    drawn_until(
+        &mut host,
+        &chat,
+        &mut drawn,
+        "the terminal ended",
+        |drawn| {
+            drawn
+                .terminals
+                .as_ref()
+                .is_some_and(|list| list.terminals.is_empty())
+        },
+    )
+    .await;
+}
+
+/// Opening takes a moment, and what happens meanwhile counts: keys typed
+/// reach the new shell, a size taken is the one it gets, and a terminal
+/// left before it opened is never shown nor held at this view's size.
+/// Copying a long command's output gives all of it, history never scrolled
+/// to included. The tab of a terminal left for another tab still ends it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_opening_terminal_takes_keys_and_a_copy_is_whole() {
+    use app_runtime::values::{
+        TerminalCopyOf, TerminalKeyPress, TerminalOutcome, TerminalPoint, TerminalRunState,
+        TerminalSelection,
+    };
+    let topology = Topology::new()
+        .host_decl(net_harness::HostDecl {
+            name: "desk".to_owned(),
+            experiments: vec!["terminals".to_owned()],
+            ..net_harness::HostDecl::default()
+        })
+        .agent(
+            AgentDecl::new("worker", "desk")
+                .kind(FakeKind::Claude)
+                .steps(vec![text("hello"), Step::TurnEnd])
+                .prompt("go"),
+        );
+    let net = Net::start(topology).await.unwrap();
+    let (runtime, mut host) = open(&net).await;
+    let chat = opened(&runtime, &worker(&net)).await;
+    let mut drawn = Drawn::default();
+    chat.follow_terminals();
+    let typed = |text: &str| TerminalKeyPress::Text {
+        text: text.to_owned(),
+    };
+
+    let (opened, ()) = tokio::join!(chat.open_terminal(None, true, 80, 24, true), async {
+        chat.press_terminal(typed("seq 1 900"));
+        chat.resize_terminal(90, 30);
+    });
+    assert_eq!(opened, TerminalOutcome::Done);
+    chat.press_terminal(typed("\r"));
+    drawn_until(
+        &mut host,
+        &chat,
+        &mut drawn,
+        "the count typed before the shell was there",
+        |drawn| {
+            drawn.text().iter().any(|line| line == "900")
+                && drawn.header.as_ref().is_some_and(|header| {
+                    (header.cols, header.rows) == (90, 30)
+                        && header.item.state == TerminalRunState::Prompt
+                })
+        },
+    )
+    .await;
+
+    // The count started far above the screen, on the first row marked.
+    let terminal = chat.terminal().expect("a terminal open on the chat");
+    let count: String = (1..=900).map(|n| format!("{n}\n")).collect();
+    let mut row = None;
+    let found = tokio::time::timeout(PATIENCE, async {
+        while row.is_none() {
+            row = terminal
+                .history(0, 40)
+                .iter()
+                .find_map(|line| line.line.mark.as_ref().map(|mark| mark.row));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(found.is_ok(), "the command's mark never came");
+    assert_eq!(
+        terminal
+            .copy(TerminalCopyOf::Output { row: row.unwrap() })
+            .await,
+        TerminalOutcome::Copied {
+            text: count.trim_end().to_owned()
+        }
+    );
+    let header = drawn.header.clone().unwrap();
+    let whole = terminal
+        .copy(TerminalCopyOf::Selection {
+            selection: TerminalSelection {
+                start: TerminalPoint { row: 0, column: 0 },
+                end: TerminalPoint {
+                    row: header.scrollback + u64::from(header.rows) - 1,
+                    column: header.cols - 1,
+                },
+            },
+        })
+        .await;
+    let TerminalOutcome::Copied { text: whole } = whole else {
+        panic!("not copied: {whole:?}");
+    };
+    assert!(whole.contains(count.trim_end()), "{whole}");
+
+    // Left for another tab it runs on; its own tab closed then ends it.
+    drop(terminal);
+    chat.close_terminal(false);
+    drawn_until(&mut host, &chat, &mut drawn, "nobody viewing it", |drawn| {
+        drawn
+            .terminals
+            .as_ref()
+            .is_some_and(|list| list.terminals.len() == 1 && list.terminals[0].views == 0)
+    })
+    .await;
+    chat.close_terminal(true);
+    drawn_until(&mut host, &chat, &mut drawn, "it ended", |drawn| {
+        drawn
+            .terminals
+            .as_ref()
+            .is_some_and(|list| list.terminals.is_empty())
+    })
+    .await;
+
+    // Left before it opened, a new one is there but not shown or held.
+    let (opened, ()) = tokio::join!(chat.open_terminal(None, true, 80, 24, true), async {
+        chat.close_terminal(false);
+    });
+    assert_eq!(opened, TerminalOutcome::Done);
+    assert!(chat.terminal().is_none());
+    drawn_until(&mut host, &chat, &mut drawn, "the idle shell", |drawn| {
+        drawn
+            .terminals
+            .as_ref()
+            .is_some_and(|list| list.terminals.len() == 1 && list.terminals[0].views == 0)
+    })
+    .await;
+    let id = drawn.terminals.as_ref().unwrap().terminals[0].id.clone();
+    assert_eq!(chat.end_terminal(&id).await, TerminalOutcome::Done);
+    net.shutdown().await.unwrap();
+}

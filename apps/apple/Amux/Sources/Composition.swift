@@ -399,11 +399,20 @@ final class Composition {
     /// is when notifications may have gone stale.
     var waiting: Set<AgentKey> { Set(stores.fleet.rows.filter(\.needsYou).map(\.id)) }
 
+    /// Notifications about a terminal tapped so far.
+    private var taps = 0
+
     /// Opens the chat a notification names, putting the account whose
     /// profile trusts its host on screen first.
-    func open(pushed agent: AgentKey) async {
-        if let host = agent.hostId { await runtime.bringForward(host) }
-        router.open(.conversation(agent))
+    func open(pushed subject: PushPayload.Subject) async {
+        if let host = subject.agent.hostId { await runtime.bringForward(host) }
+        // A terminal goes back to its chat; one already on show is replaced.
+        if case .terminal(subject.agent, _, _)? = router.top { router.pop() }
+        if router.top != .conversation(subject.agent) { router.open(.conversation(subject.agent)) }
+        if let terminal = subject.terminal {
+            taps += 1
+            router.open(.terminal(subject.agent, terminal, tap: taps))
+        }
     }
 
     private func startSignIn(_ intent: SignInIntent) {

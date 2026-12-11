@@ -99,6 +99,8 @@ class SealedPushTests {
             "usage limit without one" to "Usage limit reached",
             "failed" to "Connection refused",
             "died" to "Stopped unexpectedly: exited with status 1",
+            "a terminal's command failed" to "cargo test --workspace failed · exit 101 · 3m 12s",
+            "a terminal's command finished" to "npm run build finished · 45s",
         )
         assertEquals(expected.keys, fixture.cases.map { it.name }.toSet())
         for (sample in fixture.cases) {

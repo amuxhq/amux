@@ -1,0 +1,55 @@
+# libghostty-vt, the terminal emulator the terminal process runs
+# (crates/ghostty-vt wraps it), built from its release tarballs with the
+# Zig it names (pins.bzl), for the platforms a daemon runs on. The phone
+# apps never link it: emulation happens on the host.
+#
+# The archives are fetched, and the library built, where a target's other
+# actions run (build/platforms/defs.bzl, EXEC_LIKE_TARGET): on the Mac for
+# macOS, on a Linux worker for Linux and Windows. So the Zig unpacked is
+# the one for that machine, chosen by the target's OS.
+load(":defs.bzl", "ghostty_archive", "ghostty_build_cmd")
+load(":pins.bzl", "PINS")
+
+ghostty_archive("source", PINS["source"])
+
+ghostty_archive("deps", PINS["deps"])
+
+ghostty_archive("zig-aarch64-macos", PINS["zig"]["aarch64-macos"])
+
+ghostty_archive("zig-x86_64-linux", PINS["zig"]["x86_64-linux"])
+
+_HOSTS = ["prelude//os:macos", "prelude//os:linux", "prelude//os:windows"]
+
+genrule(
+    name = "archive",
+    srcs = {
+        "build.sh": "build.sh",
+        "cc.sh": "cc.sh",
+        "deps": ":deps",
+        "source": ":source",
+        "zig": select({
+            "prelude//os:macos": ":zig-aarch64-macos",
+            "DEFAULT": ":zig-x86_64-linux",
+        }),
+    },
+    out = select({
+        "prelude//os:windows": "ghostty-vt.lib",
+        "DEFAULT": "libghostty-vt.a",
+    }),
+    cmd = select({
+        "prelude//os:macos": ghostty_build_cmd("aarch64-macos.11.0"),
+        "prelude//os:linux": ghostty_build_cmd("x86_64-linux-gnu.2.31"),
+        "prelude//os:windows": select({
+            "DEFAULT": ghostty_build_cmd("x86_64-windows-msvc"),
+            "prelude//cpu:arm64": ghostty_build_cmd("aarch64-windows-msvc"),
+        }),
+    }),
+    compatible_with = _HOSTS,
+)
+
+prebuilt_cxx_library(
+    name = "ghostty-vt",
+    static_lib = ":archive",
+    preferred_linkage = "static",
+    visibility = ["//crates/ghostty-vt/..."],
+)

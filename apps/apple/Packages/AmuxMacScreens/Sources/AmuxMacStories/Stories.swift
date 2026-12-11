@@ -56,7 +56,8 @@ public struct ListedStory: Decodable, Sendable {
 
 public enum Stories {
     /// Every story, in the list's order.
-    public static let all: [Story] = launch + setup + fleet + hosts + newAgent + chat + turns + settings
+    public static let all: [Story] = launch + setup + fleet + hosts + newAgent + chat + turns + reviews + terminals
+        + settings
 
     /// The list's Mac stories, in its order.
     public static func listed(in list: Data) throws -> [ListedStory] {
@@ -1668,7 +1669,26 @@ public enum Stories {
         return settings
     }
 
-    private static let settings = [
+    /// A chat with the workspace's terminal beside it.
+    private static func terminalStory(
+        _ name: String, _ delta: TerminalDelta?, problem: String? = nil, rows: [Row]? = nil
+    ) -> Story {
+        Story(name) {
+            MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                place: {
+                    var place = Place(agent: flaky.card.agent)
+                    place.showTerminal()
+                    return place
+                }(),
+                chat: StillChat(
+                    rows: rows ?? conversationRows, work: rows == nil ? [1: conversationWork] : [:], openTurns: [1],
+                    frame: frame(flaky.card, .idle), settings: claude),
+                terminal: StillTerminal(delta, problem: problem))
+        }
+    }
+
+    private static let reviews = [
         reviewStory("review.page", chip: ReviewChip(comments: 1, moved: false)) {
             // A second comment being written under the draft's lines.
             StillReviewPage(
@@ -1698,6 +1718,32 @@ public enum Stories {
                     return place
                 }(), chat: readingAFile())
         },
+    ]
+
+    private static let terminals = [
+        terminalStory("terminal.idle", TerminalStills.idle),
+        terminalStory("terminal.running", TerminalStills.running),
+        terminalStory("terminal.failed", TerminalStills.failed),
+        // The command sent into the chat, and what the agent made of it.
+        terminalStory(
+            "terminal.sent", TerminalStills.failed,
+            rows: [
+                r("r1", .prompt(
+                    text: [said("Why does this fail?"), .attachment(.terminal(TerminalStills.card))], steered: false)),
+                r("r2", .prose(
+                    text: text("The view acknowledges a frame before it has drawn it, so one more arrives than it has lines."),
+                    streaming: false, workingNote: false)),
+            ]),
+        terminalStory("terminal.exited", TerminalStills.exited),
+        terminalStory("terminal.sized-elsewhere", TerminalStills.sizedForPhone),
+        terminalStory("terminal.reconnecting", TerminalStills.reconnecting),
+        terminalStory("terminal.full-screen", TerminalStills.tui),
+        terminalStory("terminal.powerline", TerminalStills.powerline),
+        terminalStory("terminal.palette", TerminalStills.everything),
+        terminalStory("terminal.unavailable", nil, problem: "studio could not start a shell: no such file /bin/fish"),
+    ]
+
+    private static let settings = [
         Story("settings.machine", window: .settings) {
             SettingsScreen(
                 state: .ready(machineSettings), account: SettingsAccount(profile: signedIn),
@@ -1740,7 +1786,7 @@ private struct MainStory: View {
         if place.surface == .agents, place.agent != nil {
             opened.opened = OpenAgentBar(
                 branch: chat?.frame?.git?.branch, changes: chat?.changes, family: family, file: chat?.file?.name,
-                actions: actions)
+                terminals: terminal?.terminals, terminal: terminal?.terminal?.header?.item, actions: actions)
         }
         return opened
     }
@@ -1755,23 +1801,26 @@ private struct MainStory: View {
             closeFile: {
                 chat?.closeFile()
                 place.closedFile()
-            })
+            },
+            openTerminal: { place.showTerminal() }, closeTerminal: { place.closedTerminal() })
     }
 
     let content: MainContent
     let chat: StillChat?
     let family: FamilyHeader?
+    let terminal: StillTerminal?
     @State private var place: Place
     @State private var starting: StillNewAgent
 
     init(
         _ content: MainContent, place: Place = Place(), chat: StillChat? = nil, family: FamilyHeader? = nil,
-        starting: StillNewAgent? = nil
+        starting: StillNewAgent? = nil, terminal: StillTerminal? = nil
     ) {
         _starting = State(initialValue: starting ?? Stories.starting())
         self.content = content
         self.chat = chat
         self.family = family
+        self.terminal = terminal
         _place = State(initialValue: place)
     }
 
@@ -1795,6 +1844,8 @@ private struct MainStory: View {
             if let chat, opened.showsTools(place) {
                 if opened.shownTool(place) == .file, let file = chat.file {
                     FilePane(file: file, open: actions.openFile, here: .init(edit: { _ in }, reveal: { _ in }))
+                } else if opened.shownTool(place) == .terminal, let terminal {
+                    TerminalPane(surface: terminal, focus: $place.focusingTerminal)
                 } else {
                     ChangesPane(chat: chat)
                 }

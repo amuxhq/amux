@@ -32,6 +32,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -281,6 +282,16 @@ internal fun ChatRoute(
 
     val chatState by model.state.collectAsState()
 
+    // Heard while the chat is up, for its menu to know whether the agent's
+    // device offers a terminal.
+    DisposableEffect(model) {
+        model.terminal.follow()
+        onDispose { model.terminal.unfollow() }
+    }
+    val terminalsOffered by remember(model) {
+        model.terminal.state.map { it.list?.offered == true }.distinctUntilChanged()
+    }.collectAsState(initial = model.terminal.state.value.list?.offered == true)
+
     // The clock ticks only while something on screen counts time; the screen
     // hands it to the few leaves that print a time, so a tick redraws those.
     val needsClockTick = chatState.frame?.composer?.activity != null ||
@@ -343,7 +354,7 @@ internal fun ChatRoute(
         )
     }
     val rowSource = remember(model) { ModelChatRowSource(model) }
-    val screenState = remember(chatState, subject, family, openedAttachmentUi, dictationAvailable) {
+    val screenState = remember(chatState, subject, family, openedAttachmentUi, dictationAvailable, terminalsOffered) {
         val askKey = chatState.ask?.key
         ChatMappers.toChatScreenState(
             chat = chatState,
@@ -352,7 +363,7 @@ internal fun ChatRoute(
             keptAskDraft = askKey?.let(model::askDraft),
             openedAttachment = openedAttachmentUi,
             dictationEnabled = dictationAvailable,
-        )
+        ).copy(terminalsOffered = terminalsOffered)
     }
 
     val callbacks = remember(model, stores, agent, router, context, dictation) {
@@ -367,6 +378,7 @@ internal fun ChatRoute(
             onToggleTurn = { turn -> model.toggleTurn(turn) },
             onOpenAgent = { target -> router.push(Route.Conversation(target)) },
             onOpenReview = { router.push(Route.Review(agent)) },
+            onOpenTerminal = { router.push(Route.Terminal(agent)) },
             onDiscardReviewDrafts = { model.discardReviewDrafts() },
             onOpenRound = { sent, text -> model.open(SentRound(sent = sent, text = text)) },
             onRoundRaised = { model.roundRaised() },

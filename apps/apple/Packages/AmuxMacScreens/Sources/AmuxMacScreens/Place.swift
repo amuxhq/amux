@@ -25,10 +25,12 @@ public enum Surface: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// What the tool window shows: the agent's review, or a file it named.
+/// What the tool window shows: the agent's review, a file it named, or a
+/// terminal in its workspace.
 public enum Tool: Sendable {
     case review
     case file
+    case terminal
 }
 
 /// Where the window is: the surface, what is open on it, and which panes
@@ -74,10 +76,16 @@ public struct Place: Equatable, Sendable {
     private struct Tools: Equatable {
         var open = false
         var tool = Tool.review
-        /// The tool window was shut until a file opened it, so closing the
-        /// file shuts it again.
-        var openedByFile = false
+        /// A terminal has a tab.
+        var terminal = false
+        /// The tool window was shut until this opened it, so closing it
+        /// shuts the window again.
+        var openedBy: Tool?
     }
+
+    /// The person asked for the terminal, so it takes the keyboard once it
+    /// shows, and lowers this.
+    public var focusingTerminal = false
 
     /// Edit ▸ Find asked for the agents' search: the agents sidebar
     /// focuses its field once it shows, and lowers this.
@@ -108,32 +116,59 @@ public struct Place: Equatable, Sendable {
     /// Whether the tool window shows, for an open agent that is a provider
     /// subagent (`native`) or not and has a `file` open or not. A provider
     /// subagent has no folder of its own and so no changes: with no file
-    /// open the window stays shut on one.
+    /// or terminal open the window stays shut on one.
     public func showsTools(native: Bool, file: Bool) -> Bool {
-        changes && surface == .agents && agent != nil && (!native || file)
+        changes && surface == .agents && agent != nil && (!native || file || terminal)
     }
 
     /// The tool shown of those the open agent has.
     public func shownTool(native: Bool, file: Bool) -> Tool {
-        file && (native || tool == .file) ? .file : .review
+        if tool == .terminal, terminal { return .terminal }
+        if file, native || tool == .file { return .file }
+        return native && terminal ? .terminal : .review
     }
+
+    /// Whether a terminal has a tab in the open agent's tool window.
+    public var terminal: Bool { tools.terminal }
 
     public mutating func showReview() {
         tool = .review
         changes = true
-        tools.openedByFile = false
+        tools.openedBy = nil
     }
 
     public mutating func showFile() {
-        if !changes { tools.openedByFile = true }
+        if !changes { tools.openedBy = .file }
         tool = .file
         changes = true
     }
 
-    public mutating func closedFile() {
-        tool = .review
-        if tools.openedByFile { changes = false }
-        tools.openedByFile = false
+    public mutating func closedFile() { closed(.file) }
+
+    /// Shows the workspace's terminal and gives it the keyboard.
+    public mutating func showTerminal() {
+        if !changes { tools.openedBy = .terminal }
+        tools.terminal = true
+        tool = .terminal
+        changes = true
+        focusingTerminal = true
+    }
+
+    public mutating func closedTerminal() {
+        tools.terminal = false
+        closed(.terminal)
+    }
+
+    /// Back to the review, or with the window shut when this opened it. The
+    /// tab of a tool behind another goes and leaves that one as it is.
+    private mutating func closed(_ gone: Tool) {
+        guard tool == gone else {
+            if tools.openedBy == gone { tools.openedBy = nil }
+            return
+        }
+        tool = tools.terminal && gone != .terminal ? .terminal : .review
+        if tools.openedBy == gone { changes = false }
+        tools.openedBy = nil
     }
 
     /// Hides the sidebar when it `shown`, else shows it: a sidebar the

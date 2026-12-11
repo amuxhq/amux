@@ -1,0 +1,149 @@
+# Terminals
+
+Shells in an agent's workspace, run on the workspace's device and opened from
+any client. An experiment (`terminals`, wire version `terminals/1`): its
+service, messages and files may change in any release
+([experiments](WIRE.md#experiments)).
+
+The device emulates the terminal and clients draw a grid of styled cells.
+The device needs an emulator anyway, since a phone that comes back needs the
+screen as it is now, not a log of bytes to replay; and once it has one, a
+client needs none. What reaches a phone is bounded by its screen rather than
+by what a build prints, a reconnect is one frame, and the device knows where
+each command starts and ends, which is what drives the push, Send to chat and
+moving the cursor with a tap.
+
+## The terminal process
+
+`amux internal terminal <dir>` runs one terminal, as
+[`amux internal agent`](AGENT_PROCESS.md) runs one agent: it outlives daemon
+restarts and updates, and the daemon dials its socket.
+
+- `<profile dir>/terminals/<id>/` holds `spec` (the workspace's root, the
+  shell, the first size), `lock` (held for the process's life), `sock`,
+  `opener` (the agent it was last opened from, which a push names) and
+  `terminal.log`. It goes when the terminal ends.
+- Everything else is in memory: the screen, up to 10,000 lines of
+  scrollback, the commands' marks, and what each view holds.
+- The daemon is its only client. Each connection's first frame says what it
+  is: the daemon's control connection, or one view, which the daemon pipes
+  without reading.
+- libghostty-vt (`crates/ghostty-vt`) does the emulation, on the one thread
+  that owns the PTY. Its scrollback is bounded twice: by lines, and by 64 MB
+  of pages, since its own default keeps a few hundred rows.
+
+`crates/terminal` is the process: `pty.rs` the PTY, `shell.rs` the shell and
+its integration, `commands.rs` the marks, `grid.rs` the frames and `host.rs`
+the views. `crates/node/src/terminals.rs` starts and finds them, and
+`crates/node/src/api/host/terminals.rs` answers the calls.
+
+### Shells
+
+The person's login shell starts with amux's integration scripts
+(`crates/terminal/shell/`) for zsh, bash 4.4 and later, fish and PowerShell.
+They mark where prompts, commands and output begin (OSC 133) and the folder
+(OSC 7), without writing to the person's own configuration. fish 4 marks its
+own as well, and a person's startup files may bring another integration, so a
+step marked twice counts once. Any other shell,
+and the bash 3.2 macOS carries, runs without marks: there a terminal is at
+its prompt when the shell is the PTY's foreground group, and has no commands
+to copy, send or report. Windows has no foreground group, so there a shell
+without marks is never known to be at its prompt, and closing its last view
+leaves it running.
+
+### When it ends
+
+- Its shell exits. Views keep the last screen, marked ended.
+- A person closes the last view of one waiting at its prompt. A view that
+  only goes away (a tab switched, the phone in the background, the network
+  lost, the daemon restarted) ends nothing: the three look the same at the
+  socket, so a close is its own message.
+- A person ends it, or its workspace is deleted.
+
+Two things leave a shell running out of reach, until the device restarts:
+
+- The experiment is switched off. The daemon looks for terminals only while
+  it is on, so it does not end a deleted workspace's either. Switched on
+  again, it finds those still running.
+- No agent is left in a folder that is not a workspace amux made. Every call
+  names an agent, and such a folder is never deleted. An agent opened there
+  later finds them.
+
+### Views and size
+
+The open views form a stack, ordered by when each last opened, was focused
+or typed; losing the focus moves nothing. The terminal takes the top view's size, so opening it on a phone
+reflows it to the phone, and leaving gives the size back. A lower view draws
+the grid at the size it has, says whose it is, and offers to take it back.
+
+## The service
+
+`amux.experimental.Terminals1`, on the device that holds the workspace, for
+people only: an agent is answered `PERMISSION_DENIED`. Every call names an
+agent, and the device finds its workspace; a provider subagent's is the agent's
+that started it.
+
+| Call | |
+| --- | --- |
+| `FollowTerminals` | The workspace's terminals, then each change |
+| `CreateTerminal`, `EndTerminal`, `RenameTerminal` | |
+| `AttachTerminal` | One view: frames one way, keys, pastes, acknowledgements, size and focus the other |
+| `CaptureTerminal` | A command, rows or the screen as an attachment for the agent |
+
+**Frames.** A frame carries the rows that changed since the last one the view
+acknowledged, as runs of text with a style index, and the cursor, size, modes
+and marks. At most one is unacknowledged; while it is, the device only
+coalesces, so a slow link is sent fewer frames and never falls behind. A
+client acknowledges a frame when its app has drawn it. Scrollback is fetched
+in pages, each tagged with a generation that moves when the scrollback does.
+A client that copies a command's output asks the device which rows it takes,
+then fetches those it has not read, so a copy is whole however little of it
+was scrolled past.
+
+**Captures.** The device writes the attachment into the agent's own blobs:
+text up to 8 KB travels in the message, the rest as a file. Either is plain
+text an agent reads, headed with the command, its folder, exit status and
+time, and carries a `TerminalCapture` under `experimental["terminals/1"]` for
+a client that draws it as a card.
+
+**Push.** A command that ran for 30 seconds or more and ended with no view
+open is pushed to the person's phones, sealed like any other push
+([push](CLOUD.md)).
+
+## Clients
+
+`crates/app-runtime/src/terminal/` is the shared model: it applies frames,
+keeps the scrollback pages read so far, finds links and paths, works out a
+selection's text and the arrow keys a tap needs, and holds the phone's key
+row. The apps draw what it hands over.
+
+- **Mac and iPhone** draw with `AmuxTerminal` (in
+  `apps/apple/Packages/AmuxCore`): the theme, the screen and its scrolling,
+  and the painter. The Mac's view is `TerminalGrid` in `AmuxMacScreens`; the
+  iPhone's is `TerminalGridView` in `AmuxFeatures`, a scroll view over the
+  whole scrollback.
+- **Android** draws with the Compose view in `apps/android/features`.
+
+Cells name palette colours and each client colours them, so two devices in
+different appearances share one terminal. The sixteen named colours are One
+Dark Pro's, and in light One Light's: the ones the apps draw code in, the same
+in every client and in what the device answers a program that asks. Every
+colour is held to a contrast of 3:1 as it is drawn, so one a program chose for
+another background stays legible. Box-drawing characters, blocks and powerline
+separators are drawn as shapes, so they meet at any size.
+
+## Rejected
+
+- **Emulating in each client**, with raw bytes on the wire. A reconnect needs
+  an emulator on the device anyway, a build log costs a phone its whole size,
+  and the phone apps would each carry an emulator and a Zig build.
+- **Sending libghostty-vt's snapshots.** It promises no compatibility between
+  its versions, and devices update apart.
+- **A text box to write a command in on the phone.** The shell then sees no
+  key until the end: no suggestions, no completion, no ⌃R.
+- **A size fixed by the device that opened it**, which is unreadable on a
+  phone, **or a terminal per device**, which cannot be followed from another.
+- **Ending a terminal whenever its last view closes**, which loses running
+  work, **or never**, which leaves idle shells behind.
+- **Terminals outside a workspace, and agents typing into them.** Not
+  rejected for good: each needs its own rules for who owns the prompt.

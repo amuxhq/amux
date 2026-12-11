@@ -19,9 +19,11 @@ if [ ! -d "$root" ]; then
 fi
 PATH="$root/bin:$PATH"
 export PATH
-# tmux runs a pane's command with $SHELL, and the worker's account has no
-# login shell (its SHELL is nologin).
-SHELL=/bin/sh
+# tmux runs a pane's command with $SHELL, and an amux terminal opens it. The
+# worker's account has no login shell (its SHELL is nologin). Bash, because a
+# terminal only learns where commands start and end from a shell amux has an
+# integration for, and dash has none.
+SHELL=/bin/bash
 export SHELL
 if [ "$tool" = -- ]; then
     exec "$@"

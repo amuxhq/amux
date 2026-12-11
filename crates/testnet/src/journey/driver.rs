@@ -82,6 +82,9 @@ pub(crate) trait Driver {
     fn relaunch(&mut self, launch: Launch) -> Result<(), String>;
     /// The app closed, as a person swipes it away.
     fn quit(&mut self) -> Result<(), String>;
+    /// The app put behind another for `while_away`, then brought back, as a
+    /// person does.
+    fn leave_and_return(&mut self, while_away: Duration) -> Result<(), String>;
     /// One request to the app's door and its reply.
     fn app_within(&self, request: Value, timeout: Duration) -> Result<Value, AppError>;
     fn app(&self, request: Value) -> Result<Value, AppError> {

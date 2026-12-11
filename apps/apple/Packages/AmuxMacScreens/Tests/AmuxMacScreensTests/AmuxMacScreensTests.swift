@@ -78,6 +78,21 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertEqual(place.shownTool(native: false, file: false), .review)
     }
 
+    func testATabClosedBehindAnotherLeavesThatOneShown() {
+        let a = AgentKey(host: [1], agent: [1])
+        var place = Place(surface: .agents, agent: a)
+        place.showTerminal()
+        place.showFile()
+        place.closedTerminal()
+        XCTAssertFalse(place.terminal)
+        XCTAssertTrue(place.showsTools(native: false, file: true))
+        XCTAssertEqual(place.shownTool(native: false, file: true), .file)
+
+        place.showTerminal()
+        place.closedFile()
+        XCTAssertEqual(place.shownTool(native: false, file: false), .terminal)
+    }
+
     func testAProviderSubagentShowsTheToolsForAFileAlone() {
         let place = Place(surface: .agents, agent: AgentKey(host: [1], agent: [1]), changes: true)
         XCTAssertFalse(place.showsTools(native: true, file: false))

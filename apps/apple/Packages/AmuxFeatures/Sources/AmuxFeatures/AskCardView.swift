@@ -925,7 +925,7 @@ struct DiffPreview: View {
     static let lines = 12
     /// How strongly a changed line's green or red lies under it: enough to
     /// read as a change, light enough that its code's colours still read.
-    static let wash = 0.18
+    static let wash = 0.12
     /// The most an opened diff draws.
     static let most = 400
     /// The edit's file, which names the language of the patch of a

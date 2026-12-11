@@ -9,8 +9,23 @@ struct ToolTabItem {
     let title: String
     /// Counts the tab carries beside its name: a review's +n −n.
     let counts: ChangeTotals?
+    /// What the tab's terminal does, or how its last command went.
+    var standing = Standing.quiet
     /// Closes the tool; nil where the tab has no close button.
     let close: (@MainActor () -> Void)?
+
+    enum Standing: Equatable {
+        case quiet, working
+        case failed(Int32)
+
+        init(_ item: TerminalItem?) {
+            self = switch item {
+            case let item? where item.state == .running: .working
+            case let item?: item.exitCode.map { $0 == 0 ? .quiet : .failed($0) } ?? .quiet
+            case nil: .quiet
+            }
+        }
+    }
 }
 
 /// The tool column's tabs on the title row above it, then whatever goes at
@@ -55,6 +70,12 @@ struct ToolTab: View {
                 .lineLimit(1)
             if let counts = item.counts, counts.files > 0 {
                 ChangeCounts(changes: counts).font(.ui(.meta))
+            }
+            switch item.standing {
+            case .quiet: EmptyView()
+            case .working: ProgressView().controlSize(.mini)
+            case .failed(let code):
+                Text("exit \(code)").font(.ui(.meta)).foregroundStyle(Palette.failure).lineLimit(1)
             }
             Spacer(minLength: 0)
             if let close = item.close {

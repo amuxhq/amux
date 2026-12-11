@@ -334,6 +334,8 @@ enum Internal {
     },
     /// Serve amux's tools over stdio to the agent in the directory.
     Mcp { dir: PathBuf },
+    /// Host one terminal: the directory holds its spec, lock and socket.
+    Terminal { dir: PathBuf },
     /// The far end of an SSH pairing, over stdin and stdout.
     SshPair,
     /// A peer's link over SSH, joined to the profile's link socket.
@@ -371,6 +373,9 @@ fn main() -> ExitCode {
         Command::Internal {
             command: Internal::Agent { dir },
         } => ExitCode::from(agent::main(dir).clamp(0, 255) as u8),
+        Command::Internal {
+            command: Internal::Terminal { dir },
+        } => ExitCode::from(terminal::main(dir).clamp(0, 255) as u8),
         Command::Internal {
             command:
                 Internal::Catalogue {
@@ -749,6 +754,7 @@ mod tests {
                 "o",
             ],
             &["amux", "internal", "mcp", "dir"],
+            &["amux", "internal", "terminal", "dir"],
             &["amux", "internal", "ssh-pair"],
             &["amux", "internal", "ssh-link"],
             &["amux", "internal", "browser"],

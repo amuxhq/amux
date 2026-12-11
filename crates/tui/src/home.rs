@@ -2438,6 +2438,14 @@ fn said_words(said: &Said, provider: &str, now_ms: i64) -> String {
             message => message.to_owned(),
         },
         Said::Died { detail } => format!("exited · {}", text::first_line(detail)),
+        Said::TerminalFinished {
+            command, exit_code, ..
+        } => match exit_code {
+            Some(code) if *code != 0 => {
+                format!("{} failed · exit {code}", text::first_line(command))
+            }
+            _ => format!("{} finished", text::first_line(command)),
+        },
     }
 }
 

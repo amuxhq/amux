@@ -19,6 +19,7 @@ mod delta;
 mod review;
 #[cfg(test)]
 mod schedules;
+mod terminal;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -30,6 +31,7 @@ use client::{Client, RpcError};
 pub use coalesce::{Batch, Coalescer, WakeFn};
 use prost::Message as _;
 pub use review::ReviewSession;
+pub use terminal::{TerminalSession, TerminalsFollow};
 use tokio::task::JoinHandle;
 pub use ui_runtime::{CHAT_CAP, OpenError};
 use ui_runtime::{Fleet, Window};

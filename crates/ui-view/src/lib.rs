@@ -12,6 +12,8 @@
 
 uniffi::setup_scaffolding!("amux_ui_view");
 
+pub mod terminal;
+
 mod ask;
 mod ask_draft;
 mod changed_words;
@@ -118,6 +120,7 @@ pub use subagents::{
     AgentStanding, ChatAgents, GroupState, GroupView, OpenedAgent, StandingCount, SubagentGroup,
     SubagentGroupSummary, chat_agents, group_state, opened_agent, toggle_group,
 };
+pub use terminal::{TerminalCard, TerminalInk, TerminalSpan, TerminalUnderlineStyle};
 /// Why an input was refused, which every client words.
 pub use ui_state::Refusal;
 /// The most an attachment may hold, which every client checks before it

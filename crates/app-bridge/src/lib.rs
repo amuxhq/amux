@@ -39,7 +39,9 @@ use app_values::{
     Installed, Lifecycle, MachineSettings, NewAgent, OnboardingAnswer, OnboardingMoved,
     OnboardingState, PairingMoved, PairingStatusView, PairingWindowView, PurchaseSource,
     ReviewChange, ReviewChoice, ReviewOutcome, SettingsChange, SignInAnswer, SignInCodeView,
-    SignInOfferOutcome, SignInOfferView, SignInOffersMoved, Stepped, UpdateCheck,
+    SignInOfferOutcome, SignInOfferView, SignInOffersMoved, Stepped, TerminalCaptureOf,
+    TerminalCopyOf, TerminalCursorRoom, TerminalHistoryLine, TerminalKeyPress, TerminalOutcome,
+    TerminalPoint, TerminalRowKey, TerminalSelection, UpdateCheck,
 };
 pub use client::Surface;
 use node::SourcePolicy;
@@ -2123,6 +2125,160 @@ impl AmuxChat {
         self.start_act(move |chat| async move {
             ActResult::ReviewPage(chat.review_round(&sent.review_id, &sent.input_id).await)
         })
+    }
+}
+
+/// The terminals of the chat's workspace, and the one open on it. Every
+/// call on the open terminal does nothing when none is open.
+#[uniffi::export]
+impl AmuxChat {
+    /// Follows the workspace's terminals: the list moves in the chat's
+    /// deltas until let go.
+    pub fn follow_terminals(&self) {
+        self.with_inner(|inner| {
+            let _entered = inner.shared.handle().enter();
+            inner.chat.follow_terminals();
+        });
+    }
+
+    pub fn unfollow_terminals(&self) {
+        self.read(|chat| chat.unfollow_terminals());
+    }
+
+    /// Opens terminal `id` on the chat, or with none the one used last, or
+    /// a new one when there is none or `new` asks; at the view's size.
+    pub fn open_terminal(
+        &self,
+        id: Option<String>,
+        new: bool,
+        cols: u32,
+        rows: u32,
+        dark: bool,
+    ) -> u64 {
+        self.start_act(move |chat| async move {
+            ActResult::TerminalOutcome(chat.open_terminal(id, new, cols, rows, dark).await)
+        })
+    }
+
+    /// Leaves the open terminal; `on_purpose` (a tab closed) ends it too
+    /// when it waits at its prompt and no other device views it.
+    pub fn close_terminal(&self, on_purpose: bool) {
+        self.read(|chat| chat.close_terminal(on_purpose));
+    }
+
+    pub fn end_terminal(&self, id: String) -> u64 {
+        self.start_act(move |chat| async move {
+            ActResult::TerminalOutcome(chat.end_terminal(&id).await)
+        })
+    }
+
+    pub fn rename_terminal(&self, id: String, name: String) -> u64 {
+        self.start_act(move |chat| async move {
+            ActResult::TerminalOutcome(chat.rename_terminal(&id, &name).await)
+        })
+    }
+
+    /// Captures a command, rows or the screen of the open terminal as an
+    /// attachment for the composer.
+    pub fn terminal_capture(&self, of: TerminalCaptureOf) -> u64 {
+        self.start_act(move |chat| async move {
+            ActResult::TerminalOutcome(match chat.terminal() {
+                Some(terminal) => terminal.capture(of).await,
+                None => no_terminal(),
+            })
+        })
+    }
+
+    /// A key typed at the open terminal, or at one on its way.
+    pub fn terminal_press(&self, press: TerminalKeyPress) {
+        self.read(|chat| chat.press_terminal(press));
+    }
+
+    pub fn terminal_row_key(&self, key: TerminalRowKey) {
+        self.on_terminal(|terminal| terminal.row_key(key));
+    }
+
+    /// ⌃ on the key row tapped, or double-tapped to lock it.
+    pub fn terminal_control(&self, twice: bool) {
+        self.on_terminal(|terminal| terminal.tap_control(twice));
+    }
+
+    pub fn terminal_paste(&self, text: String) {
+        self.on_terminal(|terminal| terminal.paste(text));
+    }
+
+    /// A tap on the screen: in the command being typed it moves the cursor
+    /// there, and answers true.
+    pub fn terminal_tap(&self, line: u32, column: u32) -> bool {
+        self.on_terminal(|terminal| terminal.tap(line, column))
+            .unwrap_or(false)
+    }
+
+    /// The scroll wheel, for a program that takes the mouse.
+    pub fn terminal_wheel(&self, up: bool, line: u32, column: u32) {
+        self.on_terminal(|terminal| terminal.wheel(up, line, column));
+    }
+
+    pub fn terminal_focus(&self, focused: bool) {
+        self.on_terminal(|terminal| terminal.focus(focused));
+    }
+
+    pub fn terminal_resize(&self, cols: u32, rows: u32) {
+        self.read(|chat| chat.resize_terminal(cols, rows));
+    }
+
+    /// "Use this window": the terminal takes this view's size again.
+    pub fn terminal_raise(&self) {
+        self.on_terminal(|terminal| terminal.raise());
+    }
+
+    pub fn terminal_appearance(&self, dark: bool) {
+        self.read(|chat| chat.terminal_appearance(dark));
+    }
+
+    /// The text of a selection or a command's output, for the clipboard:
+    /// the history it covers is fetched first.
+    pub fn terminal_copy(&self, of: TerminalCopyOf) -> u64 {
+        self.start_act(move |chat| async move {
+            ActResult::TerminalOutcome(match chat.terminal() {
+                Some(terminal) => terminal.copy(of).await,
+                None => no_terminal(),
+            })
+        })
+    }
+
+    /// How far ← and → move the cursor in the command being typed; none
+    /// when the shell does not say it is taking one.
+    pub fn terminal_cursor_room(&self) -> Option<TerminalCursorRoom> {
+        self.on_terminal(|terminal| terminal.cursor_room())
+            .flatten()
+    }
+
+    /// The word a long press at `point` selects.
+    pub fn terminal_word_at(&self, point: TerminalPoint) -> Option<TerminalSelection> {
+        self.on_terminal(|terminal| terminal.word_at(point))
+            .flatten()
+            .map(|(start, end)| TerminalSelection { start, end })
+    }
+
+    /// History lines from row `first`, as far as they are held; the rest
+    /// are fetched, and a delta says when they land.
+    pub fn terminal_history(&self, first: u64, count: u64) -> Vec<TerminalHistoryLine> {
+        self.on_terminal(|terminal| terminal.history(first, count))
+            .unwrap_or_default()
+    }
+}
+
+impl AmuxChat {
+    fn on_terminal<T>(&self, act: impl FnOnce(&app_runtime::TerminalSession) -> T) -> Option<T> {
+        self.read(|chat| chat.terminal().map(|terminal| act(&terminal)))
+            .flatten()
+    }
+}
+
+fn no_terminal() -> TerminalOutcome {
+    TerminalOutcome::Failed {
+        reason: "no terminal is open on the chat".into(),
     }
 }
 

@@ -71,6 +71,9 @@ internal sealed interface MessagePiece {
     /** A long paste, where it was pasted. */
     data class Paste(val text: String) : MessagePiece
 
+    /** A terminal's output, where it was put. */
+    data class Terminal(val view: AttachmentView.Terminal) : MessagePiece
+
     /** Pictures that end their line, at a size to be seen, where they were put. */
     data class Pictures(val blobs: List<BlobRef>) : MessagePiece
 }
@@ -128,6 +131,10 @@ internal fun messagePieces(parts: List<ProsePart>): List<MessagePiece> {
                 is AttachmentView.Text -> {
                     flush()
                     pieces += MessagePiece.Paste(view.text)
+                }
+                is AttachmentView.Terminal -> {
+                    flush()
+                    pieces += MessagePiece.Terminal(view)
                 }
                 is AttachmentView.Image -> {
                     val blob = drawn(part)
@@ -189,7 +196,7 @@ private fun goesOn(after: Int, parts: List<ProsePart>, past: (ProsePart) -> Bool
     for (part in parts.drop(after + 1)) {
         if (past(part)) continue
         when (part) {
-            is ProsePart.Attachment -> return part.v1 !is AttachmentView.Text
+            is ProsePart.Attachment -> return part.v1 !is AttachmentView.Text && part.v1 !is AttachmentView.Terminal
             is ProsePart.Text -> {
                 val first = part.v1.source.firstOrNull { !it.isWhitespace() || it == '\n' } ?: continue
                 return first != '\n'
@@ -248,8 +255,8 @@ internal object PasteCut {
  * A sent message's body: its words with chips and small pictures in the
  * line, its blocks, its pastes and its pictures, each where it was put.
  * A tap on a chip or a picture opens it; a review's chip opens its round.
- * [onToggleExpand] opens and closes the message's long pastes, which
- * [expanded] says are open.
+ * [onToggleExpand] opens and closes the message's long pastes and terminal
+ * output, which [expanded] says are open.
  */
 @Composable
 internal fun MessageBody(
@@ -282,6 +289,15 @@ internal fun MessageBody(
                     onCopyCode = onCopyCode,
                 )
                 is MessagePiece.Paste -> PasteView(text = piece.text, expanded = expanded, onToggle = onToggleExpand)
+                is MessagePiece.Terminal -> TerminalCardView(
+                    card = piece.view.v1,
+                    expanded = expanded,
+                    onOpen = if (opensAttachment(piece.view)) {
+                        { onOpenAttachment(piece.view) }
+                    } else {
+                        onToggleExpand
+                    },
+                )
                 is MessagePiece.Pictures -> MessagePictures(
                     blobs = piece.blobs,
                     imageBytes = imageBytes,
@@ -295,6 +311,8 @@ internal fun MessageBody(
 /** What a tap on an attachment in a message does, when it does anything. */
 internal fun opensAttachment(view: AttachmentView): Boolean = when (view) {
     is AttachmentView.Image, is AttachmentView.File, is AttachmentView.SentReview -> true
+    // Output short enough to travel in the message opens in its card.
+    is AttachmentView.Terminal -> view.v1.file != null
     is AttachmentView.Text, is AttachmentView.Page, AttachmentView.Empty -> false
 }
 

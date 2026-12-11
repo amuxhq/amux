@@ -196,19 +196,11 @@ pub struct UsedView {
     pub work_ms: u64,
 }
 
-/// The colour a provider's part of a chart is drawn in, as sRGB `0xRRGGBB`:
-/// its own whatever else is in the chart, so a range that leaves one out
-/// repaints none. Each holds 3:1 against both a light and a dark card, and
-/// neighbours stay apart in the common kinds of colour blindness. A provider
-/// with none of its own is grey.
+/// The colour a provider's part of a chart is drawn in: its own whatever
+/// else is in the chart, so a range that leaves one out repaints none. An
+/// agent a person added has none, and is grey.
 fn provider_colour(provider: &str) -> u32 {
-    match provider {
-        wire::agents::CLAUDE => 0xD97757,
-        wire::agents::CODEX => 0x338CF0,
-        "antigravity" => 0x00A380,
-        "opencode" => 0x9A72E0,
-        _ => 0x8A8A8A,
-    }
+    wire::agents::provider(provider).map_or(0x8A8A8A, |known| known.colour)
 }
 
 /// One bar's part for one provider.

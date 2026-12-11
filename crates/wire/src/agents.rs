@@ -43,6 +43,9 @@ pub struct Provider {
     /// when the program is not found. amux installs nothing itself. Empty
     /// for an ACP agent, which a host lists only once its program is found.
     pub install_url: &'static str,
+    /// What it is drawn in where a chart tells providers apart, as sRGB
+    /// `0xRRGGBB`: at least 3:1 against a light and a dark card.
+    pub colour: u32,
 }
 
 /// Claude Code's provider id.
@@ -61,6 +64,7 @@ pub static PROVIDERS: [Provider; 5] = [
         args: &[],
         sign_in_hint: "Run claude and sign in with /login.",
         install_url: "https://code.claude.com/docs/en/setup",
+        colour: 0xD97757,
     },
     Provider {
         id: CODEX,
@@ -70,6 +74,7 @@ pub static PROVIDERS: [Provider; 5] = [
         args: &[],
         sign_in_hint: "Run codex login.",
         install_url: "https://developers.openai.com/codex/cli",
+        colour: 0x338CF0,
     },
     Provider {
         id: "antigravity",
@@ -81,6 +86,7 @@ pub static PROVIDERS: [Provider; 5] = [
         // when it starts signed out.
         sign_in_hint: "Run agy and sign in when it asks.",
         install_url: "",
+        colour: 0x00A380,
     },
     Provider {
         id: "opencode",
@@ -90,6 +96,7 @@ pub static PROVIDERS: [Provider; 5] = [
         args: &["acp"],
         sign_in_hint: "Run `opencode auth login`.",
         install_url: "",
+        colour: 0x9A72E0,
     },
     Provider {
         id: "grok",
@@ -99,6 +106,7 @@ pub static PROVIDERS: [Provider; 5] = [
         args: &["agent", "stdio"],
         sign_in_hint: "Run `grok login`.",
         install_url: "",
+        colour: 0xB83280,
     },
 ];
 

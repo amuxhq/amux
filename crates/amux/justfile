@@ -1,4 +1,5 @@
-# The amux binary's release recipes: `just amux release`, `just amux deploy`.
+# amux's release recipes, the Mac app's included: `just amux release`,
+# `just amux deploy`.
 # Every recipe runs from the repository root. docs/RELEASE.md holds the
 # contract; the work is xtask's (crates/xtask/src/release.rs).
 
@@ -8,21 +9,23 @@ set working-directory := "../.."
 
 bounded := "scripts/bounded"
 
-# List the amux binary's release recipes.
+# List amux's release recipes.
 default:
     @just --list amux
 
-# `just amux release 0.8.0` builds all three platforms through Buck2 +
-# NativeLink (macOS locally, Linux and Windows on the build host), restamps
-# the version, signs macOS with Developer ID, tags v0.8.0 and creates the
+# `just amux release 0.8.0` builds all three platforms and the Mac app
+# through Buck2 + NativeLink (macOS and the app locally, Linux and Windows on
+# the build host), stamps the version, signs what runs on a Mac with
+# Developer ID, notarizes the app's disk image, tags v0.8.0 and creates the
 # GitHub Release. `--rehearse` builds and checks everything without tagging
-# or uploading.
-# Cut a release of the amux binary.
+# or uploading; `--no-notarize` skips Apple.
+# Cut a release of amux and the Mac app.
 release VERSION *ARGS:
-    shift; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 3600 cargo run --locked -q -p xtask -- release cut {{VERSION}} "$@"
+    shift; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 7200 cargo run --locked -q -p xtask -- release cut {{VERSION}} "$@"
 
 # `just amux deploy 0.8.0` signs the release's binaries with the keychain's
-# key and publishes the stable manifest; `--channel preview` and
+# key and publishes the stable manifest, with the install scripts and
+# Amux.dmg; `--channel nightly` and
 # `--rollout 10` choose who takes it, and `--key-file PATH` signs with the
 # backup instead.
 # Put a cut release in front of a channel.
@@ -30,8 +33,16 @@ deploy VERSION *ARGS:
     shift; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 3600 cargo run --locked -q -p xtask -- release deploy {{VERSION}} "$@"
 
 # `just amux release-key generate --file PATH` makes a key in a new file and
-# prints its public half: the release key, for the credential command, or
-# the offline backup (docs/RELEASE.md).
+# prints its public half: the release key, for the credential command, the
+# offline backup, or the nightly key, for CI (docs/RELEASE.md).
 # The release signing key.
 release-key *ARGS:
     if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 600 cargo run --locked -q -p xtask -- release key "$@"
+
+# `just amux pull-nightly FILE` writes the newest nightly's manifest to FILE
+# once its signature, its release and every file it names check out; the
+# build host runs it on a timer so amux.sh serves it (docs/RELEASE.md,
+# "Nightly builds").
+# Serve the newest nightly.
+pull-nightly FILE:
+    {{bounded}} 1800 cargo run --locked -q -p xtask -- release pull-nightly --to {{FILE}}

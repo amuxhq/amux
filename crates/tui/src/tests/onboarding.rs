@@ -1138,7 +1138,10 @@ fn nightly_builds_ask_before_turning_usage_counts_and_reports_on_and_lock_them()
     assert_eq!(page.key(key(KeyCode::Enter)), []);
     let drawn = settings_text(&mut page, 110, 40);
     assert!(drawn.contains("Turn on nightly builds?"), "{drawn}");
-    assert!(drawn.contains("enter turn on") && drawn.contains("esc cancel"), "{drawn}");
+    assert!(
+        drawn.contains("enter turn on") && drawn.contains("esc cancel"),
+        "{drawn}"
+    );
     // Cancelled, nothing changes and the screen stays.
     assert_eq!(page.key(key(KeyCode::Esc)), []);
     assert!(!settings_text(&mut page, 110, 40).contains("Turn on nightly builds?"));
@@ -1157,7 +1160,12 @@ fn nightly_builds_ask_before_turning_usage_counts_and_reports_on_and_lock_them()
     settings.nightly = true;
     page.settings_changed(settings.clone());
     for label in ["Send usage counts", "Send reports automatically"] {
-        assert!(row(&mut page, label).trim_end().ends_with("on, for nightly"), "{label}");
+        assert!(
+            row(&mut page, label)
+                .trim_end()
+                .ends_with("on, for nightly"),
+            "{label}"
+        );
     }
     page.key(key(KeyCode::Up));
     assert_eq!(page.key(key(KeyCode::Enter)), [], "reports stay on");

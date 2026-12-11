@@ -62,7 +62,8 @@ pub const NIGHTLY: &str = "nightly";
 /// committed, so trusting it from amux.sh would let anyone able to write
 /// there sign what every development build installs.
 pub fn feed_keys(manifest_url: &str, channel: &str) -> Option<Vec<[u8; 32]>> {
-    let built = |name: &str, list: Option<&'static str>| match list.filter(|list| !list.is_empty()) {
+    let built = |name: &str, list: Option<&'static str>| match list.filter(|list| !list.is_empty())
+    {
         Some(list) => parse_keys(list).unwrap_or_else(|| {
             panic!("{name} is comma-separated, 64 hex digits each, at build time")
         }),
@@ -73,7 +74,8 @@ pub fn feed_keys(manifest_url: &str, channel: &str) -> Option<Vec<[u8; 32]>> {
         option_env!("AMUX_RELEASE_KEY_FINGERPRINTS"),
     );
     if release.is_empty() {
-        return (cfg!(debug_assertions) && is_loopback(manifest_url)).then(|| vec![TEST_RELEASE_KEY]);
+        return (cfg!(debug_assertions) && is_loopback(manifest_url))
+            .then(|| vec![TEST_RELEASE_KEY]);
     }
     let nightly = built(
         "AMUX_NIGHTLY_KEY_FINGERPRINTS",

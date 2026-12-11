@@ -330,10 +330,7 @@ mod tests {
         set(&path, "new_agent.claude.model", "sonnet").unwrap();
         set(&path, "new_agent.opencode.model", "anthropic/sonnet").unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(
-            text.starts_with("# mine\nchannel = \"stable\"\n"),
-            "{text}"
-        );
+        assert!(text.starts_with("# mine\nchannel = \"stable\"\n"), "{text}");
         assert!(text.contains("keep_awake = false"), "{text}");
         assert!(text.contains("theme = \"dark\" # kept"), "{text}");
         assert!(text.contains("color = \"ansi\""), "{text}");
@@ -357,9 +354,18 @@ mod tests {
     fn nightly_needs_telemetry_and_auto_reports_on() {
         let (_dir, path) = file("telemetry = false\n");
         let error = set(&path, "channel", "nightly").unwrap_err().to_string();
-        assert!(error.contains("needs telemetry and auto_reports on"), "{error}");
-        assert!(error.contains("amux config set auto_reports true"), "{error}");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "telemetry = false\n");
+        assert!(
+            error.contains("needs telemetry and auto_reports on"),
+            "{error}"
+        );
+        assert!(
+            error.contains("amux config set auto_reports true"),
+            "{error}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "telemetry = false\n"
+        );
 
         set(&path, "telemetry", "true").unwrap();
         set(&path, "auto_reports", "true").unwrap();
@@ -497,8 +503,7 @@ mod tests {
 
     #[test]
     fn unset_removes_the_key_alone() {
-        let (_dir, path) =
-            file("channel = \"stable\"\n[ui]\ntheme = \"dark\"\ncolor = \"ansi\"\n");
+        let (_dir, path) = file("channel = \"stable\"\n[ui]\ntheme = \"dark\"\ncolor = \"ansi\"\n");
         unset(&path, "ui.theme").unwrap();
         unset(&path, "ui.theme").unwrap();
         assert_eq!(

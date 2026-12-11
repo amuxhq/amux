@@ -345,7 +345,7 @@ jobs:
       JOB_KEY: iphone
       JOB_NAME: iPhone app
       # The most the job's CAS holds, so the four jobs' stores and the other
-      # jobs' caches fit in GitHub's 10 GB for the repository; compressed, a
+      # jobs' caches fit in the repository's 25 GB cache; compressed, a
       # store is about a fifth of this. A cold build writes 5.8 GiB, and at
       # 6 its first outputs were gone before the tests ran: the test step
       # built 800 of its 1,800 actions again, and failed on a test whose
@@ -519,7 +519,7 @@ jobs:
             ${{ runner.temp }}/nativelink/ac.exec
           key: macos-${{ env.JOB_KEY }}-store-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
       # Only the newest store of each job is worth keeping, and GitHub's
-      # cache evicts the least recently used past 10 GB for the whole
+      # cache evicts the least recently used past 25 GB for the whole
       # repository: an older store, read by the run that restored it, can
       # outlive another job's newer cache.
       - name: Drop this job's older stores
@@ -657,3 +657,237 @@ jobs:
       JOB_RUN: >-
         just test //crates/testnet:terminal-journeys
     steps: *macos-steps
+
+  # A nightly (docs/RELEASE.md, "Nightly builds"): once every job it needs
+  # has passed at this commit, the release is built as `just amux release`
+  # builds it, in two halves side by side, and published as
+  # nightly-v<version> unless every program is the one the newest release
+  # shipped. The iPhone app's job is not among them: no nightly carries it.
+  #
+  # Linux and Windows build on the build host, as the release Mac's do.
+  nightly-nova:
+    name: Nightly build (Linux and Windows)
+    needs: [plan, linux, windows, macos-tests, macos-journeys, mac-app]
+    if: >-
+      needs.plan.outputs.publish == 'true' && needs.linux.result == 'success'
+      && needs.windows.result == 'success' && needs.macos-tests.result == 'success'
+      && needs.macos-journeys.result == 'success' && needs.mac-app.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Join the tailnet
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: ${{ env.BUILD_HOST }}
+      - name: Send Buck2's actions to the build host
+        run: echo "AMUX_NATIVELINK=grpc://$BUILD_HOST:50051" >> "$GITHUB_ENV"
+      - name: Fetch the pinned tools
+        run: nix develop .#ci --command scripts/py scripts/buck-tools.py path buck2
+      # xtask, the release tool, which Cargo builds (docs/BUILD.md says why).
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: xtask
+      - name: Build Linux and Windows
+        run: >-
+          nix develop .#ci --command
+          cargo run --locked -q -p xtask -- release build-nova "$VERSION" --out "$RUNNER_TEMP/nightly"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-nova
+          path: ${{ runner.temp }}/nightly
+          retention-days: 7
+          if-no-files-found: error
+
+  # The Mac's amux and the Mac app, built and signed with Developer ID on a
+  # runner: the certificate and its password are secrets of the `nightly`
+  # environment, which only main's runs reach, imported into a keychain
+  # made for the job and deleted after it. The app is not notarized and
+  # gets no disk image: a nightly reaches a Mac only through an app already
+  # installed, which downloads the zip without the browser's quarantine.
+  # Its store is a cache of its own, as the other macOS jobs' are: the
+  # shipping build's fat-LTO bridge shares nothing with theirs.
+  nightly-macos:
+    name: Nightly build (macOS)
+    needs: [plan, linux, windows, macos-tests, macos-journeys, mac-app]
+    if: >-
+      needs.plan.outputs.publish == 'true' && needs.linux.result == 'success'
+      && needs.windows.result == 'success' && needs.macos-tests.result == 'success'
+      && needs.macos-journeys.result == 'success' && needs.mac-app.result == 'success'
+    runs-on: xcode-27
+    timeout-minutes: 150
+    environment: nightly
+    permissions:
+      contents: read
+      actions: write
+    env:
+      AMUX_BUILD_HERE: "1"
+      AMUX_NATIVELINK: grpc://127.0.0.1:50051
+      VERSION: ${{ needs.plan.outputs.version }}
+      STORE: macos-release-store-
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Turn Spotlight off
+        run: sudo mdutil -a -i off
+      - name: Select Xcode 27.2
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
+          xcodebuild -version | grep -Fx 'Xcode 27.2'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: "false"
+      - name: Restore the store of earlier runs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/nativelink/cas
+            ${{ runner.temp }}/nativelink/cas.exec
+            ${{ runner.temp }}/nativelink/ac
+            ${{ runner.temp }}/nativelink/ac.exec
+          key: ${{ env.STORE }}${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ env.STORE }}
+      - name: Note what the store holds
+        run: >-
+          scripts/py scripts/ci_cache.py digest "$RUNNER_TEMP"/nativelink/{cas,cas.exec,ac,ac.exec}
+          > "$RUNNER_TEMP/store-restored"
+      - name: Start a NativeLink on the runner
+        run: |
+          nohup scripts/py scripts/nativelink.py macos "$RUNNER_TEMP/nativelink" --cas-gib 8 \
+            > "$RUNNER_TEMP/nativelink.log" 2>&1 &
+          for _ in $(seq 60); do nc -z 127.0.0.1 50051 && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/nativelink.log"; exit 1
+      - name: Build xtask
+        run: cargo build --locked -q -p xtask
+      # A keychain of the job's own, first in the search list so `security
+      # find-identity` and `codesign` find the certificate in it.
+      - name: Import the Developer ID certificate
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/nightly.keychain-db"
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" \
+            -f pkcs12 -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          existing=$(security list-keychains -d user | tr -d '"' | xargs)
+          # shellcheck disable=SC2086 # one word per keychain
+          security list-keychains -d user -s "$keychain" $existing
+      - name: Build and sign the Mac's amux and the Mac app
+        run: target/debug/xtask release build-macos "$VERSION" --out "$RUNNER_TEMP/nightly"
+      - name: Delete the keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/nightly.keychain-db" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-macos
+          path: ${{ runner.temp }}/nightly
+          retention-days: 7
+          if-no-files-found: error
+      - name: Show NativeLink's log
+        if: failure()
+        run: tail -200 "$RUNNER_TEMP/nativelink.log" || true
+      - name: Stop NativeLink
+        id: stop
+        if: always()
+        run: |
+          pkill -f "$RUNNER_TEMP/nativelink/config.json5" || true
+          for _ in $(seq 30); do pgrep -f "$RUNNER_TEMP/nativelink/config.json5" > /dev/null || break; sleep 1; done
+          if scripts/py scripts/ci_cache.py digest "$RUNNER_TEMP"/nativelink/{cas,cas.exec,ac,ac.exec} \
+              | cmp -s - "$RUNNER_TEMP/store-restored"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Keep the store
+        id: save
+        if: always() && steps.stop.outputs.changed != 'false'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/nativelink/cas
+            ${{ runner.temp }}/nativelink/cas.exec
+            ${{ runner.temp }}/nativelink/ac
+            ${{ runner.temp }}/nativelink/ac.exec
+          key: ${{ env.STORE }}${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Drop this job's older stores
+        if: always() && steps.save.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          scripts/py scripts/ci_cache.py prune "$STORE"
+          --except "$STORE${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}"
+      - name: Stop Buck2
+        if: always()
+        run: |
+          scripts/bounded 15 "$(scripts/py scripts/buck-tools.py path buck2)" kill || true
+          pkill -9 -x buck2 || true
+
+  # Tags nightly-v<version> on this commit, creates its GitHub Release as a
+  # prerelease, and signs nightly.json over it with the nightly key, a
+  # secret of the `nightly` environment that only the signing step sees
+  # (xtask is built before it, so no build script runs beside the seed).
+  # Nothing is published when every program is the newest release's. The
+  # build host fetches nightly.json from the release and serves it at
+  # amux.sh once it verifies (`just amux pull-nightly`).
+  publish-nightly:
+    name: Publish the nightly
+    needs: [plan, nightly-nova, nightly-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: nightly
+    concurrency:
+      group: publish-nightly
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      # Every release tag, for the version's ancestry and the newest
+      # release's programs, without the files of every commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: xtask
+      - name: Build xtask
+        run: cargo build --locked -q -p xtask
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-nova
+          path: ${{ runner.temp }}/nova
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-macos
+          path: ${{ runner.temp }}/macos
+      - name: Publish
+        env:
+          AMUX_NIGHTLY_SEED: ${{ secrets.NIGHTLY_SEED }}
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          target/debug/xtask release publish-nightly "$VERSION" --commit "$GITHUB_SHA"
+          --from "$RUNNER_TEMP/nova" --from "$RUNNER_TEMP/macos"

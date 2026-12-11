@@ -691,8 +691,14 @@ mod tests {
             nightly: Some(true),
             ..request()
         });
-        assert!(matches!(refused, Err(SettingsError::Invalid(_))), "{refused:?}");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "telemetry = false\n");
+        assert!(
+            matches!(refused, Err(SettingsError::Invalid(_))),
+            "{refused:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "telemetry = false\n"
+        );
 
         let config = settings
             .update(&UpdateSettingsRequest {
@@ -716,7 +722,10 @@ mod tests {
             },
         ] {
             let refused = settings.update(&off);
-            assert!(matches!(refused, Err(SettingsError::Invalid(_))), "{refused:?}");
+            assert!(
+                matches!(refused, Err(SettingsError::Invalid(_))),
+                "{refused:?}"
+            );
         }
 
         let config = settings

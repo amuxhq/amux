@@ -79,6 +79,9 @@ takes seconds shares a job.
 | Mac app | `xcode-27`, the same | The Mac app, its storybook and screens built, and the Mac app's tests run on the runner |
 | macOS tests | `xcode-27`, the same | `just test //crates/... --exclude journey` through Buck2: every workspace test that isn't Linux-only, the system suites among them |
 | macOS journeys | `xcode-27`, the same | `just test //crates/testnet:terminal-journeys`: the terminal journeys, which take the whole worker |
+| Nightly build (Linux and Windows) | `ubuntu-latest`, its builds on the build host | In a full run that publishes, once the jobs a release needs passed: `xtask release build-nova`, the Linux and Windows release files ([Nightly builds](#nightly-builds)) |
+| Nightly build (macOS) | `xcode-27`, in the `nightly` environment | The same: `xtask release build-macos`, the Mac's amux and the Mac app, signed with Developer ID |
+| Publish the nightly | `ubuntu-latest`, in the `nightly` environment | `xtask release publish-nightly`: tag, prerelease and `nightly.json`, unless nothing changed |
 
 Every suite runs on Windows. A test is compiled out there only when it tests
 a feature Windows leaves out by choice (the wt backend, the browser's native host, SSH with a Windows machine at the far
@@ -180,9 +183,16 @@ gate's minute.
 When a scheduled full run (or one by hand with `publish_nightly`) passes
 the Linux gate, Windows, the macOS tests, the macOS journeys and the Mac
 app, it publishes that commit as a nightly build; the iPhone app's job
-doesn't hold it up, since a nightly ships nothing of the phone's. What a
-nightly is, how it is signed and how it reaches machines is in
-[Release](RELEASE.md#nightly-builds).
+doesn't hold it up, since a nightly ships nothing of the phone's. Two jobs
+build it side by side: Linux and Windows on the build host, as the Linux
+gate builds, and the Mac's amux and the Mac app on a macOS runner, whose
+store is a cache of its own (`macos-release-store-*`), since the shipping
+build's fat-LTO bridge shares nothing with the other macOS jobs'. A third
+publishes it. The two that sign run in the repository's `nightly`
+environment, which only `main` reaches and which holds the nightly key and
+the Developer ID certificate; each secret is in the environment of the one
+step that uses it. What a nightly is, how it is signed and how it reaches
+machines is in [Release](RELEASE.md#nightly-builds).
 
 ### The Windows job
 
@@ -280,7 +290,7 @@ The models run one job each, the list read from the modules of their
 integration tests, because all of them one after another take longer than a
 hosted job's six hours on four cores; the checker explores depth first,
 which holds the path it is on rather than a whole frontier, so each fits the
-runner's 16 GB. None keeps a Rust cache: GitHub keeps 10 GB for the whole
+runner's 16 GB. None keeps a Rust cache: GitHub keeps 25 GB for the whole
 repository, which the full run's jobs need, and a night's compile is minutes
 of jobs that run for hours.
 
@@ -332,13 +342,13 @@ disk, and the job keeps it in GitHub's cache between runs
 A push therefore rebuilds and reruns only what its change reaches. Each
 job's CAS holds at most its `JOB_CAS_GIB`: 10 GiB for the iPhone app,
 whose cold build writes 5.8, 6 for the Mac app, 12 for the tests and 8 for
-the journeys (compressed, a store is about a fifth of that), so the four
-stores and the other jobs' caches fit in the 10 GB GitHub keeps for the
-repository; past
+the journeys, and 8 for the nightly's Mac build (compressed, a store is
+about a fifth of that), so the five stores and the other jobs' caches fit
+in the 25 GB the repository's cache is set to keep; past
 the cap the least recently used outputs go, and an action whose outputs
 went runs again. After saving, a job deletes its older stores
 (`scripts/ci_cache.py`): GitHub evicts the least recently used entry past
-10 GB, and an older store, just read by the run that restored it, could
+the cap, and an older store, just read by the run that restored it, could
 otherwise outlive another job's newer cache. A run that added nothing to its store,
 because every action and test came from it, keeps no new one: the job
 digests the store as restored and again once NativeLink has stopped

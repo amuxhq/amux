@@ -563,11 +563,14 @@ impl InstallationConfig {
         if self.channel != Channel::Nightly {
             return Vec::new();
         }
-        [("telemetry", self.telemetry), ("auto_reports", self.auto_reports)]
-            .into_iter()
-            .filter(|(_, on)| !on)
-            .map(|(key, _)| key)
-            .collect()
+        [
+            ("telemetry", self.telemetry),
+            ("auto_reports", self.auto_reports),
+        ]
+        .into_iter()
+        .filter(|(_, on)| !on)
+        .map(|(key, _)| key)
+        .collect()
     }
 
     /// Why a change of the keys `changed` that leaves this config must be
@@ -975,18 +978,29 @@ mod tests {
         assert_eq!(nightly("").nightly_needs(), ["auto_reports"]);
         let both_off = nightly("telemetry = false\n");
         assert_eq!(both_off.nightly_needs(), ["telemetry", "auto_reports"]);
-        assert!(installation("telemetry = false\n").unwrap().nightly_needs().is_empty());
+        assert!(
+            installation("telemetry = false\n")
+                .unwrap()
+                .nightly_needs()
+                .is_empty()
+        );
 
         let why = both_off.nightly_refusal(&["channel"]).unwrap();
         assert!(why.contains("telemetry and auto_reports"), "{why}");
-        assert!(why.contains("`amux config set telemetry true`, `amux config set auto_reports true`"), "{why}");
+        assert!(
+            why.contains("`amux config set telemetry true`, `amux config set auto_reports true`"),
+            "{why}"
+        );
         let why = nightly("auto_reports = true\ntelemetry = false\n")
             .nightly_refusal(&["telemetry"])
             .unwrap();
         assert!(why.contains("telemetry stays on"), "{why}");
         assert!(why.contains("`amux config set channel stable`"), "{why}");
         assert_eq!(both_off.nightly_refusal(&["ui.theme"]), None);
-        assert_eq!(nightly("auto_reports = true\n").nightly_refusal(&["channel"]), None);
+        assert_eq!(
+            nightly("auto_reports = true\n").nightly_refusal(&["channel"]),
+            None
+        );
     }
 
     #[test]

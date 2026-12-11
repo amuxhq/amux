@@ -203,13 +203,14 @@ object UsageWords {
         return "$" + number(amount, places, places, locale)
     }
 
-    /** `"31 h 12 m"`, `"12 m"`, `"<1 m"`. */
+    /** `"31 h 12 m"`, `"31 h"`, `"12 m"`, `"<1 m"`. */
     fun working(ms: ULong): String {
         val minutes = (ms.toDouble() / MINUTE).roundToLong()
         return when {
             ms == 0uL -> "0 m"
             minutes == 0L -> "<1 m"
             minutes < 60 -> "$minutes m"
+            minutes % 60 == 0L -> "${minutes / 60} h"
             else -> "${minutes / 60} h ${minutes % 60} m"
         }
     }

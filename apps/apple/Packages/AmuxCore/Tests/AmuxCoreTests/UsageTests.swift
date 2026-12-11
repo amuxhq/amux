@@ -65,6 +65,12 @@ final class UsageWordsTests: XCTestCase {
             ["940", "12K", "1M", "4M", "348M", "2B"])
     }
 
+    func testTimeWorkedNamesOnlyTheUnitsItHas() {
+        XCTAssertEqual(
+            [0, 20_000, 720_000, 3_600_000, 112_320_000].map(UsageWords.working),
+            ["0 m", "<1 m", "12 m", "1 h", "31 h 12 m"])
+    }
+
     func testAModelWithNoPriceIsNeverWorthNothing() {
         XCTAssertEqual(UsageWords.cost(used(1, micros: 411_700_000)), "$412")
         XCTAssertEqual(UsageWords.cost(used(1, micros: 900)), "<$0.01")

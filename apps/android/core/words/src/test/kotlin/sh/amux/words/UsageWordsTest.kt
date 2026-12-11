@@ -75,6 +75,14 @@ class UsageWordsTest {
     }
 
     @Test
+    fun timeWorkedNamesOnlyTheUnitsItHas() {
+        assertEquals(
+            listOf("0 m", "<1 m", "12 m", "1 h", "31 h 12 m"),
+            listOf(0uL, 20_000uL, 720_000uL, 3_600_000uL, 112_320_000uL).map(UsageWords::working),
+        )
+    }
+
+    @Test
     fun countsAreShort() {
         val counts = listOf(940L, 12_300L, 999_600L, 4_120_000L, 348_000_000L, 1_230_000_000L)
         assertEquals(

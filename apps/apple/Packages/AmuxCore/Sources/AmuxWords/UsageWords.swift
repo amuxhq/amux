@@ -183,12 +183,13 @@ public enum UsageWords {
         return "$" + amount.formatted(.number.precision(.fractionLength(places)))
     }
 
-    /// "31 h 12 m", "12 m", "<1 m".
+    /// "31 h 12 m", "31 h", "12 m", "<1 m".
     public static func working(ms: UInt64) -> String {
         let minutes = Int((Double(ms) / 60_000).rounded())
         if ms == 0 { return String(localized: "0 m") }
         if minutes == 0 { return String(localized: "<1 m") }
         if minutes < 60 { return String(localized: "\(minutes) m") }
+        if minutes % 60 == 0 { return String(localized: "\(minutes / 60) h") }
         return String(localized: "\(minutes / 60) h \(minutes % 60) m")
     }
 

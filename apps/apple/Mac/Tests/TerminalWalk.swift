@@ -17,6 +17,7 @@ import XCTest
 @MainActor
 final class TerminalWalk: XCTestCase {
     private var daemon: ScratchDaemon?
+    private var model: AppModel?
 
     override func setUp() async throws {
         let capturing = ProcessInfo.processInfo.environment["AMUX_MAC_CAPTURES"] != nil
@@ -24,6 +25,7 @@ final class TerminalWalk: XCTestCase {
     }
 
     override func tearDown() async throws {
+        model = nil
         guard let daemon else { return }
         daemon.stop()
         // A terminal outlives its daemon on purpose, so a walk that failed
@@ -62,6 +64,7 @@ final class TerminalWalk: XCTestCase {
         defer { unsetenv("AMUX_CONFIG") }
 
         let model = AppModel()
+        self.model = model
         await model.start()
         XCTAssertEqual(model.phase, .attached)
         try await until("setting up") { model.setup?.step != nil }
@@ -121,7 +124,16 @@ final class TerminalWalk: XCTestCase {
         try await until("the prompt") { chat.terminal?.header?.item.state == .prompt }
         try "<!doctype html><title>Served from the terminal</title><h1>Hello</h1>\n"
             .write(to: folder.appending(path: "index.html"), atomically: true, encoding: .utf8)
-        try press("python3 -m http.server 41877 --bind 127.0.0.1\r", in: stage)
+        // Not `python3 -m http.server`: that asks DNS for its address's name
+        // before it says it, which can take longer than the wait below.
+        try #"""
+        import http.server, socketserver
+        server = socketserver.TCPServer(("127.0.0.1", 41877), http.server.SimpleHTTPRequestHandler)
+        print("Serving on http://127.0.0.1:41877/", flush=True)
+        server.serve_forever()
+        """#
+        .write(to: folder.appending(path: "serve.py"), atomically: true, encoding: .utf8)
+        try press("python3 serve.py\r", in: stage)
         try await until("the server's address") {
             chat.terminal?.links.contains { $0.target == "http://127.0.0.1:41877/" } == true
         }
@@ -186,7 +198,12 @@ final class TerminalWalk: XCTestCase {
     private func until(_ what: String, _ check: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(30)
         while !check() {
-            if Date() > deadline { throw Waited(what: what) }
+            if Date() > deadline {
+                // Said here as well as thrown: XCTest reports what SwiftUI
+                // throws as the stage closes in place of a test's own error.
+                XCTFail("never saw \(what); the terminal:\n\(model?.chat?.model.terminal?.text ?? "none")")
+                throw Waited(what: what)
+            }
             try await Task.sleep(for: .milliseconds(50))
         }
     }

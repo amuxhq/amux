@@ -1,11 +1,11 @@
 
   Welcome to amux                                                                                    ● ○ ○ ○
 
-  This device is called desk. Your phone will show this name.
+  Agents run on desk. Follow, answer and start them from your phone.
 
-  Agents on this device:
-    Claude · Checking…
-    Codex · Checking…
+  ✓ amux     Your phone will see it as desk
+  · Claude   Checking…
+  · Codex    Checking…
 
   › [ ] Send a report automatically when something goes wrong
         Never your chats, code, or file names.

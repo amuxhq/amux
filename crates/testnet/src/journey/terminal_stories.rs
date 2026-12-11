@@ -2377,6 +2377,8 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
                 && frame.contains("Started from laptop")
                 && super::terminal::selected_row(frame, "first-agent")
                 && frame.contains("Finish setting up (1)")
+                // An agent counts as working until it has started.
+                && !frame.contains("1 working")
         },
         "home with the first agent selected, saying where it was started from",
     )?;

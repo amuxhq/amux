@@ -14,10 +14,15 @@ public struct Story: Identifiable, Sendable {
         case settings
         /// A sheet, drawn alone at its own size.
         case sheet
+        /// The main window while setting up, at its compact size.
+        case setup
     }
 
     public let name: String
     public let window: Window
+    /// A main window's height at every size, for a screen whose whole
+    /// content is the point: a feed of everything prose can hold.
+    public let height: CGFloat?
     private let build: @MainActor @Sendable () -> AnyView
 
     public var id: String { name }
@@ -27,14 +32,18 @@ public struct Story: Identifiable, Sendable {
 
     @MainActor public func view() -> AnyView { build() }
 
-    init(_ name: String, window: Window = .main, _ build: @escaping @MainActor @Sendable () -> some View) {
+    init(
+        _ name: String, window: Window = .main, height: CGFloat? = nil,
+        _ build: @escaping @MainActor @Sendable () -> some View
+    ) {
         self.name = name
         self.window = window
+        self.height = height
         self.build = {
             switch window {
             case .main: AnyView(build().frame(
                 minWidth: MainWindowSize.least(tools: true).width, minHeight: MainWindowSize.least(tools: true).height))
-            case .settings, .sheet: AnyView(build())
+            case .settings, .sheet, .setup: AnyView(build())
             }
         }
     }
@@ -94,34 +103,77 @@ public enum Stories {
 
     private static func home(_ path: String) -> String { NSHomeDirectory() + path }
 
+    /// Claude Code signed in, Codex not installed: what Welcome checks.
+    private static let readiness = [
+        HostProvider(
+            provider: "claude", name: "Claude", signInHint: "", version: "2.1.340", signedIn: true,
+            capabilities: .claude, installed: true, installUrl: "https://code.claude.com/docs/en/setup"),
+        HostProvider(
+            provider: "codex", name: "Codex", signInHint: "", version: "", signedIn: nil,
+            capabilities: .codex, installed: false, installUrl: "https://developers.openai.com/codex/cli"),
+    ]
+
+    private static let repositories = SetupChoices(repositories: [
+        SetupRepository(path: home("/src/website"), ticked: true, repository: repository(home("/src/website"))),
+        SetupRepository(path: home("/src/amux"), ticked: true, repository: repository(home("/src/amux"))),
+        SetupRepository(path: home("/notes"), ticked: true, repository: repository(home("/notes"))),
+        SetupRepository(path: home("/scratch/old-api"), ticked: false, repository: repository(home("/scratch/old-api"))),
+    ])
+
     private static let setup = [
-        Story("onboarding.pair") {
+        Story("onboarding.welcome", window: .setup) {
+            SetupStory(SetupContent(step: .welcome, machineName: machine, readiness: readiness))
+        },
+        Story("onboarding.welcome-rename", window: .setup) {
+            SetupStory(SetupContent(step: .welcome, machineName: machine, readiness: readiness, renaming: machine))
+        },
+        Story("onboarding.pair", window: .setup) {
             SetupStory(SetupContent(step: .pairPhone, machineName: machine, pairing: PairingContent(window: window)))
         },
-        Story("onboarding.pair-rename") {
+        Story("onboarding.pair-cant-find", window: .setup) {
             SetupStory(
                 SetupContent(
-                    step: .pairPhone, machineName: machine, pairing: PairingContent(window: window),
-                    renaming: machine))
+                    step: .pairPhone, wayRound: true, machineName: machine, pairing: PairingContent(window: window)))
         },
-        Story("onboarding.pairing") {
+        Story("onboarding.pair-help", window: .setup) {
+            SetupStory(
+                SetupContent(
+                    step: .pairPhone, wayRound: true, helpOpen: true, machineName: machine,
+                    pairing: PairingContent(window: window)))
+        },
+        Story("onboarding.pair-through-account", window: .setup) {
+            SetupStory(
+                SetupContent(
+                    step: .pairPhone, throughAccount: true, machineName: machine,
+                    pairing: PairingContent(window: window), account: "ada@example.com"))
+        },
+        Story("onboarding.pair-account-first-tailscale", window: .setup) {
+            SetupStory(
+                SetupContent(
+                    step: .pairPhone, order: .accountFirst(directQr: true), machineName: machine,
+                    pairing: PairingContent(window: window), account: "ada@example.com"))
+        },
+        Story("onboarding.pairing", window: .setup) {
             SetupStory(
                 SetupContent(
                     step: .pairPhone, machineName: machine,
                     pairing: PairingContent(window: window, joining: true)))
         },
-        Story("onboarding.paired") {
+        Story("onboarding.paired", window: .setup) {
             SetupStory(SetupContent(step: .keepReachable, machineName: machine, paired: phone))
         },
-        Story("onboarding.sign-in") {
+        Story("onboarding.sign-in", window: .setup) {
             SetupStory(
-                SetupContent(step: .signIn, machineName: machine, also: phone),
+                SetupContent(step: .signIn, machineName: machine, paired: phone, also: phone),
                 choices: SetupChoices(alsoTicked: true))
         },
-        Story("onboarding.sign-in-waiting") {
-            SetupStory(SetupContent(step: .signIn, machineName: machine, signingIn: true))
+        Story("onboarding.sign-in-account-first", window: .setup) {
+            SetupStory(SetupContent(step: .signIn, throughAccount: true, machineName: machine))
         },
-        Story("onboarding.sign-in-offer") {
+        Story("onboarding.sign-in-waiting", window: .setup) {
+            SetupStory(SetupContent(step: .signIn, machineName: machine, signingIn: true, signInCode: "WXYZ-4821"))
+        },
+        Story("onboarding.sign-in-offer", window: .setup) {
             SetupStory(
                 SetupContent(
                     step: .signIn, machineName: machine,
@@ -129,21 +181,21 @@ public enum Stories {
                         hostId: phone.hostId, hostName: phone.name, email: "ada@example.com",
                         accountName: "Ada")))
         },
-        Story("onboarding.sign-in-phone") {
+        Story("onboarding.sign-in-phone", window: .setup) {
             SetupStory(
                 SetupContent(step: .signIn, machineName: machine, also: phone, offering: "ada@example.com"))
         },
-        Story("onboarding.repositories") {
+        Story("onboarding.repositories", window: .setup) {
             SetupStory(
-                SetupContent(step: .repositories, machineName: machine),
-                choices: SetupChoices(repositories: [
-                    SetupRepository(path: home("/src/website"), ticked: true, repository: repository(home("/src/website"))),
-                    SetupRepository(path: home("/src/amux"), ticked: true, repository: repository(home("/src/amux"))),
-                    SetupRepository(path: home("/scratch/notes"), ticked: false, repository: repository(home("/scratch/notes"))),
-                ]))
+                SetupContent(
+                    step: .repositories, machineName: machine, recentChats: 7),
+                choices: repositories)
         },
-        Story("onboarding.improve") { SetupStory(SetupContent(step: .improve, machineName: machine)) },
-        Story("onboarding.first-agent") { SetupStory(SetupContent(step: .firstAgent, machineName: machine)) },
+        Story("onboarding.home-cards") {
+            MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                cards: [.tryFromPhone(phone: phone.name), .trial])
+        },
     ]
 
     // MARK: - The agent list
@@ -621,6 +673,13 @@ public enum Stories {
         r("r4", command("git log --oneline v0.8.7..HEAD", .succeeded)),
     ]
 
+    /// Every form of markdown the gallery holds, one reply to each.
+    private static let markdownRows: [Row] =
+        [r("m0", .prompt(text: [.text(Markdown(words: "Show me every form of markdown."))], steered: false))]
+        + MarkdownFixtures.gallery.enumerated().map { index, shown in
+            r("m\(index + 1)", .prose(text: [.text(shown.markdown)], streaming: false, workingNote: false))
+        }
+
     /// Messages with each kind of attachment among their words.
     private static let attachedRows: [Row] = [
         r("r1", .prompt(
@@ -817,10 +876,10 @@ public enum Stories {
         r("u7", .explore(verb: .read, subject: "crates/relay-core/src/link.rs", state: .running, result: "")),
     ]
 
-    private static func chatStory(_ name: String, _ row: FleetRow, _ chat: @escaping @MainActor () -> StillChat)
-        -> Story
-    {
-        Story(name) {
+    private static func chatStory(
+        _ name: String, _ row: FleetRow, height: CGFloat? = nil, _ chat: @escaping @MainActor () -> StillChat
+    ) -> Story {
+        Story(name, height: height) {
             MainStory(
                 MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
                 place: Place(agent: row.card.agent), chat: chat())
@@ -846,6 +905,9 @@ public enum Stories {
                     + "Yes, but keep **each code** distinct, and rename `PairError` to *match*.",
                 attachments: [])
             return chat
+        },
+        chatStory("chat.markdown", flaky, height: 7600) {
+            StillChat(rows: markdownRows, frame: frame(flaky.card, .idle), settings: claude)
         },
         chatStory("chat.attachments", flaky) {
             let chat = StillChat(
@@ -1779,12 +1841,14 @@ private struct MainStory: View {
     let family: FamilyHeader?
     @State private var place: Place
     @State private var starting: StillNewAgent
+    @State private var cards: [HomeCard]
 
     init(
         _ content: MainContent, place: Place = Place(), chat: StillChat? = nil, family: FamilyHeader? = nil,
-        starting: StillNewAgent? = nil
+        starting: StillNewAgent? = nil, cards: [HomeCard] = []
     ) {
         _starting = State(initialValue: starting ?? Stories.starting())
+        _cards = State(initialValue: cards)
         self.content = content
         self.chat = chat
         self.family = family
@@ -1796,7 +1860,7 @@ private struct MainStory: View {
             if place.surface == .agents, let chat, let agent = place.agent {
                 ChatPane(chat: chat, row: content.row(agent), actions: actions)
             } else if place.surface == .agents, place.agent == nil {
-                NewAgentPage(surface: starting)
+                NewAgentPage(surface: starting, cards: cards, dismissCard: { card in cards.removeAll { $0 == card } })
             } else if place.surface == .hosts, let id = place.host,
                 let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
             {

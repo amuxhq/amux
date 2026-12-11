@@ -2128,9 +2128,15 @@ fn report_a_problem(journey: &mut TerminalJourney) -> Proved {
 
 /// The six digits of setting up's `2. Enter 418 207 in the app`.
 fn pin_on(frame: &str) -> Option<String> {
-    let line = frame.lines().find(|line| line.contains("Or enter "))?;
-    let (_, after) = line.split_once("Or enter ")?;
-    let (pin, _) = after.split_once(" in the amux app.")?;
+    // "Or enter 418 207 in the amux app." beside the whole code, or "2.
+    // Enter 418 207 in the app" beside the page's on a usual terminal.
+    let line = frame
+        .lines()
+        .find(|line| line.contains("Or enter ") || line.contains("Enter "))?;
+    let (_, after) = line
+        .split_once("Or enter ")
+        .or_else(|| line.split_once("Enter "))?;
+    let (pin, _) = after.split_once(" in the ")?;
     let digits: String = pin.chars().filter(char::is_ascii_digit).collect();
     (digits.len() == 6).then_some(digits)
 }
@@ -2141,12 +2147,12 @@ fn between<'a>(frame: &'a str, before: &str, after: &str) -> Option<&'a str> {
     rest.split_once(after).map(|(said, _)| said)
 }
 
-/// A first `amux` on a new installation: setting up opens before home,
-/// pairs a second machine by the PIN it shows, signs in through the
+/// A first `amux` on a new installation: setting up opens on Welcome before
+/// home, pairs a second machine by the PIN it shows, signs in through the
 /// browser at the net's account service and offers the account to the
-/// machine just paired, keeps the repository chosen, resumes past the steps
-/// done after the client quits half way, and lands on the agent the
-/// other machine starts.
+/// machine just paired, resumes past the steps done after the client quits
+/// half way, keeps the repository chosen, and lands on the agent the other
+/// machine starts.
 fn first_run(journey: &mut TerminalJourney) -> Proved {
     let cloud = journey
         .ready
@@ -2187,38 +2193,53 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     let env = [("BROWSER", browser.as_str())];
     let opened_links = || std::fs::read_to_string(&opened).unwrap_or_default();
 
-    // Setting up opens before home, on pairing. The step draws "Or enter
-    // the code in the amux app." until the daemon answers the window's open,
-    // so the frame is read once the PIN has taken its place.
+    // Setting up opens before home, on Welcome: this machine's name, what
+    // can run here, and the reports choice, ticked here.
     let pane = journey.launch_with("terminal", "desk", &args, &env)?;
+    // The net's stand-in agents never say whether they are signed in, so
+    // Welcome keeps checking them, and asks nothing of the person yet.
+    let welcome = journey.wait_terms(
+        &pane,
+        &[
+            "Welcome to amux",
+            "Your phone will see it as desk",
+            "Send a report automatically when something goes wrong",
+            "enter continue",
+        ],
+    )?;
+    if welcome.contains("Install and sign in") {
+        return Err(format!(
+            "Welcome asked for an agent before checking:\n{welcome}"
+        ));
+    }
+    if at_home(&welcome) {
+        return Err(format!("setting up did not open on Welcome:\n{welcome}"));
+    }
+    journey.frame(&pane, "welcome")?;
+    journey.keys(&pane, &["Space", "Enter"])?;
+
+    // Then pairing. The step draws its code until the daemon answers the
+    // window's open, so the frame is read once the PIN has taken its place.
     let pairing = journey.wait(
         &pane,
         |frame| {
-            [
-                "Connect your iPhone",
-                "This device is called desk.",
-                "Scan with your iPhone's camera to pair.",
-                "esc later",
-            ]
-            .iter()
-            .all(|term| frame.contains(term))
+            ["Connect your phone", "Waiting for your phone", "esc later"]
+                .iter()
+                .all(|term| frame.contains(term))
                 && pin_on(frame).is_some()
         },
-        "setting up on pairing, with its PIN",
+        "pairing, with its PIN",
     )?;
-    if at_home(&pairing) {
-        return Err(format!("setting up did not open on pairing:\n{pairing}"));
-    }
-    // The whole pairing code beside the PIN, not the page's alone (version
-    // 1, 11 rows): a desk's invitation is QR version 5, 19 rows of modules
-    // and a margin row above and below that is inked on a dark ground.
+    // A pairing code beside the PIN: the whole invitation's (QR version 5,
+    // 19 rows of modules and a margin row above and below) where there is
+    // room, else the page that gets amux (13 rows and its margin).
     let code_rows = pairing
         .lines()
         .filter(|line| line.chars().filter(|c| "█▀▄".contains(*c)).count() > 10)
         .count();
-    if !(19..=21).contains(&code_rows) {
+    if !(13..=21).contains(&code_rows) {
         return Err(format!(
-            "the pairing code is not the whole invitation's, {code_rows} rows:\n{pairing}"
+            "no pairing code beside the PIN, {code_rows} rows:\n{pairing}"
         ));
     }
     let pin = pin_on(&pairing).ok_or_else(|| format!("no PIN on the desk:\n{pairing}"))?;
@@ -2229,7 +2250,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     journey.type_text(&asking, &pin)?;
     journey.keys(&asking, &["Enter"])?;
     journey.wait_terms(&asking, &["Paired with desk", "AMUX_EXIT_0"])?;
-    let keep = journey.wait_terms(&pane, &["Keep it connected", "Paired with laptop ✓"])?;
+    let keep = journey.wait_terms(&pane, &["Keep desk ready", "✓ Paired with laptop"])?;
     if keep.contains("Start amux when you log in") {
         return Err(format!(
             "a desk with no supervisor offered to start at login:\n{keep}"
@@ -2242,7 +2263,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     journey.wait_terms(
         &pane,
         &[
-            "Reach it through the relay",
+            "Reach it from anywhere",
             "[x] Also sign in laptop",
             "enter sign in",
         ],
@@ -2292,14 +2313,33 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         ));
     }
 
+    // Repositories next. Quit there; the next `amux` resumes at the first
+    // step still to do. The laptop is no phone, so connecting one is still
+    // to do and is skipped; the steps done are not asked again.
+    journey.wait_terms(&pane, &["Repositories", "+ Add a repository…"])?;
+    let midway = journey.request(
+        Control::Onboarding {
+            host: "desk".to_owned(),
+        },
+        Some("quit-midway"),
+    )?;
+    journey.interrupt_client(&pane)?;
+    let again = journey.launch_with("again", "desk", &args, &env)?;
+    journey.wait(
+        &again,
+        |frame| frame.contains("Connect your phone") && pin_on(frame).is_some(),
+        "pairing again, the phone still to connect",
+    )?;
+    journey.keys(&again, &["Escape"])?;
+
     // The repository Claude Code ran in, offered ticked once the desk has
     // read where Claude Code ran, and kept, with a folder of the person's
     // own.
     journey.wait(
-        &pane,
+        &again,
         |frame| {
             [
-                "These are where Claude Code and Codex ran lately",
+                "These are where Claude Code and Codex ran",
                 "+ Add a repository…",
                 "[x] ",
             ]
@@ -2308,42 +2348,19 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         },
         "the repository Claude Code ran in, offered ticked",
     )?;
-    journey.frame(&pane, "repositories")?;
+    journey.frame(&again, "repositories")?;
     let work = desk.join("work").display().to_string();
-    journey.keys(&pane, &["Down", "Enter"])?;
-    journey.type_text(&pane, &work)?;
-    journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(&pane, &["[x] ", "enter continue"])?;
-    journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(&pane, &["Help improve amux"])?;
-    let midway = journey.request(
-        Control::Onboarding {
-            host: "desk".to_owned(),
-        },
-        Some("quit-midway"),
-    )?;
+    journey.keys(&again, &["Down", "Enter"])?;
+    journey.type_text(&again, &work)?;
+    journey.keys(&again, &["Enter"])?;
+    journey.wait_terms(&again, &["[x] ", "enter continue"])?;
+    journey.keys(&again, &["Enter"])?;
 
-    // Quit half way; the next `amux` resumes at the first step still to
-    // do. The laptop is no iPhone, so connecting one is still to do and
-    // is skipped; the steps done are not asked again.
-    journey.interrupt_client(&pane)?;
-    let again = journey.launch_with("again", "desk", &args, &env)?;
-    journey.wait_terms(&again, &["Connect your iPhone", "Or enter "])?;
-    journey.keys(&again, &["Escape"])?;
-    journey.wait_terms(
-        &again,
-        &[
-            "Help improve amux",
-            "amux sends usage counts to help improve it",
-        ],
-    )?;
-    journey.frame(&again, "improve")?;
-    journey.keys(&again, &["Space", "Enter"])?;
-    journey.wait_terms(&again, &["On your phone, tap + and pick a repository."])?;
-    journey.frame(&again, "first-agent")?;
+    // Home, with nothing to wait on: the first agent is home's business.
+    journey.wait(&again, at_home, "home once the repositories are kept")?;
 
     // An agent the laptop starts on the desk, as the phone would, lands
-    // home selected.
+    // home selected and says where it was started from.
     journey.request(
         Control::Create {
             from: "laptop".to_owned(),
@@ -2352,22 +2369,23 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         },
         Some("created-from-the-laptop"),
     )?;
-    // Connecting an iPhone is still to do, so the offer to finish stays.
-    // The setting-up count and the new agent's first turn reach home on
-    // their own, after the row lands; the frame is taken once both settle,
-    // the agent idle.
-    journey.wait(
+    // Connecting a phone is still to do, so the offer to finish stays.
+    let home = journey.wait(
         &again,
         |frame| {
             at_home(frame)
-                && frame.contains("There it is")
+                && frame.contains("Started from laptop")
                 && super::terminal::selected_row(frame, "first-agent")
                 && frame.contains("Finish setting up (1)")
-                && !frame.contains(" working")
+                // An agent counts as working until it has started.
+                && !frame.contains("1 working")
         },
-        "home with the first agent selected and idle, offering to finish setting up",
+        "home with the first agent selected, saying where it was started from",
     )?;
-    journey.frame(&again, "there-it-is")?;
+    journey.frame(&again, "started-from")?;
+    if home.contains("Try it from") {
+        return Err(format!("a laptop was taken for a phone:\n{home}"));
+    }
     let done = journey.request(
         Control::Onboarding {
             host: "desk".to_owned(),
@@ -2376,9 +2394,9 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     )?;
     let state = |of: &Value, step: &str| of["steps"][step].as_str().unwrap_or_default().to_owned();
     let expect = [
+        ("ONBOARDING_STEP_ID_WELCOME", "STEP_STATE_DONE"),
         ("ONBOARDING_STEP_ID_SIGN_IN", "STEP_STATE_DONE"),
         ("ONBOARDING_STEP_ID_REPOSITORIES", "STEP_STATE_DONE"),
-        ("ONBOARDING_STEP_ID_IMPROVE", "STEP_STATE_DONE"),
         ("ONBOARDING_STEP_ID_FIRST_AGENT", "STEP_STATE_DONE"),
         ("ONBOARDING_STEP_ID_PAIR_PHONE", "STEP_STATE_SKIPPED"),
     ];
@@ -2387,8 +2405,8 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
             return Err(format!("{step} is not {wanted}: {done}"));
         }
     }
-    if state(&midway, "ONBOARDING_STEP_ID_IMPROVE") != "STEP_STATE_NEEDED"
-        || state(&midway, "ONBOARDING_STEP_ID_REPOSITORIES") != "STEP_STATE_DONE"
+    if state(&midway, "ONBOARDING_STEP_ID_REPOSITORIES") != "STEP_STATE_NEEDED"
+        || state(&midway, "ONBOARDING_STEP_ID_SIGN_IN") != "STEP_STATE_DONE"
     {
         return Err(format!("quitting half way left the wrong steps: {midway}"));
     }
@@ -2404,13 +2422,14 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     }
     journey.quit_client(&again)?;
     Ok(vec![
-        format!("a first `amux` opened setting up on pairing, the whole pairing code ({code_rows} rows) beside the PIN, before home"),
-        "the six digits it showed paired the laptop, and it said `Paired with laptop ✓`".to_owned(),
+        "a first `amux` opened setting up on Welcome, before home; reports were ticked there".to_owned(),
+        format!("pairing showed a code ({code_rows} rows) beside the PIN"),
+        "the six digits it showed paired the laptop, and it said `✓ Paired with laptop`".to_owned(),
         format!("signing in opened the browser at the approval page for {code}; approved, the laptop was offered the account and signed in as jordan@example.com"),
+        "quit at repositories, the next `amux` resumed past the steps done".to_owned(),
         "the repository Claude Code ran in was offered ticked and kept beside a typed folder".to_owned(),
-        "quit half way, the next `amux` resumed past the steps done".to_owned(),
-        "an agent the other machine started on the desk landed home selected, with `There it is`".to_owned(),
-        "the desk keeps sign-in, repositories, improve and first agent done, pairing an iPhone skipped, reports on".to_owned(),
+        "an agent the other machine started on the desk landed home selected, with `Started from laptop`, and no card took the laptop for a phone".to_owned(),
+        "the desk keeps welcome, sign-in, repositories and first agent done, pairing a phone skipped, reports on".to_owned(),
     ])
 }
 

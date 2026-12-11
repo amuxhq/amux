@@ -253,6 +253,21 @@ pub struct Create {
     /// what an exited copy of the parent's row is judged against. 0 with no
     /// parent.
     pub parent_incarnation: u32,
+    /// Made to wait, stopped and with no process, until something is
+    /// written to it: a chat brought in from outside amux, whose copy is
+    /// made by the first process. Never with a new workspace.
+    #[serde(default)]
+    pub waiting: Option<Waiting>,
+}
+
+/// What a waiting agent's row shows before it first runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waiting {
+    /// When the chat it continues was last active, which orders the agent
+    /// among the others in place of the moment it was made.
+    pub since_ms: i64,
+    /// The chat's title, shown until the provider gives its own.
+    pub title: Option<String>,
 }
 
 /// A resume, with what seeds its next incarnation's queue. Its spec is

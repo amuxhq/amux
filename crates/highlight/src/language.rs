@@ -22,6 +22,7 @@ pub enum Language {
     C,
     Cpp,
     Java,
+    Kotlin,
     Html,
     Css,
     Markdown,
@@ -31,7 +32,7 @@ pub enum Language {
 
 impl Language {
     /// Every language, in a fixed order.
-    pub const ALL: [Language; 18] = [
+    pub const ALL: [Language; 19] = [
         Language::Rust,
         Language::Swift,
         Language::TypeScript,
@@ -46,6 +47,7 @@ impl Language {
         Language::C,
         Language::Cpp,
         Language::Java,
+        Language::Kotlin,
         Language::Html,
         Language::Css,
         Language::Markdown,
@@ -70,6 +72,7 @@ impl Language {
             Language::C => "c",
             Language::Cpp => "cpp",
             Language::Java => "java",
+            Language::Kotlin => "kotlin",
             Language::Html => "html",
             Language::Css => "css",
             Language::Markdown => "markdown",
@@ -106,6 +109,7 @@ impl Language {
             "c" | "h" => Language::C,
             "cpp" | "c++" | "cc" | "cxx" | "hpp" | "hh" | "hxx" => Language::Cpp,
             "java" => Language::Java,
+            "kotlin" | "kt" | "kts" => Language::Kotlin,
             "html" | "htm" | "xhtml" => Language::Html,
             "css" => Language::Css,
             "markdown" | "md" => Language::Markdown,
@@ -147,6 +151,7 @@ impl Language {
             "c" | "h" => Language::C,
             "cpp" | "cc" | "cxx" | "c++" | "hpp" | "hh" | "hxx" | "h++" => Language::Cpp,
             "java" => Language::Java,
+            "kt" | "kts" => Language::Kotlin,
             "html" | "htm" | "xhtml" => Language::Html,
             "css" => Language::Css,
             "md" | "markdown" => Language::Markdown,
@@ -173,6 +178,7 @@ impl Language {
             "node" | "nodejs" => Language::JavaScript,
             "deno" | "bun" | "ts-node" | "tsx" => Language::TypeScript,
             "swift" => Language::Swift,
+            "kotlin" => Language::Kotlin,
             _ => return None,
         })
     }
@@ -229,6 +235,9 @@ mod tests {
             ("c++", Cpp),
             ("hpp", Cpp),
             ("java", Java),
+            ("kotlin", Kotlin),
+            ("kt", Kotlin),
+            ("kts", Kotlin),
             ("html", Html),
             ("css", Css),
             ("md", Markdown),
@@ -273,6 +282,8 @@ mod tests {
             ("include/tree_sitter/api.h", C),
             ("src/scanner.cc", Cpp),
             ("Main.java", Java),
+            ("app/src/Main.kt", Kotlin),
+            ("build.gradle.kts", Kotlin),
             ("docs/index.html", Html),
             ("site/style.css", Css),
             ("README.md", Markdown),
@@ -309,6 +320,7 @@ mod tests {
             ("#!/usr/bin/env -S deno run --allow-read", TypeScript),
             ("#!/usr/bin/env -i PATH=/bin bash", Shell),
             ("#! /bin/sh", Shell),
+            ("#!/usr/bin/env kotlin", Kotlin),
         ] {
             assert_eq!(
                 Language::from_shebang(line),

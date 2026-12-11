@@ -39,6 +39,8 @@ final class AppModel {
     var place = Place() {
         didSet {
             guard place.agent != oldValue.agent else { return }
+            // The person has gone elsewhere before the chat to resume came.
+            resuming = nil
             // A note says why an agent opened; another agent makes it old.
             note = nil
             showChat(place.agent, leaving: oldValue.agent)
@@ -78,6 +80,17 @@ final class AppModel {
     @ObservationIgnored private(set) var runtime: Runtime?
     @ObservationIgnored private var profile: Profile?
     @ObservationIgnored private var checking: Task<Void, Never>?
+    /// How long the app has gone untouched, and where, for restarting into
+    /// a staged update.
+    @ObservationIgnored private var idle = IdleRestart(at: .now, active: true)
+    /// Whether ``watchIdle()`` has set up its watching, which a retried
+    /// start must not do twice.
+    @ObservationIgnored private var watchingIdle = false
+    /// Where an app restarting into its update was: the profile to open
+    /// first, and the agent whose chat to open once the profile knows it.
+    /// Dropped as soon as the person does anything, so a chat arriving
+    /// late never pulls them off what they started meanwhile.
+    @ObservationIgnored private var resuming = AppModel.takeResume()
     private static let log = Logger(subsystem: "sh.amux.desktop", category: "app")
 
     /// The account service the daemon signs in at when `AMUX_CLOUD` points a
@@ -99,6 +112,7 @@ final class AppModel {
     /// and attaches to it.
     func start() async {
         guard runtime == nil else { return }
+        watchIdle()
         // Before anything that can fail: an app that cannot install or
         // attach to the amux it finds may be the one a newer app fixes.
         checkForUpdates()
@@ -153,6 +167,9 @@ final class AppModel {
         if let stores, let account = listed.first(where: { $0.id == selected })?.account {
             stores.show(account: account)
         }
+        if selected == nil, let profile = resuming?.profile, listed.contains(where: { $0.id == profile }) {
+            selected = profile
+        }
         if selected.map({ id in !listed.contains { $0.id == id } }) ?? true {
             selected = listed.first?.id
         }
@@ -188,7 +205,10 @@ final class AppModel {
         }
         // Told each time the fleet lands, which can be a moment after it
         // moved while the window's first frame goes up.
-        stores.saw = { [weak self] _, _ in self?.setup?.fleetMoved() }
+        stores.saw = { [weak self] _, _ in
+            self?.setup?.fleetMoved()
+            self?.resume()
+        }
         self.stores = stores
         Task {
             let opened = await Task.detached { () -> Result<Profile, RuntimeFailure> in
@@ -233,10 +253,34 @@ final class AppModel {
     /// The machines the open profile trusts, this Mac apart.
     var hosts: [HostView] { stores?.hosts.hosts ?? [] }
 
+    /// This Mac's host id, once the host list has it.
+    var localHost: [UInt8]? { stores?.hosts.local?.hostId }
+
     /// The agents on this Mac.
     var localAgents: [AgentKey] {
         guard let local = stores?.hosts.local?.hostId else { return [] }
         return agents.map(\.agent).filter { $0.host == local }
+    }
+
+    /// The agent programs this Mac offers.
+    var localProviders: [HostProvider] { stores?.hosts.local?.providers ?? [] }
+
+    /// The cards home shows: trying it from the phone, the trial.
+    var cards: [HomeCard] { setup?.step == nil ? setup?.state?.cards ?? [] : [] }
+
+    /// A home card dismissed, for good, here and on every other device.
+    func dismiss(_ card: HomeCard) {
+        guard let setup else { return }
+        switch card {
+        case .tryFromPhone: setup.answer(.done(.firstAgent))
+        case .trial: setup.answer(.dismissTrialOffer)
+        }
+    }
+
+    /// The trial card's own action: the account's offer page, signed in.
+    func openTrial() {
+        guard let id = current?.id else { return }
+        Task { await openAccountPage("/offer", for: id) }
     }
 
     /// The profile on screen, as the daemon lists it.
@@ -597,6 +641,7 @@ final class AppModel {
                     if let found {
                         Self.log.notice("update staged: \(found.version, privacy: .public)")
                         self?.update = found
+                        self?.restartWhenIdle()
                         return
                     }
                 } catch {
@@ -608,8 +653,10 @@ final class AppModel {
         }
     }
 
-    /// Quits and opens the updated app once this one has gone.
-    func restartToUpdate() {
+    /// Quits and opens the updated app once this one has gone, on the chat
+    /// this one has open. `quietly`, it opens behind the app in front, as
+    /// this one was.
+    func restartToUpdate(quietly: Bool = false) {
         guard update != nil else { return }
         // The new app opens with the installation and account service this
         // one was given, so a checkout's app relaunches onto the checkout's
@@ -617,6 +664,11 @@ final class AppModel {
         let carried = ["AMUX_CONFIG", "AMUX_CLOUD"].compactMap { name in
             Self.environment(name).map { ["--env", "\(name)=\($0)"] }
         }.flatMap(\.self)
+        let chat = place.agent.map { "\(Self.hex($0.host)):\(Self.hex($0.agent))" } ?? ""
+        let resume = [
+            "--env", "\(Self.resumeProfile)=\(selected ?? "")",
+            "--env", "\(Self.resumeChat)=\(chat)",
+        ] + (quietly ? ["-g"] : [])
         let relaunch = Process()
         relaunch.executableURL = URL(filePath: "/bin/sh")
         relaunch.arguments = [
@@ -624,13 +676,113 @@ final class AppModel {
             #"pid=$1; app=$2; shift 2; while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open "$@" "$app""#,
             "relaunch", String(ProcessInfo.processInfo.processIdentifier),
             Bundle.main.bundleURL.path,
-        ] + carried
+        ] + carried + resume
         do {
             try relaunch.run()
         } catch {
             Self.log.error("relaunch failed: \(error.localizedDescription, privacy: .public)")
         }
         NSApplication.shared.terminate(nil)
+    }
+
+    /// Set by an app restarting into its update, for the new one: the open
+    /// profile's id, and the open agent's device and id in hex joined by a
+    /// colon, each empty for none. Best effort: a profile or agent the new
+    /// app cannot find leaves it where it opens anyway.
+    private static let resumeProfile = "AMUX_RESUME_PROFILE"
+    private static let resumeChat = "AMUX_RESUME_CHAT"
+
+    /// Where the restart that started this app left off, taken out of the
+    /// environment so nothing the app starts (amux among them) inherits it.
+    private static func takeResume() -> (profile: String, agent: AgentKey?)? {
+        let profile = environment(resumeProfile)
+        let chat = environment(resumeChat)
+        unsetenv(resumeProfile)
+        unsetenv(resumeChat)
+        guard let profile else { return nil }
+        let parts = chat?.split(separator: ":", omittingEmptySubsequences: false) ?? []
+        guard parts.count == 2, let host = unhex(parts[0]), let agent = unhex(parts[1]) else {
+            return (profile, nil)
+        }
+        return (profile, AgentKey(host: host, agent: agent))
+    }
+
+    private static func hex(_ bytes: [UInt8]) -> String {
+        bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func unhex(_ text: Substring) -> [UInt8]? {
+        guard !text.isEmpty, text.count.isMultiple(of: 2) else { return nil }
+        var bytes: [UInt8] = []
+        var at = text.startIndex
+        while at < text.endIndex {
+            let next = text.index(at, offsetBy: 2)
+            guard let byte = UInt8(text[at..<next], radix: 16) else { return nil }
+            bytes.append(byte)
+            at = next
+        }
+        return bytes
+    }
+
+    /// Opens the chat to resume, once the profile it was in is open and
+    /// knows its agent, a family's member as well as a head.
+    private func resume() {
+        guard let resuming, let agent = resuming.agent, selected == resuming.profile, row(agent) != nil else {
+            return
+        }
+        self.resuming = nil
+        show(agent, saying: nil)
+    }
+
+    /// Follows what idle restarting asks: the person's presses, clicks and
+    /// scrolls in the app, the app coming to the front or going behind,
+    /// and the screen locking.
+    private func watchIdle() {
+        guard !watchingIdle else { return }
+        watchingIdle = true
+        _ = NSEvent.addLocalMonitorForEvents(
+            matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+        ) { [weak self] event in
+            MainActor.assumeIsolated {
+                self?.idle.touch(at: .now)
+                self?.resuming = nil
+            }
+            return event
+        }
+        let center = NotificationCenter.default
+        _ = center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) {
+            [weak self] _ in
+            MainActor.assumeIsolated { self?.idle.front(true, at: .now) }
+        }
+        _ = center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) {
+            [weak self] _ in
+            MainActor.assumeIsolated { self?.idle.front(false, at: .now) }
+        }
+        let screen = DistributedNotificationCenter.default()
+        _ = screen.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.idle.lock(true, at: .now) }
+        }
+        _ = screen.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) {
+            [weak self] _ in
+            MainActor.assumeIsolated { self?.idle.lock(false, at: .now) }
+        }
+        idle.front(NSApplication.shared.isActive, at: .now)
+    }
+
+    /// Restarts into the staged update once the app has gone untouched
+    /// long enough, out of the person's way (``IdleRestart``).
+    private func restartWhenIdle() {
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                guard let self else { return }
+                if self.idle.due(at: .now) {
+                    Self.log.notice("restarting into the update, idle")
+                    self.restartToUpdate(quietly: !self.idle.active)
+                    return
+                }
+            }
+        }
     }
 
     /// Closes what setting up holds open, such as a pairing window or an

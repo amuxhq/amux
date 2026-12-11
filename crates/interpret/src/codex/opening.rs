@@ -41,6 +41,12 @@ pub(super) struct OpenWith {
     /// The thread the last incarnation saved, as the agent process read
     /// it: the one to resume should the state have lost its own.
     saved: Option<String>,
+    /// The fork copies a chat from outside amux.
+    #[serde(default)]
+    outside: bool,
+    /// The turns that chat had, as the agent process told them.
+    #[serde(default)]
+    earlier_turns: Vec<crate::PastTurn>,
 }
 
 impl OpenWith {
@@ -56,6 +62,8 @@ impl OpenWith {
             effort: settings.effort,
             fork: spec.fork.as_ref().map(|fork| fork.session.clone()),
             saved: None,
+            outside: spec.fork.as_ref().is_some_and(|fork| fork.outside),
+            earlier_turns: Vec::new(),
         }
     }
 }
@@ -153,6 +161,23 @@ impl State {
     /// The agent process's word on what it found on disk.
     pub(super) fn launched(&mut self, launch: crate::Launch) {
         self.launch.saved = launch.conversation;
+        self.launch.earlier_turns = launch.earlier_turns;
+    }
+
+    /// Whether the first prompt waits to be drawn: a chat continued from
+    /// outside amux draws its earlier turns first, once the copy is made.
+    pub(super) fn holds_opening(&self) -> bool {
+        self.launch.outside && !matches!(self.opening, Opening::Done)
+    }
+
+    /// No copy is coming in this process: the first prompt waits no longer.
+    pub(super) fn release_opening(&mut self) {
+        self.launch.outside = false;
+    }
+
+    /// The turns a chat continued from outside amux opens with, once.
+    pub(super) fn take_earlier_turns(&mut self) -> Vec<crate::PastTurn> {
+        std::mem::take(&mut self.launch.earlier_turns)
     }
 
     /// Codex answered `initialize`: the thread is opened, unless Codex

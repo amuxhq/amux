@@ -21,10 +21,18 @@ Nothing else is promised. Crate APIs, internals and test formats change
 freely, and nothing gets a shim for a shape no release shipped.
 
 - Build, test and lint through `just` (`just --list`); `wt` is for worktrees
-  and this tree's daemon. Recipes carry timeouts; a firing timeout is a hang
-  to diagnose.
-- Before landing, run `just premerge`: every check and every
-  test, through Buck2's cache, so only what the change affects runs. A
+  and this tree's daemon. Do not use Claude's built-in `isolation: "worktree"`
+  (amux/`wt` owns worktrees). Recipes carry timeouts; a firing timeout is a
+  hang to diagnose.
+- While iterating, use the fast inner loop — do **not** run `just premerge` as
+  an edit-compile-test loop:
+  - `just fast` runs unit tests + Clippy only for changed Rust crates (and
+    matching script tests for changed `scripts/`); pass `--integration` or
+    crate names when needed.
+  - For targeted suites or single tests, run `just test //crates/<crate>:` or
+    `scripts/buck2 run //crates/<crate>:integration -- ^<suite>::`.
+- Reserve `just premerge` for **once right before landing**: every check and
+  every test, through Buck2's cache, so only what the change affects runs. A
   failing golden is re-recorded in the same change (`just goldens`), after
   reading what moved.
 - Land a branch on main with `just land "What the branch does"`. It merges
@@ -54,8 +62,16 @@ freely, and nothing gets a shim for a shape no release shipped.
 - **Suspect a flake only when** the test runner prints `FLAKY SIGNAL` (failed,
   then passed on its diagnostic retry), or when you have ruled out your
   branch's changes in an unrelated suite.
-- **Prove and contain before unblocking:** run `just flake-verify <target> <test>`
-  against `origin/main`.
+- **Do not immediately stress-test a one-off local `FLAKY SIGNAL`.** Local
+  `FLAKY SIGNAL`s are logged automatically (`just flakes`). If an unrelated
+  test prints `FLAKY SIGNAL` under heavy local load:
+  1. Check `just flakes --test <name>` to see whether it is a repeat offender.
+  2. If it is a first-time occurrence, re-run that single target uncontended
+     once (`just test <target>`). If it passes cleanly, move on — do not run
+     `just flake-verify` or `just flaky --load` for a one-off load hiccup.
+- **Prove and contain repeat flakes before unblocking:** when a test flakes
+  more than once (repeats on the rerun, shows as `REPEAT` in `just flakes`, or
+  repeats in CI), run `just flake-verify <target> <test>` against `origin/main`.
   - If it passes on `origin/main`, it is your branch's bug — fix it.
   - If it fails on `origin/main`, open a small standalone branch off
     `origin/main`, add the `// quarantine:` metadata block and quarantine
@@ -69,11 +85,3 @@ freely, and nothing gets a shim for a shape no release shipped.
   boundary (`DrivenClock`, `simnet` simulated mode, or `crates/models`), or
   delete the test with explicit justification of what covers its promise (or
   why it does not earn its keep).
-
-## Handoff
-
-Large or consequential work ends with a handoff; use the `handoff` skill
-from the start. Small self-contained fixes end with a passing test and a
-clear commit message — no handoff.
-
-Machinery: `~/source/skills` (authoritative rules in its `docs/SPEC.md`).

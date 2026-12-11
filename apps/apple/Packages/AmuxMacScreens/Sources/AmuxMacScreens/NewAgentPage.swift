@@ -93,13 +93,30 @@ public struct NewAgentPage: View {
     @State private var room: CGFloat = 0
     @State private var widths: [Int: CGFloat] = [:]
 
-    public init(surface: any NewAgentSurface) {
+    /// Home's cards above the composer: trying it from the phone, the trial.
+    let cards: [HomeCard]
+    let dismissCard: @MainActor (HomeCard) -> Void
+    let openTrial: @MainActor () -> Void
+
+    public init(
+        surface: any NewAgentSurface, cards: [HomeCard] = [],
+        dismissCard: @escaping @MainActor (HomeCard) -> Void = { _ in },
+        openTrial: @escaping @MainActor () -> Void = {}
+    ) {
         self.surface = surface
+        self.cards = cards
+        self.dismissCard = dismissCard
+        self.openTrial = openTrial
     }
 
     public var body: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 40)
+            ForEach(cards, id: \.self) { card in
+                HomeCardView(card: card, dismiss: { dismissCard(card) }, open: openTrial)
+                    .padding(.bottom, 16)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             // Names the folder, so the page says where the work happens. The name is set in a
             // heavier weight than the words around it, so a folder called
             // "amux" reads as the folder rather than the product.
@@ -503,6 +520,105 @@ public struct NewAgentPage: View {
     /// Other folders the host was used in lately, the chosen one apart.
     private var recent: [Directory] {
         Array(surface.likely.filter { $0.path != surface.directory }.prefix(4))
+    }
+}
+
+/// A card on home above the composer, dismissed for good with its cross.
+struct HomeCardView: View {
+    let card: HomeCard
+    let dismiss: @MainActor () -> Void
+    let open: @MainActor () -> Void
+
+    var body: some View {
+        HStack(alignment: card == .trial ? .top : .center, spacing: 14) {
+            picture
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.ui(.body, weight: .semibold))
+                Text(detail)
+                    .font(.ui(.meta))
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if card == .trial {
+                    Button("See the Trial…", action: open)
+                        .buttonStyle(PillButtonStyle(small: true))
+                        .padding(.top, 6)
+                }
+            }
+            Spacer(minLength: 0)
+            Button(action: dismiss) { Icon(.x, size: 12) }
+                .buttonStyle(HoverButtonStyle())
+                .help("Dismiss")
+                .accessibilityLabel("Dismiss")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.raised))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.edge))
+    }
+
+    @ViewBuilder private var picture: some View {
+        switch card {
+        case .tryFromPhone: PhoneToTap()
+        case .trial:
+            Icon(.globe, size: 22)
+                .foregroundStyle(Palette.textSecondary)
+                .frame(width: 44, height: 44)
+                .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.well))
+        }
+    }
+
+    private var title: String {
+        switch card {
+        case .tryFromPhone(let phone): "Try it from \(phone)"
+        case .trial: "Try Pro free"
+        }
+    }
+
+    private var detail: String {
+        switch card {
+        case .tryFromPhone: "Tap + and pick a repository. The agent runs on this Mac and opens here."
+        case .trial: "Reach this Mac from any network through amux’s relay."
+        }
+    }
+}
+
+/// A phone with its + pinging: where the card says to tap.
+private struct PhoneToTap: View {
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    var body: some View {
+        TimelineView(.animation(paused: reducesMotion)) { timeline in
+            let time = timeline.date.timeIntervalSinceReferenceDate
+            // Out over most of the beat, then a rest before the next.
+            let ping = min(time.truncatingRemainder(dividingBy: 2.2) / 1.54, 1)
+            Canvas { context, _ in draw(context, ping: reducesMotion ? 1 : ping) }
+        }
+        .frame(width: 44, height: 56)
+        .accessibilityHidden(true)
+    }
+
+    private func draw(_ context: GraphicsContext, ping: Double) {
+        let ink = Palette.textSecondary
+        let bar = { (x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) in
+            Path(roundedRect: CGRect(x: x, y: y, width: width, height: height), cornerRadius: height * 0.3)
+        }
+        context.stroke(
+            Path(roundedRect: CGRect(x: 4, y: 2, width: 30, height: 50), cornerRadius: 7), with: .color(ink),
+            lineWidth: 1.6)
+        context.fill(bar(14, 5.4, 10, 2.4), with: .color(ink.opacity(0.7)))
+        context.fill(bar(9, 13, 20, 5), with: .color(ink.opacity(0.2)))
+        context.fill(bar(9, 21, 14, 5), with: .color(ink.opacity(0.12)))
+        let middle = CGPoint(x: 26, y: 43)
+        let round = { (radius: CGFloat) in
+            Path(ellipseIn: CGRect(x: middle.x - radius, y: middle.y - radius, width: 2 * radius, height: 2 * radius))
+        }
+        context.stroke(round(5 + 7 * ping), with: .color(Palette.text.opacity(0.7 * (1 - ping))), lineWidth: 1.2)
+        context.fill(round(5), with: .color(Palette.text))
+        var plus = Path()
+        plus.addLines([CGPoint(x: middle.x, y: middle.y - 2.4), CGPoint(x: middle.x, y: middle.y + 2.4)])
+        plus.addLines([CGPoint(x: middle.x - 2.4, y: middle.y), CGPoint(x: middle.x + 2.4, y: middle.y)])
+        context.stroke(
+            plus, with: .color(Palette.content), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
     }
 }
 

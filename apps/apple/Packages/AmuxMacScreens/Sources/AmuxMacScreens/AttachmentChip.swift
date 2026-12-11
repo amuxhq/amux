@@ -91,7 +91,7 @@ extension NSAttributedString {
                 out += (string as NSString).substring(with: range)
             }
         }
-        return out
+        return NativeText.asWritten(out)
     }
 }
 

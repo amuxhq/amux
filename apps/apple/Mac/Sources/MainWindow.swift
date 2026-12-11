@@ -1,3 +1,4 @@
+import AppKit
 import AmuxCore
 import AmuxMacScreens
 import AmuxValues
@@ -73,7 +74,9 @@ struct AppWindow: View {
 
     @ViewBuilder private var newAgentPage: some View {
         if let starting = model.starting {
-            NewAgentPage(surface: starting)
+            NewAgentPage(
+                surface: starting, cards: model.cards, dismissCard: { model.dismiss($0) },
+                openTrial: { model.openTrial() })
         } else {
             Color.clear.onAppear { model.prepareNewAgent() }
         }
@@ -127,7 +130,7 @@ struct AppWindow: View {
     private func launch(_ state: LaunchState) -> some View {
         LaunchScreen(
             state: state, updateReady: model.update != nil,
-            retry: { Task { await model.start() } }, restartToUpdate: model.restartToUpdate)
+            retry: { Task { await model.start() } }, restartToUpdate: { model.restartToUpdate() })
     }
 
     private var main: MainContent {
@@ -162,7 +165,7 @@ struct AppWindow: View {
             signOut: { Task { await model.signOut() } },
             finishSettingUp: { model.setup?.finishSettingUp() },
             dismissFinishing: { model.setup?.dismissFinishing() },
-            restartToUpdate: model.restartToUpdate,
+            restartToUpdate: { model.restartToUpdate() },
             newAgent: { model.newAgent() },
             search: { model.stores?.filterFleet(FleetFilter(words: $0, only: nil)) },
             act: { act, agent in Task { await model.request(act, on: agent) } },
@@ -184,5 +187,46 @@ private struct SetupHost: View {
 
     var body: some View {
         SetupScreen(content: content, choices: $setup.choices, actions: setup.actions)
+            .background(WindowFit(size: SetupWindowSize.size, after: MainWindowSize.first))
     }
+}
+
+/// Sizes the window to `size` while the view shows, centred, and to `after`
+/// when it goes: setting up is a compact window, the app a large one.
+private struct WindowFit: NSViewRepresentable {
+    let size: CGSize
+    let after: CGSize
+
+    final class Fitting: NSView {
+        var size = CGSize.zero
+        var after = CGSize.zero
+        private weak var fitted: NSWindow?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window {
+                guard fitted !== window else { return }
+                fitted = window
+                fit(window, to: size)
+            } else if let fitted {
+                fit(fitted, to: after)
+                self.fitted = nil
+            }
+        }
+
+        private func fit(_ window: NSWindow, to size: CGSize) {
+            guard !window.styleMask.contains(.fullScreen) else { return }
+            window.setContentSize(size)
+            window.center()
+        }
+    }
+
+    func makeNSView(context: Context) -> Fitting {
+        let view = Fitting()
+        view.size = size
+        view.after = after
+        return view
+    }
+
+    func updateNSView(_ view: Fitting, context: Context) {}
 }

@@ -81,10 +81,19 @@ impl ProfileRuntime {
         self.hosts.subscribe()
     }
 
-    /// Whether the profile trusts a phone: a host whose own entry says it
-    /// runs on iOS or Android.
-    pub(crate) fn trusts_a_phone(&self) -> bool {
-        hosts_trust_a_phone(&self.hosts.borrow(), self.host())
+    /// The name of a phone the profile trusts, the first listed: a host
+    /// whose own entry says it runs on iOS or Android.
+    pub(crate) fn trusted_phone_name(&self) -> Option<String> {
+        trusted_phone(&self.hosts.borrow(), self.host()).map(|entry| entry.name().to_owned())
+    }
+
+    /// The name of the paired host `host` as its entry gives it.
+    pub(crate) fn host_entry_name(&self, host: crate::HostId) -> Option<String> {
+        self.hosts
+            .borrow()
+            .iter()
+            .find(|entry| entry.host_id() == host.as_bytes())
+            .map(|entry| entry.name().to_owned())
     }
 
     /// The core published the host set anew.
@@ -93,8 +102,8 @@ impl ProfileRuntime {
     }
 }
 
-fn hosts_trust_a_phone(entries: &[HostEntry], self_host: crate::HostId) -> bool {
-    entries.iter().any(|entry| {
+fn trusted_phone(entries: &[HostEntry], self_host: crate::HostId) -> Option<&HostEntry> {
+    entries.iter().find(|entry| {
         entry.trusted().is_some()
             && entry.platform().is_phone()
             && entry.host_id() != self_host.as_bytes()
@@ -125,7 +134,9 @@ mod tests {
     }
 
     #[test]
-    fn trusts_a_phone_recognizes_trusted_ios_and_android_peers() {
+    fn a_trusted_phone_is_a_trusted_ios_or_android_peer() {
+        let hosts_trust_a_phone =
+            |entries: &[HostEntry], host| trusted_phone(entries, host).is_some();
         let desktop = Uuid::from_u128(1);
         let phone = Uuid::from_u128(2);
 

@@ -180,6 +180,16 @@
     <string name="pairing_subscribe_title">Relayed connections need Pro</string>
     <string name="pairing_subscribe_detail_generic">Pro relays connections when this phone and this device aren’t on the same network. Devices on this network connect without it.</string>
     <string name="pairing_subscribe_detail_host">Pro relays connections when this phone and %1$s aren’t on the same network. Devices on this network connect without it.</string>
+    <string name="pairing_unreachable_title_host">Can’t reach %1$s</string>
+    <string name="pairing_unreachable_title_generic">Can’t reach that device</string>
+    <string name="pairing_unreachable_detail">Is your phone on the same Wi-Fi? Guest and office networks keep devices apart, and a VPN on either one can hide it.</string>
+    <string name="pairing_unreachable_through_account">Pair Through My Account</string>
+    <string name="pairing_unreachable_through_account_detail">Sign in here and on %1$s with the same amux account, and this phone finds it wherever it is.</string>
+    <string name="pairing_through_account_title">Pair through your account</string>
+    <string name="pairing_through_account_detail_host">On %1$s, choose Pair Through My Account and sign in with the same account. It then shows under Devices here: tap it and enter the code it shows.</string>
+    <string name="pairing_through_account_detail_generic">On the device, choose Pair Through My Account and sign in with the same account. It then shows under Devices here: tap it and enter the code it shows.</string>
+    <string name="pairing_through_account_devices">Show Devices</string>
+    <string name="pairing_device_fallback">the device</string>
     <string name="pairing_needs_account_title">That device is not on this network</string>
     <string name="pairing_needs_account_detail">Its invitation names no address here, so only a relayed connection reaches it. Sign in and this phone can take it up.</string>
     <string name="pairing_needs_account_kept">The invitation is kept until then.</string>

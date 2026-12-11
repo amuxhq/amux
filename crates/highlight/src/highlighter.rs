@@ -636,6 +636,7 @@ mod tests {
             (Language::C, "int main(void) { return 0; }\n"),
             (Language::Cpp, "int main() { return 0; }\n"),
             (Language::Java, "class A {}\n"),
+            (Language::Kotlin, "val a = 1\n"),
             (Language::Html, "<!-- c -->\n"),
             (Language::Css, "a { color: red; }\n"),
             (Language::Markdown, "# Title\n"),

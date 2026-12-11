@@ -57,6 +57,9 @@ come from the environment, for the recipes a person runs by hand:
   ignored and ordinary), for `just quarantine run` and `just flaky --ignored`.
 - AMUX_TEST_NO_RETRY=1 disables the classify-only diagnostic retry on fast
   failures.
+- AMUX_TEST_THREADS=N caps `--threads` without changing the Buck2 action key
+  (forwarded by scripts/nativelink.py on small CI runners so concurrent test
+  binaries do not oversubscribe the VM's cores).
 
 When a single-round run sees a fast failure (`fail` in under 60 s, up to 3
 tests per binary), the runner reruns that test once to classify it: a second
@@ -83,6 +86,7 @@ TEST_RUNNER_ENV = "AMUX_TEST_RUNNER"
 IGNORED_ENV = "AMUX_TEST_IGNORED"
 NO_RETRY_ENV = "AMUX_TEST_NO_RETRY"
 PROBE_ENV = "AMUX_TEST_PROBE"
+THREADS_ENV = "AMUX_TEST_THREADS"
 # Classify-only diagnostic retry bounds: never double a timeout/leak, and
 # never retry a whole broken suite.
 DIAGNOSTIC_RETRY_LIMIT = 3
@@ -539,6 +543,21 @@ def shard_tests(items: list[tuple[str, bool]], spec: str) -> list[tuple[str, boo
     return [item for i, item in enumerate(ordered) if i % total == index]
 
 
+def effective_threads(requested: int, env_value: str | None = None) -> int:
+    """Return the worker count for this test binary, optionally capped by
+    AMUX_TEST_THREADS (never raising a target's own `--threads`)."""
+    threads = max(1, requested)
+    if env_value is None:
+        env_value = os.environ.get(THREADS_ENV, "")
+    raw = env_value.strip()
+    if not raw:
+        return threads
+    cap = int(raw)
+    if cap < 1:
+        raise ValueError(f"{THREADS_ENV} must be a positive integer, got {raw!r}")
+    return min(threads, cap)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--threads", type=int, default=4)
@@ -566,7 +585,8 @@ def main() -> int:
     repeat = int(os.environ.get("AMUX_TEST_REPEAT", "1"))
     failures: list[tuple[str, str, float, bytes, bool]] = []
     ran = 0
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.threads)) as pool:
+    max_workers = effective_threads(args.threads)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
         for round in range(1, repeat + 1):
             if repeat > 1:
                 print(f"round {round} of {repeat}", flush=True)

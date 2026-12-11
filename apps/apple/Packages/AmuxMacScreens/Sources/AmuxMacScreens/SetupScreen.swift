@@ -24,7 +24,7 @@ public struct PairingContent {
 }
 
 /// A folder offered as a repository, ticked to keep.
-public struct SetupRepository: Identifiable, Equatable {
+public struct SetupRepository: Identifiable, Equatable, Sendable {
     public let path: String
     public var ticked: Bool
     /// The repository it is a checkout of, as its agents will be marked.
@@ -39,30 +39,44 @@ public struct SetupRepository: Identifiable, Equatable {
 }
 
 /// What the person has chosen so far on the setting-up screens.
-public struct SetupChoices {
+public struct SetupChoices: Sendable {
     public var startAtLogin: Bool
     public var keepAwake: Bool
     public var alsoTicked: Bool
     public var repositories: [SetupRepository]
     public var autoReports: Bool
+    /// "Bring in 7 recent chats", ticked until the person says otherwise.
+    public var bringIn: Bool
 
     public init(
         startAtLogin: Bool = true, keepAwake: Bool = true, alsoTicked: Bool = false,
-        repositories: [SetupRepository] = [], autoReports: Bool = false
+        repositories: [SetupRepository] = [], autoReports: Bool = false, bringIn: Bool = true
     ) {
         self.startAtLogin = startAtLogin
         self.keepAwake = keepAwake
         self.alsoTicked = alsoTicked
         self.repositories = repositories
         self.autoReports = autoReports
+        self.bringIn = bringIn
     }
 }
 
 /// What a setting-up screen shows.
 public struct SetupContent {
     public var step: SetupStep
+    /// Which comes first, the phone or the account.
+    public var order: SetupOrder
+    /// The person chose to pair through the account: the pairing screen
+    /// gives the PIN for the phone to enter beside this Mac under Devices.
+    public var throughAccount: Bool
+    /// Long enough without a phone that "Phone can't find this Mac?" shows.
+    public var wayRound: Bool
+    /// What can keep a phone from finding this Mac, and the way round it.
+    public var helpOpen: Bool
     /// This Mac's name; nil until the daemon has said.
     public var machineName: String?
+    /// The agent programs this Mac offers, to say whether one can start.
+    public var readiness: [HostProvider]
     /// Whether this installation can start at login.
     public var canStartAtLogin: Bool
     public var error: String?
@@ -80,20 +94,34 @@ public struct SetupContent {
     public var offering: String?
     /// A paired machine's offer of its account.
     public var offer: SignInOfferView?
+    /// The account this Mac is signed in to, as people know it; nil when
+    /// signed out.
+    public var account: String?
     public var repositoriesLoaded: Bool
+    /// How many recent chats started outside amux the repositories kept
+    /// have to bring in; 0 hides the line.
+    public var recentChats: Int
     /// The name being typed when the screen opens renaming this Mac.
     public var renaming: String?
 
     public init(
-        step: SetupStep, machineName: String? = nil, canStartAtLogin: Bool = true,
+        step: SetupStep, order: SetupOrder = .phoneFirst, throughAccount: Bool = false,
+        wayRound: Bool = false, helpOpen: Bool = false, machineName: String? = nil,
+        readiness: [HostProvider] = [], canStartAtLogin: Bool = true,
         error: String? = nil, busy: Bool = false, signingIn: Bool = false,
         signInCode: String? = nil, accepting: Bool = false,
         pairing: PairingContent = PairingContent(), paired: PairedDevice? = nil,
-        also: PairedDevice? = nil, offering: String? = nil, offer: SignInOfferView? = nil, repositoriesLoaded: Bool = true,
+        also: PairedDevice? = nil, offering: String? = nil, offer: SignInOfferView? = nil,
+        account: String? = nil, repositoriesLoaded: Bool = true, recentChats: Int = 0,
         renaming: String? = nil
     ) {
         self.step = step
+        self.order = order
+        self.throughAccount = throughAccount
+        self.wayRound = wayRound
+        self.helpOpen = helpOpen
         self.machineName = machineName
+        self.readiness = readiness
         self.canStartAtLogin = canStartAtLogin
         self.error = error
         self.busy = busy
@@ -105,17 +133,60 @@ public struct SetupContent {
         self.also = also
         self.offering = offering
         self.offer = offer
+        self.account = account
         self.repositoriesLoaded = repositoriesLoaded
+        self.recentChats = recentChats
         self.renaming = renaming
+    }
+
+    /// Pairing goes through the account: chosen on the pairing screen, or
+    /// the order when no phone nearby could reach this Mac.
+    var pairsThroughAccount: Bool {
+        if throughAccount { return true }
+        if case .accountFirst = order { return true }
+        return false
+    }
+
+    /// The pairing code is shown beside the PIN even through the account:
+    /// a phone on the same Tailscale network reaches it directly.
+    var directQr: Bool {
+        if case .accountFirst(let direct) = order { return direct }
+        return false
+    }
+
+    /// Which of setup's four parts the step is, for the dots: the account
+    /// before the phone when the order puts it first. Pairing through the
+    /// account from the pairing screen stays the phone's part.
+    var part: Int {
+        var accountFirst = false
+        if case .accountFirst = order { accountFirst = true }
+        switch step {
+        case .welcome: return 0
+        case .pairPhone, .keepReachable: return accountFirst ? 2 : 1
+        case .signIn: return accountFirst ? 1 : 2
+        case .repositories, .firstAgent: return 3
+        }
+    }
+
+    /// What the drawing on the right shows.
+    var scene: SetupScene {
+        switch step {
+        case .welcome: .welcome
+        case .pairPhone:
+            if helpOpen { .pairHelp } else if pairsThroughAccount { .pairAccount } else { .pair }
+        case .keepReachable: .paired
+        case .signIn: .signIn
+        case .repositories, .firstAgent: .repositories
+        }
     }
 }
 
 /// What the setting-up screens can ask for.
 public struct SetupActions {
     public var later: @MainActor () -> Void
+    public var confirmWelcome: @MainActor () -> Void
     public var confirmReachable: @MainActor () -> Void
     public var confirmRepositories: @MainActor () -> Void
-    public var confirmImprove: @MainActor () -> Void
     public var signIn: @MainActor () -> Void
     public var cancelSignIn: @MainActor () -> Void
     public var declineOffer: @MainActor () -> Void
@@ -124,12 +195,17 @@ public struct SetupActions {
     public var addFolders: @MainActor ([URL]) -> Void
     public var pairingShown: @MainActor () -> Void
     public var pairingHidden: @MainActor () -> Void
+    /// "Phone can't find this Mac?" opened, or closed by "Show the Code Again".
+    public var help: @MainActor (Bool) -> Void
+    /// "Pair Through My Account".
+    public var pairThroughAccount: @MainActor () -> Void
+    public var open: @MainActor (URL) -> Void
 
     public init(
         later: @escaping @MainActor () -> Void = {},
+        confirmWelcome: @escaping @MainActor () -> Void = {},
         confirmReachable: @escaping @MainActor () -> Void = {},
         confirmRepositories: @escaping @MainActor () -> Void = {},
-        confirmImprove: @escaping @MainActor () -> Void = {},
         signIn: @escaping @MainActor () -> Void = {},
         cancelSignIn: @escaping @MainActor () -> Void = {},
         declineOffer: @escaping @MainActor () -> Void = {},
@@ -137,12 +213,15 @@ public struct SetupActions {
         rename: @escaping @MainActor (String) -> Void = { _ in },
         addFolders: @escaping @MainActor ([URL]) -> Void = { _ in },
         pairingShown: @escaping @MainActor () -> Void = {},
-        pairingHidden: @escaping @MainActor () -> Void = {}
+        pairingHidden: @escaping @MainActor () -> Void = {},
+        help: @escaping @MainActor (Bool) -> Void = { _ in },
+        pairThroughAccount: @escaping @MainActor () -> Void = {},
+        open: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
     ) {
         self.later = later
+        self.confirmWelcome = confirmWelcome
         self.confirmReachable = confirmReachable
         self.confirmRepositories = confirmRepositories
-        self.confirmImprove = confirmImprove
         self.signIn = signIn
         self.cancelSignIn = cancelSignIn
         self.declineOffer = declineOffer
@@ -151,14 +230,23 @@ public struct SetupActions {
         self.addFolders = addFolders
         self.pairingShown = pairingShown
         self.pairingHidden = pairingHidden
+        self.help = help
+        self.pairThroughAccount = pairThroughAccount
+        self.open = open
     }
 }
 
-/// Setting up, one step a screen, in the window: a tile with the step's
-/// glyph, the step's title and what it is for, its choices, and Later
-/// beside the step's own action. Every step is one centred column, sitting
-/// a little above the window's middle. Escape is Later and Return the
-/// step's action, as on the terminal.
+/// The size of the window while setting up: compact, the words on the left
+/// and the drawing on the right.
+public enum SetupWindowSize {
+    public static let size = CGSize(width: 960, height: 580)
+}
+
+/// Setting up, one step a screen: the step's words and choices on the left
+/// with Later, four dots for where the run is and the step's own action
+/// along the bottom; on the right one line drawing that builds across the
+/// steps. Escape is Later and Return the step's action, as on the
+/// terminal.
 public struct SetupScreen: View {
     let content: SetupContent
     @Binding var choices: SetupChoices
@@ -171,120 +259,104 @@ public struct SetupScreen: View {
     }
 
     public var body: some View {
-        let step = content.step
-        VStack(spacing: 0) {
-            // A window too short for the column scrolls it rather than
-            // crushing it.
-            ViewThatFits(in: .vertical) {
-                centred(step)
-                ScrollView { column(step).padding(.vertical, 28) }
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                ScrollView {
+                    words
+                        .padding(.horizontal, 44)
+                        .padding(.top, 64)
+                        .padding(.bottom, 24)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .id(content.step)
+                        .transition(.opacity)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                Buttons(content: content, actions: actions)
             }
-            Buttons(content: content, actions: actions)
+            .frame(minWidth: 440, maxWidth: .infinity)
+            SetupDrawing(scene: content.scene)
+                .padding(.horizontal, 8)
+                .frame(width: 420)
+                .frame(maxHeight: .infinity)
+                .background(Palette.sidebar)
+                .overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 1) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .font(.ui(.row))
+        // The page runs under the title bar, as the traffic lights sit on it.
+        .ignoresSafeArea(.container, edges: .top)
+        .font(.ui(.body))
         .textTiers()
         .background(Palette.content.ignoresSafeArea())
         .windowChrome()
-        .id(step)
-        .transition(.opacity)
+        .animation(.easeOut(duration: 0.25), value: content.step)
     }
 
-    private func centred(_ step: SetupStep) -> some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 24)
-            column(step)
-                // A little above the middle, where the eye expects it.
-                .padding(.bottom, 40)
-            Spacer(minLength: 24)
-        }
-    }
-
-    private func column(_ step: SetupStep) -> some View {
-        VStack(spacing: 0) {
-            // The pairing step's code is its picture.
-            if step != .pairPhone {
-                Icon(glyph(step), size: 28)
-                    .foregroundStyle(Palette.textSecondary)
-                    .frame(width: 56, height: 56)
-                    .background(RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous).fill(Palette.well))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous).strokeBorder(Palette.line))
-                    .padding(.bottom, 18)
+    @ViewBuilder private var words: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            switch content.step {
+            case .welcome: Welcome(content: content, choices: $choices, actions: actions)
+            case .pairPhone: PairPhone(content: content, actions: actions)
+            case .keepReachable: KeepReachable(content: content, choices: $choices)
+            case .signIn: SignIn(content: content, choices: $choices)
+            case .repositories, .firstAgent:
+                Repositories(content: content, choices: $choices, actions: actions)
             }
-            Text(title(step))
-                .font(.ui(.heading, weight: .semibold))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            stepContent(step)
-                .padding(.top, 14)
             if let error = content.error {
                 Text(error)
                     .font(.ui(.meta))
                     .foregroundStyle(Palette.failure)
-                    .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .padding(.top, 14)
             }
         }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: 440)
-        .padding(.horizontal, Metrics.gutter)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: 460, alignment: .leading)
+    }
+}
+
+/// A step's title and what it is for.
+private struct Heading: View {
+    let title: String
+    let sub: String?
+
+    init(_ title: String, _ sub: String? = nil) {
+        self.title = title
+        self.sub = sub
     }
 
-    @ViewBuilder
-    private func stepContent(_ step: SetupStep) -> some View {
-        switch step {
-        case .pairPhone: PairPhone(content: content, actions: actions)
-        case .keepReachable: KeepReachable(content: content, choices: $choices)
-        case .signIn: SignIn(content: content, choices: $choices)
-        case .repositories: Repositories(content: content, choices: $choices, actions: actions)
-        case .improve: Improve(choices: $choices)
-        case .firstAgent: FirstAgent()
-        }
-    }
-
-    private func glyph(_ step: SetupStep) -> AmuxIcon {
-        switch step {
-        case .pairPhone: .phone
-        case .keepReachable: .laptop
-        case .signIn: .globe
-        case .repositories: .folderGit2
-        case .improve: .lightbulb
-        case .firstAgent: .phone
-        }
-    }
-
-    /// What a step is called on its screen.
-    private func title(_ step: SetupStep) -> String {
-        switch step {
-        case .pairPhone: "Connect your iPhone"
-        case .keepReachable: "Keep your Mac ready"
-        case .signIn:
-            content.offering == nil ? "Reach your Mac through the relay" : "Sign in your phone too"
-        case .repositories: "Where should agents work?"
-        case .improve: "Help improve amux"
-        case .firstAgent: "Start an agent from your phone"
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.ui(.heading, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            if let sub {
+                Text(sub)
+                    .font(.ui(.callout))
+                    .foregroundStyle(Palette.textSecondary)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
 
-/// Later on the left, the step's own action on the right.
+/// Later at the left, the four dots, the step's own action at the right.
 private struct Buttons: View {
     let content: SetupContent
     let actions: SetupActions
 
     var body: some View {
         HStack(spacing: 8) {
-            // The last step only waits on the phone: leaving it is skipping
-            // the try, not putting a choice off.
-            Button(content.step == .firstAgent ? "Skip" : "Not now") { actions.later() }
-                .buttonStyle(PillButtonStyle())
-                .keyboardShortcut(.cancelAction)
-                .disabled(content.busy)
+            // Welcome asks nothing to put off.
+            if content.step != .welcome {
+                Button("Not now") { actions.later() }
+                    .buttonStyle(PillButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(content.busy)
+            }
+            Dots(at: content.part)
+                .padding(.leading, content.step == .welcome ? 0 : 10)
             Spacer()
-            // Signing in says it is waiting on the page itself.
             if content.busy {
                 ProgressView().controlSize(.small).padding(.trailing, 4)
             }
@@ -298,6 +370,11 @@ private struct Buttons: View {
     @ViewBuilder
     private var primary: some View {
         switch content.step {
+        case .welcome:
+            Button("Get Started") { actions.confirmWelcome() }
+                .buttonStyle(PillButtonStyle(prominent: true))
+                .keyboardShortcut(.defaultAction)
+                .disabled(content.busy)
         case .pairPhone, .firstAgent:
             EmptyView()
         case .keepReachable:
@@ -313,43 +390,44 @@ private struct Buttons: View {
             } else if content.signingIn {
                 Button("Cancel") { actions.cancelSignIn() }
                     .buttonStyle(PillButtonStyle())
-            } else {
+            } else if let offer = content.offer {
                 // An offered account can be turned down for another one.
-                if content.offer != nil {
-                    Button("Use Another Account") { actions.declineOffer() }
-                        .buttonStyle(PillButtonStyle())
-                        .disabled(content.accepting)
-                }
-                Button(content.offer == nil ? "Sign in…" : "Sign in") { actions.signIn() }
+                Button("Use Another Account") { actions.declineOffer() }
+                    .buttonStyle(PillButtonStyle())
+                    .disabled(content.accepting)
+                Button("Continue") { actions.signIn() }
                     .buttonStyle(PillButtonStyle(prominent: true))
                     .keyboardShortcut(.defaultAction)
                     .disabled(content.accepting)
+            } else {
+                Button("Sign In…") { actions.signIn() }
+                    .buttonStyle(PillButtonStyle(prominent: true))
+                    .keyboardShortcut(.defaultAction)
             }
         case .repositories:
             Button("Continue") { actions.confirmRepositories() }
                 .buttonStyle(PillButtonStyle(prominent: true))
                 .keyboardShortcut(.defaultAction)
                 .disabled(content.busy || !content.repositoriesLoaded)
-        case .improve:
-            Button("Continue") { actions.confirmImprove() }
-                .buttonStyle(PillButtonStyle(prominent: true))
-                .keyboardShortcut(.defaultAction)
-                .disabled(content.busy)
         }
     }
 }
 
-/// What a step is for, under its title: centred, a step quieter than it.
-private struct Explain: View {
-    let words: String
-
-    init(_ words: String) { self.words = words }
+/// Where the run is among setup's four parts.
+private struct Dots: View {
+    let at: Int
 
     var body: some View {
-        Text(words)
-            .foregroundStyle(Palette.textSecondary)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 6) {
+            ForEach(0..<4, id: \.self) { part in
+                Capsule()
+                    .fill(part == at ? Palette.text : part < at ? Palette.textSecondary : Palette.textQuaternary)
+                    .frame(width: part == at ? 18 : 6, height: 6)
+            }
+        }
+        .animation(.easeOut(duration: 0.3), value: at)
+        .accessibilityElement()
+        .accessibilityLabel("Part \(at + 1) of 4")
     }
 }
 
@@ -362,24 +440,22 @@ private struct Note: View {
     var body: some View {
         Text(words)
             .font(.ui(.meta))
-            .foregroundStyle(Palette.textSecondary)
-            .multilineTextAlignment(.center)
+            .foregroundStyle(Palette.textTertiary)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// Checkboxes, left-aligned in a narrower box under the centred words, so
-/// their boxes line up.
+/// Checkboxes in a box.
 private struct Choices<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) { content }
+        VStack(alignment: .leading, spacing: 12) { content }
             .toggleStyle(AccentCheckbox())
             .font(.ui(.body))
-            .multilineTextAlignment(.leading)
-            .padding(14)
-            .frame(maxWidth: 360, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: 400, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.raised))
             .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.edge))
     }
@@ -399,54 +475,296 @@ private struct Choice: View {
     }
 }
 
-// MARK: - Connect your iPhone
+/// Something under way that the screen waits on.
+private struct Waiting: View {
+    let words: String
+
+    init(_ words: String) { self.words = words }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Pulse()
+            Text(words).foregroundStyle(Palette.textSecondary)
+        }
+        .font(.ui(.meta))
+    }
+}
+
+/// The one blue dot on a screen that waits: something live.
+private struct Pulse: View {
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @State private var out = false
+
+    var body: some View {
+        Circle()
+            .fill(Palette.accent)
+            .frame(width: 7, height: 7)
+            .background(
+                Circle()
+                    .stroke(Palette.accent.opacity(out ? 0 : 0.5), lineWidth: 1)
+                    .scaleEffect(out ? 2.6 : 1))
+            .onAppear {
+                guard !reducesMotion else { return }
+                withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { out = true }
+            }
+    }
+}
+
+/// A link in the words: underlined, in the words' own colour.
+private struct InlineLink: View {
+    let title: String
+    let action: @MainActor () -> Void
+
+    init(_ title: String, action: @escaping @MainActor () -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).underline(color: Palette.textQuaternary)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Palette.text)
+        .pointerStyle(.link)
+    }
+}
+
+// MARK: - Welcome
+
+private struct Welcome: View {
+    let content: SetupContent
+    @Binding var choices: SetupChoices
+    let actions: SetupActions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Heading(
+                "Welcome to amux",
+                "Agents run on this Mac. Follow them, answer them and start new ones from your phone.")
+            VStack(spacing: 0) {
+                MachineName(content: content, actions: actions)
+                ForEach(shown, id: \.provider) { provider in
+                    ReadyRow(provider: provider, actions: actions)
+                }
+            }
+            .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
+            .padding(.top, 24)
+            Toggle(isOn: $choices.autoReports) {
+                Text("Send a report automatically when something goes wrong")
+            }
+            .toggleStyle(AccentCheckbox())
+            .padding(.top, 20)
+            HStack(spacing: 4) {
+                Note("amux counts how it’s used, never what you write.")
+                if let page = URL(string: "https://amux.sh/docs/understand/what-amux-sends") {
+                    InlineLink("What amux sends") { actions.open(page) }.font(.ui(.meta))
+                }
+            }
+            .padding(.leading, 24)
+            .padding(.top, 6)
+        }
+    }
+
+    /// The agents setup can send a person to install, Claude and Codex,
+    /// which most people start with: the host lists them installed or not.
+    private var shown: [HostProvider] {
+        content.readiness.filter { !$0.installUrl.isEmpty }
+    }
+}
+
+/// One agent program, and whether an agent of it can start here.
+private struct ReadyRow: View {
+    let provider: HostProvider
+    let actions: SetupActions
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Icon(ProviderMark.glyph(provider.provider) ?? .icon(.agent), size: 18, brand: true, optical: false)
+                .foregroundStyle(Palette.textSecondary)
+                .opacity(provider.installed ? 1 : 0.5)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name)
+                Text(detail).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+            }
+            Spacer()
+            state.font(.ui(.meta))
+        }
+        .padding(.vertical, 11)
+        .padding(.horizontal, 2)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+    }
+
+    private var name: String { provider.name }
+
+    private var detail: String {
+        if !provider.installed { return "Optional" }
+        return provider.version.isEmpty ? "Installed" : provider.version
+    }
+
+    @ViewBuilder private var state: some View {
+        if !provider.installed {
+            HStack(spacing: 0) {
+                Text("Not installed").foregroundStyle(Palette.textTertiary)
+                if let url = URL(string: provider.installUrl), !provider.installUrl.isEmpty {
+                    Text(" · ").foregroundStyle(Palette.textTertiary)
+                    InlineLink("Install…") { actions.open(url) }
+                }
+            }
+        } else if provider.signedIn == false {
+            Text("Not signed in")
+                .foregroundStyle(Palette.caution)
+                .help(provider.signInHint)
+        } else if provider.signedIn == true {
+            HStack(spacing: 5) {
+                Icon(.check, size: 12)
+                Text("Signed in")
+            }
+            .foregroundStyle(Palette.textSecondary)
+        } else {
+            Text("Checking…").foregroundStyle(Palette.textTertiary)
+        }
+    }
+}
+
+/// This Mac and its name, the one every paired device sees, with Rename.
+/// Renaming swaps the name for a field of the same height in place.
+private struct MachineName: View {
+    let content: SetupContent
+    let actions: SetupActions
+    @State private var editing: String?
+    @FocusState private var focused: Bool
+
+    init(content: SetupContent, actions: SetupActions) {
+        self.content = content
+        self.actions = actions
+        _editing = State(initialValue: content.renaming)
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Icon(.laptop, size: 16)
+                .foregroundStyle(Palette.textSecondary)
+                .frame(width: 20)
+            if let binding = Binding($editing) {
+                TextField("Name", text: binding)
+                    .textFieldStyle(.plain)
+                    .font(.ui(.body, weight: .semibold))
+                    .padding(.horizontal, 8)
+                    .frame(height: 28)
+                    .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.well))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                            .strokeBorder(Palette.accent.opacity(focused ? 0.6 : 0)))
+                    .focused($focused)
+                    .onSubmit(save)
+                    .onExitCommand { editing = nil }
+                    .onAppear { focused = true }
+                Button("Save", action: save)
+                    .buttonStyle(PillButtonStyle(small: true))
+            } else {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(content.machineName ?? "This Mac")
+                    Text("The name your phone will see").font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+                }
+                Spacer()
+                InlineLink("Rename…") { editing = content.machineName ?? "" }
+                    .font(.ui(.meta))
+            }
+        }
+        .frame(minHeight: 34)
+        .padding(.vertical, 8)
+        .padding(.horizontal, 2)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+    }
+
+    private func save() {
+        if let name = editing { actions.rename(name) }
+        editing = nil
+    }
+}
+
+// MARK: - Connect your phone
 
 private struct PairPhone: View {
     let content: SetupContent
     let actions: SetupActions
 
     var body: some View {
-        VStack(spacing: 0) {
-            MachineName(content: content, actions: actions)
-            code
-                .padding(.top, 20)
-            Text("Scan with your iPhone’s camera to pair.")
-                .padding(.top, 18)
-            pin
-                .padding(.top, 10)
+        VStack(alignment: .leading, spacing: 0) {
+            if content.pairsThroughAccount {
+                ThroughAccount(content: content)
+            } else {
+                Heading(
+                    "Connect your phone",
+                    "Answer and start agents from your iPhone or Android phone. Pairing is once, and only for your own phone.")
+                if content.helpOpen {
+                    help.padding(.top, 20)
+                } else {
+                    nearby.padding(.top, 22)
+                }
+            }
             status
                 .font(.ui(.meta))
-                .frame(minHeight: 18)
-                .padding(.top, 12)
-            Note("Anyone with this code can run agents on this Mac as you, so keep it to your own phone.")
-                .frame(maxWidth: 340)
-                .padding(.top, 8)
+                .padding(.top, 16)
+            if content.pairsThroughAccount {
+                Note("Your phone reaches this Mac through amux’s relay, encrypted end to end.")
+                    .padding(.top, 14)
+            }
         }
         .onAppear { actions.pairingShown() }
         .onDisappear { actions.pairingHidden() }
     }
 
-    @ViewBuilder
-    private var pin: some View {
-        if let pin = content.pairing.window?.pin, !pin.isEmpty {
-            HStack(spacing: 10) {
-                Text("Or enter").foregroundStyle(Palette.textSecondary)
-                Text(spaced(pin))
-                    .font(.mono(.heading, weight: .semibold))
-                    .tracking(2)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 12)
-                    .frame(height: 40)
-                    .background(RoundedRectangle(cornerRadius: Radius.well, style: .continuous).fill(Palette.well))
-                    .accessibilityLabel(pin)
-                Text("in the amux app.").foregroundStyle(Palette.textSecondary)
+    /// The code and the PIN side by side.
+    private var nearby: some View {
+        HStack(alignment: .center, spacing: 24) {
+            PairingCode(content: content, size: 150)
+            VStack(alignment: .leading, spacing: 14) {
+                HowLine(number: 1) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Scan with your phone’s camera.")
+                        Text("No app yet? It opens the App Store or Google Play.")
+                            .font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+                    }
+                }
+                HowLine(number: 2) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Or open amux on your phone and enter")
+                        Pin(pin: content.pairing.window?.pin, size: .title)
+                    }
+                }
             }
-            .accessibilityElement(children: .combine)
-        } else {
-            Text("Or enter the code in the amux app.")
-                .foregroundStyle(Palette.textSecondary)
-                .frame(height: 40)
         }
+    }
+
+    /// What keeps a phone from finding this Mac, and the way round it.
+    private var help: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Your phone needs to reach this Mac on the same network.")
+                .fontWeight(.medium)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("•  Is it on the same Wi-Fi? Guest and office networks often keep devices apart.")
+                Text("•  A VPN on either device can hide it.")
+            }
+            .foregroundStyle(Palette.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            Text("Or pair through your amux account: sign in here and on your phone, and the phone finds this Mac wherever it is.")
+                .foregroundStyle(Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button("Pair Through My Account") { actions.pairThroughAccount() }
+                    .buttonStyle(PillButtonStyle(prominent: true))
+                Button("Show the Code Again") { actions.help(false) }
+                    .buttonStyle(PillButtonStyle())
+            }
+            .padding(.top, 4)
+        }
+        .padding(16)
+        .frame(maxWidth: 440, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.raised))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.edge))
     }
 
     @ViewBuilder
@@ -465,22 +783,104 @@ private struct PairPhone: View {
                     .buttonStyle(PillButtonStyle(small: true))
             }
         } else if pairing.joining {
-            // The spinner over the code is the one thing moving.
-            Text("Your iPhone is pairing…")
-        } else if pairing.window != nil {
-            Text("Waiting for your iPhone…").foregroundStyle(Palette.textSecondary)
+            Waiting("Your phone is pairing…")
+        } else if pairing.window == nil {
+            Waiting("Getting a code…")
+        } else if content.helpOpen {
+            Waiting("Still waiting: the code works until you leave this screen.")
         } else {
-            Text("Getting a code…").foregroundStyle(Palette.textSecondary)
+            HStack(spacing: 8) {
+                Waiting("Waiting for your phone…")
+                if content.wayRound && !content.pairsThroughAccount {
+                    Text("·").foregroundStyle(Palette.textQuaternary)
+                    InlineLink("Phone can’t find this Mac?") { actions.help(true) }
+                }
+            }
         }
     }
+}
 
-    /// The code, dimmed under a spinner while a phone is pairing with it:
-    /// it has done its work, and scanning it again would not help.
-    @ViewBuilder
-    private var code: some View {
+/// Pairing through the account: the phone, signed in, lists this Mac under
+/// Devices, and the PIN finishes it. The code too when a phone on the
+/// same Tailscale network could reach it directly.
+private struct ThroughAccount: View {
+    let content: SetupContent
+
+    var body: some View {
+        let name = content.machineName ?? "This Mac"
+        let signIn = content.account.map { "sign in as \($0)" } ?? "sign in to the same account"
+        VStack(alignment: .leading, spacing: 0) {
+            Heading(
+                "Pair through your account",
+                "On your phone, open amux and \(signIn). \(name) appears under Devices: tap it and enter")
+            HStack(alignment: .center, spacing: 24) {
+                Pin(pin: content.pairing.window?.pin, size: .display)
+                if content.directQr {
+                    VStack(alignment: .leading, spacing: 8) {
+                        PairingCode(content: content, size: 104)
+                        Text("On the same Tailscale network?\nScan this instead.")
+                            .font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+                    }
+                }
+            }
+            .padding(.top, 18)
+        }
+    }
+}
+
+/// A numbered line of how to pair.
+private struct HowLine<Content: View>: View {
+    let number: Int
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(number)")
+                .font(.ui(.meta, weight: .semibold))
+                .frame(width: 18, height: 18)
+                .background(Circle().fill(Palette.well))
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 5 }
+            content
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The PIN as people read it aloud: two groups of three.
+private struct Pin: View {
+    let pin: String?
+    let size: TextSize
+
+    var body: some View {
+        if let pin, !pin.isEmpty {
+            Text(pin.count == 6 ? "\(pin.prefix(3)) \(pin.suffix(3))" : pin)
+                .font(.mono(size, weight: .semibold))
+                .tracking(2)
+                .textSelection(.enabled)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: Radius.well, style: .continuous).fill(Palette.well))
+                .accessibilityLabel(pin)
+        } else {
+            Text("··· ···")
+                .font(.mono(size, weight: .semibold))
+                .foregroundStyle(Palette.textQuaternary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+        }
+    }
+}
+
+/// The code, dimmed under a spinner while a phone is pairing with it: it
+/// has done its work, and scanning it again would not help.
+private struct PairingCode: View {
+    let content: SetupContent
+    let size: CGFloat
+
+    var body: some View {
         if let link = content.pairing.window?.qrLink, !link.isEmpty {
             QRCode(link: link)
-                .frame(width: 168, height: 168)
+                .frame(width: size, height: size)
                 .opacity(content.pairing.joining ? 0.3 : 1)
                 .overlay {
                     if content.pairing.joining {
@@ -492,72 +892,13 @@ private struct PairPhone: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.2), value: content.pairing.joining)
-                .accessibilityLabel("QR code to pair your iPhone, or get amux from the App Store")
+                .accessibilityLabel("QR code to pair your phone, or get amux from the App Store or Google Play")
         } else {
             RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous)
                 .fill(Palette.well)
-                .frame(width: 168, height: 168)
+                .frame(width: size, height: size)
                 .overlay { ProgressView().controlSize(.regular) }
         }
-    }
-
-    /// A PIN as people read it aloud: two groups of three.
-    private func spaced(_ pin: String) -> String {
-        guard pin.count == 6 else { return pin }
-        return "\(pin.prefix(3)) \(pin.suffix(3))"
-    }
-}
-
-/// "This Mac is called …", with Rename: the name every paired device sees.
-/// Renaming swaps the name for a field of the same height in place, so
-/// nothing under it moves.
-private struct MachineName: View {
-    let content: SetupContent
-    let actions: SetupActions
-    @State private var editing: String?
-    @FocusState private var focused: Bool
-
-    init(content: SetupContent, actions: SetupActions) {
-        self.content = content
-        self.actions = actions
-        _editing = State(initialValue: content.renaming)
-    }
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text("This Mac is called").foregroundStyle(Palette.textSecondary)
-            if let binding = Binding($editing) {
-                TextField("Name", text: binding)
-                    .textFieldStyle(.plain)
-                    .multilineTextAlignment(.leading)
-                    .font(.ui(.row, weight: .semibold))
-                    .padding(.horizontal, 8)
-                    .frame(width: 200, height: 26)
-                    .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.well))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                            .strokeBorder(Palette.accent.opacity(focused ? 0.6 : 0)))
-                    .focused($focused)
-                    .onSubmit(save)
-                    .onExitCommand { editing = nil }
-                    .onAppear { focused = true }
-                Button("Save", action: save)
-                    .buttonStyle(PillButtonStyle(small: true))
-            } else {
-                Text(content.machineName ?? "this Mac").fontWeight(.semibold)
-                Button("Rename…") { editing = content.machineName ?? "" }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Palette.accent)
-                    .pointerStyle(.link)
-                    .padding(.leading, 2)
-            }
-        }
-        .frame(height: 28)
-    }
-
-    private func save() {
-        if let name = editing { actions.rename(name) }
-        editing = nil
     }
 }
 
@@ -575,7 +916,7 @@ private struct QRCode: View {
                 .interpolation(.none)
                 .resizable()
                 .scaledToFit()
-                .padding(12)
+                .padding(10)
                 .background(.white, in: RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous).strokeBorder(Palette.line))
         }
@@ -594,22 +935,27 @@ private struct QRCode: View {
     }
 }
 
-// MARK: - Keep it connected
+// MARK: - Keep it ready
 
 private struct KeepReachable: View {
     let content: SetupContent
     @Binding var choices: SetupChoices
 
     var body: some View {
-        VStack(spacing: 16) {
+        let name = content.machineName ?? "this Mac"
+        VStack(alignment: .leading, spacing: 0) {
             if let phone = content.paired {
-                HStack(spacing: 6) {
-                    Icon(.circleCheck, size: 14).foregroundStyle(Palette.accent)
+                HStack(spacing: 8) {
+                    Icon(.check, size: 11)
+                        .foregroundStyle(Palette.content)
+                        .frame(width: 18, height: 18)
+                        .background(Circle().fill(Palette.text))
                     Text("Paired with \(phone.name)")
                 }
-                .font(.ui(.row, weight: .medium))
+                .font(.ui(.body, weight: .medium))
+                .padding(.bottom, 16)
             }
-            Explain("So your phone can always reach \(content.machineName ?? "this Mac"):")
+            Heading("Keep \(name) ready", "So your phone can reach it whenever you need it.")
             Choices {
                 if content.canStartAtLogin {
                     Toggle("Start amux when you log in", isOn: $choices.startAtLogin)
@@ -620,6 +966,7 @@ private struct KeepReachable: View {
                         detail: "On battery, only while an agent is working.")
                 }
             }
+            .padding(.top, 18)
         }
     }
 }
@@ -632,67 +979,85 @@ private struct SignIn: View {
 
     var body: some View {
         let name = content.machineName ?? "this Mac"
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
             if let phone = content.also, let account = content.offering {
-                Explain(
+                Heading(
+                    "Sign in \(phone.name) too",
                     account.isEmpty
-                        ? "Sign in \(phone.name) to this Mac’s account, so it can reach \(name) from any network."
-                        : "Sign in \(phone.name) as \(account), so it can reach \(name) from any network.")
-                Note("Your phone will ask you to confirm.")
+                        ? "Sign \(phone.name) in to this Mac’s account, so it can reach \(name) from any network."
+                        : "Sign \(phone.name) in as \(account), so it can reach \(name) from any network.")
+                Note("Your phone will ask you to confirm.").padding(.top, 12)
             } else if let offer = content.offer {
-                Text("Continue as \(offer.email.isEmpty ? offer.accountName : offer.email)?")
-                    .font(.ui(.title, weight: .semibold))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                Explain("You’re signed in on \(offer.hostName). Use the same account here so your phone can reach this Mac through the relay.")
+                Heading(
+                    "Reach it from anywhere",
+                    "You’re signed in to amux on \(offer.hostName). Use the same account here, and your phone can reach \(name) on any network.")
+                HStack(spacing: 12) {
+                    Text(String((offer.email.isEmpty ? offer.accountName : offer.email).prefix(1)).uppercased())
+                        .font(.ui(.body, weight: .semibold))
+                        .frame(width: 28, height: 28)
+                        .background(Circle().fill(Palette.well))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(offer.email.isEmpty ? offer.accountName : offer.email)
+                        Text("Offered by \(offer.hostName)").font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: 400, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.raised))
+                .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.edge))
+                .padding(.top, 20)
                 if content.accepting {
-                    Waiting("Signing in…")
+                    Waiting("Signing in…").padding(.top, 12)
                 }
             } else {
-                Explain("Sign in so your phone can reach \(name) from any network.")
-                if let phone = content.also {
-                    Choices {
-                        Toggle("Sign in on \(phone.name) too", isOn: $choices.alsoTicked)
-                    }
-                }
+                Heading(
+                    content.pairsThroughAccount ? "Sign in to pair from anywhere" : "Reach it from anywhere",
+                    content.pairsThroughAccount
+                        ? "Your phone and this Mac will find each other through your amux account, on any network."
+                        : "At home, \(content.paired?.name ?? "your phone") connects straight to \(name). Sign in so it can connect when you’re out too, through amux’s relay.")
                 if content.signingIn {
-                    VStack(spacing: 8) {
-                        Waiting("Continue in your browser…")
-                        if let code = content.signInCode, !code.isEmpty {
-                            HStack(spacing: 8) {
-                                Text("Code").foregroundStyle(Palette.textSecondary)
+                    // The code is what to look at, and the wait is all there
+                    // is to do: both in the middle, where the eye rests.
+                    VStack(spacing: 14) {
+                        VStack(spacing: 10) {
+                            Text("Continue in your browser. Check the code matches:")
+                                .font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+                            if let code = content.signInCode, !code.isEmpty {
                                 Text(code)
-                                    .font(.mono(.body, weight: .semibold))
+                                    .font(.mono(.title, weight: .semibold))
                                     .tracking(1.5)
                                     .textSelection(.enabled)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: Radius.well, style: .continuous)
-                                            .fill(Palette.well))
                             }
-                            .font(.ui(.meta))
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 18)
+                        .frame(maxWidth: 400)
+                        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.raised))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.edge))
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("Waiting for the browser…")
+                        }
+                        .font(.ui(.meta))
+                        .foregroundStyle(Palette.textSecondary)
+                    }
+                    .frame(maxWidth: 400)
+                    .padding(.top, 20)
+                } else if let phone = content.also {
+                    Choices {
+                        Toggle(isOn: $choices.alsoTicked) {
+                            Choice(
+                                title: "Also sign in \(phone.name)",
+                                detail: "Your phone asks you to confirm. No second trip through the browser.")
                         }
                     }
+                    .padding(.top, 20)
+                } else {
+                    Note("Signing in opens your browser.").padding(.top, 14)
                 }
             }
         }
-    }
-}
-
-/// Something under way that the screen waits on.
-private struct Waiting: View {
-    let words: String
-
-    init(_ words: String) { self.words = words }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            // A dot reads as a bullet, on the lowercase middle.
-            Working(size: 12).offset(y: 1.25)
-            Text(words).foregroundStyle(Palette.textSecondary)
-        }
-        .font(.ui(.meta))
     }
 }
 
@@ -702,51 +1067,100 @@ private struct Repositories: View {
     let content: SetupContent
     @Binding var choices: SetupChoices
     let actions: SetupActions
+    @State private var dropping = false
 
     var body: some View {
-        VStack(spacing: 16) {
-            Explain("These are the repositories you’ve used with Claude Code and Codex lately.")
+        VStack(alignment: .leading, spacing: 0) {
+            Heading("Where should agents work?", "Where Claude Code and Codex ran lately. New agents offer these first.")
             if !content.repositoriesLoaded {
-                Waiting("Looking for recent repositories…")
+                Waiting("Looking for recent repositories…").padding(.top, 18)
             } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    Choices {
-                        if choices.repositories.isEmpty {
-                            Text("Nothing yet. Add a repository below.").foregroundStyle(Palette.textSecondary)
-                        }
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 10) {
-                                ForEach($choices.repositories) { $row in
-                                    Toggle(isOn: $row.ticked) {
-                                        HStack(spacing: 8) {
-                                            DirectoryMark(
-                                                directory: Directory(
-                                                    path: row.path, name: "", repository: row.repository),
-                                                size: 16)
-                                            Text((row.path as NSString).lastPathComponent)
-                                                .lineLimit(1)
-                                            Text(tilde((row.path as NSString).deletingLastPathComponent))
-                                                .font(.ui(.meta))
-                                                .foregroundStyle(Palette.textSecondary)
-                                                .lineLimit(1)
-                                                .truncationMode(.head)
-                                        }
-                                        .help(row.path)
-                                    }
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .frame(maxHeight: 170)
-                        .fixedSize(horizontal: false, vertical: true)
+                list.padding(.top, 18)
+                drop.padding(.top, 10)
+                if content.recentChats > 0 {
+                    Toggle(isOn: $choices.bringIn) {
+                        Choice(
+                            title: content.recentChats == 1
+                                ? "Bring in 1 recent chat" : "Bring in \(content.recentChats) recent chats",
+                            detail: "From Claude Code and Codex in these repositories, over the last two weeks. Write to one to continue a copy here or on your phone.")
                     }
-                    Button("Add Repository…", action: addFolder)
-                        .buttonStyle(PillButtonStyle(small: true))
+                    .toggleStyle(AccentCheckbox())
+                    .padding(.top, 16)
                 }
-                .frame(maxWidth: 360)
             }
         }
+    }
+
+    private var list: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if choices.repositories.isEmpty {
+                    Text("Nothing yet. Drop a folder below.")
+                        .foregroundStyle(Palette.textSecondary)
+                        .padding(14)
+                }
+                ForEach($choices.repositories) { $row in
+                    Toggle(isOn: $row.ticked) {
+                        HStack(spacing: 10) {
+                            DirectoryMark(
+                                directory: Directory(path: row.path, name: "", repository: row.repository),
+                                size: 22)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text((row.path as NSString).lastPathComponent).lineLimit(1)
+                                Text(tilde((row.path as NSString).deletingLastPathComponent))
+                                    .font(.ui(.meta))
+                                    .foregroundStyle(Palette.textSecondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.head)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .help(row.path)
+                    }
+                    .toggleStyle(TrailingCheckbox())
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .overlay(alignment: .bottom) {
+                        if row.id != choices.repositories.last?.id {
+                            Rectangle().fill(Palette.line).frame(height: 1)
+                        }
+                    }
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: 200)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: 440)
+        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.raised))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.edge))
+    }
+
+    /// Folders dropped from Finder join the list, ticked.
+    private var drop: some View {
+        HStack(spacing: 8) {
+            Icon(.folder, size: 14)
+            Text("Drop folders here, or")
+            InlineLink("Choose…", action: addFolder)
+        }
+        .font(.ui(.meta))
+        .foregroundStyle(Palette.textSecondary)
+        .frame(maxWidth: 440)
+        .padding(.vertical, 11)
+        .background(
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .fill(dropping ? Palette.hover : Color.clear))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .strokeBorder(
+                    dropping ? Palette.textSecondary : Palette.textQuaternary,
+                    style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+        .dropDestination(for: URL.self) { urls, _ in
+            let folders = urls.filter(\.hasDirectoryPath)
+            guard !folders.isEmpty else { return false }
+            actions.addFolders(folders)
+            return true
+        } isTargeted: { dropping = $0 }
     }
 
     private func addFolder() {
@@ -761,55 +1175,12 @@ private struct Repositories: View {
     }
 }
 
-// MARK: - Help improve amux
-
-private struct Improve: View {
-    @Binding var choices: SetupChoices
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Choices {
-                Toggle(isOn: $choices.autoReports) {
-                    Choice(
-                        title: "Send a report automatically when something goes wrong",
-                        detail: "Never your chats, code, or file names.")
-                }
-            }
-            // Usage counts are on unless turned off in Settings; this only
-            // says so, and nothing waits for it.
-            Note("amux also sends usage counts, never your chats, code, or file names. Turn them off anytime in Settings.")
-                .frame(maxWidth: 360)
-        }
-    }
-}
-
-// MARK: - Try starting an agent from your phone
-
-private struct FirstAgent: View {
-    var body: some View {
-        VStack(spacing: 16) {
-            Explain("On your phone, tap + and pick a repository.")
-            Waiting("Waiting for your phone…")
-        }
-    }
-}
-
 /// A checkbox in ink whether or not the window is in front; the
 /// system's goes grey in a background window.
 struct AccentCheckbox: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(configuration.isOn ? Palette.primary : Color.clear)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .strokeBorder(configuration.isOn ? Color.clear : Color.primary.opacity(0.3)))
-                .overlay {
-                    if configuration.isOn {
-                        Icon(.check, size: 11).foregroundStyle(Palette.onPrimary)
-                    }
-                }
-                .frame(width: 16, height: 16)
+            CheckSquare(on: configuration.isOn)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
             configuration.label
         }
@@ -819,5 +1190,39 @@ struct AccentCheckbox: ToggleStyle {
         .accessibilityAddTraits(.isButton)
         .accessibilityValue(configuration.isOn ? "On" : "Off")
         .accessibilityAction { configuration.isOn.toggle() }
+    }
+}
+
+/// The same checkbox at the end of a row, for a list of things to keep.
+struct TrailingCheckbox: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.label
+            CheckSquare(on: configuration.isOn)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { configuration.isOn.toggle() }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
+        .accessibilityAction { configuration.isOn.toggle() }
+    }
+}
+
+private struct CheckSquare: View {
+    let on: Bool
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 4, style: .continuous)
+            .fill(on ? Palette.text : Color.clear)
+            .overlay(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .strokeBorder(on ? Color.clear : Color.primary.opacity(0.3)))
+            .overlay {
+                if on {
+                    Icon(.check, size: 11).foregroundStyle(Palette.content)
+                }
+            }
+            .frame(width: 16, height: 16)
     }
 }

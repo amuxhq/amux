@@ -110,11 +110,19 @@ pub enum Opening {
     /// The agent process exits for good with [`UNRESUMABLE`] as the cause:
     /// a fresh conversation is never passed off as the old one resumed.
     Unresumable,
+    /// The agent was to start from a copy of a conversation and does not
+    /// offer `session/fork`: it exits with [`UNFORKABLE`] rather than start
+    /// a fresh conversation that would pass as the copy.
+    Unforkable,
 }
 
 /// The exit cause of an agent whose conversation no new process can
 /// reopen.
 pub const UNRESUMABLE: &str = "the agent cannot reopen its conversation in a new process";
+
+/// The exit cause of an agent asked to start from a copy of a conversation
+/// that it cannot copy.
+pub const UNFORKABLE: &str = "the agent cannot copy a conversation, so it cannot continue one";
 
 /// How a new process opens the session after `initialize`: the saved one
 /// by `session/resume` where the agent offers it, which replays nothing,
@@ -126,15 +134,17 @@ pub fn opening(init: &InitializeResponse, saved: Option<&str>) -> Opening {
 }
 
 /// As [`opening`], for an agent whose first incarnation copies the
-/// conversation `fork`, its parent's: with no conversation of its own yet,
-/// it forks that one where the agent offers `session/fork`. An agent that
-/// does not starts a new conversation; its host refuses such a fork before
-/// the agent exists, so this is only a host from before the agent changed.
+/// conversation `fork`: with no conversation of its own yet, it forks that
+/// one where the agent offers `session/fork`. An agent that does not exits
+/// ([`Opening::Unforkable`]): a subagent's host refuses such a fork before
+/// the agent exists, but a chat a person continues names an agent whose
+/// offer is known only once it starts.
 fn opening_or_fork(init: &InitializeResponse, saved: Option<&str>, fork: Option<&str>) -> Opening {
     let Some(saved) = saved else {
         return match fork {
             Some(fork) if Reopens::of(init).fork => Opening::Fork(fork.to_owned()),
-            _ => Opening::New,
+            Some(_) => Opening::Unforkable,
+            None => Opening::New,
         };
     };
     let reopens = Reopens::of(init);
@@ -906,7 +916,7 @@ pub struct State {
     offers_changed: bool,
 }
 
-fn item_body(kind: acp_item::Kind) -> Vec<u8> {
+pub(crate) fn item_body(kind: acp_item::Kind) -> Vec<u8> {
     AcpItem { kind: Some(kind) }.encode_to_vec()
 }
 

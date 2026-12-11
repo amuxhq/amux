@@ -18,6 +18,7 @@ struct AskCardView: View {
     @State private var typingElsewhere = false
     /// The view with the keys uses Return and Escape itself.
     @FocusedValue(\.keepsAnswerKeys) private var keysKept
+    @Environment(\.codeHighlighting) private var highlighting
 
     private var current: AskTransition {
         if let transition, transition.draft.askKey == card.key { return transition }
@@ -131,7 +132,7 @@ struct AskCardView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if let title { Text(title).font(.ui(.title, weight: .semibold)) }
-                    ProseView(markdown: body, streaming: false, quiet: false)
+                    MacProse(markdown: body, highlighting: highlighting)
                 }
                 .padding(.trailing, 8)
             }

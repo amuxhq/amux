@@ -5,6 +5,10 @@
 
 uniffi::setup_scaffolding!("amux_wire");
 
+/// The most chats started outside amux that setup brings in
+/// ([`v1::RepositoriesKept`]): a client's count stops here too.
+pub const RECENT_CHATS_BROUGHT_IN: u32 = 10;
+
 mod uniffi_bridge;
 pub use uniffi_bridge::{BlobRefView, ByteKey, SaidData, WantsData};
 

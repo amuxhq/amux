@@ -22,6 +22,7 @@ mod hosts;
 mod local_services;
 mod messaging;
 mod onboarding;
+mod outside_chats;
 mod peer_server;
 mod push;
 mod registry;

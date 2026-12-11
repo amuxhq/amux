@@ -79,4 +79,31 @@ class MessagePiecesTest {
         assertEquals(false, whole)
         assertEquals("short" to true, PasteCut.cut("short\n"))
     }
+
+    @Test
+    fun eachParagraphOfAMessageIsABlockOfItsOwn() {
+        val said = ProsePart.Text(
+            Markdown(
+                source = "First.\n\nSecond.",
+                blocks = listOf(ProseBlock.Paragraph(listOf(words("First."))), ProseBlock.Paragraph(listOf(words("Second.")))),
+            ),
+        )
+        val pieces = messagePieces(listOf(said))
+        assertEquals(
+            listOf(
+                MessagePiece.Words(listOf(WordsItem.Runs(listOf(words("First."))))),
+                MessagePiece.Words(listOf(WordsItem.Runs(listOf(words("Second."))))),
+            ),
+            pieces,
+        )
+    }
+
+    @Test
+    fun aBlankLineBesideAnAttachmentPartsParagraphsToo() {
+        val a = picture(9, size = 17uL * 1024uL * 1024uL)
+        val pieces = messagePieces(listOf(text("Before.\n\n"), image(a), text(" after.")))
+        assertEquals(2, pieces.size)
+        assertEquals(listOf(WordsItem.Runs(listOf(words("Before.")))), (pieces[0] as MessagePiece.Words).items)
+        assertEquals(WordsItem.Chip(AttachmentView.Image(a)), (pieces[1] as MessagePiece.Words).items.first())
+    }
 }

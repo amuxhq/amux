@@ -141,7 +141,8 @@ pub struct Definition {
     /// of whitespace as one space. Where the name alone would not say which
     /// definition it is, it carries what the code puts beside it: a Rust
     /// trait impl's trait (`Display for Store`), a Go method's receiver
-    /// (`(*Store).Open`), a Swift extension's conformances (`Store:
+    /// (`(*Store).Open`), a Kotlin extension's receiver
+    /// (`String.trimmed`), a Swift extension's conformances (`Store:
     /// Backend`), a C++ function's qualifier (`Store::open`).
     pub name: String,
     /// The name as a reader sees it in a chain: with the language's word
@@ -274,6 +275,7 @@ struct Compiled {
     name: Option<u32>,
     trait_name: Option<u32>,
     receiver: Option<u32>,
+    extended: Option<u32>,
     conformance: Option<u32>,
     /// Each capture's kind, for the `@definition.<kind>` captures.
     kinds: Vec<Option<DefinitionKind>>,
@@ -339,6 +341,7 @@ fn compile(grammar: GrammarId) -> Result<Option<Compiled>, String> {
         name: query.capture_index_for_name("name"),
         trait_name: query.capture_index_for_name("trait"),
         receiver: query.capture_index_for_name("receiver"),
+        extended: query.capture_index_for_name("extended"),
         conformance: query.capture_index_for_name("conformance"),
         query,
         rules,
@@ -359,6 +362,8 @@ struct Matched<'tree> {
     name: Node<'tree>,
     trait_name: Option<Node<'tree>>,
     receiver: Option<Node<'tree>>,
+    /// The type a Kotlin extension function or property is written on.
+    extended: Option<Node<'tree>>,
     /// What a Swift extension conforms to. A pattern repeating a capture
     /// can match once for each run of it, so every match of the pattern
     /// adds its conformances here.
@@ -393,6 +398,7 @@ impl Compiled {
             let mut name = None;
             let mut trait_name = None;
             let mut receiver = None;
+            let mut extended = None;
             let mut conformances = Vec::new();
             for capture in found_match.captures() {
                 let index = Some(capture.index);
@@ -405,6 +411,8 @@ impl Compiled {
                     trait_name = Some(capture.node);
                 } else if index == self.receiver {
                     receiver = Some(capture.node);
+                } else if index == self.extended {
+                    extended = Some(capture.node);
                 } else if index == self.conformance {
                     conformances.push(capture.node);
                 }
@@ -440,6 +448,7 @@ impl Compiled {
                             name,
                             trait_name,
                             receiver,
+                            extended,
                             conformances: conformances.clone(),
                         };
                         match found {
@@ -502,6 +511,7 @@ impl Compiled {
             name: name_node,
             trait_name,
             receiver,
+            extended,
             mut conformances,
         } = matched;
         let mut name = text(name_node, code);
@@ -510,6 +520,9 @@ impl Compiled {
         }
         if let Some(receiver) = receiver {
             name = format!("({}).{name}", text(receiver, code));
+        }
+        if let Some(extended) = extended {
+            name = format!("{}.{name}", text(extended, code));
         }
         if !conformances.is_empty() {
             conformances.sort_by_key(Node::start_byte);
@@ -542,8 +555,9 @@ impl Compiled {
 
     /// Where a definition starts and ends: the node, grown to a node that
     /// does nothing but wrap it (an `export`, a decorated definition, a
-    /// template, a declaration of one type), and the first of the comments,
-    /// attributes and decorators directly above that.
+    /// template, a declaration of one type), the first of the comments,
+    /// attributes and decorators directly above that, and the last of the
+    /// parts the grammar leaves below it.
     fn extent<'tree>(&self, mut node: Node<'tree>, code: &str) -> (Node<'tree>, Node<'tree>) {
         while let Some(parent) = node.parent()
             && self.rules.wrappers.contains(&parent.kind())
@@ -558,6 +572,11 @@ impl Compiled {
             && last_row(previous) + 1 >= start.start_position().row
         {
             start = previous;
+        }
+        while let Some(next) = node.next_named_sibling()
+            && self.rules.trailing.contains(&next.kind())
+        {
+            node = next;
         }
         (start, node)
     }

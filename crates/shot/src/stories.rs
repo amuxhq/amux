@@ -69,6 +69,9 @@ pub struct Story {
     pub id: &'static str,
     /// What the story shows, in a sentence, as the list says.
     pub shows: &'static str,
+    /// Longer than any screen: a capture also draws it whole, as tall as
+    /// it runs, so every line of it can be read.
+    pub whole: bool,
     build: fn() -> Scene,
 }
 
@@ -123,7 +126,16 @@ fn story(id: &'static str, build: fn() -> Scene) -> Story {
     Story {
         id,
         shows: &shows.shows,
+        whole: false,
         build,
+    }
+}
+
+/// A [`story`] longer than any screen, captured whole as well.
+fn whole(id: &'static str, build: fn() -> Scene) -> Story {
+    Story {
+        whole: true,
+        ..story(id, build)
     }
 }
 
@@ -132,9 +144,18 @@ pub fn all() -> Vec<Story> {
     use tui::setup_scenes as setup;
     vec![
         // Onboarding.
+        story("onboarding.welcome", || {
+            Scene::Setup(Box::new(setup::welcome()))
+        }),
+        story("onboarding.welcome-rename", || {
+            Scene::Setup(Box::new(setup::welcome_rename()))
+        }),
         story("onboarding.pair", || Scene::Setup(Box::new(setup::pair()))),
-        story("onboarding.pair-rename", || {
-            Scene::Setup(Box::new(setup::pair_rename()))
+        story("onboarding.pair-cant-find", || {
+            Scene::Setup(Box::new(setup::pair_cant_find()))
+        }),
+        story("onboarding.pair-through-account", || {
+            Scene::Setup(Box::new(setup::pair_through_account()))
         }),
         story("onboarding.pairing", || {
             Scene::Setup(Box::new(setup::pairing()))
@@ -148,6 +169,12 @@ pub fn all() -> Vec<Story> {
         story("onboarding.sign-in-waiting", || {
             Scene::Setup(Box::new(setup::sign_in_waiting()))
         }),
+        story("onboarding.welcome-over-ssh", || {
+            Scene::Setup(Box::new(setup::welcome_over_ssh()))
+        }),
+        story("onboarding.sign-in-over-ssh", || {
+            Scene::Setup(Box::new(setup::sign_in_over_ssh()))
+        }),
         story("onboarding.sign-in-offer", || {
             Scene::Setup(Box::new(setup::sign_in_offer()))
         }),
@@ -160,11 +187,15 @@ pub fn all() -> Vec<Story> {
         story("onboarding.repositories-add", || {
             Scene::Setup(Box::new(setup::repositories_add()))
         }),
-        story("onboarding.improve", || {
-            Scene::Setup(Box::new(setup::improve()))
-        }),
-        story("onboarding.first-agent", || {
-            Scene::Setup(Box::new(setup::first_agent()))
+        story("onboarding.home-cards", || {
+            let mut home = tui::vocabulary::authored_home();
+            home.home.cards = vec![
+                ui_view::HomeCard::TryFromPhone {
+                    phone: "Ada’s iPhone".into(),
+                },
+                ui_view::HomeCard::Trial,
+            ];
+            Scene::Home(Box::new(home))
         }),
         // The agent list.
         story("fleet.first-run", || Scene::Home(Box::new(first_run()))),
@@ -231,6 +262,9 @@ pub fn all() -> Vec<Story> {
         }),
         story("chat.conversation", || {
             chat(Kind::Claude, "recorded_multi_turn", Pick::Last)
+        }),
+        whole("chat.markdown", || {
+            Scene::Chat(Box::new(tui::vocabulary::chat_markdown()))
         }),
         story("chat.formatted", || {
             Scene::Chat(Box::new(tui::vocabulary::chat_formatted()))
@@ -751,7 +785,6 @@ fn first_run() -> HomeScene {
     }
 }
 
-/// What a host's Claude offers a new agent, as its catalogue says.
 fn claude_offer() -> wire::Catalogue {
     let permission = |value: &str, display_name: &str| wire::OfferedPermission {
         value: value.into(),

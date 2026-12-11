@@ -67,14 +67,16 @@ pub fn settings() -> wire::Settings {
     }
 }
 
-/// The steps with `states` in their order.
+/// The steps with `states` in their order (Welcome, the phone, keeping
+/// ready, signing in, repositories, the first agent), on a machine with a
+/// home network address.
 pub fn steps(states: [StepState; 6]) -> wire::Onboarding {
     let ids = [
+        Id::Welcome,
         Id::PairPhone,
         Id::KeepReachable,
         Id::SignIn,
         Id::Repositories,
-        Id::Improve,
         Id::FirstAgent,
     ];
     wire::Onboarding {
@@ -87,8 +89,30 @@ pub fn steps(states: [StepState; 6]) -> wire::Onboarding {
                 state: state as i32,
             })
             .collect(),
-        dismissed: false,
+        reach: Some(wire::Reach {
+            private_address: true,
+            tailscale_address: String::new(),
+        }),
+        ..Default::default()
     }
+}
+
+/// The desk's own entry offering Claude Code, signed in, and Codex, not
+/// installed.
+fn desk_entry() -> wire::HostEntry {
+    let mut desk = wire::HostEntry::trusted_host(
+        b"desk".as_slice(),
+        "desk",
+        wire::trusted::Reach::Online(wire::Online::via(wire::RouteKind::Direct)),
+    );
+    let mut codex = crate::sessions::offered("codex", "Codex", wire::Kind::Codex);
+    codex.installed = false;
+    codex.signed_in = None;
+    desk.providers = vec![
+        crate::sessions::offered("claude", "Claude", wire::Kind::Claude),
+        codex,
+    ];
+    desk
 }
 
 /// The desk alone, and the phone when it is paired: signed out, so the
@@ -100,11 +124,7 @@ pub fn fleet(with_phone: bool) -> FleetState {
             of: Some(of),
         })))
     };
-    event(Of::Host(wire::HostEntry::trusted_host(
-        b"desk".as_slice(),
-        "desk",
-        wire::trusted::Reach::Online(wire::Online::via(wire::RouteKind::Direct)),
-    )));
+    event(Of::Host(desk_entry()));
     if with_phone {
         let mut phone = wire::HostEntry::trusted_host(
             b"phone".as_slice(),
@@ -124,11 +144,11 @@ pub fn fleet(with_phone: bool) -> FleetState {
 
 /// A pairing window as the desk opens one: the PIN and the link its QR
 /// code shows, an invitation of the usual length. The invitation names a
-/// home address and a Tailscale one, the most a desk's names, so the link
-/// is as long as a real one gets: 97 characters.
+/// home address and a Tailscale one, the most a desk's names, and a
+/// seventeen-byte name, so the link is as long as a usual one gets: 121
+/// characters.
 pub fn window() -> wire::PairingWindow {
-    let invitation =
-        "AYw-GitNX0prjH2eDxorPE0M_wdYjAPbQhHIYy2ABulHD74qogjWN2v0H7ICXpkbeRz8wKgBGGRYDgM";
+    let invitation = "Aow-GitNX0prjH2eDxorPE0BAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fIBz8EUFkYSdzIE1hY0Jvb2sgUHJvwKgBGGRYDgM";
     wire::PairingWindow {
         identity: Some(wire::PairingIdentity {
             name: "desk".to_owned(),
@@ -145,25 +165,101 @@ pub fn window() -> wire::PairingWindow {
 }
 
 fn opened(step: SetupStep, steps: wire::Onboarding, fleet: FleetState) -> SetupScene {
-    let (onboarding, _) = Onboarding::open(step, false, steps, settings(), "Mac", b"desk", &fleet);
+    opened_over(step, steps, fleet, false)
+}
+
+fn opened_over(
+    step: SetupStep,
+    steps: wire::Onboarding,
+    fleet: FleetState,
+    over_ssh: bool,
+) -> SetupScene {
+    let (onboarding, _) = Onboarding::open(
+        step,
+        false,
+        steps,
+        settings(),
+        "Mac",
+        b"desk",
+        over_ssh,
+        &fleet,
+    );
     SetupScene { onboarding, fleet }
 }
 
-/// The first screen of a first run: the pairing window open, its QR code
-/// and PIN.
-pub fn pair() -> SetupScene {
-    let mut scene = opened(
-        SetupStep::PairPhone,
+/// The first screen of a first run: the machine's name, which agents can
+/// start here, and the reports choice.
+pub fn welcome() -> SetupScene {
+    opened(
+        SetupStep::Welcome,
         steps([StepState::Needed; 6]),
         fleet(false),
-    );
+    )
+}
+
+/// Welcome over SSH: the account comes first, and the screen says why.
+pub fn welcome_over_ssh() -> SetupScene {
+    opened_over(
+        SetupStep::Welcome,
+        steps([StepState::Needed; 6]),
+        fleet(false),
+        true,
+    )
+}
+
+fn after_welcome() -> wire::Onboarding {
+    let mut now = steps([StepState::Needed; 6]);
+    now.steps[0].state = StepState::Done as i32;
+    now
+}
+
+/// Pairing: the window open, its QR code and PIN.
+pub fn pair() -> SetupScene {
+    let mut scene = opened(SetupStep::PairPhone, after_welcome(), fleet(false));
     scene.onboarding.pairing_opened(window(), NOW);
     scene
 }
 
-/// The machine's name being changed on the pairing screen.
-pub fn pair_rename() -> SetupScene {
+/// Half a minute with no phone: the way round.
+pub fn pair_cant_find() -> SetupScene {
     let mut scene = pair();
+    let fleet = scene.fleet.clone();
+    let _ = scene
+        .onboarding
+        .tick(NOW + ui_view::CANT_FIND_AFTER.as_millis() as i64, &fleet);
+    scene
+}
+
+/// Over SSH, signed in first: the phone pairs through the account with the
+/// PIN.
+pub fn pair_through_account() -> SetupScene {
+    let mut now = after_welcome();
+    now.steps[3].state = StepState::Done as i32;
+    let mut scene = opened_over(SetupStep::PairPhone, now, fleet(false), true);
+    scene.onboarding.pairing_opened(window(), NOW);
+    scene
+}
+
+/// Over SSH, signing in: the device code and a QR code of the link, since
+/// no browser opens there.
+pub fn sign_in_over_ssh() -> SetupScene {
+    let mut scene = opened_over(SetupStep::SignIn, after_welcome(), fleet(false), true);
+    scene.key(KeyCode::Enter);
+    scene.onboarding.sign_in_code(
+        wire::SignInCode {
+            verification_uri: "https://amux.sh/device".to_owned(),
+            verification_uri_complete: "https://amux.sh/device?user_code=WDJB-MJHT".to_owned(),
+            user_code: "WDJB-MJHT".to_owned(),
+            expires_at_ms: NOW + 600_000,
+        },
+        false,
+    );
+    scene
+}
+
+/// The machine's name being changed on Welcome.
+pub fn welcome_rename() -> SetupScene {
+    let mut scene = welcome();
     scene.key(KeyCode::Char('r'));
     for _ in 0..4 {
         scene.key(KeyCode::Backspace);
@@ -198,7 +294,7 @@ fn paired_peer() -> wire::Peer {
     }
 }
 
-/// Paired: "Keep it connected", both choices on.
+/// Paired: keeping the machine reachable, both choices on.
 pub fn paired() -> SetupScene {
     let mut scene = pairing();
     scene.fleet = fleet(true);
@@ -248,7 +344,7 @@ pub fn sign_in_offer() -> SetupScene {
         steps([
             StepState::Done,
             StepState::Done,
-            StepState::Needed,
+            StepState::Done,
             StepState::Needed,
             StepState::Needed,
             StepState::Needed,
@@ -269,8 +365,8 @@ pub fn sign_in_offer() -> SetupScene {
 pub fn paired_later() -> SetupScene {
     let fleet = fleet(false);
     let set_up = steps([
-        StepState::Skipped,
         StepState::Done,
+        StepState::Skipped,
         StepState::Done,
         StepState::Done,
         StepState::Done,
@@ -283,6 +379,7 @@ pub fn paired_later() -> SetupScene {
         settings(),
         "Mac",
         b"desk",
+        false,
         &fleet,
     );
     onboarding.account_changed(&wire::Profile {
@@ -315,15 +412,31 @@ pub fn sign_in_phone() -> SetupScene {
     scene
 }
 
+/// The recent chats each of [`repositories`]' folders has.
+const RECENT: [(&str, u32); 4] = [
+    ("/Users/jordan/src/amux", 4),
+    ("/Users/jordan/src/amuxcloud", 2),
+    ("/Users/jordan/work/payments-api", 3),
+    ("/Users/jordan/notes", 1),
+];
+
 fn later_steps() -> wire::Onboarding {
-    steps([
+    let mut now = steps([
+        StepState::Done,
         StepState::Done,
         StepState::Done,
         StepState::Done,
         StepState::Needed,
         StepState::Needed,
-        StepState::Needed,
-    ])
+    ]);
+    now.recent_chats = RECENT
+        .iter()
+        .map(|&(folder, chats)| wire::RecentChats {
+            folder: folder.to_owned(),
+            chats,
+        })
+        .collect();
+    now
 }
 
 fn entry(path: &str) -> wire::Folder {
@@ -337,11 +450,7 @@ fn entry(path: &str) -> wire::Folder {
 
 /// The desk's entry, now offering `folders`.
 pub fn desk_offering(fleet: &mut FleetState, folders: Vec<wire::Folder>) {
-    let mut desk = wire::HostEntry::trusted_host(
-        b"desk".as_slice(),
-        "desk",
-        wire::trusted::Reach::Online(wire::Online::via(wire::RouteKind::Direct)),
-    );
+    let mut desk = desk_entry();
     desk.folders = folders;
     fleet.update(FleetMsg::Event(Box::new(wire::InventoryEvent {
         of: Some(Of::Host(desk)),
@@ -373,7 +482,7 @@ pub fn repositories() -> SetupScene {
 /// A folder of the person's own being typed.
 pub fn repositories_add() -> SetupScene {
     let mut scene = repositories();
-    for _ in 0..4 {
+    for _ in 0..2 {
         scene.key(KeyCode::Down);
     }
     scene.key(KeyCode::Enter);
@@ -381,32 +490,6 @@ pub fn repositories_add() -> SetupScene {
         scene.key(KeyCode::Char(c));
     }
     scene
-}
-
-/// Usage counts and automatic reports.
-pub fn improve() -> SetupScene {
-    let steps = steps([
-        StepState::Done,
-        StepState::Done,
-        StepState::Done,
-        StepState::Done,
-        StepState::Needed,
-        StepState::Needed,
-    ]);
-    opened(SetupStep::Improve, steps, fleet(true))
-}
-
-/// Waiting for the phone to start an agent.
-pub fn first_agent() -> SetupScene {
-    let steps = steps([
-        StepState::Done,
-        StepState::Done,
-        StepState::Done,
-        StepState::Done,
-        StepState::Done,
-        StepState::Needed,
-    ]);
-    opened(SetupStep::FirstAgent, steps, fleet(true))
 }
 
 /// A profile signed in to Jordan's account on a Pro trial.

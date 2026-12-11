@@ -27,10 +27,13 @@ struct TextSize: Sendable {
     static let prose = TextSize(rawValue: 15)
     /// A card's title.
     static let title = TextSize(rawValue: 15)
+    /// A third-level heading in prose: the prose's size and a little more,
+    /// with its weight doing the rest.
+    static let proseHeading3 = TextSize(rawValue: 16)
     /// A second-level heading in prose.
     static let proseSubheading = TextSize(rawValue: 17)
     /// A first-level heading in prose.
-    static let proseHeading = TextSize(rawValue: 19)
+    static let proseHeading = TextSize(rawValue: 20)
     /// A page's heading.
     static let heading = TextSize(rawValue: 22)
     /// Setting up's heading.

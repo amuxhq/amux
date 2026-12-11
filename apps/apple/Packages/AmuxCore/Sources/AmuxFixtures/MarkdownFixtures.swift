@@ -14,6 +14,12 @@ public enum MarkdownFixtures {
         let finished: [MarkdownDTO]
         let streaming: [MarkdownDTO]
         let labels: [LabelDTO]
+        let gallery: [ShownDTO]
+    }
+
+    private struct ShownDTO: Decodable {
+        let name: String
+        let markdown: MarkdownDTO
     }
 
     private struct LabelDTO: Decodable {
@@ -78,7 +84,7 @@ public enum MarkdownFixtures {
     private enum ProseBlockDTO: Decodable {
         case heading(level: UInt32, text: [InlineRunDTO])
         case paragraph(text: [InlineRunDTO])
-        case list(ordered: Bool, start: UInt64, depth: UInt32, items: [ProseItemDTO])
+        case list(ordered: Bool, start: UInt64, depth: UInt32, tight: Bool, items: [ProseItemDTO])
         case quote(blocks: [ProseBlockDTO])
         case table(alignments: [TableAlignDTO], header: [[InlineRunDTO]], rows: [[[InlineRunDTO]]])
         case rule
@@ -90,7 +96,7 @@ public enum MarkdownFixtures {
 
         private struct HeadingPayload: Decodable { let level: UInt32; let text: [InlineRunDTO] }
         private struct ParagraphPayload: Decodable { let text: [InlineRunDTO] }
-        private struct ListPayload: Decodable { let ordered: Bool; let start: UInt64; let depth: UInt32; let items: [ProseItemDTO] }
+        private struct ListPayload: Decodable { let ordered: Bool; let start: UInt64; let depth: UInt32; let tight: Bool; let items: [ProseItemDTO] }
         private struct QuotePayload: Decodable { let blocks: [ProseBlockDTO] }
         private struct TablePayload: Decodable { let alignments: [TableAlignDTO]; let header: [[InlineRunDTO]]; let rows: [[[InlineRunDTO]]] }
         private struct CodePayload: Decodable { let language: String; let code: String; let closed: Bool }
@@ -107,7 +113,7 @@ public enum MarkdownFixtures {
             } else if let p = try c.decodeIfPresent(ParagraphPayload.self, forKey: .Paragraph) {
                 self = .paragraph(text: p.text)
             } else if let p = try c.decodeIfPresent(ListPayload.self, forKey: .List) {
-                self = .list(ordered: p.ordered, start: p.start, depth: p.depth, items: p.items)
+                self = .list(ordered: p.ordered, start: p.start, depth: p.depth, tight: p.tight, items: p.items)
             } else if let p = try c.decodeIfPresent(QuotePayload.self, forKey: .Quote) {
                 self = .quote(blocks: p.blocks)
             } else if let p = try c.decodeIfPresent(TablePayload.self, forKey: .Table) {
@@ -126,8 +132,8 @@ public enum MarkdownFixtures {
                 .heading(level: level, text: text.map { $0.intoValue() })
             case .paragraph(let text):
                 .paragraph(text: text.map { $0.intoValue() })
-            case .list(let ordered, let start, let depth, let items):
-                .list(ordered: ordered, start: start, depth: depth, items: items.map { $0.intoValue() })
+            case .list(let ordered, let start, let depth, let tight, let items):
+                .list(ordered: ordered, start: start, depth: depth, tight: tight, items: items.map { $0.intoValue() })
             case .quote(let blocks):
                 .quote(blocks: blocks.map { $0.intoValue() })
             case .table(let alignments, let header, let rows):
@@ -147,6 +153,7 @@ public enum MarkdownFixtures {
         let finished: [String: Markdown]
         let streaming: [String: Markdown]
         let labels: [String: [InlineRun]]
+        let gallery: [(name: String, markdown: Markdown)]
     }
 
     private static let loaded: Loaded = {
@@ -163,8 +170,13 @@ public enum MarkdownFixtures {
         return Loaded(
             finished: Dictionary(file.finished.map { ($0.source, $0.intoValue()) }, uniquingKeysWith: { a, _ in a }),
             streaming: Dictionary(file.streaming.map { ($0.source, $0.intoValue()) }, uniquingKeysWith: { a, _ in a }),
-            labels: Dictionary(file.labels.map { ($0.source, $0.runs.map { $0.intoValue() }) }, uniquingKeysWith: { a, _ in a }))
+            labels: Dictionary(file.labels.map { ($0.source, $0.runs.map { $0.intoValue() }) }, uniquingKeysWith: { a, _ in a }),
+            gallery: file.gallery.map { ($0.name, $0.markdown.intoValue()) })
     }()
+
+    /// The markdown gallery: every form a reply or a file can take, by
+    /// name and in order, for a screen that draws them all.
+    public static var gallery: [(name: String, markdown: Markdown)] { loaded.gallery }
 
     /// `source` parsed; `streaming` for text still being written. A text
     /// not listed stops the program, naming the list it belongs in.

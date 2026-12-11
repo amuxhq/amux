@@ -76,6 +76,7 @@ paths to the `.md` files, so they work both here and on the site.
 - [iPhone app](IOS.md) — packages, the chat and fleet, driving the app, snapshots and journeys.
 - [Android app](ANDROID.md) — modules, the UniFFI bridge, platform integrations, storybook, audits and journeys.
 - [Mac app](MAC.md) — a client of the daemon: installing and attaching, sign-in, building and running.
+- [Prose](PROSE.md) — how every client sets an agent's markdown: one set of proportions, and the gallery each draws.
 - [Icons](ICONS.md) — the apps' one icon set: amux's own drawn icons, the Lucide ones borrowed, the style and the check.
 - [Browser extension](BROWSER.md) — commenting on web pages for an agent: the overlay and its hosts, the native
   messaging bridge and its registration, the page review attachment, and WebAssembly as a convenience.

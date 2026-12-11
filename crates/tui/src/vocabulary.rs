@@ -3549,6 +3549,55 @@ fn group(files: &[File]) -> Vec<Folder> {
     ChatScene { view, state, now }
 }
 
+/// Every form of markdown the shared gallery holds ([`ui_view::GALLERY`]),
+/// in its order, one agent reply to each, in a Claude chat: one screen to
+/// judge how every client sets prose. The chat reads each as a reply, a
+/// `file-` entry included; a file's own reading is the file viewer's.
+pub fn chat_markdown() -> ChatScene {
+    use prost::Message as _;
+    use ui_state::Msg;
+    use wire::claude_item::Kind as K;
+
+    let (_, _, mut state, _) = control_chats()
+        .into_iter()
+        .next()
+        .expect("the Claude chat comes first");
+    let now = written_at();
+    let item = |order: u64, words: &str, kind: K| wire::Item {
+        key: format!("k{order}"),
+        order,
+        revision: order,
+        text: words.into(),
+        kind: wire::Kind::Claude as i32,
+        body: wire::ClaudeItem { kind: Some(kind) }.encode_to_vec(),
+        at_ms: now - 30_000 + order as i64 * 1_000,
+        turn: 2,
+        ..Default::default()
+    };
+    let prompt = item(
+        3,
+        "Show me every form of markdown.",
+        K::Prompt(wire::Prompt::default()),
+    );
+    let replies = ui_view::GALLERY
+        .iter()
+        .enumerate()
+        .map(|(at, (_, source))| {
+            item(
+                4 + at as u64,
+                source,
+                K::Message(wire::Text { complete: true }),
+            )
+        });
+    for item in std::iter::once(prompt).chain(replies) {
+        state.update(Msg::Event(wire::SessionEvent {
+            of: Some(wire::session_event::Of::Item(item)),
+        }));
+    }
+    let view = crate::chat::ChatView::new(b"agent".to_vec(), now);
+    ChatScene { view, state, now }
+}
+
 /// A Codex chat with full access and its permission picker open.
 pub fn chat_permissions() -> ChatScene {
     let (_, _, state, keys) = control_chats()

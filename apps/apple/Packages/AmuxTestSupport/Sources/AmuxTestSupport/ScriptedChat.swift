@@ -153,7 +153,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
 
     public static func strip(
         tasks: TasksView? = nil, context: ContextView? = nil, model: String? = nil,
-        effort: String? = nil, mode: String? = nil, usage: UsageView? = nil,
+        effort: String? = nil, mode: String? = nil, limit: LimitReached? = nil,
         failedServers: [ServerView] = [], signIn: SignInView? = nil, background: UInt32? = nil,
         git: Git? = nil, changes: Changes? = nil
     ) -> Surroundings {
@@ -165,7 +165,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
                 tasks: tasks,
                 jobs: jobs,
                 failedServers: failedServers,
-                usageNearLimit: usage,
+                limitReached: limit,
                 changes: nil),
             controls: ControlsSummary(
                 model: model,

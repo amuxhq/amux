@@ -118,6 +118,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
     case trash2 = "trash-2"
     case triangleAlert = "triangle-alert"
     case undo2 = "undo-2"
+    case usage
     case user
     case userMinus = "user-minus"
     case userPlus = "user-plus"
@@ -129,7 +130,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
     /// Drawn by amux rather than borrowed.
     public var drawn: Bool {
         switch self {
-        case .agent, .desktop, .devices, .failed, .home, .laptop, .needsYou, .newAgent, .offline, .phone, .review, .send, .server, .settings, .settled, .stop, .working: true
+        case .agent, .desktop, .devices, .failed, .home, .laptop, .needsYou, .newAgent, .offline, .phone, .review, .send, .server, .settings, .settled, .stop, .usage, .working: true
         default: false
         }
     }
@@ -251,6 +252,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
         case .trash2: [.stroke("M10 11v6"), .stroke("M14 11v6"), .stroke("M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"), .stroke("M3 6h18"), .stroke("M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2")]
         case .triangleAlert: [.stroke("m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"), .stroke("M12 9v4"), .stroke("M12 17h.01")]
         case .undo2: [.stroke("M9 14 4 9l5-5"), .stroke("M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11")]
+        case .usage: [.stroke("M3.25 12A8.75 8.75 0 1 0 20.75 12A8.75 8.75 0 1 0 3.25 12Z"), .stroke("M11.2 13.2L15.2 8.6"), .solid("M10.1 13.2A1.1 1.1 0 1 0 12.299999999999999 13.2A1.1 1.1 0 1 0 10.1 13.2Z")]
         case .user: [.stroke("M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"), .stroke("M8.0 7.0A4.0 4.0 0 1 0 16.0 7.0A4.0 4.0 0 1 0 8.0 7.0Z")]
         case .userMinus: [.stroke("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"), .stroke("M5.0 7.0A4.0 4.0 0 1 0 13.0 7.0A4.0 4.0 0 1 0 5.0 7.0Z"), .stroke("M22 11L16 11")]
         case .userPlus: [.stroke("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"), .stroke("M5.0 7.0A4.0 4.0 0 1 0 13.0 7.0A4.0 4.0 0 1 0 5.0 7.0Z"), .stroke("M19 8L19 14"), .stroke("M22 11L16 11")]
@@ -271,6 +273,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
         case .needsYou: [.solid("M7.055 4.547L14.995 3.572A5 5 0 0 1 20.567 7.926L20.933 10.903A5 5 0 0 1 16.580 16.475L12.113 17.024L8.291 20.767L7.883 17.442A5 5 0 0 1 3.067 13.097L2.701 10.119A5 5 0 0 1 7.055 4.547Z"), .erase("M11.482 7.782L11.817 10.511", 1.75), .eraseFill("M10.980 13.536A1.2 1.2 0 1 0 13.362 13.243A1.2 1.2 0 1 0 10.980 13.536Z")]
         case .phone: [.solid("M10.0 2.75H14.0A3.5 3.5 0 0 1 17.5 6.25V17.75A3.5 3.5 0 0 1 14.0 21.25H10.0A3.5 3.5 0 0 1 6.5 17.75V6.25A3.5 3.5 0 0 1 10.0 2.75Z"), .erase("M11 17.5H13", 1.75)]
         case .settings: [.stroke("M4 8H5.5M13.5 8H20"), .solid("M6.75 8A2.75 2.75 0 1 0 12.25 8A2.75 2.75 0 1 0 6.75 8Z"), .stroke("M4 16H10.5M18.5 16H20"), .solid("M11.75 16A2.75 2.75 0 1 0 17.25 16A2.75 2.75 0 1 0 11.75 16Z")]
+        case .usage: [.solid("M3.25 12A8.75 8.75 0 1 0 20.75 12A8.75 8.75 0 1 0 3.25 12Z"), .erase("M11.2 13.2L15.2 8.6", 1.75), .erase("M10.1 13.2A1.1 1.1 0 1 0 12.299999999999999 13.2A1.1 1.1 0 1 0 10.1 13.2Z", 1.75), .eraseFill("M10.1 13.2A1.1 1.1 0 1 0 12.299999999999999 13.2A1.1 1.1 0 1 0 10.1 13.2Z")]
         default: nil
         }
     }

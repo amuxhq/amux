@@ -9,13 +9,17 @@ struct Rail: View {
     let content: MainContent
     @Binding var surface: Surface
     let actions: MainActions
+    /// The pointer came to rest on the usage glyph, or left it.
+    var glance: @MainActor (Bool) -> Void = { _ in }
 
     var body: some View {
         VStack(spacing: 8) {
-            ForEach(Surface.allCases) { each in
+            // Usage is a glyph to keep in sight, at the foot.
+            ForEach([Surface.agents, .hosts]) { each in
                 RailButton(surface: each, selected: surface == each, badge: badge(each)) { surface = each }
             }
             Spacer()
+            UsageButton(page: content.usage, selected: surface == .usage, hover: glance) { surface = .usage }
             SettingsLink {
                 Icon(.settings, size: 18)
                     .foregroundStyle(Palette.textSecondary)

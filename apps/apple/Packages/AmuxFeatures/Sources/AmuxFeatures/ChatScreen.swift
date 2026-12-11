@@ -907,9 +907,7 @@ public struct ChatStanding: View {
     private var placeholder: String {
         var working = false
         if case .working? = model.frame?.phase { working = true }
-        let limit = model.overview?.usageNearLimit.flatMap {
-            $0.blocked ? ChatWords.limitReached($0, now: Date()) : nil
-        }
+        let limit = model.overview?.limitReached.map { ChatWords.limitReached($0, now: Date()) }
         return ChatWords.placeholder(
             model.frame?.composer.mode, host: subject.host,
             reach: subject.reach, connecting: subject.connecting, working: working, limit: limit)

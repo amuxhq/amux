@@ -24,6 +24,8 @@ public final class StoreBundle {
     public let hosts: HostsStore
     public let pairing: PairingStore
     public let newAgent: NewAgentStore
+    /// What is left of the provider accounts, and what the agents used.
+    public let usage: UsageStore
     /// The account offered across a pairing, either way round.
     public let offers: SignInOffers
     /// How many times the fleet moved, for a driver waiting on it.
@@ -89,6 +91,7 @@ public final class StoreBundle {
         self.hosts = HostsStore(clock: clock)
         self.pairing = PairingStore(clock: clock)
         self.newAgent = NewAgentStore()
+        self.usage = UsageStore()
         self.offers = SignInOffers()
         hosts.dialling = { [weak self] connecting in
             self?.profile?.dialling(connecting.map(\.bytes))
@@ -108,6 +111,7 @@ public final class StoreBundle {
     /// when it is gone.
     public func attach(_ profile: Profile?) {
         self.profile = profile
+        usage.attach(profile)
         guard let profile else { return }
         // A profile opened afresh holds no machines as being dialled.
         if !hosts.connecting.isEmpty {
@@ -157,6 +161,7 @@ public final class StoreBundle {
         fleet.show(view, hosts: views)
         if delta.hosts != nil {
             hosts.show(views)
+            usage.read()
             if !hosts.hosts.isEmpty { trusts?() }
             if !markedReconciled {
                 let trusted = views.filter { $0.trusted && !$0.local }

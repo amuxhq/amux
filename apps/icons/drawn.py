@@ -116,6 +116,12 @@ CLOUD = (
 
 PAGE = rrect(5, 3, 14, 18, 3.5)
 
+# The dial: as big as the ring that takes its place on the rail, its needle
+# resting past the middle.
+DIAL = circle(12, 12, 8.75)
+NEEDLE = "M11.2 13.2L15.2 8.6"
+HUB = circle(11.2, 13.2, 1.1)
+
 ICONS = {
     # Where you are: the rail and the tab bar.
     "home": {
@@ -137,6 +143,10 @@ ICONS = {
             ("k", PHONE_SMALL, GAP),
             ("sf", PHONE_SMALL),
         ],
+    },
+    "usage": {
+        "outline": [("s", DIAL), ("s", NEEDLE), ("sf", HUB)],
+        "solid": [("sf", DIAL), ("k", NEEDLE, 1.75), ("k", HUB, 1.75), ("kf", HUB)],
     },
     "settings": {
         "outline": [

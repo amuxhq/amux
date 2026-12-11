@@ -145,14 +145,24 @@ final class AppModel {
         }
     }
 
+    /// What the usage glyph and page draw.
+    var usage: UsagePage {
+        guard let stores else { return UsagePage() }
+        let usage = stores.usage
+        return UsagePage(
+            usage: usage.usage, range: usage.range, activity: usage.activity, asking: usage.asking,
+            now: stores.fleet.orderedAt)
+    }
+
     /// Moves the fleet's clock on every half minute, so a row's age counts
-    /// while the window shows it.
+    /// while the window shows it, and a limit that has reset since reads so.
     private func tickAges() {
         Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
                 guard let self else { return }
                 self.stores?.fleet.refreshOrder(now: Date())
+                self.stores?.usage.read()
             }
         }
     }
@@ -188,6 +198,7 @@ final class AppModel {
         place.agent = nil
         place.forgetHistory()
         place.host = nil
+        place.account = nil
         place.settled = false
         guard let id, let runtime else { return }
         let stores = StoreBundle(account: AccountId(id))

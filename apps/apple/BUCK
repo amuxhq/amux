@@ -29,6 +29,7 @@ _DRIVEN = select({
 # leaves them out entirely.
 _DRIVING_SOURCES = glob(["Amux/Debug/*.swift"]) + [
     _PACKAGES + "AmuxCore:MarkdownFixtures.swift",
+    _PACKAGES + "AmuxCore:UsageFixtures.swift",
 ]
 
 swift_library(

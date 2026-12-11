@@ -23,11 +23,11 @@ final class RoutePagesTests: XCTestCase {
         // way.
         let routes: [Route] = [
             .conversation(agent), .changes(agent), .file(agent, FileLink(path: "src/a.rs")), .host(machine),
-            .paywall(.agents), .closed,
+            .paywall(.agents), .closed, .usage(nil),
         ]
         for route in routes {
             switch route {
-            case .conversation, .changes, .file, .host, .paywall, .closed:
+            case .conversation, .changes, .file, .host, .paywall, .closed, .usage:
                 break
             }
         }

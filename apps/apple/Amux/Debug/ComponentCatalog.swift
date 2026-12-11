@@ -21,6 +21,7 @@ struct ComponentExample: Identifiable {
         case review = "Review"
         case fleet = "Fleet"
         case hosts = "Hosts"
+        case usage = "Usage"
         case pairing = "Pairing"
         case settings = "Settings"
         case report = "Report"
@@ -57,7 +58,7 @@ struct ComponentExample: Identifiable {
 /// row kind, every ask card, the composer's states and the chat's own.
 @MainActor
 enum ComponentCatalog {
-    static let examples: [ComponentExample] = rows + asks + composer + chat + overview + review + file + newAgent + fleet + hosts + pairing + settings + report
+    static let examples: [ComponentExample] = rows + asks + composer + chat + overview + review + file + newAgent + fleet + hosts + usage + pairing + settings + report
 
     static func example(id: String) -> ComponentExample? {
         examples.first { $0.id == id }
@@ -594,7 +595,6 @@ enum ComponentCatalog {
             composer("strip-claude", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
                 context: ContextView(usedTokens: 30_513, windowTokens: 200_000, percent: 16, nearFull: false),
                 model: "claude-opus-5-5", effort: "low", mode: "plan",
-                usage: UsageView(blocked: false, windows: [UsageWindowView(label: .fiveHour, usedPercent: 83, resetsAtMs: nil, state: .nearLimit)], credits: nil, limitNotice: nil),
                 failedServers: [ServerView(name: "claude.ai Google Drive", error: "", needsAuth: true)],
                 background: 3)),
             composer("strip-codex", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
@@ -628,7 +628,7 @@ enum ComponentCatalog {
                 phase: .working, activity: CatalogFixtures.activity(.working, for: 8_000),
                 reviewChip: ReviewChip(comments: 1, moved: true))),
             composer("strip-trouble", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
-                model: "gpt-5", usage: UsageView(blocked: false, windows: [UsageWindowView(label: .fiveHour, usedPercent: 91, resetsAtMs: nil, state: .nearLimit)], credits: nil, limitNotice: nil),
+                model: "gpt-5",
                 failedServers: [ServerView(name: "github", error: "exited", needsAuth: false)])),
             composer("sign-in", height: 240, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(signIn: F.failedSignIn)),
             // The settings card once per provider kind, from the settings
@@ -651,7 +651,7 @@ enum ComponentCatalog {
                 ]))
             },
             composer("usage-blocked", height: 200, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
-                usage: UsageView(blocked: true, windows: [UsageWindowView(label: .weekly(model: nil), usedPercent: 100, resetsAtMs: nil, state: .blocked)], credits: nil, limitNotice: LimitNotice(label: .weekly(model: nil), resetsAtMs: nil)))),
+                limit: LimitReached(resetsAtMs: nil))),
         ]
     }()
 
@@ -1500,16 +1500,11 @@ enum CatalogFixtures {
             ]),
         ])
 
-    /// A busy chat's surroundings: two jobs, five changed files, a tool
-    /// server that needs signing in and three usage windows.
+    /// A busy chat's surroundings: two jobs, five changed files and a tool
+    /// server that needs signing in.
     static var surroundings: ScriptedChat.Surroundings {
         let ms = Int64(now.timeIntervalSince1970 * 1_000)
         var strip = ScriptedChat.strip(
-            usage: UsageView(blocked: false, windows: [
-                UsageWindowView(label: .fiveHour, usedPercent: 91, resetsAtMs: nil, state: .nearLimit),
-                UsageWindowView(label: .weekly(model: nil), usedPercent: 40, resetsAtMs: ms + 4 * 86_400_000, state: .ok),
-                UsageWindowView(label: .weekly(model: "Fable"), usedPercent: 84, resetsAtMs: ms + 4 * 86_400_000, state: .nearLimit),
-            ], credits: nil, limitNotice: nil),
             failedServers: [ServerView(name: "github", error: "The token expired.", needsAuth: true)],
             git: git, changes: changes)
         strip.overview.jobs = [
@@ -1943,7 +1938,7 @@ struct ComponentExampleView: View {
         ZStack {
             Ground()
             example.build()
-                .padding([.chat, .fleet, .hosts, .pairing, .settings, .report].contains(example.family) ? 0 : 18)
+                .padding([.chat, .fleet, .hosts, .usage, .pairing, .settings, .report].contains(example.family) ? 0 : 18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
         .frame(width: example.canvas.width, height: example.canvas.height)
@@ -2289,6 +2284,30 @@ extension ComponentCatalog {
                 model: CatalogFixtures.hostsStore(CatalogFixtures.machines), host: host.id!,
                 confirming: confirming
             ) { _ in }
+        }
+    }
+}
+
+extension ComponentCatalog {
+    // MARK: - Usage
+
+    /// Every account and what the agents used, one account, a day by the
+    /// hour, accounts with no limits, and one used up. Tall, since the whole
+    /// of a page is the point.
+    fileprivate static let usage: [ComponentExample] = {
+        let made = UsageFixtures(now: CatalogFixtures.now)
+        return [
+            usage("overview", made.page(made.nearlyOut, missing: ["build-box"])),
+            usage("account", made.page(made.nearlyOut, range: .month), account: UsageFixtures.codexKey),
+            usage("today", made.page(made.fine, range: .today)),
+            usage("no-limits", made.page(made.noLimits)),
+            usage("blocked", made.page(made.blocked)),
+        ]
+    }()
+
+    private static func usage(_ id: String, _ page: UsagePage, account: [UInt8]? = nil) -> ComponentExample {
+        ComponentExample(id: "usage.\(id)", family: .usage, canvas: CGSize(width: 390, height: 1_640)) {
+            Pushed { UsageScreen(page: page, account: account) { _ in } }
         }
     }
 }

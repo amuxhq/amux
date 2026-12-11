@@ -380,6 +380,25 @@ public final class Profile: @unchecked Sendable {
             await ticketed { $0.submitReport(dumpPath: upload.path, header: upload.header, frame: upload.frame) })
     }
 
+    // MARK: - Usage
+
+    /// The provider accounts as they stand now; nil once the profile closed.
+    public func usage() -> UsageView? {
+        call(nil) { $0.usage() }
+    }
+
+    public func activity(_ range: ActivityRange, zone: String) async -> Result<ActivityView, RuntimeFailure> {
+        Bridge.expectActivity(await ticketed { $0.activity(range: range, zone: zone) })
+    }
+
+    public func refreshLimits() async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await ticketed { $0.refreshLimits() })
+    }
+
+    public func redeemReset(account: [UInt8], credit: String) async -> Result<ResetRedeemed, RuntimeFailure> {
+        Bridge.expectResetRedeemed(await ticketed { $0.redeemReset(account: account, credit: credit) })
+    }
+
     // MARK: - Chats
 
     public func openChat(_ agent: AgentKey) throws(RuntimeFailure) -> Chat {
@@ -685,6 +704,22 @@ public enum Bridge {
     static func expectCatalogue(_ result: ActResult) -> Result<Catalogue, RuntimeFailure> {
         switch result {
         case .catalogue(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectActivity(_ result: ActResult) -> Result<ActivityView, RuntimeFailure> {
+        switch result {
+        case .activity(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectResetRedeemed(_ result: ActResult) -> Result<ResetRedeemed, RuntimeFailure> {
+        switch result {
+        case .resetRedeemed(let value): .success(value)
         case .err(let reason): .failure(RuntimeFailure(reason))
         default: .failure(RuntimeFailure(unexpectedReason))
         }

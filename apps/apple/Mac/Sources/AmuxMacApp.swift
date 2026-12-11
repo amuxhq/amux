@@ -145,6 +145,8 @@ private struct AppCommands: Commands {
                 .keyboardShortcut("1")
             Button("Devices") { model.place.surface = .hosts }
                 .keyboardShortcut("2")
+            Button("Usage") { model.place.surface = .usage }
+                .keyboardShortcut("3")
             Divider()
         }
         // The stock item says help isn't available; the guide is online.

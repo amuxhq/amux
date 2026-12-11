@@ -38,6 +38,8 @@ public struct MainContent {
     public var thisMac: HostView?
     /// How many setting-up steps the window offers to finish.
     public var toFinish: UInt32
+    /// The provider accounts, and what the agents used.
+    public var usage: UsagePage
     public var problem: String?
     public var note: String?
     public var signingIn: Bool
@@ -55,7 +57,8 @@ public struct MainContent {
 
     public init(
         profiles: [ProfileView], profile: String? = nil, fleet: FleetContent = FleetContent(),
-        hosts: [HostView] = [], thisMac: HostView? = nil, toFinish: UInt32 = 0, problem: String? = nil,
+        hosts: [HostView] = [], thisMac: HostView? = nil, toFinish: UInt32 = 0,
+        usage: UsagePage = UsagePage(), problem: String? = nil,
         note: String? = nil, signingIn: Bool = false, signInCode: String? = nil,
         updateReady: Bool = false,
         member: @escaping @MainActor (AgentKey) -> FleetRow? = { _ in nil },
@@ -67,6 +70,7 @@ public struct MainContent {
         self.hosts = hosts
         self.thisMac = thisMac
         self.toFinish = toFinish
+        self.usage = usage
         self.problem = problem
         self.note = note
         self.signingIn = signingIn
@@ -190,6 +194,8 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     @State private var renaming: FleetRow?
     @State private var newName = ""
     @State private var deleting: FleetRow?
+    /// The popover about to show or go, unless the pointer moves first.
+    @State private var glancing: Task<Void, Never>?
 
     public init(
         content: MainContent, place: Binding<Place>, actions: MainActions = MainActions(),
@@ -218,7 +224,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                     .frame(height: bar, alignment: .top)
                     .clipped()
                 HStack(spacing: 0) {
-                    Rail(content: content, surface: $place.surface, actions: actions)
+                    Rail(content: content, surface: $place.surface, actions: actions, glance: glance)
                         .frame(width: Metrics.rail)
                     // One rounded window on the frame: the list, the chat and
                     // the tools, hairlines between them.
@@ -228,6 +234,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                 }
                 .padding(.bottom, Metrics.gap)
             }
+            .overlay(alignment: .bottomLeading) { usagePopover }
             // Round both rows, so their columns end at the same edge.
             .padding(.trailing, Metrics.gap)
             .background {
@@ -271,6 +278,38 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                     actions.act(act, row.card.agent)
                 }
             }
+        }
+    }
+
+    // MARK: - The usage popover
+
+    /// Beside the glyph, over the window: not the system's popover, which
+    /// takes the keyboard from what the person is typing in and puts its
+    /// first click to closing itself.
+    @ViewBuilder private var usagePopover: some View {
+        if place.glancing, place.surface != .usage, !content.usage.current.isEmpty {
+            UsagePopover(page: content.usage) { account in
+                place.glancing = false
+                place.account = account?.key
+                place.surface = .usage
+            }
+            .onHover(perform: glance)
+            .padding(.leading, Metrics.rail - 2)
+            .padding(.bottom, Metrics.gap + 12)
+            .padding(.top, Metrics.titleRow)
+            .transition(.opacity)
+        }
+    }
+
+    /// Shows the popover once the pointer rests on the glyph, and keeps it
+    /// while the pointer crosses to it.
+    private func glance(_ on: Bool) {
+        glancing?.cancel()
+        guard on != place.glancing else { return }
+        glancing = Task {
+            try? await Task.sleep(for: .milliseconds(on ? 250 : 180))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.12)) { place.glancing = on }
         }
     }
 
@@ -466,6 +505,8 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             FleetSidebar(content: content, place: $place, search: $search, actions: actions, edits: edits)
         case .hosts:
             HostsSidebar(content: content, place: $place, actions: actions)
+        case .usage:
+            UsageSidebar(page: content.usage, place: $place)
         }
     }
 
@@ -505,6 +546,8 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
         {
             Text(PlaceNames.host(host.name)).font(.ui(.row, weight: .medium))
+        } else if place.surface == .usage {
+            Text(content.usage.account(place.account)?.providerName ?? "Overview").font(.ui(.row, weight: .medium))
         }
     }
 
@@ -642,6 +685,8 @@ public struct EmptyCentre: View {
             case .hosts:
                 Text("Pick a device to see how it’s connected.")
                     .foregroundStyle(Palette.textSecondary)
+            case .usage:
+                EmptyView()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

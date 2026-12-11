@@ -27,6 +27,7 @@ class MessagePreviewTest {
                 ordered = false,
                 start = 1uL,
                 depth = 0u,
+                tight = true,
                 items = listOf(ProseItem(task = null, blocks = listOf(ProseBlock.Paragraph(listOf(link("https://example.com/a")))))),
             ),
             ProseBlock.Paragraph(listOf(link("write", "mailto:ada@example.com"))),

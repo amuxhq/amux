@@ -231,15 +231,27 @@ final class MacSelectableTextView: PreviewlessTextView {
     }
 
     override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
-        tkStorage.containsAttachments ? [.string] : super.writablePasteboardTypes
+        tkStorage.containsAttachments ? [.string] : [.rtf, .string]
     }
 
     /// The words as written: chips as their names, and none of what the
     /// prose is drawn with to hold a code span together or break a line
-    /// inside its paragraph.
-    override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-        guard type == .string else { return super.writeSelection(to: board, type: type) }
-        return board.setString(tkStorage.attributedSubstring(from: selectedRange()).wordsWithChips, forType: .string)
+    /// inside its paragraph, in the rich copy as in the plain one. Written
+    /// here whole: AppKit asks a copy for the pasteboard's old type names,
+    /// which a per-type override never matched, and a copied address
+    /// carried a joiner between every letter, which a browser took for a
+    /// search.
+    override func writeSelection(to board: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        let range = selectedRange()
+        guard range.length > 0 else { return false }
+        let selected = tkStorage.attributedSubstring(from: range)
+        let written = NativeText.asWritten(selected)
+        let rich = types.contains(.rtf) && !selected.containsAttachments
+            ? written.rtf(from: NSRange(location: 0, length: written.length), documentAttributes: [:])
+            : nil
+        board.declareTypes(rich == nil ? [.string] : [.rtf, .string], owner: nil)
+        if let rich { board.setData(rich, forType: .rtf) }
+        return board.setString(selected.wordsWithChips, forType: .string)
     }
 
     /// The text view's own menu, with Reply first while words are selected

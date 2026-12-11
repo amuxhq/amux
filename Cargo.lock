@@ -3968,8 +3968,8 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.48"
-source = "git+https://github.com/amuxhq/rustls?rev=31da69ab446dc81b2c60b2d2b483713fd8457a43#31da69ab446dc81b2c60b2d2b483713fd8457a43"
+version = "0.23.49"
+source = "git+https://github.com/amuxhq/rustls?rev=d6db8def668b0ac659bf35c0525403db1f295325#d6db8def668b0ac659bf35c0525403db1f295325"
 dependencies = [
  "aws-lc-rs",
  "once_cell",
@@ -4527,7 +4527,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.4",
  "windows-sys 0.61.2",

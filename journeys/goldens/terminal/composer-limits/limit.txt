@@ -19,15 +19,15 @@
 
 
 
-
     Rewrite the pricing page's FAQ.                                                                  hh:mm
 
 
-    Worked for <t>
+    Failed after <t> ›
 
     The FAQ is rewritten.
+    You've hit your session limit
 
-  ╭─ 5-hour limit reached · resets hh:mm ──────────────────────────────────────────────────────────────────╮
+  ╭─ Usage limit reached · resets hh:mm ───────────────────────────────────────────────────────────────────╮
   │ › Message limited                                                                                      │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯
 

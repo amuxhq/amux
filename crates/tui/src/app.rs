@@ -1091,7 +1091,7 @@ impl App {
                     self.fleet.unpark(&agent);
                 }
                 let later = why.sent.into_iter().chain(unsent);
-                if !self.home.start_failed(error.clone(), later) {
+                if !self.home.start_failed(error.clone(), later, why.files) {
                     self.notice(format!("could not start the agent: {error}"), Tone::Warn);
                 }
             }

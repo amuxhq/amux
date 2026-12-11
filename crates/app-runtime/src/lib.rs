@@ -365,7 +365,7 @@ impl AppRuntime {
             Err(why) => StartOutcome::Refused {
                 agent: agent.clone(),
                 reason: why.error.to_string(),
-                asked: followed_by(asked, why.sent.into_iter().chain(why.unsent)),
+                asked: followed_by(asked, why.sent.into_iter().chain(why.unsent), why.files),
             },
         })
     }
@@ -634,8 +634,20 @@ async fn watch_fleet(fleet: Weak<Fleet>, changes: Arc<Coalescer<AgentKey>>) {
 }
 
 /// What was asked for, its first message followed by what the person wrote
-/// after it.
-fn followed_by(mut asked: NewAgent, later: impl Iterator<Item = wire::Draft>) -> NewAgent {
+/// after it, with the files attached to either.
+fn followed_by(
+    mut asked: NewAgent,
+    later: impl Iterator<Item = wire::Draft>,
+    files: Vec<ui_runtime::HeldFile>,
+) -> NewAgent {
+    for file in files {
+        if !asked.files.iter().any(|held| held.hash == file.blob.hash) {
+            asked.files.push(values::HeldFile {
+                hash: wire::ByteKey(file.blob.hash),
+                bytes: file.bytes,
+            });
+        }
+    }
     let mut later = later.peekable();
     if later.peek().is_some() {
         let first = asked.first.take().map(|first| {
@@ -689,9 +701,14 @@ mod tests {
 
     /// What a refused start hands back holds everything the person wrote:
     /// the first message with its picture, then what they sent and left
-    /// unsent after it, each on its own line.
+    /// unsent after it, each on its own line, with the bytes of every file
+    /// once.
     #[test]
     fn a_refused_start_hands_back_everything_written_in_order() {
+        let held = |hash: u8| values::HeldFile {
+            hash: vec![hash].into(),
+            bytes: vec![hash],
+        };
         let shot = DraftAttachment::Image(wire::BlobRef {
             hash: vec![1],
             name: "shot.png".into(),
@@ -715,13 +732,21 @@ mod tests {
             mode: None,
             new_worktree: false,
             first: Some(first.clone()),
-            files: Vec::new(),
+            files: vec![held(1)],
         };
         let later = ["and then", "and last"].map(|text| wire::Draft {
             text: text.into(),
             ..Default::default()
         });
-        let back = followed_by(asked.clone(), later.clone().into_iter());
+        let files = [1, 2].map(|hash| ui_runtime::HeldFile {
+            blob: wire::BlobRef {
+                hash: vec![hash],
+                ..Default::default()
+            },
+            bytes: vec![hash],
+        });
+        let back = followed_by(asked.clone(), later.clone().into_iter(), files.to_vec());
+        assert_eq!(back.files, [held(1), held(2)]);
         assert_eq!(
             back.first.unwrap().parts,
             [
@@ -730,13 +755,13 @@ mod tests {
                 DraftPart::Text("\nand then\nand last".into()),
             ]
         );
-        let back = followed_by(asked.clone(), std::iter::empty());
+        let back = followed_by(asked.clone(), std::iter::empty(), Vec::new());
         assert_eq!(back.first, Some(first), "as it was with nothing after it");
         let wordless = NewAgent {
             first: None,
             ..asked
         };
-        let back = followed_by(wordless, later.into_iter());
+        let back = followed_by(wordless, later.into_iter(), Vec::new());
         assert_eq!(back.first, Some(Draft::words("and then\nand last")));
     }
 }

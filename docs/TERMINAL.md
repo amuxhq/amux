@@ -375,7 +375,9 @@ more, or of 1000 characters or more, becomes a pasted-text chip (`[pasted-1 · 2
 after itself; one Backspace removes a chip with its attachment. [ATTACHMENTS.md](ATTACHMENTS.md) covers what happens
 to attachments after that. In a new agent's first message the bytes wait with the draft, since a file is stored in
 its agent's directory: Enter creates the agent, stores the files and then sends the message, and a file that cannot be
-stored leaves the agent running with the message, less that file, back in its composer and says why.
+stored leaves the agent running with the message back in its composer and says why; Enter tries again. A file attached
+in the chat while the host is still making the agent waits the same way, and comes back to the draft if the host
+refuses.
 
 The composer draws what it can of a draft's markdown without hiding a character, so the cursor and wrapping never
 depend on it: a `>` line becomes a rail, on its wrapped rows too; `**bold**`, `*italic*` and `` `code` `` take their

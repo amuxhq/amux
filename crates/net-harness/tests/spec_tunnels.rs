@@ -798,8 +798,11 @@ fn installed(names: &[&str]) -> Option<std::path::PathBuf> {
 
 /// The promise `amux tunnel` is for: a real `ssh` reaches an SSH server
 /// that listens only on the desk's loopback, with `amux tunnel` as its
-/// `ProxyCommand`. The server runs as this user on a port of its own, so
-/// a machine without OpenSSH's server installed skips it.
+/// `ProxyCommand`. What it carries is a connection to a listener beside
+/// the server, not a command: `sshd` runs a command through the user's
+/// login shell, and the account a build host tests as has none. The server
+/// runs as this user on a port of its own, so a machine without OpenSSH's
+/// server installed skips it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_ssh_reaches_the_desks_loopback_through_amux_tunnel() {
     let (Some(sshd), Some(ssh), Some(keygen)) = (
@@ -849,6 +852,16 @@ async fn a_real_ssh_reaches_the_desks_loopback_through_amux_tunnel() {
     .await
     .unwrap();
 
+    let greeter = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let greeted = greeter.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = greeter.accept().await {
+            let _ = stream
+                .write_all(b"on the desk, through amux tunnel\n")
+                .await;
+        }
+    });
+
     let net = start().await;
     let laptop = net.host("laptop").unwrap();
     let proxy = format!(
@@ -875,7 +888,8 @@ async fn a_real_ssh_reaches_the_desks_loopback_through_amux_tunnel() {
         .arg(path("id"))
         .arg("-o")
         .arg(format!("ProxyCommand={proxy}"))
-        .args(["desk", "echo", "on the desk, through amux tunnel"])
+        .args(["-W", &greeted.to_string(), "desk"])
+        .stdin(std::process::Stdio::null())
         .env_remove("AMUX_CONFIG")
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

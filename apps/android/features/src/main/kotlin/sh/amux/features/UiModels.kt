@@ -116,15 +116,9 @@ data class AgentsHomeState(
     val atWork: Int
         get() = liveSections.sumOf { section -> section.rows.count { it.atWork } }
 
-    /** The live rows as listed: the heads at work left out, with their members, unless shown or searched for. */
+    /** The live rows as listed: the heads at work left out, unless shown or searched for. */
     val listedLive: List<FleetRow>
-        get() {
-            var hiding = false
-            return liveSections.flatMap { it.rows }.filter { row ->
-                if (row.depth == 0u) hiding = row.hiddenAtWork(showsWorking, filtering, null)
-                !hiding
-            }
-        }
+        get() = liveSections.flatMap { it.rows }.filter { !it.hiddenAtWork(showsWorking, filtering, null) }
 }
 
 /**
@@ -145,7 +139,6 @@ enum class NetworkSight {
 sealed interface HomeAction {
     data class Open(val agent: AgentKey) : HomeAction
     data class Filter(val filter: FleetFilter) : HomeAction
-    data class ToggleFamily(val head: AgentKey) : HomeAction
     data class Pin(val agent: AgentKey) : HomeAction
     data class Unfile(val agent: AgentKey) : HomeAction
     data class Settle(val agent: AgentKey) : HomeAction
@@ -214,6 +207,18 @@ sealed interface PairingPhaseUi {
 
     data object NeedsSubscription : PairingPhaseUi
     data class NeedsAccount(val signingIn: Boolean = false) : PairingPhaseUi
+
+    /**
+     * None of the device's addresses answered. [device] is its name, from
+     * the code when it was scanned; [throughAccount] once the person chose
+     * to pair through their account instead.
+     */
+    data class Unreachable(
+        val device: String? = null,
+        val throughAccount: Boolean = false,
+        val signedIn: Boolean = false,
+        val signingIn: Boolean = false,
+    ) : PairingPhaseUi
 }
 
 /** Pure UI state rendered by [PairingSheetContent]. */
@@ -238,4 +243,10 @@ sealed interface PairingAction {
     data object Cancel : PairingAction
     data object SignIn : PairingAction
     data object Subscribe : PairingAction
+
+    /** "Pair Through My Account": sign in here, and pair with the device from Devices. */
+    data object PairThroughAccount : PairingAction
+
+    /** Devices, where a device signed in to the same account shows to pair. */
+    data object ShowDevices : PairingAction
 }

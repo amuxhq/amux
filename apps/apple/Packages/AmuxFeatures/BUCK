@@ -7,6 +7,7 @@ package_library(
     srcs = glob(["Sources/AmuxFeatures/**/*.swift"]),
     deps = [
         "//apps/apple/Packages/AmuxCore:AmuxCore",
+        "//apps/apple/Packages/AmuxCore:AmuxPreview",
         "//apps/apple/Packages/AmuxCore:AmuxFeed",
         "//apps/apple/Packages/AmuxCore:AmuxTerminal",
         "//apps/apple/Packages/AmuxCore:AmuxWords",

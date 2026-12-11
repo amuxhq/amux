@@ -123,6 +123,7 @@ CRATES = {
             "//third-party/rust:serde_ignored",
             "//third-party/rust:serde_json",
             "//third-party/rust:tokio",
+            "//third-party/rust:tokio-util",
             "//third-party/rust:toml",
             "//third-party/rust:toml_edit",
             "//third-party/rust:tonic",
@@ -220,6 +221,7 @@ CRATES = {
             "//crates/analytics:analytics",
             "//crates/net-harness:net-harness",
             "//crates/provider-fakes:provider-fakes",
+            "//crates/settings:settings",
             "//third-party/rust:tempfile"
         ]
     },
@@ -265,7 +267,8 @@ CRATES = {
             "//crates/wire:wire",
             "//third-party/rust:futures-util",
             "//third-party/rust:prost",
-            "//third-party/rust:tokio"
+            "//third-party/rust:tokio",
+            "//third-party/rust:tokio-util"
         ],
         "when": {},
         "optional": {},
@@ -273,7 +276,9 @@ CRATES = {
             "//crates/agent-dir:agent-dir",
             "//crates/models:models",
             "//crates/net-harness:net-harness",
+            "//crates/node:node",
             "//crates/provider-fakes:provider-fakes",
+            "//crates/settings:settings",
             "//crates/terminal:terminal",
             "//third-party/rust:serde_json",
             "//third-party/rust:sha2",
@@ -353,6 +358,7 @@ CRATES = {
             "//third-party/rust:prost",
             "//third-party/rust:thiserror",
             "//third-party/rust:tokio",
+            "//third-party/rust:tokio-util",
             "//third-party/rust:tonic",
             "//third-party/rust:tower",
             "//third-party/rust:uuid"
@@ -475,6 +481,7 @@ CRATES = {
             "//third-party/rust:tree-sitter-java",
             "//third-party/rust:tree-sitter-javascript",
             "//third-party/rust:tree-sitter-json",
+            "//third-party/rust:tree-sitter-kotlin-sg",
             "//third-party/rust:tree-sitter-language",
             "//third-party/rust:tree-sitter-md",
             "//third-party/rust:tree-sitter-python",
@@ -785,6 +792,8 @@ CRATES = {
                 "//third-party/rust:wt"
             ],
             "cfg(not(any(target_os = \"ios\", target_os = \"android\")))": [
+                "//crates/claude-protocol:claude-protocol",
+                "//crates/codex-protocol:codex-protocol",
                 "//crates/installer:installer",
                 "//crates/supervisor-core:supervisor-core"
             ],

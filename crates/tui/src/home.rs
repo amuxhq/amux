@@ -20,10 +20,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use sha2::{Digest, Sha256};
 pub use ui_runtime::HeldFile;
-use ui_state::{ActivityKind, AgentKey, Connection, DeleteWarning, FleetState};
+use ui_state::{AgentKey, Connection, DeleteWarning, FleetState};
 use ui_view::{
-    ActivityLine, ExitCause, FleetRow, FleetSection, FleetView, Offline, Reach, RowState,
-    SecondLine, SectionKind, SessionLine,
+    ExitCause, FleetRow, FleetSection, FleetView, Offline, Reach, RowState, SecondLine,
+    SectionKind, SessionLine,
 };
 use wire::{Attachment, Said, Wants, attachment};
 
@@ -68,6 +68,13 @@ pub enum FleetEffect {
     /// Asks the agent's host what deleting it takes with it, for a
     /// delete's confirmation ([`Home::delete_previewed`]).
     PreviewDelete(AgentKey),
+    /// Takes a folder off the recent ones a host offers, or out of its
+    /// repositories where it is `pinned` there.
+    RemoveFolder {
+        host: Vec<u8>,
+        folder: String,
+        pinned: bool,
+    },
     /// Leave amux.
     Quit,
     /// Show the key help.
@@ -80,6 +87,10 @@ pub enum FleetEffect {
     FinishSetup,
     /// No more "Finish setting up": the person dismissed it.
     DismissSetup,
+    /// A home card dismissed, for good.
+    DismissCard(ui_view::HomeCard),
+    /// The trial card's own action: the account's offer page.
+    OpenTrial,
 }
 
 /// Blank columns at each side of the screen.
@@ -109,6 +120,8 @@ enum Target {
     New,
     /// "Finish setting up": back into onboarding.
     Finish,
+    /// One of home's cards, by its place among them.
+    Card(usize),
     Agent(AgentKey),
     /// A section's heading, which folds and unfolds it.
     Section(SectionKind),
@@ -130,8 +143,6 @@ enum Hit {
     Row(Target),
     /// The highlighted row's `×`: stop, or delete once exited.
     Close(AgentKey),
-    /// A family's fold marker.
-    Fold(AgentKey),
     /// A hint: the key it names.
     Key(KeyEvent),
     /// One of the draft's settings on the composer's edge.
@@ -228,7 +239,6 @@ pub struct Home {
     /// Where the highlight last stood in the list, so a row that leaves
     /// hands it to the row that takes its place, or the new last row.
     selected_at: Option<usize>,
-    expanded: HashSet<Vec<u8>>,
     /// Sections the person folded or unfolded against their default.
     toggled: HashSet<SectionKind>,
     /// The filter's text while one is typed or kept.
@@ -240,6 +250,9 @@ pub struct Home {
     /// How many onboarding steps are left to finish; none hides "Finish
     /// setting up".
     pub finish: u32,
+    /// The cards home shows under "+ New Agent": trying it from the phone,
+    /// the trial.
+    pub cards: Vec<ui_view::HomeCard>,
     /// The first list line drawn.
     top: usize,
     /// A key moved the highlight, so the list scrolls to keep it in view.
@@ -266,6 +279,8 @@ enum Item {
     New,
     /// "Finish setting up (n)".
     Finish(u32),
+    /// One of home's cards, by its place among them.
+    Card(usize),
     /// A section's heading: its families, and whether it is folded.
     Heading(SectionKind, usize, bool),
     /// A blank line, unless the list already ends in one.
@@ -358,7 +373,6 @@ impl Home {
         };
     }
 
-    /// The create call failed: the draft is the person's again.
     /// Opens the new agent's screen with `setup`: a chat's own settings,
     /// copied to start a sibling.
     pub fn new_agent(&mut self, setup: Setup) {
@@ -403,7 +417,7 @@ impl Home {
     }
 
     /// The folders `host` offers, for the new agent being set up there.
-    pub fn take_folders(&mut self, host: &[u8], folders: &[String]) {
+    pub fn take_folders(&mut self, host: &[u8], folders: &[crate::setup::OfferedFolder]) {
         if !self.draft.open {
             return;
         }
@@ -420,10 +434,20 @@ impl Home {
     }
 
     /// The create call failed: the draft takes the person's settings back
-    /// and says why. False when the draft was left meanwhile, so the error
-    /// has nowhere to show.
-    pub fn start_failed(&mut self, error: String) -> bool {
+    /// and says why, with `later`, what was written in the agent's chat
+    /// meanwhile, after its own words. False when the draft was left
+    /// meanwhile, so the error has nowhere to show; the words wait in it.
+    pub fn start_failed(
+        &mut self,
+        error: String,
+        later: impl IntoIterator<Item = wire::Draft>,
+    ) -> bool {
         self.draft.starting = false;
+        for draft in later {
+            if !draft.text.is_empty() || !draft.attachments.is_empty() {
+                self.draft.editor.restore(&draft.text, draft.attachments);
+            }
+        }
         self.draft.error = self.draft.open.then_some(error);
         self.draft.open
     }
@@ -535,7 +559,7 @@ impl Home {
         lines: &HashMap<AgentKey, SessionLine>,
     ) -> FleetView {
         let needle = self.needle();
-        ui_view::fleet_view(fleet, local_host, lines, &self.expanded, &|agent| {
+        ui_view::fleet_view(fleet, local_host, lines, &|agent| {
             needle
                 .as_ref()
                 .is_none_or(|needle| ui_view::matches(fleet, agent, needle))
@@ -546,6 +570,9 @@ impl Home {
         let mut items = vec![Item::New];
         if self.finish > 0 && self.needle().is_none() {
             items.push(Item::Finish(self.finish));
+        }
+        if self.needle().is_none() {
+            items.extend((0..self.cards.len()).map(Item::Card));
         }
         if view.sections.is_empty() {
             items.push(Item::Gap);
@@ -605,6 +632,7 @@ impl Home {
             .filter_map(|item| match item {
                 Item::New => Some(Target::New),
                 Item::Finish(_) => Some(Target::Finish),
+                Item::Card(at) => Some(Target::Card(*at)),
                 Item::Agent(row) => Some(Target::Agent(row.card.agent.clone())),
                 Item::Heading(section, ..) => Some(Target::Section(*section)),
                 _ => None,
@@ -661,6 +689,11 @@ impl Home {
         match target {
             Target::New => self.open_draft(),
             Target::Finish => return vec![FleetEffect::FinishSetup],
+            Target::Card(at) => {
+                if self.cards.get(at) == Some(&ui_view::HomeCard::Trial) {
+                    return vec![FleetEffect::OpenTrial];
+                }
+            }
             Target::Agent(agent) => return vec![FleetEffect::Open(agent)],
             Target::Section(section) => self.toggle_section(section),
         }
@@ -759,12 +792,6 @@ impl Home {
         }
     }
 
-    fn toggle(&mut self, agent: &AgentKey) {
-        if !self.expanded.remove(&agent.agent) {
-            self.expanded.insert(agent.agent.clone());
-        }
-    }
-
     pub fn key(&mut self, fleet: &FleetState, key: KeyEvent) -> Vec<FleetEffect> {
         // The new agent's setup names a provider its host offers before a
         // key acts on it and as soon as a key opens it, so what the host
@@ -812,31 +839,6 @@ impl Home {
             }
             KeyCode::Esc => self.filter = None,
             KeyCode::Char('n') => self.open_draft(),
-            KeyCode::Right => {
-                if let Some(agent) = agent.filter(|agent| {
-                    fleet.listed_children(agent).next().is_some()
-                        && !self.expanded.contains(&agent.agent)
-                }) {
-                    self.toggle(&agent);
-                }
-            }
-            KeyCode::Left => {
-                if let Some(agent) = agent
-                    && !self.expanded.remove(&agent.agent)
-                    && let Some(parent) = fleet.parent(&agent)
-                {
-                    let parent = ui_state::agent_key(parent);
-                    self.expanded.remove(&parent.agent);
-                    self.select(parent);
-                }
-            }
-            KeyCode::Char(' ') | KeyCode::Char('z') => {
-                if let Some(agent) =
-                    agent.filter(|agent| fleet.listed_children(agent).next().is_some())
-                {
-                    self.toggle(&agent);
-                }
-            }
             KeyCode::Char('h') => self.overlay = Some(Overlay::Hosts),
             KeyCode::Char(SETTINGS_KEY) => return vec![FleetEffect::Settings],
             KeyCode::Char('r') => {
@@ -850,6 +852,14 @@ impl Home {
             }
             KeyCode::Char('x') if current == Target::Finish => {
                 return vec![FleetEffect::DismissSetup];
+            }
+            KeyCode::Char('x') if matches!(current, Target::Card(_)) => {
+                if let Target::Card(at) = current
+                    && at < self.cards.len()
+                {
+                    let card = self.cards.remove(at);
+                    return vec![FleetEffect::DismissCard(card)];
+                }
             }
             KeyCode::Char('x') => {
                 if let Some(agent) = agent {
@@ -986,6 +996,17 @@ impl Home {
                         setup.fill_folder();
                     }
                     self.draft.picker = None;
+                }
+                // The list stays open: the host's entry, once it says the
+                // change, takes the folder out of it.
+                Pick::Remove { folder, pinned } => {
+                    if let Some(setup) = &self.draft.setup {
+                        return vec![FleetEffect::RemoveFolder {
+                            host: setup.host.clone(),
+                            folder,
+                            pinned,
+                        }];
+                    }
                 }
             }
             return vec![];
@@ -1200,10 +1221,6 @@ impl Home {
                     vec![FleetEffect::CancelClose(agent)]
                 }
                 Some(Hit::Close(agent)) if listing => self.close(fleet, agent),
-                Some(Hit::Fold(agent)) if listing => {
-                    self.toggle(&agent);
-                    vec![]
-                }
                 Some(Hit::Row(target)) if listing => {
                     self.selected = Some(target.clone());
                     self.activate(target)
@@ -1668,6 +1685,33 @@ impl Home {
                         spots: vec![(Some((HEAD_COL, to)), Hit::Row(Target::Finish))],
                     });
                 }
+                Item::Card(at) => {
+                    let chosen = selected == Target::Card(*at);
+                    let (mark, words) = if chosen {
+                        (theme.emphasis(), theme.emphasis())
+                    } else {
+                        (theme.faint(), theme.muted())
+                    };
+                    let said = match self.cards.get(*at) {
+                        Some(ui_view::HomeCard::TryFromPhone { phone }) => {
+                            format!("Try it from {phone}: tap + and pick a repository")
+                        }
+                        Some(ui_view::HomeCard::Trial) => {
+                            "Try Pro free: reach your agents from any network".to_owned()
+                        }
+                        None => String::new(),
+                    };
+                    let mut line = control_lead(chosen, theme);
+                    pad_to(&mut line, HEAD_COL);
+                    push(&mut line, "◇", mark, width);
+                    pad_to(&mut line, MARK_COL);
+                    push(&mut line, said, words, width);
+                    let to = text::line_width(&line);
+                    laid.push(Laid {
+                        line: tint(line, chosen, width, theme),
+                        spots: vec![(Some((HEAD_COL, to)), Hit::Row(Target::Card(*at)))],
+                    });
+                }
                 Item::Gap => blank(&mut laid),
                 Item::Space => laid.push(Laid::default()),
                 Item::Note(words) => {
@@ -1685,10 +1729,7 @@ impl Home {
                         _ => None,
                     };
                     if let Some(editor) = renaming {
-                        rename_line = Some((
-                            laid.len(),
-                            NAME_COL + 2 * row.depth as usize + editor.cursor_chars(),
-                        ));
+                        rename_line = Some((laid.len(), NAME_COL + editor.cursor_chars()));
                     }
                     laid.extend(agent_lines(
                         row,
@@ -1707,6 +1748,7 @@ impl Home {
             let is_selected = match item {
                 Item::New => selected == Target::New,
                 Item::Finish(_) => selected == Target::Finish,
+                Item::Card(at) => selected == Target::Card(*at),
                 Item::Heading(section, ..) => selected == Target::Section(*section),
                 Item::Agent(row) => selected == Target::Agent(row.card.agent.clone()),
                 _ => false,
@@ -1965,6 +2007,11 @@ impl Home {
                             "enter" => KeyCode::Enter,
                             "esc" => KeyCode::Esc,
                             "tab" => KeyCode::Tab,
+                            "ctrl+x" => {
+                                let remove =
+                                    KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL);
+                                return (keys, action, Hit::Key(remove));
+                            }
                             _ => KeyCode::Down,
                         };
                         (keys, action, key(code))
@@ -2028,6 +2075,15 @@ impl Home {
                         ("enter", "finish", key(KeyCode::Enter)),
                         ("x", "dismiss", key(KeyCode::Char('x'))),
                     ],
+                    Some(Target::Card(at))
+                        if self.cards.get(*at) == Some(&ui_view::HomeCard::Trial) =>
+                    {
+                        vec![
+                            ("enter", "see the trial", key(KeyCode::Enter)),
+                            ("x", "dismiss", key(KeyCode::Char('x'))),
+                        ]
+                    }
+                    Some(Target::Card(_)) => vec![("x", "dismiss", key(KeyCode::Char('x')))],
                     Some(Target::Section(_)) if section_folded => {
                         vec![("enter", "show", key(KeyCode::Enter))]
                     }
@@ -2358,15 +2414,14 @@ fn tint(line: Line<'static>, chosen: bool, width: usize, theme: Theme) -> Line<'
 }
 
 /// An agent's mark: empty when nothing is happening, full while it works,
-/// and full in the attention ink when it or the member its folded family
-/// speaks for needs you. A live agent on a host out of reach is only as it
+/// and full in the attention ink when it or one of its subagents needs
+/// you. A live agent on a host out of reach is only as it
 /// last said, so its mark is as faint as an ended one's. Every other state
 /// is said in words on the second line, so there are only three marks to
 /// learn.
 fn mark(row: &FleetRow, theme: Theme) -> (&'static str, Style) {
     match row.card.state {
         RowState::HostAway | RowState::HostOffline => ("○", theme.faint()),
-        _ if row.loud.is_some() => ("●", theme.attention()),
         RowState::NeedsYou => ("●", theme.attention()),
         RowState::Working => ("●", theme.text()),
         RowState::Starting | RowState::Idle => ("○", theme.muted()),
@@ -2449,26 +2504,6 @@ fn said_words(said: &Said, provider: &str, now_ms: i64) -> String {
     }
 }
 
-/// The step a working agent is on, as the chat's activity line names it:
-/// the step's own subject when it is running one, and while it waits on
-/// its subagents and one of them waits on the person, how they stand, in
-/// their group row's words.
-fn step_words(line: &ActivityLine, theme: Theme) -> String {
-    match (&line.activity.kind, &line.step) {
-        (ActivityKind::Running { .. }, Some(step)) => text::first_line(step).to_owned(),
-        (ActivityKind::Subagents { .. }, _)
-            if let Some(live) = line.subagents.as_ref().filter(|live| live.needs_you > 0) =>
-        {
-            crate::chat::feed::group_words(live, theme)
-                .into_iter()
-                .map(|(words, _)| words)
-                .collect::<Vec<_>>()
-                .join(" · ")
-        }
-        (kind, _) => crate::chat::activity_words(kind),
-    }
-}
-
 /// A row's second line in words and ink, or None when there is nothing to
 /// say (starting, or nothing known yet).
 fn second_words(
@@ -2489,25 +2524,6 @@ fn second_words(
             theme.warning(),
         ));
     }
-    // Work it runs in the background, which leaves it idle, is counted
-    // first, so a long line cannot cut the count off.
-    let jobs = row.card.background_jobs;
-    if jobs > 0
-        && matches!(
-            line,
-            SecondLine::LastSaid(_) | SecondLine::Step(_) | SecondLine::Blank
-        )
-    {
-        let count = format!("{jobs} background job{}", if jobs == 1 { "" } else { "s" });
-        return Some(match line {
-            SecondLine::LastSaid(said) => (format!("{count} · {said}"), theme.muted()),
-            SecondLine::Step(step) => (
-                format!("{count} · {}", step_words(step, theme)),
-                theme.muted(),
-            ),
-            _ => (format!("{count} running"), theme.muted()),
-        });
-    }
     Some(match line {
         // What it asks is the most important line on home.
         SecondLine::Said(said @ Said::Ask { .. }) => (
@@ -2518,7 +2534,7 @@ fn second_words(
             said_words(said, &row.card.provider_name, now_ms),
             theme.warning(),
         ),
-        SecondLine::Step(step) => (step_words(step, theme), theme.muted()),
+        SecondLine::Step(step) => (step.words.clone(), theme.muted()),
         SecondLine::LastSaid(said) => (said.clone(), theme.muted()),
         // The Settled heading already says what a settled agent is.
         SecondLine::Exited(_) if row.card.state == RowState::Settled => return None,
@@ -2536,13 +2552,14 @@ fn second_words(
     })
 }
 
-/// An agent's lines. The first: its mark, its name, its branch, and faint
-/// what runs it and where (see `where_it_runs`), with how long it has been
-/// in its state at the right or, on the highlighted row, `[x]`. The second
-/// says what its state calls for (see `ui_view::SecondLine`), or for a
-/// folded family, what its member that needs you asks; never its state
-/// again in words. Ink follows importance: the name and an ask read
-/// brightest, the branch and second line grey, where and when faint.
+/// An agent's lines. The first: its mark, its name, and faint what runs it
+/// and where (see `where_it_runs`), with how long it has been in its state
+/// at the right or, on the highlighted row, `[x]`. The second says what its
+/// state calls for in the agent's own words (see `ui_view::SecondLine`),
+/// a subagent's question standing in for its own when one waits on the
+/// person; never its state again in words. Ink follows importance: the
+/// name and an ask read brightest, the second line grey, where and when
+/// faint.
 fn agent_lines(
     row: &FleetRow,
     chosen: bool,
@@ -2554,16 +2571,15 @@ fn agent_lines(
 ) -> Vec<Laid> {
     let card = &row.card;
     let target = Target::Agent(card.agent.clone());
-    let indent = 2 * row.depth as usize;
     // Text sits a margin inside the card's edge, on the right as on the left.
     let end = width - 2 * MARGIN;
 
     let mut first = lead(chosen, theme);
     let mut spots = vec![(None, Hit::Row(target.clone()))];
-    pad_to(&mut first, MARK_COL + indent);
+    pad_to(&mut first, MARK_COL);
     let (glyph, glyph_style) = mark(row, theme);
     first.spans.push(Span::styled(glyph, glyph_style));
-    pad_to(&mut first, NAME_COL + indent);
+    pad_to(&mut first, NAME_COL);
     // The right edge: the age, or on the highlighted row its `[x]`.
     // A settled provider subagent is not deleted on its own, so it offers
     // no `[x]`.
@@ -2574,17 +2590,9 @@ fn agent_lines(
         text::age(now_ms, card.phase_since_ms)
     };
     let right_at = end.saturating_sub(text::str_width(&right));
-    let fold = (card.children > 0).then(|| {
-        format!(
-            " {} {}",
-            if row.expanded { "▾" } else { "▸" },
-            card.children
-        )
-    });
     let elsewhere = (card.agent.host != place.local_host && !card.host.is_empty())
         .then_some(card.host.as_str());
-    let room = right_at.saturating_sub(NAME_COL + indent + 2);
-    let fold_width = fold.as_deref().map_or(0, text::str_width);
+    let room = right_at.saturating_sub(NAME_COL + 2);
     // Renaming, the name is a field in its own place, underlined.
     match renaming {
         Some(editor) => first.spans.push(Span::styled(
@@ -2592,36 +2600,11 @@ fn agent_lines(
             theme.bright().add_modifier(Modifier::UNDERLINED),
         )),
         None => {
-            let name = text::ellipsize(&card.name, room.saturating_sub(fold_width).max(1));
+            let name = text::ellipsize(&card.name, room.max(1));
             first.spans.push(Span::styled(
                 name,
                 name_style(chosen, quiet(&card.state), theme),
             ));
-        }
-    }
-    if let Some(fold) = fold {
-        let from = text::line_width(&first);
-        let style = if row.loud.is_some() {
-            theme.attention()
-        } else {
-            theme.faint()
-        };
-        first.spans.push(Span::styled(fold, style));
-        spots.push((
-            Some((from, text::line_width(&first))),
-            Hit::Fold(card.agent.clone()),
-        ));
-    }
-    // The branch keeps up to half of what is left; where it runs gives way
-    // before it.
-    if let Some(branch) = &card.branch {
-        let used = text::line_width(&first) + 2;
-        let room = right_at.saturating_sub(used + 1) / 2;
-        if room > 0 {
-            pad_to(&mut first, used);
-            first
-                .spans
-                .push(Span::styled(text::ellipsize(branch, room), theme.muted()));
         }
     }
     let used = text::line_width(&first) + 2;
@@ -2654,22 +2637,13 @@ fn agent_lines(
         spots,
     };
     let mut second = Line::default();
-    pad_to(&mut second, NAME_COL + indent);
-    let room = end.saturating_sub(NAME_COL + indent);
-    if let Some(loud) = &row.loud {
-        let name = text::ellipsize(&loud.name, room / 2);
-        push(&mut second, "↳ ", theme.faint(), end);
-        push(&mut second, name, theme.text(), end);
-        let waiting = second_words(&loud.second_line, row, now_ms, theme)
-            .map_or_else(|| "needs you".to_owned(), |(words, _)| words);
-        push(&mut second, format!(" · {waiting}"), theme.text(), end);
-    } else {
-        let Some((words, style)) = second_words(&row.second_line, row, now_ms, theme) else {
-            return vec![first];
-        };
-        let words = text::first_line(&words).to_owned();
-        push(&mut second, text::ellipsize(&words, room), style, end);
-    }
+    pad_to(&mut second, NAME_COL);
+    let room = end.saturating_sub(NAME_COL);
+    let Some((words, style)) = second_words(&row.second_line, row, now_ms, theme) else {
+        return vec![first];
+    };
+    let words = text::first_line(&words).to_owned();
+    push(&mut second, text::ellipsize(&words, room), style, end);
     vec![first, Laid::row(tint(second, chosen, width, theme), target)]
 }
 

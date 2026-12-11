@@ -102,6 +102,10 @@ object TestTags {
     const val PAIR_CONFIRM_REFUSED: String = "pair-confirm.refused"
     const val PAIR_CONFIRM_BACK: String = "pair-confirm.back"
     const val PAIR_NEEDS_ACCOUNT_SHEET: String = "pair-needs-account"
+    const val PAIR_UNREACHABLE_SHEET: String = "pair-unreachable"
+    const val PAIR_UNREACHABLE_TITLE: String = "pair-unreachable.title"
+    const val PAIR_THROUGH_ACCOUNT: String = "pair-unreachable.through-account"
+    const val PAIR_SHOW_DEVICES: String = "pair-unreachable.show-devices"
     const val PAIR_NEEDS_ACCOUNT_SIGN_IN: String = "pair-needs-account.signIn"
     const val PAIR_NEEDS_ACCOUNT_CANCEL: String = "pair-needs-account.cancel"
 
@@ -128,7 +132,6 @@ object TestTags {
 
     /** An agent's row, on the Agents list and on the Settled page alike. */
     fun homeRow(agent: ByteKey): String = "home.row.${uuidText(agent)}"
-    fun homeFamily(name: String): String = "home.family.$name"
     fun homeFilter(kind: String): String = "home.filter.$kind"
     fun homeFound(host: ByteKey): String = "home.found.${uuidText(host)}"
     fun homePair(host: ByteKey): String = "home.pair.${uuidText(host)}"

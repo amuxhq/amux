@@ -11,9 +11,9 @@ snapshot catalogue daef34d7
 snapshot STARTING queue=[] working_on=- at=324 conversation=? model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 29 recorded 28: fact Rpc "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"codebase…
 effect session "01a1fa63-1921-7ad1-b2a0-163dc5f5d38f"
-effect catalogue 1ee2ee4d models=[grok-4.7{xhigh/high/medium/low},grok-4.7-build-fast{xhigh/high/medium/low},grok-4.6{xhigh/high/medium/low},grok-4.5{xhigh/high/medium/low}] commands=63 permissions=[] modes=[]
+effect catalogue 924b1454 models=[*grok-4.7{xhigh/high/medium/low},grok-4.7-build-fast{xhigh/high/medium/low},grok-4.6{xhigh/high/medium/low},grok-4.5{xhigh/high/medium/low}] commands=63 permissions=[] modes=[]
 item boundary:1 boundary final at=352 text="" BOUNDARY_KIND_STARTED
-snapshot catalogue 1ee2ee4d
+snapshot catalogue 924b1454
 snapshot settings model=grok-4.7 effort=high permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=352 conversation=01a1fa63-1921-7ad1-b2a0-163dc5f5d38f model_name="Grok 4.7" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=?
 ## 32 recorded 31: input p1-1

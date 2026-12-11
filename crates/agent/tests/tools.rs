@@ -252,6 +252,13 @@ impl HostService for Fleet {
     ) -> Result<Response<wire::PinFolderResponse>, Status> {
         Err(Status::unimplemented("pin"))
     }
+
+    async fn remove_folder(
+        &self,
+        _: Request<wire::RemoveFolderRequest>,
+    ) -> Result<Response<wire::RemoveFolderResponse>, Status> {
+        Err(Status::unimplemented("remove"))
+    }
 }
 
 #[tonic::async_trait]

@@ -25,6 +25,7 @@ public struct TerminalPage: View {
 
     @State private var hands = TerminalHands()
     @State private var size: (cols: Int, rows: Int)?
+    @State private var width: CGFloat = 0
     /// What this page opened last, to leave it by.
     @State private var opening: Int?
     /// The terminal the page was showing when something covered it.
@@ -64,6 +65,7 @@ public struct TerminalPage: View {
             }
         }
         .background { Ground() }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .navigationTitle(title)
         .backBar()
         .toolbar { bar }
@@ -196,11 +198,17 @@ public struct TerminalPage: View {
                         .lineLimit(1).truncationMode(.head)
                 }
             }
+            .modifier(Capped(width: titleWidth))
         }
         .accessibilityLabel(title)
         .accessibilityHint("Shows the workspace’s terminals")
         .identified("terminal.switcher", label: title)
     }
+
+    /// The room between the way back and the menu, the same on either side
+    /// of the middle the bar puts the title in: it draws a wider one under
+    /// them both.
+    private var titleWidth: CGFloat { max(96, width - 2 * 72) }
 
     private var under: String? { header.flatMap { TerminalWords.under($0) } }
 

@@ -1,4 +1,5 @@
 import AmuxCore
+import AmuxPreview
 import AmuxDesign
 import AmuxFeatures
 import AmuxTerminal
@@ -8,16 +9,6 @@ import StoreKit
 import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
-
-/// Puts text on the system clipboard.
-///
-/// The clipboard is the system's and not this app's, so it is reached from
-/// here rather than from a screen: a screen that touched UIKit would be a
-/// screen that could not be photographed or replayed away from a device.
-@MainActor
-private func copy(_ text: String) {
-    UIPasteboard.general.string = text
-}
 
 /// What the shell cannot do for itself and hands back to whoever assembled the
 /// app: anything that reaches the cloud, the store or another account.
@@ -157,6 +148,13 @@ public struct Shell: View {
     /// the capture; the shell only knows where the row that asks for it is.
     private let report: @MainActor () -> Void
     private let actions: @MainActor (ShellAction) -> Void
+    /// The new agent's first message, held here rather than in its sheet:
+    /// the sheet goes as the person sends.
+    @State private var firstMessage = NewAgentMessage()
+    /// `firstMessage` went with an agent: the next starts from an empty one.
+    @State private var firstSent = false
+    /// The sheet is coming back over a refused start, its choices kept.
+    @State private var returningToStart = false
     @Environment(\.scenePhase) private var scenePhase
 
     public init(
@@ -253,9 +251,34 @@ public struct Shell: View {
         }
         // Starting an agent is raised over whatever tab asked for it, the way
         // a new message is: the list stays beneath, and Cancel puts it away.
-        .sheet(isPresented: $router.composing) {
-            NewAgentPage(router: self.router, stores: stores)
-                .surface()
+        .sheet(isPresented: $router.composing, onDismiss: {
+            // Cleared once the sheet is down, so it does not go empty on its
+            // way out.
+            if firstSent { firstMessage = NewAgentMessage() }
+            firstSent = false
+        }) {
+            NewAgentPage(
+                router: self.router, stores: stores, first: firstMessage, returning: $returningToStart
+            ) {
+                firstSent = true
+            }
+            .surface()
+        }
+        // The host did not make the agent: its chat goes, and the sheet
+        // comes back as it was sent, with why, unless the person is already
+        // writing to the next one.
+        .onChange(of: stores.newAgent.refused) { _, refused in
+            guard let refused else { return }
+            router.close(.conversation(refused.agent))
+            if firstSent || firstMessage.message.parts.isEmpty {
+                firstMessage = NewAgentMessage(of: refused.asked)
+                firstSent = false
+                stores.bringBack(refused)
+            }
+            if !router.composing {
+                returningToStart = true
+                router.composing = true
+            }
         }
         // Pairing is a short task with an end, so it is raised the same way.
         // Putting it away by hand ends it; stepping aside for a subscription
@@ -398,6 +421,8 @@ public struct Shell: View {
             TerminalPageHost(agent: agent, terminal: id, router: router, stores: stores).id(route)
         case .file(let agent, let link):
             FilePageHost(agent: agent, link: link, router: router, stores: stores)
+        case .browser(let agent, let opening):
+            BrowserPageHost(agent: agent, opening: opening, router: router, stores: stores)
         case .paywall(let from):
             PaywallPage(from: from, router: router, model: paywall, actions: actions)
         case .closed:
@@ -460,6 +485,18 @@ private struct ChangesPage: View {
     }
 }
 
+extension Router {
+    /// Opens a web link from an agent's pages: in its preview when the link
+    /// means the agent's machine, else in the system's browser.
+    fileprivate func open(web url: URL, of agent: AgentKey, _ previews: Previews?, else openURL: OpenURLAction) {
+        if previews?.means(agent, url) == true {
+            open(.browser(agent, .link(url)))
+        } else {
+            openURL(url)
+        }
+    }
+}
+
 /// A terminal of the agent's workspace, pushed over its chat, which stays
 /// open under it and carries its screen.
 private struct TerminalPageHost: View {
@@ -483,8 +520,9 @@ private struct TerminalPageHost: View {
 
     private func open(_ link: TerminalLink) {
         switch link.kind {
-        case .url: if let url = URL(string: link.target) { openURL(url) }
-        case .path: router.open(.file(agent, FileLink(path: link.target, line: link.line)))
+        case .url:
+            if let url = URL(string: link.target) { router.open(web: url, of: agent, stores.previews, else: openURL) }
+        case .path: router.open(Route.opening(FileLink(path: link.target, line: link.line), of: agent))
         }
     }
 }
@@ -501,7 +539,7 @@ private struct FilePageHost: View {
     var body: some View {
         Group {
             if let file {
-                FileScreen(file: file) { router.open(.file(agent, $0)) }
+                FileScreen(file: file) { router.open(Route.opening($0, of: agent)) }
             } else {
                 PagePlaceholder(.waiting(String(localized: "Reading the file")), identifier: "file")
             }
@@ -509,6 +547,72 @@ private struct FilePageHost: View {
         .task {
             guard file == nil, let model = try? stores.chat(agent) else { return }
             file = model.file(link)
+        }
+    }
+}
+
+/// A browser page over an agent's chat: a page of its workspace through
+/// the profile's previews, or an `.html` file read through its chat. A
+/// file that cannot be read opens as a file instead, which says why.
+private struct BrowserPageHost: View {
+    let agent: AgentKey
+    let opening: BrowserOpening
+    let router: Router
+    let stores: StoreBundle
+    @State private var page: PreviewPage?
+    @State private var unreadable: FileLink?
+    /// The agent's pages cannot be previewed now.
+    @State private var unavailable = false
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Group {
+            if let page {
+                BrowserScreen(page: page)
+            } else if let unreadable {
+                FilePageHost(agent: agent, link: unreadable, router: router, stores: stores)
+            } else if unavailable {
+                PagePlaceholder(
+                    .failed(
+                        title: String(localized: "This page can’t be previewed"),
+                        reason: String(
+                            localized: "Previews need Workspaces and Tunnels switched on in the device’s experiments.")),
+                    identifier: "browser")
+            } else {
+                PagePlaceholder(.waiting(String(localized: "Opening the page")), identifier: "browser")
+            }
+        }
+        .task {
+            guard page == nil, unreadable == nil else { return }
+            page = await opened()
+            page?.openElsewhere = { url in
+                // A link in a file can mean the agent's machine, as one in
+                // its chat can.
+                router.open(web: url, of: agent, stores.previews, else: openURL)
+            }
+            unavailable = page == nil && unreadable == nil
+        }
+        // The page's connections close with it; coming back opens it again.
+        .onDisappear {
+            page?.close()
+            page = nil
+        }
+    }
+
+    private func opened() async -> PreviewPage? {
+        guard let previews = stores.previews else { return nil }
+        switch opening {
+        case .link(let url): return previews.page(for: agent, link: url.absoluteString)
+        case .asWritten(let url): return previews.page(for: agent, asWritten: url)
+        case .file(let link):
+            guard let chat = try? stores.chat(agent),
+                case .success(let read) = await chat.source.readFile(link)
+            else {
+                unreadable = link
+                return nil
+            }
+            let device = PlaceNames.host(stores.fleet.rows.first { $0.card.agent == agent }?.hostName ?? "")
+            return previews.page(file: read.path, name: read.name, agent: agent, device: device) { chat.source }
         }
     }
 }
@@ -630,15 +734,18 @@ private struct ChatPage: View {
     private func read() -> Standing {
         let row = stores.fleet.row(agent)
         let host = stores.fleet.host(agent.hostId)
-        let name = row?.name ?? model?.frame?.name ?? agent.description
+        // An agent still being made has no name yet anywhere.
+        let unlisted = model?.frame.map { $0.name.isEmpty ? String(localized: "New agent") : $0.name }
+        let name = row?.name ?? unlisted ?? agent.description
         // The card counts what a close cuts on hosts this phone cannot see; a
-        // folded family's member has one though home lists no row for it.
+        // subagent has one though home lists no row for it.
         let card = row?.card ?? stores.profile?.card(agent)
         let subject = ChatSubject(
             name: name.isEmpty ? agent.description : name,
             host: host?.name ?? row?.hostName ?? "",
-            directory: row?.workingDirectory ?? "",
-            branch: row?.branch,
+            directory: row?.workingDirectory ?? card?.folder ?? "",
+            cardPlace: card?.placeAndDevice ?? "",
+            branch: card?.branch,
             reach: host?.reach ?? row?.hostReach ?? .offline(.plain),
             connecting: host?.group == .connecting,
             descendants: Int(card?.descendants ?? 0),
@@ -648,7 +755,8 @@ private struct ChatPage: View {
             topLevel: card?.topLevel ?? true,
             native: card?.native ?? false,
             settle: stores.settleWarning(agent),
-            provider: card?.providerName ?? "")
+            provider: card?.providerName ?? "",
+            previewDevice: stores.previews?.target(agent)?.device)
         let family = stores.profile?.family(agent)
         return Standing(subject: subject, family: family, listed: row != nil)
     }
@@ -672,9 +780,10 @@ private struct ChatPage: View {
                     router.close(.conversation(agent))
                 }
             }
-        case .copyAddress: copy(subject.address)
         case .open(let other): router.open(.conversation(other))
-        case .openFile(let link): router.open(.file(agent, link))
+        case .openFile(let link): router.open(Route.opening(link, of: agent))
+        case .openWeb(let url): router.open(web: url, of: agent, stores.previews, else: openURL)
+        case .openAsPreview(let url): router.open(.browser(agent, .asWritten(url)))
         case .review: router.open(.changes(agent))
         case .terminal: router.open(.terminal(agent))
         case .dictate:
@@ -753,7 +862,6 @@ private struct AgentsTab: View {
             // The one place the list is allowed to regroup. Data arriving
             // never reorders what a thumb is already travelling towards.
             case .refresh: stores.fleet.refreshOrder(now: stores.now())
-            case .toggleFamily(let head): stores.toggleFamily(head)
             case .filter(let filter): stores.filterFleet(filter)
             case .lookOnNetwork: actions(.lookOnNetwork)
             }
@@ -867,8 +975,12 @@ private struct NewAgentPage: View {
     @Environment(\.design) private var design
     let router: Router
     let stores: StoreBundle
-    /// The agent's first message, held here until the agent exists.
-    @State private var first = NewAgentMessage()
+    /// The agent's first message, held by the shell until the agent exists.
+    let first: NewAgentMessage
+    /// Back over a refused start: the choices and the reason stay.
+    @Binding var returning: Bool
+    /// `first` went with an agent.
+    let sent: () -> Void
     @State private var field = DraftFieldHandle()
     @State private var picking: AttachChoice?
     @State private var photo: PhotosPickerItem?
@@ -883,14 +995,17 @@ private struct NewAgentPage: View {
                 case .point(let host): stores.point(at: host)
                 case .search: stores.searchDirectories()
                 case .pin(let directory, let on): stores.pin(directory, on)
+                case .remove(let directory): stores.remove(directory)
                 case .attach(let choice): picking = choice
-                // Starting is the one thing on this screen that leaves the
-                // phone. Leaving is what the confirmation below does, when the
-                // machine says the agent exists — a screen that left on the
-                // press would be claiming something it has not been told.
-                // The first message goes with the agent from here, so
-                // closing the sheet while it starts loses nothing.
-                case .start: stores.startAgent(first: first.message, files: first.files)
+                // The conversation opens on the press, the first message
+                // drawn as sent while the machine makes the agent: sending
+                // reads as sent at once, as it does in a chat. A refusal
+                // brings the sheet back (the shell's onChange).
+                case .start:
+                    if let agent = stores.startAgent(first: first.message, files: first.files) {
+                        sent()
+                        router.started(agent)
+                    }
                 case .cancel: router.composing = false
                 }
             }
@@ -920,23 +1035,18 @@ private struct NewAgentPage: View {
                 field.attach(picked.data, name: picked.name, mime: picked.mime, image: picked.image, to: first)
             }
         }
-        .onAppear { stores.startNewAgent(on: stores.hosts.online.first?.id) }
+        .onAppear {
+            if returning {
+                returning = false
+            } else {
+                stores.startNewAgent(on: stores.hosts.online.first?.id)
+            }
+        }
         // Opened before any machine answered, as a reopened app can be: the
         // first one to come back is chosen, as it would have been had it
         // answered sooner.
         .onChange(of: stores.hosts.online.first?.id) { _, first in
             if stores.newAgent.machine == nil, let first { stores.point(at: first) }
-        }
-        // The sheet goes and the conversation opens over the list: going
-        // back from an agent that was just started belongs at the list it
-        // joined, not at the form that made it. A first message that did
-        // not go waits in its composer, which says why.
-        .onChange(of: stores.newAgent.created) { _, started in
-            guard let started else { return }
-            router.started(started)
-            if let trouble = stores.newAgent.trouble, let chat = try? stores.chat(started) {
-                chat.firstMessage(trouble)
-            }
         }
     }
 }
@@ -1019,7 +1129,7 @@ private struct PairByCodePage: View {
             case .digits(let typed): stores.pair(digits: typed)
             // A code cannot reach any of these — nothing on the keypad
             // authenticates, and an account is not what a typed code needs.
-            case .confirm, .abandon, .signIn: break
+            case .confirm, .abandon, .signIn, .throughAccount: break
             case .subscribe: actions(.subscribe)
             case .cancel: router.pairing = nil
             }
@@ -1037,7 +1147,7 @@ private struct PairByCodePage: View {
             // refusing a machine is try the code for the right one.
             case .abandon(let peer): stores.abandonPairing(peer)
             case .cancel: router.pairing = nil
-            case .digits, .signIn, .subscribe: break
+            case .digits, .signIn, .subscribe, .throughAccount: break
             }
         }
     }
@@ -1083,7 +1193,7 @@ private struct PairConfirmationPage: View {
                 switch action {
                 case .signIn: actions(.signIn)
                 case .cancel: router.pairing = nil
-                case .confirm, .abandon, .digits, .subscribe: break
+                case .confirm, .abandon, .digits, .subscribe, .throughAccount: break
                 }
             }
         } else {
@@ -1105,7 +1215,7 @@ private struct PairConfirmationPage: View {
     }
 
     private var confirmation: some View {
-        PairConfirmation(model: stores.pairing) { action in
+        PairConfirmation(model: stores.pairing, invited: invitation.name) { action in
             switch action {
             case .confirm(let peer): stores.confirmPairing(peer)
             // Turning the machine away is a message to it, not just a way off
@@ -1117,6 +1227,12 @@ private struct PairConfirmationPage: View {
             case .cancel: router.pairing = nil
             case .digits, .signIn: break
             case .subscribe: actions(.subscribe)
+            // The device is paired from Devices once this phone is signed
+            // in to the same account, where it shows as Relayed.
+            case .throughAccount:
+                router.pairing = nil
+                router.select(.hosts)
+                if stores.hosts.account?.binding != .signedIn { actions(.signIn) }
             }
         }
     }

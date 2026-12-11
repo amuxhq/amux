@@ -284,6 +284,7 @@ pub(in crate::api) fn link_peer(extensions: &http::Extensions) -> Result<HostId,
     match extensions.get::<BoxedGrpcConnectInfo>() {
         Some(BoxedGrpcConnectInfo {
             auth: BoxedGrpcAuth::Trusted { peer },
+            ..
         }) => Ok(*peer),
         _ => Err(Status::unauthenticated("the caller is not a trusted host")),
     }
@@ -430,6 +431,7 @@ mod tests {
         let mut trusted = Request::new(());
         trusted.extensions_mut().insert(BoxedGrpcConnectInfo {
             auth: BoxedGrpcAuth::Trusted { peer: host(1) },
+            lower: None,
         });
         assert_eq!(link_peer(trusted.extensions()).unwrap(), host(1));
     }

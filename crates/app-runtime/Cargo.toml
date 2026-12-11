@@ -13,6 +13,7 @@ client = { workspace = true }
 futures-util = { workspace = true }
 prost = { workspace = true }
 tokio = { workspace = true }
+tokio-util = { workspace = true }
 ui-runtime = { workspace = true }
 ui-state = { workspace = true }
 ui-view = { workspace = true }
@@ -28,6 +29,8 @@ provider-fakes = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 net-harness = { workspace = true }
+node = { workspace = true }
+settings = { workspace = true }
 tonic = { workspace = true }
 
 [[test]]

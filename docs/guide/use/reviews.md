@@ -43,9 +43,9 @@ From the agent's chat:
 
 - **Terminal:** press Ctrl+A then `r`, or click `[Diff]` in the header. A file
   in the overview opens the review at that file.
-- **Mac:** open the tool window with the button at the far right of the title
-  bar (⌥⌘I); **Review** is its first tab. The review chip in the message box
-  opens it too.
+- **Mac:** click the change counts at the right of the title bar, or show the
+  tools with the button beside them (⌥⌘I) and pick **Review**. The review
+  chip in the message box opens it too.
 - **iPhone and Android:** tap the changes count at the top of the chat,
   **Review changes** on the agent's page (**Agent Info**), or the review
   chip in the message box.

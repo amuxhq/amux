@@ -111,7 +111,9 @@ object TerminalTags {
     const val NEW: String = "terminal.new"
     const val CONFIRM: String = "terminal.confirm"
 
-    fun key(key: TerminalRowKey): String = "terminal.key.${key.name.lowercase()}"
+    /** The key as iOS names it: `terminal.key.controlC`. */
+    fun key(key: TerminalRowKey): String =
+        "terminal.key." + key.name.lowercase().replace(Regex("_(.)")) { it.groupValues[1].uppercase() }
     fun row(place: Int): String = "terminal.row.$place"
 }
 
@@ -405,6 +407,13 @@ private fun TerminalBody(
             true
         }
     }
+    // The screen's links, each once though its lines wrap or repeat it.
+    val opening = state.lines.flatMap { it.links }.asReversed().distinctBy { it.target }.map { link ->
+        CustomAccessibilityAction(stringResource(R.string.terminal_open_link, link.target)) {
+            live.onOpenLink(link)
+            true
+        }
+    }
     TerminalGrid(
         header = header,
         lines = state.lines,
@@ -419,7 +428,7 @@ private fun TerminalBody(
             .semantics {
                 contentDescription = spoken
                 stateDescription = screen
-                customActions = sending
+                customActions = sending + opening
             }
             .testTag(TerminalTags.GRID),
     )
@@ -529,12 +538,17 @@ private fun TerminalTopBar(
     val header = state.header
     var moreOpen by remember { mutableStateOf(false) }
     val reaches = header != null && header.connected && !state.gone
+    val under = when {
+        header == null || state.gone -> null
+        !header.connected && !header.exited -> stringResource(R.string.terminal_reconnecting)
+        else -> PlaceNames.path(header.item.cwd)
+    }
     AmuxTopBar(
         title = header?.item?.name?.ifEmpty { null } ?: stringResource(R.string.terminal_title),
-        subtitle = when {
-            header == null || state.gone -> null
-            !header.connected && !header.exited -> stringResource(R.string.terminal_reconnecting)
-            else -> PlaceNames.directory(header.item.cwd)
+        // One line, its front cut: the rows under it are the terminal's, and
+        // the folder itself is at the path's end.
+        subtitleContent = under?.let { words ->
+            { Text(text = words, color = colors.inkMuted, maxLines = 1, overflow = TextOverflow.StartEllipsis) }
         },
         onNavigate = callbacks.onBack,
         navigationModifier = Modifier.testTag(TerminalTags.BACK),

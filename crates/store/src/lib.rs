@@ -61,6 +61,15 @@ pub struct TrustedHost {
 /// The most directories [`Sqlite::record_recent_directory`] keeps.
 pub const RECENT_DIRECTORIES: usize = 200;
 
+/// Where agents were started, as [`Sqlite::recent_directories`] reads it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RecentDirectories {
+    /// Each with when it was last used, most recently used first.
+    pub used: Vec<(String, i64)>,
+    /// Taken off the list by the host's person, and not used since.
+    pub removed: std::collections::BTreeSet<String>,
+}
+
 /// An agent by the host that owns it and its id.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct AgentKey {

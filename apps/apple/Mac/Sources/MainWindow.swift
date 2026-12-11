@@ -1,5 +1,7 @@
+import AppKit
 import AmuxCore
 import AmuxMacScreens
+import AmuxPreview
 import AmuxValues
 import SwiftUI
 
@@ -25,8 +27,10 @@ struct AppWindow: View {
                 } inspector: {
                     tools
                 }
-                .onChange(of: model.stores?.newAgent.created) { _, created in
-                    if let created, model.starting != nil { model.started(created) }
+                // A chat opens as the person sends its first message; a
+                // refusal brings them back to the page, which says why.
+                .onChange(of: model.stores?.newAgent.refused) { _, refused in
+                    if let refused { model.startFailed(refused) }
                 }
                 .alert(
                     settlingTitle, isPresented: settling, presenting: model.settling
@@ -71,7 +75,9 @@ struct AppWindow: View {
 
     @ViewBuilder private var newAgentPage: some View {
         if let starting = model.starting {
-            NewAgentPage(surface: starting)
+            NewAgentPage(
+                surface: starting, cards: model.cards, dismissCard: { model.dismiss($0) },
+                openTrial: { model.openTrial() })
         } else {
             Color.clear.onAppear { model.prepareNewAgent() }
         }
@@ -80,31 +86,42 @@ struct AppWindow: View {
     private func hostPage(_ host: HostView, id: [UInt8]) -> some View {
         HostPage(
             host: host,
-            agents: model.stores?.fleet.rows.filter { $0.card.agent.host == id } ?? [],
-            now: model.stores?.fleet.orderedAt ?? Date(),
-            openAgent: { model.openChat($0) },
             revoke: { model.revoke($0) }
         )
         .id(id)
     }
 
     @ViewBuilder private var tools: some View {
-        if let chat = model.chat, let agent = model.place.agent, model.toolsShown {
-            if model.shownTool == .file, let file = chat.file {
-                FilePane(
-                    file: file, open: agentActions(agent).openFile,
-                    here: model.isLocal(agent)
-                        ? .init(edit: { model.openInEditor($0) }, reveal: { model.reveal($0) }) : nil)
-            } else if model.shownTool == .terminal {
+        if let chat = model.chat, let agent = model.place.agent, model.place.showsTools {
+            switch model.place.tab {
+            case .review:
+                ChangesPane(chat: chat)
+            case .file:
+                if let file = chat.file {
+                    FilePane(
+                        file: file, open: agentActions(agent).openFile,
+                        here: model.isLocal(agent)
+                            ? .init(edit: { model.openInEditor($0) }, reveal: { model.reveal($0) }) : nil)
+                }
+            case .browser(let id):
+                if let page = model.pages[id] {
+                    // Each tab keeps its own web view as the tabs switch.
+                    PreviewPane(page: page).id(id)
+                }
+            case .terminal:
                 TerminalPane(surface: chat.model, focus: $model.place.focusingTerminal) { link in
                     switch link.kind {
-                    case .url: if let url = URL(string: link.target) { NSWorkspace.shared.open(url) }
+                    case .url: if let url = URL(string: link.target) { model.openWeb(url, from: agent) }
                     case .path: agentActions(agent).openFile(FileLink(path: link.target, line: link.line))
                     }
                 }
                 .id(agent)
-            } else {
-                ChangesPane(chat: chat)
+            case .newTab, nil:
+                ToolsPage(
+                    reviews: model.row(agent)?.native != true, changes: model.chat?.changes,
+                    terminals: chat.model.terminals, device: model.previewDevice(agent),
+                    openReview: { model.place.show(.review) }, openTerminal: { model.place.show(.terminal) },
+                    openBrowser: { model.openBrowser(for: agent) })
             }
         }
     }
@@ -115,21 +132,28 @@ struct AppWindow: View {
         // A provider subagent has no folder, so no changes pane to open:
         // the choice would only carry over to the next agent opened.
         return AgentActions(
-            openChanges: { if model.row(agent)?.native != true { model.place.showReview() } },
+            openChanges: { if model.row(agent)?.native != true { model.place.show(.review) } },
             openAgent: { model.openChat($0) },
             openFile: { link in
+                if opensAsPage(link: link) {
+                    Task { await model.openPage(link, from: agent) }
+                    return
+                }
                 model.chat?.open(file: link)
-                model.place.showFile()
+                model.place.show(.file)
             },
             closeFile: {
                 model.chat?.closeFile()
-                model.place.closedFile()
+                model.place.close(.file)
             },
-            openTerminal: { model.place.showTerminal() },
             closeTerminal: {
                 model.chat?.model.closeTerminal()
-                model.place.closedTerminal()
-            })
+                model.place.close(.terminal)
+            },
+            openWeb: { model.openWeb($0, from: agent) },
+            openAsPreview: { model.openAsPreview($0, from: agent) },
+            closeBrowser: { model.closeBrowser($0) },
+            previewDevice: { model.previewDevice(agent) })
     }
 
     /// A host on the hosts surface, this Mac among them.
@@ -159,14 +183,15 @@ struct AppWindow: View {
             opened: opened)
     }
 
-    /// The open agent's branch, changes, relatives and actions, for the
-    /// bars around its chat.
+    /// The open agent's changes, relatives and actions, for the bars
+    /// around its chat.
     private var opened: OpenAgentBar? {
         guard model.place.surface == .agents, let agent = model.place.agent else { return nil }
         return OpenAgentBar(
-            branch: model.chat?.frame?.git?.branch, changes: model.chat?.changes, family: model.family(agent),
+            changes: model.chat?.changes, family: model.family(agent),
             file: model.chat?.file?.name, terminals: model.chat?.model.terminals,
-            terminal: model.chat?.model.terminalOnScreen, actions: agentActions(agent))
+            terminal: model.chat?.model.terminalInTab, previewDevice: model.previewDevice(agent),
+            browserTitles: model.browserTitles, actions: agentActions(agent))
     }
 
     private var actions: MainActions {
@@ -199,5 +224,46 @@ private struct SetupHost: View {
 
     var body: some View {
         SetupScreen(content: content, choices: $setup.choices, actions: setup.actions)
+            .background(WindowFit(size: SetupWindowSize.size, after: MainWindowSize.first))
     }
+}
+
+/// Sizes the window to `size` while the view shows, centred, and to `after`
+/// when it goes: setting up is a compact window, the app a large one.
+private struct WindowFit: NSViewRepresentable {
+    let size: CGSize
+    let after: CGSize
+
+    final class Fitting: NSView {
+        var size = CGSize.zero
+        var after = CGSize.zero
+        private weak var fitted: NSWindow?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window {
+                guard fitted !== window else { return }
+                fitted = window
+                fit(window, to: size)
+            } else if let fitted {
+                fit(fitted, to: after)
+                self.fitted = nil
+            }
+        }
+
+        private func fit(_ window: NSWindow, to size: CGSize) {
+            guard !window.styleMask.contains(.fullScreen) else { return }
+            window.setContentSize(size)
+            window.center()
+        }
+    }
+
+    func makeNSView(context: Context) -> Fitting {
+        let view = Fitting()
+        view.size = size
+        view.after = after
+        return view
+    }
+
+    func updateNSView(_ view: Fitting, context: Context) {}
 }

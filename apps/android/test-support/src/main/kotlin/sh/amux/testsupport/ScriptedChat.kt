@@ -22,7 +22,6 @@ import sh.amux.appvalues.ChatDelta
 import sh.amux.uiview.CallPhase
 import sh.amux.appvalues.ChatFrame
 import sh.amux.appvalues.CommandOutcome
-import sh.amux.uiview.Comparison
 import sh.amux.uistate.Composer
 import sh.amux.uiview.ComposerView
 import sh.amux.uistate.Connection
@@ -35,7 +34,7 @@ import sh.amux.uiview.ExploreVerb
 import sh.amux.uiview.FileLink
 import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormValue
-import sh.amux.wire.Git
+import sh.amux.wire.ChangeTotals
 import sh.amux.uiview.GroupState
 import sh.amux.uistate.InputState
 import sh.amux.uiview.JobRow
@@ -107,20 +106,20 @@ class ScriptedChat(
     keptDraft: Draft? = null,
 ) : OpenChat {
 
-    /** Facts around a chat's rows: controls, context, sign-in, git, and overview. */
+    /** Facts around a chat's rows: controls, context, sign-in, change totals, and overview. */
     data class Surroundings(
         val overview: Overview,
         val controls: ControlsSummary,
         val context: ContextView? = null,
         val signIn: SignInView? = null,
-        val git: Git? = null,
+        val totals: ChangeTotals? = null,
         val changes: Changes? = null,
     ) {
         internal fun appliedTo(frame: ChatFrame): ChatFrame = frame.copy(
             controls = controls,
             context = context,
             signIn = signIn,
-            git = git,
+            changes = totals,
         )
     }
 
@@ -570,7 +569,7 @@ class ScriptedChat(
         lock.withLock { retried.add(hash) }
     }
 
-    override suspend fun openOverview(comparison: Comparison): Result<Overview> = lock.withLock {
+    override suspend fun openOverview(): Result<Overview> = lock.withLock {
         facts = facts.copy(changes = files)
         Result.success(facts)
     }
@@ -796,7 +795,7 @@ class ScriptedChat(
             askInput = null,
             context = null,
             ended = ended,
-            git = null,
+            changes = null,
             reviewChip = reviewChip,
             signIn = null,
         )
@@ -811,7 +810,7 @@ class ScriptedChat(
             failedServers: List<ServerView> = emptyList(),
             signIn: SignInView? = null,
             background: Int? = null,
-            git: Git? = null,
+            totals: ChangeTotals? = null,
             changes: Changes? = null,
         ): Surroundings {
             val jobs = List(background ?: 0) { index ->
@@ -839,7 +838,7 @@ class ScriptedChat(
                 ),
                 context = context,
                 signIn = signIn,
-                git = git,
+                totals = totals,
                 changes = changes,
             )
         }

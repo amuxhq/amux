@@ -13,6 +13,7 @@ use tonic::{Request, Response, Status};
 use wire::host_service_server::HostService;
 use wire::{
     ErrorCode, GetCatalogueRequest, GetCatalogueResponse, PinFolderRequest, PinFolderResponse,
+    RemoveFolderRequest, RemoveFolderResponse,
 };
 
 use crate::api::Entry;
@@ -71,5 +72,20 @@ impl HostService for Offers {
             .await
             .map_err(settings_status)?;
         Ok(Response::new(PinFolderResponse {}))
+    }
+
+    async fn remove_folder(
+        &self,
+        request: Request<RemoveFolderRequest>,
+    ) -> Result<Response<RemoveFolderResponse>, Status> {
+        if let Caller::Agent { .. } = Caller::of(&request)? {
+            return Err(status(wire_error(
+                ErrorCode::PermissionDenied,
+                "only a person takes a folder off the list",
+            )));
+        }
+        let runtime = upgrade(&self.runtime)?;
+        runtime.remove_folder(request.into_inner().path).await;
+        Ok(Response::new(RemoveFolderResponse {}))
     }
 }

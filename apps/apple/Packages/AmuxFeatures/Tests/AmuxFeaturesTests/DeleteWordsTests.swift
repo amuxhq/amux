@@ -36,7 +36,7 @@ final class DeleteWordsTests: XCTestCase {
                 phaseSinceMs: 0,
                 host: "Studio.local",
                 hostReach: .online(.direct),
-                children: 0,
+                place: "amux", placeAndDevice: "amux",
                 familyAttention: .exited,
                 members: 1,
                 descendants: descendants,
@@ -45,7 +45,7 @@ final class DeleteWordsTests: XCTestCase {
                 filing: .closed,
                 topLevel: true,
                 native: false),
-            depth: 0, expanded: false, secondLine: .blank, loud: nil)
+            secondLine: .blank, memberAsks: false)
     }
 
     private let dirty = WorkspaceGoes(

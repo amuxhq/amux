@@ -9,7 +9,7 @@ terminal.key.escape | Escape |  | 231,529,52,40
 terminal.key.control | Control |  | 287,529,52,40
 terminal.key.keyboard | Hide keyboard |  | 342,529,52,40
 terminal.more | More |  | 351,66,26,36
-terminal.switcher | work |  | 72,66,100,36
+terminal.switcher | work |  | 72,66,256,36
  | Terminal | work $ git status --short | 0,120,402,405
  | Tab |  | 6,527,56,44
  | Right arrow |  | 62,527,56,44
@@ -19,6 +19,6 @@ terminal.switcher | work |  | 72,66,100,36
  | Control |  | 285,527,56,44
  | Hide keyboard |  | 340,527,56,44
 BackButton | Back |  | 16,62,44,44
- | work |  | 72,66,100,36
+ | work |  | 72,66,256,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

@@ -385,7 +385,7 @@ fn recent_directories_keep_the_latest_use_and_the_newest_two_hundred() {
     store.record_recent_directory("/src/b", 10).unwrap();
     store.record_recent_directory("/src/a", 5).unwrap();
     assert_eq!(
-        store.recent_directories().unwrap(),
+        store.recent_directories().unwrap().used,
         vec![("/src/a".to_owned(), 20), ("/src/b".to_owned(), 10)]
     );
     for n in 0..store::RECENT_DIRECTORIES as i64 {
@@ -393,9 +393,32 @@ fn recent_directories_keep_the_latest_use_and_the_newest_two_hundred() {
             .record_recent_directory(&format!("/many/{n}"), 100 + n)
             .unwrap();
     }
-    let kept = store.recent_directories().unwrap();
+    let kept = store.recent_directories().unwrap().used;
     assert_eq!(kept.len(), store::RECENT_DIRECTORIES);
     assert!(kept.iter().all(|(path, _)| path.starts_with("/many/")));
+}
+
+/// A directory taken off the list is said to be, whether or not an agent
+/// ever started there, until one starts there again.
+#[test]
+fn a_removed_directory_stays_off_until_it_is_used_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = open(&dir);
+    store.record_recent_directory("/src/a", 20).unwrap();
+    store.record_recent_directory("/src/b", 10).unwrap();
+    store.remove_recent_directory("/src/a", 30).unwrap();
+    store.remove_recent_directory("/src/elsewhere", 30).unwrap();
+    let kept = store.recent_directories().unwrap();
+    assert_eq!(kept.used, vec![("/src/b".to_owned(), 10)]);
+    assert!(kept.removed.contains("/src/a") && kept.removed.contains("/src/elsewhere"));
+
+    store.record_recent_directory("/src/a", 40).unwrap();
+    let kept = store.recent_directories().unwrap();
+    assert_eq!(
+        kept.used,
+        vec![("/src/a".to_owned(), 40), ("/src/b".to_owned(), 10)]
+    );
+    assert!(!kept.removed.contains("/src/a"));
 }
 
 /// Every table in the file, by name, with whether it has rows.

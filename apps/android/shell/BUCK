@@ -15,6 +15,8 @@ amux_android_library(
         "//third-party/android:androidx-core-ktx",
         "//third-party/android:androidx-activity-compose",
         "//third-party/android:androidx-browser",
+        "//third-party/android:androidx-webkit",
+        "//third-party/android:androidx-lifecycle-process",
         "//third-party/android:androidx-compose-ui",
         "//third-party/android:androidx-compose-ui-graphics",
         "//third-party/android:androidx-compose-foundation",

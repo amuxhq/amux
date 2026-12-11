@@ -25,6 +25,7 @@
     <string name="terminal_copy">Copy</string>
     <string name="terminal_send">Send to Chat</string>
     <string name="terminal_send_command">Send “%1$s” to Chat</string>
+    <string name="terminal_open_link">Open “%1$s”</string>
     <string name="terminal_copy_command">Copy Command</string>
     <string name="terminal_copy_output">Copy Output</string>
     <string name="terminal_mark_running">Running</string>

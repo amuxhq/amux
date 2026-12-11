@@ -212,7 +212,6 @@ fn write_kotlin_values_reexports(
             if matches!(
                 name,
                 "BlobRefView"
-                    | "GitView"
                     | "AgentKeyView"
                     | "ChoiceView"
                     | "MarkdownView"

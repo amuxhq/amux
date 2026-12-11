@@ -457,6 +457,12 @@ pub fn bytes_received() -> u64 {
     client::received_bytes() + node::socket::received_bytes()
 }
 
+/// How many recent chats setup would bring in with these repositories kept.
+#[uniffi::export]
+pub fn recent_chats_in(onboarding: app_values::OnboardingState, kept: Vec<String>) -> u32 {
+    ui_view::recent_chats_in(&(&onboarding).into(), &kept)
+}
+
 #[uniffi::export]
 pub fn agent_name_problem(name: String) -> Option<wire::AgentNameProblem> {
     ui_view::agent_name_problem(&name)
@@ -530,6 +536,55 @@ pub fn highlight_block(code: String, info: String, streaming: bool) -> ui_view::
 #[uniffi::export]
 pub fn highlight_patch(path: String, hunks: Vec<ui_view::PatchHunk>) -> ui_view::HighlightedCode {
     ui_code::highlight_patch(ui_code::Highlighter::shared(), &path, &hunks)
+}
+
+/// Whether any preview has a connection open, which a phone put away waits
+/// on for a while before it suspends the runtime. The app does the waiting:
+/// a [`Lifecycle`] input holds the runtime's one queue until it is carried
+/// out, and a person back within the wait needs that queue.
+#[uniffi::export]
+pub fn previews_live() -> bool {
+    app_runtime::previews_live()
+}
+
+/// The address a chat link opens at in the preview named `name`, when it
+/// means the agent's machine.
+#[uniffi::export]
+pub fn preview_link(url: String, name: String) -> Option<String> {
+    ui_view::preview_link(&url, &name)
+}
+
+/// The address an `.html` file at `path`, absolute on the agent's device,
+/// opens at under `base` (the app's own scheme and host).
+#[uniffi::export]
+pub fn page_url(base: String, path: String) -> String {
+    ui_view::page_url(&base, &path)
+}
+
+/// The absolute path a page's request names, from its URL's path.
+#[uniffi::export]
+pub fn page_path(url_path: String) -> Option<String> {
+    ui_view::page_path(&url_path)
+}
+
+/// Whether a file link opens as a page rather than as source: an `.html`
+/// file with no line named.
+#[uniffi::export]
+pub fn opens_as_page(link: ui_view::FileLink) -> bool {
+    ui_view::opens_as_page(&link)
+}
+
+/// What a person typed into a preview's address field; none when it was
+/// nothing.
+#[uniffi::export]
+pub fn typed_address(typed: String, name: String) -> Option<ui_view::TypedAddress> {
+    ui_view::typed_address(&typed, &name)
+}
+
+/// A preview's address as its address bar shows it.
+#[uniffi::export]
+pub fn shown_address(url: String, name: String) -> String {
+    ui_view::shown_address(&url, &name)
 }
 
 #[uniffi::export]
@@ -980,20 +1035,17 @@ impl AmuxRuntime {
             return Ok(());
         };
         match input {
-            Lifecycle::Foreground => {
-                {
+            Lifecycle::Foreground | Lifecycle::Woken => {
+                if input == Lifecycle::Foreground {
                     let _entered = shared.handle().enter();
                     embedded.client_opened();
                 }
                 shared
                     .phone
-                    .wait(async move { embedded.resume().await })
-                    .ok_or_else(|| BridgeError::from(STOPPED))?;
-            }
-            Lifecycle::Woken => {
-                shared
-                    .phone
-                    .wait(async move { embedded.resume().await })
+                    .wait(async move {
+                        embedded.resume().await;
+                        app_runtime::previews_resume();
+                    })
                     .ok_or_else(|| BridgeError::from(STOPPED))?;
             }
             Lifecycle::Background => {
@@ -1006,6 +1058,7 @@ impl AmuxRuntime {
                 shared
                     .phone
                     .wait(async move {
+                        app_runtime::previews_suspend();
                         embedded.suspend().await;
                         embedded.flush_analytics().await;
                         embedded.checkpoint().await
@@ -1544,13 +1597,6 @@ impl AmuxProfile {
             .flatten()
     }
 
-    pub fn toggle_family(&self, head: AgentKey) {
-        self.with_inner(|inner| {
-            inner.app.toggle_family(&head.agent);
-            inner.shared.outbox.redraw(inner.fleet, 0);
-        });
-    }
-
     pub fn filter(&self, filter: ui_view::FleetFilter) {
         self.with_inner(|inner| {
             inner.app.set_filter(filter);
@@ -1698,10 +1744,7 @@ impl AmuxProfile {
         self.start_act(async move {
             map_result(
                 installation
-                    .answer_onboarding(wire::AnswerOnboardingRequest {
-                        profile_id: id.as_bytes().to_vec(),
-                        answer: Some(answer.into()),
-                    })
+                    .answer_onboarding(answer.request(id.as_bytes().to_vec()))
                     .await
                     .map(|now| OnboardingState::from(&now)),
                 ActResult::Onboarding,
@@ -1786,13 +1829,30 @@ impl AmuxProfile {
         self.start_act(async move { map_result(embedded.roster(id), ActResult::Roster) })
     }
 
-    pub fn create_agent(&self, agent: NewAgent) -> u64 {
+    /// Starts an agent and answers the key it is made under: its chat opens
+    /// on it at once with `open_chat`, its first message drawn as sent
+    /// while the host makes it. `start_answer` answers what the host did.
+    pub fn start_agent(&self, agent: NewAgent) -> Result<AgentKey, BridgeError> {
+        let Some((app, shared)) =
+            self.with_inner(|inner| (inner.app.clone(), inner.shared.clone()))
+        else {
+            return Err(BridgeError::from(PROFILE_CLOSED));
+        };
+        let _entered = shared.handle().enter();
+        Ok(app.start_agent(agent))
+    }
+
+    /// What the host answered the start of `agent`, once it has.
+    pub fn start_answer(&self, agent: AgentKey) -> u64 {
         let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
             return 0;
         };
-        self.start_act(
-            async move { map_result(app.create_agent(&agent).await, ActResult::Started) },
-        )
+        self.start_act(async move {
+            match app.start_answer(&agent).await {
+                Some(outcome) => ActResult::Started(outcome),
+                None => ActResult::Err("no start of this agent is under way".to_owned()),
+            }
+        })
     }
 
     pub fn directories(&self, host_id: ByteKey, query: String, limit: u32) -> u64 {
@@ -1814,11 +1874,60 @@ impl AmuxProfile {
         self.start_act(async move { unit_result(app.pin_folder(&host_id, &path, pinned).await) })
     }
 
+    pub fn remove_folder(&self, host_id: ByteKey, path: String) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(async move { unit_result(app.remove_folder(&host_id, &path).await) })
+    }
+
     pub fn agent_act(&self, agent: AgentKey, act: AgentAct) -> u64 {
         let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
             return 0;
         };
         self.start_act(async move { unit_result(app.agent_act(&agent, &act).await) })
+    }
+
+    /// Where the agent's pages are previewed, when they can be.
+    pub fn preview_target(&self, agent: AgentKey) -> Option<ui_view::PreviewTarget> {
+        self.with_inner(|inner| inner.app.preview_target(&agent))
+            .flatten()
+    }
+
+    /// Every workspace id a fleet row carries, for removing previews' web
+    /// data that belongs to none; ask only once the fleet has loaded. None
+    /// once the profile has shut, when nothing is known.
+    pub fn preview_workspaces(&self) -> Option<Vec<String>> {
+        self.with_inner(|inner| inner.app.preview_workspaces())
+    }
+
+    /// Opens a preview's proxy to the device `host_id`, answered with its
+    /// port as [`ActResult::Preview`].
+    pub fn open_preview(&self, host_id: ByteKey) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(
+            async move { map_result(app.open_preview(&host_id).await, ActResult::Preview) },
+        )
+    }
+
+    /// Closes a preview's proxy.
+    pub fn close_preview(&self, preview: u64) {
+        self.with_inner(|inner| inner.app.close_preview(preview));
+    }
+
+    /// Whether a suspension cut the preview's open connections since this
+    /// was last asked; asking clears it.
+    pub fn preview_cut(&self, preview: u64) -> bool {
+        self.with_inner(|inner| inner.app.preview_cut(preview))
+            .unwrap_or(false)
+    }
+
+    /// Why the preview's last connection failed, in words for its pane.
+    pub fn preview_problem(&self, preview: u64) -> Option<app_values::PreviewProblem> {
+        self.with_inner(|inner| inner.app.preview_problem(preview))
+            .flatten()
     }
 
     pub fn delete_warning(&self, agent: AgentKey) -> u64 {
@@ -2079,16 +2188,24 @@ impl AmuxChat {
         self.start_act(|chat| async move { ActResult::PageOutcome(chat.page_older().await) })
     }
 
-    pub fn open_overview(&self, comparison: ui_view::Comparison) -> u64 {
-        self.start_act(move |chat| async move {
-            map_result(chat.open_overview(comparison).await, ActResult::Overview)
-        })
+    pub fn open_overview(&self) -> u64 {
+        self.start_act(
+            |chat| async move { map_result(chat.open_overview().await, ActResult::Overview) },
+        )
     }
 
     pub fn read_file(&self, link: ui_view::FileLink) -> u64 {
         self.start_act(
             move |chat| async move { map_result(chat.file(&link).await, ActResult::File) },
         )
+    }
+
+    /// A file a page opened from the chat asked for, by its absolute path
+    /// on the agent's device, answered as [`ActResult::PageFile`].
+    pub fn page_file(&self, path: String) -> u64 {
+        self.start_act(move |chat| async move {
+            map_result(chat.page_file(&path).await, ActResult::PageFile)
+        })
     }
 
     pub fn open_review(&self, base_branch: Option<String>, refresh: bool) -> u64 {

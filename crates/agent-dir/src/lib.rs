@@ -251,7 +251,8 @@ mod tests {
     }
 
     /// Serves `dir`'s `private/agent.sock` from this process, accepting
-    /// and dropping every connection, until the runtime drops.
+    /// every connection and keeping it, as an agent does, until the runtime
+    /// drops: macOS does not name the server of a connection it has closed.
     fn serve_agent_socket(dir: &Path) -> tokio::runtime::Runtime {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
@@ -264,8 +265,9 @@ mod tests {
             local_socket::LocalListener::bind(&agent_sock::path(dir)).unwrap()
         };
         runtime.spawn(async move {
+            let mut held = Vec::new();
             while let Ok(stream) = listener.accept().await {
-                drop(stream);
+                held.push(stream);
             }
         });
         runtime

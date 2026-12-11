@@ -20,6 +20,7 @@ import sh.amux.appvalues.TerminalCopyOf
 import sh.amux.appvalues.TerminalLink
 import sh.amux.appvalues.TerminalLinkKind
 import sh.amux.appvalues.TerminalOutcome
+import sh.amux.core.runtime.Bridge
 import sh.amux.core.runtime.StoreBundle
 import sh.amux.core.runtime.TerminalSessionState
 import sh.amux.core.runtime.failureDescription
@@ -107,7 +108,7 @@ internal fun TerminalRoute(
             failure = state.failure ?: lease?.exceptionOrNull()?.failureDescription,
             notice = notice,
         ),
-        callbacks = remember(session, model, router, context, agent) {
+        callbacks = remember(session, model, stores, router, context, agent) {
             TerminalCallbacks(
                 onBack = { router.pop() },
                 onSize = { cols, rows ->
@@ -140,9 +141,16 @@ internal fun TerminalRoute(
                 },
                 onOpenLink = { link ->
                     when (link.kind) {
-                        TerminalLinkKind.URL ->
-                            OpenableLink.parse(link.target)?.let { ShellPlatform.openExternalLink(context, it) }
-                        TerminalLinkKind.PATH -> router.push(Route.File(agent, link.file()))
+                        // A server's own address opens in the agent's preview, as a chat's link does.
+                        TerminalLinkKind.URL -> {
+                            val preview = PreviewEntry.forLink(link.target, stores.previewTarget(agent), Bridge::previewLink)
+                            if (preview != null) {
+                                router.push(Route.Browser(agent, preview))
+                            } else {
+                                OpenableLink.parse(link.target)?.let { ShellPlatform.openExternalLink(context, it) }
+                            }
+                        }
+                        TerminalLinkKind.PATH -> router.push(PreviewEntry.fileRoute(agent, link.file()))
                     }
                 },
                 onOpenTerminal = { id -> open(id, false) },

@@ -1,0 +1,9 @@
+shell |  |  | 0,0,411,923
+browser | Back, site, More, Back a Page, Forward a Page, Reload |  | 0,0,411,923
+browser.back | Back |  | 8,66,40,40
+browser.address | site | localhost:41873 | 56,62,299,48
+browser.more | More |  | 363,66,40,40
+browser.page |  |  | 0,120,411,722
+browser.goBack | Back a Page |  | 75,851,40,40 (disabled)
+browser.goForward | Forward a Page |  | 186,851,40,40 (disabled)
+browser.reload | Reload |  | 297,851,40,40

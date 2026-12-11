@@ -34,17 +34,21 @@ final class SetupWalk: XCTestCase {
         let model = AppModel()
         await model.start()
         XCTAssertEqual(model.phase, .attached)
-        try await until("setting up opens at pairing") {
-            model.setup?.step == .pairPhone && model.settings != nil
+        try await until("setting up opens at Welcome") {
+            model.setup?.step == .welcome && model.settings != nil
         }
         let setup = try XCTUnwrap(model.setup)
         XCTAssertNotNil(model.settings?.startAtLogin, "a supervised install can start at login")
 
-        // The app's own window, up for the whole walk: the pairing screen
-        // opens a real window from the daemon as it appears, with its PIN
-        // and a QR code that reads back as the daemon's link.
+        // The app's own window, up for the whole walk: Welcome, then the
+        // pairing screen, which opens a real window from the daemon as it
+        // appears, with its PIN and a QR code that reads back as the
+        // daemon's link.
         let stage = Stage(AppWindow(model: model))
         defer { stage.close() }
+        _ = try await drawn(stage)
+        setup.confirmWelcome()
+        try await until("pairing after Welcome") { setup.step == .pairPhone }
         try await until("the pairing window") { setup.pairing.window != nil }
         let window = try XCTUnwrap(setup.pairing.window)
         XCTAssertEqual(window.pin.count, 6)
@@ -76,21 +80,27 @@ final class SetupWalk: XCTestCase {
             setup.choices.repositories.map { URL(filePath: $0.path).lastPathComponent }, ["website", "amux"],
             "where Claude Code and Codex ran, newest first")
 
+        // Picked through a link, a folder already listed is the same one.
+        let website = try XCTUnwrap(setup.choices.repositories.first)
+        let link = daemon.dir.appending(path: "linked")
+        try FileManager.default.createSymbolicLink(
+            at: link, withDestinationURL: URL(filePath: website.path))
+        setup.choices.repositories[0].ticked = false
+        setup.add(link)
+        XCTAssertEqual(setup.choices.repositories.count, 2)
+        XCTAssertEqual(setup.choices.repositories.first?.ticked, true)
+
         setup.later()
-        XCTAssertEqual(setup.step, .improve)
-        setup.later()
-        XCTAssertEqual(setup.step, .firstAgent)
-        setup.later()
-        XCTAssertNil(setup.step)
+        XCTAssertNil(setup.step, "the first agent is home's card, never a screen")
 
         // Everything skipped is offered again on the main window.
         try await until("the last skip kept") {
-            setup.state?.steps.contains { $0.step == .firstAgent && $0.state == .skipped } ?? false
+            setup.state?.steps.contains { $0.step == .repositories && $0.state == .skipped } ?? false
         }
         // No phone really paired, so the daemon still counts pairing as
-        // needed beside the five skipped.
+        // needed beside the three skipped; Welcome was answered.
         XCTAssertEqual(
-            setup.toFinish, 6,
+            setup.toFinish, 4,
             "\(setup.state?.steps.map { "\($0.step):\($0.state)" } ?? [])")
         setup.finishSettingUp()
         XCTAssertEqual(setup.step, .pairPhone, "finishing starts at the first step skipped")

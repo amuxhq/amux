@@ -1,7 +1,6 @@
 import AmuxCore
 import AmuxDesign
 import AmuxWords
-import QuickLook
 import SwiftUI
 
 /// Who a chat is with and where it runs, from the fleet: the header paints
@@ -10,6 +9,10 @@ public struct ChatSubject: Equatable, Sendable {
     public let name: String
     public let host: String
     public let directory: String
+    /// Where it works, as its fleet card says it (`FleetCard.placeAndDevice`):
+    /// "amux", or "amux · Studio" when the fleet spans devices. Empty until
+    /// the fleet has its card.
+    public let cardPlace: String
     /// The branch its directory has checked out, when it is in a repository.
     public let branch: String?
     /// How this phone reaches the agent's host.
@@ -40,16 +43,22 @@ public struct ChatSubject: Equatable, Sendable {
     public let settle: SettleWarning?
     /// Its program's name, as its host lists it.
     public let provider: String
+    /// The device its pages preview on, through amux; nil when they
+    /// cannot be.
+    public let previewDevice: String?
 
     public init(
-        name: String, host: String, directory: String, branch: String? = nil, reach: Reach,
+        name: String, host: String, directory: String, cardPlace: String = "",
+        branch: String? = nil, reach: Reach,
         connecting: Bool = false, descendants: Int = 0, backgroundJobs: Int = 0, closeHeld: Bool = false,
         filing: Filing = .open, topLevel: Bool = true,
-        native: Bool = false, settle: SettleWarning? = nil, provider: String = ""
+        native: Bool = false, settle: SettleWarning? = nil, provider: String = "", previewDevice: String? = nil
     ) {
+        self.previewDevice = previewDevice
         self.name = name
         self.host = host
         self.directory = directory
+        self.cardPlace = cardPlace
         self.branch = branch
         self.reach = reach
         self.connecting = connecting
@@ -65,23 +74,22 @@ public struct ChatSubject: Equatable, Sendable {
 
     public var reachable: Bool { reach.online }
 
-    /// "~/s/amux · Studio", or why the host cannot be reached.
+    /// The card's place; the device alone before the fleet has the card.
+    private var located: String {
+        cardPlace.isEmpty ? PlaceNames.host(host) : cardPlace
+    }
+
+    /// "amux", "amux · Studio" when the fleet spans devices, or why the
+    /// host cannot be reached.
     public var place: String {
-        if connecting { return PlaceNames.place(host: host.isEmpty ? nil : host, directory: directory) }
+        if connecting { return located }
         switch reach {
-        case .online:
-            return PlaceNames.place(host: host.isEmpty ? nil : host, directory: directory)
+        case .online: return located
         case .offline(.revoked): return String(localized: "\(host) · unpaired this phone")
         case .offline(.signedOut): return String(localized: "\(host) · this phone is signed out")
         case .away: return String(localized: "\(host) · away on the free plan")
         case .offline(.plain): return String(localized: "\(host) · away")
         }
-    }
-
-    /// "refactor-auth/studio": what another agent, a script or a terminal
-    /// writes to reach this one.
-    public var address: String {
-        [name, host.isEmpty ? nil : host.lowercased()].compactMap { $0 }.joined(separator: "/")
     }
 }
 
@@ -106,11 +114,15 @@ public enum ChatAction: Equatable, Sendable {
     /// Deletes it, agreeing to lose the uncommitted changes its confirmation
     /// named.
     case deleteDiscardingChanges
-    case copyAddress
     /// A parent or child in this chat's family.
     case open(AgentKey)
     /// A file the agent named, or one a step read or changed.
     case openFile(FileLink)
+    /// A web link in the chat: a page of the agent's machine opens in a
+    /// browser page, anything else in the system's browser.
+    case openWeb(URL)
+    /// A web link opened as a preview as it is written, from its menu.
+    case openAsPreview(URL)
     /// The agent's uncommitted changes, from the header's changes chip.
     case review
     /// The workspace's terminals, from the header's menu.
@@ -292,7 +304,7 @@ public struct ChatScreen: View {
         .environment(\.attachmentAccess, AttachmentAccess(
             bytes: model.bytes(of:), failed: model.fetchFailed(of:), open: model.open(attachment:),
             openRound: model.open(round:)))
-        .quickLookPreview(Binding(get: { model.opened }, set: { model.opened = $0 }))
+        .attachmentPreview(Binding(get: { model.opened }, set: { model.opened = $0 }))
         // The system's own way back, chevron alone: its edge swipe moves the
         // page with the finger and can be changed mid-way, as every pushed
         // page's does.
@@ -404,14 +416,6 @@ public struct ChatScreen: View {
         return subject.place
     }
 
-    /// The place line is a path unless it states why the chat cannot be reached; a path keeps
-    /// its ends and a sentence keeps its opening words.
-    private var placeIsPath: Bool {
-        if detached, subject.reachable { return false }
-        if !subject.reachable && !subject.connecting { return false }
-        return true
-    }
-
     /// The system's bar, as Slack and Messages use it: the system's way
     /// back in a circle, who the chat is with in a pill beside it, and the
     /// chat's own actions — its changes when it has any, and the menu —
@@ -419,14 +423,15 @@ public struct ChatScreen: View {
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
         if page.open {
+            // Stands in for the system's way back, so it sits on glass of its
+            // own as that does: without the spacer the bar set it and the
+            // title on one pill, and they read as one control.
             ToolbarItem(placement: .topBarLeading) {
-                Button { closePage() } label: {
-                    Icon(.chevronLeft, size: 22, fixed: true)
-                        .frame(width: 36, height: 36)
-                }
-                .accessibilityLabel(String(localized: "Back to the chat"))
-                .identified("chat.page.back", label: String(localized: "Back to the chat"))
+                BarButton(
+                    .chevronLeft, label: String(localized: "Back to the chat"),
+                    identifier: "chat.page.back", action: closePage)
             }
+            ToolbarSpacer(.fixed, placement: .topBarLeading)
         }
         ToolbarItem(placement: .topBarLeading) {
             title
@@ -467,7 +472,7 @@ public struct ChatScreen: View {
                         .designFont(.caption, design)
                         .foregroundStyle(design.inkMuted.color)
                         .lineLimit(1)
-                        .truncationMode(placeIsPath ? .middle : .tail)
+                        .truncationMode(.tail)
                 }
             }
             // The bar does not grow with the text: past the largest ordinary
@@ -511,9 +516,7 @@ public struct ChatScreen: View {
         .accessibilityLabel(ChatWords.changes(
             files: Int(changes.files), added: changes.added, removed: changes.removed))
         .accessibilityHint("Opens the review")
-        .identified(
-            "chat.changes", label: "+\(changes.added) \u{2212}\(changes.removed)",
-            value: model.comparison.rawValue)
+        .identified("chat.changes", label: "+\(changes.added) \u{2212}\(changes.removed)")
     }
 
     /// What closing would cut short, when anything.
@@ -554,11 +557,6 @@ public struct ChatScreen: View {
                 Button { choose { actions(.terminal) } } label: { Label("Terminal", icon: .terminal) }
             }
             Button { choose { showing = .rename } } label: { Label("Rename", icon: .pencil) }
-            if !subject.native {
-                Button { choose { actions(.copyAddress) } } label: {
-                    Label("Copy Address", icon: .copy)
-                }
-            }
             if subject.topLevel && !closed {
                 if subject.filing == .pinned {
                     Button { choose { actions(.unpin) } } label: { Label("Unpin", icon: .pinOff) }
@@ -617,7 +615,10 @@ public struct ChatScreen: View {
     private var feed: some View {
         TranscriptList(
             model: model, notices: notices, landings: landings,
-            openAgent: { actions(.open($0)) }, openFile: { actions(.openFile($0)) })
+            openAgent: { actions(.open($0)) }, openFile: { actions(.openFile($0)) },
+            links: WebLinks(
+                open: { actions(.openWeb($0)) }, previewDevice: subject.previewDevice,
+                openAsPreview: { actions(.openAsPreview($0)) }))
             .environment(\.chatHost, subject.host)
     }
 

@@ -29,6 +29,8 @@ mod live;
 mod markdown;
 mod onboarding;
 mod overview;
+mod page_file;
+mod preview;
 mod repository;
 mod review_page;
 mod rows;
@@ -69,10 +71,10 @@ pub use feed::{
 pub use file_link::{FileLink, file_path};
 pub use file_page::{FileBody, FilePage, file_page};
 pub use fleet::{
-    ActivityLine, ExitCause, FamilyHeader, FleetCard, FleetFilter, FleetOnly, FleetRow,
-    FleetSection, FleetView, HostGroup, LoudMember, Offline, Reach, RowState, SecondLine,
-    SectionKind, SessionLine, SettleTurn, SettleWarning, devices, family_header, fleet_card,
-    fleet_view, host_group, matches, reach, session_line, settle_warning,
+    ExitCause, FamilyHeader, FleetCard, FleetFilter, FleetOnly, FleetRow, FleetSection, FleetView,
+    HostGroup, LastStep, Offline, Reach, RowState, SecondLine, SectionKind, SessionLine,
+    SettleTurn, SettleWarning, devices, family_header, fleet_card, fleet_view, host_group, matches,
+    reach, session_line, settle_warning,
 };
 pub use form::{
     FieldProblem, FormField, FormFieldKind, FormProblem, FormValue, form_answer, form_fields,
@@ -84,11 +86,19 @@ pub use markdown::{
     GALLERY, InlineRun, Markdown, ProseBlock, ProseItem, TableAlign, gallery, inline_runs,
     runs_text,
 };
-pub use onboarding::{OnboardingView, SetupRun, SetupStep, next_step, onboarding_view, step_open};
+pub use onboarding::{
+    CANT_FIND_AFTER, HomeCard, OnboardingView, SetupOrder, SetupRun, SetupStep, home_cards,
+    next_step, onboarding_view, recent_chats_in, setup_order, setup_part, started_from, step_open,
+};
 pub use overview::{
-    ChangeTotals, ChangedFile, Changes, Comparison, FileStatus, Folder, JobRow, JobStop, Overview,
-    ServerView, TaskLine, TaskMark, TasksView, UsageLabel, UsageView, UsageWindowView, changes,
+    ChangeTotals, ChangedFile, Changes, FileStatus, Folder, JobRow, JobStop, Overview, ServerView,
+    TaskLine, TaskMark, TasksView, UsageLabel, UsageView, UsageWindowView, change_totals, changes,
     lists_changes, overview, usage_windows,
+};
+pub use page_file::{opens_as_page, page_mime, page_path, page_url};
+pub use preview::{
+    PreviewTarget, TypedAddress, preview_link, preview_target, preview_workspaces, shown_address,
+    typed_address,
 };
 pub use repository::{REPOSITORY_COLOURS, REPOSITORY_TINTS, Repository};
 pub use review_page::*;

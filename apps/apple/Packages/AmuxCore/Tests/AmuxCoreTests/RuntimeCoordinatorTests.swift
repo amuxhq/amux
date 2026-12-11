@@ -206,6 +206,26 @@ final class RuntimeCoordinatorTests: XCTestCase {
         }
     }
 
+    /// The app is put away with a preview's connection open and opened again
+    /// within the wait that keeps it: nothing is suspended, and the runtime
+    /// answers all along, the wait never holding its queue.
+    func testComingBackWhileAPreviewIsHeldSuspendsNothing() async throws {
+        let (coordinator, phone, host) = try await phoneLinkedToADesk()
+        defer { coordinator.stop() }
+        coordinator.previewsOpen = { true }
+        coordinator.setActive(false)
+        let suspending = Task { await coordinator.suspending() }
+        guard case .success = await phone.directories(hostId: host.bytes, query: "", limit: 1) else {
+            return XCTFail("the runtime did not answer during the wait")
+        }
+        coordinator.setActive(true)
+        await suspending.value
+
+        XCTAssertEqual(coordinator.fedLifecycles?.last, .foreground)
+        XCTAssertFalse(coordinator.fedLifecycles?.contains(.suspending) ?? true, "the runtime was suspended in front of somebody")
+        XCTAssertTrue(online(coordinator, host), "the desk's link closed")
+    }
+
     /// A push that ends in the background suspends the runtime, as the
     /// system is about to suspend the app; somebody opening the app just
     /// after still finds every link dialled again.

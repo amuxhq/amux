@@ -2181,6 +2181,7 @@ mod tests {
             secret: [7; 32],
             port: 5000,
             addrs: vec![[192, 168, 1, 24].into(), [100, 64, 0, 1].into()],
+            name: "desk".to_owned(),
         };
         let link = node::qr_link("http://127.0.0.1:9", &invitation);
         let rewritten = gated_link(&link, "127.0.0.1:6000").unwrap();

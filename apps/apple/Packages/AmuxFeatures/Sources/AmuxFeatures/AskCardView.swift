@@ -567,6 +567,7 @@ private struct AskBodyView: View {
             .designFont(.detail, design)
             .foregroundStyle(design.inkMuted.color)
             .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
     }
 
     /// One thing an access request asks for, on its own line.
@@ -1353,6 +1354,7 @@ struct QuestionCard: View {
             .designFont(.body, design)
             .foregroundStyle(design.ink.color)
             .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
             .identified("ask.question", label: ProseText.plain(question.questionRuns))
         if let shown = previewed(question, at: index) {
             let option = question.options[shown]

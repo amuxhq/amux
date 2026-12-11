@@ -12,12 +12,13 @@
     <string name="chat_menu_overview">Agent Info</string>
     <string name="chat_selection_reply">Reply</string>
     <string name="chat_selection_copy_message">Copy Message</string>
+    <!-- A selection in a message holding a link: open the link in the agent's preview, on its workspace's device. -->
+    <string name="chat_selection_open_preview">Open as Preview on %1$s</string>
     <string name="chat_menu_settings">Settings</string>
     <string name="chat_menu_review">Review Changes</string>
     <string name="chat_menu_pin">Pin</string>
     <string name="chat_menu_unpin">Unpin</string>
     <string name="chat_menu_rename">Rename</string>
-    <string name="chat_menu_copy_address">Copy Address</string>
     <string name="chat_menu_settle">Settle</string>
     <string name="chat_menu_unsettle">Un-settle</string>
     <string name="chat_menu_cancel_stop">Cancel Stop</string>

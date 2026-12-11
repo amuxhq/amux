@@ -214,6 +214,16 @@ impl Workspaces {
         }
     }
 
+    /// Whether `folder` (canonical) is in a workspace amux made for an
+    /// agent: one this host made, by either backend, or any under the
+    /// installation's worktrees, the old path's included, which mark none.
+    pub fn made_by_amux(&self, folder: &Path) -> bool {
+        self.git.holds(folder)
+            || folder
+                .to_str()
+                .is_some_and(|text| self.resolve(text).made_here)
+    }
+
     /// Every workspace this host made, of every kind.
     pub fn owned(&self) -> Vec<Key> {
         let owned = self.git.owned();

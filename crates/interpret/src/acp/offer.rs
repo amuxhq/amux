@@ -150,6 +150,8 @@ fn session_less(meta: Meta) -> Catalogue {
     let current = state
         .as_ref()
         .and_then(|state| state.current_model_id.clone());
+    // The model a session-less agent names as current is the one its
+    // sessions start on: its own default.
     let models: Vec<OfferedModel> = state
         .map(|state| state.available_models)
         .unwrap_or_default()
@@ -157,6 +159,7 @@ fn session_less(meta: Meta) -> Catalogue {
         .map(|model| {
             let meta = model.meta;
             OfferedModel {
+                default: current.as_ref() == Some(&model.model_id),
                 value: model.model_id,
                 display_name: model.name,
                 description: model.description.unwrap_or_default(),

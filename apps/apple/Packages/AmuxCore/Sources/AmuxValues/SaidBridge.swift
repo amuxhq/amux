@@ -77,15 +77,6 @@ private func amuxLowerWants(_ wants: AmuxPush.Wants) -> WantsData {
     }
 }
 
-extension Comparison {
-    public var rawValue: String {
-        switch self {
-        case .uncommitted: "Uncommitted"
-        case .onBranch: "OnBranch"
-        }
-    }
-}
-
 extension AgentNameProblem {
     public var rawValue: String {
         switch self {

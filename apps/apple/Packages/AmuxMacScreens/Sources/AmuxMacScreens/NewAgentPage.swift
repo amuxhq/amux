@@ -39,6 +39,9 @@ public protocol NewAgentSurface: DraftSurface {
     func isPinned(_ path: String) -> Bool
     /// Pins a folder among the host's repositories, or unpins it.
     func pin(_ directory: Directory, _ on: Bool)
+    /// Takes a folder off the host's recent ones, until an agent starts
+    /// there again.
+    func remove(_ directory: Directory)
     /// Where an agent is most likely wanted: where agents worked lately,
     /// then the repositories.
     var likely: [Directory] { get }
@@ -60,6 +63,9 @@ public protocol NewAgentSurface: DraftSurface {
     /// was asked.
     var offer: OfferState? { get }
     var settings: SettingsView? { get }
+    /// What `provider` would offer a new agent here if chosen now, for a
+    /// picker showing it before it is chosen; nil until the host has said.
+    func preview(provider: String) -> SettingsView?
     func choose(_ pick: NewAgentPick)
     var newWorktree: Bool { get set }
     var name: String { get set }
@@ -87,13 +93,30 @@ public struct NewAgentPage: View {
     @State private var room: CGFloat = 0
     @State private var widths: [Int: CGFloat] = [:]
 
-    public init(surface: any NewAgentSurface) {
+    /// Home's cards above the composer: trying it from the phone, the trial.
+    let cards: [HomeCard]
+    let dismissCard: @MainActor (HomeCard) -> Void
+    let openTrial: @MainActor () -> Void
+
+    public init(
+        surface: any NewAgentSurface, cards: [HomeCard] = [],
+        dismissCard: @escaping @MainActor (HomeCard) -> Void = { _ in },
+        openTrial: @escaping @MainActor () -> Void = {}
+    ) {
         self.surface = surface
+        self.cards = cards
+        self.dismissCard = dismissCard
+        self.openTrial = openTrial
     }
 
     public var body: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 40)
+            ForEach(cards, id: \.self) { card in
+                HomeCardView(card: card, dismiss: { dismissCard(card) }, open: openTrial)
+                    .padding(.bottom, 16)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             // Names the folder, so the page says where the work happens. The name is set in a
             // heavier weight than the words around it, so a folder called
             // "amux" reads as the folder rather than the product.
@@ -373,7 +396,7 @@ public struct NewAgentPage: View {
     }
 
     /// The provider's glyph, then the model and the effort as the chat's
-    /// composer shows them: "✳ Opus 5.5 High". The glyph always stays: the
+    /// composer shows them: "✳ Opus 5.5 high". The glyph always stays: the
     /// provider is what the agent is; the model, else the provider's name.
     /// An agent the app carries no mark for is named in the glyph's place.
     private func agentLabel(_ fit: Compaction) -> some View {
@@ -382,7 +405,7 @@ public struct NewAgentPage: View {
         if let settings = surface.settings, surface.offer == .offered {
             model = fit.model ? settings.models.first(where: \.current)?.displayName : nil
             effort = fit.effort && settings.changeable.effort
-                ? settings.efforts.first(where: \.current)?.value.capitalized : nil
+                ? settings.efforts.first(where: \.current)?.value : nil
         }
         let name = agent?.name ?? "Agent"
         let glyph = surface.provider.flatMap(ProviderMark.glyph)
@@ -483,6 +506,13 @@ public struct NewAgentPage: View {
                 .buttonStyle(ChipStyle())
                 .fixedSize()
                 .help("Start in \(PlaceNames.path(directory.path))")
+                .contextMenu {
+                    if surface.isPinned(directory.path) {
+                        Button("Remove from Repositories") { surface.pin(directory, false) }
+                    } else {
+                        Button("Remove from Recent") { surface.remove(directory) }
+                    }
+                }
             }
         }
     }
@@ -490,6 +520,105 @@ public struct NewAgentPage: View {
     /// Other folders the host was used in lately, the chosen one apart.
     private var recent: [Directory] {
         Array(surface.likely.filter { $0.path != surface.directory }.prefix(4))
+    }
+}
+
+/// A card on home above the composer, dismissed for good with its cross.
+struct HomeCardView: View {
+    let card: HomeCard
+    let dismiss: @MainActor () -> Void
+    let open: @MainActor () -> Void
+
+    var body: some View {
+        HStack(alignment: card == .trial ? .top : .center, spacing: 14) {
+            picture
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.ui(.body, weight: .semibold))
+                Text(detail)
+                    .font(.ui(.meta))
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if card == .trial {
+                    Button("See the Trial…", action: open)
+                        .buttonStyle(PillButtonStyle(small: true))
+                        .padding(.top, 6)
+                }
+            }
+            Spacer(minLength: 0)
+            Button(action: dismiss) { Icon(.x, size: 12) }
+                .buttonStyle(HoverButtonStyle())
+                .help("Dismiss")
+                .accessibilityLabel("Dismiss")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.raised))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.edge))
+    }
+
+    @ViewBuilder private var picture: some View {
+        switch card {
+        case .tryFromPhone: PhoneToTap()
+        case .trial:
+            Icon(.globe, size: 22)
+                .foregroundStyle(Palette.textSecondary)
+                .frame(width: 44, height: 44)
+                .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.well))
+        }
+    }
+
+    private var title: String {
+        switch card {
+        case .tryFromPhone(let phone): "Try it from \(phone)"
+        case .trial: "Try Pro free"
+        }
+    }
+
+    private var detail: String {
+        switch card {
+        case .tryFromPhone: "Tap + and pick a repository. The agent runs on this Mac and opens here."
+        case .trial: "Reach this Mac from any network through amux’s relay."
+        }
+    }
+}
+
+/// A phone with its + pinging: where the card says to tap.
+private struct PhoneToTap: View {
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    var body: some View {
+        TimelineView(.animation(paused: reducesMotion)) { timeline in
+            let time = timeline.date.timeIntervalSinceReferenceDate
+            // Out over most of the beat, then a rest before the next.
+            let ping = min(time.truncatingRemainder(dividingBy: 2.2) / 1.54, 1)
+            Canvas { context, _ in draw(context, ping: reducesMotion ? 1 : ping) }
+        }
+        .frame(width: 44, height: 56)
+        .accessibilityHidden(true)
+    }
+
+    private func draw(_ context: GraphicsContext, ping: Double) {
+        let ink = Palette.textSecondary
+        let bar = { (x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) in
+            Path(roundedRect: CGRect(x: x, y: y, width: width, height: height), cornerRadius: height * 0.3)
+        }
+        context.stroke(
+            Path(roundedRect: CGRect(x: 4, y: 2, width: 30, height: 50), cornerRadius: 7), with: .color(ink),
+            lineWidth: 1.6)
+        context.fill(bar(14, 5.4, 10, 2.4), with: .color(ink.opacity(0.7)))
+        context.fill(bar(9, 13, 20, 5), with: .color(ink.opacity(0.2)))
+        context.fill(bar(9, 21, 14, 5), with: .color(ink.opacity(0.12)))
+        let middle = CGPoint(x: 26, y: 43)
+        let round = { (radius: CGFloat) in
+            Path(ellipseIn: CGRect(x: middle.x - radius, y: middle.y - radius, width: 2 * radius, height: 2 * radius))
+        }
+        context.stroke(round(5 + 7 * ping), with: .color(Palette.text.opacity(0.7 * (1 - ping))), lineWidth: 1.2)
+        context.fill(round(5), with: .color(Palette.text))
+        var plus = Path()
+        plus.addLines([CGPoint(x: middle.x, y: middle.y - 2.4), CGPoint(x: middle.x, y: middle.y + 2.4)])
+        plus.addLines([CGPoint(x: middle.x - 2.4, y: middle.y), CGPoint(x: middle.x + 2.4, y: middle.y)])
+        context.stroke(
+            plus, with: .color(Palette.content), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
     }
 }
 
@@ -522,6 +651,7 @@ public struct AgentPicker: View {
             },
             provider: surface.provider,
             settings: surface.offer == .offered ? surface.settings : nil,
+            preview: { surface.preview(provider: $0) },
             chooseProvider: { surface.choose(provider: $0) },
             chooseModel: { surface.choose(.model($0)) },
             chooseEffort: { surface.choose(.effort($0)) },
@@ -692,7 +822,8 @@ public struct DirectoryChooser: View {
                 surface.choose(directory: directory.path)
                 done()
             },
-            pin: { surface.pin(directory, $0) })
+            pin: { surface.pin(directory, $0) },
+            remove: { surface.remove(directory) })
     }
 
     private func message(_ text: String) -> some View {
@@ -704,7 +835,8 @@ public struct DirectoryChooser: View {
 }
 
 /// One folder in the chooser: a click starts there; under the pointer a pin
-/// keeps it among the computer's repositories, or lets it go.
+/// keeps it among the computer's repositories, or lets it go, and a cross
+/// takes one that is not kept off the list.
 private struct DirectoryRow: View {
     let directory: Directory
     /// Where the arrows have got to.
@@ -713,6 +845,7 @@ private struct DirectoryRow: View {
     let pinned: Bool
     let choose: () -> Void
     let pin: (Bool) -> Void
+    let remove: () -> Void
     @State private var hovering = false
 
     var body: some View {
@@ -736,10 +869,15 @@ private struct DirectoryRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            BarButton(
-                symbol: pinned ? .pinOff : .pin,
-                help: pinned ? "Remove from repositories" : "Keep in repositories", size: 14
-            ) { pin(!pinned) }
+            HStack(spacing: 0) {
+                if !pinned {
+                    BarButton(symbol: .x, help: "Remove from recent", size: 14, action: remove)
+                }
+                BarButton(
+                    symbol: pinned ? .pinOff : .pin,
+                    help: pinned ? "Remove from repositories" : "Keep in repositories", size: 14
+                ) { pin(!pinned) }
+            }
             .opacity(hovering ? 1 : 0)
             // Unseen, it takes no clicks: a press there is the row's.
             .allowsHitTesting(hovering)

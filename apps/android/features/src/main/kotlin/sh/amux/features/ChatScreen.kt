@@ -2,6 +2,7 @@ package sh.amux.features
 
 import sh.amux.appvalues.Draft
 import sh.amux.words.EMPTY_DRAFT
+import sh.amux.words.PlaceNames
 import sh.amux.words.attachments
 import sh.amux.words.draftOf
 import sh.amux.words.isBlank
@@ -85,7 +86,6 @@ import sh.amux.wire.BlobRef
 import sh.amux.wire.ChangeTotals
 import sh.amux.appvalues.ChatFrame
 import sh.amux.uiview.CommandMatch
-import sh.amux.uiview.Comparison
 import sh.amux.uistate.Composer
 import sh.amux.uistate.DeleteWarning
 import sh.amux.uiview.FamilyHeader
@@ -123,7 +123,6 @@ object ChatScreenTags {
     const val MENU_PIN: String = "chat.menu.pin"
     const val MENU_UNPIN: String = "chat.menu.unpin"
     const val MENU_RENAME: String = "chat.menu.rename"
-    const val MENU_COPY_ADDRESS: String = "chat.menu.copyAddress"
     const val MENU_SETTLE: String = "chat.menu.settle"
     const val MENU_UNSETTLE: String = "chat.menu.unsettle"
     const val MENU_CANCEL_STOP: String = "chat.menu.cancelStop"
@@ -167,6 +166,12 @@ data class ChatSubject(
     val name: String,
     val host: String = "",
     val directory: String = "",
+    /**
+     * Where it works, as its fleet card says it (`FleetCard.placeAndDevice`):
+     * "amux", or "amux · studio" when the fleet spans devices. Empty until
+     * the fleet has its card.
+     */
+    val cardPlace: String = "",
     val branch: String? = null,
     val reach: Reach = Reach.Online(RouteKind.DIRECT),
     val connecting: Boolean = false,
@@ -181,18 +186,16 @@ data class ChatSubject(
     val reachable: Boolean
         get() = reach is Reach.Online
 
-    val address: String
-        get() = listOfNotNull(
-            name.takeIf { it.isNotEmpty() },
-            host.takeIf { it.isNotEmpty() }?.lowercase(),
-        ).joinToString("/")
+    /** The card's place; the device alone before the fleet has the card. */
+    val located: String
+        get() = cardPlace.ifEmpty { PlaceNames.host(host) }
+
 
     fun toOverviewUi(): ChatSubjectUi = ChatSubjectUi(
         name = name,
         host = host,
         directory = directory,
         branch = branch,
-        address = if (native) "" else address,
     )
 }
 
@@ -220,7 +223,6 @@ data class ChatScreenState(
     val frame: ChatFrame? = null,
     val ask: AskCard? = null,
     val overview: Overview? = null,
-    val overviewChangesComparison: Comparison? = null,
     val overviewChangesLoading: Boolean = false,
     val overviewChangesError: String? = null,
     val settings: SettingsView? = null,
@@ -249,8 +251,6 @@ data class ChatScreenState(
     val canSend: Boolean = false,
     val canResume: Boolean = false,
     val notice: String? = null,
-    val comparison: Comparison = Comparison.UNCOMMITTED,
-    val comparisons: List<Comparison> = listOf(Comparison.UNCOMMITTED),
     val changes: ChangeTotals? = null,
     /** The agent's device runs terminals in its workspace for this phone. */
     val terminalsOffered: Boolean = false,
@@ -272,6 +272,8 @@ data class ChatScreenState(
     val reviewChip: ReviewChip? = null,
     /** The sent review whose round is raised over the chat. */
     val round: OpenedRound? = null,
+    /** The device the agent's workspace lives on, where its pages can be previewed; null when they cannot. */
+    val previewDevice: String? = null,
 ) {
     val arrivalsHeld: Boolean
         get() = frame?.arrivalsHeld == true
@@ -341,10 +343,11 @@ data class ChatScreenCallbacks(
     val onShareAttachment: (File) -> Unit = {},
     val onClearOpenedAttachment: () -> Unit = {},
     val onOpenLink: (OpenableLink) -> Unit = {},
+    /** Opens a web link in the agent's preview, as written, from a selection's menu. */
+    val onOpenAsPreview: (OpenableLink) -> Unit = {},
     /** Opens the page of a file the agent named, or one a step read or changed. */
     val onOpenFile: (FileLink) -> Unit = {},
     val onCopyCode: (String) -> Unit = {},
-    val onCopyAddress: (String) -> Unit = {},
     val onDraftChange: (Draft) -> Unit = {},
     val pastesAsAttachment: (String) -> Boolean = { false },
     val onSend: () -> Unit = {},
@@ -363,7 +366,6 @@ data class ChatScreenCallbacks(
     val onAskAction: (AskAction) -> Unit = {},
     val onAskDraftChange: (askKey: String, AskDraft) -> Unit = { _, _ -> },
     val askReducer: AskReducer? = null,
-    val onSelectComparison: (Comparison) -> Unit = {},
     val onRetryChangedFiles: () -> Unit = {},
     val onChangeSetting: (SettingChange) -> Unit = {},
     val onOverviewOpenChange: (Boolean) -> Unit = {},
@@ -438,7 +440,7 @@ fun ChatScreen(
 ) {
     val chatIdentity: Any = state.subject.key
         ?: state.frame?.agent
-        ?: state.subject.address.ifEmpty { state.subject.name }
+        ?: state.subject.name
 
     key(chatIdentity) {
         // The feed's running step and its last line count time on the
@@ -722,9 +724,10 @@ private fun ChatScreenContent(
             }
     }
 
-    val rowCallbacks = remember(callbacks, rowSource, state.takesReplies) {
+    val rowCallbacks = remember(callbacks, rowSource, state.takesReplies, state.previewDevice) {
         ChatRowCallbacks(
             onReply = if (state.takesReplies) callbacks.onReply else null,
+            preview = state.previewDevice?.let { device -> ChatPreview(device = device, open = callbacks.onOpenAsPreview) },
             onToggleExpand = callbacks.onToggleExpand,
             onToggleRun = callbacks.onToggleRun,
             onToggleGroup = callbacks.onToggleGroup,
@@ -802,7 +805,6 @@ private fun ChatScreenContent(
                     onPin = callbacks.onPin,
                     onUnpin = callbacks.onUnpin,
                     onOpenRename = { renameOpen = true },
-                    onCopyAddress = { callbacks.onCopyAddress(state.subject.address) },
                     onSettle = requestSettle,
                     onUnsettle = callbacks.onUnsettle,
                     onCancelSettle = callbacks.onCancelSettle,
@@ -901,13 +903,9 @@ private fun ChatScreenContent(
                 state = ChatOverviewState(
                     subject = state.subject.toOverviewUi(),
                     overview = state.overview,
-                    changesComparison = state.overviewChangesComparison,
                     changesLoading = state.overviewChangesLoading,
                     changesError = state.overviewChangesError,
                     context = state.frame?.context,
-                    comparisons = state.comparisons,
-                    comparison = state.comparison,
-                    baseBranch = state.frame?.git?.baseBranch,
                     changeTotals = state.changes,
                     family = state.family,
                     nowMs = clock.nowMs(),
@@ -915,7 +913,6 @@ private fun ChatScreenContent(
                 onAction = { action ->
                     when (action) {
                         is ChatOverviewAction.StopJob -> callbacks.onStopJob(action.key)
-                        is ChatOverviewAction.SelectComparison -> callbacks.onSelectComparison(action.comparison)
                         ChatOverviewAction.RetryChanges -> callbacks.onRetryChangedFiles()
                         ChatOverviewAction.OpenReview -> {
                             page.close()

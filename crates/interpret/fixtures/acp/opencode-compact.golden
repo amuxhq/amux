@@ -7,17 +7,17 @@ snapshot capabilities resumable images passes_unknown_commands forks
 snapshot STARTING queue=[] working_on=- at=595 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 4 recorded 3: fact Rpc "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\…
 effect session "ses_e059cbffeffemYAWJBXwlZylHW"
-effect catalogue 603d4721 models=[opencode/beam-free,opencode/big-pickle,opencode/deepseek-v4.1-flash-free,opencode/flint-40b-free,opencode/hy4-flash-free,opencode/iceman-free,opencode/longcat-2.5-free,opencode/mimo-v2.6-flash-free,opencode/nemotron-3.5-lightning-free,opencode/nemotron-3.5-super-vl-free,opencode/tidepool-alpha-free] commands=0 permissions=[] modes=[build,plan{plans else=build}]
+effect catalogue 3236c767 models=[opencode/beam-free,*opencode/big-pickle,opencode/deepseek-v4.1-flash-free,opencode/flint-40b-free,opencode/hy4-flash-free,opencode/iceman-free,opencode/longcat-2.5-free,opencode/mimo-v2.6-flash-free,opencode/nemotron-3.5-lightning-free,opencode/nemotron-3.5-super-vl-free,opencode/tidepool-alpha-free] commands=0 permissions=[] modes=[build,plan{plans else=build}]
 item boundary:1 boundary final at=999 text="" BOUNDARY_KIND_STARTED
-snapshot catalogue 603d4721
+snapshot catalogue 3236c767
 snapshot settings model=opencode/big-pickle effort=? permission=? mode=build
 snapshot IDLE queue=[] working_on=- at=999 conversation=ses_e059cbffeffemYAWJBXwlZylHW model_name="OpenCode/Big Pickle" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 5 recorded 4: input p1-1
 effect write "{\"id\":\"amux-set-1\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"model\",\"sessionId\":\"ses_e059cbffeffemYAWJBXwlZylHW\",\"value\":\"opencode/deepseek-v4.1-flash-free\"}}"
 effect reply p1-1 accepted
 ## 8 recorded 7: fact Rpc "{\"id\":\"amux-set-1\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\"ca…
-effect catalogue d549dc08 models=[opencode/beam-free{low/high/max/default},opencode/big-pickle{low/high/max/default},opencode/deepseek-v4.1-flash-free{low/high/max/default},opencode/flint-40b-free{low/high/max/default},opencode/hy4-flash-free{low/high/max/default},opencode/iceman-free{low/high/max/default},opencode/longcat-2.5-free{low/high/max/default},opencode/mimo-v2.6-flash-free{low/high/max/default},opencode/nemotron-3.5-lightning-free{low/high/max/default},opencode/nemotron-3.5-super-vl-free{low/high/max/default},opencode/tidepool-alpha-free{low/high/max/default}] commands=0 permissions=[] modes=[build,plan{plans else=build}]
-snapshot catalogue d549dc08
+effect catalogue 8c52bbbb models=[opencode/beam-free{low/high/max/default},*opencode/big-pickle{low/high/max/default},opencode/deepseek-v4.1-flash-free{low/high/max/default},opencode/flint-40b-free{low/high/max/default},opencode/hy4-flash-free{low/high/max/default},opencode/iceman-free{low/high/max/default},opencode/longcat-2.5-free{low/high/max/default},opencode/mimo-v2.6-flash-free{low/high/max/default},opencode/nemotron-3.5-lightning-free{low/high/max/default},opencode/nemotron-3.5-super-vl-free{low/high/max/default},opencode/tidepool-alpha-free{low/high/max/default}] commands=0 permissions=[] modes=[build,plan{plans else=build}]
+snapshot catalogue 8c52bbbb
 snapshot settings model=opencode/deepseek-v4.1-flash-free effort=low permission=? mode=build
 snapshot IDLE queue=[] working_on=- at=1001 conversation=ses_e059cbffeffemYAWJBXwlZylHW model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 9 recorded 8: input p1-2
@@ -27,8 +27,8 @@ item prompt:70312d32 prompt final input=p1-2 at=1001 text="Reply with exactly th
 snapshot WORKING queue=[] working_on=- at=1001 conversation=ses_e059cbffeffemYAWJBXwlZylHW model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 turn 1 open at=1001 opened_by=[prompt:70312d32]
 ## 10 recorded 9: fact Rpc method=session/update
-effect catalogue 742c8eb4 models=[opencode/beam-free{low/high/max/default},opencode/big-pickle{low/high/max/default},opencode/deepseek-v4.1-flash-free{low/high/max/default},opencode/flint-40b-free{low/high/max/default},opencode/hy4-flash-free{low/high/max/default},opencode/iceman-free{low/high/max/default},opencode/longcat-2.5-free{low/high/max/default},opencode/mimo-v2.6-flash-free{low/high/max/default},opencode/nemotron-3.5-lightning-free{low/high/max/default},opencode/nemotron-3.5-super-vl-free{low/high/max/default},opencode/tidepool-alpha-free{low/high/max/default}] commands=23 permissions=[] modes=[build,plan{plans else=build}]
-snapshot catalogue 742c8eb4
+effect catalogue e5cb54d0 models=[opencode/beam-free{low/high/max/default},*opencode/big-pickle{low/high/max/default},opencode/deepseek-v4.1-flash-free{low/high/max/default},opencode/flint-40b-free{low/high/max/default},opencode/hy4-flash-free{low/high/max/default},opencode/iceman-free{low/high/max/default},opencode/longcat-2.5-free{low/high/max/default},opencode/mimo-v2.6-flash-free{low/high/max/default},opencode/nemotron-3.5-lightning-free{low/high/max/default},opencode/nemotron-3.5-super-vl-free{low/high/max/default},opencode/tidepool-alpha-free{low/high/max/default}] commands=23 permissions=[] modes=[build,plan{plans else=build}]
+snapshot catalogue e5cb54d0
 snapshot WORKING queue=[] working_on=- at=1001 conversation=ses_e059cbffeffemYAWJBXwlZylHW model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 12 recorded 11: fact Rpc method=session/update
 item message:1 message open at=2558 text="one" turn=1

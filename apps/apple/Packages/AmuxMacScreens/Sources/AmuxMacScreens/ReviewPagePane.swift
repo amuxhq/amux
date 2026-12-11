@@ -777,8 +777,8 @@ private struct CodeLineRow: View {
     @State private var hovering = false
 
     var body: some View {
-        // Wrapped, never cut, hanging under its own indent, as a diff's
-        // lines are in an ask card (`PatchText`).
+        // One line each, cut where the pane ends: wrapped code reads as
+        // new lines of the file.
         let (indent, code) = PatchText.split(line.text)
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(line.oldLine.map(String.init) ?? "")
@@ -789,7 +789,8 @@ private struct CodeLineRow: View {
             Text(sign).frame(width: 16).foregroundStyle(signTint)
             if !indent.isEmpty { Text(indent).fixedSize() }
             Text(Self.code(line, dropping: line.text.count - code.count))
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(1)
+                .truncationMode(.tail)
             Spacer(minLength: 0)
         }
         .foregroundStyle(line.commented ? Palette.accent : Palette.textTertiary)

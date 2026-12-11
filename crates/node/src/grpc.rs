@@ -128,7 +128,11 @@ pub(crate) fn serve_client(
         // connection outlives the abort, and a client on it is answered
         // "no longer running" by a dead runtime instead of redialling the
         // socket, where a restarted runtime may already be listening.
+        // A tunnel's upload nobody here reads holds back only itself, as on
+        // the link (`wire::experimental::TUNNEL_CONNECTION_WINDOW`).
         let served = tonic::transport::Server::builder()
+            .initial_connection_window_size(wire::experimental::TUNNEL_CONNECTION_WINDOW)
+            .initial_stream_window_size(wire::experimental::TUNNEL_STREAM_WINDOW)
             .layer(crate::api::layer(&runtime, entry))
             .add_routes(routes.routes())
             .add_optional_service(admin)

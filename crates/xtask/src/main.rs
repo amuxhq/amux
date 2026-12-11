@@ -22,12 +22,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Wire structs exported directly as UniFFI records across the phone bridge.
-/// (`BlobRef` and `Git` use custom UniFFI projections in `wire/src/uniffi_bridge.rs`.)
+/// (`BlobRef` uses a custom UniFFI projection in `wire/src/uniffi_bridge.rs`.)
 const UNIFFI_RECORDS: &[&str] = &[
     "amux.v1.AgentSettings",
     "amux.v1.Catalogue",
     "amux.v1.ChangeTotals",
-    "amux.v1.Checkout",
     "amux.v1.OfferedCommand",
     "amux.v1.OfferedMode",
     "amux.v1.OfferedModel",
@@ -66,7 +65,6 @@ const VIEW_VALUES: &[&str] = &[
     "amux.v1.Filing",
     "amux.v1.Folder",
     "amux.v1.FolderKind",
-    "amux.v1.Git",
     "amux.v1.Kind",
     "amux.v1.OfferedCommand",
     "amux.v1.OfferedSkill",
@@ -126,6 +124,7 @@ const INTERNAL_PROTO_FILES: &[&str] = &[
     "amux/experimental/reviews.proto",
     "amux/experimental/suspension.proto",
     "amux/experimental/terminals.proto",
+    "amux/experimental/tunnels.proto",
     "amux/experimental/workspaces.proto",
 ];
 
@@ -232,6 +231,7 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ".amux.v1.AgentSpec.provider_env",
         ".amux.v1.Attachment.experimental",
         ".amux.v1.DeleteAgentRequest.experimental",
+        ".amux.v1.HostEntry.experimental",
         ".amux.v1.Prompt.experimental",
         ".amux.v1.PromptSubmission.experimental",
         ".amux.v1.QueuedInput.experimental",

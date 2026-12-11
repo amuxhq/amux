@@ -1679,7 +1679,8 @@ fn offered(entry: Option<wire::HostEntry>) -> Vec<(String, wire::FolderKind)> {
 /// Where a host offers to start an agent: its repositories, in the order its
 /// person chose them, then the directories its agents ran in, newest first
 /// and still after the agents are deleted. A paired host sees the same list
-/// on the host's entry.
+/// on the host's entry, and its person can take a folder off it, until an
+/// agent starts there again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_host_offers_its_repositories_and_where_its_agents_ran_to_paired_hosts() {
     let desk = Install::new();
@@ -1764,6 +1765,42 @@ async fn a_host_offers_its_repositories_and_where_its_agents_ran_to_paired_hosts
     .await
     .unwrap();
 
+    // The laptop's own entrance, as its apps call it, addressed to the desk.
+    let origin = format!("http://{}", wire::authority(&desk_runtime.host()))
+        .parse()
+        .unwrap();
+    let mut on_desk = wire::host_service_client::HostServiceClient::with_origin(
+        laptop_daemon.registry().routes(laptop.profile).unwrap(),
+        origin,
+    );
+    on_desk
+        .remove_folder(wire::RemoveFolderRequest {
+            path: older_path.to_str().unwrap().to_owned(),
+        })
+        .await
+        .unwrap();
+    let without: Vec<_> = expected[..4].to_vec();
+    until("the laptop to see the folder go", || {
+        let offered = offered(laptop_runtime.host_entry_of(desk_runtime.host()));
+        std::future::ready(if offered == without {
+            Ok(())
+        } else {
+            Err(format!("{offered:?}"))
+        })
+    })
+    .await
+    .unwrap();
+    desk_runtime
+        .spawn(create(&older, "third", None), None)
+        .await
+        .unwrap();
+    until("an agent started there to bring it back", || {
+        offers(laptop_runtime.host_entry_of(desk_runtime.host()))
+    })
+    .await
+    .unwrap();
+
+    drop(on_desk);
     drop(link);
     kill_all(&desk_runtime).await;
     drop((desk_runtime, laptop_runtime, desk_edge, laptop_edge));

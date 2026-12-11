@@ -174,9 +174,11 @@ Agent page holds its files on the client until the agent exists, and goes
 with the start (`ui_runtime::Fleet::start`): words alone ride in the
 `CreateAgent` as its first prompt, so nothing can come between the agent and
 them; with files, the agent is created, the files stored and then the message
-sent. Whatever of it did not plainly arrive is kept as the agent's draft
-before the start returns, so the agent's chat opens with it in the composer,
-and the start says why for the client to show. `PutBlob` for another host's agent is addressed to
+sent. The agent's chat is open meanwhile, drawing the message's pictures from
+the held bytes. A file that cannot be stored keeps the message from going: the
+chat gives the message back without that file, as a prompt the agent refused,
+saying why, or keeps it as the agent's draft when no chat shows it
+([Starting an agent](CLIENT.md#starting-an-agent)). `PutBlob` for another host's agent is addressed to
 that host and carried there, since only the agent's own host writes its directory; that host holds the
 attachment limit.
 

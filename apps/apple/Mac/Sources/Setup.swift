@@ -87,9 +87,18 @@ final class Setup {
     /// This Mac's repositories already pinned when the step opened.
     private var pinned: Set<String> = []
 
-    /// The agents on this Mac when the last step opened: one that is not
-    /// among them came from the phone.
-    @ObservationIgnored private var agentsBefore: Set<AgentKey> = []
+    /// The person chose "Pair Through My Account": signing in comes next,
+    /// then pairing through the account.
+    private(set) var throughAccount = false
+    /// Long enough on the pairing screen without a phone that the way round
+    /// shows.
+    private(set) var wayRound = false
+    /// What can keep a phone from finding this Mac is open.
+    private(set) var helpOpen = false
+    @ObservationIgnored private var wayRoundTimer: Task<Void, Never>?
+    /// How long the pairing screen waits for a phone before offering the
+    /// way round: long enough that most people never see it.
+    static let cantFindAfter: Duration = .seconds(30)
     /// Why the last thing the person asked for did not happen.
     private(set) var error: String?
     /// A confirmation is on its way.
@@ -123,13 +132,25 @@ final class Setup {
     var content: SetupContent? {
         guard let step else { return nil }
         return SetupContent(
-            step: step, machineName: app.settings?.hostName,
+            step: step, order: state?.order ?? .phoneFirst, throughAccount: throughAccount,
+            wayRound: wayRound, helpOpen: helpOpen, machineName: app.settings?.hostName,
+            readiness: app.localProviders,
             canStartAtLogin: app.settings?.startAtLogin != nil, error: error, busy: busy,
             signingIn: signingIn, signInCode: app.signInCode?.userCode, accepting: accepting,
             pairing: PairingContent(
                 window: pairing.window, failed: pairing.failed, joining: pairing.joining,
                 lockedOut: pairing.lockedOut),
-            paired: paired, also: also, offering: offering ? account : nil, offer: offers.first, repositoriesLoaded: repositoriesLoaded)
+            paired: paired, also: also, offering: offering ? account : nil, offer: offers.first,
+            account: app.current?.account == nil ? nil : account,
+            repositoriesLoaded: repositoriesLoaded, recentChats: recentChats)
+    }
+
+    /// The recent chats there are to bring in from the repositories ticked
+    /// and those pinned already.
+    private var recentChats: Int {
+        guard let state else { return 0 }
+        let ticked = choices.repositories.filter(\.ticked).map(\.path)
+        return Int(Bridge.recentChats(in: ticked + pinned, setup: state))
     }
 
     /// The account this Mac is signed in to, as people know it; empty when
@@ -141,11 +162,13 @@ final class Setup {
 
     var actions: SetupActions {
         SetupActions(
-            later: later, confirmReachable: confirmReachable, confirmRepositories: confirmRepositories,
-            confirmImprove: confirmImprove, signIn: signIn, cancelSignIn: { [weak app] in app?.cancelSignIn() },
+            later: later, confirmWelcome: confirmWelcome, confirmReachable: confirmReachable,
+            confirmRepositories: confirmRepositories,
+            signIn: signIn, cancelSignIn: { [weak app] in app?.cancelSignIn() },
             declineOffer: declineOffer, newCode: newCode,
             rename: rename, addFolders: { $0.forEach(self.add) }, pairingShown: pairingShown,
-            pairingHidden: pairingHidden)
+            pairingHidden: pairingHidden, help: { self.helpOpen = $0 },
+            pairThroughAccount: pairThroughAccount)
     }
 
     // MARK: - Opening and walking
@@ -154,12 +177,18 @@ final class Setup {
     /// first step still needed; afterwards a step seen done elsewhere moves
     /// the screen on.
     func stepsMoved(_ now: OnboardingState) {
+        // The first agent a phone starts opens selected, said where it came
+        // from; only when it arrives now, not on an older one.
+        if let before = state, before.firstAgent == nil, let first = now.firstAgent,
+           let local = app.localHost
+        {
+            app.show(AgentKey(host: local, agent: Array(first.agentId)), saying: "Started from \(first.deviceName)")
+        }
         state = now
         if let step {
             let done = !open(step)
             switch step {
             case .signIn where done && !signingIn && !accepting && !offering: advance()
-            case .firstAgent where done: fleetMoved()
             default: break
             }
             return
@@ -174,7 +203,10 @@ final class Setup {
     /// "Finish Setting Up": the first step left, skipped ones included.
     func finishSettingUp() {
         guard let state, let next = Self.next(
-            in: state, after: nil, run: SetupRun(finishing: true, paired: false, phoneSignedOut: false)) else {
+            in: state, after: nil,
+            run: SetupRun(
+                finishing: true, paired: false, phoneSignedOut: false, order: state.order,
+                throughAccount: false)) else {
             return
         }
         begin(next, finishing: true)
@@ -196,9 +228,19 @@ final class Setup {
         busy = false
         answer(.shown(step))
         switch step {
+        case .welcome:
+            choices.autoReports = app.settings?.autoReports ?? false
         case .pairPhone:
-            // The screen opens the window when it appears.
-            break
+            // The screen opens the window when it appears; the way round
+            // shows if no phone has come by the time it is due.
+            helpOpen = false
+            wayRound = false
+            wayRoundTimer?.cancel()
+            wayRoundTimer = Task { [weak self] in
+                try? await Task.sleep(for: Self.cantFindAfter)
+                guard let self, !Task.isCancelled, self.step == .pairPhone else { return }
+                self.wayRound = true
+            }
         case .keepReachable:
             // Both on until the person has answered; after that, what they
             // chose.
@@ -212,16 +254,17 @@ final class Setup {
             countOffer()
         case .repositories:
             if !repositoriesLoaded { suggest() }
-        case .improve:
-            choices.autoReports = app.settings?.autoReports ?? false
         case .firstAgent:
-            agentsBefore = Set(app.localAgents)
+            break
         }
     }
 
     /// What leaving the step on screen undoes.
     private func leave() {
-        if step == .pairPhone { closePairing() }
+        if step == .pairPhone {
+            closePairing()
+            wayRoundTimer?.cancel()
+        }
         if step == .signIn && signingIn { app.cancelSignIn() }
     }
 
@@ -231,7 +274,8 @@ final class Setup {
         leave()
         let run = SetupRun(
             finishing: finishing, paired: paired != nil,
-            phoneSignedOut: paired != nil && phoneSignedIn != true)
+            phoneSignedOut: paired != nil && phoneSignedIn != true,
+            order: state?.order ?? .phoneFirst, throughAccount: throughAccount)
         if let next = state.flatMap({ Self.next(in: $0, after: step, run: run) }) {
             enter(next)
             return
@@ -257,13 +301,21 @@ final class Setup {
         advance()
     }
 
-    /// Setting up is over: the main window, with the agent the phone started
-    /// selected when there is one.
+    /// Setting up is over: the main window.
     private func home(_ agent: AgentKey?) {
         step = nil
-        if let agent {
-            let name = app.agents.first { $0.agent == agent }?.name ?? ""
-            app.show(agent, saying: name.isEmpty ? "Here’s your first agent." : "Here’s your first agent: \(name)")
+        throughAccount = false
+        if let agent { app.show(agent, saying: "") }
+    }
+
+    /// "Pair Through My Account": sign in first when this Mac is not, then
+    /// pairing again, this time through the account.
+    func pairThroughAccount() {
+        guard step == .pairPhone else { return }
+        throughAccount = true
+        helpOpen = false
+        if open(.signIn) {
+            advance()
         }
     }
 
@@ -283,7 +335,7 @@ final class Setup {
         await pairingCalls?.value
     }
 
-    private func answer(_ answer: OnboardingAnswer) {
+    func answer(_ answer: OnboardingAnswer) {
         let profile = profile
         Task {
             if case .failure(let error) = await profile.answerOnboarding(answer) {
@@ -321,14 +373,14 @@ final class Setup {
         }
     }
 
-    /// Continue on "Keep it connected".
+    /// Continue on the keep-reachable step.
     func confirmReachable() {
         let canStart = app.settings?.startAtLogin != nil
         confirm(.with(startAtLogin: canStart ? choices.startAtLogin : nil, keepAwake: choices.keepAwake))
     }
 
-    /// Continue on "Help improve amux".
-    func confirmImprove() {
+    /// Get Started on "Welcome".
+    func confirmWelcome() {
         confirm(.with(autoReports: choices.autoReports))
     }
 
@@ -533,16 +585,10 @@ final class Setup {
     }
 
     /// Signed in: the phone ticked is offered the account, and the screen
-    /// moves on. The browser device sign-in lands on the offer page by itself.
+    /// moves on.
     private func signedIn() {
         if choices.alsoTicked { offerAccount() }
         if step == .signIn { advance() }
-    }
-
-    /// The account service's page after signing in: the trial, the plan.
-    private func openOfferPage() {
-        let id = profile.id
-        Task { await app.openAccountPage("/offer", for: id) }
     }
 
     private func accept(_ offer: SignInOfferView) {
@@ -553,7 +599,6 @@ final class Setup {
             accepting = false
             switch answered {
             case .success(.signedIn):
-                openOfferPage()
                 if step == .signIn { advance() }
             case .success(.declined):
                 offers.removeAll { $0.hostId == offer.hostId }
@@ -597,9 +642,12 @@ final class Setup {
         }
     }
 
-    /// A folder the person picked, ticked.
+    /// A folder the person picked, ticked. Its path is the canonical one,
+    /// which the daemon counts recent chats under.
     func add(_ folder: URL) {
-        let path = folder.standardizedFileURL.path
+        let resolved = realpath(folder.path, nil)
+        defer { free(resolved) }
+        let path = resolved.map { String(cString: $0) } ?? folder.standardizedFileURL.path
         if let at = choices.repositories.firstIndex(where: { $0.path == path }) {
             choices.repositories[at].ticked = true
         } else {
@@ -615,6 +663,7 @@ final class Setup {
         error = nil
         let confirming = open(step)
         let paths = choices.repositories.filter { $0.ticked && !pinned.contains($0.path) }.map(\.path)
+        let bringIn = choices.bringIn && recentChats > 0
         Task {
             for path in paths {
                 if let failed = await app.pin(path, pinned: true) {
@@ -624,7 +673,7 @@ final class Setup {
                 }
             }
             if confirming {
-                switch await profile.answerOnboarding(.done(step)) {
+                switch await profile.answerOnboarding(.repositoriesKept(bringInRecentChats: bringIn)) {
                 case .success(let now): state = now
                 case .failure(let failed):
                     busy = false
@@ -637,13 +686,11 @@ final class Setup {
         }
     }
 
-    // MARK: - The first agent
+    // MARK: - Moves elsewhere
 
-    /// Folders found after the repositories step opened join it; and an
-    /// agent new on this Mac while the last step shows is the one the phone
-    /// started: the main window, with it selected.
-    /// The phone just paired saying whether it is signed in ends the wait
-    /// for it, and one that signed in by itself needs no offer.
+    /// Folders found after the repositories step opened join it. The phone
+    /// just paired saying whether it is signed in ends the wait for it, and
+    /// one that signed in by itself needs no offer.
     func fleetMoved() {
         if (waitingForPhone != nil && phoneSignedIn != nil)
             || (step == .signIn && offering && phoneSignedIn == true)
@@ -653,11 +700,6 @@ final class Setup {
         }
         if step == .repositories {
             suggest()
-            return
-        }
-        guard step == .firstAgent else { return }
-        if let new = app.localAgents.first(where: { !agentsBefore.contains($0) }) {
-            home(new)
         }
     }
 

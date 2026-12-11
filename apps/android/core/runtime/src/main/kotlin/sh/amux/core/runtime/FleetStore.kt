@@ -20,7 +20,6 @@ import sh.amux.words.FleetWords
 /** Delegate wired by [StoreBundle] so screens can invoke fleet actions through [FleetStore]. */
 interface FleetActions {
     fun filterFleet(filter: FleetFilter)
-    fun toggleFamily(head: AgentKey)
     suspend fun pin(agent: AgentKey): Result<Unit>
     suspend fun settle(agent: AgentKey): Result<Unit>
     suspend fun unsettle(agent: AgentKey): Result<Unit>
@@ -48,15 +47,12 @@ data class FleetState(
     val machines: List<HostView>
         get() = hosts.values.filter { !it.local }
 
-    /** Families whose members are currently expanded under their head. */
-    val expandedFamilies: Set<AgentKey>
-        get() = rows.filter { it.expanded }.map { it.card.agent }.toSet()
-
     val subtitle: String
         get() {
+            // A family stands for every member under it.
             val agents = rows
                 .filter { !it.closed }
-                .sumOf { row -> if (row.expanded) 1 else row.card.members.toInt() }
+                .sumOf { row -> row.card.members.toInt() }
             return FleetWords.subtitle(needYou = needYou, working = working, agents = agents)
         }
 
@@ -170,10 +166,6 @@ class FleetStore(
 
     fun setOnly(only: FleetOnly?) {
         setFilter(_state.value.filter.copy(only = only))
-    }
-
-    fun toggleFamily(head: AgentKey) {
-        actions?.toggleFamily(head)
     }
 
     suspend fun pin(agent: AgentKey): Result<Unit> =

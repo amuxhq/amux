@@ -112,7 +112,7 @@ public struct TerminalPane: View {
     private var bar: some View {
         HStack(spacing: 8) {
             switcher
-            if let under = header.flatMap({ TerminalWords.under($0, whole: true) }) {
+            if let under = header.flatMap({ TerminalWords.under($0) }) {
                 Text(under).font(.ui(.meta)).foregroundStyle(Palette.textTertiary)
                     .lineLimit(1).truncationMode(.head)
             }

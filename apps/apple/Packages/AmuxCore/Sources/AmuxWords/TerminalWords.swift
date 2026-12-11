@@ -60,11 +60,11 @@ public enum TerminalWords {
     }
 
     /// Beside the terminal's name: that it is out of reach, or the folder the
-    /// shell is in, its parents whole where there is room for them.
-    public static func under(_ header: TerminalHeader, whole: Bool = false) -> String? {
+    /// shell is in.
+    public static func under(_ header: TerminalHeader) -> String? {
         if !header.connected, !header.exited { return String(localized: "Reconnecting…") }
         let folder = header.item.cwd
-        return folder.isEmpty ? nil : whole ? PlaceNames.path(folder) : PlaceNames.directory(folder)
+        return folder.isEmpty ? nil : PlaceNames.path(folder)
     }
 
     /// It is drawn at another viewer's size: the device that took it last.

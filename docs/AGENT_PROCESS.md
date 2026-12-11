@@ -30,12 +30,12 @@ provider children, and how it ends.
 
 | Crate or file | What it holds |
 |---|---|
-| [`crates/agent`](../crates/agent/src/lib.rs) | The process: `run` and `main` in `lib.rs`; the driver that runs the agent core over the provider child, the sockets and the journal in `host.rs`; provider children in `provider.rs`; the facts ring in `crates/core-ring`; the tool server in `tools.rs`; the agent's end of the socket its tool server asks on in `spawns.rs`; the agent's part of a dump in `dump.rs`; directory helpers in `dir.rs` |
+| [`crates/agent`](../crates/agent/src/lib.rs) | The process: `run` and `main` in `lib.rs`; the driver that runs the agent core over the provider child, the sockets and the journal in `host.rs`; provider children in `provider.rs`; the facts ring in `crates/core-ring`; the tool server in `tools.rs`; the agent's end of the socket its tool server asks on in `spawns.rs`; the turns of a chat started outside amux, read for the agent continuing it, in `history.rs`; the agent's part of a dump in `dump.rs`; directory helpers in `dir.rs` |
 | [`crates/agent-core`](../crates/agent-core/src/lib.rs) | The lifecycle as a state machine around the interpreter: one step per input (a provider fact, a daemon dialling in or leaving, a control frame, a timer, a failed write, a job's result), asking for journal steps, provider writes, frames, timers, jobs and the exit; how the next incarnation starts from the facts ring |
 | [`crates/agent-dir`](../crates/agent-dir/src/lib.rs) | What the agent and the daemon must agree on: the file and socket names, the directory lock, the frame format on `ctl.sock` (`ctl.rs`), the socket its tool server asks the agent on, `private/agent.sock` (`agent_sock.rs`), local sockets (`local_socket/`) and the injectable clock (`clock.rs`) |
 | [`crates/journal`](../crates/journal/src/lib.rs) | The segmented, append-only journal writer and reader |
 | [`crates/interpret`](../crates/interpret/src/lib.rs) | The per-kind interpreters the process runs |
-| [`crates/amux/src/main.rs`](../crates/amux/src/main.rs) | The hidden subcommands a harness runs from the install path: `amux internal agent <dir>` and `amux internal mcp <dir>` (the tool server) |
+| [`crates/amux/src/main.rs`](../crates/amux/src/main.rs) | The hidden subcommands a harness runs from the install path: `amux internal agent <dir>`, `amux internal history <dir>` (the turns of the chat it will continue, written to its journal before its first process) and `amux internal mcp <dir>` (the tool server) |
 
 The daemon's side of the relationship is the agent registry: what to
 start, stop, kill, delete, resume or rename, and when, is decided in the

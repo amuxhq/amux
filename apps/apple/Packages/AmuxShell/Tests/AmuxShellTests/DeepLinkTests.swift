@@ -11,11 +11,12 @@ final class DeepLinkTests: XCTestCase {
     /// encoder is pinned to, so a change to how the host writes an invitation
     /// breaks here rather than on a phone that cannot read a QR code any more.
     private let link = URL(string:
-        "https://amux.sh/p#ATofnSwAAEAAgAAAAAAAAAEBAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICMp")!
+        "https://amux.sh/p#AjofnSwAAEAAgAAAAAAAAAEBAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICMpCUFkYSdzIE1hYw")!
 
     func testAPairingLinkReadsAsTheOfferTheHostWrote() throws {
         let invitation = try XCTUnwrap(PairingInvitation(link: link))
         XCTAssertEqual(invitation.host, HostId("3a1f9d2c-0000-4000-8000-000000000001"))
+        XCTAssertEqual(invitation.name, "Ada's Mac")
         // The runtime is handed the link that arrived, whole.
         XCTAssertEqual(invitation.link, link.absoluteString)
     }
@@ -25,7 +26,7 @@ final class DeepLinkTests: XCTestCase {
     /// of what a phone needs to know before it decides whether an account is
     /// required to take the invitation up.
     private let nearby = URL(string:
-        "https://amux.sh/p#ATofnSwAAEAAgAAAAAAAAAEBAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICMpwAACBA")!
+        "https://amux.sh/p#AjofnSwAAEAAgAAAAAAAAAEBAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICMpCUFkYSdzIE1hY8AAAgQ")!
 
     func testAnInvitationWithAnAddressNeedsNoAccount() throws {
         let invitation = try XCTUnwrap(PairingInvitation(link: nearby))
@@ -106,12 +107,12 @@ final class DeepLinkTests: XCTestCase {
             // Base64 that is not an invitation: JSON, as hosts once wrote.
             "https://amux.sh/p#eyJoZWxsbyI6IndvcmxkIn0",
             "https://amux.sh/p?payload=eyJoZWxsbyI6IndvcmxkIn0",
-            // An invitation of a later version.
-            "https://amux.sh/p#AjofnSwAAEAAgAAAAAAAAAEBAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICMpwAACBA",
-            // One cut short before its port ends.
-            "https://amux.sh/p#ATofnSwAAEAAgAAAAAAAAAEBAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICM",
+            // An invitation of the earlier version, which carried no name.
+            "https://amux.sh/p#ATofnSwAAEAAgAAAAAAAAAEBAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICMpwAACBA",
+            // One cut short inside its name.
+            "https://amux.sh/p#AjofnSwAAEAAgAAAAAAAAAEBAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICMpCUFkYSdz",
             // One whose last address is cut short.
-            "https://amux.sh/p#ATofnSwAAEAAgAAAAAAAAAEBAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICMpwAAC",
+            "https://amux.sh/p#AjofnSwAAEAAgAAAAAAAAAEBAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICMpCUFkYSdzIE1hYwwAAC",
             // This app's scheme, nothing it knows how to do.
             "amux://unknown",
             // A sign-in callback: the sign-in's own browser session takes it.

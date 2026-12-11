@@ -7,8 +7,9 @@ import XCTest
 /// A terminal in the Mac app, on a daemon of the test's own: opened from an
 /// agent's chat into the tool window, typed in with the keyboard, its failed
 /// command sent to the chat and read by the agent, the same shell still
-/// there after the daemon restarts under a running command, and ended by
-/// closing its tab at the prompt.
+/// there after the daemon restarts under a running command, a server's
+/// address opened from it as a page, and ended by closing its tab at the
+/// prompt.
 ///
 /// The app's window is drawn but never put on screen. With
 /// `AMUX_MAC_CAPTURES` naming a folder, what it drew is kept there as PNG
@@ -42,7 +43,7 @@ final class TerminalWalk: XCTestCase {
         let daemon = try ScratchDaemon(
             extra: """
                 [experiments]
-                enabled = ["terminals"]
+                enabled = ["terminals", "workspaces", "tunnels"]
 
                 [agents.helper]
                 name = "Helper"
@@ -73,7 +74,7 @@ final class TerminalWalk: XCTestCase {
         // Opened, it is a shell in the agent's folder, with the keyboard.
         let chat = try XCTUnwrap(model.chat).model
         try await until("the device offers terminals") { chat.terminals?.offered == true }
-        model.place.showTerminal()
+        model.place.show(.terminal)
         try await until("a prompt in the agent's folder") {
             chat.terminal?.header?.item.state == .prompt && chat.terminal?.text.contains("amux %") == true
         }
@@ -115,12 +116,33 @@ final class TerminalWalk: XCTestCase {
         XCTAssertTrue(chat.terminal?.text.contains("case two FAILED") == true, chat.terminal?.text ?? "")
         try await stage.keep("mac-terminal-after-restart")
 
+        // A server's address opens its page in a browser tab beside the
+        // terminal's.
+        try await until("the prompt") { chat.terminal?.header?.item.state == .prompt }
+        try "<!doctype html><title>Served from the terminal</title><h1>Hello</h1>\n"
+            .write(to: folder.appending(path: "index.html"), atomically: true, encoding: .utf8)
+        try press("python3 -m http.server 41877 --bind 127.0.0.1\r", in: stage)
+        try await until("the server's address") {
+            chat.terminal?.links.contains { $0.target == "http://127.0.0.1:41877/" } == true
+        }
+        let open = try XCTUnwrap(
+            grid(in: stage)?.accessibilityCustomActions()?.first { $0.name == "Open “http://127.0.0.1:41877/”" })
+        XCTAssertEqual(open.handler?(), true)
+        try await until("the served page") { model.browserTitles.values.contains("Served from the terminal") }
+        XCTAssertEqual(model.place.tabs.count, 2)
+        try await stage.keep("mac-terminal-preview")
+        model.place.select(.terminal)
+        try await until("the terminal with the page's request") {
+            self.grid(in: stage) != nil && chat.terminal?.text.contains("\"GET / HTTP/1.1\" 200") == true
+        }
+        chat.pressTerminal(.chord(character: "c", shift: false, control: true, alt: false, command: false))
+
         // Closed at its prompt, it ends, from behind another tab as well.
         try await until("the prompt") { chat.terminal?.header?.item.state == .prompt }
-        model.place.showReview()
+        model.place.show(.review)
         try await until("the review over the terminal") { chat.terminal == nil }
         chat.closeTerminal()
-        model.place.closedTerminal()
+        model.place.close(.terminal)
         try await until("no terminals left") { chat.terminals?.terminals.isEmpty == true }
     }
 
@@ -149,7 +171,6 @@ final class TerminalWalk: XCTestCase {
     }
 
     private func start(_ provider: String, in folder: URL, _ model: AppModel) async throws {
-        let stores = try XCTUnwrap(model.stores)
         model.newAgent()
         let starting = try XCTUnwrap(model.starting)
         try await until("New Agent lists \(provider)") { starting.agents.contains { $0.provider == provider } }
@@ -157,11 +178,9 @@ final class TerminalWalk: XCTestCase {
         starting.choose(directory: folder.path)
         try await until("what \(provider) offers") { starting.offer == .offered }
         starting.message = Draft(words: "Get the folder ready", attachments: [])
-        XCTAssertTrue(stores.startAgent(first: starting.message, files: starting.files))
-        try await until("\(provider) started") { stores.newAgent.created != nil }
-        let agent = try XCTUnwrap(stores.newAgent.created)
-        model.started(agent)
-        try await until("its chat") { model.chat?.frame?.agent == agent }
+        starting.start()
+        let agent = try XCTUnwrap(model.place.agent)
+        try await until("\(provider) started") { model.row(agent) != nil }
     }
 
     private func until(_ what: String, _ check: () -> Bool) async throws {

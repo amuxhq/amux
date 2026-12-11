@@ -10,8 +10,6 @@ public enum HomeAction: Equatable, Sendable {
     case open(AgentKey)
     /// List only the agents this keeps: typed words, a state or a host.
     case filter(FleetFilter)
-    /// Lists or folds away a family's members.
-    case toggleFamily(AgentKey)
     /// Done with it: stops it when live; a message resumes it.
     case close(AgentKey)
     /// Takes back a close held while the agent's host is out of reach.
@@ -445,17 +443,8 @@ public struct AgentsHome: View {
     /// The agents not closed, in one list: the pinned at the top, then the
     /// ones that need the person, then the rest.
     private var live: [FleetRow] {
-        let rows = sections.filter { $0.kind != .closed }.flatMap(\.rows)
-        var shown: [FleetRow] = []
-        var hiding = false
-        for row in rows {
-            // A hidden head takes the members listed under it.
-            if row.depth == 0 {
-                hiding = row.hiddenAtWork(showing: showsWorking, searching: filtering, open: nil)
-            }
-            if !hiding { shown.append(row) }
-        }
-        return shown
+        sections.filter { $0.kind != .closed }.flatMap(\.rows)
+            .filter { !$0.hiddenAtWork(showing: showsWorking, searching: filtering, open: nil) }
     }
 
     /// The heads at work the list can leave out, counted for the bar.
@@ -497,10 +486,6 @@ public struct AgentsHome: View {
         case .closed: model.closed?.rows ?? []
         }
     }
-
-    /// Names a machine on a row only when there is more than one to tell
-    /// apart.
-    private var namesHosts: Bool { Set(model.rows.map(\.hostName)).count > 1 }
 
     private var fleet: some View {
         let listed = self.listed
@@ -563,7 +548,7 @@ public struct AgentsHome: View {
     private func swipeable(_ row: FleetRow, last: Bool) -> some View {
         agentRow(row)
             .overlay(alignment: .bottom) {
-                if !last { rule(row) }
+                if !last { rule }
             }
             // A swipe shows its symbols alone, as Messages does: the
             // words are for VoiceOver, which reads them as the actions'.
@@ -750,38 +735,23 @@ public struct AgentsHome: View {
         return scopes
     }
 
-    /// A hairline under a row, starting where its text does.
-    private func rule(_ row: FleetRow) -> some View { rule(indent: indent(row)) }
-
     /// The list's hairline: from where a card starts to where its age
     /// ends, and fainter than a card's edge. It only says where one row
     /// stops, so it stays inside the text it divides, as a chat app's list
     /// draws it, rather than running off the screen's edge.
-    private func rule(indent: CGFloat) -> some View {
+    private var rule: some View {
         Rectangle()
             .fill(design.hairline.color.opacity(0.6))
             .frame(height: design.metrics.hairline)
-            .padding(.leading, Space.margin + indent)
-            .padding(.trailing, Space.margin)
+            .padding(.horizontal, Space.margin)
             .accessibilityHidden(true)
     }
 
-    /// Members sit in under their head, one step per level.
-    private func indent(_ row: FleetRow) -> CGFloat { CGFloat(row.depth) * AgentRowView.textInset }
-
-    /// A row, indented under its family's head, with the head's control for
-    /// listing its members under its age.
     private func agentRow(_ row: FleetRow) -> some View {
         let state = row.state
-        let heads = row.depth == 0 && row.children > 0
-        let content = AgentRowView(
-            row: row, state: state, hostShown: !namesHosts, now: model.orderedAt, leavesRoomTrailing: heads)
+        let content = AgentRowView(row: row, state: state, now: model.orderedAt)
         return openable(row, state, content)
-            .overlay(alignment: .bottomTrailing) {
-                if heads { family(row) }
-            }
-            .padding(.leading, Space.margin + indent(row))
-            .padding(.trailing, Space.margin)
+            .padding(.horizontal, Space.margin)
     }
 
     // An agent of a kind this build has no chat for is listed and not
@@ -803,48 +773,19 @@ public struct AgentsHome: View {
         }
     }
 
-    /// How many agents a head started, and the control that lists them, in
-    /// the row's trailing column under its age.
-    private func family(_ row: FleetRow) -> some View {
-        let said = row.expanded
-            ? "Hide \(row.children) started by \(row.name)"
-            : "Show \(row.children) started by \(row.name)"
-        return Button { actions(.toggleFamily(row.id)) } label: {
-            HStack(spacing: Space.xs) {
-                if row.speaksForAMember { NeedsYouDot() }
-                Text("\(row.children)")
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.inkMuted.color)
-                Icon(.chevronDown, size: 13)
-                    .foregroundStyle(design.inkFaint.color)
-                    .rotationEffect(.degrees(row.expanded ? 180 : 0))
-            }
-            .padding(.leading, Space.m)
-            .padding(.vertical, Space.m)
-            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.amuxControl)
-        .accessibilityLabel(said)
-        .identified(
-            "home.family.\(row.id)", label: said, value: row.expanded ? "expanded" : "folded")
-    }
-
     /// What a row says to somebody who cannot see it, in the order the row
     /// says it: who, what, where, how long, and what it needs.
     private func spoken(_ row: FleetRow, _ state: RowState) -> String {
         var parts = [row.name]
         if row.pinned { parts.append(String(localized: "pinned")) }
         if let said = state.spoken(machine: PlaceNames.host(row.hostName)) { parts.append(said) }
+        if row.memberAsks { parts.append(String(localized: "a subagent needs you")) }
         if let second = FleetWords.secondLine(
-            row.secondLine, provider: row.card.providerName, now: model.orderedAt,
-            backgroundJobs: row.card.backgroundJobs
+            row.secondLine, provider: row.card.providerName, now: model.orderedAt
         ) {
-            parts.append(second.text)
+            parts.append(second)
         }
-        if row.speaksForAMember { parts.append("a subagent needs you") }
-        parts.append([PlaceNames.host(row.hostName), row.workingDirectory]
-            .joined(separator: ", "))
+        parts.append(row.card.placeAndDevice)
         parts.append(row.age(at: model.orderedAt) + " ago")
         return parts.joined(separator: ", ")
     }
@@ -894,7 +835,7 @@ public struct AgentsHome: View {
             .accessibilityLabel(title)
             .accessibilityAddTraits(.isButton)
             .identified("home.settled", label: title, value: "\(section.families)")
-            rule(indent: 0)
+            rule
         }
     }
 
@@ -1241,8 +1182,8 @@ extension FleetGate {
 
 /// One agent as a card of three lines, as every client draws it
 /// (`FleetCardFace`): where it works, with its status or else its age at the
-/// right; its name; then what it is doing or asking while it is live, else
-/// its branch and device, with its provider's mark at the right.
+/// right; its name; then the agent's own words for where it stands, with
+/// its provider's mark at the right.
 ///
 /// The status is words, not a mark to learn: "Needs you" is the one loud
 /// colour on the screen, "Working 4m" counts up in the working ink, and an
@@ -1252,21 +1193,14 @@ struct AgentRowView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let row: FleetRow
     let state: RowState
-    /// Whether the device goes without saying: the list spans one.
-    let hostShown: Bool
     let now: Date
-    /// Whether a control sits over the trailing end of the third line.
-    var leavesRoomTrailing = false
-
-    /// How far a member sits in under its head, per step of depth.
-    static let textInset: CGFloat = Space.l
 
     var body: some View {
-        let face = FleetCardFace(row: row, now: now, hostShown: hostShown)
+        let face = FleetCardFace(row: row, now: now)
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 RepositoryTileView(repository: row.card.repository, native: row.native)
-                Text(verbatim: face.repository)
+                Text(verbatim: face.place)
                     .designFont(.caption, design)
                     .foregroundStyle(design.inkMuted.color)
                     .lineLimit(1)
@@ -1290,7 +1224,6 @@ struct AgentRowView: View {
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                 }
             }
-            .padding(.trailing, leavesRoomTrailing ? 40 : 0)
         }
         .padding(.vertical, Space.m)
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
@@ -1324,21 +1257,16 @@ struct AgentRowView: View {
         }
     }
 
+    /// The agent's own words; nothing when it has said nothing yet, and
+    /// the provider's mark stands alone.
     @ViewBuilder private func third(_ face: FleetCardFace) -> some View {
-        if let doing = face.doing {
-            Text(withCode(doing.text))
+        if let words = face.words {
+            Text(withCode(words.text))
                 .designFont(.detail, design)
-                .foregroundStyle(color(doing.tone))
+                .foregroundStyle(color(words.tone))
                 // What an agent is asking is worth a second line; what it
                 // is doing is a glance.
-                .lineLimit(state.needsYou || row.speaksForAMember || typeSize.isAccessibilitySize ? 2 : 1)
-                .reported("home.row.\(row.id).second")
-        } else {
-            Text(verbatim: face.place)
-                .designFont(.detail, design)
-                .foregroundStyle(design.inkMuted.color)
-                .lineLimit(1)
-                .truncationMode(.middle)
+                .lineLimit(state.needsYou || typeSize.isAccessibilitySize ? 2 : 1)
                 .reported("home.row.\(row.id).second")
         }
     }
@@ -1371,8 +1299,8 @@ struct AgentRowView: View {
             case .change(let path, let files, _) where files <= 1: path
             default: nil
             }
-        case .step(let line):
-            if case .running = line.activity.kind, let step = line.step { ChatWords.firstLine(step) } else { nil }
+        case .step(let step) where step.code:
+            ChatWords.firstLine(step.words)
         default:
             nil
         }

@@ -241,6 +241,21 @@ pub enum CarriedOutcome {
 impl CarriedCall {
     /// Writes the line for a call `host` carried.
     pub fn write(&self, host: HostId) {
+        // A tunnel is a call per TCP connection, and a page opens dozens: a
+        // line each would bury every other carried call.
+        if self.method.starts_with(wire::experimental::TUNNELS1_PATH) {
+            tracing::debug!(
+                target: TARGET,
+                %host,
+                peer = %self.peer,
+                method = %self.method,
+                outcome = %self.outcome,
+                code = self.code,
+                ms = self.ms,
+                "{CARRIED}"
+            );
+            return;
+        }
         tracing::info!(
             target: TARGET,
             %host,

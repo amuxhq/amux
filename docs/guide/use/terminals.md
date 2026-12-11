@@ -29,7 +29,8 @@ doesn't open them: you're in a terminal already.
 ## Open a terminal
 
 - **Mac:** click the terminal button at the right of the title bar, or press
-  ⌃`. It opens in the tool window, beside Review.
+  ⌃`. With the tools showing, **+** then **Terminal** opens it too. It's a
+  tab there, beside Review and your pages.
 - **iPhone and Android:** choose **Terminal** from the chat's menu.
 
 You get the workspace's terminal you used last, or a new one if there isn't
@@ -79,6 +80,16 @@ command and how it ended; add what you want to say and send. Nothing goes to
 the agent until you do.
 
 You can send a selection the same way, or the whole screen.
+
+## Open what a command prints
+
+⌘-click a web address or a file's path on the Mac, or tap it on a phone.
+
+- **An address on `localhost`** opens the page from the agent's device, in a
+  [preview](previews.md). Start a dev server in the terminal, then follow the
+  address it prints. Without previews switched on, it opens in your browser
+  like any other link.
+- **A file** opens in amux, at the line the path names.
 
 ## Hear when a command finishes
 

@@ -25,12 +25,17 @@ public enum Surface: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// What the tool window shows: the agent's review, a file it named, or a
-/// terminal in its workspace.
-public enum Tool: Sendable {
+/// A tab in the tool window.
+public enum Tool: Hashable, Sendable {
     case review
+    /// The file last opened from the chat.
     case file
+    /// The workspace's terminals, one showing at a time.
     case terminal
+    /// A browser tab, by its id; the app holds its page.
+    case browser(UUID)
+    /// The tools to open one from, as the tool window shows with no tabs.
+    case newTab
 }
 
 /// Where the window is: the surface, what is open on it, and which panes
@@ -55,18 +60,19 @@ public struct Place: Equatable, Sendable {
     /// The host open on the hosts surface, by its id's bytes.
     public var host: [UInt8]?
     public var sidebar: Bool
-    /// The right-hand tool window, with the open agent's changes and any
-    /// file opened from its chat. Each chat has its own, shut until it is
-    /// opened there, and as it was left when the chat is opened again.
-    public var changes: Bool {
+    /// The right-hand tool window is open. Each chat has its own, shut
+    /// until it is opened there, and as it was left when the chat is opened
+    /// again.
+    public var toolsOpen: Bool {
         get { tools.open }
         set { tools.open = newValue }
     }
-    /// The tab chosen there.
-    public var tool: Tool {
-        get { tools.tool }
-        set { tools.tool = newValue }
-    }
+    /// The tabs there, in the order they opened. None shows the tools to
+    /// open one from.
+    public var tabs: [Tool] { tools.tabs }
+    /// The tab showing; nil with none open.
+    public var tab: Tool? { tools.tab }
+
     private var tools: Tools {
         get { agent.flatMap { toolsOf[$0] } ?? Tools() }
         set { if let agent { toolsOf[agent] = newValue } }
@@ -75,12 +81,9 @@ public struct Place: Equatable, Sendable {
 
     private struct Tools: Equatable {
         var open = false
-        var tool = Tool.review
-        /// A terminal has a tab.
-        var terminal = false
-        /// The tool window was shut until this opened it, so closing it
-        /// shuts the window again.
-        var openedBy: Tool?
+        var tabs: [Tool] = []
+        /// One of `tabs`, while there are any.
+        var tab: Tool?
     }
 
     /// The person asked for the terminal, so it takes the keyboard once it
@@ -102,7 +105,7 @@ public struct Place: Equatable, Sendable {
 
     public init(
         surface: Surface = .agents, agent: AgentKey? = nil, settled: Bool = false, working: Bool = false,
-        host: [UInt8]? = nil, sidebar: Bool = true, changes: Bool = false
+        host: [UInt8]? = nil, sidebar: Bool = true, tool: Tool? = nil
     ) {
         self.surface = surface
         self.agent = agent
@@ -110,65 +113,56 @@ public struct Place: Equatable, Sendable {
         self.working = working
         self.host = host
         self.sidebar = sidebar
-        if changes { self.changes = true }
+        if let tool { show(tool) }
     }
 
-    /// Whether the tool window shows, for an open agent that is a provider
-    /// subagent (`native`) or not and has a `file` open or not. A provider
-    /// subagent has no folder of its own and so no changes: with no file
-    /// or terminal open the window stays shut on one.
-    public func showsTools(native: Bool, file: Bool) -> Bool {
-        changes && surface == .agents && agent != nil && (!native || file || terminal)
+    /// Whether the tool window shows.
+    public var showsTools: Bool { toolsOpen && surface == .agents && agent != nil }
+
+    /// Whether the open agent has tools to show. A provider subagent
+    /// (`native`) has no folder of its own to review, so it has them once
+    /// it can be previewed, its workspace has terminals to open, or a file
+    /// was opened from its chat.
+    public func offersTools(native: Bool, previews: Bool, terminals: Bool) -> Bool {
+        surface == .agents && agent != nil && (!native || previews || terminals || !tabs.isEmpty)
     }
 
-    /// The tool shown of those the open agent has.
-    public func shownTool(native: Bool, file: Bool) -> Tool {
-        if tool == .terminal, terminal { return .terminal }
-        if file, native || tool == .file { return .file }
-        return native && terminal ? .terminal : .review
-    }
+    /// Whether the tool window shows a terminal.
+    public var showsTerminal: Bool { showsTools && tab == .terminal }
 
-    /// Whether a terminal has a tab in the open agent's tool window.
-    public var terminal: Bool { tools.terminal }
-
-    public mutating func showReview() {
-        tool = .review
-        changes = true
-        tools.openedBy = nil
-    }
-
-    public mutating func showFile() {
-        if !changes { tools.openedBy = .file }
-        tool = .file
-        changes = true
-    }
-
-    public mutating func closedFile() { closed(.file) }
-
-    /// Shows the workspace's terminal and gives it the keyboard.
-    public mutating func showTerminal() {
-        if !changes { tools.openedBy = .terminal }
-        tools.terminal = true
-        tool = .terminal
-        changes = true
-        focusingTerminal = true
-    }
-
-    public mutating func closedTerminal() {
-        tools.terminal = false
-        closed(.terminal)
-    }
-
-    /// Back to the review, or with the window shut when this opened it. The
-    /// tab of a tool behind another goes and leaves that one as it is.
-    private mutating func closed(_ gone: Tool) {
-        guard tool == gone else {
-            if tools.openedBy == gone { tools.openedBy = nil }
-            return
+    /// Opens `tool` in a tab, or shows the tab it has, opening the tool
+    /// window if it is shut. A new tab that was showing gives way to it.
+    public mutating func show(_ tool: Tool) {
+        if !tools.tabs.contains(tool) {
+            if tools.tab == .newTab, let at = tools.tabs.firstIndex(of: .newTab) {
+                tools.tabs[at] = tool
+            } else {
+                tools.tabs.append(tool)
+            }
+        } else if tools.tab == .newTab, tool != .newTab {
+            tools.tabs.removeAll { $0 == .newTab }
         }
-        tool = tools.terminal && gone != .terminal ? .terminal : .review
-        if tools.openedBy == gone { changes = false }
-        tools.openedBy = nil
+        tools.tab = tool
+        tools.open = true
+        focusingTerminal = tool == .terminal
+    }
+
+    /// Shows one of the tabs open, leaving the others as they are.
+    public mutating func select(_ tab: Tool) {
+        guard tools.tabs.contains(tab) else { return }
+        tools.tab = tab
+        focusingTerminal = tab == .terminal
+    }
+
+    /// Closes a tab; the one after it shows in its place, else the one
+    /// before. The last to close shuts the tool window.
+    public mutating func close(_ tab: Tool) {
+        guard let at = tools.tabs.firstIndex(of: tab) else { return }
+        tools.tabs.remove(at: at)
+        if tools.tab == tab {
+            tools.tab = tools.tabs.isEmpty ? nil : tools.tabs[min(at, tools.tabs.count - 1)]
+        }
+        if tools.tabs.isEmpty { tools.open = false }
     }
 
     /// Hides the sidebar when it `shown`, else shows it: a sidebar the
@@ -177,7 +171,7 @@ public struct Place: Equatable, Sendable {
         if shown {
             sidebar = false
         } else {
-            if sidebar { changes = false }
+            if sidebar { toolsOpen = false }
             sidebar = true
         }
     }

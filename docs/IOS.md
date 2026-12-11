@@ -778,7 +778,15 @@ every story written for the phone; name stories to run some, or pass
 just ios journey
 just ios journey reach-host manage-agent
 just ios journey -- --native
+just ios journey -- --device preview-localhost preview-vite
 ```
+
+`--device` tells the stories on the phone plugged into this Mac instead of
+a simulator, as `just ios perf --device` does: the debug app is built for
+the phone and signed with the local signing file's Team ID, and the served
+network listens on the Mac's side of the phone's USB link. The phone must be
+unlocked. Stories that reach into the simulator itself (its keychain, its
+push service, its pasteboard) need a simulator; the preview stories do not.
 
 `testnet journey phone` starts the story's topology with `testnet serve`,
 installs the debug app fresh on the leased simulator with the
@@ -947,6 +955,7 @@ leaf. Every name is a leaf.
 | `workingMotion` | Leaf, `Leaves/WorkingMotion.swift` | The activity line's rule and the working marks, animated by SwiftUI, kept a phone's main thread about 16% busy with nothing arriving and froze while it was busy |
 | `fileLines` | Leaf, `Leaves/FileLines.swift` | A file of megabytes opens at a line far down it, with words selected and searched across lines. SwiftUI selects only within one `Text`, and a lazy stack guesses the height of every wrapped line above. Argued, not measured |
 | `terminalGridView` | Leaf, `Leaves/TerminalGridView.swift` | A terminal takes every key as it is typed, tells a tap from a hold, a scroll and a pinch on one grid of cells, and draws a screen that changes many times a second. SwiftUI has no text input without a text field. Argued, not measured |
+| `attachmentPreview` | Leaf, `Leaves/AttachmentPreview.swift` | An opened attachment goes away with a swipe down. SwiftUI's Quick Look modifier covers the screen and offers only its Done button, since the system grants the swipe only to a preview that knows the view it grew from; the system's preview on a sheet takes the sheet's swipe. Argued, not measured |
 
 A leaf costs a file outside the platform-neutral package, a representable to
 wrap it, a second layout system to keep in step with the design tokens, and a

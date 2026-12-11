@@ -31,9 +31,8 @@ import sh.amux.appvalues.NewAgent
 import sh.amux.uiview.NewAgentChoices
 import sh.amux.uiview.NewAgentPick
 import sh.amux.uiview.SettingsView
-import sh.amux.appvalues.FirstTrouble
 import sh.amux.appvalues.HeldFile
-import sh.amux.appvalues.StartedAgent
+import sh.amux.appvalues.StartOutcome
 
 /**
  * Runtime seam consumed by [NewAgentStore] so the store can be tested without
@@ -44,7 +43,11 @@ interface NewAgentSource {
     suspend fun hostCatalogue(host: HostId, provider: String): Result<Catalogue>
     suspend fun directories(host: HostId, query: String, limit: Int): Result<Directories>
     suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit>
-    suspend fun createAgent(agent: NewAgent): Result<StartedAgent>
+    suspend fun removeFolder(host: HostId, path: String): Result<Unit>
+    /** Starts an agent; its chat opens at once on the key this returns. */
+    fun startAgent(agent: NewAgent): Result<AgentKey>
+    /** What the host answered the start of [agent], once it has. */
+    suspend fun startAnswer(agent: AgentKey): Result<StartOutcome>
 }
 
 /** Wraps a live [Profile] as a [NewAgentSource]. */
@@ -58,10 +61,16 @@ fun Profile.asNewAgentSource(): NewAgentSource = object : NewAgentSource {
     override suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit> =
         pinFolder(hostId = host.bytes, path = path, pinned = pinned)
 
-    // Qualified: unqualified, the call is this override itself, and
+    override suspend fun removeFolder(host: HostId, path: String): Result<Unit> =
+        removeFolder(hostId = host.bytes, path = path)
+
+    // Qualified: unqualified, each call is this override itself, and
     // starting an agent recurses until the stack overflows.
-    override suspend fun createAgent(agent: NewAgent): Result<StartedAgent> =
-        this@asNewAgentSource.createAgent(agent)
+    override fun startAgent(agent: NewAgent): Result<AgentKey> =
+        this@asNewAgentSource.startAgent(agent)
+
+    override suspend fun startAnswer(agent: AgentKey): Result<StartOutcome> =
+        this@asNewAgentSource.startAnswer(agent)
 }
 
 /**
@@ -129,12 +138,6 @@ data class NewAgentState(
     val nameProblem: AgentNameProblem? = null,
     val starting: Boolean = false,
     val failure: String? = null,
-    val created: AgentKey? = null,
-    /**
-     * What kept the started agent's first message from going, if anything
-     * did; the message waits in its chat's composer.
-     */
-    val trouble: FirstTrouble? = null,
     /**
      * The agent's first message, its attachments where they were put among
      * its words. It goes with the agent when it starts.
@@ -546,21 +549,56 @@ class NewAgentStore(
      * why and lists the host's folders again, which puts the folder back
      * where the host keeps it.
      */
-    fun pinFolder(directory: Directory, pinned: Boolean) {
+    fun pinFolder(directory: Directory, pinned: Boolean) =
+        changeFolders(
+            draw = { it.pinning(directory, pinned) },
+            send = { host -> pinFolder(host, directory.path, pinned) },
+        )
+
+    /**
+     * Takes [directory] off the chosen host's recent folders, until an agent
+     * starts there again; drawn and refused as a pin is.
+     */
+    fun removeFolder(directory: Directory) =
+        changeFolders(
+            draw = { it.without(directory) },
+            send = { host -> removeFolder(host, directory.path) },
+        )
+
+    private fun changeFolders(
+        draw: (Folders) -> Folders,
+        send: suspend NewAgentSource.(HostId) -> Result<Unit>,
+    ) {
         val host = _state.value.machine ?: return
         val runtimeSource = source ?: return
-        // A listing asked for before this pin can answer from before it and
-        // undo the move, so it is dropped and asked again once the pin lands.
+        // A listing asked for before this change can answer from before it and
+        // undo it, so it is dropped and asked again once the change lands.
         val listingDropped = directoryJob?.isActive == true
         if (listingDropped) {
             directoryJob?.cancel()
             directoryJob = null
             directoryGeneration += 1
         }
-        applyPinOptimistically(directory, pinned)
+        _state.update { state ->
+            val next = draw(Folders(state.repositories, state.recent, state.history))
+            state.copy(
+                repositories = next.repositories,
+                recent = next.recent,
+                history = next.history,
+                failure = null,
+            )
+        }
+        unfilteredListing?.let { cached ->
+            val next = draw(Folders(cached.repositories, cached.recent, cached.history))
+            unfilteredListing = cached.copy(
+                repositories = next.repositories,
+                recent = next.recent,
+                history = next.history,
+            )
+        }
         scope.launch {
             val result = try {
-                runtimeSource.pinFolder(host, directory.path, pinned)
+                runtimeSource.send(host)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -570,7 +608,7 @@ class NewAgentStore(
             val current = _state.value
             result.onFailure { error ->
                 _state.update { it.copy(failure = error.failureDescription) }
-                // The cached unsearched listing holds the refused move too;
+                // The cached unsearched listing holds the refused change too;
                 // while a search shows, only the host can put it right.
                 if (current.searchesTheMachine) unfilteredListing = null
             }
@@ -655,50 +693,44 @@ class NewAgentStore(
     }
 
     /**
-     * Submits the new agent request to [source], guarding against double
-     * submission and surfacing any refusal in [NewAgentState.failure].
+     * Starts the agent: the key its chat opens on at once, while its host
+     * makes it; [started] hears how that went. Null when it cannot start,
+     * or one is starting already.
      */
-    suspend fun submit(): Result<StartedAgent> {
+    fun start(): AgentKey? {
         val current = _state.value
-        if (current.starting) {
-            return Result.failure(RuntimeFailure("already starting"))
-        }
-        val req = current.request
-            ?: return Result.failure(RuntimeFailure("agent is not ready to start"))
-        val runtimeSource = source
-            ?: return Result.failure(RuntimeFailure("no host connection available"))
-
-        _state.update { it.copy(starting = true, failure = null) }
+        if (source == null) return null
+        val req = current.request ?: return null
         val first = current.message.trimmed().takeUnless { it.isBlank }
         val files = first?.attachments.orEmpty().mapNotNull { attachment ->
             val hash = attachment.blob?.hash ?: return@mapNotNull null
             current.files[hash]?.let { bytes -> HeldFile(hash = hash, bytes = bytes) }
         }
-        val result = try {
-            runtimeSource.createAgent(req.copy(first = first, files = files))
-        } catch (e: CancellationException) {
-            _state.update { it.copy(starting = false) }
-            throw e
-        } catch (t: Throwable) {
-            Result.failure(RuntimeFailure(t.failureDescription))
+        val started = source.startAgent(req.copy(first = first, files = files))
+        _state.update {
+            it.copy(starting = started.isSuccess, failure = started.exceptionOrNull()?.failureDescription)
         }
-        result.fold(
-            onSuccess = { started ->
-                _state.update {
-                    it.copy(starting = false, created = started.agent, trouble = started.trouble, failure = null)
-                }
-            },
-            onFailure = { error ->
-                _state.update { it.copy(starting = false, failure = error.failureDescription) }
-            },
-        )
-        return result
+        return started.getOrNull()
     }
 
-    /** Launches [submit] on [scope] for fire-and-observe UI callers. */
-    fun start() {
-        if (!_state.value.ready) return
-        scope.launch { submit() }
+    /**
+     * Waits for the host's answer to the start of [agent]: whether it was
+     * made. If not, [NewAgentState.failure] says why, with everything
+     * chosen and written kept, what was written in its chat meanwhile
+     * after the first message, for the person to try again.
+     */
+    suspend fun started(agent: AgentKey): Boolean {
+        val answer = checkNotNull(source) { "nothing starts without a source" }.startAnswer(agent)
+        val refused = answer.getOrNull() as? StartOutcome.Refused
+        val failure = refused?.reason ?: answer.exceptionOrNull()?.failureDescription
+        _state.update {
+            it.copy(
+                starting = false,
+                failure = failure,
+                message = refused?.asked?.first ?: it.message,
+            )
+        }
+        return failure == null
     }
 
     /** Cancels all in-flight asynchronous requests owned by this store. */
@@ -763,14 +795,13 @@ class NewAgentStore(
         generation: Int,
     ) {
         if (generation != directoryGeneration || _state.value.machine != host) return
-        val fallback = worked[host].orEmpty()
-        var prefillCandidate = fallback.firstOrNull()
 
         result.fold(
             onSuccess = { dirs ->
                 val repos = dirs.repositories
-                val lately = if (dirs.recent.isEmpty()) fallback else dirs.recent
-                prefillCandidate = lately.firstOrNull()
+                // As the host says it, though it be none: its person can have
+                // taken every folder off, where the fleet's agents still are.
+                val lately = dirs.recent
                 val repoPaths = repos.map { it.path }.toSet()
                 val filteredRecent = lately.filter { it.path !in repoPaths }
                 val shownPaths = repoPaths + filteredRecent.map { it.path }
@@ -791,7 +822,7 @@ class NewAgentStore(
 
                 _state.update { state ->
                     val nextDir = if (state.directory.isEmpty()) {
-                        (prefillCandidate ?: repos.firstOrNull())?.path.orEmpty()
+                        (lately.firstOrNull() ?: repos.firstOrNull())?.path.orEmpty()
                     } else {
                         state.directory
                     }
@@ -806,13 +837,14 @@ class NewAgentStore(
                 }
             },
             onFailure = {
+                val fallback = worked[host].orEmpty()
                 if (query.isEmpty()) {
                     unfilteredListing = null
                 }
                 val preservedCapped = if (query.isEmpty()) false else (unfilteredListing?.capped ?: _state.value.capped)
                 _state.update { state ->
                     val nextDir = if (state.directory.isEmpty()) {
-                        prefillCandidate?.path.orEmpty()
+                        fallback.firstOrNull()?.path.orEmpty()
                     } else {
                         state.directory
                     }
@@ -883,62 +915,30 @@ class NewAgentStore(
         }
     }
 
-    private fun applyPinOptimistically(directory: Directory, pinned: Boolean) {
-        val path = directory.path
-        _state.update { state ->
-            val (nextRepos, nextRecent, nextHistory) = mutatePinLists(
-                repositories = state.repositories,
-                recent = state.recent,
-                history = state.history,
-                directory = directory,
-                pinned = pinned,
-            )
-            state.copy(
-                repositories = nextRepos,
-                recent = nextRecent,
-                history = nextHistory,
-                failure = null,
-            )
+    /** The host's folders as drawn, for a change drawn ahead of the host making it. */
+    private data class Folders(
+        val repositories: List<Directory>,
+        val recent: List<Directory>,
+        val history: List<Directory>,
+    ) {
+        fun pinning(directory: Directory, pinned: Boolean): Folders {
+            fun List<Directory>.has() = any { it.path == directory.path }
+            return if (pinned) {
+                without(directory).copy(
+                    repositories = if (repositories.has()) repositories else repositories + directory,
+                )
+            } else {
+                copy(
+                    repositories = repositories.filterNot { it.path == directory.path },
+                    recent = if (recent.has()) recent else listOf(directory) + recent,
+                )
+            }
         }
-        unfilteredListing?.let { cached ->
-            val (nextRepos, nextRecent, nextHistory) = mutatePinLists(
-                repositories = cached.repositories,
-                recent = cached.recent,
-                history = cached.history,
-                directory = directory,
-                pinned = pinned,
-            )
-            unfilteredListing = cached.copy(
-                repositories = nextRepos,
-                recent = nextRecent,
-                history = nextHistory,
-            )
-        }
-    }
 
-    private fun mutatePinLists(
-        repositories: List<Directory>,
-        recent: List<Directory>,
-        history: List<Directory>,
-        directory: Directory,
-        pinned: Boolean,
-    ): Triple<List<Directory>, List<Directory>, List<Directory>> {
-        val path = directory.path
-        return if (pinned) {
-            val nextRepos = if (repositories.any { it.path == path }) repositories else repositories + directory
-            Triple(
-                nextRepos,
-                recent.filterNot { it.path == path },
-                history.filterNot { it.path == path },
-            )
-        } else {
-            val nextRecent = if (recent.any { it.path == path }) recent else listOf(directory) + recent
-            Triple(
-                repositories.filterNot { it.path == path },
-                nextRecent,
-                history,
-            )
-        }
+        fun without(directory: Directory) = copy(
+            recent = recent.filterNot { it.path == directory.path },
+            history = history.filterNot { it.path == directory.path },
+        )
     }
 
     private fun cancelInFlight() {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Plain HTTP only to localhost and the names under it, which a
+         preview's proxy carries to a workspace's device; a debug build
+         allows it everywhere instead (src/debug). -->
+    <application android:networkSecurityConfig="@xml/network_security_config" />
+</manifest>

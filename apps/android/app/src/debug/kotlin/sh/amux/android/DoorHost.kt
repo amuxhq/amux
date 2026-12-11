@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.webkit.WebView
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.node.RootForTest
@@ -28,6 +29,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.lang.ref.WeakReference
@@ -41,6 +43,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -295,6 +298,8 @@ internal object DoorHost {
         "readRuntimeLog",
         "dismissNotifications",
         "bench",
+        "web",
+        "tapLink",
         -> true
         "tap" -> obj.optionalBoolean("long") == true
         "open" -> obj.optionalString("url") != null ||
@@ -309,6 +314,16 @@ internal object DoorHost {
         withContext(Dispatchers.Main.immediate) {
             when (kind) {
                 "bench" -> BenchDoor.handle(obj)
+                "web" -> {
+                    val script = obj.optionalString("script")
+                        ?: return@withContext encodeError("web requires 'script'")
+                    web(script)
+                }
+                "tapLink" -> {
+                    val text = obj.optionalString("text")
+                        ?: return@withContext encodeError("tapLink requires 'text'")
+                    DoorCodec.encodeReply(tapLink(text))
+                }
                 "choose" -> {
                     val label = obj.optionalString("label")
                         ?: return@withContext encodeError("choose requires 'label'")
@@ -603,6 +618,39 @@ internal object DoorHost {
         }
     }
 
+    /**
+     * Runs [script] in the page a preview's web view shows and answers
+     * with what it evaluated to (as JSON), with the page's address and
+     * title: the only way to read a page, which draws outside Compose.
+     */
+    private suspend fun web(script: String): String {
+        val activity = activityRef?.get() ?: return encodeError("no activity on screen")
+        val view = findWebView(activity.window.decorView)
+            ?: return encodeError("no web view on screen")
+        val result = CompletableDeferred<String?>()
+        view.evaluateJavascript(script) { value -> result.complete(value) }
+        val value = withTimeoutOrNull(10_000L) { result.await() }
+            ?: return encodeError("the page did not answer within 10 seconds")
+        val payload = buildJsonObject {
+            put("kind", "web")
+            put("value", value)
+            put("url", view.url.orEmpty())
+            put("title", view.title.orEmpty())
+            put("progress", view.progress)
+        }
+        return json.encodeToString(JsonObject.serializer(), payload)
+    }
+
+    private fun findWebView(view: View): WebView? {
+        if (view is WebView) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findWebView(view.getChildAt(index))?.let { return it }
+            }
+        }
+        return null
+    }
+
     private fun findByTag(identifier: String): LocatedNode? {
         // Search topmost window first so sheets and dialogs outrank underlying tabs.
         val roots = composeRoots().asReversed()
@@ -704,6 +752,40 @@ internal object DoorHost {
             return DoorReply.Ack
         }
         return DoorReply.Error("nothing on screen reads $label")
+    }
+
+    /**
+     * Opens the link a person reads as [text] in a message, as tapping it
+     * would. A link is a range of a text's words, not an element of its
+     * own, so no tag or label reaches it: the topmost text whose words
+     * hold [text] under a link is found and the link's own listener runs.
+     */
+    private suspend fun tapLink(text: String): DoorReply {
+        settle()
+        for ((_, rootForTest) in composeRoots().asReversed()) {
+            var link: LinkAnnotation? = null
+            findNodeInSubtree(rootForTest.semanticsOwner.rootSemanticsNode) { node ->
+                link = node.config.getOrNull(SemanticsProperties.Text).orEmpty().firstNotNullOfOrNull { words ->
+                    val start = words.text.indexOf(text)
+                    if (start < 0) {
+                        null
+                    } else {
+                        words.getLinkAnnotations(start, start + text.length)
+                            .firstOrNull { it.start <= start && it.end >= start + text.length }
+                            ?.item
+                    }
+                }
+                link != null
+            }
+            val found = link ?: continue
+            val listener = found.linkInteractionListener
+                ?: return DoorReply.Error("the link at $text takes no tap")
+            listener.onClick(found)
+            awaitFrame()
+            settle()
+            return DoorReply.Ack
+        }
+        return DoorReply.Error("no link on screen reads $text")
     }
 
     /** The node itself or its nearest ancestor that takes a press. */
@@ -1213,6 +1295,7 @@ internal object DoorHost {
             is Route.Conversation -> "conversation"
             is Route.Review -> "review"
             is Route.File -> "file"
+            is Route.Browser -> "browser"
             is Route.Terminal -> "terminal"
             is Route.Host -> "host"
             Route.Settled -> "settled"

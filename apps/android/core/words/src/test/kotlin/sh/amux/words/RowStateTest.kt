@@ -47,7 +47,8 @@ class RowStateTest {
             phaseSinceMs = phaseSinceMs,
             host = "Studio.local",
             hostReach = Reach.Online(RouteKind.DIRECT),
-            children = 0u,
+            place = "amux",
+            placeAndDevice = "amux",
             familyAttention = attention,
             members = 1u,
             descendants = 0u,
@@ -60,10 +61,7 @@ class RowStateTest {
             exitCause = exitCause,
             repository = null,
         ),
-        depth = 0u,
-        expanded = false,
         secondLine = SecondLine.Blank,
-        loud = null,
     )
 
     @Test

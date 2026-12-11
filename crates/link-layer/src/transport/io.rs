@@ -37,7 +37,39 @@ pub enum PreTrustPairingReachability {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BoxedGrpcConnectInfo {
     pub auth: BoxedGrpcAuth,
+    /// Lowers the send priority of the link stream the connection rides,
+    /// when it rides one: a service whose calls must give way to the
+    /// others on the link (tunnels) says so as it answers.
+    pub lower: Option<LowerPriority>,
 }
+
+/// The send priority a link stream that carries tunnels takes, below the
+/// default (0) every other stream keeps: its bytes give way to calls and
+/// chat when the link is busy.
+pub const TUNNEL_PRIORITY: i32 = -1;
+
+/// A handle that lowers a link stream's send priority to
+/// [`TUNNEL_PRIORITY`], from its next write on.
+#[derive(Clone, Debug)]
+pub struct LowerPriority(pub(crate) std::sync::Arc<std::sync::atomic::AtomicI32>);
+
+impl LowerPriority {
+    /// From the stream's next write on, its bytes give way to other
+    /// streams'.
+    pub fn lower(&self) {
+        self.0
+            .store(TUNNEL_PRIORITY, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+// Two handles are equal when they lower the same stream.
+impl PartialEq for LowerPriority {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for LowerPriority {}
 
 pub struct BoxedGrpcIo {
     inner: Box<dyn BoxedGrpcInner>,
@@ -50,6 +82,16 @@ impl BoxedGrpcIo {
         T: BoxedGrpcInner,
     {
         Self::new(inner, BoxedGrpcAuth::Trusted { peer })
+    }
+
+    /// A trusted connection on a link stream `lower` can give way.
+    pub fn trusted_on_link<T>(inner: T, peer: HostId, lower: LowerPriority) -> Self
+    where
+        T: BoxedGrpcInner,
+    {
+        let mut io = Self::new(inner, BoxedGrpcAuth::Trusted { peer });
+        io.connect_info.lower = Some(lower);
+        io
     }
 
     pub fn pre_trust_pairing<T>(inner: T, reachability: PreTrustPairingReachability) -> Self
@@ -65,7 +107,7 @@ impl BoxedGrpcIo {
     {
         Self {
             inner: Box::new(inner),
-            connect_info: BoxedGrpcConnectInfo { auth },
+            connect_info: BoxedGrpcConnectInfo { auth, lower: None },
         }
     }
 }

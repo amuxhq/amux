@@ -37,6 +37,8 @@ struct TranscriptList: View {
     var openAgent: @MainActor (AgentKey) -> Void = { _ in }
     /// Opens a file a row names.
     var openFile: @MainActor (FileLink) -> Void = { _ in }
+    /// Opens a web link a row holds, and the menu's preview of one.
+    var links = WebLinks()
 
     var body: some View {
         // The list fills the space under the header and the standing card
@@ -55,7 +57,8 @@ struct TranscriptList: View {
                 revision: model.revision, toNewest: model.toNewest,
                 openedAgents: model.openedAgents, groupStates: model.groupStates,
                 activity: model.activity, live: model.live, ended: ended,
-                subagents: model.liveSubagents, insets: proxy.safeAreaInsets, reported: reported, openAgent: openAgent, openFile: openFile)
+                subagents: model.liveSubagents, insets: proxy.safeAreaInsets, reported: reported, openAgent: openAgent, openFile: openFile,
+                links: links)
             .ignoresSafeArea()
         }
         .preference(key: IdentifiedElements.self, value: reported.elements)
@@ -137,6 +140,7 @@ private struct ListView: UIViewRepresentable {
     let reported: ReportedElements
     let openAgent: @MainActor (AgentKey) -> Void
     let openFile: @MainActor (FileLink) -> Void
+    let links: WebLinks
 
     func makeCoordinator() -> FeedCoordinator {
         FeedCoordinator(model: model, environment: environment, reported: reported)
@@ -149,6 +153,7 @@ private struct ListView: UIViewRepresentable {
     func updateUIView(_ view: FeedView, context: Context) {
         context.coordinator.openAgent = openAgent
         view.openFile = openFile
+        view.links = links
         context.coordinator.update(
             items: items, notices: notices, landings: landings, environment: environment,
             revision: revision, toNewest: toNewest,
@@ -178,6 +183,10 @@ final class FeedView: UICollectionView, IOSFileOpening {
     /// Opens a file a row names.
     var openFile: (FileLink) -> Void = { _ in }
     func open(file: FileLink) { openFile(file) }
+    var links = WebLinks()
+    func open(web url: URL) { links.open(url) }
+    var previewDevice: String? { links.previewDevice }
+    func openAsPreview(_ url: URL) { links.openAsPreview(url) }
 
     /// Whether the reader follows the newest row, read from the model at
     /// each layout rather than handed down through SwiftUI, which would
@@ -1140,5 +1149,23 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
                 into: &all)
         }
         if reported.elements != all { reported.elements = all }
+    }
+}
+
+/// What a chat does with its web links: opens them, and offers to open one
+/// as a preview on the agent's device when the agent can be previewed.
+public struct WebLinks {
+    public var open: @MainActor (URL) -> Void
+    /// The device the agent's pages preview on; nil when they cannot.
+    public var previewDevice: String?
+    public var openAsPreview: @MainActor (URL) -> Void
+
+    public init(
+        open: @escaping @MainActor (URL) -> Void = { UIApplication.shared.open($0) },
+        previewDevice: String? = nil, openAsPreview: @escaping @MainActor (URL) -> Void = { _ in }
+    ) {
+        self.open = open
+        self.previewDevice = previewDevice
+        self.openAsPreview = openAsPreview
     }
 }

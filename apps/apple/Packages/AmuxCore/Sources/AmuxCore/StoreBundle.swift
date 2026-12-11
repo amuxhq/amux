@@ -1,3 +1,4 @@
+import AmuxPreview
 import AmuxValues
 import Foundation
 import Observation
@@ -34,6 +35,11 @@ public final class StoreBundle {
 
     /// The profile serving this account, while it is on screen.
     @ObservationIgnored public private(set) var profile: Profile?
+    /// The profile's previews: each workspace's web data and proxy.
+    @ObservationIgnored public private(set) var previews: Previews?
+    /// Previews' web data no workspace keeps was removed once this
+    /// profile's fleet had loaded.
+    @ObservationIgnored private var pruned = false
     /// Open chats by the id the profile's deltas name them with.
     @ObservationIgnored private var chats: [UInt64: (chat: OpenChat, moved: @MainActor (ChatDelta) -> Void)] = [:]
     /// The chat sessions held open, by agent: every chat a page shows,
@@ -108,6 +114,17 @@ public final class StoreBundle {
     /// when it is gone.
     public func attach(_ profile: Profile?) {
         self.profile = profile
+        pruned = false
+        previews = profile.map { profile in
+            Previews(profile: profile, account: account.value) { [weak self] host in
+                #if os(macOS)
+                    self?.hosts.local?.hostId == host ? .agentsDevice : .blocked
+                #else
+                    // Nothing of the developer's listens on a phone.
+                    .thisDevice
+                #endif
+            }
+        }
         guard let profile else { return }
         // A profile opened afresh holds no machines as being dialled.
         if !hosts.connecting.isEmpty {
@@ -155,6 +172,10 @@ public final class StoreBundle {
         else { return }
         listed = (view, views)
         fleet.show(view, hosts: views)
+        if !pruned, fleet.loaded, let previews {
+            pruned = true
+            Task { await previews.prune() }
+        }
         if delta.hosts != nil {
             hosts.show(views)
             if !hosts.hosts.isEmpty { trusts?() }
@@ -199,11 +220,6 @@ public final class StoreBundle {
     public func filterFleet(_ filter: FleetFilter) {
         fleet.filter = filter
         profile?.filter(filter)
-    }
-
-    /// Lists or folds a family's members.
-    public func toggleFamily(_ head: AgentKey) {
-        profile?.toggleFamily(head)
     }
 
     // MARK: - Chats
@@ -252,9 +268,27 @@ public final class StoreBundle {
             hold(chat, model, for: agent)
             return model
         }
-        guard let profile else { throw RuntimeFailure("nothing is running for this account") }
+        guard profile != nil else { throw RuntimeFailure("nothing is running for this account") }
         let model = ChatModel()
         models[agent] = (nil, model)
+        connect(model, to: agent)
+        return model
+    }
+
+    /// Opens `agent`'s chat away from the main actor and hands it to
+    /// `model`, which a page may already draw.
+    private func connect(_ model: ChatModel, to agent: AgentKey) {
+        if opener != nil {
+            do throws(RuntimeFailure) {
+                let chat = try openChat(agent) { [weak self] in self?.models[agent]?.model.apply($0) }
+                hold(chat, model, for: agent)
+                model.connect(chat)
+            } catch {
+                model.failedToOpen(error)
+            }
+            return
+        }
+        guard let profile else { return }
         Task { [weak self] in
             let opened = await Task.detached { () -> Result<Chat, RuntimeFailure> in
                 do throws(RuntimeFailure) {
@@ -277,7 +311,6 @@ public final class StoreBundle {
                 model.failedToOpen(failure)
             }
         }
-        return model
     }
 
     private func hold(_ chat: OpenChat, _ model: ChatModel, for agent: AgentKey) {
@@ -480,14 +513,23 @@ public final class StoreBundle {
     public func pin(_ directory: Directory, _ on: Bool) {
         guard let host = newAgent.machine, let profile else { return }
         newAgent.pinned(directory, on)
-        Task {
-            if case .failure(let failure) = await profile.pinFolder(
-                hostId: host.bytes, path: directory.path, pinned: on)
-            {
-                newAgent.pinRefused(failure.description)
-                listDirectories(on: host, matching: "")
-            }
-        }
+        Task { took(await profile.pinFolder(hostId: host.bytes, path: directory.path, pinned: on), on: host) }
+    }
+
+    /// Takes a folder off the chosen host's recent ones, until an agent
+    /// starts there again.
+    public func remove(_ directory: Directory) {
+        guard let host = newAgent.machine, let profile else { return }
+        newAgent.removed(directory)
+        Task { took(await profile.removeFolder(hostId: host.bytes, path: directory.path), on: host) }
+    }
+
+    /// A change to the host's folders, drawn before the host made it: one it
+    /// refused says why, and the host's own list comes back.
+    private func took(_ change: Result<Nothing, RuntimeFailure>, on host: HostId) {
+        guard case .failure(let failure) = change else { return }
+        newAgent.foldersRefused(failure.description)
+        listDirectories(on: host, matching: "")
     }
 
     public func searchDirectories() {
@@ -513,11 +555,16 @@ public final class StoreBundle {
     /// Starts the agent New Agent describes, with `first` as its first
     /// message and `files` the bytes of the photos and files in it, by
     /// hash. The message goes with the agent from here, whatever becomes of
-    /// the screen that wrote it: what of it cannot go is the agent's draft
-    /// once it has started.
+    /// the screen that wrote it: what of it cannot go comes back in the
+    /// agent's chat, as any message the agent refused does.
+    ///
+    /// The agent's chat is open on the key answered, its first message
+    /// drawn as sent while the host makes the agent. An agent the host
+    /// refuses loses its chat, and the New Agent store says why
+    /// (`NewAgentStore.refused`).
     @discardableResult
-    public func startAgent(first: Draft? = nil, files: [[UInt8]: Data] = [:]) -> Bool {
-        guard var request = newAgent.request, let profile else { return false }
+    public func startAgent(first: Draft? = nil, files: [[UInt8]: Data] = [:]) -> AgentKey? {
+        guard var request = newAgent.request, let profile else { return nil }
         if let first = first?.trimmed, !first.isBlank {
             request.first = first
             request.files = (first.attachments ?? []).compactMap { attachment in
@@ -525,9 +572,47 @@ public final class StoreBundle {
                 return HeldFile(hash: blob.hash, bytes: bytes)
             }
         }
-        newAgent.starts()
-        Task { newAgent.started(await profile.createAgent(request)) }
-        return true
+        let agent: AgentKey
+        do throws(RuntimeFailure) {
+            agent = try profile.startAgent(request)
+        } catch {
+            newAgent.notStarted(error.description)
+            return nil
+        }
+        newAgent.starts(agent)
+        // Opened in place, unlike another chat: it holds the first message
+        // and nothing else, and draws it from its first frame. Kept as one
+        // just viewed is until its page shows it.
+        if let chat = try? openChat(agent, moved: { [weak self] in self?.models[agent]?.model.apply($0) }) {
+            hold(chat, ChatModel(source: chat), for: agent)
+            viewed[agent] = now()
+        }
+        Task { await hear(startOf: agent, asked: request, from: profile) }
+        return agent
+    }
+
+    /// Waits for the host's answer to the start of `agent`. One it refused
+    /// has no chat, and the New Agent store holds what was asked for.
+    private func hear(startOf agent: AgentKey, asked: NewAgent, from profile: Profile) async {
+        let refused: RefusedStart
+        switch await profile.startAnswer(agent) {
+        case .success(.started): return
+        case .success(.refused(_, let reason, let asked)):
+            refused = RefusedStart(agent: agent, reason: reason, asked: asked)
+        // The runtime stopped before the host answered.
+        case .failure(let failure):
+            refused = RefusedStart(agent: agent, reason: failure.description, asked: asked)
+        }
+        if let chat = models.removeValue(forKey: agent)?.chat { closeChat(chat) }
+        newAgent.refuse(refused)
+    }
+
+    /// New Agent as a start its host refused described it, for the person
+    /// to change and start again: its host, folder, agent and choices, and
+    /// why it was refused.
+    public func bringBack(_ refused: RefusedStart) {
+        if let host = HostId(bytes: refused.asked.hostId) { point(at: host) }
+        newAgent.bringBack(refused)
     }
 
     // MARK: - Agents

@@ -1,21 +1,18 @@
 import AmuxValues
 import Foundation
 
-/// One agent as the home screen lists it: the runtime's card and where it
-/// sits in its family.
+/// One agent as the home screen lists it: the runtime's card and what its
+/// third line says.
 extension FleetRow: @retroactive Identifiable {
     public var id: AgentKey { card.agent }
     public var name: String { card.name.isEmpty ? "agent" : card.name }
     public var attention: Attention { card.attention }
     /// What the row says about the agent, as the runtime decided it.
     public var state: RowState { card.state }
-    public var children: Int { Int(card.children) }
     public var hostName: String { card.host }
     /// How this phone reaches the agent's host.
     public var hostReach: Reach { card.hostReach }
     public var workingDirectory: String { card.folder }
-    /// The branch its folder is on, when it is on one.
-    public var branch: String? { card.branch }
     /// When the agent's state last changed.
     public var lastActivity: Date { Date(milliseconds: card.phaseSinceMs) }
     /// A kind this build knows how to open.
@@ -33,8 +30,6 @@ extension FleetRow: @retroactive Identifiable {
     public var native: Bool { card.native }
     /// Settled, and not a provider subagent, which goes with its parent.
     public var deletable: Bool { closed && !card.native }
-    /// A folded family's head speaking for a member that needs the person.
-    public var speaksForAMember: Bool { loud != nil }
 
     public func age(at now: Date) -> String {
         Elapsed.spelled(max(0, now.timeIntervalSince(lastActivity)))

@@ -112,6 +112,13 @@ object HostsMappers {
                     viaLink = viaLink,
                 )
                 PairingStore.Phase.NeedsSubscription -> PairingPhaseUi.NeedsSubscription
+                PairingStore.Phase.Unreachable -> PairingPhaseUi.Unreachable(
+                    device = (modal as? PairingModal.Link)?.invitation?.name?.takeIf { it.isNotBlank() }
+                        ?: pairing.machine?.name,
+                    throughAccount = pairing.throughAccount,
+                    signedIn = signedIn,
+                    signingIn = signingIn,
+                )
             }
         }
         return PairingSheetState(

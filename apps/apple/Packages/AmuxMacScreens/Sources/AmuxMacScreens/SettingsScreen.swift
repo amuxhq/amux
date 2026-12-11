@@ -149,12 +149,12 @@ private struct SettingsForm: View {
                 }
 
                 SettingsGroup("Help improve amux") {
-                    SettingRow("Send usage counts", note: "Never includes your code or chats.") {
+                    SettingRow("Send usage counts", note: "Counts and choices. Never your chats, code, or file names.") {
                         Toggle("Send usage counts", isOn: change(settings.telemetry) { .with(telemetry: $0) })
                     }
                     SettingRow(
                         "Send a report automatically when something goes wrong",
-                        note: "Never includes your chats, code or file names."
+                        note: "Never your chats, code, or file names."
                     ) {
                         Toggle("Send reports", isOn: change(settings.autoReports) { .with(autoReports: $0) })
                     }

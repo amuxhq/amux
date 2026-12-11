@@ -14,7 +14,7 @@ public enum HostPageAction: Equatable, Sendable {
 }
 
 /// One paired machine, opened from its row on Hosts: how this phone reaches
-/// it, what it is, which agents it runs, and its key in full.
+/// it, what it is, and its key in full.
 ///
 /// The row already says where the machine is; this page is for the facts a
 /// row has no room for, for what being away or offline means for its agents,

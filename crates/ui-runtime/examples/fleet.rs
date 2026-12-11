@@ -4,7 +4,7 @@
 //!
 //! cargo run -p ui-runtime --example fleet
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use client::{Installation, Surface, SystemClock};
@@ -72,8 +72,7 @@ fn view(fleet: &Fleet, local_host: &[u8]) -> FleetView {
         })
         .collect();
     let state = fleet.state();
-    let expanded = HashSet::new();
-    ui_view::fleet_view(&state, local_host, &lines, &expanded, &|_| true)
+    ui_view::fleet_view(&state, local_host, &lines, &|_| true)
 }
 
 fn print(view: &FleetView) {
@@ -81,10 +80,9 @@ fn print(view: &FleetView) {
     for section in &view.sections {
         println!("{:?}", section.kind);
         for row in &section.rows {
-            let indent = 2 + 2 * row.depth as usize;
             let card = &row.card;
             let line = second_line(&row.second_line);
-            println!("{:indent$}{} on {}: {line}", "", card.name, card.host);
+            println!("  {} on {}: {line}", card.name, card.host);
         }
     }
 }
@@ -92,7 +90,7 @@ fn print(view: &FleetView) {
 fn second_line(line: &SecondLine) -> String {
     match line {
         SecondLine::Said(said) => format!("says {said:?}"),
-        SecondLine::Step(step) => step.step.clone().unwrap_or_else(|| "working".into()),
+        SecondLine::Step(step) => step.words.clone(),
         SecondLine::LastSaid(said) => said.clone(),
         SecondLine::Exited(cause) => format!("exited: {cause:?}"),
         SecondLine::HostRevoked => "its host no longer trusts this machine".into(),

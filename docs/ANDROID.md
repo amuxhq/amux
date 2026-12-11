@@ -171,8 +171,10 @@ N lines" to open it. Selected words copy each chip as its name in brackets.
 
 The New Agent page opens on the first message, written as in a chat, its
 files held in memory until the agent runs. The message goes with the agent
-when it starts, so the person leaving the page loses nothing and nothing
-they send can come before it. A file that cannot be stored keeps the message
+when it starts, and the agent's chat opens at the press with the message
+drawn as sent ([Starting an agent](CLIENT.md#starting-an-agent)), so the
+person leaving the page loses nothing and nothing they send can come before
+it. A host that refuses the agent brings the page back as it was sent. A file that cannot be stored keeps the message
 from going without it: it waits in the agent's composer, which says why. A
 chip taken out keeps its file's bytes until the page closes, so an undo puts
 it back whole; only the files the message still names go. The field gives

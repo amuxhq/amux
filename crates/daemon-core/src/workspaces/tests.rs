@@ -88,6 +88,7 @@ fn planned(path: &str, name: &str) -> Planned {
 fn create(agent: AgentId, name: Option<&str>, new_workspace: bool, folder: &str) -> ClientRequest {
     ClientRequest::CreateAgent(Box::new(Create {
         parent_incarnation: 0,
+        waiting: None,
         agent,
         folder: folder.into(),
         given: name.map(str::to_owned),
@@ -246,7 +247,7 @@ fn a_create_in_a_new_workspace_answers_with_its_row_and_starts_once_made_and_cla
         .get(&answered.experimental)
         .expect("the answer carries the workspace");
     assert!(entry.creating && entry.made_by_amux, "{entry:?}");
-    assert_eq!(entry.id, path);
+    assert_eq!(entry.root, path);
     assert!(
         spawned(&out, LEAD).is_none(),
         "nothing starts before it is made"
@@ -670,7 +671,7 @@ fn a_restarted_daemon_resolves_its_agents_running_first_then_sweeps_what_it_made
     assert!(workspace_jobs(&out).contains(&WorkspaceJob::Start {
         workspace: tree.clone()
     }));
-    assert_eq!(rig.entry(MATE).id, tree.id);
+    assert_eq!(rig.entry(MATE).root, tree.id);
 
     rig.done(
         ids[1],
@@ -714,12 +715,15 @@ fn a_daemon_restarted_while_it_made_a_workspace_ends_that_agent_as_could_not_sta
             "/trees/shop/fix",
         ))
         .unwrap();
-    let creating = to_entry(&View {
-        workspace: wt_tree("/trees/shop/fix"),
-        made_here: true,
-        creating: true,
-        problem: None,
-    });
+    let creating = to_entry(
+        &View {
+            workspace: wt_tree("/trees/shop/fix"),
+            made_here: true,
+            creating: true,
+            problem: None,
+        },
+        &OWN,
+    );
     let mut map = wire::experimental::Map::new();
     wire::experimental::WORKSPACE.put(&mut map, &creating);
     assert!(store.set_experimental(&key, &map).unwrap());
@@ -790,12 +794,15 @@ fn without_the_experiment_a_new_worktree_is_made_before_the_row_as_before() {
 
 #[test]
 fn a_replica_row_carries_its_origins_entry_whether_or_not_the_experiment_runs() {
-    let entry = to_entry(&View {
-        workspace: wt_tree("/trees/shop/far"),
-        made_here: true,
-        creating: false,
-        problem: None,
-    })
+    let entry = to_entry(
+        &View {
+            workspace: wt_tree("/trees/shop/far"),
+            made_here: true,
+            creating: false,
+            problem: None,
+        },
+        &OWN,
+    )
     .encode_to_vec();
     for on in [true, false] {
         let dir = tempfile::tempdir().unwrap();
@@ -880,7 +887,7 @@ fn a_restarted_daemon_makes_no_provider_subagent_a_member_of_its_parents_workspa
         },
     );
 
-    assert_eq!(rig.entry(LEAD).id, tree.id);
+    assert_eq!(rig.entry(LEAD).root, tree.id);
     assert_eq!(
         rig.daemon.workspaces().core().members(&tree),
         vec![member(LEAD)],

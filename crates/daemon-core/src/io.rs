@@ -719,7 +719,8 @@ pub enum ShellWork {
     /// The core wrote items to the store: an absorb, catch-up or live.
     Wrote,
     /// An agent was made in a directory, now the newest of the recent
-    /// ones: the folders this host offers may have moved.
+    /// ones, or a person took one off them: the folders this host offers
+    /// may have moved.
     RecentDirectory,
     /// A source opened for the replica agent, or closed.
     Sourcing { agent: AgentKey, open: bool },
@@ -1018,6 +1019,7 @@ mod tests {
                 call: CallId(13),
                 request: ClientRequest::CreateAgent(Box::new(crate::Create {
                     parent_incarnation: 0,
+                    waiting: None,
                     agent: AgentId([5; 16]),
                     folder: "/src".into(),
                     given: None,

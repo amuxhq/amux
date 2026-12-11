@@ -69,7 +69,6 @@ import sh.amux.uiview.Reach
 import sh.amux.uiview.Row
 import sh.amux.uiview.RowState
 import sh.amux.words.ChatWords
-import sh.amux.words.PlaceNames
 
 @Composable
 internal fun chatPlaceLine(
@@ -81,14 +80,9 @@ internal fun chatPlaceLine(
     }
     // A stopped agent's title keeps saying where it works: how it stopped
     // is the feed's last line, and its composer is the ordinary one.
-    if (subject.connecting) {
-        return PlaceNames.place(host = subject.host.takeIf { it.isNotEmpty() }, directory = subject.directory)
-    }
+    if (subject.connecting) return subject.located
     return when (val reach = subject.reach) {
-        is Reach.Online -> PlaceNames.place(
-            host = subject.host.takeIf { it.isNotEmpty() },
-            directory = subject.directory,
-        )
+        is Reach.Online -> subject.located
         Reach.Away -> stringResource(R.string.chat_place_away_free, subject.host)
         is Reach.Offline -> when (reach.v1) {
             Offline.REVOKED -> stringResource(R.string.chat_place_unpaired, subject.host)
@@ -118,7 +112,6 @@ internal fun ChatTopBar(
     onPin: () -> Unit,
     onUnpin: () -> Unit,
     onOpenRename: () -> Unit,
-    onCopyAddress: () -> Unit,
     onSettle: () -> Unit,
     onUnsettle: () -> Unit,
     onCancelSettle: () -> Unit,
@@ -402,23 +395,6 @@ internal fun ChatTopBar(
                             },
                             modifier = Modifier.testTag(ChatScreenTags.MENU_RENAME),
                         )
-                        if (!subject.native) {
-                            DropdownMenuItem(
-                                text = { Text(text = stringResource(R.string.chat_menu_copy_address), color = colors.ink) },
-                                leadingIcon = {
-                                    Icon(
-                                        icon = AmuxIcon.Copy,
-                                        contentDescription = null,
-                                        tint = colors.inkMuted,
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onCopyAddress()
-                                },
-                                modifier = Modifier.testTag(ChatScreenTags.MENU_COPY_ADDRESS),
-                            )
-                        }
                         when {
                             subject.closeHeld -> {
                                 DropdownMenuItem(

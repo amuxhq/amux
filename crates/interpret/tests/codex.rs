@@ -4735,3 +4735,89 @@ fn a_subagents_reply_answers_its_own_run() {
     let [own] = ended_turns(&[parent]).try_into().unwrap();
     assert!(own.answer.is_empty(), "{:?}", own.answer);
 }
+
+/// Codex ended before it made the copy: what the person wrote still shows.
+#[test]
+fn a_continued_chats_prompt_shows_when_codex_never_starts() {
+    let mut spec = codex_spec(1);
+    spec.fork = Some(wire::ForkFrom {
+        session: "outside-thread".into(),
+        folder: "/work".into(),
+        outside: true,
+    });
+    spec.bootstrap = Some(wire::Bootstrap {
+        of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
+            input_id: b"p1".to_vec(),
+            prompt: Some(wire::PromptInput {
+                text: "carry on".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })),
+    });
+    let (mut state, _) = Codex::initial(&spec);
+    let waiting = Codex::step(&mut state, tick(1_000));
+    let drawn = |step: &wire::Step| step.items.iter().any(|item| item.input_id == b"p1");
+    assert!(!drawn(&waiting.step), "it waits for the earlier turns");
+    let ended = Codex::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(1),
+            signal: None,
+        },
+    );
+    assert!(drawn(&ended.step), "{:#?}", ended.step.items);
+}
+
+/// A chat continued from outside amux forks without its turns and opens with
+/// each earlier turn as its prompt and answer, and only then the person's
+/// new prompt.
+#[test]
+fn a_continued_chat_opens_with_its_earlier_turns() {
+    let mut spec = codex_spec(1);
+    spec.fork = Some(wire::ForkFrom {
+        session: "outside-thread".into(),
+        folder: "/work".into(),
+        outside: true,
+    });
+    let (mut state, _) = Codex::initial(&spec);
+    Codex::step(&mut state, tick(1_000));
+    let launch = interpret::Launch {
+        earlier_turns: vec![interpret::PastTurn {
+            prompt: "Remember harbor".into(),
+            reply: "OK".into(),
+            at_ms: Some(500),
+        }],
+        ..Default::default()
+    };
+    Codex::step(&mut state, Event::Fact(launch.fact()));
+    let sent = writes(&Codex::step(&mut state, initialize_answer()).effects);
+    assert_eq!(sent[1]["method"], "thread/fork");
+    assert_eq!(sent[1]["params"]["excludeTurns"], true);
+    let opened = Codex::step(
+        &mut state,
+        rpc(
+            json!({"id": interpret::codex::THREAD_REQUEST, "result": {"thread": {
+                "id": "copy", "forkedFromId": "outside-thread",
+                "turns": []
+            }}}),
+        ),
+    );
+    let items: Vec<(String, String)> = opened
+        .step
+        .items
+        .iter()
+        .map(|item| (item.key.clone(), item.text.clone()))
+        .collect();
+    assert_eq!(
+        items,
+        vec![
+            (
+                "continued:0:prompt".to_owned(),
+                "Remember harbor".to_owned()
+            ),
+            ("continued:0:reply".to_owned(), "OK".to_owned()),
+            ("boundary:1".to_owned(), String::new()),
+        ]
+    );
+}

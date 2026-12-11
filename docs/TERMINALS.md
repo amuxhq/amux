@@ -81,7 +81,10 @@ the grid at the size it has, says whose it is, and offers to take it back.
 `amux.experimental.Terminals1`, on the device that holds the workspace, for
 people only: an agent is answered `PERMISSION_DENIED`. Every call names an
 agent, and the device finds its workspace; a provider subagent's is the agent's
-that started it.
+that started it. The device keeps its terminals by the workspace's root, which
+is what names a workspace on its own device (other devices know it by
+[its id](WORKSPACES.md#its-id)), so they work for an agent with the workspaces
+experiment off too.
 
 | Call | |
 | --- | --- |
@@ -123,6 +126,13 @@ row. The apps draw what it hands over.
   iPhone's is `TerminalGridView` in `AmuxFeatures`, a scroll view over the
   whole scrollback.
 - **Android** draws with the Compose view in `apps/android/features`.
+
+**Links.** The model marks addresses and paths in what the screen says, one
+link even where the edge cuts it. The apps open them as they open a chat's: an
+address that means the agent's machine in its [preview](TUNNELS.md#the-preview-proxy)
+where it has one, an `.html` file as a page, any other file in the viewer, and
+the rest in the system's browser. Each is also an accessibility action on the
+grid, since a place on a canvas is nothing to VoiceOver or TalkBack.
 
 Cells name palette colours and each client colours them, so two devices in
 different appearances share one terminal. The sixteen named colours are One

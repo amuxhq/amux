@@ -1060,6 +1060,35 @@ impl Driver for AndroidJourney {
     /// emulator. What a launch tells an iPhone about its browser and its
     /// first run has no Android counterpart: the emulator finds only what
     /// `found` says.
+    /// Home, as a person switching away presses it, and back through the
+    /// launcher's own intent: the activity is `singleTask`, so its one
+    /// instance comes to the front in the same process, which has stopped
+    /// in between.
+    fn away(&mut self, pause: Duration) -> Result<(), String> {
+        self.adb(
+            &["shell", "input", "keyevent", "KEYCODE_HOME"],
+            Duration::from_secs(30),
+        )?;
+        std::thread::sleep(pause);
+        self.adb(
+            &[
+                "shell",
+                "am",
+                "start",
+                "-a",
+                "android.intent.action.MAIN",
+                "-c",
+                "android.intent.category.LAUNCHER",
+                "-n",
+                ACTIVITY,
+            ],
+            Duration::from_secs(30),
+        )?;
+        self.record
+            .actions
+            .push(format!("away for {} s", pause.as_secs()));
+        Ok(())
+    }
     fn launch(&mut self, _launch: Launch) -> Result<(), String> {
         self.launch_fresh()
     }

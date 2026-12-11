@@ -49,6 +49,13 @@ public final class TerminalScreen {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// What the screen links to, the last first, each once though its lines
+    /// wrap or repeat it.
+    public var links: [TerminalLink] {
+        var seen: Set<String> = []
+        return lines.reversed().flatMap { $0.links.reversed() }.filter { seen.insert($0.target).inserted }
+    }
+
     /// The last column of a row.
     public var lastColumn: UInt32 { max(1, header?.cols ?? 1) - 1 }
 

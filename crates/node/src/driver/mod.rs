@@ -1085,6 +1085,14 @@ impl CoreThread {
                 id: TimerId::Checkpoint,
             });
         } else {
+            // Appends wait in the ring's buffer until the driver goes idle;
+            // the segment a checkpoint started is on disk, with the
+            // Checkpointed that began it, before anyone is told it is done.
+            if let Some(ring) = self.ring.as_mut()
+                && let Err(error) = ring.flush()
+            {
+                tracing::warn!(%error, "flushing the core's ring after a checkpoint failed");
+            }
             for waiter in self.checkpoint_waiting.drain(..) {
                 let _ = waiter.send(outcome.clone());
             }

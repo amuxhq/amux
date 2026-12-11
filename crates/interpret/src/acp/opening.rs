@@ -137,7 +137,7 @@ impl OpenWith {
                     extra: Extra::new(),
                 }),
             ),
-            Opening::Unresumable => return None,
+            Opening::Unresumable | Opening::Unforkable => return None,
         };
         Some(acp_protocol::encode(&ClientMessage::request(
             RequestId::String(id.to_owned()),
@@ -201,7 +201,7 @@ impl State {
             Opening::Resume(_) => "session/resume",
             Opening::Load(_) => "session/load",
             Opening::Fork(_) => "session/fork",
-            Opening::New | Opening::Unresumable => "session/new",
+            Opening::New | Opening::Unresumable | Opening::Unforkable => "session/new",
         };
         self.start = Start::Asked {
             method: method.to_owned(),

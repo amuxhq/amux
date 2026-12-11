@@ -63,6 +63,35 @@ final class ChatRowTests: XCTestCase {
         XCTAssertFalse(MessagePiece.cut(String(repeating: "x", count: MessagePiece.pasteCharacters + 1)).whole)
     }
 
+    // MARK: - A step
+
+    func testAClosedMessageStandsOneLineTallHoweverManyItHas() {
+        func height(_ detail: String) -> CGFloat {
+            let line = MacGridLineView(frame: .zero)
+            line.configure(MacGridLineSpec(
+                glyph: .cornerDownLeft, rail: RailJoin(), verb: "From", subject: "docs",
+                detail: detail, proseDetail: true, detailLines: 1, opens: true))
+            return line.preferredHeight(forWidth: 700)
+        }
+        XCTAssertEqual(height("Done.\n\nAll pass:\n- one\n- two"), height("Done."))
+    }
+
+    func testARowGivenNewWordsAndOnlyMovedShowsThemWhole() throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [], backing: .buffered, defer: true)
+        let cell = MacRuleCell()
+        window.contentView?.addSubview(cell)
+        cell.configure(label: "Compacted")
+        cell.place(at: CGRect(x: 0, y: 0, width: 700, height: 38))
+        window.contentView?.layoutSubtreeIfNeeded()
+        let label = try XCTUnwrap(cell.subviews.compactMap { $0 as? NSTextField }.first)
+        let before = label.frame.width
+        cell.configure(label: "Compacted from 180k to 24k tokens")
+        cell.place(at: CGRect(x: 0, y: 90, width: 700, height: 38))
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(label.frame.width, before * 2)
+    }
+
     // MARK: - The faces
 
     func testTheAppsOwnFacesLoad() {

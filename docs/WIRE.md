@@ -94,9 +94,10 @@ beside the one its node's own calls ride. The client library does this in
 The node carries a call addressed elsewhere unread, over its link to that
 host: unary calls and streams alike, each message as it is sent, a caller
 dropping a stream cancelling it at the owner (`crates/node/src/carry.rs`).
-It reads no body and knows no service, so a call this build has never heard
-of is carried too, and the owner answers `UNIMPLEMENTED` if it does not have
-it. A call goes one hop: a link's server has no router, so a call that
+It reads no body, and knows one service by its path only to put it on a
+channel of its own (`Tunnels1`, [tunnels](TUNNELS.md)), so a call this build
+has never heard of is carried too, and the owner answers `UNIMPLEMENTED` if
+it does not have it. A call goes one hop: a link's server has no router, so a call that
 arrived from a paired host is answered there or not at all, and no host
 reaches a third host's agent through another. What a carried call can meet
 on the way is under [errors](#errors).
@@ -239,6 +240,7 @@ it and answers from its copy, so the caller's call is never passed on.
 | --- | --- | --- |
 | `GetCatalogue` | a catalogue and its hash | What a provider on the host offers with no agent running: the encoded `Catalogue` and its hash. An agent's catalogue is a blob, read with `GetBlob` |
 | `PinFolder` | nothing | Pins a folder among the host's repositories, or unpins it: a person's act, refused to an agent. The folders themselves replicate on the host's entry |
+| `RemoveFolder` | nothing | Takes a folder off the recent ones the host offers, and off those Claude Code and Codex ran in, until an agent starts there again: a person's act, refused to an agent. A pinned folder stays pinned |
 
 `service ReviewService` in [`review_service.proto`](../proto/amux/v1/review_service.proto):
 
@@ -1109,9 +1111,33 @@ its `kind`. A folder in Git carries its `Checkout`: the working tree's
 matches an agent to a folder by `root` and groups checkouts of one
 repository by `remote`, else by `main` (or `root`) on that host. A client
 searches the list itself; `HostService.PinFolder`, addressed to that host,
-is the only call that changes the pinned part, and the host's entry says it.
+is the only call that changes the pinned part, `HostService.RemoveFolder`
+takes a folder off the rest, and the host's entry says either.
 The host works the list out again when its pins change, when an agent starts
-somewhere, and every ten minutes.
+somewhere, when a folder is removed, and every ten minutes.
+
+A `CreateAgentRequest` with `continue_from` starts the agent on a copy of a
+chat its person had outside amux (Claude's `--fork-session`, Codex's
+`thread/fork`, an ACP agent's `session/fork`): the one named by its provider's
+session id, or the newest Claude Code or Codex chat in the folder, which the
+host finds in the providers' own session files. amux reads those files and
+never writes them.
+
+Setup brings in recent chats the same way, without a create from the client.
+`Onboarding.recent_chats` counts the last two weeks' chats by repository, and
+`AnswerOnboardingRequest.repositories_kept` asks for the ten newest in the
+repositories pinned. Each becomes a stopped agent ordered by when its chat was
+last used, and the copy is made when a message is written to it. Its chat
+holds the earlier turns before that: the daemon, which interprets nothing,
+runs the hidden helper `amux internal history <dir>` to read them out of the
+provider's session file into the agent's journal. The agent's first process
+writes the same entries under the same keys, so the chat shows them once.
+
+A chat belongs to the repository its folder is in, a linked worktree's to the
+main clone, as the host's entry offers it. Only the start of each session file
+is read for the count, as far as the first prompt, so it stays cheap however
+long the chats ran. Matching by folder path instead would leave out every chat
+had in a worktree kept elsewhere.
 
 A reader that falls more than the inventory ring's capacity behind is sent
 `Lagged`, and the stream closes. The reader subscribes again at once, with no
@@ -1218,7 +1244,9 @@ it: the name people call it, what a person does to sign in, and its
 version. Its `capabilities` are what an agent of it started there now can do,
 which a client reads until the agent's first snapshot (see
 [capabilities](#capabilities)). A paired host's come from that host's own
-entry. Its `standing` is one of two arms. A pairing candidate is `Candidate`,
+entry, and so does its `experimental` map, passed on whole: it holds
+`tunnels/1` while the host answers tunnels ([experiments](#experiments)).
+Its `standing` is one of two arms. A pairing candidate is `Candidate`,
 carrying the addresses discovery found it at and `announced_by`, the
 neighbors that announce it, nearest route first, each a `Host` whose
 `capabilities.cloud_relay` says whether this machine admitted that link as
@@ -1392,15 +1420,17 @@ none of the promises above:
 - **An experiment may add a service**, a host service in `amux.experimental`
   with the experiment's version in its name, answered only where the
   experiment is on ([experimental services](#experimental-services)):
-  `Reviews1`, the reviews experiment's ([reviews](REVIEWS.md)), and
+  `Reviews1`, the reviews experiment's ([reviews](REVIEWS.md)),
+  `Tunnels1`, the tunnels experiment's ([tunnels](TUNNELS.md)), and
   `Terminals1`, the terminals experiment's ([terminals](TERMINALS.md)).
 - **Each entry has a typed key** beside the generated types in the wire
   crate (`wire::experimental::WORKSPACE`, `SUSPENSION`, `REVIEW_ROW`,
-  `SENT_REVIEW`, `TERMINAL_CAPTURE`), whose `get`, `put` and `clear` are the one way code
+  `SENT_REVIEW`, `TUNNELS`, `TERMINAL_CAPTURE`), whose `get`, `put` and `clear` are the one way code
   reads and writes it; an entry that does not decode reads as none. Shared types never grow experiment fields: a
   consumer decodes the entry into a view of its own.
 - **What a row says to everyone rides on the row; a host's working state
-  stays home.** A host writes entries only on its own rows and specs, and
+  stays home.** A host writes entries only on its own rows, specs and
+  inventory entry, and
   only for the versions it runs, and clears its own rows of every other
   version's when it opens its store. An attachment's entry is the one a
   client writes: a sent review is a text attachment the client builds with
@@ -1423,7 +1453,13 @@ none of the promises above:
 - **Builds meet without knowing what the others run.** A build ignores
   every key it does not read, as an older build ignores field 1000, so
   hosts, clients and agent processes running any mix of versions, or none,
-  meet and nothing is announced.
+  meet and nothing is announced. The one exception is a host's own
+  `HostEntry`, which says `experimental["tunnels/1"]` while the host answers
+  the tunnels experiment's service: tapping a link must decide whether to
+  open a preview without a round trip ([tunnels](TUNNELS.md)). Every node
+  keeps a trusted host's `HostEntry.experimental` as that host said it and
+  passes it on whole. Anything else learns whether a host runs an
+  experiment by calling it.
 - **Enum values cannot be experimental**, since an enum lives in one
   package. An experiment that needs a value on an amux.v1 enum adds it to
   amux.v1 for good, and dropping it later reserves it.
@@ -1582,6 +1618,29 @@ its messages. `Reviews1` is the model:
   as `reviews::cleanup` removes each agent's snapshot store
   ([experiment tables](JOURNAL_AND_STORE.md#experiment-tables)). Any of it
   may be lost at an upgrade.
+
+`Tunnels1`, the tunnels experiment's ([tunnels](TUNNELS.md)), is a device
+service rather than an agent's, and departs from the model where that
+requires:
+
+- **It names no agent.** Each call is one TCP connection to a port on the
+  answering device's own loopback, addressed to that device by its id.
+- **It is mounted only where agents run,** so the phone never answers it,
+  and refuses an agent caller `PERMISSION_DENIED` whatever entry the call
+  came through.
+- **The carrier reads its path** (`wire::experimental::TUNNELS1_PATH`) to
+  put its calls on the link's `Tunnels` channel class, at a lower priority
+  and with larger flow-control windows than calls and chat
+  ([channel authority and classes](PROTOCOL.md#channel-authority-and-classes));
+  the client library likewise gives it a channel of its own on the profile
+  socket.
+- **A client may decide without calling,** from the device's own
+  `HostEntry.experimental["tunnels/1"]`, which is there while the device
+  answers. A client that calls anyway reads `UNIMPLEMENTED` as tunnels off
+  there.
+- **It is called through `Client::tunnels(host_id)`**
+  ([`crates/client/src/tunnels.rs`](../crates/client/src/tunnels.rs)),
+  still addressed to a host.
 
 The service's name, methods and messages are not promised. The address, the
 caller header and the statuses a carried call fails with are, as the maps

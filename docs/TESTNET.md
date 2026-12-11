@@ -121,6 +121,7 @@ The same network as JSON, as `testnet serve` reads it:
 | `hosts[].supervised` | Run it under `amux supervise`, taking releases from the net's feed; implies `process`. |
 | `hosts[].ipv6_only` | Bind the host's socket to IPv6 loopback alone, so every link it has runs over IPv6; `Net::bind_ipv6_only` sets it from the host's next start. In-process hosts only. |
 | `hosts[].router` | `open`, `ordinary` or `strict`: put the host on a network of its own, behind an imitated router of that kind from its first start, as `set_router` does (below). In-process hosts only. |
+| `hosts[].experiments` | The experiments the host runs, by name (`["workspaces", "tunnels"]`), as a person switches them on in its installation config; a name no experiment has is rejected. |
 | `links[]` | `{"a", "b"}`: two hosts that trust each other and are linked at start. |
 | `relay.accounts[]` | `{"name", "tier"}`, tier `pro` (the default: relayed tunnels) or `free` (hosts are listed; the relay opens no tunnels). |
 | `settle` | Start each declared agent only once the one before it has settled (see `settle(name)` below), so agents that come to rest in the same standing are listed in declaration order, the last declared as most recently active. Every declared agent must come to rest. Without it the agents start together and which first turn ends last is a race. |

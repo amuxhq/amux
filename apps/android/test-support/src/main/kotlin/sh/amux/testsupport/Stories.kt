@@ -41,6 +41,10 @@ import sh.amux.features.ElapsedClock
 import sh.amux.features.AgentPageContent
 import sh.amux.features.ChatOverviewState
 import sh.amux.features.StopJobCard
+import sh.amux.appvalues.PreviewProblemKind
+import sh.amux.features.BrowserNotice
+import sh.amux.features.BrowserScreen
+import sh.amux.features.BrowserScreenState
 import sh.amux.features.ChatScreen
 import sh.amux.features.ChatScreenState
 import sh.amux.features.ChatSettingsSheetContent
@@ -97,7 +101,6 @@ import sh.amux.uiview.CardState
 import sh.amux.appvalues.ChatFrame
 import sh.amux.uiview.Choice
 import sh.amux.uiview.ChoiceOutcome
-import sh.amux.uiview.Comparison
 import sh.amux.uistate.Composer
 import sh.amux.uistate.ExitCause
 import sh.amux.uiview.FamilyHeader
@@ -420,6 +423,7 @@ object Stories {
                 onAction = {},
             )
         },
+
 
         // --- Chat ----------------------------------------------------------
         Story(
@@ -1122,6 +1126,22 @@ object Stories {
             PairingSheetState(digits = "418207", phase = PairingPhaseUi.NeedsSubscription, machine = F.relayLaptop, nowMs = NOW_MS),
         ),
         pairingStory(
+            "pair.unreachable",
+            "Pairing can't reach the device",
+            "A scanned code whose addresses did not answer: the device named from the code, the likely causes, and pairing through the account.",
+            PairingSheetState(phase = PairingPhaseUi.Unreachable(device = "Ada's MacBook Pro"), machine = null, nowMs = NOW_MS),
+        ),
+        pairingStory(
+            "pair.through-account",
+            "Pairing through the account",
+            "After choosing to pair through the account, signed in: what to do on the device, and where it will show.",
+            PairingSheetState(
+                phase = PairingPhaseUi.Unreachable(device = "Ada's MacBook Pro", throughAccount = true, signedIn = true),
+                machine = null,
+                nowMs = NOW_MS,
+            ),
+        ),
+        pairingStory(
             "pair.needs-account",
             "Pairing needs sign-in",
             "An invitation naming a device only the relay can reach on a phone with no account.",
@@ -1392,6 +1412,38 @@ object Stories {
         fileStory("large-text", "A file (large text)", "Code at Android's largest text size.", fontScale = LARGEST_FONT_SCALE) {
             FileScreenState(link = FileStory.link, page = FileStory.code)
         },
+        // --- Browser -------------------------------------------------------
+        browserStory("loading", "A preview loading", "The workspace's page on its way from the desk: its address read as localhost, the workspace beside it, and how far it has loaded.") {
+            BrowserStory.state.copy(progress = 0.35f) to false
+        },
+        browserStory("loaded", "A preview", "A page the desk serves on its own localhost, through the preview's tunnel.") {
+            BrowserStory.state.copy(canGoBack = true) to true
+        },
+        browserStory("nothing-listening", "A preview with nothing running", "Nothing on the desk listens on the port: why, in the proxy's words, and another try.") {
+            BrowserStory.problem(PreviewProblemKind.NOTHING_LISTENING) to false
+        },
+        browserStory("unreachable", "A preview of a device away", "The desk cannot be reached now.") {
+            BrowserStory.problem(PreviewProblemKind.UNREACHABLE) to false
+        },
+        browserStory("plan-lapsed", "A preview past a lapsed plan", "Only the relay reaches the desk, and the plan lapsed.") {
+            BrowserStory.problem(PreviewProblemKind.PLAN_LAPSED) to false
+        },
+        browserStory("tunnels-off", "A preview with tunnels off", "The desk does not carry previews: its Tunnels experiment is off.") {
+            BrowserStory.problem(PreviewProblemKind.TUNNELS_OFF) to false
+        },
+        browserStory("not-the-device", "A preview of an address off the desk", "The address names somewhere other than the desk, which a preview does not reach.") {
+            BrowserStory.problem(PreviewProblemKind.NOT_THE_DEVICE) to false
+        },
+        browserStory("failed", "A preview that failed", "The desk reset the connection: the address that didn't load, in the proxy's words.") {
+            BrowserStory.problem(PreviewProblemKind.FAILED) to false
+        },
+        browserStory("reloaded", "A preview loaded again on return", "amux was away long enough for the desk's connections to close, so the page loaded again on its return, saying so above the page.") {
+            BrowserStory.state.copy(reloadedFrom = "desk") to true
+        },
+        browserStory("notice", "A page calling localhost", "The page called localhost:3000 itself, which on the phone is the phone: the notice under the bar.") {
+            BrowserStory.state.copy(notice = BrowserNotice(address = "localhost:3000", device = "desk")) to true
+        },
+
         // --- Terminal ------------------------------------------------------
         terminalStory("idle", "A terminal", "A prompt waiting after two commands, a line between each, with the shell's suggestion for the next in grey.") {
             T.idle
@@ -1709,6 +1761,26 @@ object Stories {
         FileScreen(state = remember { state() }, onAction = {})
     }
 
+    // --- Browser --------------------------------------------------------------
+
+    /** A preview's browser in the state [state] makes, over a stand-in for the desk's page when it shows one. */
+    private fun browserStory(
+        id: String,
+        title: String,
+        description: String,
+        state: () -> Pair<BrowserScreenState, Boolean>,
+    ): Story = Story(
+        id = "browser.$id",
+        area = "Browser",
+        title = title,
+        description = description,
+    ) {
+        val (screen, page) = remember { state() }
+        BrowserScreen(state = screen, onAction = {}) {
+            if (page) BrowserStory.Page() else BrowserStory.Blank()
+        }
+    }
+
     // --- Terminal -------------------------------------------------------------
 
     private fun terminalStory(
@@ -1751,8 +1823,7 @@ object Stories {
     /**
      * A chat as the app's chat state would show [rows] under [frame]: runs
      * and groups folded as the shared view folds them, the surroundings
-     * applied to the frame, and the comparisons and change totals the chat
-     * model derives from its git facts. Dictation is on, as it is on a phone
+     * applied to the frame. Dictation is on, as it is on a phone
      * that offers it, so the composer draws its microphone.
      */
     private fun chat(
@@ -1781,7 +1852,6 @@ object Stories {
     ): StoryChat {
         val folded = ScriptedChat.feed(rows, runs = openRuns, groups = openGroups, turns = openTurns)
         val shown = strip.appliedTo(frame)
-        val git = shown.git
         val running = (shown.composer.activity?.kind as? ActivityKind.Running)?.key
         val state = ChatScreenState(
             subject = subject,
@@ -1803,12 +1873,7 @@ object Stories {
             expanded = expanded,
             canResume = canResume,
             canSend = canSend,
-            comparisons = if (git?.baseBranch == null) {
-                listOf(Comparison.UNCOMMITTED)
-            } else {
-                listOf(Comparison.UNCOMMITTED, Comparison.ON_BRANCH)
-            },
-            changes = git?.uncommitted?.takeIf { it.files > 0u || it.added + it.removed > 0u },
+            changes = shown.changes,
             activitySubject = running?.let { key -> rows.firstOrNull { it.id == key } }?.let(ChatWords::subject),
             keptAskDraft = askDraft,
             dictationEnabled = true,
@@ -1891,7 +1956,7 @@ object Stories {
                 phase = PhaseView.Exited(ExitCause.Failed("ended while amux was stopped")),
                 mode = Composer.Resume,
             ),
-            strip = ScriptedChat.strip(model = "opus 4.6", git = F.git),
+            strip = ScriptedChat.strip(model = "opus 4.6", totals = F.changes.totals),
             subject = ChatSubject(
                 name = first.name,
                 host = first.host,
@@ -1912,9 +1977,6 @@ object Stories {
         subject = state.subject.toOverviewUi(),
         overview = state.overview,
         context = state.frame?.context,
-        comparisons = state.comparisons,
-        comparison = state.comparison,
-        baseBranch = state.frame?.git?.baseBranch,
         changeTotals = state.changes,
         family = state.family,
         nowMs = NOW_MS,

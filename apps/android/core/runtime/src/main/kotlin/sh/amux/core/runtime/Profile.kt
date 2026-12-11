@@ -13,6 +13,7 @@ import sh.amux.uistate.DeleteWarning
 import sh.amux.appvalues.Directories
 import sh.amux.uiview.FamilyHeader
 import sh.amux.uiview.FleetCard
+import sh.amux.uiview.PreviewTarget
 import sh.amux.appvalues.FleetDelta
 import sh.amux.uiview.FleetFilter
 import sh.amux.appvalues.NewAgent
@@ -21,12 +22,14 @@ import sh.amux.appvalues.OnboardingState
 import sh.amux.appvalues.PairRequest
 import sh.amux.appvalues.PairingWindowView
 import sh.amux.appvalues.PendingPair
+import sh.amux.appvalues.PreviewProblem
+import sh.amux.appvalues.PreviewProxy
 import sh.amux.appvalues.ReportSent
 import sh.amux.appvalues.Roster
 import sh.amux.uiview.SettleWarning
 import sh.amux.appvalues.SignInAnswer
 import sh.amux.appvalues.SignInOfferOutcome
-import sh.amux.appvalues.StartedAgent
+import sh.amux.appvalues.StartOutcome
 
 /**
  * One open profile's fleet and chats on [Runtime].
@@ -65,15 +68,25 @@ class Profile internal constructor(
 
     // --- Synchronous requests ----------------------------------------------
 
-    fun fleetOpening(): Result<FleetDelta> = withOpen(Result.failure(RuntimeFailure(Bridge.STOPPED_REASON))) { live ->
-        try {
-            Result.success(live.fleetOpening())
-        } catch (e: BridgeException) {
-            Result.failure(RuntimeFailure(e.detail))
-        } catch (t: Throwable) {
-            Result.failure(RuntimeFailure(t.failureDescription))
+    fun fleetOpening(): Result<FleetDelta> = asked { it.fleetOpening() }
+
+    /**
+     * Starts an agent. Its chat opens on the key this returns at once, its
+     * first message drawn as sent, while its host makes it; [startAnswer]
+     * hears how that went.
+     */
+    fun startAgent(agent: NewAgent): Result<AgentKey> = asked { it.startAgent(agent = agent) }
+
+    private inline fun <T> asked(ask: (AmuxProfile) -> T): Result<T> =
+        withOpen(Result.failure(RuntimeFailure(Bridge.STOPPED_REASON))) { live ->
+            try {
+                Result.success(ask(live))
+            } catch (e: BridgeException) {
+                Result.failure(RuntimeFailure(e.detail))
+            } catch (t: Throwable) {
+                Result.failure(RuntimeFailure(t.failureDescription))
+            }
         }
-    }
 
     fun card(agent: AgentKey): FleetCard? =
         withOpen(null) { it.card(agent = agent) }
@@ -83,10 +96,6 @@ class Profile internal constructor(
 
     fun settleWarning(agent: AgentKey): SettleWarning? =
         withOpen(null) { it.settleWarning(agent = agent) }
-
-    fun toggleFamily(head: AgentKey) {
-        withOpen(Unit) { it.toggleFamily(head = head) }
-    }
 
     fun filter(filter: FleetFilter) {
         withOpen(Unit) { it.filter(filter = filter) }
@@ -103,6 +112,30 @@ class Profile internal constructor(
     fun watchOnboarding() {
         withOpen(Unit) { it.watchOnboarding() }
     }
+
+    /** Where [agent]'s pages are previewed, when its workspace's device answers tunnels. */
+    fun previewTarget(agent: AgentKey): PreviewTarget? =
+        withOpen(null) { it.previewTarget(agent = agent) }
+
+    /** Every workspace id the fleet's rows carry; null while the fleet is not known. */
+    fun previewWorkspaces(): List<String>? =
+        withOpen(null) { it.previewWorkspaces() }
+
+    /** Closes a preview's proxy; the connections it carries end. */
+    fun closePreview(preview: ULong) {
+        withOpen(Unit) { it.closePreview(preview = preview) }
+    }
+
+    /**
+     * Whether a suspension cut the preview's open connections since this
+     * was last asked; asking clears it.
+     */
+    fun previewCut(preview: ULong): Boolean =
+        withOpen(false) { it.previewCut(preview = preview) }
+
+    /** Why the preview's last connection failed, in words for its page; null once one opened. */
+    fun previewProblem(preview: ULong): PreviewProblem? =
+        withOpen(null) { it.previewProblem(preview = preview) }
 
     // --- Asynchronous acts -------------------------------------------------
 
@@ -139,8 +172,9 @@ class Profile internal constructor(
     suspend fun roster(): Result<Roster> =
         Bridge.expectRoster(ticketed { it.roster() })
 
-    suspend fun createAgent(agent: NewAgent): Result<StartedAgent> =
-        Bridge.expectStarted(ticketed { it.createAgent(agent = agent) })
+    /** What the host answered the start of [agent], once it has. */
+    suspend fun startAnswer(agent: AgentKey): Result<StartOutcome> =
+        Bridge.expectStarted(ticketed { it.startAnswer(agent = agent) })
 
     suspend fun directories(hostId: ByteKey, query: String, limit: UInt): Result<Directories> =
         Bridge.expectDirectories(ticketed { it.directories(hostId = hostId, query = query, limit = limit) })
@@ -148,11 +182,18 @@ class Profile internal constructor(
     suspend fun pinFolder(hostId: ByteKey, path: String, pinned: Boolean): Result<Unit> =
         Bridge.expectUnit(ticketed { it.pinFolder(hostId = hostId, path = path, pinned = pinned) })
 
+    suspend fun removeFolder(hostId: ByteKey, path: String): Result<Unit> =
+        Bridge.expectUnit(ticketed { it.removeFolder(hostId = hostId, path = path) })
+
     suspend fun agentAct(agent: AgentKey, act: AgentAct): Result<Unit> =
         Bridge.expectUnit(ticketed { it.agentAct(agent = agent, act = act) })
 
     suspend fun deleteWarning(agent: AgentKey): Result<DeleteWarning?> =
         Bridge.expectDeleteWarning(ticketed { it.deleteWarning(agent = agent) })
+
+    /** Opens a preview's proxy to the device [hostId]: a SOCKS5 port on this phone's loopback. */
+    suspend fun openPreview(hostId: ByteKey): Result<PreviewProxy> =
+        Bridge.expectPreview(ticketed { it.openPreview(hostId = hostId) })
 
     suspend fun hostCatalogue(hostId: ByteKey, provider: String): Result<Catalogue> =
         Bridge.expectCatalogue(ticketed { it.hostCatalogue(hostId = hostId, provider = provider) })

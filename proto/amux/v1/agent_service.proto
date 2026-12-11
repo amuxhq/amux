@@ -109,6 +109,16 @@ message CreateAgentRequest {
   // parent's, and for a provider that cannot fork
   // (AgentCapabilities.forks).
   bool fork = 11;
+  // Start the agent on a copy of a chat a person had outside amux, in the
+  // same provider: amux never writes the chat named here. A person's only;
+  // refused with INVALID_ARGUMENT for a provider that cannot fork.
+  oneof continue_from {
+    // The provider's own id for the chat.
+    string session = 12;
+    // The newest Claude Code or Codex chat in `folder` itself, which the
+    // host finds; refused when there is none.
+    Empty newest_session = 13;
+  }
   // No host: the call's address is the host. No parent: an agent that
   // calls is the parent, a person's agent has none, and a create is
   // refused when the calling agent has exited or gone.

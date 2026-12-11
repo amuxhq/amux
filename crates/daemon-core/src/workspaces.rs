@@ -176,8 +176,9 @@ fn member(agent: AgentId) -> MemberId {
     MemberId(agent.0)
 }
 
-/// The wire's shape of a workspace as its members' rows show it.
-pub fn to_entry(view: &View) -> wire::experimental::AgentWorkspace {
+/// The wire's shape of a workspace as its members' rows show it, on the
+/// host whose id is `host`.
+pub fn to_entry(view: &View, host: &[u8]) -> wire::experimental::AgentWorkspace {
     use wire::experimental::WorkspaceKind;
     wire::experimental::AgentWorkspace {
         kind: match view.workspace.kind {
@@ -185,11 +186,28 @@ pub fn to_entry(view: &View) -> wire::experimental::AgentWorkspace {
             Kind::Git => WorkspaceKind::Git,
             Kind::Wt => WorkspaceKind::Wt,
         } as i32,
-        id: view.workspace.id.clone(),
+        root: view.workspace.id.clone(),
         made_by_amux: view.made_here,
         creating: view.creating,
         problem: view.problem.clone(),
+        id: workspace_id(host, &view.workspace.id).to_string(),
     }
+}
+
+/// Which workspace the one rooted at `root` on the host whose id is `host`
+/// is, among every device's.
+///
+/// Hashed rather than stored: a root is unique on its host, so the pair
+/// names the workspace for as long as it lasts, across restarts and store
+/// resets, with nowhere to keep it for folders amux never made and no race
+/// to mint it. The kind adds nothing, a root being one kind at a time.
+/// Every other device and client reads the id from the row and never
+/// derives it (the wire says so), so a later move to stored, random ids is
+/// a plain migration: the table is seeded with these hashes and no id
+/// changes. Nothing outside this module calls it.
+fn workspace_id(host: &[u8], root: &str) -> uuid::Uuid {
+    let namespace = uuid::Uuid::from_slice(host).unwrap_or(uuid::Uuid::nil());
+    uuid::Uuid::new_v5(&namespace, root.as_bytes())
 }
 
 /// The member's workspace as its row carries it, if it carries one.
@@ -321,7 +339,8 @@ impl Daemon {
                 return Ok(false);
             };
             let mut map = row.experimental.clone();
-            wire::experimental::WORKSPACE.put(&mut map, &to_entry(&view));
+            let entry = to_entry(&view, self.store.own_host());
+            wire::experimental::WORKSPACE.put(&mut map, &entry);
             if map == row.experimental {
                 return Ok(false);
             }

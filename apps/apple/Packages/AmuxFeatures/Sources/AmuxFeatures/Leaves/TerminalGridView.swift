@@ -217,10 +217,12 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     }
 
     /// What a touch on a command's line offers, for each command on the
-    /// screen, the last first: its mark is only a place to touch.
+    /// screen, the last first: its mark is only a place to touch. Then the
+    /// screen's links, opened as a tap opens them.
     override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
         get {
-            screen?.lines.reversed().compactMap(\.mark).flatMap { mark in
+            guard let screen else { return nil }
+            let commands = screen.lines.reversed().compactMap(\.mark).flatMap { mark in
                 [
                     UIAccessibilityCustomAction(name: String(localized: "Send “\(mark.command)” to Chat")) {
                         [weak self] _ in
@@ -234,6 +236,13 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
                     },
                 ]
             }
+            let links = screen.links.map { link in
+                UIAccessibilityCustomAction(name: String(localized: "Open “\(link.target)”")) { [weak self] _ in
+                    self?.openLink(link)
+                    return true
+                }
+            }
+            return commands + links
         }
         set {}
     }

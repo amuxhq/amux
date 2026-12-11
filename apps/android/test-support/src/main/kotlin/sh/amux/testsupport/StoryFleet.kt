@@ -1,14 +1,13 @@
 package sh.amux.testsupport
 
 import sh.amux.wire.ByteKey
+import sh.amux.words.PlaceNames
 
 import sh.amux.features.AccountUi
 import sh.amux.features.AgentsHomeState
 import sh.amux.push.Said
 import sh.amux.push.Wants
-import sh.amux.uistate.Activity
-import sh.amux.uistate.ActivityKind
-import sh.amux.uiview.ActivityLine
+import sh.amux.uiview.LastStep
 import sh.amux.uistate.AgentKey
 import sh.amux.uistate.Attention
 import sh.amux.uistate.ExitCause
@@ -56,8 +55,8 @@ internal object StoryFleet {
      *
      * @param nearby whether a machine this phone has not paired is on its
      *   network, offering itself above the list.
-     * @param subagents lists the migration's subagents under it, as a person
-     *   who opened its family sees them.
+     * @param subagents one of the migration's subagents waits on the
+     *   person, and the migration's card speaks for it.
      */
     fun busy(
         away: Boolean = false,
@@ -70,7 +69,18 @@ internal object StoryFleet {
         val pinned = listOf(
             row(10, "nightly-triage", desk, Attention.IDLE, minutes = 95, filing = Filing.PINNED, second = SecondLine.LastSaid("Nothing new failed overnight.")),
         )
-        val needs = listOf(
+        // Waiting on its two subagents, it says what it last said; once one of
+        // them asks, its card says what that one asks, among those that need
+        // the person.
+        val migration = row(
+            4, "migration", desk, Attention.WORKING, minutes = 3, children = 2, memberAsks = subagents,
+            second = if (subagents) {
+                SecondLine.Said(Said.Ask(key = "", wants = Wants.Run("sqlite3 fleet.db .schema"), why = "", more = 0))
+            } else {
+                SecondLine.LastSaid("Splitting the port between two subagents.")
+            },
+        )
+        val needs = (if (subagents) listOf(migration) else emptyList()) + listOf(
             row(
                 1, "release-notes", desk, Attention.NEEDS_YOU, minutes = 2,
                 second = SecondLine.Said(Said.Ask(key = "", wants = Wants.Question("Which changes should the release notes keep?"), why = "", more = 0)),
@@ -81,44 +91,24 @@ internal object StoryFleet {
                 second = SecondLine.Said(Said.Ask(key = "", wants = Wants.Run("cargo test -p amux-auth"), why = "", more = 0)),
             ),
         )
-        val family = if (subagents) {
-            // Claude's subagents, by the titles Claude gave them; each its own
-            // agent with no folder, listed under the parent that runs it.
-            listOf(
-                row(
-                    12, "Port the schema to the new store", desk, Attention.WORKING, minutes = 3, handle = "sub-3f9a01c2", native = true,
-                    second = SecondLine.Step(ActivityLine(activity(ActivityKind.Running("t2")), step = "cargo test -p store")),
-                ),
-                row(
-                    13, "Check the old migrations still apply", desk, Attention.NEEDS_YOU, minutes = 1, handle = "sub-81c4d2e7", native = true,
-                    second = SecondLine.Said(Said.Ask(key = "", wants = Wants.Run("sqlite3 fleet.db .schema"), why = "", more = 0)),
-                ),
-            )
-        } else {
-            emptyList()
-        }
         val live = listOf(
             row(
                 3, "flaky-e2e", desk, Attention.WORKING, minutes = 1,
-                second = SecondLine.Step(ActivityLine(activity(ActivityKind.Running("t1")), step = "cargo test -p e2e reconnect")),
+                second = SecondLine.Step(LastStep(words = "cargo test -p e2e reconnect", code = true)),
             ),
-            row(
-                4, "migration", desk, Attention.WORKING, minutes = 3, children = 2, expanded = subagents,
-                second = SecondLine.Step(ActivityLine(activity(ActivityKind.Subagents(2u)), step = null)),
-            ),
-        ) + family + listOf(
+        ) + (if (subagents) emptyList() else listOf(migration)) + listOf(
             row(
                 5, "docs-pass", studioHost, Attention.WORKING, minutes = 4, kind = Kind.CODEX, reach = studioReach,
                 state = if (away) RowState.HostAway else RowState.Working,
-                second = SecondLine.Step(ActivityLine(activity(ActivityKind.Thinking), step = null)),
+                second = SecondLine.Step(LastStep(words = "Update the guide's install page", code = false)),
             ),
             row(6, "licensing", desk, Attention.IDLE, minutes = 18, second = SecondLine.LastSaid("Drafted the licensing page; it's ready for you to read.")),
             row(7, "sensor-logger", pi, Attention.IDLE, minutes = 52, kind = Kind.CODEX, second = SecondLine.LastSaid("Running under systemd now.")),
         )
         val sections = listOf(
             FleetSection(SectionKind.PINNED, families = 1u, foldedByDefault = false, rows = pinned),
-            FleetSection(SectionKind.NEEDS_YOU, families = 2u, foldedByDefault = false, rows = needs),
-            FleetSection(SectionKind.LIVE, families = 5u, foldedByDefault = false, rows = live),
+            FleetSection(SectionKind.NEEDS_YOU, families = needs.size.toUInt(), foldedByDefault = false, rows = needs),
+            FleetSection(SectionKind.LIVE, families = live.size.toUInt(), foldedByDefault = false, rows = live),
             FleetSection(SectionKind.CLOSED, families = 3u, foldedByDefault = true, rows = settled(studioReach)),
         )
         val signedIn = listOf(ada, lovelace).take(accounts)
@@ -212,9 +202,6 @@ internal object StoryFleet {
         platform = platform,
     )
 
-    private fun activity(kind: ActivityKind): Activity =
-        Activity(kind = kind, sinceMs = NOW_MS - MINUTE_MS, turnSinceMs = NOW_MS - MINUTE_MS)
-
     fun row(
         index: Int,
         name: String,
@@ -228,7 +215,7 @@ internal object StoryFleet {
         branch: String? = null,
         exit: ExitCause? = null,
         filing: Filing = Filing.OPEN,
-        expanded: Boolean = false,
+        memberAsks: Boolean = false,
         handle: String? = null,
         native: Boolean = false,
         second: SecondLine,
@@ -241,12 +228,17 @@ internal object StoryFleet {
             provider = FixtureProviders.of(kind).first.provider,
             providerName = FixtureProviders.of(kind).first.name,
             attention = attention,
-            state = state ?: liveState(attention, exit, filing),
+            // The runtime reads a head speaking for an asking member as needing
+            // the person.
+            state = state ?: if (memberAsks) RowState.NeedsYou else liveState(attention, exit, filing),
             folder = if (native) "" else "/Users/ada/src/$name",
             phaseSinceMs = NOW_MS - minutes * MINUTE_MS,
             host = host.name,
             hostReach = reach,
-            children = children.toUInt(),
+            // The home stories list agents on several devices, so every card
+            // names its device.
+            place = if (native) PlaceNames.host(host.name) else name,
+            placeAndDevice = if (native) PlaceNames.host(host.name) else "$name · ${PlaceNames.host(host.name)}",
             familyAttention = attention,
             members = (children + 1).toUInt(),
             descendants = children.toUInt(),
@@ -259,9 +251,8 @@ internal object StoryFleet {
             exitCause = exit,
             repository = null,
         ),
-        depth = if (native) 1u else 0u,
-        expanded = expanded,
         secondLine = second,
+        memberAsks = memberAsks,
     )
 }
 

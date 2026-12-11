@@ -27,7 +27,13 @@ pub(super) fn serve(
     });
     let routes = crate::api::routes(&runtime, crate::api::Entry::Link);
     tokio::spawn(async move {
+        // Each link stream is a connection of its own, so these windows are
+        // per stream of the link: a tunnelled upload nobody on this device
+        // reads holds back only itself (`ChannelClass::Tunnels`), and the
+        // other classes lose nothing by the larger shared window.
         let served = tonic::transport::Server::builder()
+            .initial_connection_window_size(wire::experimental::TUNNEL_CONNECTION_WINDOW)
+            .initial_stream_window_size(wire::experimental::TUNNEL_STREAM_WINDOW)
             .layer(crate::api::layer(&runtime, crate::api::Entry::Link))
             .add_routes(routes.routes())
             .serve_with_incoming_shutdown(incoming, super::wait_for(shutdown))

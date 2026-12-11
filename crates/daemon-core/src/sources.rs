@@ -623,6 +623,7 @@ impl Daemon {
                 }
                 self.providers_said(host, entry.providers);
                 self.folders_said(host, entry.folders);
+                self.experiments_said(host, entry.experimental);
                 self.push_key_said(host, entry.push_key, out);
                 return;
             }
@@ -1863,7 +1864,7 @@ mod tests {
         let inventory = following(&mut daemon);
         let workspace = wire::experimental::AgentWorkspace {
             kind: wire::experimental::WorkspaceKind::Git as i32,
-            id: "/src/app-fix".into(),
+            root: "/src/app-fix".into(),
             made_by_amux: true,
             ..Default::default()
         };
@@ -2065,6 +2066,7 @@ mod tests {
     fn far_child(new_workspace: bool) -> ClientRequest {
         ClientRequest::CreateAgent(Box::new(crate::Create {
             parent_incarnation: 1,
+            waiting: None,
             agent: FAR_CHILD,
             folder: "/src".into(),
             given: Some("child".into()),

@@ -319,10 +319,10 @@ final class KeyRouting: XCTestCase {
     func testTheTitleRowsDividerStandsOnTheToolWindowsEdge() throws {
         for width: CGFloat in [1100, 1283] {
             var place = Place(agent: Self.key(1))
-            place.showReview()
+            place.show(.review)
             let fleet = FleetContent(sections: [Self.section([Self.row(1, .idle)])])
             var content = MainContent(profiles: [], fleet: fleet)
-            content.opened = OpenAgentBar(branch: "main", changes: nil, family: nil, file: nil, actions: AgentActions())
+            content.opened = OpenAgentBar(changes: nil, family: nil, file: nil, actions: AgentActions())
             let screen = MainScreen(content: content, place: .constant(place)) {
                 Color.clear
             } inspector: {
@@ -477,7 +477,7 @@ final class KeyRouting: XCTestCase {
             phaseSinceMs: 0,
             host: "here",
             hostReach: .online(.direct),
-            children: 0,
+            place: "amux", placeAndDevice: "amux",
             familyAttention: attention,
             members: 1,
             descendants: 0,
@@ -486,7 +486,7 @@ final class KeyRouting: XCTestCase {
             filing: filing,
             topLevel: true,
             native: false)
-        return FleetRow(card: card, depth: 0, expanded: false, secondLine: .blank, loud: nil)
+        return FleetRow(card: card, secondLine: .blank, memberAsks: false)
     }
 
     /// The state the runtime gives a row on a reachable host.
@@ -591,7 +591,15 @@ final class KeyRouting: XCTestCase {
         window.sendEvent(key.event(window))
     }
 
+    /// Runs the main loop for `seconds`, and on until nothing is waiting on
+    /// it: focus moving reaches a view's shortcuts over several passes,
+    /// which on a busy machine take longer than any wait worth writing.
     private func spin(_ seconds: Double = 0.2) {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+        var quiet = 0
+        let limit = Date().addingTimeInterval(10)
+        while quiet < 3, Date() < limit {
+            quiet = CFRunLoopRunInMode(.defaultMode, 0.02, true) == .timedOut ? quiet + 1 : 0
+        }
     }
 }

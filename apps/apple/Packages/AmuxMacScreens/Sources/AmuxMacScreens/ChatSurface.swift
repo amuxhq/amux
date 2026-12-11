@@ -132,14 +132,8 @@ public protocol ChatSurface: DraftSurface {
 
     // MARK: Changes
 
-    /// The header's change totals, against what the review compares.
+    /// The header's change totals, counted as the review counts them.
     var changes: ChangeTotals? { get }
-    /// The branch the changes are measured against.
-    var base: String? { get }
-    /// What the changes are counted against, and what else they could be.
-    var comparison: Comparison { get }
-    var comparisons: [Comparison] { get }
-    func compare(_ comparison: Comparison)
 
     // MARK: A file the agent named
 

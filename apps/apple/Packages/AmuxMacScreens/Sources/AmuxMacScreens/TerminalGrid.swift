@@ -357,9 +357,11 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
     override func accessibilityValue() -> Any? { screen?.text }
 
     /// What a right-click on a command offers, for each command on the
-    /// screen, the last first: its mark is only a place to click.
+    /// screen, the last first: its mark is only a place to click. Then the
+    /// screen's links, opened as ⌘-click opens them.
     override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
-        screen?.lines.reversed().compactMap(\.mark).flatMap { mark in
+        guard let screen else { return nil }
+        let commands = screen.lines.reversed().compactMap(\.mark).flatMap { mark in
             [
                 NSAccessibilityCustomAction(name: String(localized: "Send “\(mark.command)” to Chat")) {
                     [weak self] in
@@ -373,6 +375,13 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
                 },
             ]
         }
+        let links = screen.links.map { link in
+            NSAccessibilityCustomAction(name: String(localized: "Open “\(link.target)”")) { [weak self] in
+                self?.openLink(link)
+                return true
+            }
+        }
+        return commands + links
     }
 
     @objc private func clear(_ sender: Any?) {

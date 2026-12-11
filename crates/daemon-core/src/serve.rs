@@ -270,6 +270,10 @@ impl Daemon {
                 self.get_draft(call, &agent_id, out);
                 Ok(())
             }
+            ClientRequest::RemoveFolder { path } => {
+                self.remove_folder(call, &path, out);
+                Ok(())
+            }
             ClientRequest::ChangeTrust(change) => {
                 self.change_trust_call(call, change, out);
                 Ok(())

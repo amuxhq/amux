@@ -253,6 +253,16 @@ impl Provider {
                 }))
                 .await;
         }
+        // A chat continued from outside amux opens with its earlier turns,
+        // read from Claude's own log before Claude says anything.
+        let earlier_turns = earlier_turns(spec, resume);
+        if !earlier_turns.is_empty() {
+            let launch = interpret::Launch {
+                earlier_turns,
+                ..Default::default()
+            };
+            let _ = events.send(ProviderEvent::Fact(launch.fact())).await;
+        }
         let mut command = tokio::process::Command::new(&program);
         command
             .args(&args)
@@ -375,6 +385,7 @@ impl Provider {
 
         // Told before anything the server says, as the queue keeps order.
         let launch = interpret::Launch {
+            earlier_turns: earlier_turns(spec, thread.is_some()),
             conversation: thread,
             ..Default::default()
         };
@@ -459,6 +470,8 @@ impl Provider {
             // Claude is allowed to.
             folders: vec![blobs.display().to_string()],
             tool_server: tool_server(spec, dir),
+            // An ACP agent keeps its conversation's turns to itself.
+            earlier_turns: Vec::new(),
         };
         let program = crate::program::find(&spec.provider_command, &spec.provider_env);
         let mut command = tokio::process::Command::new(program);
@@ -1205,6 +1218,16 @@ fn provider_session(spec: &AgentSpec, dir: &Path) -> io::Result<(String, bool)> 
         Err(error) if error.kind() == io::ErrorKind::NotFound => new_session(&path),
         Err(error) => Err(error),
     }
+}
+
+/// The turns an agent continuing a chat from outside amux opens with, in the
+/// incarnation that makes the copy: none once the agent has a conversation
+/// of its own to reopen (`resume`), and for any other agent.
+fn earlier_turns(spec: &AgentSpec, resume: bool) -> Vec<interpret::PastTurn> {
+    if resume {
+        return Vec::new();
+    }
+    crate::history::earlier_turns(spec)
 }
 
 /// How Claude opens this agent's session: a later incarnation resumes it;

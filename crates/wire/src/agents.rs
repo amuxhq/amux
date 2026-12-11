@@ -39,6 +39,10 @@ pub struct Provider {
     /// agent's own sign-in methods do not say: each checked against the
     /// program's own help.
     pub sign_in_hint: &'static str,
+    /// Where a person installs it, the provider's own page; setup opens it
+    /// when the program is not found. amux installs nothing itself. Empty
+    /// for an ACP agent, which a host lists only once its program is found.
+    pub install_url: &'static str,
 }
 
 /// Claude Code's provider id.
@@ -56,6 +60,7 @@ pub static PROVIDERS: [Provider; 5] = [
         command: "claude",
         args: &[],
         sign_in_hint: "Run claude and sign in with /login.",
+        install_url: "https://code.claude.com/docs/en/setup",
     },
     Provider {
         id: CODEX,
@@ -64,6 +69,7 @@ pub static PROVIDERS: [Provider; 5] = [
         command: "codex",
         args: &[],
         sign_in_hint: "Run codex login.",
+        install_url: "https://developers.openai.com/codex/cli",
     },
     Provider {
         id: "antigravity",
@@ -74,6 +80,7 @@ pub static PROVIDERS: [Provider; 5] = [
         // `agy --help` lists no sign-in command: the program asks for one
         // when it starts signed out.
         sign_in_hint: "Run agy and sign in when it asks.",
+        install_url: "",
     },
     Provider {
         id: "opencode",
@@ -82,6 +89,7 @@ pub static PROVIDERS: [Provider; 5] = [
         command: "opencode",
         args: &["acp"],
         sign_in_hint: "Run `opencode auth login`.",
+        install_url: "",
     },
     Provider {
         id: "grok",
@@ -90,6 +98,7 @@ pub static PROVIDERS: [Provider; 5] = [
         command: "grok",
         args: &["agent", "stdio"],
         sign_in_hint: "Run `grok login`.",
+        install_url: "",
     },
 ];
 
@@ -119,6 +128,12 @@ pub fn own() -> impl Iterator<Item = &'static Provider> {
 /// Claude's or Codex's entry by its id; None for any other.
 pub fn own_provider(id: &str) -> Option<&'static Provider> {
     provider(id).filter(|provider| provider.kind != Kind::Acp)
+}
+
+/// The kind a host runs the provider with this id as: Claude and Codex by
+/// their own, any other as an ACP agent.
+pub fn kind_of(id: &str) -> Kind {
+    own_provider(id).map_or(Kind::Acp, |own| own.kind)
 }
 
 /// The ACP agents amux ships.
@@ -217,5 +232,90 @@ mod tests {
                 provider.id
             );
         }
+    }
+}
+
+/// An argument after `--` that amux sets itself, and what to write instead.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReservedArg {
+    /// The argument as given, without any value.
+    pub given: String,
+    /// The `amux new` flag that does what the argument meant.
+    pub use_instead: &'static str,
+}
+
+impl ReservedArg {
+    /// The refusal every client shows.
+    pub fn words(&self) -> String {
+        format!(
+            "amux sets {} itself, since it owns the agent's conversation: {}",
+            self.given, self.use_instead
+        )
+    }
+}
+
+/// The first of `args`, given for `provider`'s program, that amux sets
+/// itself: Claude's session flags, in either `--flag value` or
+/// `--flag=value` form. Codex's and ACP agents' arguments carry no session.
+pub fn reserved_provider_arg(provider: &str, args: &[String]) -> Option<ReservedArg> {
+    if provider != CLAUDE {
+        return None;
+    }
+    args.iter().find_map(|arg| {
+        let flag = arg.split_once('=').map_or(arg.as_str(), |(flag, _)| flag);
+        let use_instead = match flag {
+            "--resume" | "-r" => "continue a chat with `amux new claude --resume SESSION_ID`",
+            "--continue" | "-c" => "continue the folder's newest chat with `amux new claude --continue`",
+            "--session-id" | "--fork-session" => {
+                "amux names each agent's session; continue a chat with `amux new claude --resume SESSION_ID`"
+            }
+            _ => return None,
+        };
+        Some(ReservedArg {
+            given: flag.to_owned(),
+            use_instead,
+        })
+    })
+}
+
+#[cfg(test)]
+mod reserved_tests {
+    use super::*;
+
+    fn args(args: &[&str]) -> Vec<String> {
+        args.iter().map(|arg| (*arg).to_owned()).collect()
+    }
+
+    /// Every session flag of Claude's, in both spellings, is refused with
+    /// the `amux new` flag that does what it meant; anything else passes.
+    #[test]
+    fn claudes_session_flags_are_amuxs_own() {
+        for (given, flag, instead) in [
+            (&["--resume", "abc"][..], "--resume", "--resume SESSION_ID"),
+            (&["-r", "abc"], "-r", "--resume SESSION_ID"),
+            (&["--resume=abc"], "--resume", "--resume SESSION_ID"),
+            (&["--model", "x", "--continue"], "--continue", "--continue"),
+            (&["-c"], "-c", "--continue"),
+            (&["--session-id=1"], "--session-id", "--resume SESSION_ID"),
+            (&["--fork-session"], "--fork-session", "--resume SESSION_ID"),
+        ] {
+            let reserved = reserved_provider_arg(CLAUDE, &args(given)).unwrap();
+            assert_eq!(reserved.given, flag);
+            assert!(reserved.words().contains(instead), "{}", reserved.words());
+        }
+        assert_eq!(
+            reserved_provider_arg(CLAUDE, &args(&["--model", "opus", "--verbose"])),
+            None
+        );
+    }
+
+    /// Codex's `-c` sets a config key, and ACP agents take no arguments
+    /// here: neither is a session flag.
+    #[test]
+    fn other_providers_have_no_reserved_args() {
+        assert_eq!(
+            reserved_provider_arg(CODEX, &args(&["-c", "model=x"])),
+            None
+        );
     }
 }

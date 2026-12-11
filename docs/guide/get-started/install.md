@@ -78,30 +78,40 @@ setting up, one screen at a time. Every screen can wait: **Esc** skips it for
 now, and whatever you skip stays on the home screen as **Finish setting up**
 until you do it or dismiss it.
 
-1. **Connect your iPhone.** A QR code and a six-digit code that pair your
-   phone with this device. Scan the QR code with your iPhone's camera, or
-   enter the code in the amux app. If you don't have the app yet, the QR
-   code takes you to the App Store. See
-   [Connect your phone](connect-your-phone.md).
-2. **Keep it connected.** **Start amux when you log in**, and keep the
-   device awake while it's plugged in (on battery it stays awake only
-   while an agent works). Both are ticked; **Space** changes one and
-   **Enter** applies them. This is what lets your phone reach the device
-   whenever you need it.
-3. **Reach it through the relay.** Signing in to an amux account, so your phone
-   reaches this device when you're away from this network. Your phone then
-   connects through amux's relay, which is part of
-   [Pro](https://amux.sh/docs/account/plans-and-billing/).
-   Skip it if you only use amux at home.
-4. **Repositories.** The folders Claude Code and Codex worked in lately, ticked.
-   New agents offer these first. **+ Add a repository…** adds another.
-5. **Help improve amux.** Whether to send a report automatically when
+1. **Welcome to amux.** This device's name, which your phone will show
+   (**r** renames it), and whether Claude Code and Codex are installed and
+   signed in here. If neither is, install and sign in to one; the list
+   updates by itself. Here too: whether to send a report automatically when
    something goes wrong (off unless you turn it on), and a line saying amux
    sends usage counts, which you can turn off in Settings. Neither ever
    includes your chats, code or file names. See
    [What amux sends](../understand/what-amux-sends.md).
-6. **Try starting an agent from your phone.** Tap **+** in the app and pick a
-   repository. When the agent starts on this device, amux opens on it.
+2. **Connect your phone.** A QR code and a six-digit code that pair your
+   iPhone or Android phone with this device. Scan the QR code with your
+   phone's camera, or enter the code in the amux app. If you don't have the
+   app yet, the QR code takes you to the App Store or Google Play. If your
+   phone can't find this device after half a minute, amux says why that
+   usually happens and offers to pair through your amux account instead. See
+   [Connect your phone](connect-your-phone.md).
+3. **Paired.** **Start amux when you log in**, and keep the device awake
+   while it's plugged in (on battery it stays awake only while an agent
+   works). Both are ticked; **Space** changes one and **Enter** applies them.
+   This is what lets your phone reach the device whenever you need it.
+4. **Reach it from anywhere.** Signing in to an amux account, so your phone
+   reaches this device when you're away from this network. Your phone then
+   connects through amux's relay, which is part of
+   [Pro](https://amux.sh/docs/account/plans-and-billing/).
+   Skip it if you only use amux at home.
+5. **Repositories.** The folders Claude Code and Codex worked in lately,
+   ticked. New agents offer these first. **+ Add a repository…** adds
+   another. Below them, ticked, is an offer to bring in your recent Claude
+   Code and Codex chats from the repositories ticked, up to ten, so you can
+   carry on with them here or from your phone. See
+   [Continue a chat](../use/continue-a-chat.md).
+
+Setting up then lands on the home screen, which suggests trying it from your
+phone: tap **+** in the app and pick a repository. The agent runs on this
+device, and amux selects it here, saying which phone started it.
 
 That's it. Next, [start your first agent](first-agent.md).
 

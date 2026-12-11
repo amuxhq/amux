@@ -69,7 +69,7 @@ internal fun FileRoute(
                 }
                 is FileAction.Share -> scope.launch { ShellPlatform.sharePage(context, action.page) }
                 is FileAction.OpenLink -> ShellPlatform.openExternalLink(context, action.link)
-                is FileAction.OpenFile -> router.push(Route.File(agent, action.link))
+                is FileAction.OpenFile -> router.push(PreviewEntry.fileRoute(agent, action.link))
             }
         },
     )

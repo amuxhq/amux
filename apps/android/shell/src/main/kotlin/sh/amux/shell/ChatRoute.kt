@@ -47,6 +47,7 @@ import sh.amux.core.runtime.SentRound
 import sh.amux.core.runtime.StoreBundle
 import sh.amux.core.runtime.failureDescription
 import sh.amux.design.AmuxGround
+import androidx.compose.ui.res.stringResource
 import sh.amux.features.AskAction
 import sh.amux.features.AttachChoice
 import sh.amux.features.ChatOpenedAttachmentUi
@@ -344,17 +345,24 @@ internal fun ChatRoute(
     val familyAtOpen = remember(stores, agent) { stores.familyNow(agent) }
     val family by remember(stores, agent) { stores.family(agent) }.collectAsState(initial = familyAtOpen)
 
-    val subject = remember(agent, fleetRow, chatState.frame, host, connecting) {
+    // An agent still being made has no name of its own yet.
+    val unnamed = stringResource(R.string.shell_chat_new_agent)
+    val subject = remember(agent, fleetRow, chatState.frame, host, connecting, unnamed) {
         ChatMappers.toChatSubject(
             agent = agent,
             fleetRow = fleetRow,
             frame = chatState.frame,
             host = host,
             connecting = connecting,
+            unnamed = unnamed,
         )
     }
     val rowSource = remember(model) { ModelChatRowSource(model) }
-    val screenState = remember(chatState, subject, family, openedAttachmentUi, dictationAvailable, terminalsOffered) {
+    // Where the agent's pages are previewed, read again as its row moves
+    // (its workspace made, its device's tunnels turned on or off).
+    val previewTarget = remember(stores, agent, fleetRow) { stores.previewTarget(agent) }
+    val currentPreviewTarget by rememberUpdatedState(previewTarget)
+    val screenState = remember(chatState, subject, family, openedAttachmentUi, dictationAvailable, previewTarget, terminalsOffered) {
         val askKey = chatState.ask?.key
         ChatMappers.toChatScreenState(
             chat = chatState,
@@ -363,7 +371,7 @@ internal fun ChatRoute(
             keptAskDraft = askKey?.let(model::askDraft),
             openedAttachment = openedAttachmentUi,
             dictationEnabled = dictationAvailable,
-        ).copy(terminalsOffered = terminalsOffered)
+        ).copy(previewDevice = previewTarget?.device, terminalsOffered = terminalsOffered)
     }
 
     val callbacks = remember(model, stores, agent, router, context, dictation) {
@@ -387,10 +395,21 @@ internal fun ChatRoute(
             onOpenAttachmentExternally = { file -> ShellPlatform.openOrShareFile(context, file) },
             onShareAttachment = { file -> ShellPlatform.shareFile(context, file) },
             onClearOpenedAttachment = { model.clearOpenedAttachment() },
-            onOpenLink = { link -> ShellPlatform.openExternalLink(context, link) },
-            onOpenFile = { link -> router.push(Route.File(agent, link)) },
+            // A link that means the agent's machine opens in its preview,
+            // when it has one; any other goes to the system's browser.
+            onOpenLink = { link ->
+                val preview = PreviewEntry.forLink(link.url, currentPreviewTarget, Bridge::previewLink)
+                if (preview != null) {
+                    router.push(Route.Browser(agent, preview))
+                } else {
+                    ShellPlatform.openExternalLink(context, link)
+                }
+            },
+            onOpenAsPreview = { link ->
+                PreviewEntry.asPreview(link)?.let { router.push(Route.Browser(agent, it)) }
+            },
+            onOpenFile = { link -> router.push(PreviewEntry.fileRoute(agent, link)) },
             onCopyCode = { code -> ShellPlatform.copyToClipboard(context, code) },
-            onCopyAddress = { address -> ShellPlatform.copyToClipboard(context, address) },
             onDraftChange = { written -> model.compose(written) },
             pastesAsAttachment = { text -> model.pastesAsAttachment(text) },
             onReply = { words -> model.reply(words) },
@@ -502,7 +521,6 @@ internal fun ChatRoute(
                 model.keepAskDraft(askKey, draft)
             },
             askReducer = model.askReducer,
-            onSelectComparison = { comparison -> model.compare(comparison) },
             onRetryChangedFiles = { model.retryChangedFiles() },
             onChangeSetting = { setting -> model.change(setting) },
             onOverviewOpenChange = { shown -> model.showOverview(shown) },

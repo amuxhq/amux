@@ -19,6 +19,9 @@ public enum NewAgentAction: Equatable, Sendable {
     case search
     /// Keep a folder among the machine's repositories, or let it go.
     case pin(Directory, Bool)
+    /// Take a folder off the machine's recent ones, until an agent starts
+    /// there again.
+    case remove(Directory)
     /// Pick a photo or file for the first message.
     case attach(AttachChoice)
     /// Start it.
@@ -252,6 +255,9 @@ public struct NewAgent: View {
                             .thumbTarget(y: 8)
                     }
                     .buttonStyle(.amuxControl)
+                    .contextMenu {
+                        FolderMenu(folder: repository, pinned: model.isPinned(repository.path), actions: actions)
+                    }
                     .accessibilityLabel("Start in \(repository.name)")
                     .identified(
                         "new-agent.recent.\(repository.name)", label: "Start in \(repository.name)",
@@ -351,10 +357,20 @@ public struct NewAgent: View {
 
     private func modelPicker(_ view: SettingsView) -> some View {
         let current = view.models.first(where: \.current)?.displayName ?? unnamed
-        let items = view.models.map { offered in
-            MenuItem(title: offered.displayName, chosen: offered.current) {
+        // The newest of each line, the provider's default said under it;
+        // the older versions it still serves in a submenu of their own.
+        let item = { (offered: ModelChoice) in
+            MenuItem(
+                title: offered.displayName, subtitle: offered.default ? String(localized: "Default") : nil,
+                chosen: offered.current
+            ) {
                 model.choose(.model(offered.value))
             }
+        }
+        var items = view.models.filter { !$0.older }.map(item)
+        let older = view.models.filter(\.older)
+        if !older.isEmpty {
+            items.append(MenuItem(title: String(localized: "Older models"), children: older.map(item)) {})
         }
         return picker(String(localized: "Model"), id: "new-agent.model", current: current, items: items)
     }
@@ -564,6 +580,12 @@ public final class NewAgentMessage: DraftSurface {
 
     public init() {}
 
+    /// The first message a refused start was sent with.
+    public init(of asked: AmuxValues.NewAgent) {
+        if let first = asked.first { message = first }
+        files = Dictionary(asked.files.map { ($0.hash, $0.bytes) }, uniquingKeysWith: { $1 })
+    }
+
     /// Whether the agent takes the file at all is known only once it runs;
     /// its chat says so then.
     public func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? {
@@ -579,6 +601,24 @@ public final class NewAgentMessage: DraftSurface {
 
     public func pastesAsAttachment(_ words: String) -> Bool { Bridge.pastesAsAttachment(words) }
     public func bytes(of blob: BlobRef) -> Data? { files[blob.hash] }
+}
+
+/// A held folder's one act: off the machine's recent folders, or out of its
+/// repositories where it is kept there.
+private struct FolderMenu: View {
+    let folder: Directory
+    let pinned: Bool
+    let actions: @MainActor (NewAgentAction) -> Void
+
+    var body: some View {
+        if pinned {
+            Button { actions(.pin(folder, false)) } label: { Label("Remove from Repositories", icon: .pinOff) }
+                .identified("new-agent.unpin", label: "Remove from Repositories")
+        } else {
+            Button { actions(.remove(folder)) } label: { Label("Remove from Recent", icon: .x) }
+                .identified("new-agent.remove", label: "Remove from Recent")
+        }
+    }
 }
 
 /// The directories a machine has to offer, and a field for one it does not.
@@ -747,6 +787,9 @@ public struct NewAgentDirectories: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.amuxRow)
+        .contextMenu {
+            FolderMenu(folder: repository, pinned: model.isPinned(repository.path), actions: actions)
+        }
         .accessibilityLabel(repository.path)
         .identified(
             "new-agent.repository.\(repository.name)", label: repository.path,

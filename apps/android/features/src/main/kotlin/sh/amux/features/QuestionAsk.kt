@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -42,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -171,11 +173,8 @@ internal fun QuestionAskSection(
                     questions.forEachIndexed { index, q ->
                         val stepState = qView.steps.getOrNull(index)
                         val summary = summaryText(stepState?.summary ?: QuestionAnswerSummary.Unanswered)
-                        val heading = if (q.header.isEmpty()) {
-                            q.questionRuns.plainText()
-                        } else {
-                            "${q.header} · ${q.questionRuns.plainText()}"
-                        }
+                        val question = rememberInlineWords(q.questionRuns, workingNote = true)
+                        val heading = if (q.header.isEmpty()) question else AnnotatedString("${q.header} · ") + question
                         val noteText = draft.questions.getOrNull(index)?.note?.trim().orEmpty()
                         val decided = stepState?.decided == true
                         val answered = stepState?.answered == true
@@ -250,12 +249,14 @@ internal fun QuestionAskSection(
                         .verticalScroll(bodyScrollState),
                     verticalArrangement = Arrangement.spacedBy(Space.m),
                 ) {
-                    Text(
-                        text = currentQuestion.questionRuns.plainText(),
-                        style = AmuxTheme.typography.body,
-                        color = colors.ink,
-                        modifier = Modifier.testTag(AskReviewTags.ASK_QUESTION),
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = rememberInlineWords(currentQuestion.questionRuns),
+                            style = AmuxTheme.typography.body,
+                            color = colors.ink,
+                            modifier = Modifier.testTag(AskReviewTags.ASK_QUESTION),
+                        )
+                    }
 
                     val previewOptionIndex = stepState?.previewOption?.toInt()
                     if (previewOptionIndex != null && previewOptionIndex in currentQuestion.options.indices) {
@@ -267,7 +268,7 @@ internal fun QuestionAskSection(
                             verticalArrangement = Arrangement.spacedBy(Space.xs),
                         ) {
                             Text(
-                                text = option.labelRuns.plainText(),
+                                text = rememberInlineWords(option.labelRuns, workingNote = true),
                                 style = AmuxTheme.typography.caption,
                                 color = colors.inkMuted,
                             )
@@ -534,11 +535,7 @@ private fun QuestionOptionRow(
     val indicatorShape = RoundedCornerShape(if (multi) 5.dp else 9.dp)
     val rowShape = RoundedCornerShape(AmuxTheme.metrics.controlRadius)
     val labelPlain = option.labelRuns.plainText()
-    val detailPlain = if (option.description != option.label) {
-        option.descriptionRuns.plainText()
-    } else {
-        ""
-    }
+    val hasDetail = option.description != option.label && option.descriptionRuns.plainText().isNotEmpty()
     val labelStyle = if (quiet) typography.body else typography.bodyEmphasis
     // The row is the one control, so TalkBack reads its words and whether it
     // is chosen as one stop.
@@ -609,7 +606,7 @@ private fun QuestionOptionRow(
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = labelPlain,
+                    text = rememberInlineWords(option.labelRuns, workingNote = quiet),
                     style = labelStyle,
                     color = if (quiet) colors.inkMuted else colors.ink,
                 )
@@ -625,9 +622,9 @@ private fun QuestionOptionRow(
                     )
                 }
             }
-            if (detailPlain.isNotEmpty()) {
+            if (hasDetail) {
                 Text(
-                    text = detailPlain,
+                    text = rememberInlineWords(option.descriptionRuns, workingNote = true),
                     style = typography.detail,
                     color = colors.inkMuted,
                 )

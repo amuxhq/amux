@@ -17,6 +17,7 @@ mod ask_item;
 pub mod checks;
 pub mod claude;
 pub mod codex;
+mod continued;
 mod describe;
 #[cfg(any(test, feature = "golden"))]
 mod golden;
@@ -35,6 +36,7 @@ pub mod unknown;
 pub mod testkind;
 
 pub use claude::items::{FileStep, NOTEBOOK_OLD_SOURCE, file_step, tool_input};
+pub use continued::{PastTurn, history};
 #[cfg(any(test, feature = "golden"))]
 pub use golden::{
     Committer, EndRules, FixtureInput, FixtureScript, GoldenReport, Replayed, TurnCoverage,

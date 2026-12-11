@@ -17,8 +17,8 @@ use serde_json::{Value, json};
 use super::common::*;
 use super::driver::{Client, Driver, Tab};
 use super::phone::{
-    AppError, BUNDLE_ID, Drawn, Launch, PhoneJourney, at_work, golden_udid, labelled, printed_pin,
-    simctl,
+    AppError, BUNDLE_ID, Drawn, Launch, PhoneJourney, Target, at_work, golden_udid, labelled,
+    printed_pin, simctl,
 };
 use super::{
     Proved, items, negative_control, never_sent, phase, prompts, quoted, reflected_once, root,
@@ -62,6 +62,8 @@ pub(crate) fn shared<D: Driver>() -> Vec<(&'static str, Tell<D>)> {
         ("report", report),
         ("terminal", terminal),
         ("accessibility", accessibility),
+        ("preview-localhost", preview_localhost),
+        ("preview-vite", preview_vite),
     ]
 }
 
@@ -86,8 +88,9 @@ fn stories() -> Vec<(&'static str, Tell<PhoneJourney>)> {
 }
 
 /// Runs the named stories, the phone's own with `native`, or every story
-/// written here, one after another on the leased golden simulator.
-pub(crate) fn run(native: bool, named: Vec<String>) -> ExitCode {
+/// written here, one after another on the leased golden simulator, or with
+/// `device` on the phone plugged into this Mac.
+pub(crate) fn run(native: bool, device: bool, named: Vec<String>) -> ExitCode {
     let wanted = match selected(native, named) {
         Ok(wanted) => wanted,
         Err(error) => {
@@ -95,8 +98,13 @@ pub(crate) fn run(native: bool, named: Vec<String>) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let udid = match golden_udid() {
-        Ok(udid) => udid,
+    let target = if device {
+        super::device::connected().map(Target::Phone)
+    } else {
+        golden_udid().map(Target::Simulator)
+    };
+    let target = match target {
+        Ok(target) => target,
         Err(error) => {
             eprintln!("{error}");
             return ExitCode::FAILURE;
@@ -110,7 +118,7 @@ pub(crate) fn run(native: bool, named: Vec<String>) -> ExitCode {
             .expect("known");
         let began = Instant::now();
         let mut journey = match super::story(name, "phone")
-            .and_then(|story| PhoneJourney::start(&story, &udid))
+            .and_then(|story| PhoneJourney::start(&story, &target))
         {
             Ok(journey) => journey,
             Err(error) => {
@@ -1496,9 +1504,12 @@ pub(super) fn open_settled<D: Driver>(journey: &mut D, agent: &str) -> Result<()
     Ok(())
 }
 
+/// The port of the server the terminal's story starts on the desk.
+const TERMINAL_PORT: u16 = 41876;
+
 /// A terminal in the agent's workspace: what is typed reaches the shell as
-/// it is typed, a failed command goes into the chat, and the screen is the
-/// same after the app was away.
+/// it is typed, a failed command goes into the chat, the screen is the same
+/// after the app was away, and a server's address opens the preview.
 fn terminal<D: Driver>(journey: &mut D) -> Proved {
     let work = journey.ready().root.join("desk/work");
     review_repository(&work)?;
@@ -1568,6 +1579,39 @@ fn terminal<D: Driver>(journey: &mut D) -> Proved {
     journey.tap("chat.more")?;
     journey.choose("Terminal")?;
     journey.wait(|drawn| shows(drawn, "case two FAILED"), "the same terminal")?;
+
+    // A server started in it prints its address, which opens the preview.
+    std::fs::write(
+        work.join("index.html"),
+        "<!doctype html><title>Served from the terminal</title><h1>Hello</h1>\n",
+    )
+    .map_err(|error| error.to_string())?;
+    journey.type_text(
+        "terminal.grid",
+        &format!("python3 -m http.server {TERMINAL_PORT} --bind 127.0.0.1\n"),
+    )?;
+    journey.wait(
+        |drawn| shows(drawn, "Serving HTTP on"),
+        "the server's address",
+    )?;
+    journey.perform(
+        "terminal.grid",
+        &format!("Open “http://127.0.0.1:{TERMINAL_PORT}/”"),
+    )?;
+    journey.wait_for(&["browser", "browser.address"])?;
+    let page = page_reading(journey, PAGE_READING, |page| {
+        page["title"] == "Served from the terminal"
+    })?;
+    journey.back()?;
+    journey.wait(
+        |drawn| shows(drawn, "GET / HTTP"),
+        "the same terminal, with the request the page made",
+    )?;
+    // Over a running command the keyboard stays down until asked for, and
+    // the simulator, which has one attached, leaves the key row down with it.
+    journey.type_text("terminal.grid", " ")?;
+    journey.wait_for(&["terminal.key.controlC"])?;
+    journey.tap("terminal.key.controlC")?;
     journey.type_text("terminal.grid", "echo still $((40+2))\n")?;
     journey.wait(|drawn| shows(drawn, "still 42"), "the shell's answer")?;
 
@@ -1589,6 +1633,10 @@ fn terminal<D: Driver>(journey: &mut D) -> Proved {
         "after ten seconds behind another app the terminal drew the same screen, connected".to_owned(),
         "the failed command went into the composer from the terminal, and the agent read its output".to_owned(),
         "opened again from the chat, the terminal was the same shell with the same screen".to_owned(),
+        format!(
+            "the address a server printed in the terminal opened the preview, titled {}, and back from it the terminal showed the request",
+            page["title"]
+        ),
         "the list of terminals showed the last line the shell's command printed".to_owned(),
     ])
 }
@@ -3731,12 +3779,341 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     ])
 }
 
+// --- preview-localhost --------------------------------------------------------
+
+/// The address the builder's reply names, as the chat draws it.
+const SITE_LINK: &str = "http://localhost:41873/";
+/// The site's title once its fetch of hello.txt landed with its stylesheet
+/// applied: the page writes what its subresources did into its title.
+const SITE_TITLE: &str = "Preview journey · fetched through the tunnel · styled";
+/// The report's title once its image loaded.
+const REPORT_TITLE: &str = "Report from the desk · logo";
+/// The stylesheet's heading colour, as the page computes it.
+const SITE_GREEN: &str = "rgb(20, 120, 60)";
+/// What the page reads, evaluated in the preview's web view.
+const PAGE_READING: &str = "({title: document.title, \
+    from: (document.getElementById('from') || {}).textContent || '', \
+    heading: (h => h ? getComputedStyle(h).color : '')(document.querySelector('h1')), \
+    logo: (document.getElementById('logo') || {}).naturalWidth || 0, \
+    ready: document.readyState})";
+
+/// The builder starts a web server on the desk's loopback and names it.
+/// Tapped on the phone, the link opens the workspace's preview, which loads
+/// the page through the tunnel; the reply's report.html opens as a page read
+/// from the desk's files.
+fn preview_localhost<D: Driver>(journey: &mut D) -> Proved {
+    journey.launch(Launch::plain())?;
+    pair_by_code(journey, "desk")?;
+    open_agent(journey, "builder")?;
+    journey.wait(
+        |drawn| labelled(drawn, "The site is running at"),
+        "the builder's reply",
+    )?;
+    // The desk runs in this process's net, so its loopback is this Mac's:
+    // the server the builder started answers here before the phone asks.
+    super::poll(
+        Duration::from_secs(30),
+        Duration::from_millis(250),
+        || {
+            std::net::TcpStream::connect_timeout(
+                &([127, 0, 0, 1], 41873).into(),
+                Duration::from_secs(1),
+            )
+            .map_err(|error| error.to_string())
+        },
+        |_| true,
+    )
+    .map_err(|(_, error)| format!("the builder's server never listened on the desk: {error}"))?;
+
+    tap_link(journey, SITE_LINK)?;
+    journey.wait_for(&["browser", "browser.address"])?;
+    let page = page_reading(journey, PAGE_READING, |page| {
+        page["title"] == SITE_TITLE && page["from"] == "fetched through the tunnel"
+    })?;
+    if page["heading"] != SITE_GREEN {
+        return Err(format!("the stylesheet did not reach the page: {page}"));
+    }
+    let drawn = journey.elements()?;
+    let address = drawn.value("browser.address");
+    if !address.contains("localhost:41873") {
+        return Err(format!("the address bar shows {address:?}"));
+    }
+    let wrong = (page["title"] == "Served on the phone")
+        .then_some(())
+        .ok_or_else(|| format!("the title reads {}", page["title"]));
+    let control = negative_control(wrong)?;
+    journey.screen("site", &[])?;
+
+    journey.back()?;
+    journey.wait(
+        |drawn| drawn.has("chat.field") && !drawn.has("browser"),
+        "back in the chat",
+    )?;
+    tap_link(journey, "report.html")?;
+    journey.wait_for(&["browser"])?;
+    let report = page_reading(journey, PAGE_READING, |page| {
+        page["title"] == REPORT_TITLE && page["logo"].as_f64().unwrap_or_default() > 0.0
+    })?;
+    if report["heading"] != SITE_GREEN {
+        return Err(format!("the report's stylesheet did not load: {report}"));
+    }
+
+    Ok(vec![
+        format!("tapping {SITE_LINK} opened the preview, titled '{SITE_TITLE}'"),
+        "the page's fetch read 'fetched through the tunnel' and its stylesheet coloured the heading"
+            .to_owned(),
+        format!("the address bar shows {address:?}"),
+        control,
+        format!(
+            "report.html opened as '{REPORT_TITLE}', its image {} px wide and its stylesheet applied",
+            report["logo"]
+        ),
+    ])
+}
+
+/// The address the Vite builder's reply names.
+const VITE_LINK: &str = "http://localhost:41874/";
+/// What the Vite app's page reads: its words, who is signed in, the form's
+/// note, and when this page load began, which a hot update keeps and a
+/// reload does not.
+const NOTES_READING: &str = "({title: document.title, \
+    message: (document.getElementById('message') || {}).textContent || '', \
+    me: (document.getElementById('me') || {}).textContent || '', \
+    note: (document.getElementById('note') || {}).value || '', \
+    loadedAt: window.loadedAt || 0, \
+    secure: window.secureCookie === true, \
+    worker: window.swText || '', \
+    iphone: /iPhone|iPad/.test(navigator.userAgent), \
+    ready: document.readyState})";
+
+/// The builder runs a Vite app on the desk with an API it proxies. On the
+/// phone the preview signs in through the proxied API and stays signed in
+/// across a reload; an edit on the desk arrives as a hot update; a note
+/// half typed survives five seconds in another app; past the grace the
+/// links are held for, the page loads again and says so; and a page that
+/// calls its API by a literal `localhost` address gets the notice.
+fn preview_vite<D: Driver>(journey: &mut D) -> Proved {
+    journey.launch(Launch::plain())?;
+    pair_by_code(journey, "desk")?;
+    open_agent(journey, "builder")?;
+    journey.wait(
+        |drawn| labelled(drawn, "The app is running at"),
+        "the builder's reply",
+    )?;
+    // npm installs Vite first, so the servers can take a while.
+    for port in [41875, 41874] {
+        super::poll(
+            Duration::from_secs(180),
+            Duration::from_millis(500),
+            || {
+                std::net::TcpStream::connect_timeout(
+                    &([127, 0, 0, 1], port).into(),
+                    Duration::from_secs(1),
+                )
+                .map_err(|error| error.to_string())
+            },
+            |_| true,
+        )
+        .map_err(|(_, error)| format!("nothing listened on the desk's port {port}: {error}"))?;
+    }
+
+    tap_link(journey, VITE_LINK)?;
+    journey.wait_for(&["browser", "browser.address"])?;
+    let first = page_reading(journey, NOTES_READING, |page| {
+        page["message"] == "Hello from the desk" && page["me"] == "Signed out"
+    })?;
+
+    // Signing in sets a cookie through the dev server's proxy, on the
+    // preview's own name; a reload keeps it.
+    page_script(journey, "(document.getElementById('login').click(), true)")?;
+    page_reading(journey, NOTES_READING, |page| {
+        page["me"] == "Signed in as ada"
+    })?;
+    journey.tap("browser.reload")?;
+    let loaded = page_reading(journey, NOTES_READING, |page| {
+        page["me"] == "Signed in as ada" && page["loadedAt"] != first["loadedAt"]
+    })?;
+    journey.screen("signed-in", &[])?;
+    // The sign-in's Secure cookie came back over plain HTTP, the name under
+    // .localhost being a secure context. A service worker controls the page
+    // and answers for it, as Mock Service Worker does, except on an iPhone:
+    // WebKit offers service workers there only to App-Bound Domains, a list
+    // fixed in the app that would stop scripts on every other page,
+    // including the agent's own files, so the page finds none.
+    let page = page_reading(journey, NOTES_READING, |page| {
+        let expected = if page["iphone"] == true {
+            "no service worker"
+        } else {
+            "from the service worker"
+        };
+        page["secure"] == true && page["worker"] == expected
+    })?;
+    let worker = if page["iphone"] == true {
+        "the iPhone's web view offered no service worker, as WebKit keeps them to App-Bound Domains"
+    } else {
+        "a service worker answered for the page"
+    };
+
+    // An edit on the desk is a hot update: the words change in the page
+    // that is loaded.
+    edited(
+        journey.scratch(),
+        "src/message.js",
+        "Hello from the desk",
+        "Edited on the desk",
+    )?;
+    page_reading(journey, NOTES_READING, |page| {
+        page["message"] == "Edited on the desk" && page["loadedAt"] == loaded["loadedAt"]
+    })?;
+
+    // Five seconds in another app is inside the grace the links are held
+    // for: the note half typed is still there, in the same page load.
+    page_script(
+        journey,
+        "(document.getElementById('note').value = 'half-typed', true)",
+    )?;
+    journey.away(Duration::from_secs(5))?;
+    page_reading(journey, NOTES_READING, |page| {
+        page["note"] == "half-typed" && page["loadedAt"] == loaded["loadedAt"]
+    })?;
+
+    // Past the grace, the open connections were cut: the page loads again
+    // and says why, still signed in.
+    journey.away(Duration::from_secs(40))?;
+    let said = journey.wait_for(&["browser.reloaded"])?;
+    let reloaded = said.value("browser.reloaded");
+    page_reading(journey, NOTES_READING, |page| {
+        page["me"] == "Signed in as ada" && page["loadedAt"] != loaded["loadedAt"]
+    })?;
+    journey.screen("reloaded", &[])?;
+
+    // A page calling its API by a literal address reaches the phone itself,
+    // and the notice names the address.
+    page_script(journey, "(location.href = '/direct.html', true)")?;
+    let drawn = journey.wait(
+        |drawn| drawn.has("browser.notice") && drawn.value("browser.notice").contains("41875"),
+        "the notice for the literal address",
+    )?;
+    let notice = drawn.value("browser.notice");
+    journey.screen("notice", &[])?;
+
+    Ok(vec![
+        format!("tapping {VITE_LINK} opened the Vite app through the tunnel"),
+        "signing in through the dev server's proxied API set a cookie that a reload kept"
+            .to_owned(),
+        "a Secure cookie set over plain HTTP came back".to_owned(),
+        worker.to_owned(),
+        "an edit on the desk arrived as a hot update, without reloading the page".to_owned(),
+        "a note half typed survived five seconds in another app".to_owned(),
+        format!("after 40 s away the page loaded again, still signed in, saying {reloaded:?}"),
+        format!("a call to http://localhost:41875 drew the notice {notice:?}"),
+    ])
+}
+
+/// Evaluates `script` in the preview's page.
+fn page_script<D: Driver>(journey: &mut D, script: &str) -> Result<(), String> {
+    journey
+        .app(json!({"kind": "web", "script": script}))
+        .map_err(String::from)?;
+    journey
+        .record()
+        .actions
+        .push(format!("in the page: {script}"));
+    Ok(())
+}
+
+/// Replaces `from` with `to` in every copy of the desk's file ending in
+/// `path` under the run's scratch directory: the repository and the
+/// workspace the agent works in, wherever amux put it.
+fn edited(scratch: &std::path::Path, path: &str, from: &str, to: &str) -> Result<(), String> {
+    fn walk(dir: &std::path::Path, path: &str, found: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let at = entry.path();
+            if at
+                .file_name()
+                .is_some_and(|name| name == "node_modules" || name == ".git")
+            {
+                continue;
+            }
+            if at.is_dir() {
+                walk(&at, path, found);
+            } else if at.to_string_lossy().ends_with(path) {
+                found.push(at);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(scratch, path, &mut found);
+    let mut changed = 0;
+    for file in found {
+        let text = std::fs::read_to_string(&file).map_err(|error| error.to_string())?;
+        if text.contains(from) {
+            std::fs::write(&file, text.replace(from, to)).map_err(|error| error.to_string())?;
+            changed += 1;
+        }
+    }
+    if changed == 0 {
+        return Err(format!("no copy of {path} on the desk reads {from:?}"));
+    }
+    Ok(())
+}
+
+/// Taps the link reading `text` in the open chat.
+fn tap_link<D: Driver>(journey: &mut D, text: &str) -> Result<(), String> {
+    journey.wait(|drawn| labelled(drawn, text), &format!("{text} drawn"))?;
+    journey.app(json!({"kind": "tapLink", "text": text}))?;
+    journey
+        .record()
+        .actions
+        .push(format!("tap the link {text}"));
+    Ok(())
+}
+
+/// What the preview's page reads once `ready` accepts it, within 60 s.
+fn page_reading<D: Driver>(
+    journey: &mut D,
+    script: &str,
+    ready: impl Fn(&Value) -> bool,
+) -> Result<Value, String> {
+    let read = super::poll(
+        Duration::from_secs(60),
+        Duration::from_millis(500),
+        || {
+            let reply = journey
+                .app(json!({"kind": "web", "script": script}))
+                .map_err(String::from)?;
+            let value = reply["value"].as_str().unwrap_or("null");
+            let mut page =
+                serde_json::from_str::<Value>(value).map_err(|error| error.to_string())?;
+            page["url"] = reply["url"].clone();
+            Ok(page)
+        },
+        |page| page["ready"] == "complete" && ready(page),
+    );
+    match read {
+        Ok(page) => {
+            journey
+                .record()
+                .observations
+                .insert(format!("page {}", page["title"]), page.clone());
+            Ok(page)
+        }
+        Err((last, error)) => Err(format!(
+            "the page never read as expected ({error}); it last read {}",
+            last.map_or_else(|| "nothing".to_owned(), |page| page.to_string())
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::phone::tests::{DESK, element};
     use super::*;
 
-    const NATIVE: [&str; 13] = [
+    const NATIVE: [&str; 15] = [
         "terminal",
         "account-sign-in",
         "one-tap-sign-in",
@@ -3750,6 +4127,8 @@ mod tests {
         "acp-interrupt-and-queue",
         "acp-unresumable",
         "acp-signed-out",
+        "preview-localhost",
+        "preview-vite",
     ];
 
     #[test]

@@ -24,8 +24,15 @@ freely, and nothing gets a shim for a shape no release shipped.
   and this tree's daemon. Do not use Claude's built-in `isolation: "worktree"`
   (amux/`wt` owns worktrees). Recipes carry timeouts; a firing timeout is a
   hang to diagnose.
-- Before landing, run `just premerge`: every check and every
-  test, through Buck2's cache, so only what the change affects runs. A
+- While iterating, use the fast inner loop — do **not** run `just premerge` as
+  an edit-compile-test loop:
+  - `just fast` runs unit tests + Clippy only for changed Rust crates (and
+    matching script tests for changed `scripts/`); pass `--integration` or
+    crate names when needed.
+  - For targeted suites or single tests, run `just test //crates/<crate>:` or
+    `scripts/buck2 run //crates/<crate>:integration -- ^<suite>::`.
+- Reserve `just premerge` for **once right before landing**: every check and
+  every test, through Buck2's cache, so only what the change affects runs. A
   failing golden is re-recorded in the same change (`just goldens`), after
   reading what moved.
 - Land a branch on main with `just land "What the branch does"`. It merges

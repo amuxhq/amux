@@ -64,6 +64,30 @@ class FastTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 fast.changed_files(Path(tmp), "nonexistent-ref-12345")
 
+    def test_affected_script_tests_maps_scripts_and_falls_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tests_dir = root / "scripts" / "tests"
+            tests_dir.mkdir(parents=True)
+            (tests_dir / "fast_test.py").write_text("")
+            (tests_dir / "flake_log_test.py").write_text("")
+            self.assertEqual(
+                fast.affected_script_tests(["scripts/fast.py"], root),
+                ["//:script-tests-fast"],
+            )
+            self.assertEqual(
+                fast.affected_script_tests(["scripts/tests/flake_log_test.py"], root),
+                ["//:script-tests-flake_log"],
+            )
+            self.assertEqual(
+                fast.affected_script_tests(["scripts/flaky.sh"], root),
+                ["//:script-tests-fast", "//:script-tests-flake_log"],
+            )
+            self.assertEqual(
+                fast.affected_script_tests(["docs/README.md"], root),
+                [],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

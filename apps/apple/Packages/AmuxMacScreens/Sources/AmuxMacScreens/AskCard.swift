@@ -481,7 +481,13 @@ private struct Question: View {
     /// The words as the agent formatted them, its `code` in the code face
     /// as the chat sets it; the plain words where none came.
     private func words(_ runs: [InlineRun], else plain: String) -> Text {
-        runs.isEmpty ? Text(verbatim: plain) : Inline.text(runs)
+        guard !runs.isEmpty else { return Text(verbatim: plain) }
+        var text = ProseText.attributed(runs)
+        for run in text.runs where run.inlinePresentationIntent?.contains(.code) == true {
+            text[run.range].font = .mono(.callout)
+            text[run.range].foregroundColor = Palette.textSecondary
+        }
+        return Text(text)
     }
 
     private func mark(_ number: UInt32) -> AmuxIcon {

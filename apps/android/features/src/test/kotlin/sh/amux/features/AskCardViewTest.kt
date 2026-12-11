@@ -928,7 +928,9 @@ class AskCardViewTest {
                 )
             }
         }
-        for ((words, code) in listOf("Run just test" to "just test", "Yes, just" to "just", "Takes 2m" to "2m")) {
+        for ((before, written) in listOf("Run " to "just test", "Yes, " to "just", "Takes " to "2m")) {
+            val code = unbroken(written)
+            val words = before + code
             val drawn = composeRule.onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode()
                 .config[SemanticsProperties.Text].single()
             val mono = drawn.spanStyles.filter { it.item.fontFamily == AmuxFonts.Mono }

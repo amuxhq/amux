@@ -35,7 +35,8 @@ how previews work may change in any release.
 
 ## Open a preview
 
-**Tap a `localhost` link in the chat.** A link to `localhost`, `127.0.0.1`
+**Tap a `localhost` link in the chat**, or ⌘-click (tap, on a phone) the
+address a server prints in one of the agent's [terminals](terminals.md). A link to `localhost`, `127.0.0.1`
 or `[::1]` on any port opens in a preview of the agent's device. Any other
 link opens in your browser, as before.
 

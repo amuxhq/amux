@@ -119,6 +119,7 @@ object ChatScreenTags {
     const val MENU_OVERVIEW: String = "chat.menu.overview"
     const val MENU_SETTINGS: String = "chat.menu.settings"
     const val MENU_REVIEW: String = "chat.menu.review"
+    const val MENU_TERMINAL: String = "chat.menu.terminal"
     const val MENU_PIN: String = "chat.menu.pin"
     const val MENU_UNPIN: String = "chat.menu.unpin"
     const val MENU_RENAME: String = "chat.menu.rename"
@@ -251,6 +252,8 @@ data class ChatScreenState(
     val canResume: Boolean = false,
     val notice: String? = null,
     val changes: ChangeTotals? = null,
+    /** The agent's device runs terminals in its workspace for this phone. */
+    val terminalsOffered: Boolean = false,
     val slashMatches: List<CommandMatch> = emptyList(),
     val activitySubject: String? = null,
     val landingInFeed: List<SentPrompt> = emptyList(),
@@ -324,6 +327,8 @@ data class ChatScreenCallbacks(
      * the host's reviews experiment off the page itself says so.
      */
     val onOpenReview: () -> Unit = {},
+    /** Opens a terminal in the agent's workspace, from the menu. */
+    val onOpenTerminal: () -> Unit = {},
     /** Discards the review's drafts, confirmed from the composer's chip. */
     val onDiscardReviewDrafts: () -> Unit = {},
     /** Raises the round a sent review closed, from its chip in the chat. */
@@ -754,6 +759,7 @@ private fun ChatScreenContent(
                     }
                     is AttachmentView.File -> callbacks.onOpenAttachment(view.v1)
                     is AttachmentView.SentReview -> callbacks.onOpenRound(view.review, view.text)
+                    is AttachmentView.Terminal -> view.v1.file?.let(callbacks.onOpenAttachment)
                     else -> Unit
                 }
             },
@@ -789,10 +795,12 @@ private fun ChatScreenContent(
                     changes = state.changes,
                     hasOverviewHighlights = state.hasOverviewHighlights,
                     settingsAvailable = state.settings != null,
+                    terminalsOffered = state.terminalsOffered,
                     onBack = callbacks.onBack,
                     onOpenOverview = { page.open() },
                     onOpenSettings = { settingsOpen = true },
                     onOpenReview = callbacks.onOpenReview,
+                    onOpenTerminal = callbacks.onOpenTerminal,
                     onPin = callbacks.onPin,
                     onUnpin = callbacks.onUnpin,
                     onOpenRename = { renameOpen = true },

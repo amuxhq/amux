@@ -21,6 +21,7 @@ members = [
     "crates/daemon-core",
     "crates/exe-resource",
     "crates/fake-amux",
+    "crates/ghostty-vt",
     "crates/git-facts",
     "crates/highlight",
     "crates/installer",
@@ -52,6 +53,7 @@ members = [
     "crates/simnet",
     "crates/test-chats",
     "crates/testnet",
+    "crates/terminal",
     "crates/tls",
     "crates/tui",
     "crates/ui-runtime",
@@ -110,6 +112,7 @@ wire = { path = "crates/wire", default-features = false }
 settings = { path = "crates/settings" }
 attachments = { path = "crates/attachments" }
 preview = { path = "crates/preview" }
+ghostty-vt = { path = "crates/ghostty-vt" }
 git-facts = { path = "crates/git-facts" }
 highlight = { path = "crates/highlight" }
 ui-runtime = { path = "crates/ui-runtime" }
@@ -120,6 +123,7 @@ tui = { path = "crates/tui" }
 provider-fakes = { path = "crates/provider-fakes" }
 provider-script = { path = "crates/provider-script" }
 test-chats = { path = "crates/test-chats" }
+terminal = { path = "crates/terminal" }
 tls = { path = "crates/tls" }
 acp-protocol = { path = "crates/acp-protocol" }
 claude-protocol = { path = "crates/claude-protocol" }
@@ -262,7 +266,6 @@ rusqlite = { version = "0.41.1", default-features = false, features = ["hooks", 
 if-addrs = "0.15"
 # A screen model of an attached agent's terminal, so leaving it for the
 # fleet and coming back repaints the same process where it was.
-vt100 = "0.15"
 # Compression for the channels between daemons; the raw streaming API only.
 zstd = { version = "0.14", default-features = false }
 # The exhaustive checker the protocol models run under; its seeded chooser

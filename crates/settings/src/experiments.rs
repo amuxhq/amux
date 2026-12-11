@@ -143,9 +143,19 @@ pub const TUNNELS: Experiment = Experiment {
     in_effect: |_| Vec::new(),
 };
 
+/// Shells in an agent's workspace, run on its host and opened from any
+/// client, with their commands sent to the chat.
+pub const TERMINALS: Experiment = Experiment {
+    name: "terminals",
+    version: wire::experimental::TERMINAL_CAPTURE.version(),
+    description: "Open terminals in an agent's workspace from any device, and send a command's output to the chat.",
+    keys: &[],
+    in_effect: |_| Vec::new(),
+};
+
 /// Every experiment this build implements, in the order settings screens
 /// list them.
-pub const EXPERIMENTS: &[&Experiment] = &[&WORKSPACES, &SUSPENSION, &REVIEWS, &TUNNELS];
+pub const EXPERIMENTS: &[&Experiment] = &[&WORKSPACES, &SUSPENSION, &REVIEWS, &TUNNELS, &TERMINALS];
 
 /// The experiment this build implements under `name`.
 pub fn named(name: &str) -> Option<&'static Experiment> {
@@ -431,6 +441,7 @@ mod tests {
         }
         assert_eq!(WORKSPACES.table_prefix(), "exp_workspaces_1_");
         assert_eq!(REVIEWS.table_prefix(), "exp_reviews_1_");
+        assert_eq!(TERMINALS.version, "terminals/1");
         // The reviews experiment keys an entry on two maps by its one version.
         assert_eq!(REVIEWS.version, wire::experimental::SENT_REVIEW.version());
         for experiment in EXPERIMENTS {

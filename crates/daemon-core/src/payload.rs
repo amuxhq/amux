@@ -37,9 +37,22 @@ pub struct Push {
     /// The revision that raised it.
     pub revision: u64,
     pub name: String,
-    /// An encoded `amux.v1.Notice`.
+    /// An encoded `amux.v1.Notice`; empty for a terminal's push.
     pub notice: Vec<u8>,
+    /// A finished terminal command, which a push says in place of a
+    /// notice: under the terminals experiment, raised by the node rather
+    /// than the core.
+    pub terminal: Option<TerminalFinished>,
     pub recipients: Vec<PushRecipient>,
+}
+
+/// A long command that finished in a terminal nobody watched.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TerminalFinished {
+    pub terminal: String,
+    pub command: String,
+    pub exit_code: Option<i32>,
+    pub duration_ms: u64,
 }
 
 /// A paired host that wants notifications.

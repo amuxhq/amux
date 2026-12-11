@@ -1,0 +1,553 @@
+syntax = "proto3";
+
+package amux.experimental;
+
+import "amux/v1/records.proto";
+
+// The terminals experiment, at version terminals/1: shells a person runs in
+// an agent's workspace, emulated on the workspace's device and drawn by any
+// client as a grid of styled cells.
+//
+// Like every amux.experimental file, it keeps none of amux.v1's promises;
+// see workspaces.proto. Every message and enum here is named for the
+// experiment, since the package is shared by every experiment.
+//
+// A terminal belongs to one workspace. Clients name the workspace by an
+// agent in it; the host resolves a provider subagent without a workspace of
+// its own to its parent's. Each terminal runs in a process of its own on the
+// host (`amux internal terminal <dir>`), which owns the shell, the emulator
+// and everything it shows, and outlives a daemon restart. The daemon pipes a
+// client's Attach call to that process's socket unread: the frames below
+// are the same messages on the socket and on the call.
+
+// A host service, answered by the workspace's device, only for persons, and
+// only while the host runs the experiment; anything else is answered
+// UNIMPLEMENTED or refused (PERMISSION_DENIED for an agent caller).
+service Terminals1 {
+  // The terminals of the agent's workspace, each with what a list shows:
+  // the whole list first, then the whole list again on every change.
+  rpc FollowTerminals(TerminalFollowRequest) returns (stream TerminalList);
+  // Starts a terminal in the workspace's root, in the person's shell.
+  rpc CreateTerminal(TerminalCreateRequest) returns (TerminalSummary);
+  // Ends a terminal, killing what runs in it.
+  rpc EndTerminal(TerminalRequest) returns (TerminalEndResponse);
+  // Names a terminal; an empty name goes back to the derived one.
+  rpc RenameTerminal(TerminalRenameRequest) returns (TerminalSummary);
+  // A view: the first message is `open`; the host answers with frames until
+  // either side ends the call. Ending the call is leaving the view.
+  rpc AttachTerminal(stream TerminalClientMessage) returns (stream TerminalHostMessage);
+  // Captures a command's output, rows or the screen as an attachment the
+  // agent can read, written on the agent's host for the person to send.
+  rpc CaptureTerminal(TerminalCaptureRequest) returns (TerminalCaptureResponse);
+}
+
+message TerminalFollowRequest {
+  bytes agent_id = 1;
+}
+
+message TerminalList {
+  // Oldest first, so a terminal keeps its place in a list.
+  repeated TerminalSummary terminals = 1;
+}
+
+message TerminalCreateRequest {
+  bytes agent_id = 1;
+  // The size of the view that will open it first.
+  TerminalSize size = 2;
+}
+
+message TerminalRequest {
+  bytes agent_id = 1;
+  string terminal_id = 2;
+}
+
+message TerminalEndResponse {
+  bool ended = 1;
+}
+
+message TerminalRenameRequest {
+  bytes agent_id = 1;
+  string terminal_id = 2;
+  string name = 3;
+}
+
+message TerminalSize {
+  uint32 cols = 1;
+  uint32 rows = 2;
+}
+
+// What a list shows of one terminal.
+message TerminalSummary {
+  // A UUID, as text.
+  string id = 1;
+  // The name it shows: the one it was given, else the command running, else
+  // the folder it is in, else the shell.
+  string name = 2;
+  // `name` was given by a person.
+  bool named = 3;
+  TerminalState state = 4;
+  // The command running, or the last one run; empty before the first or
+  // without shell integration.
+  string command = 5;
+  // The last command's exit status, once one finished and the shell said.
+  optional int32 exit_code = 6;
+  // The folder the shell is in, as a path on the host.
+  string cwd = 7;
+  // The last line on the screen with text on it, above the prompt when the
+  // shell waits at one.
+  string last_line = 8;
+  TerminalSize size = 9;
+  // How many views are attached.
+  uint32 views = 10;
+  // When a view last opened it, typed into it or focused it, in
+  // milliseconds since the Unix epoch.
+  uint64 used_at_ms = 11;
+  // When the running command started, while one runs.
+  uint64 running_since_ms = 12;
+  // The shell's marks (OSC 133) arrive, so `state`, `command` and
+  // `exit_code` are known rather than guessed.
+  bool integrated = 13;
+}
+
+enum TerminalState {
+  TERMINAL_STATE_UNSPECIFIED = 0;
+  // The shell waits at its prompt.
+  TERMINAL_STATE_PROMPT = 1;
+  // A command runs.
+  TERMINAL_STATE_RUNNING = 2;
+  // The shell exited; the terminal is ending.
+  TERMINAL_STATE_EXITED = 3;
+}
+
+// A view's messages. The first is `open`; any other first message ends the
+// call with INVALID_ARGUMENT.
+message TerminalClientMessage {
+  oneof of {
+    TerminalOpen open = 1;
+    // The frame (or rows) the view has applied: the host sends the next
+    // only after it.
+    uint64 ack = 2;
+    TerminalInput input = 3;
+    // The view's size changed (a window resized, a pinch released).
+    TerminalSize resize = 4;
+    // The view's appearance changed.
+    TerminalAppearance appearance = 5;
+    // The view wants the terminal's size again: focused, or "Use this
+    // window". Typing does the same.
+    bool raise = 6;
+    // Rows of the history, for scrolling back.
+    TerminalFetchRows fetch = 7;
+    // The person closed this view on purpose (a tab closed, not a window
+    // hidden or a connection lost): the terminal ends if it is at its
+    // prompt and no other view is attached. The host then ends the call,
+    // with `exited` when the terminal ended.
+    bool close = 8;
+    // Asks where the output of the command marked on this history row is;
+    // answered with `output`.
+    uint64 output = 9;
+  }
+}
+
+message TerminalOpen {
+  // The agent the view was opened from; the daemon checks the terminal is
+  // in its workspace.
+  bytes agent_id = 1;
+  string terminal_id = 2;
+  TerminalSize size = 3;
+  TerminalAppearance appearance = 4;
+  // The device the view is on, as other views name it ("Sized for iPhone").
+  string device = 5;
+}
+
+enum TerminalAppearance {
+  TERMINAL_APPEARANCE_UNSPECIFIED = 0;
+  TERMINAL_APPEARANCE_DARK = 1;
+  TERMINAL_APPEARANCE_LIGHT = 2;
+}
+
+message TerminalInput {
+  oneof of {
+    // A key, encoded on the host for the modes the program set.
+    TerminalKey key = 1;
+    // Text typed, sent as is.
+    string text = 2;
+    // Text pasted: bracketed when the program asked for it. The view asks
+    // the person first when it holds a line break.
+    string paste = 3;
+    TerminalMouse mouse = 4;
+    // The view gained (true) or lost focus, reported to programs that ask.
+    bool focus = 5;
+  }
+}
+
+message TerminalKey {
+  TerminalKeyCode code = 1;
+  // For TERMINAL_KEY_CODE_CHARACTER, the character, unshifted (`c` for
+  // ⌃C); for any other key, empty.
+  string text = 2;
+  // TERMINAL_MOD_* bits.
+  uint32 mods = 3;
+}
+
+enum TerminalKeyCode {
+  TERMINAL_KEY_CODE_UNSPECIFIED = 0;
+  TERMINAL_KEY_CODE_CHARACTER = 1;
+  TERMINAL_KEY_CODE_ENTER = 2;
+  TERMINAL_KEY_CODE_TAB = 3;
+  TERMINAL_KEY_CODE_BACKSPACE = 4;
+  TERMINAL_KEY_CODE_ESCAPE = 5;
+  TERMINAL_KEY_CODE_UP = 6;
+  TERMINAL_KEY_CODE_DOWN = 7;
+  TERMINAL_KEY_CODE_LEFT = 8;
+  TERMINAL_KEY_CODE_RIGHT = 9;
+  TERMINAL_KEY_CODE_HOME = 10;
+  TERMINAL_KEY_CODE_END = 11;
+  TERMINAL_KEY_CODE_PAGE_UP = 12;
+  TERMINAL_KEY_CODE_PAGE_DOWN = 13;
+  TERMINAL_KEY_CODE_DELETE = 14;
+  TERMINAL_KEY_CODE_INSERT = 15;
+  // F1 is 21, F12 is 32.
+  TERMINAL_KEY_CODE_F1 = 21;
+  TERMINAL_KEY_CODE_F2 = 22;
+  TERMINAL_KEY_CODE_F3 = 23;
+  TERMINAL_KEY_CODE_F4 = 24;
+  TERMINAL_KEY_CODE_F5 = 25;
+  TERMINAL_KEY_CODE_F6 = 26;
+  TERMINAL_KEY_CODE_F7 = 27;
+  TERMINAL_KEY_CODE_F8 = 28;
+  TERMINAL_KEY_CODE_F9 = 29;
+  TERMINAL_KEY_CODE_F10 = 30;
+  TERMINAL_KEY_CODE_F11 = 31;
+  TERMINAL_KEY_CODE_F12 = 32;
+}
+
+// Modifier bits of TerminalKey.mods and TerminalMouse.mods.
+enum TerminalMod {
+  TERMINAL_MOD_NONE = 0;
+  TERMINAL_MOD_SHIFT = 1;
+  TERMINAL_MOD_CTRL = 2;
+  TERMINAL_MOD_ALT = 4;
+  TERMINAL_MOD_SUPER = 8;
+}
+
+// A mouse event at a cell, sent only while the frame's modes say the
+// program reports the mouse.
+message TerminalMouse {
+  TerminalMouseAction action = 1;
+  TerminalMouseButton button = 2;
+  uint32 mods = 3;
+  uint32 col = 4;
+  uint32 row = 5;
+}
+
+enum TerminalMouseAction {
+  TERMINAL_MOUSE_ACTION_UNSPECIFIED = 0;
+  TERMINAL_MOUSE_ACTION_PRESS = 1;
+  TERMINAL_MOUSE_ACTION_RELEASE = 2;
+  TERMINAL_MOUSE_ACTION_MOTION = 3;
+}
+
+enum TerminalMouseButton {
+  TERMINAL_MOUSE_BUTTON_NONE = 0;
+  TERMINAL_MOUSE_BUTTON_LEFT = 1;
+  TERMINAL_MOUSE_BUTTON_MIDDLE = 2;
+  TERMINAL_MOUSE_BUTTON_RIGHT = 3;
+  TERMINAL_MOUSE_BUTTON_WHEEL_UP = 4;
+  TERMINAL_MOUSE_BUTTON_WHEEL_DOWN = 5;
+}
+
+// Rows `first` to `first + count - 1` of the history (the scrollback, then
+// the screen), as of `generation`.
+message TerminalFetchRows {
+  uint64 generation = 1;
+  uint64 first = 2;
+  uint32 count = 3;
+}
+
+message TerminalHostMessage {
+  oneof of {
+    TerminalFrame frame = 1;
+    TerminalRows rows = 2;
+    // The shell exited. The view keeps the last frame; the call ends.
+    TerminalExited exited = 3;
+    TerminalOutputRows output = 4;
+  }
+}
+
+// What changed on the screen since the frame the view last acked. The host
+// sends at most one frame the view has not acked, coalescing everything
+// meanwhile, so a slow view skips frames rather than falling behind.
+message TerminalFrame {
+  uint64 number = 1;
+  TerminalSize size = 2;
+  // Every row is in `rows`; the view drops the rows and the styles it held
+  // (fetched history rows included), and `styles` starts afresh. The first
+  // frame is full, as is the first after a resize or after the view's
+  // styles outgrow what the host keeps for it.
+  bool full = 3;
+  // The rows that changed; the others are as the view holds them.
+  repeated TerminalRow rows = 4;
+  // Styles the rows use that this view has not been sent before. Style 0 is
+  // the default style and is never sent.
+  repeated TerminalStyle styles = 5;
+  // Absent while the cursor is hidden.
+  optional TerminalCursor cursor = 6;
+  string title = 7;
+  string cwd = 8;
+  TerminalModes modes = 9;
+  // Rows of scrollback above the screen: the screen's first row is history
+  // row `scrollback`.
+  uint64 scrollback = 10;
+  // Goes up whenever history rows move (a resize reflows them, a clear or
+  // the scrollback limit drops them): rows fetched at an older generation
+  // are stale.
+  uint64 generation = 11;
+  // Where this view stands among the terminal's views.
+  TerminalViewState view = 12;
+  // Where the command being typed starts, while the shell waits at its
+  // prompt with integration, so a tap in the line can move the cursor.
+  optional TerminalPoint input_start = 13;
+  TerminalSummary summary = 14;
+}
+
+message TerminalRow {
+  // The row on the screen, from the top; for TerminalRows, the row of the
+  // history.
+  uint64 y = 1;
+  // The row's cells from the left; cells after the last run are blank in
+  // the default style.
+  repeated TerminalRun runs = 2;
+  // The row continues on the next: the two are one line soft-wrapped.
+  bool wrapped = 3;
+  // The row starts a command's prompt.
+  optional TerminalCommandMark mark = 4;
+}
+
+// Cells in a row, one style.
+message TerminalRun {
+  string text = 1;
+  uint32 style = 2;
+  TerminalRunKind kind = 3;
+}
+
+enum TerminalRunKind {
+  // Each Unicode scalar of the text is one cell.
+  TERMINAL_RUN_KIND_NARROW = 0;
+  // The text is one character of several scalars, in one cell.
+  TERMINAL_RUN_KIND_CLUSTER = 1;
+  // The text is one character two cells wide.
+  TERMINAL_RUN_KIND_WIDE = 2;
+  // One blank cell at a soft-wrapped row's end, left because the wide
+  // character after it did not fit: it holds no character, so the line's
+  // text and the cursor's moves skip it.
+  TERMINAL_RUN_KIND_SPACER = 3;
+}
+
+message TerminalStyle {
+  uint32 id = 1;
+  // Absent: the terminal's default colour.
+  TerminalColor fg = 2;
+  TerminalColor bg = 3;
+  TerminalColor underline_color = 4;
+  // TERMINAL_STYLE_FLAG_* bits.
+  uint32 flags = 5;
+  TerminalUnderline underline = 6;
+}
+
+message TerminalColor {
+  oneof of {
+    // An index into the 256-colour palette: 0–15 are the ANSI colours,
+    // which each view draws in its own theme.
+    uint32 palette = 1;
+    // 0xRRGGBB.
+    uint32 rgb = 2;
+  }
+}
+
+enum TerminalStyleFlag {
+  TERMINAL_STYLE_FLAG_NONE = 0;
+  TERMINAL_STYLE_FLAG_BOLD = 1;
+  TERMINAL_STYLE_FLAG_ITALIC = 2;
+  TERMINAL_STYLE_FLAG_FAINT = 4;
+  TERMINAL_STYLE_FLAG_BLINK = 8;
+  TERMINAL_STYLE_FLAG_INVERSE = 16;
+  TERMINAL_STYLE_FLAG_INVISIBLE = 32;
+  TERMINAL_STYLE_FLAG_STRIKETHROUGH = 64;
+}
+
+enum TerminalUnderline {
+  TERMINAL_UNDERLINE_NONE = 0;
+  TERMINAL_UNDERLINE_SINGLE = 1;
+  TERMINAL_UNDERLINE_DOUBLE = 2;
+  TERMINAL_UNDERLINE_CURLY = 3;
+  TERMINAL_UNDERLINE_DOTTED = 4;
+  TERMINAL_UNDERLINE_DASHED = 5;
+}
+
+message TerminalCursor {
+  uint32 x = 1;
+  uint32 y = 2;
+  TerminalCursorShape shape = 3;
+  bool blinking = 4;
+}
+
+enum TerminalCursorShape {
+  TERMINAL_CURSOR_SHAPE_BLOCK = 0;
+  TERMINAL_CURSOR_SHAPE_BAR = 1;
+  TERMINAL_CURSOR_SHAPE_UNDERLINE = 2;
+}
+
+message TerminalPoint {
+  uint32 x = 1;
+  uint32 y = 2;
+}
+
+// What a view needs to know of the program's modes to send the right input.
+message TerminalModes {
+  // A full-screen program (an editor, a pager) has the screen.
+  bool alt_screen = 1;
+  // The program wants mouse events: a view sends the wheel as mouse input
+  // rather than scrolling back.
+  bool mouse = 2;
+  // A password is being read: a view shows no suggestions.
+  bool password = 3;
+  // The program takes a paste as one (bracketed paste): without it, each
+  // line of a multi-line paste runs as typed, so a view asks first.
+  bool bracketed_paste = 4;
+}
+
+message TerminalViewState {
+  // This view's size is the terminal's.
+  bool sized_here = 1;
+  // When it is not: the device of the view whose size it has.
+  string sized_for = 2;
+  uint32 views = 3;
+}
+
+// A command, on the row its prompt starts.
+message TerminalCommandMark {
+  // The command line, when the shell reported it.
+  string command = 1;
+  // Absent while it runs, or when the shell did not say.
+  optional int32 exit_code = 2;
+  // Absent while it runs.
+  optional uint64 duration_ms = 3;
+}
+
+message TerminalRows {
+  uint64 generation = 1;
+  // Rows beyond the history's end are left out.
+  repeated TerminalRow rows = 2;
+  repeated TerminalStyle styles = 3;
+}
+
+// Where a command's output is, as of `generation`: only the host knows
+// where the prompt and the command line end and the output starts.
+message TerminalOutputRows {
+  uint64 generation = 1;
+  // The row asked about.
+  uint64 row = 2;
+  // Absent when the command wrote nothing, or no command starts there.
+  TerminalRowRange rows = 3;
+}
+
+message TerminalExited {
+  // The shell's exit status, when it exited rather than being killed.
+  optional int32 exit_code = 1;
+}
+
+message TerminalCaptureRequest {
+  bytes agent_id = 1;
+  string terminal_id = 2;
+  oneof what {
+    // The command whose mark is on this history row: its command line and
+    // its output.
+    uint64 command_row = 3;
+    // History rows, first to last inclusive.
+    TerminalRowRange rows = 4;
+    // What the screen shows.
+    bool screen = 5;
+  }
+}
+
+message TerminalRowRange {
+  uint64 first = 1;
+  uint64 last = 2;
+}
+
+message TerminalCaptureResponse {
+  // Text for the agent to read, or a file when it is long; it carries a
+  // TerminalCapture under `experimental["terminals/1"]`.
+  amux.v1.Attachment attachment = 1;
+}
+
+// What a captured attachment says it is, as
+// `Attachment.experimental["terminals/1"]` carries it, so a client can draw
+// it as a terminal card.
+message TerminalCapture {
+  string command = 1;
+  optional int32 exit_code = 2;
+  optional uint64 duration_ms = 3;
+  string cwd = 4;
+  // The last rows of the output, in their styles, for the card.
+  repeated TerminalRow tail = 5;
+  repeated TerminalStyle styles = 6;
+}
+
+// The terminal process's side of its directory: what the daemon writes to
+// start it (`<dir>/spec`).
+message TerminalSpec {
+  // The workspace's root, where the shell starts.
+  string root = 1;
+  // The shell to run; empty for the person's login shell.
+  string shell = 2;
+  TerminalSize size = 3;
+  // Lines of scrollback kept.
+  uint32 scrollback_lines = 4;
+}
+
+// The first frame on a connection to the terminal process's socket.
+message TerminalConnect {
+  oneof of {
+    // The daemon's control connection.
+    TerminalControlHello control = 1;
+    // A view, piped from a client's AttachTerminal call; the rest of the
+    // connection is that call's messages.
+    TerminalOpen view = 2;
+  }
+}
+
+message TerminalControlHello {}
+
+// The daemon's requests on its control connection, each answered by a
+// TerminalControlEvent with the same id.
+message TerminalControlRequest {
+  uint64 id = 1;
+  oneof of {
+    // Ends the terminal.
+    bool end = 2;
+    string rename = 3;
+    TerminalCaptureRequest capture = 4;
+  }
+}
+
+// What the terminal process tells its daemon: its summary on every change,
+// answers to requests, and its end.
+message TerminalControlEvent {
+  oneof of {
+    TerminalSummary summary = 1;
+    TerminalControlAnswer answer = 2;
+    TerminalExited exited = 3;
+  }
+}
+
+message TerminalControlAnswer {
+  uint64 id = 1;
+  // For end: whether the terminal ended.
+  bool ended = 2;
+  // For a capture: the text for the agent, and the card's entry.
+  string text = 3;
+  TerminalCapture capture = 4;
+  // What went wrong, when the request failed.
+  string error = 5;
+}

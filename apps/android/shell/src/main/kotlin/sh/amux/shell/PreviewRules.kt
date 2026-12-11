@@ -10,6 +10,8 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.UUID
 import sh.amux.appvalues.PreviewProblem
+import sh.amux.core.runtime.Bridge
+import sh.amux.uistate.AgentKey
 import sh.amux.uiview.FileLink
 import sh.amux.uiview.PreviewTarget
 import sh.amux.words.OpenableLink
@@ -66,6 +68,10 @@ internal object PreviewEntry {
     /** A file link that names a page, which opens in the browser rather than as text. */
     fun forFile(link: FileLink, opensAsPage: (FileLink) -> Boolean): BrowserOpening.Page? =
         if (opensAsPage(link)) BrowserOpening.Page(link) else null
+
+    /** Where a file link opens: in the browser when it names a page, else in the file viewer. */
+    fun fileRoute(agent: AgentKey, link: FileLink): Route =
+        forFile(link, Bridge::opensAsPage)?.let { Route.Browser(agent, it) } ?: Route.File(agent, link)
 }
 
 /**

@@ -28,6 +28,13 @@ sealed interface Route {
 
     /** A preview of an agent's pages, pushed over its chat. */
     data class Browser(val agent: AgentKey, val opening: BrowserOpening) : Route
+
+    /**
+     * A terminal in an agent's workspace, pushed over its chat: [id]'s, or the one used last, or a new one.
+     * The page can move on to another terminal, so a notification's [tap] is told apart from the last
+     * one's about the same terminal, and opens what it names again.
+     */
+    data class Terminal(val agent: AgentKey, val id: String? = null, val tap: Int = 0) : Route
     data class Host(val host: HostId) : Route
     data object Settled : Route
     data object Settings : Route
@@ -40,7 +47,7 @@ sealed interface Route {
     /** Preferred owning tab when pushed from outside a tab context. */
     val preferredTab: Tab?
         get() = when (this) {
-            is Conversation, is Review, is File, is Browser, is Usage, Settled -> Tab.Agents
+            is Conversation, is Review, is File, is Browser, is Terminal, is Usage, Settled -> Tab.Agents
             is Host -> Tab.Hosts
             is Paywall -> from
             Settings, NewAgent -> null
@@ -52,6 +59,7 @@ sealed interface Route {
             is Review -> "review"
             is File -> "file"
             is Browser -> "browser"
+            is Terminal -> "terminal"
             is Host -> "host"
             Settled -> "settled"
             Settings -> "settings"

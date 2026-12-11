@@ -1,0 +1,14 @@
+[package]
+name = "ghostty-vt"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "A safe wrapper over libghostty-vt, the terminal emulator a terminal's process runs"
+publish = false
+# build.rs asks Buck2 for the static library (third-party/ghostty), so Cargo
+# and Buck2 link the same build of it.
+build = "build.rs"
+links = "ghostty-vt"
+
+[lints]
+workspace = true

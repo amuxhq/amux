@@ -29,6 +29,8 @@ _DRIVEN = select({
 # leaves them out entirely.
 _DRIVING_SOURCES = glob(["Amux/Debug/*.swift"]) + [
     _PACKAGES + "AmuxCore:MarkdownFixtures.swift",
+    _PACKAGES + "AmuxCore:StillTerminal.swift",
+    _PACKAGES + "AmuxCore:TerminalStills.swift",
     _PACKAGES + "AmuxCore:UsageFixtures.swift",
 ]
 
@@ -49,6 +51,7 @@ swift_library(
     }),
     deps = [
         _PACKAGES + "AmuxCore:AmuxCore",
+        _PACKAGES + "AmuxCore:AmuxTerminal",
         _PACKAGES + "AmuxCore:AmuxWords",
         _PACKAGES + "AmuxDesign:AmuxDesign",
         _PACKAGES + "AmuxFeatures:AmuxFeatures",
@@ -291,6 +294,7 @@ amux_files(
 _MAC_PACKAGES = [
     _PACKAGES + "AmuxCore:AmuxCore",
     _PACKAGES + "AmuxCore:AmuxPreview",
+    _PACKAGES + "AmuxCore:AmuxTerminal",
     _PACKAGES + "AmuxCore:AmuxValues",
     _PACKAGES + "AmuxCore:AmuxWords",
     _PACKAGES + "AmuxMacScreens:AmuxMacScreens",

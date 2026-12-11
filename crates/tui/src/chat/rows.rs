@@ -244,6 +244,17 @@ pub fn chip(view: &AttachmentView) -> String {
             1 => format!("[{title} · 1 comment]"),
             n => format!("[{title} · {n} comments]"),
         },
+        AttachmentView::Terminal(card) => {
+            let what = if card.command.is_empty() {
+                card.name.clone()
+            } else {
+                format!("$ {}", card.command)
+            };
+            match card.exit_code {
+                Some(code) if code != 0 => format!("[{what} · exit {code}]"),
+                _ => format!("[{what}]"),
+            }
+        }
         AttachmentView::Empty => "[attachment]".into(),
     }
 }
@@ -282,6 +293,7 @@ pub enum Opened {
 pub(crate) fn opens(view: &AttachmentView) -> Option<&wire::BlobRef> {
     match view {
         AttachmentView::Image(blob) | AttachmentView::File(blob) => Some(blob),
+        AttachmentView::Terminal(card) => card.file.as_ref(),
         _ => None,
     }
 }

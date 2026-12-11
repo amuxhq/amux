@@ -172,6 +172,11 @@ pub mod amux {
         /// different message on each map.
         pub const SENT_REVIEW: Entry<SentReview> = Entry::new("reviews/1");
 
+        /// The terminals experiment's entry on a captured command's
+        /// attachment: `Attachment.experimental["terminals/1"]`, what a
+        /// chat draws the terminal card from.
+        pub const TERMINAL_CAPTURE: Entry<TerminalCapture> = Entry::new("terminals/1");
+
         /// The tunnels experiment's entry on a device's own inventory entry:
         /// `HostEntry.experimental["tunnels/1"]`, there while the device
         /// answers Tunnels1.
@@ -217,6 +222,15 @@ pub mod amux {
             reviews1_server,
             Reviews1Server,
             Reviews1
+        );
+        sized_service!(
+            generic terminals1_client,
+            terminals1_server,
+            terminals1_client,
+            Terminals1Client,
+            terminals1_server,
+            Terminals1Server,
+            Terminals1
         );
         sized_service!(
             generic workspaces1_client,
@@ -998,6 +1012,15 @@ mod tests {
                     ".amux.experimental.WorkspacesDeleteConsent",
                     ".amux.experimental.TunnelHostEntry",
                     ".amux.v1.Caller",
+                    // What a daemon writes to start a terminal's process, and
+                    // the frames on that process's socket.
+                    ".amux.experimental.TerminalSpec",
+                    ".amux.experimental.TerminalConnect",
+                    ".amux.experimental.TerminalControlRequest",
+                    ".amux.experimental.TerminalControlEvent",
+                    // Named, not encoded: the bits of a number.
+                    ".amux.experimental.TerminalMod",
+                    ".amux.experimental.TerminalStyleFlag",
                 ]
                 .map(str::to_owned),
             )

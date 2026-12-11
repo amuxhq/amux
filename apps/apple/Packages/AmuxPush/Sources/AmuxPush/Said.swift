@@ -17,12 +17,16 @@ public enum Said: Codable, Hashable, Sendable {
     /// The process ended unexpectedly: pushed, never on a row, which has the
     /// exit from the inventory.
     case died(detail: String)
+    /// A long command in a terminal of the agent's workspace finished while
+    /// nobody watched it: pushed, never on a row.
+    case terminalFinished(terminal: String, command: String, exitCode: Int32?, durationMs: UInt64)
 
     private enum Tag: String, CodingKey {
         case ask = "Ask"
         case usageLimit = "UsageLimit"
         case failed = "Failed"
         case died = "Died"
+        case terminalFinished = "TerminalFinished"
     }
 
     private enum AskKeys: String, CodingKey {
@@ -42,6 +46,13 @@ public enum Said: Codable, Hashable, Sendable {
 
     private enum DiedKeys: String, CodingKey {
         case detail
+    }
+
+    private enum TerminalFinishedKeys: String, CodingKey {
+        case terminal
+        case command
+        case exitCode = "exit_code"
+        case durationMs = "duration_ms"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -87,6 +98,14 @@ public enum Said: Codable, Hashable, Sendable {
                 keyedBy: DiedKeys.self, forKey: .died)
             self = .died(
                 detail: try _fields.decode(String.self, forKey: .detail))
+        case .terminalFinished:
+            let _fields = try _container.nestedContainer(
+                keyedBy: TerminalFinishedKeys.self, forKey: .terminalFinished)
+            self = .terminalFinished(
+                terminal: try _fields.decode(String.self, forKey: .terminal),
+                command: try _fields.decode(String.self, forKey: .command),
+                exitCode: try _fields.decodeIfPresent(Int32.self, forKey: .exitCode),
+                durationMs: try _fields.decode(UInt64.self, forKey: .durationMs))
         }
     }
 
@@ -114,6 +133,14 @@ public enum Said: Codable, Hashable, Sendable {
             var _container = encoder.container(keyedBy: Tag.self)
             var _fields = _container.nestedContainer(keyedBy: DiedKeys.self, forKey: .died)
             try _fields.encode(detail, forKey: .detail)
+        case .terminalFinished(let terminal, let command, let exitCode, let durationMs):
+            var _container = encoder.container(keyedBy: Tag.self)
+            var _fields = _container.nestedContainer(
+                keyedBy: TerminalFinishedKeys.self, forKey: .terminalFinished)
+            try _fields.encode(terminal, forKey: .terminal)
+            try _fields.encode(command, forKey: .command)
+            try _fields.encode(exitCode, forKey: .exitCode)
+            try _fields.encode(durationMs, forKey: .durationMs)
         }
     }
 }

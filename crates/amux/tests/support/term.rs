@@ -1,6 +1,7 @@
 //! amux in a terminal the test holds, answering the queries a real
 //! terminal answers.
 
+use std::cell::RefCell;
 use std::io::{Read as _, Write};
 use std::path::Path;
 use std::sync::Mutex;
@@ -24,7 +25,8 @@ pub struct Term {
     /// Held for the terminal's life: closing it ends the terminal.
     _master: Box<dyn MasterPty + Send>,
     written: Vec<u8>,
-    screen: vt100::Parser,
+    /// The emulator a terminal app runs; borrowed only within a method.
+    screen: RefCell<ghostty_vt::Terminal>,
 }
 
 impl Term {
@@ -103,23 +105,17 @@ impl Term {
             exited,
             _master: pair.master,
             written: Vec::new(),
-            screen: vt100::Parser::new(rows, cols, 0),
+            screen: RefCell::new(ghostty_vt::Terminal::new(cols, rows, 0).expect("an emulator")),
         }
     }
 
-    /// Answers the queries a terminal answers: the cursor position, which
-    /// the fleet's terminal library asks when it starts, and the device
-    /// attributes the client asks after its colour queries, to know the
-    /// terminal has answered them all. Answers are typed into amux, as a
-    /// terminal types them.
-    async fn answer(&self, bytes: &[u8]) {
-        if bytes.windows(4).any(|window| window == b"\x1b[6n") {
-            let (row, col) = self.screen.screen().cursor_position();
-            self.type_keys(format!("\x1b[{};{}R", row + 1, col + 1).as_bytes())
-                .await;
-        }
-        if bytes.windows(3).any(|window| window == b"\x1b[c") {
-            self.type_keys(b"\x1b[?1;2c").await;
+    /// Types in what the emulator answered on amux's behalf, as a terminal
+    /// does: the cursor position the fleet's terminal library asks for when
+    /// it starts, the colours and device attributes the client asks for.
+    async fn answer(&self) {
+        let replies = self.screen.borrow_mut().take_replies();
+        if !replies.is_empty() {
+            self.type_keys(&replies).await;
         }
     }
 
@@ -127,8 +123,19 @@ impl Term {
         String::from_utf8_lossy(&self.written).into_owned()
     }
 
+    /// The screen's text: a line a row, soft-wrapped rows joined, trailing
+    /// blanks and blank rows trimmed.
     pub fn contents(&self) -> String {
-        self.screen.screen().contents()
+        let screen = self.screen.borrow_mut().screen().expect("the screen reads");
+        let mut text = String::new();
+        for row in &screen.rows {
+            text.push_str(&row.trimmed());
+            if !row.wrap {
+                text.push('\n');
+            }
+        }
+        text.truncate(text.trim_end().len());
+        text
     }
 
     /// Reads until `done` holds of what the terminal shows.
@@ -148,8 +155,8 @@ impl Term {
                 match self.output.recv().await {
                     Some(bytes) => {
                         self.written.extend_from_slice(&bytes);
-                        self.screen.process(&bytes);
-                        self.answer(&bytes).await;
+                        self.screen.borrow_mut().write(&bytes);
+                        self.answer().await;
                     }
                     None => return false,
                 }

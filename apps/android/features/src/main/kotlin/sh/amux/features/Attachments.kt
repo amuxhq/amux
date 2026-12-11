@@ -111,6 +111,7 @@ internal fun attachmentKindIcon(kind: ChatWords.AttachmentKind): AmuxIcon = when
     ChatWords.AttachmentKind.Text -> AmuxIcon.FileText
     ChatWords.AttachmentKind.Review -> AmuxIcon.Review
     ChatWords.AttachmentKind.Page -> AmuxIcon.Globe
+    ChatWords.AttachmentKind.Terminal -> AmuxIcon.Terminal
     ChatWords.AttachmentKind.Empty -> AmuxIcon.Paperclip
 }
 

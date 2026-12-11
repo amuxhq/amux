@@ -29,6 +29,14 @@ import sh.amux.uiview.Row
 import sh.amux.appvalues.SendOutcome
 import sh.amux.uiview.SentReviewRef
 import sh.amux.uiview.SettingChange
+import sh.amux.appvalues.TerminalCaptureOf
+import sh.amux.appvalues.TerminalCopyOf
+import sh.amux.appvalues.TerminalHistoryLine
+import sh.amux.appvalues.TerminalKeyPress
+import sh.amux.appvalues.TerminalOutcome
+import sh.amux.appvalues.TerminalPoint
+import sh.amux.appvalues.TerminalRowKey
+import sh.amux.appvalues.TerminalSelection
 
 /**
  * What a chat screen reads and acts on: either a live [Chat] on the embedded
@@ -90,7 +98,42 @@ interface ChatSource {
     fun reviewAnchor(from: Int, to: Int): ReviewAnchor? = null
     fun closeReview() {}
     suspend fun reviewRound(sent: SentReviewRef): ReviewPage? = null
+
+    // The workspace's terminals, and the one open on the chat, which every
+    // call after [openTerminal] is for.
+    fun followTerminals() {}
+    fun unfollowTerminals() {}
+
+    /** Opens terminal [id], or with none the one used last, or a new one when there is none or [new] asks. */
+    suspend fun openTerminal(id: String?, new: Boolean, cols: Int, rows: Int, dark: Boolean): TerminalOutcome =
+        TerminalOutcome.Failed(NO_TERMINALS)
+
+    /** Leaves the open terminal; [onPurpose] ends it too when it waits at its prompt and nobody else views it. */
+    fun closeTerminal(onPurpose: Boolean) {}
+    suspend fun endTerminal(id: String): TerminalOutcome = TerminalOutcome.Failed(NO_TERMINALS)
+    suspend fun captureTerminal(of: TerminalCaptureOf): TerminalOutcome = TerminalOutcome.Failed(NO_TERMINALS)
+
+    /** The text of a selection or of a command's output, once the history it covers is fetched. */
+    suspend fun copyTerminal(of: TerminalCopyOf): TerminalOutcome = TerminalOutcome.Failed(NO_TERMINALS)
+    fun pressInTerminal(press: TerminalKeyPress) {}
+    fun pressRowKey(key: TerminalRowKey) {}
+    fun tapTerminalControl(twice: Boolean) {}
+    fun pasteInTerminal(text: String) {}
+
+    /** A tap on the screen; in the command being typed it moves the shell's cursor there and answers true. */
+    fun tapTerminal(line: Int, column: Int): Boolean = false
+    fun wheelInTerminal(up: Boolean, line: Int, column: Int) {}
+    fun focusTerminal(focused: Boolean) {}
+    fun resizeTerminal(cols: Int, rows: Int) {}
+    fun raiseTerminal() {}
+    fun terminalAppearance(dark: Boolean) {}
+    fun terminalWordAt(point: TerminalPoint): TerminalSelection? = null
+
+    /** History rows from [first] as far as they are held; the rest are asked for, and a delta says when they land. */
+    fun terminalHistory(first: ULong, count: Int): List<TerminalHistoryLine> = emptyList()
 }
+
+private const val NO_TERMINALS = "This agent has no terminals."
 
 /** An open chat session tracked by [StoreBundle]. */
 interface OpenChat : ChatSource, AutoCloseable {
@@ -313,6 +356,87 @@ class Chat internal constructor(
 
     override suspend fun reviewRound(sent: SentReviewRef): ReviewPage? =
         Bridge.expectReviewPage(ticketed { it.reviewRound(sent = sent) }).getOrNull()
+
+    // --- Terminals -----------------------------------------------------------
+
+    override fun followTerminals() {
+        withOpen(Unit) { it.followTerminals() }
+    }
+
+    override fun unfollowTerminals() {
+        withOpen(Unit) { it.unfollowTerminals() }
+    }
+
+    override suspend fun openTerminal(
+        id: String?,
+        new: Boolean,
+        cols: Int,
+        rows: Int,
+        dark: Boolean,
+    ): TerminalOutcome = terminalAct {
+        it.openTerminal(id = id, new = new, cols = cols.toUInt(), rows = rows.toUInt(), dark = dark)
+    }
+
+    override fun closeTerminal(onPurpose: Boolean) {
+        withOpen(Unit) { it.closeTerminal(onPurpose = onPurpose) }
+    }
+
+    override suspend fun endTerminal(id: String): TerminalOutcome = terminalAct { it.endTerminal(id = id) }
+
+    override suspend fun captureTerminal(of: TerminalCaptureOf): TerminalOutcome =
+        terminalAct { it.terminalCapture(of = of) }
+
+    override suspend fun copyTerminal(of: TerminalCopyOf): TerminalOutcome =
+        terminalAct { it.terminalCopy(of = of) }
+
+    private suspend fun terminalAct(start: (AmuxChat) -> ULong): TerminalOutcome =
+        Bridge.expectTerminalOutcome(ticketed(start))
+            .getOrElse { TerminalOutcome.Failed(it.failureDescription) }
+
+    override fun pressInTerminal(press: TerminalKeyPress) {
+        withOpen(Unit) { it.terminalPress(press = press) }
+    }
+
+    override fun pressRowKey(key: TerminalRowKey) {
+        withOpen(Unit) { it.terminalRowKey(key = key) }
+    }
+
+    override fun tapTerminalControl(twice: Boolean) {
+        withOpen(Unit) { it.terminalControl(twice = twice) }
+    }
+
+    override fun pasteInTerminal(text: String) {
+        withOpen(Unit) { it.terminalPaste(text = text) }
+    }
+
+    override fun tapTerminal(line: Int, column: Int): Boolean =
+        withOpen(false) { it.terminalTap(line = line.toUInt(), column = column.toUInt()) }
+
+    override fun wheelInTerminal(up: Boolean, line: Int, column: Int) {
+        withOpen(Unit) { it.terminalWheel(up = up, line = line.toUInt(), column = column.toUInt()) }
+    }
+
+    override fun focusTerminal(focused: Boolean) {
+        withOpen(Unit) { it.terminalFocus(focused = focused) }
+    }
+
+    override fun resizeTerminal(cols: Int, rows: Int) {
+        withOpen(Unit) { it.terminalResize(cols = cols.toUInt(), rows = rows.toUInt()) }
+    }
+
+    override fun raiseTerminal() {
+        withOpen(Unit) { it.terminalRaise() }
+    }
+
+    override fun terminalAppearance(dark: Boolean) {
+        withOpen(Unit) { it.terminalAppearance(dark = dark) }
+    }
+
+    override fun terminalWordAt(point: TerminalPoint): TerminalSelection? =
+        withOpen(null) { it.terminalWordAt(point = point) }
+
+    override fun terminalHistory(first: ULong, count: Int): List<TerminalHistoryLine> =
+        if (count <= 0) emptyList() else withOpen(emptyList()) { it.terminalHistory(first = first, count = count.toULong()) }
 
     // --- Attachment bytes ----------------------------------------------------
 

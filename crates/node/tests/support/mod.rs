@@ -22,6 +22,11 @@ fn binary(name: &str) -> PathBuf {
     binaries().join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
 }
 
+/// The amux binary, for a daemon that starts amux's own processes.
+pub fn amux_binary() -> PathBuf {
+    binary("amux")
+}
+
 /// A temporary installation with one profile.
 pub struct Install {
     root: tempfile::TempDir,

@@ -1,3 +1,4 @@
+import AmuxTerminal
 import AmuxValues
 import AmuxWords
 import CryptoKit
@@ -99,6 +100,49 @@ public protocol ChatSource: AnyObject, Sendable {
     /// the agent's host apart from any page open on the chat; nil once the
     /// host holds none of it, when the text the agent read is what shows.
     func reviewRound(_ sent: SentReviewRef) async -> ReviewPage?
+
+    // The workspace's terminals: shells that run on the agent's host,
+    // which emulates them, so every device draws the same screen. The list
+    // and the open one move in the deltas' `terminals` and `terminal`.
+
+    /// Follows the workspace's terminals until let go.
+    func followTerminals()
+    func unfollowTerminals()
+    /// Opens terminal `id`, or with none the one used last, or a new one
+    /// when there is none or `new` asks, drawn `cols` by `rows`.
+    func openTerminal(_ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool) async -> TerminalOutcome?
+    /// Leaves the open terminal; `onPurpose` (its tab closed) ends it too
+    /// when it waits at its prompt and no other device views it.
+    func closeTerminal(onPurpose: Bool)
+    func endTerminal(_ id: String) async -> TerminalOutcome?
+    func renameTerminal(_ id: String, to name: String) async -> TerminalOutcome?
+    /// Captures a command, rows or the screen of the open terminal as an
+    /// attachment for the composer.
+    func captureTerminal(_ of: TerminalCaptureOf) async -> TerminalOutcome?
+    func pressTerminal(_ press: TerminalKeyPress)
+    /// A key of the phone's row above its keyboard.
+    func terminalRowKey(_ key: TerminalRowKey)
+    /// ⌃ on that row, tapped once or twice.
+    func terminalControl(double: Bool)
+    func pasteTerminal(_ text: String)
+    /// A tap on the screen: in the command being typed it moves the cursor
+    /// there, and answers true.
+    func tapTerminal(line: UInt32, column: UInt32) -> Bool
+    /// The scroll wheel, for a program that takes the mouse.
+    func wheelTerminal(up: Bool, line: UInt32, column: UInt32)
+    func focusTerminal(_ focused: Bool)
+    func resizeTerminal(cols: Int, rows: Int)
+    /// "Use this window": the terminal takes this view's size again.
+    func raiseTerminal()
+    func terminalAppearance(dark: Bool)
+    /// The text of a selection or of a command's output, once the history
+    /// it covers is fetched.
+    func copyTerminal(_ of: TerminalCopyOf) async -> TerminalOutcome?
+    func terminalCursorRoom() -> TerminalCursorRoom?
+    func terminalWord(at point: TerminalPoint) -> TerminalSelection?
+    /// History lines from row `first`, as far as they are held; the rest
+    /// are fetched, and a delta says when they land.
+    func terminalHistory(first: UInt64, count: UInt64) -> [TerminalHistoryLine]
 }
 
 extension ChatSource {
@@ -129,6 +173,30 @@ extension ChatSource {
     public func reviewAnchor(from: Int, to: Int) -> ReviewAnchor? { nil }
     public func closeReview() {}
     public func reviewRound(_ sent: SentReviewRef) async -> ReviewPage? { nil }
+    /// A source whose host offers no terminals.
+    public func followTerminals() {}
+    public func unfollowTerminals() {}
+    public func openTerminal(
+        _ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool
+    ) async -> TerminalOutcome? { nil }
+    public func closeTerminal(onPurpose: Bool) {}
+    public func endTerminal(_ id: String) async -> TerminalOutcome? { nil }
+    public func renameTerminal(_ id: String, to name: String) async -> TerminalOutcome? { nil }
+    public func captureTerminal(_ of: TerminalCaptureOf) async -> TerminalOutcome? { nil }
+    public func pressTerminal(_ press: TerminalKeyPress) {}
+    public func terminalRowKey(_ key: TerminalRowKey) {}
+    public func terminalControl(double: Bool) {}
+    public func pasteTerminal(_ text: String) {}
+    public func tapTerminal(line: UInt32, column: UInt32) -> Bool { false }
+    public func wheelTerminal(up: Bool, line: UInt32, column: UInt32) {}
+    public func focusTerminal(_ focused: Bool) {}
+    public func resizeTerminal(cols: Int, rows: Int) {}
+    public func raiseTerminal() {}
+    public func terminalAppearance(dark: Bool) {}
+    public func copyTerminal(_ of: TerminalCopyOf) async -> TerminalOutcome? { nil }
+    public func terminalCursorRoom() -> TerminalCursorRoom? { nil }
+    public func terminalWord(at point: TerminalPoint) -> TerminalSelection? { nil }
+    public func terminalHistory(first: UInt64, count: UInt64) -> [TerminalHistoryLine] { [] }
 }
 
 /// A review sent into the chat, as its chip names it, for opening its
@@ -231,7 +299,7 @@ public enum ChatPaging: Equatable, Sendable {
 /// cell it lands in and nothing else.
 @MainActor
 @Observable
-public final class ChatModel {
+public final class ChatModel: TerminalSurface {
     /// How long an empty chat waits before saying it is loading, so a chat
     /// that fills at once never flashes the hint.
     public static let loadingHintDelay: Duration = .milliseconds(300)
@@ -417,6 +485,7 @@ public final class ChatModel {
     /// acts on it from now on.
     public func connect(_ source: ChatSource) {
         self.source = source
+        if followingTerminals { source.followTerminals() }
         readOpening(of: source)
     }
 
@@ -439,6 +508,8 @@ public final class ChatModel {
         if case .reload(let keys)? = opening.keys { hold(keys: keys) }
         fill(opening.rows)
         show(opening)
+        if let list = opening.terminals { terminals = list }
+        if let moved = opening.terminal { terminalMoved(moved) }
         openingIn = true
         let early = self.early
         self.early = []
@@ -470,6 +541,8 @@ public final class ChatModel {
         fill(delta.rows)
         show(delta)
         if let page = delta.review { reviewPage?.apply(page) }
+        if let list = delta.terminals { terminals = list }
+        if let moved = delta.terminal { terminalMoved(moved) }
         // A row changes when an attachment it shows lands or fails.
         if !delta.rows.isEmpty { openIfLanded() }
     }
@@ -1285,6 +1358,144 @@ public final class ChatModel {
     public func stored() async {
         await lastStore?.value
     }
+
+    // MARK: - The workspace's terminals
+
+    /// The workspace's terminals, while the list is followed; nil until it
+    /// arrives.
+    public private(set) var terminals: TerminalListView?
+    /// The terminal open on the chat, its screen moved by the chat's
+    /// deltas; nil with none open.
+    public private(set) var terminal: TerminalScreen?
+    /// Why opening a terminal came to nothing; cleared by the next open.
+    public private(set) var terminalProblem: String?
+    /// Between an open asked for and the terminal left: only then do its
+    /// deltas draw, so one still on its way after leaving draws nothing.
+    @ObservationIgnored private var terminalWanted = false
+    /// How many opens were asked for: the newest is the one to leave.
+    @ObservationIgnored private var terminalOpenings = 0
+    /// The list was asked for, perhaps before the chat had opened.
+    @ObservationIgnored private var followingTerminals = false
+
+    /// Follows the workspace's terminals for as long as a list of them is
+    /// on screen.
+    public func followTerminals() {
+        followingTerminals = true
+        source.followTerminals()
+    }
+
+    public func unfollowTerminals() {
+        followingTerminals = false
+        source.unfollowTerminals()
+        terminals = nil
+    }
+
+    /// The terminal shown last, kept while it is behind another tab.
+    private var terminalShown: String?
+
+    /// The terminal open on the chat, or left behind another tab, as the
+    /// workspace's list has it now, else as its screen does.
+    public var terminalInTab: TerminalItem? {
+        terminals?.terminals.first { $0.id == terminalShown } ?? terminal?.header?.item
+    }
+
+    /// Opens terminal `id` on the chat, or with none the one used last, or
+    /// a new one, drawn `cols` by `rows`. The screen follows in deltas.
+    @discardableResult
+    public func openTerminal(_ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool) -> Int {
+        terminalWanted = true
+        terminalOpenings += 1
+        let opening = terminalOpenings
+        terminalProblem = nil
+        if id == nil || terminal?.header?.id != id { terminal = nil }
+        Task {
+            let outcome = await source.openTerminal(id, new: new, cols: cols, rows: rows, dark: dark)
+            guard opening == terminalOpenings, terminalWanted else { return }
+            switch outcome {
+            case .failed(let reason)?: terminalProblem = reason
+            case nil: terminalProblem = String(localized: "The terminal could not be opened.")
+            default: break
+            }
+        }
+        return opening
+    }
+
+    public func leaveTerminal(_ opening: Int) {
+        guard terminalWanted, opening == terminalOpenings else { return }
+        letGoOfTerminal(onPurpose: false)
+    }
+
+    /// The person closed the terminal, on screen or behind another tab,
+    /// which ends one left idle at its prompt.
+    public func closeTerminal() { letGoOfTerminal(onPurpose: true) }
+
+    private func letGoOfTerminal(onPurpose: Bool) {
+        terminalWanted = false
+        source.closeTerminal(onPurpose: onPurpose)
+        terminal = nil
+        terminalProblem = nil
+        if onPurpose { terminalShown = nil }
+    }
+
+    private func terminalMoved(_ moved: TerminalDelta) {
+        guard terminalWanted else { return }
+        if terminal?.header?.id != moved.header.id {
+            terminal = TerminalScreen { [weak self] first, count in
+                self?.source.terminalHistory(first: first, count: count) ?? []
+            }
+        }
+        terminal?.apply(moved)
+        if terminalShown != moved.header.id { terminalShown = moved.header.id }
+    }
+
+    /// Captures what `of` names at the terminal's host and puts it in the
+    /// composer as an attachment; the person sends it. The notice says why
+    /// when it could not be captured.
+    public func sendToChat(_ of: TerminalCaptureOf) {
+        Task {
+            switch await source.captureTerminal(of) {
+            case .captured(let attachment)?: add(attachment)
+            case .failed(let reason)?: notice = reason
+            default: notice = String(localized: "That could not be added to the message.")
+            }
+        }
+    }
+
+    /// Puts an attachment made elsewhere at the end of the draft.
+    public func add(_ attachment: DraftAttachment) {
+        var written = composed
+        if case .text(let words)? = written.parts.last, let last = words.last, !last.isWhitespace {
+            written.parts.append(.text(" "))
+        }
+        written.parts.append(.attachment(attachment))
+        compose(written)
+        keepDraft()
+    }
+
+    public func endTerminal(_ id: String) { Task { await source.endTerminal(id) } }
+    public func renameTerminal(_ id: String, to name: String) { Task { await source.renameTerminal(id, to: name) } }
+    public func pressTerminal(_ press: TerminalKeyPress) { source.pressTerminal(press) }
+    public func terminalRowKey(_ key: TerminalRowKey) { source.terminalRowKey(key) }
+    public func terminalControl(double: Bool) { source.terminalControl(double: double) }
+    public func pasteTerminal(_ text: String) { source.pasteTerminal(text) }
+    public func tapTerminal(line: UInt32, column: UInt32) -> Bool { source.tapTerminal(line: line, column: column) }
+    public func wheelTerminal(up: Bool, line: UInt32, column: UInt32) {
+        source.wheelTerminal(up: up, line: line, column: column)
+    }
+    public func focusTerminal(_ focused: Bool) { source.focusTerminal(focused) }
+    public func resizeTerminal(cols: Int, rows: Int) { source.resizeTerminal(cols: cols, rows: rows) }
+    public func raiseTerminal() { source.raiseTerminal() }
+    public func terminalAppearance(dark: Bool) { source.terminalAppearance(dark: dark) }
+    public func copyTerminal(_ of: TerminalCopyOf) async -> String? {
+        switch await source.copyTerminal(of) {
+        case .copied(let text)?: return text
+        case .failed(let reason)?: notice = reason
+        default: notice = String(localized: "The text could not be read.")
+        }
+        return nil
+    }
+    public func terminalCursorRoom() -> TerminalCursorRoom? { source.terminalCursorRoom() }
+    public func terminalWord(at point: TerminalPoint) -> TerminalSelection? { source.terminalWord(at: point) }
 
     // MARK: - The agent's review
 

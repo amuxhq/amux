@@ -1,3 +1,4 @@
+import AmuxTerminal
 import AmuxValues
 import AmuxWords
 import AppKit
@@ -28,6 +29,7 @@ struct MessageLinks {
         case .image(let blob), .file(let blob): open(blob)
         case .sentReview(let comments, let sent, let text):
             openReview(SentReviewChip.Sent(comments: comments, sent: sent, text: text))
+        case .terminal(let card): if let file = card.file { open(file) }
         case .text, .page, .empty: break
         }
     }
@@ -41,6 +43,7 @@ final class MacMessageView: NSView {
         case words(MacSelectableTextView)
         case block(MacProseBlockListView)
         case paste(MacPasteView)
+        case terminal(MacTerminalCardView)
         case pictures(MacPicturesView)
 
         @MainActor var view: NSView {
@@ -48,6 +51,7 @@ final class MacMessageView: NSView {
             case .words(let view): view
             case .block(let view): view
             case .paste(let view): view
+            case .terminal(let view): view
             case .pictures(let view): view
             }
         }
@@ -57,6 +61,7 @@ final class MacMessageView: NSView {
             case .words(let view): view.measureSize(maxWidth: width)
             case .block(let view): NSSize(width: width, height: view.preferredHeight(forWidth: width))
             case .paste(let view): view.size(within: width)
+            case .terminal(let view): view.size(within: width)
             case .pictures(let view): view.size(within: width)
             }
         }
@@ -97,6 +102,8 @@ final class MacMessageView: NSView {
                 return .block(view)
             case .paste(let text):
                 return .paste(MacPasteView(text, expanded: expanded, toggle: toggle))
+            case .terminal(let card):
+                return .terminal(MacTerminalCardView(card, expanded: expanded, toggle: toggle, links: links))
             case .pictures(let pictures):
                 return .pictures(MacPicturesView(pictures, links: links))
             }
@@ -178,6 +185,72 @@ final class MacPasteView: MacWellView {
         button?.frame = NSRect(
             // A button without a border still insets its title by two.
             x: 10, y: 9 + height + 6, width: ceil(button?.fittingSize.width ?? 0), height: 16)
+    }
+}
+
+/// A terminal's output in a sent message: the command and its last rows in
+/// the terminal's colours. A click shows all of it: in place when it came
+/// with the message, else in the system's preview.
+@MainActor
+final class MacTerminalCardView: NSView {
+    private let card: TerminalCard
+    private let expanded: Bool
+    private let open: (() -> Void)?
+    override var isFlipped: Bool { true }
+
+    init(_ card: TerminalCard, expanded: Bool, toggle: (() -> Void)?, links: MessageLinks) {
+        self.card = card
+        self.expanded = expanded
+        open = if let file = card.file {
+            { links.open(file) }
+        } else if TerminalCardPainter.expands(card) {
+            toggle
+        } else {
+            nil
+        }
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(open == nil ? .staticText : .button)
+        setAccessibilityLabel(ChatWords.chip(.terminal(card)))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    private var painter: TerminalCardPainter {
+        TerminalCardPainter(
+            card: card, outcome: TerminalWords.outcome(card), expanded: expanded, metrics: TerminalGridView.metrics(12),
+            theme: .appearance(dark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua))
+    }
+
+    func size(within width: CGFloat) -> NSSize { painter.size(within: width) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let cg = NSGraphicsContext.current?.cgContext else { return }
+        let painter = painter
+        let ground = NSRect(origin: .zero, size: painter.size(within: bounds.width))
+        cg.setFillColor(painter.theme.background.cgColor)
+        cg.setStrokeColor(painter.theme.hairline.cgColor)
+        let edge = NSBezierPath(
+            roundedRect: ground.insetBy(dx: 0.5, dy: 0.5), xRadius: Radius.well, yRadius: Radius.well)
+        edge.fill()
+        edge.stroke()
+        painter.draw(in: ground.size, on: cg)
+    }
+
+    override func resetCursorRects() {
+        if open != nil { addCursorRect(bounds, cursor: .pointingHand) }
+    }
+
+    override func mouseDown(with event: NSEvent) { if open == nil { super.mouseDown(with: event) } }
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { open?() }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        open?()
+        return open != nil
     }
 }
 

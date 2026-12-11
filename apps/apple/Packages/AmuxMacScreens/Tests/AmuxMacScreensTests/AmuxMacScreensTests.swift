@@ -84,6 +84,18 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertEqual(place.tab, .review)
     }
 
+    func testAskingForTheTerminalGivesItTheKeyboard() {
+        var place = Place(agent: AgentKey(host: [1], agent: [1]))
+        place.show(.terminal)
+        XCTAssertTrue(place.showsTerminal)
+        XCTAssertTrue(place.focusingTerminal)
+        place.show(.review)
+        XCTAssertFalse(place.showsTerminal)
+        XCTAssertFalse(place.focusingTerminal, "another tool asked for before the terminal showed")
+        place.select(.terminal)
+        XCTAssertTrue(place.focusingTerminal)
+    }
+
     func testEveryTabClosesAndTheLastShutsTheWindow() {
         let page = UUID()
         var place = Place(agent: AgentKey(host: [1], agent: [1]))
@@ -143,11 +155,12 @@ final class AmuxMacScreensTests: XCTestCase {
 
     func testAProviderSubagentHasToolsOnceThereIsOneToShow() {
         var place = Place(agent: AgentKey(host: [1], agent: [1]))
-        XCTAssertTrue(place.offersTools(native: false, previews: false))
-        XCTAssertFalse(place.offersTools(native: true, previews: false), "it has no folder to review")
-        XCTAssertTrue(place.offersTools(native: true, previews: true))
+        XCTAssertTrue(place.offersTools(native: false, previews: false, terminals: false))
+        XCTAssertFalse(place.offersTools(native: true, previews: false, terminals: false), "it has no folder to review")
+        XCTAssertTrue(place.offersTools(native: true, previews: true, terminals: false))
+        XCTAssertTrue(place.offersTools(native: true, previews: false, terminals: true))
         place.show(.file)
-        XCTAssertTrue(place.offersTools(native: true, previews: false))
+        XCTAssertTrue(place.offersTools(native: true, previews: false, terminals: false))
     }
 
     func testToggleSidebarReclaimsTools() {

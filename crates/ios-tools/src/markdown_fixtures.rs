@@ -99,6 +99,8 @@ const SOURCES: &[&str] = &[
     "These two, then run the suite.",
     "Use the new error table instead.",
     "> The retry only fires when the socket closes cleanly.\n\nOh **really**?",
+    "Why does this fail?",
+    "The view acknowledges a frame before it has drawn it, so one more arrives than it has lines.",
     "3 specs updated, all green.",
     "Please rebase onto main first.",
     "Done. The three arms are one now.",

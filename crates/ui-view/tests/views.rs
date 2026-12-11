@@ -4835,6 +4835,65 @@ fn a_job_offers_its_own_stop_by_its_key() {
     assert_eq!(stops(Kind::Codex), offered);
 }
 
+#[test]
+fn a_terminals_output_is_a_card_with_its_last_rows_in_colour() {
+    use wire::experimental::{
+        TerminalCapture, TerminalColor, TerminalRow, TerminalRun, TerminalStyle, terminal_color,
+    };
+    let capture = TerminalCapture {
+        command: "cargo test".into(),
+        exit_code: Some(101),
+        duration_ms: Some(42_000),
+        cwd: "/w/amux".into(),
+        tail: vec![TerminalRow {
+            runs: vec![
+                TerminalRun {
+                    text: "result: ".into(),
+                    ..Default::default()
+                },
+                TerminalRun {
+                    text: "FAILED".into(),
+                    style: 7,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }],
+        styles: vec![TerminalStyle {
+            id: 7,
+            fg: Some(TerminalColor {
+                of: Some(terminal_color::Of::Palette(1)),
+            }),
+            ..Default::default()
+        }],
+    };
+    let mut attachment = wire::Attachment {
+        of: Some(wire::attachment::Of::Text(wire::InlineText {
+            name: "cargo-output.txt".into(),
+            text: "$ cargo test\nresult: FAILED\n".into(),
+        })),
+        ..Default::default()
+    };
+    let plain = AttachmentView::of(&attachment, &[]);
+    assert!(matches!(plain, AttachmentView::Text { .. }), "{plain:?}");
+
+    wire::experimental::TERMINAL_CAPTURE.put(&mut attachment.experimental, &capture);
+    let AttachmentView::Terminal(card) = AttachmentView::of(&attachment, &[]) else {
+        panic!("not a card");
+    };
+    assert_eq!(
+        (card.command.as_str(), card.exit_code),
+        ("cargo test", Some(101))
+    );
+    assert!(card.text.is_some_and(|text| text.ends_with("FAILED\n")));
+    let row = &card.tail[0];
+    assert_eq!(row[1].text, "FAILED");
+    assert_eq!(
+        (row[1].column, row[1].fg),
+        (8, TerminalInk::Palette { index: 1 })
+    );
+}
+
 /// A catalogue of models by (value, display name), with `default` marked
 /// as the provider's own.
 fn models_listed(models: &[(&str, &str)], default: &str) -> wire::Catalogue {

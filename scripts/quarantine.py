@@ -63,6 +63,8 @@ RUST_MANUAL_ALLOWLIST: tuple[tuple[str, str], ...] = (
     ("crates/node/src/seal.rs", "rewrites the committed fixture"),
     ("crates/node/tests/upgrade.rs", "writes a fixture;"),
     ("crates/node/tests/review_files.rs", "a measurement: run alone in a release build"),
+    ("crates/ghostty-vt/src/tests.rs", "a measurement, not a check"),
+    ("crates/terminal/tests/integration.rs", "a measurement, not a check"),
 )
 
 APPLE_MANUAL_ALLOWLIST: frozenset[str] = frozenset({

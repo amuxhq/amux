@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use wire::{Attachment, BlobRef};
 
 use crate::markdown::Markdown;
+use crate::terminal::TerminalCard;
 use crate::text::without_direction_controls;
 
 /// A run of text or one attachment, in reading order. Each placeholder in
@@ -77,6 +78,8 @@ pub enum AttachmentView {
         comments: u32,
         images: Vec<BlobRef>,
     },
+    /// A terminal's output, drawn as a card.
+    Terminal(TerminalCard),
     Empty,
 }
 
@@ -90,7 +93,14 @@ impl AttachmentView {
             name: without_direction_controls(&blob.name),
             ..blob.clone()
         };
+        let capture = || wire::experimental::TERMINAL_CAPTURE.get(&attachment.experimental);
         match &attachment.of {
+            Some(Of::File(blob)) if let Some(capture) = capture() => AttachmentView::Terminal(
+                TerminalCard::of(capture, &blob.name, None, Some(named(blob))),
+            ),
+            Some(Of::Text(text)) if let Some(capture) = capture() => AttachmentView::Terminal(
+                TerminalCard::of(capture, &text.name, Some(text.text.clone()), None),
+            ),
             Some(Of::Image(blob)) => AttachmentView::Image(named(blob)),
             Some(Of::File(blob)) => AttachmentView::File(named(blob)),
             Some(Of::Text(text)) if let Some(sent) = sent_review::entry(attachment) => {

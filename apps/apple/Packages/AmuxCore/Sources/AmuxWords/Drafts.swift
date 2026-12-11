@@ -99,7 +99,8 @@ extension DraftAttachment {
     public var blob: BlobRef? {
         switch self {
         case .image(let blob), .file(let blob): blob
-        case .text, .page: nil
+        // A capture is stored on the agent's host already, not held here.
+        case .text, .page, .terminal: nil
         }
     }
 
@@ -109,6 +110,11 @@ extension DraftAttachment {
         case .image(let blob): .image(blob)
         case .file(let blob): .file(blob)
         case .text(let name, let text): .text(name: name, lines: UInt32(Self.lines(text)), text: text)
+        case .terminal(let capture):
+            .terminal(
+                TerminalCard(
+                    name: capture.name, command: capture.command, exitCode: capture.exitCode, durationMs: nil,
+                    cwd: "", text: capture.text, file: capture.file, tail: []))
         case .page(let page):
             .page(title: page.title.isEmpty ? page.url : page.title,
                   comments: UInt32(page.comments.count),

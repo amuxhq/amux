@@ -78,6 +78,7 @@ import sh.amux.uiview.SignInView
 import sh.amux.uiview.TaskLine
 import sh.amux.uiview.TaskMark
 import sh.amux.uiview.TasksView
+import sh.amux.uiview.TerminalCard
 import sh.amux.uiview.Underway
 import sh.amux.uiview.LimitReached
 import sh.amux.uistate.Waiting
@@ -987,5 +988,28 @@ class ChatWordsTest {
         assertEquals("desk away", ChatWords.childState(card))
         assertEquals("Started 1 agent", ChatWords.started(1))
         assertEquals("Started 3 agents", ChatWords.started(3))
+    }
+
+    @Test
+    fun aTerminalsOutputIsNamedByItsCommand() {
+        fun chip(command: String, exit: Int?, text: String = "one\ntwo") = ChatWords.chip(
+            AttachmentView.Terminal(
+                TerminalCard(
+                    name = "terminal-output.txt",
+                    command = command,
+                    exitCode = exit,
+                    durationMs = null,
+                    cwd = "",
+                    text = text,
+                    file = null,
+                    tail = emptyList(),
+                ),
+            ),
+        )
+
+        assertEquals("$ cargo test · exit 101", chip("cargo test", 101))
+        assertEquals("$ for f in *; do", chip("for f in *; do\n  echo \$f\ndone", 0))
+        assertEquals("$ sleep 9", chip("sleep 9", null))
+        assertEquals("terminal-output.txt · 2 lines", chip("", null))
     }
 }

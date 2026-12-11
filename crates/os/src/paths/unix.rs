@@ -16,6 +16,25 @@ pub(super) fn login_shell() -> Option<PathBuf> {
     shell_of(std::env::var_os("SHELL"))
 }
 
+pub(super) fn interactive_shell() -> PathBuf {
+    login_shell()
+        .or_else(account_shell)
+        .unwrap_or_else(|| PathBuf::from("/bin/sh"))
+}
+
+fn account_shell() -> Option<PathBuf> {
+    // SAFETY: getpwuid returns a pointer into static storage or null; the
+    // string is copied before another call could reuse it.
+    let shell = unsafe {
+        let entry = libc::getpwuid(libc::getuid());
+        if entry.is_null() || (*entry).pw_shell.is_null() {
+            return None;
+        }
+        std::ffi::CStr::from_ptr((*entry).pw_shell).to_bytes()
+    };
+    shell_of(Some(OsStr::from_bytes(shell).to_owned()))
+}
+
 #[cfg(target_os = "macos")]
 pub(super) fn developer_dir() -> Option<PathBuf> {
     developer_dir_from(

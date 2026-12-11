@@ -145,7 +145,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         }
     }
 
-    /// A tap on the notification opens the chat it names, under the account
+    /// A tap on the notification opens the chat it names, and over it the
+    /// terminal whose command finished, under the account
     /// whose profile trusts its host; coming to the foreground lists every
     /// agent again. One the extension couldn't open is tried here, since a
     /// phone that has since been unlocked can read its key, and one that
@@ -158,30 +159,33 @@ final class AppDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completion: @escaping @Sendable () -> Void
     ) {
-        let agent = PushPayload.agent(
+        let subject = PushPayload.subject(
             response.notification.request.content.userInfo, keys: PushKeychain())
         Task { @MainActor in
-            await openPushed(agent)
+            await openPushed(subject)
             completion()
         }
     }
 
-    private func openPushed(_ agent: AgentKey?) async {
-        guard let agent else { return composition.router.openFleet() }
-        await composition.open(pushed: agent)
+    private func openPushed(_ subject: PushPayload.Subject?) async {
+        guard let subject else { return composition.router.openFleet() }
+        await composition.open(pushed: subject)
     }
 
     /// A push about the chat somebody is reading tells them nothing the chat
-    /// doesn't, so it stays quiet; any other shows over the app.
+    /// doesn't, so it stays quiet; any other, as a command that finished in
+    /// one of its terminals, shows over the app.
     ///
     /// The completion handler's form, for the same reason as a tap's.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
         withCompletionHandler completion: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
     ) {
-        let agent = PushPayload.agent(notification.request.content.userInfo, keys: PushKeychain())
+        let subject = PushPayload.subject(notification.request.content.userInfo, keys: PushKeychain())
         Task { @MainActor in
-            let reading = agent != nil && agent == composition.router.chatOnScreen
+            let reading = subject.map {
+                $0.terminal == nil && $0.agent == composition.router.chatOnScreen
+            } ?? false
             completion(reading ? [] : [.banner, .list])
         }
     }

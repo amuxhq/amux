@@ -20,6 +20,7 @@ mod previews;
 mod review;
 #[cfg(test)]
 mod schedules;
+mod terminal;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -32,6 +33,7 @@ pub use coalesce::{Batch, Coalescer, WakeFn};
 pub use previews::{previews_live, previews_resume, previews_suspend};
 use prost::Message as _;
 pub use review::ReviewSession;
+pub use terminal::{TerminalSession, TerminalsFollow};
 use tokio::task::JoinHandle;
 pub use ui_runtime::{CHAT_CAP, OpenError};
 use ui_runtime::{Fleet, Window};

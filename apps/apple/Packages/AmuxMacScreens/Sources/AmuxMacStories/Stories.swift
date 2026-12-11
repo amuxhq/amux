@@ -61,7 +61,7 @@ public struct ListedStory: Decodable, Sendable {
 public enum Stories {
     /// Every story, in the list's order.
     public static let all: [Story] = [
-        launch, setup, fleet, hosts, usage, newAgent, chat, turns, settings,
+        launch, setup, fleet, hosts, usage, newAgent, chat, turns, reviews, tools, terminals, settings,
     ].flatMap { $0 }
 
     /// The list's Mac stories, in its order.
@@ -1772,6 +1772,7 @@ public enum Stories {
                     for tab in tabs { place.show(tab) }
                     return place
                 }(), chat: browsing(),
+                terminal: previews ? StillTerminal(TerminalStills.running) : nil,
                 pages: Dictionary(uniqueKeysWithValues: pages.map { ($0, StillPreviews.page("/")) }),
                 previewDevice: previews ? StillPreviews.device : nil)
         }
@@ -1817,7 +1818,26 @@ public enum Stories {
         return settings
     }
 
-    private static let settings = [
+    /// A chat with the workspace's terminal beside it.
+    private static func terminalStory(
+        _ name: String, _ delta: TerminalDelta?, problem: String? = nil, rows: [Row]? = nil
+    ) -> Story {
+        Story(name) {
+            MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                place: {
+                    var place = Place(agent: flaky.card.agent)
+                    place.show(.terminal)
+                    return place
+                }(),
+                chat: StillChat(
+                    rows: rows ?? conversationRows, work: rows == nil ? [1: conversationWork] : [:], openTurns: [1],
+                    frame: frame(flaky.card, .idle), settings: claude),
+                terminal: StillTerminal(delta, problem: problem))
+        }
+    }
+
+    private static let reviews = [
         reviewStory("review.page", chip: ReviewChip(comments: 1, moved: false)) {
             // A second comment being written under the draft's lines.
             StillReviewPage(
@@ -1843,6 +1863,9 @@ public enum Stories {
                 MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
                 place: Place(agent: flaky.card.agent, tool: .file), chat: readingAFile())
         },
+    ]
+
+    private static let tools = [
         browserStory("browser.page") { StillPreviews.page("/") },
         browserStory("browser.file") { StillPreviews.file() },
         browserStory("browser.notice") { StillPreviews.page("/orders") },
@@ -1857,6 +1880,32 @@ public enum Stories {
         toolsStory("tools.page-no-browser", tabs: [], previews: false),
         toolsStory("tools.new-tab", tabs: [.review, .newTab]),
         toolsStory("tools.tabs-crowded", tabs: [.review] + crowd.map { .browser($0) }, pages: crowd),
+    ]
+
+    private static let terminals = [
+        terminalStory("terminal.idle", TerminalStills.idle),
+        terminalStory("terminal.running", TerminalStills.running),
+        terminalStory("terminal.failed", TerminalStills.failed),
+        // The command sent into the chat, and what the agent made of it.
+        terminalStory(
+            "terminal.sent", TerminalStills.failed,
+            rows: [
+                r("r1", .prompt(
+                    text: [said("Why does this fail?"), .attachment(.terminal(TerminalStills.card))], steered: false)),
+                r("r2", .prose(
+                    text: text("The view acknowledges a frame before it has drawn it, so one more arrives than it has lines."),
+                    streaming: false, workingNote: false)),
+            ]),
+        terminalStory("terminal.exited", TerminalStills.exited),
+        terminalStory("terminal.sized-elsewhere", TerminalStills.sizedForPhone),
+        terminalStory("terminal.reconnecting", TerminalStills.reconnecting),
+        terminalStory("terminal.full-screen", TerminalStills.tui),
+        terminalStory("terminal.powerline", TerminalStills.powerline),
+        terminalStory("terminal.palette", TerminalStills.everything),
+        terminalStory("terminal.unavailable", nil, problem: "studio could not start a shell: no such file /bin/fish"),
+    ]
+
+    private static let settings = [
         Story("settings.machine", window: .settings) {
             SettingsScreen(
                 state: .ready(machineSettings), account: SettingsAccount(profile: signedIn),
@@ -1899,6 +1948,7 @@ private struct MainStory: View {
         if place.surface == .agents, place.agent != nil {
             opened.opened = OpenAgentBar(
                 changes: chat?.changes, family: family, file: chat?.file?.name,
+                terminals: terminal?.terminals, terminal: terminal?.terminal?.header?.item,
                 previewDevice: previewDevice, browserTitles: pages.mapValues { $0.blank ? "Browser" : $0.title.isEmpty ? $0.label : $0.title },
                 actions: actions)
         }
@@ -1916,6 +1966,7 @@ private struct MainStory: View {
                 chat?.closeFile()
                 place.close(.file)
             },
+            closeTerminal: { place.close(.terminal) },
             closeBrowser: { id in place.close(.browser(id)) },
             previewDevice: { previewDevice })
     }
@@ -1923,6 +1974,7 @@ private struct MainStory: View {
     let content: MainContent
     let chat: StillChat?
     let family: FamilyHeader?
+    let terminal: StillTerminal?
     /// The browser tabs open beside the chat.
     let pages: [UUID: PreviewPage]
     let previewDevice: String?
@@ -1932,14 +1984,15 @@ private struct MainStory: View {
 
     init(
         _ content: MainContent, place: Place = Place(), chat: StillChat? = nil, family: FamilyHeader? = nil,
-        starting: StillNewAgent? = nil, cards: [HomeCard] = [], pages: [UUID: PreviewPage] = [:],
-        previewDevice: String? = nil
+        starting: StillNewAgent? = nil, cards: [HomeCard] = [], terminal: StillTerminal? = nil,
+        pages: [UUID: PreviewPage] = [:], previewDevice: String? = nil
     ) {
         _starting = State(initialValue: starting ?? Stories.starting())
         _cards = State(initialValue: cards)
         self.content = content
         self.chat = chat
         self.family = family
+        self.terminal = terminal
         self.pages = pages
         self.previewDevice = previewDevice
         _place = State(initialValue: place)
@@ -1971,12 +2024,14 @@ private struct MainStory: View {
                     if let file = chat.file {
                         FilePane(file: file, open: actions.openFile, here: .init(edit: { _ in }, reveal: { _ in }))
                     }
+                case .terminal:
+                    if let terminal { TerminalPane(surface: terminal, focus: $place.focusingTerminal) }
                 case .browser(let id):
                     if let page = pages[id] { PreviewPane(page: page).id(id) }
                 case .newTab, nil:
                     ToolsPage(
-                        reviews: true, changes: chat.changes, device: previewDevice,
-                        openReview: { place.show(.review) }, openBrowser: {})
+                        reviews: true, changes: chat.changes, terminals: terminal?.terminals, device: previewDevice,
+                        openReview: { place.show(.review) }, openTerminal: { place.show(.terminal) }, openBrowser: {})
                 }
             }
         }

@@ -410,6 +410,8 @@ public enum ChatWords {
              comments == 1 ? String(localized: "1 comment") : String(localized: "\(comments) comments"))
         case .page(let title, let comments, _):
             (title, comments == 1 ? String(localized: "1 comment") : String(localized: "\(comments) comments"))
+        case .terminal(let card):
+            (card.command.isEmpty ? card.name : "$ " + card.command, TerminalWords.outcome(card))
         case .empty: (String(localized: "Attachment"), "")
         }
     }
@@ -421,6 +423,7 @@ public enum ChatWords {
         case .text: .fileText
         case .sentReview: .messageSquareText
         case .page: .globe
+        case .terminal: .terminal
         case .empty: .paperclip
         }
     }

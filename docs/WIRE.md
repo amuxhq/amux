@@ -1466,11 +1466,13 @@ none of the promises above:
   promised; its entries are not.
 - **An experiment may add a service**, a host service in `amux.experimental`
   with the experiment's version in its name, answered only where the
-  experiment is on ([experimental services](#experimental-services)). The
-  first is `Reviews1`, the reviews experiment's ([reviews](REVIEWS.md)).
+  experiment is on ([experimental services](#experimental-services)):
+  `Reviews1`, the reviews experiment's ([reviews](REVIEWS.md)),
+  `Tunnels1`, the tunnels experiment's ([tunnels](TUNNELS.md)), and
+  `Terminals1`, the terminals experiment's ([terminals](TERMINALS.md)).
 - **Each entry has a typed key** beside the generated types in the wire
   crate (`wire::experimental::WORKSPACE`, `SUSPENSION`, `REVIEW_ROW`,
-  `SENT_REVIEW`, `TUNNELS`), whose `get`, `put` and `clear` are the one way code
+  `SENT_REVIEW`, `TUNNELS`, `TERMINAL_CAPTURE`), whose `get`, `put` and `clear` are the one way code
   reads and writes it; an entry that does not decode reads as none. Shared types never grow experiment fields: a
   consumer decodes the entry into a view of its own.
 - **What a row says to everyone rides on the row; a host's working state

@@ -1,0 +1,7 @@
+load("//build:rust.bzl", "amux_rust_library", "cargo_deps")
+
+# Builds only where the library does (third-party/ghostty): the daemon's
+# platforms. The phone apps draw what a host emulates.
+amux_rust_library(
+    deps = cargo_deps() + ["//third-party/ghostty:ghostty-vt"],
+)

@@ -84,6 +84,8 @@ final class SealedPushTests: XCTestCase {
             "usage limit without one": "Usage limit reached",
             "failed": "Connection refused",
             "died": "Stopped unexpectedly: exited with status 1",
+            "a terminal's command failed": "cargo test --workspace failed · exit 101 · 3m 12s",
+            "a terminal's command finished": "npm run build finished · 45s",
         ]
         XCTAssertEqual(Set(expected.keys), Set(fixture.cases.map(\.name)))
         for sample in fixture.cases {
@@ -146,6 +148,18 @@ final class PushAlertTests: XCTestCase {
         XCTAssertEqual(amux?["host"], opened.host, "the tap reads these")
         XCTAssertEqual(amux?["agent"], opened.agent)
         XCTAssertNil(amux?["sealed"], "what it said is written out, not carried beside it")
+    }
+
+    func testATerminalsPushNamesTheTerminalToOpen() {
+        let content = UNMutableNotificationContent()
+        var push = opened
+        push.notice = .terminalFinished(
+            terminal: "t-1", command: "cargo test", exitCode: 101, durationMs: 42_000)
+        PushAlert.write(push, into: content)
+        XCTAssertEqual(content.body, "cargo test failed · exit 101 · 42s")
+        let amux = content.userInfo["amux"] as? [String: String]
+        XCTAssertEqual(amux?["agent"], opened.agent)
+        XCTAssertEqual(amux?["terminal"], "t-1", "the tap opens it")
     }
 
     func testAnAgentWithNoNameKeepsTheTitleItHad() {

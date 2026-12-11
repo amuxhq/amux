@@ -177,6 +177,12 @@ will happen, such as **Allow once** or **Always allow**. A plan offers to start
 building or to send it back with a note. Questions come one at a time, and you
 can always reply in your own words instead.
 
+## Terminals
+
+Choose **Terminal** from a chat's menu to open a shell in the folder that
+agent works in. [Terminals](terminals.md) covers switching them on, the keys
+above the keyboard, and sending a command's output into the chat.
+
 ## Reviewing changes
 
 Open an agent's changes from its chat: the changes count at the top, **Review

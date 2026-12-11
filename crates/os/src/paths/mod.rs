@@ -54,6 +54,27 @@ pub fn login_shell() -> Option<PathBuf> {
     imp::login_shell()
 }
 
+/// The shell a terminal opens. Unix: [`login_shell`], else the one the
+/// account database names, else `/bin/sh`. Windows: PowerShell 7 when it
+/// is installed, else the PowerShell Windows has, else `cmd.exe`.
+pub fn interactive_shell() -> PathBuf {
+    imp::interactive_shell()
+}
+
+/// The `LANG` a terminal starts a shell with when nothing set a locale, as
+/// for a process the system starts at login: without one a shell counts and
+/// draws text outside ASCII byte by byte. Windows: `None`, as its programs
+/// read the system's own setting.
+pub fn utf8_locale() -> Option<&'static str> {
+    if cfg!(target_os = "macos") {
+        Some("en_US.UTF-8")
+    } else if cfg!(unix) {
+        Some("C.UTF-8")
+    } else {
+        None
+    }
+}
+
 /// macOS's active developer directory, as Apple's `/usr/bin` shims
 /// (`git`, `cc`, `make`, …) resolve it: the target of
 /// `/var/db/xcode_select_link`, or else `/Applications/Xcode.app/Contents/Developer`

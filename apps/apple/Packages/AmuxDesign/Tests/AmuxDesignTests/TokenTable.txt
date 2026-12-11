@@ -11,14 +11,14 @@ inkMuted        #5E5E66  #98989F
 inkFaint        #8A8A93  #6E6E73
 accent          #0071C2  #3B90DF
 onAccent        #FFFFFF  #FFFFFF
-added           #29854F  #70C78C
-removed         #A8333D  #E68080
-keyword         #873A9A  #D49CE6
-string          #964220  #E89F7A
-number          #755600  #D9B65C
-type            #1A636C  #72C3CC
-function        #4A4FA3  #A8ACF2
-comment         #5A5A61  #9B9BA2
+added           #087F51  #3DBE7E
+removed         #CB3544  #E05561
+keyword         #A626A4  #C678DD
+string          #1F7220  #98C379
+number          #AE3F00  #D8905A
+type            #885A01  #E5C07B
+function        #2859D7  #61AFEF
+comment         #62626A  #898E98
 
 metric           value
 cardRadius      16

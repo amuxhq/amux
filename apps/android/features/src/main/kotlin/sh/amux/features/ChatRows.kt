@@ -116,6 +116,7 @@ object ChatRowTags {
     const val IMAGE_THUMBNAIL: String = "chat.row.image.thumbnail"
     const val ATTACHMENT_CHIP: String = "chat.attachment"
     const val PASTE: String = "chat.row.paste"
+    const val TERMINAL_CARD: String = "chat.row.terminal"
     const val PASTE_TOGGLE: String = "chat.row.paste.toggle"
     const val COMMAND_OUTPUT_TRIMMED: String = "chat.row.command.trimmed"
     const val COMMAND_EARLIER_LINES: String = "chat.row.command.earlier"

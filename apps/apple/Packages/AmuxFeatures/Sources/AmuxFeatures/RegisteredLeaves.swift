@@ -88,4 +88,9 @@ public enum RegisteredLeaves: String, CaseIterable, Sendable {
     /// is the system's preview controller on a sheet, whose swipe down puts
     /// it away, with its zoom, share and markup intact.
     case attachmentPreview
+    /// Built on an argument rather than a measurement: a terminal takes every
+    /// key as it is typed, tells a tap from a hold, a scroll and a pinch on
+    /// one grid of cells, and draws a screen that changes many times a
+    /// second. SwiftUI takes text only through a text field.
+    case terminalGridView
 }

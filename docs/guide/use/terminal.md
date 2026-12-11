@@ -363,6 +363,9 @@ Press `,` on home for settings:
   and send the comments back round by round
   ([Reviewing changes](reviews.md)).
 
+  With `terminals` on, you can open a shell in an agent's workspace from the
+  Mac app or your phone ([Terminals](terminals.md)).
+
 These settings belong to the device, so your phone and every other terminal
 see a change at once. Copying when you select is the exception: it applies to
 every terminal on this device and doesn't affect your phone.

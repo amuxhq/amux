@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A terminal in an agent's workspace, over the agent's chat -->
+    <string name="chat_menu_terminal">Terminal</string>
+    <string name="terminal_title">Terminal</string>
+    <string name="terminal_grid_spoken">Terminal screen</string>
+    <string name="terminal_opening">Opening a terminal</string>
+    <string name="terminal_reconnecting">Reconnecting…</string>
+    <string name="terminal_gone">This terminal has ended.</string>
+    <string name="terminal_not_offered">Terminals are off on this agent’s device. They are an experiment in its amux settings.</string>
+    <string name="terminal_try_again">Try Again</string>
+    <string name="terminal_exited">The shell exited.</string>
+    <string name="terminal_exited_with">The shell exited with status %1$d.</string>
+    <string name="terminal_sized_for">Sized for %1$s</string>
+    <string name="terminal_sized_elsewhere">Sized for another device</string>
+    <string name="terminal_use_this_phone">Use This Phone</string>
+
+    <!-- The menus -->
+    <string name="terminal_list">Terminals</string>
+    <string name="terminal_new">New Terminal</string>
+    <string name="terminal_paste">Paste</string>
+    <string name="terminal_send_screen">Send Screen to Chat</string>
+    <string name="terminal_close">Close</string>
+    <string name="terminal_end">End Terminal</string>
+    <string name="terminal_copy">Copy</string>
+    <string name="terminal_send">Send to Chat</string>
+    <string name="terminal_send_command">Send “%1$s” to Chat</string>
+    <string name="terminal_open_link">Open “%1$s”</string>
+    <string name="terminal_copy_command">Copy Command</string>
+    <string name="terminal_copy_output">Copy Output</string>
+    <string name="terminal_mark_running">Running</string>
+    <string name="terminal_mark_done">Exit %1$d</string>
+    <string name="terminal_mark_done_after">Exit %1$d after %2$s</string>
+    <string name="terminal_mark_unknown">Command</string>
+
+    <!-- Output sent into the chat -->
+    <string name="terminal_card_command">$ %1$s</string>
+    <string name="terminal_card_open">Show all of the output</string>
+
+    <!-- The list -->
+    <string name="terminal_list_empty">No terminals in this workspace.</string>
+    <string name="terminal_state_prompt">Ready</string>
+    <string name="terminal_state_running">Running</string>
+    <string name="terminal_state_failed">Exit %1$d</string>
+    <string name="terminal_state_exited">Ended</string>
+
+    <!-- Questions -->
+    <string name="terminal_paste_title">Paste several lines?</string>
+    <string name="terminal_paste_detail">The program in this terminal may run each line as it arrives.</string>
+    <string name="terminal_end_title">End this terminal?</string>
+    <string name="terminal_end_detail">%1$s is still running and will be stopped.</string>
+
+    <!-- The key row. Arrows are signs on the keys, and spoken by name. -->
+    <string name="terminal_key_tab">Tab</string>
+    <string name="terminal_key_right">→</string>
+    <string name="terminal_key_up">↑</string>
+    <string name="terminal_key_down">↓</string>
+    <string name="terminal_key_left">←</string>
+    <string name="terminal_key_control_c">⌃C</string>
+    <string name="terminal_key_escape">Esc</string>
+    <string name="terminal_key_control">Ctrl</string>
+    <string name="terminal_key_quit">q</string>
+    <string name="terminal_key_space">Space</string>
+    <string name="terminal_key_right_spoken">Right arrow</string>
+    <string name="terminal_key_up_spoken">Up arrow</string>
+    <string name="terminal_key_down_spoken">Down arrow</string>
+    <string name="terminal_key_left_spoken">Left arrow</string>
+    <string name="terminal_key_control_c_spoken">Control C</string>
+    <string name="terminal_key_escape_spoken">Escape</string>
+    <string name="terminal_key_control_spoken">Control</string>
+    <string name="terminal_key_control_armed">On for the next key</string>
+    <string name="terminal_key_control_locked">Locked on</string>
+    <string name="terminal_key_quit_spoken">Q, quit</string>
+    <string name="terminal_key_keyboard_show">Show keyboard</string>
+    <string name="terminal_key_keyboard_hide">Hide keyboard</string>
+</resources>

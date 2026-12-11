@@ -8,6 +8,7 @@ import java.util.Base64
 import java.util.UUID
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -167,6 +168,33 @@ class PushNotificationDeliveryTest {
     }
 
     @Test
+    fun aFinishedCommandIsSaidOverItsChatAndStaysWhenTheChatIsOpened() {
+        grantNotificationPermission()
+        val app = RuntimeEnvironment.getApplication()
+        val shadowManager = shadowOf(app.getSystemService(NotificationManager::class.java))
+        val host = "11111111-2222-3333-4444-555555555555"
+        val agent = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        val key = PushPrivateKey.generate()
+        val finished = Said.TerminalFinished(terminal = "t1", command = "cargo test", exitCode = 101, durationMs = 192_000)
+
+        val outcome = PushNotificationDelivery.deliver(
+            context = app,
+            data = mapOf(
+                "to" to host,
+                "sealed" to seal(OpenedPush(host, agent, "Worker", finished), key.publicKey),
+                "id" to "22222222222222222222222222222222",
+            ),
+            keys = InMemoryPushKeyStore(mapOf(host to key)),
+            isViewingChat = { _, _ -> true },
+        )
+
+        assertEquals(PushNotificationDelivery.Outcome.Posted, outcome)
+        PushNotificationDelivery.clearForChat(app, host, agent)
+        val posted = shadowManager.allNotifications.single()
+        assertEquals("t1", posted.extras.getString(PushNotificationDelivery.EXTRA_PUSH_TERMINAL))
+    }
+
+    @Test
     fun notificationTapRoutesToConversationOrFleet() {
         val tempRoot = Files.createTempDirectory("amux-tap-test").toFile()
         val app = RuntimeEnvironment.getApplication()
@@ -197,6 +225,20 @@ class PushNotificationDeliveryTest {
             )
             assertEquals(expected, comp.router.snapshot.topRoute)
             assertTrue(comp.isViewingChat(host, agent))
+
+            // A finished command's opens its terminal, over the chat it goes back to.
+            comp.handleNotificationTap(host = host, agent = agent, terminal = "t1")
+            shadowOf(app.mainLooper).idle()
+            val first = comp.router.snapshot.topRoute as Route.Terminal
+            assertEquals(expected.agent to "t1", first.agent to first.id)
+            // The page may have moved on to another terminal since: the next one opens it afresh.
+            comp.handleNotificationTap(host = host, agent = agent, terminal = "t1")
+            shadowOf(app.mainLooper).idle()
+            val second = comp.router.snapshot.topRoute as Route.Terminal
+            assertEquals("t1", second.id)
+            assertNotEquals(first, second)
+            comp.router.pop()
+            assertEquals(expected, comp.router.snapshot.topRoute)
 
             comp.handleNotificationTap(host = null, agent = null)
             shadowOf(app.mainLooper).idle()

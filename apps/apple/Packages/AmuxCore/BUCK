@@ -99,6 +99,17 @@ package_library(
     deps = [":AmuxValues"],
 )
 
+# A terminal as both apps draw it: the screen held from the runtime's
+# deltas, its colours in either appearance, and the grid of cells drawn over
+# CoreGraphics, box drawing included. Bridge-free like AmuxFeed, so the
+# Mac's screens and the storybooks draw with it.
+package_library(
+    name = "AmuxTerminal",
+    package = "AmuxCore",
+    srcs = glob(["Sources/AmuxTerminal/**/*.swift"]),
+    deps = [":AmuxValues"],
+)
+
 # Prose parsed by the Rust parser for screens drawn without the bridge: the
 # storybooks, the catalogue and the client tests.
 package_library(
@@ -106,7 +117,11 @@ package_library(
     package = "AmuxCore",
     srcs = glob(["Sources/AmuxFixtures/**/*.swift"]),
     resources = copied("Sources/AmuxFixtures", "Fixtures"),
-    deps = [":AmuxValues", ":AmuxWords"],
+    deps = [
+        ":AmuxTerminal",
+        ":AmuxValues",
+        ":AmuxWords",
+    ],
 )
 
 package_library(
@@ -118,6 +133,7 @@ package_library(
         ":AmuxAppFFI",
         ":AmuxBridgeArchive",
         ":AmuxPreview",
+        ":AmuxTerminal",
         ":AmuxValues",
         ":AmuxWords",
         ":LaunchClock",
@@ -132,6 +148,16 @@ package_tests(
     deps = [":AmuxCore", ":AmuxFeed", ":AmuxPreview", ":AmuxWords", ":AmuxFixtures"],
     # The record a Mac advertises, which the phone's parser is held to.
     test_srcs = ["//crates/link-layer:tests/fixtures/discovery/advertisement.json"],
+)
+
+# The terminal's colours, screen and painting, on this Mac without the app
+# or the Rust bridge.
+package_tests(
+    name = "AmuxTerminalTests",
+    package = "AmuxCore",
+    srcs = glob(["Tests/AmuxTerminalTests/**/*.swift"]),
+    deps = [":AmuxFixtures", ":AmuxTerminal", ":AmuxValues", ":AmuxValuesArchive"],
+    mac = True,
 )
 
 # The Swift sources at their paths in the checkout, for the repository
@@ -159,6 +185,18 @@ amux_files(
 export_file(
     name = "MarkdownFixtures.swift",
     src = "Sources/AmuxFixtures/MarkdownFixtures.swift",
+    visibility = ["PUBLIC"],
+)
+
+export_file(
+    name = "StillTerminal.swift",
+    src = "Sources/AmuxFixtures/StillTerminal.swift",
+    visibility = ["PUBLIC"],
+)
+
+export_file(
+    name = "TerminalStills.swift",
+    src = "Sources/AmuxFixtures/TerminalStills.swift",
     visibility = ["PUBLIC"],
 )
 

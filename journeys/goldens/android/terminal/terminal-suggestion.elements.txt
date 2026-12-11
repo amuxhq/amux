@@ -1,0 +1,13 @@
+shell |  |  | 0,0,411,923
+terminal | Terminal screen, Tab, Right arrow, Up arrow, Control C, Escape, Control, Hide keyboard, Back, work, /private/tmp/amux-android-journey/net/desk/work, Terminals, More |  | 0,0,411,923
+terminal.grid | Terminal screen | work $ git status --short | 0,118,411,417
+terminal.key.tab | Tab |  | 4,537,58,48
+terminal.key.right | Right arrow |  | 62,537,58,48
+terminal.key.up | Up arrow |  | 120,537,58,48
+terminal.key.controlC | Control C |  | 177,537,58,48
+terminal.key.escape | Escape |  | 235,537,58,48
+terminal.key.control | Control |  | 292,537,58,48
+terminal.key.keyboard | Hide keyboard |  | 350,537,58,48
+terminal.back | Back |  | 8,66,40,40
+terminal.switcher | Terminals |  | 315,66,40,40
+terminal.more | More |  | 363,66,40,40

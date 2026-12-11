@@ -74,9 +74,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   is on this Mac, then pins, settles, renames and deletes it. Rename and Delete ask in the window,
   whichever menu they came from.
 - **The tool window** opens on the tools the agent has (`ToolsPage`), each
-  with what it shows: Review, with the change counts, and Browser, which
-  says what it needs where the agent's device can't be previewed. Nothing
-  opens until it is picked. Each tool opens in a tab, and every tab closes,
+  with what it shows: Review, with the change counts; Terminal; and Browser.
+  The last two say what they need where the agent's device offers none.
+  Nothing opens until it is picked. Each tool opens in a tab, and every tab closes,
   Review's included; the file last opened from the chat and each page have
   one too.
 - **Its tabs** stand on the title row over the tool column, in the order
@@ -88,6 +88,13 @@ panel, repository tiles, rows, tabs, chips, cards).
   so no title moves under the pointer. Tabs that no longer fit narrow
   together, then scroll with the + in view. Closing the tab showing goes to
   the one after it, else the one before; closing the last shuts the window.
+- **Terminal is one tab**, whose pane's own bar switches between the
+  workspace's terminals, so four shells do not crowd out the other tools.
+  It is called what its terminal is, turns while a command runs, and says
+  the exit status of one that failed, behind another tab too. Asking for it
+  (the tools page, its tab, ⌃`, or its button on the title row while the
+  window is shut) gives it the keyboard; coming back to a chat left on it
+  does not.
 - **The rail** down the frame's left edge switches between surfaces:
   Agents and Devices today, with room for more. Its buttons are 36-point
   rounded squares; the open surface's sits on the hover fill. Its foot

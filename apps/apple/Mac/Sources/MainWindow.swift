@@ -128,10 +128,19 @@ struct AppWindow: View {
                     // Each tab keeps its own web view as the tabs switch.
                     PreviewPane(page: page).id(id)
                 }
+            case .terminal:
+                TerminalPane(surface: chat.model, focus: $model.place.focusingTerminal) { link in
+                    switch link.kind {
+                    case .url: if let url = URL(string: link.target) { model.openWeb(url, from: agent) }
+                    case .path: agentActions(agent).openFile(FileLink(path: link.target, line: link.line))
+                    }
+                }
+                .id(agent)
             case .newTab, nil:
                 ToolsPage(
                     reviews: model.row(agent)?.native != true, changes: model.chat?.changes,
-                    device: model.previewDevice(agent), openReview: { model.place.show(.review) },
+                    terminals: chat.model.terminals, device: model.previewDevice(agent),
+                    openReview: { model.place.show(.review) }, openTerminal: { model.place.show(.terminal) },
                     openBrowser: { model.openBrowser(for: agent) })
             }
         }
@@ -156,6 +165,10 @@ struct AppWindow: View {
             closeFile: {
                 model.chat?.closeFile()
                 model.place.close(.file)
+            },
+            closeTerminal: {
+                model.chat?.model.closeTerminal()
+                model.place.close(.terminal)
             },
             openWeb: { model.openWeb($0, from: agent) },
             openAsPreview: { model.openAsPreview($0, from: agent) },
@@ -196,7 +209,8 @@ struct AppWindow: View {
         guard model.place.surface == .agents, let agent = model.place.agent else { return nil }
         return OpenAgentBar(
             changes: model.chat?.changes, family: model.family(agent),
-            file: model.chat?.file?.name, previewDevice: model.previewDevice(agent),
+            file: model.chat?.file?.name, terminals: model.chat?.model.terminals,
+            terminal: model.chat?.model.terminalInTab, previewDevice: model.previewDevice(agent),
             browserTitles: model.browserTitles, actions: agentActions(agent))
     }
 

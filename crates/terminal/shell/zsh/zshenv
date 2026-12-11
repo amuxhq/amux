@@ -1,0 +1,14 @@
+# amux starts zsh with ZDOTDIR pointing here, so zsh reads this file first.
+# Put the person's ZDOTDIR back (zsh reads the rest of its startup files from
+# there), read their own .zshenv, then add amux's hooks to an interactive
+# shell.
+if [[ -n "${AMUX_ZSH_ZDOTDIR+X}" ]]; then
+  builtin export ZDOTDIR="$AMUX_ZSH_ZDOTDIR"
+  builtin unset AMUX_ZSH_ZDOTDIR
+else
+  builtin unset ZDOTDIR
+fi
+builtin typeset _amux_here="${${(%):-%x}:A:h}"
+[[ ! -r "${ZDOTDIR-$HOME}/.zshenv" ]] || builtin source -- "${ZDOTDIR-$HOME}/.zshenv"
+[[ ! -o interactive ]] || builtin source -- "$_amux_here/amux.zsh"
+builtin unset _amux_here

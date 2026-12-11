@@ -415,15 +415,19 @@ final class AppModel {
     /// Whether the agent open now has tools to show.
     var offersTools: Bool {
         guard let agent = place.agent, let row = row(agent) else { return false }
-        return place.offersTools(native: row.native, previews: previewDevice(agent) != nil)
+        return place.offersTools(
+            native: row.native, previews: previewDevice(agent) != nil, terminals: offersTerminals)
     }
+
+    /// Whether the open agent's device opens terminals in its workspace.
+    var offersTerminals: Bool { chat?.model.terminals?.offered == true }
 
     // MARK: - Previews
 
     /// The device the agent's pages are previewed on, when they can be.
     func previewDevice(_ agent: AgentKey) -> String? { previews?.target(agent)?.device }
 
-    /// Opens a web link from the agent's chat: in a browser tab when it
+    /// Opens a web link from the agent's chat or its terminal: in a browser tab when it
     /// means the agent's machine, else in the system's browser.
     func openWeb(_ url: URL, from agent: AgentKey) {
         guard let page = previews?.page(for: agent, link: url.absoluteString) else {

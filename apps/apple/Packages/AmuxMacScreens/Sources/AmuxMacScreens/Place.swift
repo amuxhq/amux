@@ -33,6 +33,8 @@ public enum Tool: Hashable, Sendable {
     case review
     /// The file last opened from the chat.
     case file
+    /// The workspace's terminals, one showing at a time.
+    case terminal
     /// A browser tab, by its id; the app holds its page.
     case browser(UUID)
     /// The tools to open one from, as the tool window shows with no tabs.
@@ -92,6 +94,10 @@ public struct Place: Equatable, Sendable {
         var tab: Tool?
     }
 
+    /// The person asked for the terminal, so it takes the keyboard once it
+    /// shows, and lowers this.
+    public var focusingTerminal = false
+
     /// Edit ▸ Find asked for the agents' search: the agents sidebar
     /// focuses its field once it shows, and lowers this.
     public var finding = false
@@ -126,10 +132,14 @@ public struct Place: Equatable, Sendable {
 
     /// Whether the open agent has tools to show. A provider subagent
     /// (`native`) has no folder of its own to review, so it has them once
-    /// it can be previewed or a file was opened from its chat.
-    public func offersTools(native: Bool, previews: Bool) -> Bool {
-        surface == .agents && agent != nil && (!native || previews || !tabs.isEmpty)
+    /// it can be previewed, its workspace has terminals to open, or a file
+    /// was opened from its chat.
+    public func offersTools(native: Bool, previews: Bool, terminals: Bool) -> Bool {
+        surface == .agents && agent != nil && (!native || previews || terminals || !tabs.isEmpty)
     }
+
+    /// Whether the tool window shows a terminal.
+    public var showsTerminal: Bool { showsTools && tab == .terminal }
 
     /// Opens `tool` in a tab, or shows the tab it has, opening the tool
     /// window if it is shut. A new tab that was showing gives way to it.
@@ -145,11 +155,14 @@ public struct Place: Equatable, Sendable {
         }
         tools.tab = tool
         tools.open = true
+        focusingTerminal = tool == .terminal
     }
 
     /// Shows one of the tabs open, leaving the others as they are.
     public mutating func select(_ tab: Tool) {
-        if tools.tabs.contains(tab) { tools.tab = tab }
+        guard tools.tabs.contains(tab) else { return }
+        tools.tab = tab
+        focusingTerminal = tab == .terminal
     }
 
     /// Closes a tab; the one after it shows in its place, else the one

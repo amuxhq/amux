@@ -109,6 +109,7 @@ CRATES = {
             "//crates/node:node",
             "//crates/os:os",
             "//crates/settings:settings",
+            "//crates/terminal:terminal",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
@@ -139,6 +140,7 @@ CRATES = {
         "dev": [
             "//crates/agent:agent",
             "//crates/exe-resource:exe-resource",
+            "//crates/ghostty-vt:ghostty-vt",
             "//crates/journal:journal",
             "//crates/node:node",
             "//crates/os:os",
@@ -159,8 +161,7 @@ CRATES = {
             "//third-party/rust:tempfile",
             "//third-party/rust:tokio",
             "//third-party/rust:tower",
-            "//third-party/rust:uuid",
-            "//third-party/rust:vt100"
+            "//third-party/rust:uuid"
         ]
     },
     "analytics": {
@@ -264,6 +265,7 @@ CRATES = {
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
+            "//third-party/rust:futures-util",
             "//third-party/rust:jiff",
             "//third-party/rust:prost",
             "//third-party/rust:tokio",
@@ -272,13 +274,17 @@ CRATES = {
         "when": {},
         "optional": {},
         "dev": [
+            "//crates/agent-dir:agent-dir",
             "//crates/models:models",
             "//crates/net-harness:net-harness",
             "//crates/node:node",
             "//crates/provider-fakes:provider-fakes",
             "//crates/settings:settings",
+            "//crates/terminal:terminal",
             "//third-party/rust:serde_json",
             "//third-party/rust:sha2",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:tokio",
             "//third-party/rust:tonic"
         ]
     },
@@ -436,6 +442,13 @@ CRATES = {
             "//third-party/rust:tokio",
             "//third-party/rust:tracing-subscriber"
         ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "ghostty-vt": {
+        "version": "0.1.0",
+        "deps": [],
         "when": {},
         "optional": {},
         "dev": []
@@ -1131,6 +1144,25 @@ CRATES = {
         "when": {},
         "optional": {},
         "dev": []
+    },
+    "terminal": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/agent-dir:agent-dir",
+            "//crates/ghostty-vt:ghostty-vt",
+            "//crates/os:os",
+            "//crates/wire:wire",
+            "//third-party/rust:portable-pty",
+            "//third-party/rust:prost",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tracing",
+            "//third-party/rust:tracing-subscriber"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//third-party/rust:tempfile"
+        ]
     },
     "test-chats": {
         "version": "0.1.0",

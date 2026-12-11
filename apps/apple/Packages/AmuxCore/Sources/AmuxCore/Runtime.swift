@@ -861,6 +861,14 @@ public enum Bridge {
         }
     }
 
+    static func expectTerminalOutcome(_ result: ActResult) -> Result<TerminalOutcome, RuntimeFailure> {
+        switch result {
+        case .terminalOutcome(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
     static func expectReviewPage(_ result: ActResult) -> Result<ReviewPage?, RuntimeFailure> {
         switch result {
         case .reviewPage(let value): .success(value)

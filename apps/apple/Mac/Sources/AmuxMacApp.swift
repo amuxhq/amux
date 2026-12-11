@@ -144,6 +144,11 @@ private struct AppCommands: Commands {
             Button(model.place.showsTools ? "Hide Tools" : "Show Tools") { model.place.toolsOpen.toggle() }
                 .keyboardShortcut("i", modifiers: [.option, .command])
                 .disabled(!ready || !model.offersTools)
+            Button(model.place.showsTerminal ? "Hide Terminal" : "Terminal") {
+                if model.place.showsTerminal { model.place.toolsOpen = false } else { model.place.show(.terminal) }
+            }
+            .keyboardShortcut("`", modifiers: .control)
+            .disabled(!ready || !model.offersTerminals)
             Divider()
             Button("Agents") { model.place.surface = .agents }
                 .keyboardShortcut("1")

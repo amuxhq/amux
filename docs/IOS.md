@@ -24,6 +24,7 @@ every command goes through `just ios <recipe>` (`just --list ios`).
 | `AmuxCore` | The Swift side of the bridge (`Runtime`, `Profile`, `Chat`), the observable stores screens read (`RuntimeCoordinator`, `StoreBundle`, `ChatModel`, `FleetStore`, `HostsStore`, `AccountRegistry`), the account service adapter (over the shared client in Rust) and the App Store's, web sign-in, local-network discovery, report assembly and signposts; builds for macOS too, for the [Mac app](MAC.md) |
 | `AmuxCore/AmuxValues` | Swift mirrors of every value the bridge carries, generated from the Rust definitions; never edited by hand |
 | `AmuxCore/AmuxWords` | How the Apple clients word and place those values: a fleet row's state (decided on the card) and second line, the chat's typed facts, how a run of tool steps folds and joins the rail, the agent's markdown blocks drawn as attributed text, places and ages. Shared with the [Mac app](MAC.md) so both say the same words, and free of the bridge so the Mac's storybook can link it |
+| `AmuxCore/AmuxTerminal` | The terminal both Apple apps draw: its screen kept from the runtime's deltas, the 16 colours in light and dark, box drawing as shapes, the painter of cells, cursor, selection and command marks, the card a sent command makes in a message, and the protocol an app's terminal page drives (`TerminalSurface`, which `ChatModel` is). Free of the bridge, so both storybooks draw it. How terminals work is [TERMINALS.md](TERMINALS.md) |
 | `AmuxCore/LaunchClock` | The one piece of C in the app: an image initialiser that marks the end of dynamic loading for the cold-start split |
 | `AmuxDesign` | Light and dark tokens, bundled faces, type scaling, glass, motion and thumb-target geometry |
 | `AmuxFeatures` | The screens, as functions of the state and actions they are handed, plus the registered UIKit leaves |
@@ -434,6 +435,26 @@ refused for one all the same comes back into the draft with why. An ACP
 agent's ask, whatever it asks, offers Reply instead. An agent whose program cannot reopen its conversation has no field
 once it ends, only a line saying so. A fleet row names its program from its
 card.
+
+## Terminals
+
+A terminal is a page over its agent's chat (`TerminalPage`), opened from the
+chat's menu or from the notification of a finished command.
+[TERMINALS.md](TERMINALS.md) says how terminals work; this is what is the
+iPhone's own.
+
+`TerminalGridView` is a scroll view as tall as the scrollback, drawing only
+the rows in view, so history scrolls, flings and rubber-bands as any page
+does. In a full-screen program there is no history: the same scroll turns the
+program's wheel, or sends it arrow keys. The page opens no terminal until the
+grid has been laid out, because a terminal is opened at a size.
+
+The view takes text itself, without suggestions or autocorrect, and holds no
+text of its own: what is typed goes to the shell, and the suggestions shown
+are the shell's. Dragging the space bar moves the shell's cursor, with the
+arrow keys that takes. VoiceOver reads the screen's text as the grid's value,
+and has an action for each command on it, to copy its output or send it to
+the chat.
 
 ## Foreground, background and pushes
 
@@ -935,6 +956,7 @@ leaf. Every name is a leaf.
 | `menuButton` | Leaf, `Leaves/MenuButton.swift` | SwiftUI's `Menu` does not pass its name or identifier to the button VoiceOver reaches |
 | `workingMotion` | Leaf, `Leaves/WorkingMotion.swift` | The activity line's rule and the working marks, animated by SwiftUI, kept a phone's main thread about 16% busy with nothing arriving and froze while it was busy |
 | `fileLines` | Leaf, `Leaves/FileLines.swift` | A file of megabytes opens at a line far down it, with words selected and searched across lines. SwiftUI selects only within one `Text`, and a lazy stack guesses the height of every wrapped line above. Argued, not measured |
+| `terminalGridView` | Leaf, `Leaves/TerminalGridView.swift` | A terminal takes every key as it is typed, tells a tap from a hold, a scroll and a pinch on one grid of cells, and draws a screen that changes many times a second. SwiftUI has no text input without a text field. Argued, not measured |
 | `attachmentPreview` | Leaf, `Leaves/AttachmentPreview.swift` | An opened attachment goes away with a swipe down. SwiftUI's Quick Look modifier covers the screen and offers only its Done button, since the system grants the swipe only to a preview that knows the view it grew from; the system's preview on a sheet takes the sheet's swipe. Argued, not measured |
 
 A leaf costs a file outside the platform-neutral package, a representable to

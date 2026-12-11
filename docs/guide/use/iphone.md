@@ -161,6 +161,12 @@ chat, with choices worded as what will happen, such as **Allow once** or
 note. Questions come one at a time, and you can always reply in your own
 words instead.
 
+## Terminals
+
+Choose **Terminal** from a chat's menu to open a shell in the folder that
+agent works in. [Terminals](terminals.md) covers switching them on, the keys
+above the keyboard, and sending a command's output into the chat.
+
 ## Reviewing changes
 
 Open an agent's changes from its chat: the changes count at the top, the
@@ -247,6 +253,9 @@ A notification names the agent and says what it needs:
 - It can't go on: it reached a usage limit, with the time it resets, it needs
   signing in on its device, or its turn failed.
 - It stopped unexpectedly.
+
+It also tells you when a long command you left running in one of your
+[terminals](terminals.md#hear-when-a-command-finishes) finishes.
 
 Tap one to open the chat. You won't get one for the chat you're reading.
 

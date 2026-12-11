@@ -49,6 +49,16 @@ sealed interface Said {
     data class Died(
         val detail: String,
     ) : Said
+    /**
+     * A long command in a terminal of the agent's workspace finished while
+     * nobody watched it: pushed, never on a row.
+     */
+    data class TerminalFinished(
+        val terminal: String,
+        val command: String,
+        val exitCode: Int? = null,
+        val durationMs: Long,
+    ) : Said
 }
 
 object SaidSerializer : KSerializer<Said> {
@@ -124,6 +134,19 @@ object SaidSerializer : KSerializer<Said> {
                     ),
                 )
             }
+            "TerminalFinished" -> {
+                val fields = payload as? JsonObject
+                    ?: throw SerializationException("Said.TerminalFinished payload must be an object")
+                fun field(name: String) =
+                    fields[name] ?: throw SerializationException("Said.TerminalFinished missing field $name")
+                Said.TerminalFinished(
+                    terminal = json.decodeFromJsonElement(serializer<String>(), field("terminal")),
+                    command = json.decodeFromJsonElement(serializer<String>(), field("command")),
+                    exitCode = fields["exit_code"]?.takeIf { it !is JsonNull }
+                        ?.let { json.decodeFromJsonElement(serializer<Int>(), it) },
+                    durationMs = json.decodeFromJsonElement(serializer<Long>(), field("duration_ms")),
+                )
+            }
             else -> throw SerializationException("unknown Said variant $tag")
         }
     }
@@ -164,6 +187,16 @@ object SaidSerializer : KSerializer<Said> {
                 mapOf(
                     "Died" to buildJsonObject {
                         put("detail", json.encodeToJsonElement(serializer<String>(), value.detail))
+                    },
+                ),
+            )
+            is Said.TerminalFinished -> JsonObject(
+                mapOf(
+                    "TerminalFinished" to buildJsonObject {
+                        put("terminal", json.encodeToJsonElement(serializer<String>(), value.terminal))
+                        put("command", json.encodeToJsonElement(serializer<String>(), value.command))
+                        put("exit_code", value.exitCode?.let { JsonPrimitive(it) } ?: JsonNull)
+                        put("duration_ms", json.encodeToJsonElement(serializer<Long>(), value.durationMs))
                     },
                 ),
             )

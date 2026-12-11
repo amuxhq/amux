@@ -61,6 +61,7 @@ mod suggestions;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod supervisor;
 mod telemetry;
+mod terminals;
 mod usage;
 mod window;
 mod workspaces;

@@ -18,10 +18,12 @@ data class PushAlert(
     val threadId: String,
     val host: String,
     val agent: String,
+    /** The terminal whose command finished; null for the agent's own word. */
+    val terminal: String? = null,
 ) {
     /** Metadata attached to the notification intent for tap routing and clearing. */
     val extras: Map<String, String>
-        get() = mapOf("host" to host, "agent" to agent)
+        get() = listOfNotNull("host" to host, "agent" to agent, terminal?.let { "terminal" to it }).toMap()
 
     companion object {
         const val DEFAULT_TITLE: String = "amux"
@@ -44,6 +46,7 @@ data class PushAlert(
                 threadId = "${push.host}/${push.agent}",
                 host = push.host,
                 agent = push.agent,
+                terminal = (push.notice as? Said.TerminalFinished)?.terminal,
             )
         }
     }

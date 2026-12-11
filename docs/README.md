@@ -66,6 +66,8 @@ paths to the `.md` files, so they work both here and on the site.
 - [Tunnels and previews](TUNNELS.md) — TCP connections to a paired device's loopback through the link: the call,
   what the device checks, the `Tunnels` channel class, the listener behind `amux tunnel` and `amux forward`, the
   apps' preview proxy and web views, `.html` pages, the measured costs and the rejected alternatives.
+- [Terminals](TERMINALS.md) — shells in an agent's workspace, emulated on its device and drawn as a grid by every
+  client: the process, views and size, frames, captures for the chat, the push, and what was rejected.
 - [Supervisor](SUPERVISOR.md) — `amux supervise`, login items, stopping, updates and channels, overlap and
   rollback, keep-awake.
 

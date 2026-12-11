@@ -1,6 +1,7 @@
 import AmuxCore
 import AmuxDesign
 import AmuxFeed
+import AmuxTerminal
 import AmuxWords
 import SwiftUI
 import UIKit
@@ -1273,6 +1274,7 @@ struct IOSMessageLinks {
                 switch view {
                 case .image(let blob), .file(let blob): model?.open(attachment: blob)
                 case .sentReview(_, let review, let text): model?.open(round: SentRound(sent: review, text: text))
+                case .terminal(let card): if let file = card.file { model?.open(attachment: file) }
                 case .text, .page, .empty: break
                 }
             })
@@ -1282,6 +1284,7 @@ struct IOSMessageLinks {
     static func opens(_ view: AttachmentView) -> Bool {
         switch view {
         case .image, .file, .sentReview: true
+        case .terminal(let card): card.file != nil
         case .text, .page, .empty: false
         }
     }
@@ -1298,6 +1301,7 @@ final class IOSMessageView: UIView {
         case words(IOSSelectableTextView)
         case block(IOSProseBlockListView)
         case paste(IOSPasteView)
+        case terminal(IOSTerminalCardView)
         case pictures(IOSPicturesView)
 
         var view: UIView {
@@ -1305,6 +1309,7 @@ final class IOSMessageView: UIView {
             case .words(let v): v
             case .block(let v): v
             case .paste(let v): v
+            case .terminal(let v): v
             case .pictures(let v): v
             }
         }
@@ -1314,6 +1319,7 @@ final class IOSMessageView: UIView {
             case .words(let v): v.measureSize(maxWidth: width)
             case .block(let v): v.preferredBubbleSize(maxWidth: width)
             case .paste(let v): v.size(within: width)
+            case .terminal(let v): v.size(within: width)
             case .pictures(let v): v.size(within: width)
             }
         }
@@ -1362,6 +1368,8 @@ final class IOSMessageView: UIView {
                 return .block(view)
             case .paste(let text):
                 return .paste(IOSPasteView(text, expanded: expanded, toggle: toggle, theme: theme))
+            case .terminal(let card):
+                return .terminal(IOSTerminalCardView(card, expanded: expanded, toggle: toggle, open: links.open))
             case .pictures(let blobs):
                 return .pictures(IOSPicturesView(blobs, links: links, theme: theme))
             }
@@ -1409,6 +1417,7 @@ final class IOSMessageView: UIView {
             switch entry {
             case .words(let v): out += v.attachmentFrames().map { ($0.view, $0.frame, v as UIView) }
             case .pictures(let v): out += v.pictures.map { (.image($0.blob), $0.bounds, $0 as UIView) }
+            case .terminal(let v): out.append((.terminal(v.card), v.bounds, v))
             case .block, .paste: break
             }
         }
@@ -1417,6 +1426,70 @@ final class IOSMessageView: UIView {
 
     var pastes: [IOSPasteView] {
         entries.compactMap { if case .paste(let v) = $0 { v } else { nil } }
+    }
+}
+
+/// A terminal's output in a sent message: the command and its last rows in
+/// the terminal's colours. A tap shows all of it: in place when it came with
+/// the message, else in the system's preview.
+@MainActor
+final class IOSTerminalCardView: UIView {
+    let card: TerminalCard
+    private let expanded: Bool
+    private let act: (() -> Void)?
+
+    init(
+        _ card: TerminalCard, expanded: Bool, toggle: (() -> Void)?, open: @escaping @MainActor (AttachmentView) -> Void
+    ) {
+        self.card = card
+        self.expanded = expanded
+        act = if card.file != nil {
+            { open(.terminal(card)) }
+        } else if TerminalCardPainter.expands(card) {
+            toggle
+        } else {
+            nil
+        }
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        contentMode = .redraw
+        isAccessibilityElement = true
+        accessibilityTraits = act == nil ? .staticText : .button
+        accessibilityLabel = ChatWords.chip(.terminal(card))
+        accessibilityValue = card.tail.map { $0.map(\.text).joined() }.joined(separator: "\n")
+        if act != nil { addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped))) }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in self.setNeedsDisplay() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    private var painter: TerminalCardPainter {
+        TerminalCardPainter(
+            card: card, outcome: TerminalWords.outcome(card), expanded: expanded,
+            metrics: TerminalGridView.metrics(UIFontMetrics(forTextStyle: .footnote).scaledValue(for: 11.5)),
+            theme: .appearance(dark: traitCollection.userInterfaceStyle == .dark))
+    }
+
+    func size(within width: CGFloat) -> CGSize { painter.size(within: width) }
+
+    override func draw(_ rect: CGRect) {
+        guard let cg = UIGraphicsGetCurrentContext() else { return }
+        let painter = painter
+        let ground = CGRect(origin: .zero, size: painter.size(within: bounds.width))
+        cg.setFillColor(painter.theme.background.cgColor)
+        cg.setStrokeColor(painter.theme.hairline.cgColor)
+        let edge = UIBezierPath(roundedRect: ground.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 10)
+        edge.fill()
+        edge.stroke()
+        painter.draw(in: ground.size, on: cg)
+    }
+
+    @objc private func tapped() { act?() }
+
+    override func accessibilityActivate() -> Bool {
+        act?()
+        return act != nil
     }
 }
 

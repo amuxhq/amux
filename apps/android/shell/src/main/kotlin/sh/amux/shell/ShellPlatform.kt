@@ -69,6 +69,13 @@ object ShellPlatform {
         manager.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
+    /** The words on the clipboard; null with none, or with something that is not words. */
+    fun clipboardText(context: Context): String? {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
+        val clip = manager.primaryClip?.takeIf { it.itemCount > 0 } ?: return null
+        return clip.getItemAt(0).coerceToText(context)?.toString()?.takeIf { it.isNotEmpty() }
+    }
+
     fun openExternalLink(context: Context, link: OpenableLink) {
         openExternalUrl(context, link.url)
     }

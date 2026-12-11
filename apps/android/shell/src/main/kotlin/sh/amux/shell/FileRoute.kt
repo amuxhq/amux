@@ -69,10 +69,7 @@ internal fun FileRoute(
                 }
                 is FileAction.Share -> scope.launch { ShellPlatform.sharePage(context, action.page) }
                 is FileAction.OpenLink -> ShellPlatform.openExternalLink(context, action.link)
-                is FileAction.OpenFile -> {
-                    val page = PreviewEntry.forFile(action.link, sh.amux.core.runtime.Bridge::opensAsPage)
-                    router.push(if (page != null) Route.Browser(agent, page) else Route.File(agent, action.link))
-                }
+                is FileAction.OpenFile -> router.push(PreviewEntry.fileRoute(agent, action.link))
             }
         },
     )

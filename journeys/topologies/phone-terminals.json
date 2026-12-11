@@ -1,0 +1,18 @@
+{
+  "scope": "phone-terminals",
+  "hosts": [
+    {"name": "desk", "experiments": ["terminals", "workspaces", "tunnels"], "lan": true, "bonjour": true, "agent_grace_secs": 120}
+  ],
+  "settle": true,
+  "agents": [
+    {
+      "name": "builder",
+      "host": "desk",
+      "kind": "claude",
+      "script": {"steps": [
+        {"text": {"chunks": ["The check fails on its second case: the fixture is out of date."]}},
+        "turn_end"
+      ]}
+    }
+  ]
+}

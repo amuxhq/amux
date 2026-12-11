@@ -25,6 +25,7 @@ struct ComponentExample: Identifiable {
         case pairing = "Pairing"
         case settings = "Settings"
         case report = "Report"
+        case terminal = "Terminal"
     }
 
     let id: String
@@ -58,7 +59,7 @@ struct ComponentExample: Identifiable {
 /// row kind, every ask card, the composer's states and the chat's own.
 @MainActor
 enum ComponentCatalog {
-    static let examples: [ComponentExample] = rows + asks + composer + chat + overview + review + file + newAgent + fleet + hosts + usage + pairing + settings + report
+    static let examples: [ComponentExample] = rows + asks + composer + chat + overview + review + file + newAgent + fleet + hosts + usage + pairing + settings + report + terminal
 
     static func example(id: String) -> ComponentExample? {
         examples.first { $0.id == id }
@@ -119,6 +120,8 @@ enum ComponentCatalog {
                 text: [.fixture("These two, then run the suite."),
                        .attachment(.sentReview(comments: 2, review: ReviewStory.sent, text: ""))],
                 steered: false))),
+            row("prompt-terminal", height: 300, r("p6", 6, .prompt(
+                text: [.fixture("Why does this fail?"), .attachment(.terminal(TerminalStills.card))], steered: false))),
             row("prompt-steered", r("p3", 3, .prompt(text: [.fixture("Use the new error table instead.")], steered: true))),
             row("prompt-quote", height: 150, r("p4", 4, .prompt(
                 text: [.fixture("> The retry only fires when the socket closes cleanly.\n\nOh **really**?")],
@@ -1925,7 +1928,7 @@ struct ComponentExampleView: View {
         ZStack {
             Ground()
             example.build()
-                .padding([.chat, .fleet, .hosts, .usage, .pairing, .settings, .report].contains(example.family) ? 0 : 18)
+                .padding([.chat, .fleet, .hosts, .usage, .pairing, .settings, .report, .terminal].contains(example.family) ? 0 : 18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
         .frame(width: example.canvas.width, height: example.canvas.height)

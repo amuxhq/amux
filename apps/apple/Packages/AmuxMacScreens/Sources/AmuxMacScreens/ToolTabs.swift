@@ -8,7 +8,22 @@ struct ToolTabItem: Identifiable {
     /// None for a new tab, which is no tool yet.
     let symbol: AmuxIcon?
     let title: String
+    /// What the tab's terminal does, or how its last command went.
+    var standing = Standing.quiet
     let close: @MainActor () -> Void
+
+    enum Standing: Equatable {
+        case quiet, working
+        case failed(Int32)
+
+        init(_ item: TerminalItem?) {
+            self = switch item {
+            case let item? where item.state == .running: .working
+            case let item?: item.exitCode.map { $0 == 0 ? .quiet : .failed($0) } ?? .quiet
+            case nil: .quiet
+            }
+        }
+    }
 }
 
 /// The tool column's tabs on the title row above it. Each is as wide as its
@@ -147,7 +162,11 @@ struct ToolTab: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if let symbol = item.symbol {
+            if item.standing == .working {
+                // In the mark's place, so the title stays where it is as
+                // commands come and go.
+                ProgressView().controlSize(.mini).frame(width: 14, height: 14)
+            } else if let symbol = item.symbol {
                 Icon(symbol, size: 14)
                     .foregroundStyle(selected ? Palette.text : Palette.textSecondary)
             }
@@ -156,6 +175,9 @@ struct ToolTab: View {
                 .foregroundStyle(selected ? Palette.text : Palette.textSecondary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if case .failed(let code) = item.standing {
+                Text("exit \(code)").font(.ui(.meta)).foregroundStyle(Palette.failure).fixedSize()
+            }
             Button(action: item.close) {
                 Icon(.x, size: 12, optical: false)
                     .foregroundStyle(selected || hovering ? Palette.textSecondary : Palette.textTertiary)

@@ -1555,9 +1555,20 @@ impl CoreThread {
             job => job,
         };
         let inputs = self.inputs.clone();
+        // A workspace about to be removed loses its terminals first: their
+        // shells sit in its folders.
+        let terminals = match &job {
+            WorkspaceJob::Delete { workspace, .. } => runtime
+                .terminals_started()
+                .map(|terminals| (terminals, workspace.id.clone())),
+            _ => None,
+        };
         let spawned = std::thread::Builder::new()
             .name("amux-workspace".into())
             .spawn(move || {
+                if let Some((terminals, root)) = terminals {
+                    terminals.end_workspace_blocking(&root);
+                }
                 let finished = crate::workspaces::run(&backends, job);
                 if let Some(inputs) = inputs.upgrade() {
                     let _ = inputs.blocking_send(Fed::Input(done(finished)));

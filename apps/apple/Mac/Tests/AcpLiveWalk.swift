@@ -86,7 +86,7 @@ final class AcpLiveWalk: XCTestCase {
 
         // The agent asks before it runs it; Allow goes from the Mac.
         try await until("the permission card", within: 240) { chat.ask != nil }
-        try await keep(stage, "mac-live-\(agent)-approval")
+        try await stage.keep("mac-live-\(agent)-approval")
         let card = try XCTUnwrap(chat.ask)
         let allow = try XCTUnwrap(card.choices.firstIndex { $0.primary }, "no choice leads")
         XCTAssertEqual(card.choices[allow].outcome, .allowOnce)
@@ -94,7 +94,7 @@ final class AcpLiveWalk: XCTestCase {
         try await until("the turn's end", within: 240) {
             chat.ask == nil && chat.frame?.composer.activity == nil && Self.said(chat, "done")
         }
-        try await keep(stage, "mac-live-\(agent)-replied")
+        try await stage.keep("mac-live-\(agent)-replied")
 
         // Each setting the agent offers changed from the chat's settings,
         // and shown once the agent reports it.
@@ -117,7 +117,7 @@ final class AcpLiveWalk: XCTestCase {
                 chat.settings?.modes.first { $0.current }?.value == next.value
             }
         }
-        try await keep(stage, "mac-live-\(agent)-settings")
+        try await stage.keep("mac-live-\(agent)-settings")
 
         // A prompt on the new settings is answered.
         chat.message = Draft(words: "Reply with just the word ok.", attachments: [])
@@ -125,7 +125,7 @@ final class AcpLiveWalk: XCTestCase {
         try await until("the second reply", within: 240) {
             chat.frame?.composer.activity == nil && Self.said(chat, "ok")
         }
-        try await keep(stage, "mac-live-\(agent)-changed")
+        try await stage.keep("mac-live-\(agent)-changed")
     }
 
     // MARK: - The agents
@@ -167,31 +167,6 @@ final class AcpLiveWalk: XCTestCase {
             }
             return false
         }
-    }
-
-    // MARK: - Drawing
-
-    /// With `AMUX_MAC_CAPTURES` set, keeps a photograph of the window as it
-    /// stands there under `name`, taken past the edge of every display.
-    private func keep(_ stage: Stage, _ name: String) async throws {
-        guard let out = ProcessInfo.processInfo.environment["AMUX_MAC_CAPTURES"] else { return }
-        let window = stage.window
-        window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
-        XCTAssertEqual(window.frame.origin.x, -20000, "the window stays past the edge of every display")
-        window.orderBack(nil)
-        defer { window.orderOut(nil) }
-        try await Task.sleep(for: .milliseconds(1200))
-        let photograph = unsafeBitCast(
-            dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
-            to: (@convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?).self)
-        let includingWindow: UInt32 = 1 << 3
-        let framing: UInt32 = 1 << 0 | 1 << 3
-        let image = try XCTUnwrap(
-            photograph(.null, includingWindow, UInt32(window.windowNumber), framing)?.takeRetainedValue())
-        let folder = URL(filePath: out)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-            .write(to: folder.appending(path: "\(name).png"))
     }
 
     private func until(_ what: String, within seconds: TimeInterval = 30, _ check: () -> Bool) async throws {

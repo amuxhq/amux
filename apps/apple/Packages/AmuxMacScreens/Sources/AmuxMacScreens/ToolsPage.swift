@@ -9,21 +9,31 @@ public struct ToolsPage: View {
     /// Whether the agent has a folder of its own to review.
     let reviews: Bool
     let changes: ChangeTotals?
+    /// The workspace's terminals; nil until its device has said whether it
+    /// offers them.
+    let terminals: TerminalListView?
     /// The device pages open on; nil when the agent cannot be previewed.
     let device: String?
     let openReview: @MainActor () -> Void
+    let openTerminal: @MainActor () -> Void
     let openBrowser: @MainActor () -> Void
 
     public init(
-        reviews: Bool, changes: ChangeTotals?, device: String?, openReview: @escaping @MainActor () -> Void,
+        reviews: Bool, changes: ChangeTotals?, terminals: TerminalListView?, device: String?,
+        openReview: @escaping @MainActor () -> Void, openTerminal: @escaping @MainActor () -> Void,
         openBrowser: @escaping @MainActor () -> Void
     ) {
         self.reviews = reviews
         self.changes = changes
+        self.terminals = terminals
         self.device = device
         self.openReview = openReview
+        self.openTerminal = openTerminal
         self.openBrowser = openBrowser
     }
+
+    /// A command under way in one of the terminals.
+    private var running: String? { terminals?.terminals.first { $0.state == .running }?.command }
 
     public var body: some View {
         VStack(spacing: 8) {
@@ -34,6 +44,13 @@ public struct ToolsPage: View {
                     }
                 }
             }
+            ToolRow(
+                symbol: .terminal, title: "Terminal",
+                detail: terminals?.offered == false
+                    ? "Needs Terminals, under Experiments in the settings of the agent’s device"
+                    : running.map { "\($0) is running" } ?? "A shell in the agent’s folder",
+                open: terminals?.offered == true ? openTerminal : nil
+            ) { EmptyView() }
             ToolRow(
                 symbol: .globe, title: "Browser",
                 detail: device.map { "Pages running on \($0)" }

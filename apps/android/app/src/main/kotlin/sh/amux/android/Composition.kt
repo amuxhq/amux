@@ -405,21 +405,28 @@ class Composition(
         }
     }
 
-    fun handleNotificationTap(host: String?, agent: String?) {
+    /** Notifications about a terminal tapped so far. */
+    private var taps = 0
+
+    /** Opens the chat a notification is about, and over it the terminal when it is about one's command. */
+    fun handleNotificationTap(host: String?, agent: String?, terminal: String? = null) {
         val hostId = host?.let(HostId::parse)
         val agentUuid = agent?.let { runCatching { UUID.fromString(it.trim()) }.getOrNull() }
         if (hostId == null || agentUuid == null) {
             router.openFleet()
             return
         }
-        PushNotificationDelivery.clearForChat(appContext, hostId.toString(), agentUuid.toString())
+        if (terminal == null) {
+            PushNotificationDelivery.clearForChat(appContext, hostId.toString(), agentUuid.toString())
+        }
         val target = AgentKey(host = hostId, agent = agentUuid)
         scope.launch {
             runtime.bringForward(hostId)
-            val top = router.snapshot.topRoute
-            if (top != Route.Conversation(target)) {
+            val wanted = terminal?.let { Route.Terminal(target, it, tap = ++taps) } ?: Route.Conversation(target)
+            if (router.snapshot.topRoute != wanted) {
                 router.openFleet()
                 router.push(Route.Conversation(target))
+                if (wanted is Route.Terminal) router.push(wanted)
             }
         }
     }

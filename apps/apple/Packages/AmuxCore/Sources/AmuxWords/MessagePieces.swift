@@ -44,6 +44,8 @@ public enum MessagePiece {
     case block(ProseBlock)
     /// A long paste, where it was pasted.
     case paste(String)
+    /// A terminal's output, as a card where it was put.
+    case terminal(TerminalCard)
     /// Pictures that end their line, at a size to be seen, where they were
     /// put.
     case pictures([BlobRef])
@@ -84,6 +86,9 @@ public enum MessagePiece {
             case .attachment(.text(_, _, let text)):
                 flush()
                 pieces.append(.paste(text))
+            case .attachment(.terminal(let card)):
+                flush()
+                pieces.append(.terminal(card))
             case .attachment(.image(let blob)) where drawn(part) != nil:
                 if inLine {
                     line.append(attachments.picture(blob, plain))
@@ -125,7 +130,7 @@ public enum MessagePiece {
     private static func goesOn(after index: Int, in parts: [ProsePart], past: (ProsePart) -> Bool) -> Bool {
         for part in parts[(index + 1)...] where !past(part) {
             switch part {
-            case .attachment(.text): return false
+            case .attachment(.text), .attachment(.terminal): return false
             case .attachment: return true
             case .text(let markdown):
                 guard let first = markdown.source.first(where: { !$0.isWhitespace || $0.isNewline }) else { continue }

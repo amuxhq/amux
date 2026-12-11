@@ -28,6 +28,14 @@ pub(super) fn login_shell() -> Option<PathBuf> {
     None
 }
 
+pub(super) fn interactive_shell() -> PathBuf {
+    let path = current_path();
+    ["pwsh.exe", "powershell.exe"]
+        .iter()
+        .find_map(|name| find_program(OsStr::new(name), &path, None))
+        .unwrap_or_else(|| PathBuf::from("cmd.exe"))
+}
+
 pub(super) fn developer_dir() -> Option<PathBuf> {
     None
 }

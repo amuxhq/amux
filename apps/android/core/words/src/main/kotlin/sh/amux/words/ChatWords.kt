@@ -98,6 +98,7 @@ object ChatWords {
         Text,
         Review,
         Page,
+        Terminal,
         Empty,
     }
 
@@ -548,6 +549,15 @@ object ChatWords {
             ChipParts("Review", if (view.comments == 1u) "1 comment" else "${view.comments} comments")
         is AttachmentView.Page ->
             ChipParts(view.title, if (view.comments == 1u) "1 comment" else "${view.comments} comments")
+        is AttachmentView.Terminal -> {
+            val card = view.v1
+            if (card.command.isEmpty()) {
+                ChipParts(card.name, card.file?.let { bytes(it.size.toLong()) } ?: lines(lines(card.text.orEmpty())))
+            } else {
+                val failed = card.exitCode?.takeIf { it != 0 }
+                ChipParts("$ " + card.command.lineSequence().first(), failed?.let { "exit $it" }.orEmpty())
+            }
+        }
         AttachmentView.Empty -> ChipParts("Attachment", "")
     }
 
@@ -557,6 +567,7 @@ object ChatWords {
         is AttachmentView.Text -> AttachmentKind.Text
         is AttachmentView.SentReview -> AttachmentKind.Review
         is AttachmentView.Page -> AttachmentKind.Page
+        is AttachmentView.Terminal -> AttachmentKind.Terminal
         AttachmentView.Empty -> AttachmentKind.Empty
     }
 

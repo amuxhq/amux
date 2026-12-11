@@ -10,6 +10,7 @@ package_library(
     deps = [
         "//apps/apple/Packages/AmuxCore:AmuxCore",
         "//apps/apple/Packages/AmuxCore:AmuxPreview",
+        "//apps/apple/Packages/AmuxCore:AmuxTerminal",
         "//apps/apple/Packages/AmuxCore:AmuxWords",
         "//apps/apple/Packages/AmuxDesign:AmuxDesign",
         "//apps/apple/Packages/AmuxFeatures:AmuxFeatures",

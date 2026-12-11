@@ -62,10 +62,10 @@ Retrofit), with OkHttp and `kotlinx.serialization` behind plain interfaces.
 | `:core:values` | Pure JVM | UniFFI-generated Kotlin value types mirroring `wire`, `ui-state`, `ui-view` and `app-values` (`uniffi-bindgen`), written by the build and never committed; zero Android imports |
 | `:core:words` | Pure JVM | Wording (`ChatWords`, `FleetWords`, `FleetRow`, `DeleteWords`, `SignInWords`, `PlaceNames`, `Elapsed`, `OpenableLink`, `RowState`, `RailJoin`, `Subagents`); zero Android imports, runs on the JVM. It parses no markdown: prose arrives parsed from the shared view layer as `Markdown` blocks and inline runs, which `:features`' `MarkdownView` draws |
 | `:push` | Pure JVM | `Said.kt`, `OpenedPush`, `PushWords`, `PushAlert`, the HPKE opener (`Hpke`, `SealedPush`: `X25519` + `HKDF-SHA256` + `ChaCha20-Poly1305`, info `amux push 1`) and `PushKeyStore`; its tests open the sealed pushes the daemon's tests write (`apps/apple/Packages/AmuxPush/Tests/AmuxPushTests/Fixtures/sealed-pushes.json`, shared with the iPhone's); zero Rust and zero Android UI |
-| `:core:runtime` | Android library | Generated UniFFI bridge bindings (`amux_bridge.kt`), `CoreLoop`, `Runtime`, `Profile`, `Chat`, `RuntimeCoordinator`, `StoreBundle`, `ChatModel`, `ReviewSession`, `FileSession`, `FleetStore`, `HostsStore`, `PairingStore`, `NewAgentStore`, `AccountRegistry`, `SignInStore`, `SignInOffers`, `RemovalStore`, `DeletionStore`, `EntitlementWatch`, `AndroidLocalDiscovery`, `AndroidNetworkWatch`, `AppLifecycleObserver`, `AmuxCloudService`, `ReportStore` / `ReportAssembly`, and the `PushRegistrar` and `BillingStoreFront` seams |
-| `:design` | Android library (Compose) | Light and dark neutral grey ramp (`ground`, `raised`, `sunken`, `hairline`, `ink`, `inkMuted`, `inkFaint`), single chromatic accent, muted diff tones, bundled Geist (words) and JetBrains Mono (code) fonts, tonal surfaces with `1.dp` hairlines (Material You Dynamic Color explicitly disabled), spacing, motion and 48 dp touch-target helpers (`thumbTarget`, `edgeTarget`, `spillTarget`) |
-| `:features` | Android library (Compose) | Pure `@Composable` screens and components (`AgentsHome`, `FirstRun`, `HostsTab`, `HostPage`, `PairingSheet`, `ChatScreen`, `ChatRows`, `ChatComposer`, `AskCardView`, `ChatOverviewSheet`, `ChatSettingsSheet`, `ReviewScreen`, `ReviewRows`, `ReviewRoundSheet`, `FileScreen`, `NewAgentScreen`, `AgentDialogs`, `SettingsScreen`, `PaywallScreen`, `UsageScreen`, `AccountSheets`, `ReportSheet`, `StoreFailureScreen`) taking immutable state and action callbacks, and `CodeHighlighting`, the shared view's code colours fetched off the main thread and kept by content |
-| `:shell` | Android library (Compose) | `Router`, `Route`, `Shell` (2-tab Material 3 `NavigationBar`, left-aligned `TopAppBar`, top-right account avatar menu, full-screen Settings route, Extended FAB, predictive back), `DeepLink`, `OAuthBrowser`, `AndroidSpeechDictation`, `ShellPlatform`, `NotificationChannels`, one route composable per screen (`AgentsRoute`, `HostsRoute`, `ChatRoute`, `ReviewRoute`, `FileRoute`, `SettingsRoute`, `NewAgentRoute`) that collects its own stores, and pure per-screen mappers (`ChatMappers`, `AgentsMappers`, `HostsMappers` and the rest) |
+| `:core:runtime` | Android library | Generated UniFFI bridge bindings (`amux_bridge.kt`), `CoreLoop`, `Runtime`, `Profile`, `Chat`, `RuntimeCoordinator`, `StoreBundle`, `ChatModel`, `ReviewSession`, `FileSession`, `TerminalSession`, `FleetStore`, `HostsStore`, `PairingStore`, `NewAgentStore`, `AccountRegistry`, `SignInStore`, `SignInOffers`, `RemovalStore`, `DeletionStore`, `EntitlementWatch`, `AndroidLocalDiscovery`, `AndroidNetworkWatch`, `AppLifecycleObserver`, `AmuxCloudService`, `ReportStore` / `ReportAssembly`, and the `PushRegistrar` and `BillingStoreFront` seams |
+| `:design` | Android library (Compose) | Light and dark neutral grey ramp (`ground`, `raised`, `sunken`, `hairline`, `ink`, `inkMuted`, `inkFaint`), single chromatic accent, code and diff colours after One Dark Pro and One Light, bundled Geist (words) and JetBrains Mono (code) fonts, a terminal's 16 colours and the contrast they are held to (`TerminalPalette`), tonal surfaces with `1.dp` hairlines (Material You Dynamic Color explicitly disabled), spacing, motion and 48 dp touch-target helpers (`thumbTarget`, `edgeTarget`, `spillTarget`) |
+| `:features` | Android library (Compose) | Pure `@Composable` screens and components (`AgentsHome`, `FirstRun`, `HostsTab`, `HostPage`, `PairingSheet`, `ChatScreen`, `ChatRows`, `ChatComposer`, `AskCardView`, `ChatOverviewSheet`, `ChatSettingsSheet`, `ReviewScreen`, `ReviewRows`, `ReviewRoundSheet`, `FileScreen`, `TerminalScreen`, `NewAgentScreen`, `AgentDialogs`, `SettingsScreen`, `PaywallScreen`, `UsageScreen`, `AccountSheets`, `ReportSheet`, `StoreFailureScreen`) taking immutable state and action callbacks, and `CodeHighlighting`, the shared view's code colours fetched off the main thread and kept by content |
+| `:shell` | Android library (Compose) | `Router`, `Route`, `Shell` (2-tab Material 3 `NavigationBar`, left-aligned `TopAppBar`, top-right account avatar menu, full-screen Settings route, Extended FAB, predictive back), `DeepLink`, `OAuthBrowser`, `AndroidSpeechDictation`, `ShellPlatform`, `NotificationChannels`, one route composable per screen (`AgentsRoute`, `HostsRoute`, `ChatRoute`, `ReviewRoute`, `FileRoute`, `TerminalRoute`, `SettingsRoute`, `NewAgentRoute`) that collects its own stores, and pure per-screen mappers (`ChatMappers`, `AgentsMappers`, `HostsMappers` and the rest) |
 | `:test-support` | Android library (debug/test only) | `Door` NDJSON protocol, `ScriptedChat`, `ScriptedCloudService`, `ScriptedBillingStoreFront` and `Stories` aligned with `tests/stories.json`; never linked into `release` |
 | `:app` | Android application | `AmuxApplication`, edge-to-edge portrait `MainActivity`, `Composition.kt`, `ReportFreezer`, `FileProvider`; under `src/debug/`: `DoorServer`, `DoorHost`, `StorybookActivity` and debug hooks; under `src/release/`: no-op hooks |
 
@@ -193,11 +193,36 @@ sits on the middle of its first line's lowercase at every text size. A fleet
 row's working mark keeps its breath of opacity and drops its scaling under
 reduced motion.
 
+## Terminals
+
+A terminal is a page over its agent's chat, opened from the chat's menu or
+from the notification of a finished command. [TERMINALS.md](TERMINALS.md) says
+how terminals work; this is what is Android's own.
+
+The page opens no terminal until it has been laid out, because a terminal is
+opened at a size and the first one would otherwise reflow at once.
+`TerminalSession` applies the runtime's deltas, and `TerminalRoute` leaves the
+terminal when the page goes; the shell runs on at its device.
+
+`TerminalGrid` is one canvas, and `TerminalPainter` puts each character in its
+cell. Box lines, blocks and the separators of a prompt's coloured segments are
+drawn as shapes that fill the cell, since a font's stop short of it. Text is
+held to the contrast floor; blocks and separators keep the colour they were
+given, which has to match the cells beside them.
+
+The system keyboard writes to `TerminalInputView`, an invisible field that
+keeps nothing: what is typed goes to the shell, and the suggestions shown are
+the shell's. It asks for a keyboard without suggestions or autocorrect. The
+grid's description is the screen's text, and it offers TalkBack a "Send to
+Chat" action for each command on the screen, whose marks are only places to
+touch.
+
 ## Visual design and Android conventions
 
 The app keeps amux's visual identity: neutral grey surfaces, one chromatic
-accent, muted diff green/red, bundled Geist for words and JetBrains Mono for
-code, as on the Mac, scaled via `sp`, and no spinners. Code is set with
+accent, code and diff colours after One Dark Pro and One Light, bundled Geist
+for words and JetBrains Mono for code, as on the Mac, scaled via `sp`, and no
+spinners. Code is set with
 contextual alternates and ligatures off, so `->` and `!=` read as typed, and
 inline code a step smaller than the words around it, since a monospace's
 lowercase stands taller at one size. As on iOS, the accent is the
@@ -371,7 +396,9 @@ the shell is replaced by `StoreFailureScreen` with a single **Relaunch** action.
   the backup-excluded `amux/installation/push-keys`), the FCM token is
   registered with `amux.sh`, and `AmuxMessagingService` opens each push with
   `SealedPush` and posts it on a `NotificationChannels` channel
-  (`POST_NOTIFICATIONS`). The file is not committed: put the Firebase
+  (`POST_NOTIFICATIONS`). A tap opens the agent's chat, or the terminal whose
+  command finished; that notice is posted over an open chat, and opening the
+  chat does not clear it, since the chat does not say what it says. The file is not committed: put the Firebase
   console's copy at `apps/android/app/google-services.json`, and the build
   writes the resources Firebase starts from out of it
   (`apps/android/tools/google-services.py`). Without the file,

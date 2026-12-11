@@ -1119,6 +1119,11 @@ impl Session {
         &self.inner.agent
     }
 
+    /// The terminals of the agent's workspace, at its host.
+    pub fn terminals(&self) -> client::terminals::AgentTerminals {
+        self.inner.agent.terminals()
+    }
+
     pub fn state(&self) -> StateGuard<'_> {
         StateGuard(self.inner.model())
     }

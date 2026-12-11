@@ -45,6 +45,7 @@ internal object PushNotificationDelivery {
     const val EXTRA_PUSH_TAP: String = "sh.amux.android.extra.PUSH_TAP"
     const val EXTRA_PUSH_HOST: String = "sh.amux.android.extra.PUSH_HOST"
     const val EXTRA_PUSH_AGENT: String = "sh.amux.android.extra.PUSH_AGENT"
+    const val EXTRA_PUSH_TERMINAL: String = "sh.amux.android.extra.PUSH_TERMINAL"
 
     private const val NOTIFICATION_ID: Int = 1
     private const val FALLBACK_TAG: String = "amux_fallback"
@@ -78,7 +79,8 @@ internal object PushNotificationDelivery {
         }
         val alert = opened?.let { PushAlert.from(it) }
 
-        if (alert != null && isViewingChat(alert.host, alert.agent)) {
+        // The chat says what its agent wants; it says nothing of a command in a terminal.
+        if (alert != null && alert.terminal == null && isViewingChat(alert.host, alert.agent)) {
             return Outcome.SuppressedViewingChat
         }
 
@@ -98,6 +100,7 @@ internal object PushNotificationDelivery {
             if (alert != null) {
                 putExtra(EXTRA_PUSH_HOST, alert.host)
                 putExtra(EXTRA_PUSH_AGENT, alert.agent)
+                putExtra(EXTRA_PUSH_TERMINAL, alert.terminal)
             }
         }
         val pendingIntent = PendingIntent.getActivity(
@@ -111,6 +114,7 @@ internal object PushNotificationDelivery {
             if (alert != null) {
                 putString(EXTRA_PUSH_HOST, alert.host)
                 putString(EXTRA_PUSH_AGENT, alert.agent)
+                putString(EXTRA_PUSH_TERMINAL, alert.terminal)
             }
         }
 
@@ -137,11 +141,13 @@ internal object PushNotificationDelivery {
         return if (alert != null) Outcome.Posted else Outcome.PostedFallback
     }
 
+    /** Takes away what an agent's chat answers once open; a terminal's finished command is not in it, and stays. */
     fun clearForChat(context: Context, host: String, agent: String) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val active = runCatching { manager.activeNotifications }.getOrNull() ?: return
         for (item in active) {
             val extras = item.notification.extras ?: continue
+            if (extras.getString(EXTRA_PUSH_TERMINAL) != null) continue
             val itemHost = extras.getString(EXTRA_PUSH_HOST)
             val itemAgent = extras.getString(EXTRA_PUSH_AGENT)
             if (itemHost.equals(host, ignoreCase = true) && itemAgent.equals(agent, ignoreCase = true)) {

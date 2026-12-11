@@ -975,6 +975,46 @@
       ]
     },
     {
+      "source": "Why does this fail?",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Why does this fail?",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null,
+                "file": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "The view acknowledges a frame before it has drawn it, so one more arrives than it has lines.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "The view acknowledges a frame before it has drawn it, so one more arrives than it has lines.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null,
+                "file": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
       "source": "3 specs updated, all green.",
       "blocks": [
         {

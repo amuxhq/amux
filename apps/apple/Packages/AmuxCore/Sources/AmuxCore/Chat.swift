@@ -190,6 +190,75 @@ public final class Chat: ChatSource, @unchecked Sendable {
         Bridge.expectReviewPage(await ticketed { $0.reviewRound(sent: sent) }).answer ?? nil
     }
 
+    // MARK: - Terminals
+
+    public func followTerminals() { call(()) { $0.followTerminals() } }
+    public func unfollowTerminals() { call(()) { $0.unfollowTerminals() } }
+
+    public func openTerminal(
+        _ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool
+    ) async -> TerminalOutcome? {
+        Bridge.expectTerminalOutcome(
+            await ticketed {
+                $0.openTerminal(id: id, new: new, cols: UInt32(cols), rows: UInt32(rows), dark: dark)
+            }
+        ).answer
+    }
+
+    public func closeTerminal(onPurpose: Bool) { call(()) { $0.closeTerminal(onPurpose: onPurpose) } }
+
+    public func endTerminal(_ id: String) async -> TerminalOutcome? {
+        Bridge.expectTerminalOutcome(await ticketed { $0.endTerminal(id: id) }).answer
+    }
+
+    public func renameTerminal(_ id: String, to name: String) async -> TerminalOutcome? {
+        Bridge.expectTerminalOutcome(await ticketed { $0.renameTerminal(id: id, name: name) }).answer
+    }
+
+    public func captureTerminal(_ of: TerminalCaptureOf) async -> TerminalOutcome? {
+        Bridge.expectTerminalOutcome(await ticketed { $0.terminalCapture(of: of) }).answer
+    }
+
+    public func pressTerminal(_ press: TerminalKeyPress) { call(()) { $0.terminalPress(press: press) } }
+    public func terminalRowKey(_ key: TerminalRowKey) { call(()) { $0.terminalRowKey(key: key) } }
+    public func terminalControl(double: Bool) { call(()) { $0.terminalControl(twice: double) } }
+    public func pasteTerminal(_ text: String) { call(()) { $0.terminalPaste(text: text) } }
+
+    public func tapTerminal(line: UInt32, column: UInt32) -> Bool {
+        call(false) { $0.terminalTap(line: line, column: column) }
+    }
+
+    public func wheelTerminal(up: Bool, line: UInt32, column: UInt32) {
+        call(()) { $0.terminalWheel(up: up, line: line, column: column) }
+    }
+
+    public func focusTerminal(_ focused: Bool) { call(()) { $0.terminalFocus(focused: focused) } }
+
+    public func resizeTerminal(cols: Int, rows: Int) {
+        call(()) { $0.terminalResize(cols: UInt32(cols), rows: UInt32(rows)) }
+    }
+
+    public func raiseTerminal() { call(()) { $0.terminalRaise() } }
+    public func terminalAppearance(dark: Bool) { call(()) { $0.terminalAppearance(dark: dark) } }
+
+    public func copyTerminal(_ of: TerminalCopyOf) async -> TerminalOutcome? {
+        Bridge.expectTerminalOutcome(await ticketed { $0.terminalCopy(of: of) }).answer
+    }
+
+    public func terminalCursorRoom() -> TerminalCursorRoom? {
+        call(nil) { $0.terminalCursorRoom() }
+    }
+
+    public func terminalWord(at point: TerminalPoint) -> TerminalSelection? {
+        call(nil) { $0.terminalWordAt(point: point) }
+    }
+
+    public func terminalHistory(first: UInt64, count: UInt64) -> [TerminalHistoryLine] {
+        call([]) { $0.terminalHistory(first: first, count: count) }
+    }
+
+    // MARK: - Files
+
     public func openOverview() async -> Result<Overview, RuntimeFailure> {
         Bridge.expectOverview(await ticketed { $0.openOverview() })
     }

@@ -645,11 +645,13 @@ struct KeysReader: NSViewRepresentable {
             changed(window, now.elsewhere)
         }
 
-        /// A field's text view — the field editor standing in a text field,
-        /// or a text view of its own — has the keys, and lies outside this
-        /// view.
+        /// What is typed in — the field editor standing in a text field, a
+        /// text view of its own, or a terminal — has the keys, and lies
+        /// outside this view.
         var typingElsewhere: Bool {
-            guard let window, let text = window.firstResponder as? NSText, text.window === window else { return false }
+            guard let window, let text = window.firstResponder as? NSView, text is NSText || text is TerminalGridView,
+                  text.window === window
+            else { return false }
             let field = text.convert(text.bounds, to: nil)
             return !convert(bounds, to: nil).contains(CGPoint(x: field.midX, y: field.midY))
         }

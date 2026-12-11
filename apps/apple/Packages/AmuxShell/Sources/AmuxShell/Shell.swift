@@ -2,6 +2,7 @@ import AmuxCore
 import AmuxPreview
 import AmuxDesign
 import AmuxFeatures
+import AmuxTerminal
 import AmuxWords
 import PhotosUI
 import StoreKit
@@ -416,6 +417,8 @@ public struct Shell: View {
             ChatPage(agent: agent, router: router, stores: stores)
         case .changes(let agent):
             ChangesPage(agent: agent, router: router, stores: stores)
+        case .terminal(let agent, let id, _):
+            TerminalPageHost(agent: agent, terminal: id, router: router, stores: stores).id(route)
         case .file(let agent, let link):
             FilePageHost(agent: agent, link: link, router: router, stores: stores)
         case .browser(let agent, let opening):
@@ -484,6 +487,48 @@ private struct ChangesPage: View {
     }
 }
 
+extension Router {
+    /// Opens a web link from an agent's pages: in its preview when the link
+    /// means the agent's machine, else in the system's browser.
+    fileprivate func open(web url: URL, of agent: AgentKey, _ previews: Previews?, else openURL: OpenURLAction) {
+        if previews?.means(agent, url) == true {
+            open(.browser(agent, .link(url)))
+        } else {
+            openURL(url)
+        }
+    }
+}
+
+/// A terminal of the agent's workspace, pushed over its chat, which stays
+/// open under it and carries its screen.
+private struct TerminalPageHost: View {
+    let agent: AgentKey
+    let terminal: String?
+    let router: Router
+    let stores: StoreBundle
+    @State private var chat: ChatModel?
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Group {
+            if let chat {
+                TerminalPage(surface: chat, terminal: terminal, openLink: open) { router.pop() }
+            } else {
+                PagePlaceholder(.waiting(String(localized: "Opening a terminal")), identifier: "terminal")
+            }
+        }
+        .onAppear { if chat == nil { chat = try? stores.chat(agent) } }
+    }
+
+    private func open(_ link: TerminalLink) {
+        switch link.kind {
+        case .url:
+            if let url = URL(string: link.target) { router.open(web: url, of: agent, stores.previews, else: openURL) }
+        case .path: router.open(Route.opening(FileLink(path: link.target, line: link.line), of: agent))
+        }
+    }
+}
+
 /// A file on an agent's computer, pushed over its chat or over the file
 /// that named it. It is read through the chat, which stays open under it.
 private struct FilePageHost: View {
@@ -545,11 +590,7 @@ private struct BrowserPageHost: View {
             page?.openElsewhere = { url in
                 // A link in a file can mean the agent's machine, as one in
                 // its chat can.
-                if stores.previews?.means(agent, url) == true {
-                    router.open(.browser(agent, .link(url)))
-                } else {
-                    openURL(url)
-                }
+                router.open(web: url, of: agent, stores.previews, else: openURL)
             }
             unavailable = page == nil && unreadable == nil
         }
@@ -682,6 +723,8 @@ private struct ChatPage: View {
         listed = stores.fleet.row(agent) != nil
         do {
             model = try stores.chat(agent)
+            // The menu offers a terminal where the agent's device does.
+            model?.followTerminals()
         } catch {
             failure = error.description
         }
@@ -741,14 +784,10 @@ private struct ChatPage: View {
             }
         case .open(let other): router.open(.conversation(other))
         case .openFile(let link): router.open(Route.opening(link, of: agent))
-        case .openWeb(let url):
-            if stores.previews?.means(agent, url) == true {
-                router.open(.browser(agent, .link(url)))
-            } else {
-                openURL(url)
-            }
+        case .openWeb(let url): router.open(web: url, of: agent, stores.previews, else: openURL)
         case .openAsPreview(let url): router.open(.browser(agent, .asWritten(url)))
         case .review: router.open(.changes(agent))
+        case .terminal: router.open(.terminal(agent))
         case .dictate:
             if let model { speech.toggle(model) }
         case .dictationSettings:

@@ -174,5 +174,6 @@ pub enum ActResult {
     BlobRef(BlobRef),
     Preview(PreviewProxy),
     PageFile(PageFile),
+    TerminalOutcome(crate::TerminalOutcome),
     Err(String),
 }

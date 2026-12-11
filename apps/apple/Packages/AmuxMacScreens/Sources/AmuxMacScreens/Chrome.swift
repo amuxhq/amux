@@ -65,10 +65,9 @@ enum Metrics {
 ///   done and not yet seen. Green and red otherwise appear only in diffs.
 /// - A repository's monogram takes one of eight tints that none of these
 ///   states use, so identity never reads as state.
-/// - Code takes its tokens' colours (`syntax`), held dark and desaturated
-///   on light and pale on dark so a page of code stays quieter than the
-///   states. None of them is amux's blue, the person's coral, or the green
-///   and red an edit card lays under its lines.
+/// - Code takes its tokens' colours (`syntax`) from One Dark Pro, and in
+///   light One Light, the same the terminal draws its own in. A change's
+///   green is cooler than a string's, so strings stand out on added lines.
 enum Palette {
     /// The frame: the title row, the rail and the gutters.
     static let frame = Color(nsColor: dynamic(light: 0xF0F0F1, dark: 0x0E0E0E))
@@ -139,14 +138,14 @@ enum Palette {
     static let nearlyOutFill = Color(nsColor: dynamic(light: 0xE0A20B, dark: 0xF5B83D))
     /// A setting that acts without asking.
     static let caution = Color(nsColor: dynamic(light: 0xC2410C, dark: 0xF08A4B))
-    static let added = Color(nsColor: dynamic(light: 0x1A7F37, dark: 0x07C480))
-    static let removed = Color(nsColor: dynamic(light: 0xCF222E, dark: 0xFB414A))
+    static let added = Color(nsColor: dynamic(light: 0x087F51, dark: 0x3DBE7E))
+    static let removed = Color(nsColor: dynamic(light: 0xCB3544, dark: 0xE05561))
 
     /// The colour a kind of code token is drawn in, or nil for the text's
     /// own: names and punctuation read in the ink around them, and a block
-    /// written as a diff in a change's green and red. Violet, rose, ochre,
-    /// teal, indigo and a grey that recedes, each holding 4.5:1 or more on
-    /// a code well and under an edit card's tints, in both appearances.
+    /// written as a diff in a change's green and red. Each is One Dark Pro's
+    /// (One Light's in light), moved only as far as it needs to hold 4.5:1 on
+    /// a code well and under an edit card's tints.
     static func syntax(_ kind: TokenKind) -> Color? {
         switch kind {
         case .plain: nil
@@ -177,8 +176,8 @@ enum Palette {
     static let nsAccent = dynamic(light: 0x2563EB, dark: 0x3E7BEE)
     static let nsYou = dynamic(light: 0x2563EB, dark: 0x6EA8FE)
     static let nsFailure = dynamic(light: 0xDC2626, dark: 0xF26B6B)
-    static let nsAdded = dynamic(light: 0x1A7F37, dark: 0x07C480)
-    static let nsRemoved = dynamic(light: 0xCF222E, dark: 0xFB414A)
+    static let nsAdded = dynamic(light: 0x087F51, dark: 0x3DBE7E)
+    static let nsRemoved = dynamic(light: 0xCB3544, dark: 0xE05561)
 
     static func nsSyntax(_ kind: TokenKind) -> NSColor? {
         switch kind {
@@ -194,12 +193,12 @@ enum Palette {
         }
     }
 
-    private static let nsSyntaxKeyword = dynamic(light: 0x8636B5, dark: 0xC89BF5)
-    private static let nsSyntaxString = dynamic(light: 0xA3306E, dark: 0xEE8DC0)
-    private static let nsSyntaxNumber = dynamic(light: 0x7E5D00, dark: 0xE0BA5E)
-    private static let nsSyntaxType = dynamic(light: 0x136F78, dark: 0x62C7D0)
-    private static let nsSyntaxFunction = dynamic(light: 0x4D4FB8, dark: 0xA8ABFA)
-    private static let nsSyntaxComment = dynamic(light: 0x63646F, dark: 0x9798A3)
+    private static let nsSyntaxKeyword = dynamic(light: 0xA626A4, dark: 0xC678DD)
+    private static let nsSyntaxString = dynamic(light: 0x1F7220, dark: 0x98C379)
+    private static let nsSyntaxNumber = dynamic(light: 0xAE3F00, dark: 0xD8905A)
+    private static let nsSyntaxType = dynamic(light: 0x885A01, dark: 0xE5C07B)
+    private static let nsSyntaxFunction = dynamic(light: 0x2859D7, dark: 0x61AFEF)
+    private static let nsSyntaxComment = dynamic(light: 0x62626A, dark: 0x898E98)
 
     private static let syntaxKeyword = Color(nsColor: nsSyntaxKeyword)
     private static let syntaxString = Color(nsColor: nsSyntaxString)

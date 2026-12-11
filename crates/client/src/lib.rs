@@ -35,6 +35,7 @@ mod installation;
 mod local;
 mod reviews;
 mod status;
+pub mod terminals;
 mod transport;
 pub mod tunnels;
 

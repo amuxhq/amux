@@ -177,6 +177,7 @@ impl Daemon {
             revision: row.revision,
             name: row.name,
             notice: row.notice,
+            terminal: None,
             recipients,
         }
     }

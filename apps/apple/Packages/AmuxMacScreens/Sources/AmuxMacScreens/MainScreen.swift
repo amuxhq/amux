@@ -395,6 +395,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                     .padding(.trailing, Self.toggleInset)
                 }
             } else {
+                terminalButton
                 toolToggle.padding(.trailing, Self.toggleInset)
             }
         }
@@ -417,6 +418,12 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                 ToolTabItem(id: tab, symbol: .fileText, title: content.opened?.file ?? "File") {
                     content.opened?.actions.closeFile()
                 }
+            case .terminal:
+                ToolTabItem(
+                    id: tab, symbol: .terminal,
+                    title: content.opened?.terminal.map(TerminalWords.name) ?? "Terminal",
+                    standing: .init(content.opened?.terminal)
+                ) { content.opened?.actions.closeTerminal() }
             case .browser(let id):
                 ToolTabItem(id: tab, symbol: .globe, title: content.opened?.browserTitles[id] ?? "Page") {
                     content.opened?.actions.closeBrowser(id)
@@ -430,10 +437,31 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// The room the window's buttons, the sidebar toggle and history take.
     private static var leftCluster: CGFloat { Metrics.windowButtons + 3 * 28 + 2 * 6 + 8 }
 
+    /// Opens the workspace's terminal while the tool window is shut, where
+    /// the agent's device offers one.
+    @ViewBuilder private var terminalButton: some View {
+        if let terminals = content.opened?.terminals, terminals.offered {
+            // A command left running, its view closed, is in view here.
+            let running = terminals.terminals.first { $0.state == .running }
+            BarButton(
+                symbol: .terminal, help: running.map { "\($0.command) is running (⌃`)" } ?? "Terminal (⌃`)"
+            ) {
+                place.show(.terminal)
+            }
+            .overlay(alignment: .topTrailing) {
+                if running != nil {
+                    Circle().fill(Palette.accent).frame(width: 6, height: 6).padding(4)
+                }
+            }
+        }
+    }
+
     /// Shows or hides the tool window. While it is hidden the open agent's
     /// change counts stand beside it, and open its review.
     @ViewBuilder private var toolToggle: some View {
-        if place.offersTools(native: ownAgent == nil, previews: content.opened?.previewDevice != nil) {
+        if place.offersTools(
+            native: ownAgent == nil, previews: content.opened?.previewDevice != nil,
+            terminals: content.opened?.terminals?.offered == true) {
             HStack(spacing: 2) {
                 if !inspecting, ownAgent != nil, let changes = content.opened?.changes, changes.files > 0 {
                     Button { place.show(.review) } label: {

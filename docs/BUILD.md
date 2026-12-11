@@ -135,6 +135,17 @@ and Buck2 reads them from there:
   a crate's sources out of every dependent's compile: the prelude would
   otherwise stage the sources of all of a crate's dependencies on the
   worker for each compile, 11,000 files for a crate near the top.
+- [`third-party/ghostty`](../third-party/ghostty) builds libghostty-vt,
+  the terminal emulator a terminal's process runs, as a static library
+  from its release tarballs with the Zig 0.17 release it names, both
+  pinned by checksum in `pins.bzl`. It builds where the target's other
+  actions run: on the Mac for macOS, on a Linux worker for Linux and
+  both Windows targets. [`crates/ghostty-vt`](../crates/ghostty-vt) wraps
+  it; under Cargo its build script asks Buck2 for the same archive, so a
+  Cargo build needs `scripts/buck2` to work. To move to a new release,
+  update `pins.bzl` (the Zig version libghostty-vt's `build.zig.zon`
+  asks for, too) and regenerate the bindings with
+  `crates/ghostty-vt/bindgen.sh`.
 - A test finds its crate's files and binaries through the
   [`source-tree`](../crates/source-tree) crate (`crate_dir!()`, `bin!()`)
   rather than `env!("CARGO_MANIFEST_DIR")` and `env!("CARGO_BIN_EXE_…")`,

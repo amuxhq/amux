@@ -7,7 +7,7 @@ chat.composer | Reply, Pasted text · 12 lines, Attach, Chat Settings, claude-fa
 chat.attachments | Review · 1 comment, Discard Drafts |  | 28,731,355,48
 chat.review.chip | Review · 1 comment |  | 28,731,149,48
 chat.review.discard | Discard Drafts |  | 181,735,40,40
-chat.field | Reply, Pasted text · 12 lines | Please checkagainst | 28,784,355,48
+chat.field | Reply, Pasted text · 12 lines | Please check⁠⁠against | 28,784,355,48
 chat.attach | Attach |  | 21,837,48,48
 chat.model | Chat Settings, claude-fake-1 · medium |  | 76,837,182,48
 chat.dictate | Dictate |  | 294,837,48,48

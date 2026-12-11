@@ -52,7 +52,7 @@ final class AttachmentChip: NSTextAttachment {
         guard drafted == nil else { return false }
         switch view {
         case .image, .file, .sentReview: return true
-        case .text, .page, .empty: return false
+        case .text, .page, .terminal, .empty: return false
         }
     }
 
@@ -74,6 +74,7 @@ extension AttachmentView {
         case .text: .fileText
         case .sentReview: .messageSquareText
         case .page: .globe
+        case .terminal: .terminal
         }
     }
 }

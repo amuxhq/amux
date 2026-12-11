@@ -15,6 +15,9 @@ interrupt it: the daemon goes away, comes back, dials `ctl.sock` again and
 carries on reading the journal where it stopped. If no daemon comes back, the
 agent finishes its turn and exits on its own.
 
+A terminal in an agent's workspace runs in a process of its own the same way,
+`amux internal terminal <dir>` ([terminals](TERMINALS.md)).
+
 ![The interpreter runs inside the agent process under one rule: every provider event yields one step, zero or more items plus the snapshot when it changed, and each item is self-contained. What is in private/ is the agent's business; the daemon never reads it.](figures/inside-agent.svg)
 
 How provider facts become items is the subject of

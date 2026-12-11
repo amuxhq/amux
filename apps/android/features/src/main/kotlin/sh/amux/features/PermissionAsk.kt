@@ -250,8 +250,8 @@ internal fun EditDiffPreview(
         }
     }
     val shown = if (showWhole) lines.take(DIFF_WHOLE_CAP) else lines.take(DIFF_PREVIEW_LIMIT)
-    val addedTint = colors.added.copy(alpha = 0.18f)
-    val removedTint = colors.removed.copy(alpha = 0.18f)
+    val addedTint = colors.addedTint
+    val removedTint = colors.removedTint
     val shape = RoundedCornerShape(AmuxTheme.metrics.controlRadius)
 
     BoxWithConstraints(

@@ -241,6 +241,9 @@ internal class DraftField(
          */
         const val FIRST_MARK: Char = '\ue100'
         const val LAST_MARK: Char = '\uf8fe'
+
+        /** Stands on either side of a chip's character as drawn, with no width and no ink. */
+        const val JOINER: Char = '\u2060'
     }
 }
 
@@ -297,6 +300,11 @@ internal fun DraftTextField(
 
     // Each chip's character keeps the chip's width clear in its line, drawn
     // in no ink; its own glyph is set tiny so the room is the chip's alone.
+    // The room is letter spacing, and from Android 15 a line's first and last
+    // characters lose the half of theirs that faces its edge, so a joiner of
+    // no width stands on either side of a chip to be at the edge instead. The
+    // joiners keep the words' size, which is what gives a line holding only
+    // chips its height.
     val marks = field.state.text.filter(field::isMark)
     val widths: Map<Char, TextUnit> = remember(marks.toString(), metrics) {
         marks.associateWith { mark ->
@@ -307,6 +315,10 @@ internal fun DraftTextField(
     val chipsKept = remember(widths, outputTransformation) {
         OutputTransformation {
             outputTransformation?.let { with(it) { transformOutput() } }
+            for (index in length - 1 downTo 0) {
+                val mark = charAt(index)
+                if (mark in widths) replace(index, index + 1, "${DraftField.JOINER}$mark${DraftField.JOINER}")
+            }
             for (index in 0 until length) {
                 val width = widths[charAt(index)] ?: continue
                 addStyle(SpanStyle(color = Color.Transparent, fontSize = 1.sp, letterSpacing = width), index, index + 1)
@@ -431,19 +443,26 @@ private fun DraftChips(
         val height = if (constraints.hasBoundedHeight) constraints.maxHeight else 0
         layout(width, height) {
             val result = places.layout?.invoke()
-            val text = field.state.text
+            // The text as laid out, whose joiners set its offsets apart from the
+            // field's: the chips are in both in the same order.
+            val text = result?.layoutInput?.text?.text.orEmpty()
+            val indices = field.state.text.indices.filter { field.isMark(field.state.text[it]) }
             val scroll = scrollState.value
             val crosses = mutableListOf<Pair<Rect, Int>>()
             if (result != null) {
                 var chip = 0
                 for (index in text.indices) {
                     if (!field.isMark(text[index])) continue
+                    val own = indices.getOrNull(chip) ?: break
                     val placeable = chips.getOrNull(chip++) ?: break
-                    if (index >= result.layoutInput.text.length) continue
                     val line = result.getLineForOffset(index)
-                    val left = result.getHorizontalPosition(index, usePrimaryDirection = true)
-                    val right = result.getHorizontalPosition(index + 1, usePrimaryDirection = true)
-                        .takeIf { result.getLineForOffset(index + 1) == line } ?: (left + placeable.width + ChipGap.toPx())
+                    // From joiner to joiner: the edge between a joiner and the
+                    // character beside it is not where the room begins or ends.
+                    val before = (index - 1).coerceAtLeast(0)
+                    val after = (index + 2).coerceAtMost(text.length)
+                    val left = result.getHorizontalPosition(before, usePrimaryDirection = true)
+                    val right = result.getHorizontalPosition(after, usePrimaryDirection = true)
+                        .takeIf { result.getLineForOffset(after) == line } ?: (left + placeable.width + ChipGap.toPx())
                     val top = result.getLineTop(line)
                     val bottom = result.getLineBottom(line)
                     val x = (minOf(left, right) + (kotlin.math.abs(right - left) - placeable.width) / 2f).roundToInt()
@@ -454,7 +473,7 @@ private fun DraftChips(
                         x + placeable.width - ChipMetrics.Pad.toPx() - metrics.cross.toPx() / 2f,
                         y + placeable.height / 2f,
                     )
-                    crosses += Rect(center = crossCenter, radius = reach) to index
+                    crosses += Rect(center = crossCenter, radius = reach) to own
                 }
             }
             places.crosses = crosses

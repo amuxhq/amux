@@ -25,14 +25,14 @@ class TokenTableTest {
             Triple("inkFaint", 0x8A8A93, 0x6E6E73),
             Triple("accent", 0x0071C2, 0x3B90DF),
             Triple("onAccent", 0xFFFFFF, 0xFFFFFF),
-            Triple("added", 0x29854F, 0x70C78C),
-            Triple("removed", 0xA8333D, 0xE68080),
-            Triple("keyword", 0x873A9A, 0xD49CE6),
-            Triple("string", 0x964220, 0xE89F7A),
-            Triple("number", 0x755600, 0xD9B65C),
-            Triple("type", 0x1A636C, 0x72C3CC),
-            Triple("function", 0x4A4FA3, 0xA8ACF2),
-            Triple("comment", 0x5A5A61, 0x9B9BA2),
+            Triple("added", 0x087F51, 0x3DBE7E),
+            Triple("removed", 0xCB3544, 0xE05561),
+            Triple("keyword", 0xA626A4, 0xC678DD),
+            Triple("string", 0x1F7220, 0x98C379),
+            Triple("number", 0xAE3F00, 0xD8905A),
+            Triple("type", 0x885A01, 0xE5C07B),
+            Triple("function", 0x2859D7, 0x61AFEF),
+            Triple("comment", 0x62626A, 0x898E98),
         )
 
         val actual = AmuxDesign.App.colours
@@ -73,14 +73,14 @@ class TokenTableTest {
             inkFaint        #8A8A93  #6E6E73
             accent          #0071C2  #3B90DF
             onAccent        #FFFFFF  #FFFFFF
-            added           #29854F  #70C78C
-            removed         #A8333D  #E68080
-            keyword         #873A9A  #D49CE6
-            string          #964220  #E89F7A
-            number          #755600  #D9B65C
-            type            #1A636C  #72C3CC
-            function        #4A4FA3  #A8ACF2
-            comment         #5A5A61  #9B9BA2
+            added           #087F51  #3DBE7E
+            removed         #CB3544  #E05561
+            keyword         #A626A4  #C678DD
+            string          #1F7220  #98C379
+            number          #AE3F00  #D8905A
+            type            #885A01  #E5C07B
+            function        #2859D7  #61AFEF
+            comment         #62626A  #898E98
 
             metric           value
             cardRadius      16

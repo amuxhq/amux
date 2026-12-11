@@ -347,11 +347,13 @@ pub fn harden_start() {
 }
 
 /// Clears the signal mask this process was started with, before it starts
-/// any thread. A process inherits its launcher's mask, and std's spawn
+/// any thread, so it and what it starts can be stopped and interrupted. A process inherits its launcher's mask, and std's spawn
 /// keeps it, so a process started from a thread that blocks signals (a
 /// Grand Central Dispatch worker, where the Mac app starts amux) would
-/// never hear SIGTERM or SIGINT, nor would anything it starts. Windows has
-/// no signal mask: nothing to clear.
+/// never hear SIGTERM or SIGINT, nor would anything it starts. Windows'
+/// counterpart is the mark a process started in a group of its own
+/// ([`background`]) carries and passes on, which has ⌃C ignored: without
+/// this, nothing run in a terminal amux serves could be interrupted.
 pub fn unblock_signals() {
     imp::unblock_signals();
 }
@@ -768,6 +770,23 @@ impl ProcessRef {
     /// process its own way, closing an input it exits on.
     pub fn ask_to_stop(&self) -> io::Result<()> {
         self.inner.ask_to_stop()
+    }
+
+    /// Hangs up on the process and the process group it leads, as closing a
+    /// terminal's window does: SIGHUP, which a shell passes to what it runs,
+    /// then SIGCONT, so a stopped one hears it. `Ok` when both have already
+    /// gone. Windows has no hangup: the process is ended, as
+    /// [`ProcessRef::kill`].
+    pub fn hang_up(&self) -> io::Result<()> {
+        self.inner.hang_up()
+    }
+
+    /// Whether the process's group is the one in the foreground of its
+    /// terminal, so it reads what is typed there: for a shell, that it runs
+    /// no command. `None` without a terminal, and on Windows, whose
+    /// consoles have no foreground.
+    pub fn in_foreground(&self) -> Option<bool> {
+        self.inner.in_foreground()
     }
 
     /// Waits, blocking, for a child of this process to exit, and reaps it:

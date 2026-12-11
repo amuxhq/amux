@@ -1421,6 +1421,2116 @@ impl ::prost::Name for SuspensionContinuation {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalFollowRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for TerminalFollowRequest {
+    const NAME: &'static str = "TerminalFollowRequest";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalFollowRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalFollowRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TerminalList {
+    /// Oldest first, so a terminal keeps its place in a list.
+    #[prost(message, repeated, tag = "1")]
+    pub terminals: ::prost::alloc::vec::Vec<TerminalSummary>,
+}
+impl ::prost::Name for TerminalList {
+    const NAME: &'static str = "TerminalList";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalList".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalList".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalCreateRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// The size of the view that will open it first.
+    #[prost(message, optional, tag = "2")]
+    pub size: ::core::option::Option<TerminalSize>,
+}
+impl ::prost::Name for TerminalCreateRequest {
+    const NAME: &'static str = "TerminalCreateRequest";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalCreateRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalCreateRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "2")]
+    pub terminal_id: ::prost::alloc::string::String,
+}
+impl ::prost::Name for TerminalRequest {
+    const NAME: &'static str = "TerminalRequest";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalEndResponse {
+    #[prost(bool, tag = "1")]
+    pub ended: bool,
+}
+impl ::prost::Name for TerminalEndResponse {
+    const NAME: &'static str = "TerminalEndResponse";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalEndResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalEndResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalRenameRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "2")]
+    pub terminal_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub name: ::prost::alloc::string::String,
+}
+impl ::prost::Name for TerminalRenameRequest {
+    const NAME: &'static str = "TerminalRenameRequest";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalRenameRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalRenameRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalSize {
+    #[prost(uint32, tag = "1")]
+    pub cols: u32,
+    #[prost(uint32, tag = "2")]
+    pub rows: u32,
+}
+impl ::prost::Name for TerminalSize {
+    const NAME: &'static str = "TerminalSize";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalSize".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalSize".into()
+    }
+}
+/// What a list shows of one terminal.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalSummary {
+    /// A UUID, as text.
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    /// The name it shows: the one it was given, else the command running, else
+    /// the folder it is in, else the shell.
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    /// `name` was given by a person.
+    #[prost(bool, tag = "3")]
+    pub named: bool,
+    #[prost(enumeration = "TerminalState", tag = "4")]
+    pub state: i32,
+    /// The command running, or the last one run; empty before the first or
+    /// without shell integration.
+    #[prost(string, tag = "5")]
+    pub command: ::prost::alloc::string::String,
+    /// The last command's exit status, once one finished and the shell said.
+    #[prost(int32, optional, tag = "6")]
+    pub exit_code: ::core::option::Option<i32>,
+    /// The folder the shell is in, as a path on the host.
+    #[prost(string, tag = "7")]
+    pub cwd: ::prost::alloc::string::String,
+    /// The last line on the screen with text on it, above the prompt when the
+    /// shell waits at one.
+    #[prost(string, tag = "8")]
+    pub last_line: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "9")]
+    pub size: ::core::option::Option<TerminalSize>,
+    /// How many views are attached.
+    #[prost(uint32, tag = "10")]
+    pub views: u32,
+    /// When a view last opened it, typed into it or focused it, in
+    /// milliseconds since the Unix epoch.
+    #[prost(uint64, tag = "11")]
+    pub used_at_ms: u64,
+    /// When the running command started, while one runs.
+    #[prost(uint64, tag = "12")]
+    pub running_since_ms: u64,
+    /// The shell's marks (OSC 133) arrive, so `state`, `command` and
+    /// `exit_code` are known rather than guessed.
+    #[prost(bool, tag = "13")]
+    pub integrated: bool,
+}
+impl ::prost::Name for TerminalSummary {
+    const NAME: &'static str = "TerminalSummary";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalSummary".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalSummary".into()
+    }
+}
+/// A view's messages. The first is `open`; any other first message ends the
+/// call with INVALID_ARGUMENT.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalClientMessage {
+    #[prost(oneof = "terminal_client_message::Of", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9")]
+    pub of: ::core::option::Option<terminal_client_message::Of>,
+}
+/// Nested message and enum types in `TerminalClientMessage`.
+pub mod terminal_client_message {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Of {
+        #[prost(message, tag = "1")]
+        Open(super::TerminalOpen),
+        /// The frame (or rows) the view has applied: the host sends the next
+        /// only after it.
+        #[prost(uint64, tag = "2")]
+        Ack(u64),
+        #[prost(message, tag = "3")]
+        Input(super::TerminalInput),
+        /// The view's size changed (a window resized, a pinch released).
+        #[prost(message, tag = "4")]
+        Resize(super::TerminalSize),
+        /// The view's appearance changed.
+        #[prost(enumeration = "super::TerminalAppearance", tag = "5")]
+        Appearance(i32),
+        /// The view wants the terminal's size again: focused, or "Use this
+        /// window". Typing does the same.
+        #[prost(bool, tag = "6")]
+        Raise(bool),
+        /// Rows of the history, for scrolling back.
+        #[prost(message, tag = "7")]
+        Fetch(super::TerminalFetchRows),
+        /// The person closed this view on purpose (a tab closed, not a window
+        /// hidden or a connection lost): the terminal ends if it is at its
+        /// prompt and no other view is attached. The host then ends the call,
+        /// with `exited` when the terminal ended.
+        #[prost(bool, tag = "8")]
+        Close(bool),
+        /// Asks where the output of the command marked on this history row is;
+        /// answered with `output`.
+        #[prost(uint64, tag = "9")]
+        Output(u64),
+    }
+}
+impl ::prost::Name for TerminalClientMessage {
+    const NAME: &'static str = "TerminalClientMessage";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalClientMessage".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalClientMessage".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalOpen {
+    /// The agent the view was opened from; the daemon checks the terminal is
+    /// in its workspace.
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "2")]
+    pub terminal_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "3")]
+    pub size: ::core::option::Option<TerminalSize>,
+    #[prost(enumeration = "TerminalAppearance", tag = "4")]
+    pub appearance: i32,
+    /// The device the view is on, as other views name it ("Sized for iPhone").
+    #[prost(string, tag = "5")]
+    pub device: ::prost::alloc::string::String,
+}
+impl ::prost::Name for TerminalOpen {
+    const NAME: &'static str = "TerminalOpen";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalOpen".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalOpen".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalInput {
+    #[prost(oneof = "terminal_input::Of", tags = "1, 2, 3, 4, 5")]
+    pub of: ::core::option::Option<terminal_input::Of>,
+}
+/// Nested message and enum types in `TerminalInput`.
+pub mod terminal_input {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Of {
+        /// A key, encoded on the host for the modes the program set.
+        #[prost(message, tag = "1")]
+        Key(super::TerminalKey),
+        /// Text typed, sent as is.
+        #[prost(string, tag = "2")]
+        Text(::prost::alloc::string::String),
+        /// Text pasted: bracketed when the program asked for it. The view asks
+        /// the person first when it holds a line break.
+        #[prost(string, tag = "3")]
+        Paste(::prost::alloc::string::String),
+        #[prost(message, tag = "4")]
+        Mouse(super::TerminalMouse),
+        /// The view gained (true) or lost focus, reported to programs that ask.
+        #[prost(bool, tag = "5")]
+        Focus(bool),
+    }
+}
+impl ::prost::Name for TerminalInput {
+    const NAME: &'static str = "TerminalInput";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalInput".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalInput".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalKey {
+    #[prost(enumeration = "TerminalKeyCode", tag = "1")]
+    pub code: i32,
+    /// For TERMINAL_KEY_CODE_CHARACTER, the character, unshifted (`c` for
+    /// ⌃C); for any other key, empty.
+    #[prost(string, tag = "2")]
+    pub text: ::prost::alloc::string::String,
+    /// TERMINAL_MOD\_\* bits.
+    #[prost(uint32, tag = "3")]
+    pub mods: u32,
+}
+impl ::prost::Name for TerminalKey {
+    const NAME: &'static str = "TerminalKey";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalKey".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalKey".into()
+    }
+}
+/// A mouse event at a cell, sent only while the frame's modes say the
+/// program reports the mouse.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalMouse {
+    #[prost(enumeration = "TerminalMouseAction", tag = "1")]
+    pub action: i32,
+    #[prost(enumeration = "TerminalMouseButton", tag = "2")]
+    pub button: i32,
+    #[prost(uint32, tag = "3")]
+    pub mods: u32,
+    #[prost(uint32, tag = "4")]
+    pub col: u32,
+    #[prost(uint32, tag = "5")]
+    pub row: u32,
+}
+impl ::prost::Name for TerminalMouse {
+    const NAME: &'static str = "TerminalMouse";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalMouse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalMouse".into()
+    }
+}
+/// Rows `first` to `first + count - 1` of the history (the scrollback, then
+/// the screen), as of `generation`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalFetchRows {
+    #[prost(uint64, tag = "1")]
+    pub generation: u64,
+    #[prost(uint64, tag = "2")]
+    pub first: u64,
+    #[prost(uint32, tag = "3")]
+    pub count: u32,
+}
+impl ::prost::Name for TerminalFetchRows {
+    const NAME: &'static str = "TerminalFetchRows";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalFetchRows".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalFetchRows".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TerminalHostMessage {
+    #[prost(oneof = "terminal_host_message::Of", tags = "1, 2, 3, 4")]
+    pub of: ::core::option::Option<terminal_host_message::Of>,
+}
+/// Nested message and enum types in `TerminalHostMessage`.
+pub mod terminal_host_message {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Of {
+        #[prost(message, tag = "1")]
+        Frame(super::TerminalFrame),
+        #[prost(message, tag = "2")]
+        Rows(super::TerminalRows),
+        /// The shell exited. The view keeps the last frame; the call ends.
+        #[prost(message, tag = "3")]
+        Exited(super::TerminalExited),
+        #[prost(message, tag = "4")]
+        Output(super::TerminalOutputRows),
+    }
+}
+impl ::prost::Name for TerminalHostMessage {
+    const NAME: &'static str = "TerminalHostMessage";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalHostMessage".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalHostMessage".into()
+    }
+}
+/// What changed on the screen since the frame the view last acked. The host
+/// sends at most one frame the view has not acked, coalescing everything
+/// meanwhile, so a slow view skips frames rather than falling behind.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TerminalFrame {
+    #[prost(uint64, tag = "1")]
+    pub number: u64,
+    #[prost(message, optional, tag = "2")]
+    pub size: ::core::option::Option<TerminalSize>,
+    /// Every row is in `rows`; the view drops the rows and the styles it held
+    /// (fetched history rows included), and `styles` starts afresh. The first
+    /// frame is full, as is the first after a resize or after the view's
+    /// styles outgrow what the host keeps for it.
+    #[prost(bool, tag = "3")]
+    pub full: bool,
+    /// The rows that changed; the others are as the view holds them.
+    #[prost(message, repeated, tag = "4")]
+    pub rows: ::prost::alloc::vec::Vec<TerminalRow>,
+    /// Styles the rows use that this view has not been sent before. Style 0 is
+    /// the default style and is never sent.
+    #[prost(message, repeated, tag = "5")]
+    pub styles: ::prost::alloc::vec::Vec<TerminalStyle>,
+    /// Absent while the cursor is hidden.
+    #[prost(message, optional, tag = "6")]
+    pub cursor: ::core::option::Option<TerminalCursor>,
+    #[prost(string, tag = "7")]
+    pub title: ::prost::alloc::string::String,
+    #[prost(string, tag = "8")]
+    pub cwd: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "9")]
+    pub modes: ::core::option::Option<TerminalModes>,
+    /// Rows of scrollback above the screen: the screen's first row is history
+    /// row `scrollback`.
+    #[prost(uint64, tag = "10")]
+    pub scrollback: u64,
+    /// Goes up whenever history rows move (a resize reflows them, a clear or
+    /// the scrollback limit drops them): rows fetched at an older generation
+    /// are stale.
+    #[prost(uint64, tag = "11")]
+    pub generation: u64,
+    /// Where this view stands among the terminal's views.
+    #[prost(message, optional, tag = "12")]
+    pub view: ::core::option::Option<TerminalViewState>,
+    /// Where the command being typed starts, while the shell waits at its
+    /// prompt with integration, so a tap in the line can move the cursor.
+    #[prost(message, optional, tag = "13")]
+    pub input_start: ::core::option::Option<TerminalPoint>,
+    #[prost(message, optional, tag = "14")]
+    pub summary: ::core::option::Option<TerminalSummary>,
+}
+impl ::prost::Name for TerminalFrame {
+    const NAME: &'static str = "TerminalFrame";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalFrame".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalFrame".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TerminalRow {
+    /// The row on the screen, from the top; for TerminalRows, the row of the
+    /// history.
+    #[prost(uint64, tag = "1")]
+    pub y: u64,
+    /// The row's cells from the left; cells after the last run are blank in
+    /// the default style.
+    #[prost(message, repeated, tag = "2")]
+    pub runs: ::prost::alloc::vec::Vec<TerminalRun>,
+    /// The row continues on the next: the two are one line soft-wrapped.
+    #[prost(bool, tag = "3")]
+    pub wrapped: bool,
+    /// The row starts a command's prompt.
+    #[prost(message, optional, tag = "4")]
+    pub mark: ::core::option::Option<TerminalCommandMark>,
+}
+impl ::prost::Name for TerminalRow {
+    const NAME: &'static str = "TerminalRow";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalRow".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalRow".into()
+    }
+}
+/// Cells in a row, one style.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalRun {
+    #[prost(string, tag = "1")]
+    pub text: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "2")]
+    pub style: u32,
+    #[prost(enumeration = "TerminalRunKind", tag = "3")]
+    pub kind: i32,
+}
+impl ::prost::Name for TerminalRun {
+    const NAME: &'static str = "TerminalRun";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalRun".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalRun".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalStyle {
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+    /// Absent: the terminal's default colour.
+    #[prost(message, optional, tag = "2")]
+    pub fg: ::core::option::Option<TerminalColor>,
+    #[prost(message, optional, tag = "3")]
+    pub bg: ::core::option::Option<TerminalColor>,
+    #[prost(message, optional, tag = "4")]
+    pub underline_color: ::core::option::Option<TerminalColor>,
+    /// TERMINAL_STYLE_FLAG\_\* bits.
+    #[prost(uint32, tag = "5")]
+    pub flags: u32,
+    #[prost(enumeration = "TerminalUnderline", tag = "6")]
+    pub underline: i32,
+}
+impl ::prost::Name for TerminalStyle {
+    const NAME: &'static str = "TerminalStyle";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalStyle".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalStyle".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalColor {
+    #[prost(oneof = "terminal_color::Of", tags = "1, 2")]
+    pub of: ::core::option::Option<terminal_color::Of>,
+}
+/// Nested message and enum types in `TerminalColor`.
+pub mod terminal_color {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Of {
+        /// An index into the 256-colour palette: 0–15 are the ANSI colours,
+        /// which each view draws in its own theme.
+        #[prost(uint32, tag = "1")]
+        Palette(u32),
+        /// 0xRRGGBB.
+        #[prost(uint32, tag = "2")]
+        Rgb(u32),
+    }
+}
+impl ::prost::Name for TerminalColor {
+    const NAME: &'static str = "TerminalColor";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalColor".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalColor".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalCursor {
+    #[prost(uint32, tag = "1")]
+    pub x: u32,
+    #[prost(uint32, tag = "2")]
+    pub y: u32,
+    #[prost(enumeration = "TerminalCursorShape", tag = "3")]
+    pub shape: i32,
+    #[prost(bool, tag = "4")]
+    pub blinking: bool,
+}
+impl ::prost::Name for TerminalCursor {
+    const NAME: &'static str = "TerminalCursor";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalCursor".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalCursor".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalPoint {
+    #[prost(uint32, tag = "1")]
+    pub x: u32,
+    #[prost(uint32, tag = "2")]
+    pub y: u32,
+}
+impl ::prost::Name for TerminalPoint {
+    const NAME: &'static str = "TerminalPoint";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalPoint".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalPoint".into()
+    }
+}
+/// What a view needs to know of the program's modes to send the right input.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalModes {
+    /// A full-screen program (an editor, a pager) has the screen.
+    #[prost(bool, tag = "1")]
+    pub alt_screen: bool,
+    /// The program wants mouse events: a view sends the wheel as mouse input
+    /// rather than scrolling back.
+    #[prost(bool, tag = "2")]
+    pub mouse: bool,
+    /// A password is being read: a view shows no suggestions.
+    #[prost(bool, tag = "3")]
+    pub password: bool,
+    /// The program takes a paste as one (bracketed paste): without it, each
+    /// line of a multi-line paste runs as typed, so a view asks first.
+    #[prost(bool, tag = "4")]
+    pub bracketed_paste: bool,
+}
+impl ::prost::Name for TerminalModes {
+    const NAME: &'static str = "TerminalModes";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalModes".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalModes".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalViewState {
+    /// This view's size is the terminal's.
+    #[prost(bool, tag = "1")]
+    pub sized_here: bool,
+    /// When it is not: the device of the view whose size it has.
+    #[prost(string, tag = "2")]
+    pub sized_for: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "3")]
+    pub views: u32,
+}
+impl ::prost::Name for TerminalViewState {
+    const NAME: &'static str = "TerminalViewState";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalViewState".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalViewState".into()
+    }
+}
+/// A command, on the row its prompt starts.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalCommandMark {
+    /// The command line, when the shell reported it.
+    #[prost(string, tag = "1")]
+    pub command: ::prost::alloc::string::String,
+    /// Absent while it runs, or when the shell did not say.
+    #[prost(int32, optional, tag = "2")]
+    pub exit_code: ::core::option::Option<i32>,
+    /// Absent while it runs.
+    #[prost(uint64, optional, tag = "3")]
+    pub duration_ms: ::core::option::Option<u64>,
+}
+impl ::prost::Name for TerminalCommandMark {
+    const NAME: &'static str = "TerminalCommandMark";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalCommandMark".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalCommandMark".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TerminalRows {
+    #[prost(uint64, tag = "1")]
+    pub generation: u64,
+    /// Rows beyond the history's end are left out.
+    #[prost(message, repeated, tag = "2")]
+    pub rows: ::prost::alloc::vec::Vec<TerminalRow>,
+    #[prost(message, repeated, tag = "3")]
+    pub styles: ::prost::alloc::vec::Vec<TerminalStyle>,
+}
+impl ::prost::Name for TerminalRows {
+    const NAME: &'static str = "TerminalRows";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalRows".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalRows".into()
+    }
+}
+/// Where a command's output is, as of `generation`: only the host knows
+/// where the prompt and the command line end and the output starts.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalOutputRows {
+    #[prost(uint64, tag = "1")]
+    pub generation: u64,
+    /// The row asked about.
+    #[prost(uint64, tag = "2")]
+    pub row: u64,
+    /// Absent when the command wrote nothing, or no command starts there.
+    #[prost(message, optional, tag = "3")]
+    pub rows: ::core::option::Option<TerminalRowRange>,
+}
+impl ::prost::Name for TerminalOutputRows {
+    const NAME: &'static str = "TerminalOutputRows";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalOutputRows".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalOutputRows".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalExited {
+    /// The shell's exit status, when it exited rather than being killed.
+    #[prost(int32, optional, tag = "1")]
+    pub exit_code: ::core::option::Option<i32>,
+}
+impl ::prost::Name for TerminalExited {
+    const NAME: &'static str = "TerminalExited";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalExited".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalExited".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalCaptureRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "2")]
+    pub terminal_id: ::prost::alloc::string::String,
+    #[prost(oneof = "terminal_capture_request::What", tags = "3, 4, 5")]
+    pub what: ::core::option::Option<terminal_capture_request::What>,
+}
+/// Nested message and enum types in `TerminalCaptureRequest`.
+pub mod terminal_capture_request {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum What {
+        /// The command whose mark is on this history row: its command line and
+        /// its output.
+        #[prost(uint64, tag = "3")]
+        CommandRow(u64),
+        /// History rows, first to last inclusive.
+        #[prost(message, tag = "4")]
+        Rows(super::TerminalRowRange),
+        /// What the screen shows.
+        #[prost(bool, tag = "5")]
+        Screen(bool),
+    }
+}
+impl ::prost::Name for TerminalCaptureRequest {
+    const NAME: &'static str = "TerminalCaptureRequest";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalCaptureRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalCaptureRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalRowRange {
+    #[prost(uint64, tag = "1")]
+    pub first: u64,
+    #[prost(uint64, tag = "2")]
+    pub last: u64,
+}
+impl ::prost::Name for TerminalRowRange {
+    const NAME: &'static str = "TerminalRowRange";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalRowRange".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalRowRange".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TerminalCaptureResponse {
+    /// Text for the agent to read, or a file when it is long; it carries a
+    /// TerminalCapture under `experimental\["terminals/1"\]`.
+    #[prost(message, optional, tag = "1")]
+    pub attachment: ::core::option::Option<super::v1::Attachment>,
+}
+impl ::prost::Name for TerminalCaptureResponse {
+    const NAME: &'static str = "TerminalCaptureResponse";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalCaptureResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalCaptureResponse".into()
+    }
+}
+/// What a captured attachment says it is, as
+/// `Attachment.experimental\["terminals/1"\]` carries it, so a client can draw
+/// it as a terminal card.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TerminalCapture {
+    #[prost(string, tag = "1")]
+    pub command: ::prost::alloc::string::String,
+    #[prost(int32, optional, tag = "2")]
+    pub exit_code: ::core::option::Option<i32>,
+    #[prost(uint64, optional, tag = "3")]
+    pub duration_ms: ::core::option::Option<u64>,
+    #[prost(string, tag = "4")]
+    pub cwd: ::prost::alloc::string::String,
+    /// The last rows of the output, in their styles, for the card.
+    #[prost(message, repeated, tag = "5")]
+    pub tail: ::prost::alloc::vec::Vec<TerminalRow>,
+    #[prost(message, repeated, tag = "6")]
+    pub styles: ::prost::alloc::vec::Vec<TerminalStyle>,
+}
+impl ::prost::Name for TerminalCapture {
+    const NAME: &'static str = "TerminalCapture";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalCapture".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalCapture".into()
+    }
+}
+/// The terminal process's side of its directory: what the daemon writes to
+/// start it (`<dir>/spec`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalSpec {
+    /// The workspace's root, where the shell starts.
+    #[prost(string, tag = "1")]
+    pub root: ::prost::alloc::string::String,
+    /// The shell to run; empty for the person's login shell.
+    #[prost(string, tag = "2")]
+    pub shell: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "3")]
+    pub size: ::core::option::Option<TerminalSize>,
+    /// Lines of scrollback kept.
+    #[prost(uint32, tag = "4")]
+    pub scrollback_lines: u32,
+}
+impl ::prost::Name for TerminalSpec {
+    const NAME: &'static str = "TerminalSpec";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalSpec".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalSpec".into()
+    }
+}
+/// The first frame on a connection to the terminal process's socket.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalConnect {
+    #[prost(oneof = "terminal_connect::Of", tags = "1, 2")]
+    pub of: ::core::option::Option<terminal_connect::Of>,
+}
+/// Nested message and enum types in `TerminalConnect`.
+pub mod terminal_connect {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Of {
+        /// The daemon's control connection.
+        #[prost(message, tag = "1")]
+        Control(super::TerminalControlHello),
+        /// A view, piped from a client's AttachTerminal call; the rest of the
+        /// connection is that call's messages.
+        #[prost(message, tag = "2")]
+        View(super::TerminalOpen),
+    }
+}
+impl ::prost::Name for TerminalConnect {
+    const NAME: &'static str = "TerminalConnect";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalConnect".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalConnect".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalControlHello {}
+impl ::prost::Name for TerminalControlHello {
+    const NAME: &'static str = "TerminalControlHello";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalControlHello".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalControlHello".into()
+    }
+}
+/// The daemon's requests on its control connection, each answered by a
+/// TerminalControlEvent with the same id.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalControlRequest {
+    #[prost(uint64, tag = "1")]
+    pub id: u64,
+    #[prost(oneof = "terminal_control_request::Of", tags = "2, 3, 4")]
+    pub of: ::core::option::Option<terminal_control_request::Of>,
+}
+/// Nested message and enum types in `TerminalControlRequest`.
+pub mod terminal_control_request {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Of {
+        /// Ends the terminal.
+        #[prost(bool, tag = "2")]
+        End(bool),
+        #[prost(string, tag = "3")]
+        Rename(::prost::alloc::string::String),
+        #[prost(message, tag = "4")]
+        Capture(super::TerminalCaptureRequest),
+    }
+}
+impl ::prost::Name for TerminalControlRequest {
+    const NAME: &'static str = "TerminalControlRequest";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalControlRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalControlRequest".into()
+    }
+}
+/// What the terminal process tells its daemon: its summary on every change,
+/// answers to requests, and its end.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TerminalControlEvent {
+    #[prost(oneof = "terminal_control_event::Of", tags = "1, 2, 3")]
+    pub of: ::core::option::Option<terminal_control_event::Of>,
+}
+/// Nested message and enum types in `TerminalControlEvent`.
+pub mod terminal_control_event {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Of {
+        #[prost(message, tag = "1")]
+        Summary(super::TerminalSummary),
+        #[prost(message, tag = "2")]
+        Answer(super::TerminalControlAnswer),
+        #[prost(message, tag = "3")]
+        Exited(super::TerminalExited),
+    }
+}
+impl ::prost::Name for TerminalControlEvent {
+    const NAME: &'static str = "TerminalControlEvent";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalControlEvent".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalControlEvent".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TerminalControlAnswer {
+    #[prost(uint64, tag = "1")]
+    pub id: u64,
+    /// For end: whether the terminal ended.
+    #[prost(bool, tag = "2")]
+    pub ended: bool,
+    /// For a capture: the text for the agent, and the card's entry.
+    #[prost(string, tag = "3")]
+    pub text: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "4")]
+    pub capture: ::core::option::Option<TerminalCapture>,
+    /// What went wrong, when the request failed.
+    #[prost(string, tag = "5")]
+    pub error: ::prost::alloc::string::String,
+}
+impl ::prost::Name for TerminalControlAnswer {
+    const NAME: &'static str = "TerminalControlAnswer";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalControlAnswer".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalControlAnswer".into()
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TerminalState {
+    Unspecified = 0,
+    /// The shell waits at its prompt.
+    Prompt = 1,
+    /// A command runs.
+    Running = 2,
+    /// The shell exited; the terminal is ending.
+    Exited = 3,
+}
+impl TerminalState {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "TERMINAL_STATE_UNSPECIFIED",
+            Self::Prompt => "TERMINAL_STATE_PROMPT",
+            Self::Running => "TERMINAL_STATE_RUNNING",
+            Self::Exited => "TERMINAL_STATE_EXITED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TERMINAL_STATE_UNSPECIFIED" => Some(Self::Unspecified),
+            "TERMINAL_STATE_PROMPT" => Some(Self::Prompt),
+            "TERMINAL_STATE_RUNNING" => Some(Self::Running),
+            "TERMINAL_STATE_EXITED" => Some(Self::Exited),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TerminalAppearance {
+    Unspecified = 0,
+    Dark = 1,
+    Light = 2,
+}
+impl TerminalAppearance {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "TERMINAL_APPEARANCE_UNSPECIFIED",
+            Self::Dark => "TERMINAL_APPEARANCE_DARK",
+            Self::Light => "TERMINAL_APPEARANCE_LIGHT",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TERMINAL_APPEARANCE_UNSPECIFIED" => Some(Self::Unspecified),
+            "TERMINAL_APPEARANCE_DARK" => Some(Self::Dark),
+            "TERMINAL_APPEARANCE_LIGHT" => Some(Self::Light),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TerminalKeyCode {
+    Unspecified = 0,
+    Character = 1,
+    Enter = 2,
+    Tab = 3,
+    Backspace = 4,
+    Escape = 5,
+    Up = 6,
+    Down = 7,
+    Left = 8,
+    Right = 9,
+    Home = 10,
+    End = 11,
+    PageUp = 12,
+    PageDown = 13,
+    Delete = 14,
+    Insert = 15,
+    /// F1 is 21, F12 is 32.
+    F1 = 21,
+    F2 = 22,
+    F3 = 23,
+    F4 = 24,
+    F5 = 25,
+    F6 = 26,
+    F7 = 27,
+    F8 = 28,
+    F9 = 29,
+    F10 = 30,
+    F11 = 31,
+    F12 = 32,
+}
+impl TerminalKeyCode {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "TERMINAL_KEY_CODE_UNSPECIFIED",
+            Self::Character => "TERMINAL_KEY_CODE_CHARACTER",
+            Self::Enter => "TERMINAL_KEY_CODE_ENTER",
+            Self::Tab => "TERMINAL_KEY_CODE_TAB",
+            Self::Backspace => "TERMINAL_KEY_CODE_BACKSPACE",
+            Self::Escape => "TERMINAL_KEY_CODE_ESCAPE",
+            Self::Up => "TERMINAL_KEY_CODE_UP",
+            Self::Down => "TERMINAL_KEY_CODE_DOWN",
+            Self::Left => "TERMINAL_KEY_CODE_LEFT",
+            Self::Right => "TERMINAL_KEY_CODE_RIGHT",
+            Self::Home => "TERMINAL_KEY_CODE_HOME",
+            Self::End => "TERMINAL_KEY_CODE_END",
+            Self::PageUp => "TERMINAL_KEY_CODE_PAGE_UP",
+            Self::PageDown => "TERMINAL_KEY_CODE_PAGE_DOWN",
+            Self::Delete => "TERMINAL_KEY_CODE_DELETE",
+            Self::Insert => "TERMINAL_KEY_CODE_INSERT",
+            Self::F1 => "TERMINAL_KEY_CODE_F1",
+            Self::F2 => "TERMINAL_KEY_CODE_F2",
+            Self::F3 => "TERMINAL_KEY_CODE_F3",
+            Self::F4 => "TERMINAL_KEY_CODE_F4",
+            Self::F5 => "TERMINAL_KEY_CODE_F5",
+            Self::F6 => "TERMINAL_KEY_CODE_F6",
+            Self::F7 => "TERMINAL_KEY_CODE_F7",
+            Self::F8 => "TERMINAL_KEY_CODE_F8",
+            Self::F9 => "TERMINAL_KEY_CODE_F9",
+            Self::F10 => "TERMINAL_KEY_CODE_F10",
+            Self::F11 => "TERMINAL_KEY_CODE_F11",
+            Self::F12 => "TERMINAL_KEY_CODE_F12",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TERMINAL_KEY_CODE_UNSPECIFIED" => Some(Self::Unspecified),
+            "TERMINAL_KEY_CODE_CHARACTER" => Some(Self::Character),
+            "TERMINAL_KEY_CODE_ENTER" => Some(Self::Enter),
+            "TERMINAL_KEY_CODE_TAB" => Some(Self::Tab),
+            "TERMINAL_KEY_CODE_BACKSPACE" => Some(Self::Backspace),
+            "TERMINAL_KEY_CODE_ESCAPE" => Some(Self::Escape),
+            "TERMINAL_KEY_CODE_UP" => Some(Self::Up),
+            "TERMINAL_KEY_CODE_DOWN" => Some(Self::Down),
+            "TERMINAL_KEY_CODE_LEFT" => Some(Self::Left),
+            "TERMINAL_KEY_CODE_RIGHT" => Some(Self::Right),
+            "TERMINAL_KEY_CODE_HOME" => Some(Self::Home),
+            "TERMINAL_KEY_CODE_END" => Some(Self::End),
+            "TERMINAL_KEY_CODE_PAGE_UP" => Some(Self::PageUp),
+            "TERMINAL_KEY_CODE_PAGE_DOWN" => Some(Self::PageDown),
+            "TERMINAL_KEY_CODE_DELETE" => Some(Self::Delete),
+            "TERMINAL_KEY_CODE_INSERT" => Some(Self::Insert),
+            "TERMINAL_KEY_CODE_F1" => Some(Self::F1),
+            "TERMINAL_KEY_CODE_F2" => Some(Self::F2),
+            "TERMINAL_KEY_CODE_F3" => Some(Self::F3),
+            "TERMINAL_KEY_CODE_F4" => Some(Self::F4),
+            "TERMINAL_KEY_CODE_F5" => Some(Self::F5),
+            "TERMINAL_KEY_CODE_F6" => Some(Self::F6),
+            "TERMINAL_KEY_CODE_F7" => Some(Self::F7),
+            "TERMINAL_KEY_CODE_F8" => Some(Self::F8),
+            "TERMINAL_KEY_CODE_F9" => Some(Self::F9),
+            "TERMINAL_KEY_CODE_F10" => Some(Self::F10),
+            "TERMINAL_KEY_CODE_F11" => Some(Self::F11),
+            "TERMINAL_KEY_CODE_F12" => Some(Self::F12),
+            _ => None,
+        }
+    }
+}
+/// Modifier bits of TerminalKey.mods and TerminalMouse.mods.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TerminalMod {
+    None = 0,
+    Shift = 1,
+    Ctrl = 2,
+    Alt = 4,
+    Super = 8,
+}
+impl TerminalMod {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::None => "TERMINAL_MOD_NONE",
+            Self::Shift => "TERMINAL_MOD_SHIFT",
+            Self::Ctrl => "TERMINAL_MOD_CTRL",
+            Self::Alt => "TERMINAL_MOD_ALT",
+            Self::Super => "TERMINAL_MOD_SUPER",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TERMINAL_MOD_NONE" => Some(Self::None),
+            "TERMINAL_MOD_SHIFT" => Some(Self::Shift),
+            "TERMINAL_MOD_CTRL" => Some(Self::Ctrl),
+            "TERMINAL_MOD_ALT" => Some(Self::Alt),
+            "TERMINAL_MOD_SUPER" => Some(Self::Super),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TerminalMouseAction {
+    Unspecified = 0,
+    Press = 1,
+    Release = 2,
+    Motion = 3,
+}
+impl TerminalMouseAction {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "TERMINAL_MOUSE_ACTION_UNSPECIFIED",
+            Self::Press => "TERMINAL_MOUSE_ACTION_PRESS",
+            Self::Release => "TERMINAL_MOUSE_ACTION_RELEASE",
+            Self::Motion => "TERMINAL_MOUSE_ACTION_MOTION",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TERMINAL_MOUSE_ACTION_UNSPECIFIED" => Some(Self::Unspecified),
+            "TERMINAL_MOUSE_ACTION_PRESS" => Some(Self::Press),
+            "TERMINAL_MOUSE_ACTION_RELEASE" => Some(Self::Release),
+            "TERMINAL_MOUSE_ACTION_MOTION" => Some(Self::Motion),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TerminalMouseButton {
+    None = 0,
+    Left = 1,
+    Middle = 2,
+    Right = 3,
+    WheelUp = 4,
+    WheelDown = 5,
+}
+impl TerminalMouseButton {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::None => "TERMINAL_MOUSE_BUTTON_NONE",
+            Self::Left => "TERMINAL_MOUSE_BUTTON_LEFT",
+            Self::Middle => "TERMINAL_MOUSE_BUTTON_MIDDLE",
+            Self::Right => "TERMINAL_MOUSE_BUTTON_RIGHT",
+            Self::WheelUp => "TERMINAL_MOUSE_BUTTON_WHEEL_UP",
+            Self::WheelDown => "TERMINAL_MOUSE_BUTTON_WHEEL_DOWN",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TERMINAL_MOUSE_BUTTON_NONE" => Some(Self::None),
+            "TERMINAL_MOUSE_BUTTON_LEFT" => Some(Self::Left),
+            "TERMINAL_MOUSE_BUTTON_MIDDLE" => Some(Self::Middle),
+            "TERMINAL_MOUSE_BUTTON_RIGHT" => Some(Self::Right),
+            "TERMINAL_MOUSE_BUTTON_WHEEL_UP" => Some(Self::WheelUp),
+            "TERMINAL_MOUSE_BUTTON_WHEEL_DOWN" => Some(Self::WheelDown),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TerminalRunKind {
+    /// Each Unicode scalar of the text is one cell.
+    Narrow = 0,
+    /// The text is one character of several scalars, in one cell.
+    Cluster = 1,
+    /// The text is one character two cells wide.
+    Wide = 2,
+    /// One blank cell at a soft-wrapped row's end, left because the wide
+    /// character after it did not fit: it holds no character, so the line's
+    /// text and the cursor's moves skip it.
+    Spacer = 3,
+}
+impl TerminalRunKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Narrow => "TERMINAL_RUN_KIND_NARROW",
+            Self::Cluster => "TERMINAL_RUN_KIND_CLUSTER",
+            Self::Wide => "TERMINAL_RUN_KIND_WIDE",
+            Self::Spacer => "TERMINAL_RUN_KIND_SPACER",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TERMINAL_RUN_KIND_NARROW" => Some(Self::Narrow),
+            "TERMINAL_RUN_KIND_CLUSTER" => Some(Self::Cluster),
+            "TERMINAL_RUN_KIND_WIDE" => Some(Self::Wide),
+            "TERMINAL_RUN_KIND_SPACER" => Some(Self::Spacer),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TerminalStyleFlag {
+    None = 0,
+    Bold = 1,
+    Italic = 2,
+    Faint = 4,
+    Blink = 8,
+    Inverse = 16,
+    Invisible = 32,
+    Strikethrough = 64,
+}
+impl TerminalStyleFlag {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::None => "TERMINAL_STYLE_FLAG_NONE",
+            Self::Bold => "TERMINAL_STYLE_FLAG_BOLD",
+            Self::Italic => "TERMINAL_STYLE_FLAG_ITALIC",
+            Self::Faint => "TERMINAL_STYLE_FLAG_FAINT",
+            Self::Blink => "TERMINAL_STYLE_FLAG_BLINK",
+            Self::Inverse => "TERMINAL_STYLE_FLAG_INVERSE",
+            Self::Invisible => "TERMINAL_STYLE_FLAG_INVISIBLE",
+            Self::Strikethrough => "TERMINAL_STYLE_FLAG_STRIKETHROUGH",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TERMINAL_STYLE_FLAG_NONE" => Some(Self::None),
+            "TERMINAL_STYLE_FLAG_BOLD" => Some(Self::Bold),
+            "TERMINAL_STYLE_FLAG_ITALIC" => Some(Self::Italic),
+            "TERMINAL_STYLE_FLAG_FAINT" => Some(Self::Faint),
+            "TERMINAL_STYLE_FLAG_BLINK" => Some(Self::Blink),
+            "TERMINAL_STYLE_FLAG_INVERSE" => Some(Self::Inverse),
+            "TERMINAL_STYLE_FLAG_INVISIBLE" => Some(Self::Invisible),
+            "TERMINAL_STYLE_FLAG_STRIKETHROUGH" => Some(Self::Strikethrough),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TerminalUnderline {
+    None = 0,
+    Single = 1,
+    Double = 2,
+    Curly = 3,
+    Dotted = 4,
+    Dashed = 5,
+}
+impl TerminalUnderline {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::None => "TERMINAL_UNDERLINE_NONE",
+            Self::Single => "TERMINAL_UNDERLINE_SINGLE",
+            Self::Double => "TERMINAL_UNDERLINE_DOUBLE",
+            Self::Curly => "TERMINAL_UNDERLINE_CURLY",
+            Self::Dotted => "TERMINAL_UNDERLINE_DOTTED",
+            Self::Dashed => "TERMINAL_UNDERLINE_DASHED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TERMINAL_UNDERLINE_NONE" => Some(Self::None),
+            "TERMINAL_UNDERLINE_SINGLE" => Some(Self::Single),
+            "TERMINAL_UNDERLINE_DOUBLE" => Some(Self::Double),
+            "TERMINAL_UNDERLINE_CURLY" => Some(Self::Curly),
+            "TERMINAL_UNDERLINE_DOTTED" => Some(Self::Dotted),
+            "TERMINAL_UNDERLINE_DASHED" => Some(Self::Dashed),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TerminalCursorShape {
+    Block = 0,
+    Bar = 1,
+    Underline = 2,
+}
+impl TerminalCursorShape {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Block => "TERMINAL_CURSOR_SHAPE_BLOCK",
+            Self::Bar => "TERMINAL_CURSOR_SHAPE_BAR",
+            Self::Underline => "TERMINAL_CURSOR_SHAPE_UNDERLINE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TERMINAL_CURSOR_SHAPE_BLOCK" => Some(Self::Block),
+            "TERMINAL_CURSOR_SHAPE_BAR" => Some(Self::Bar),
+            "TERMINAL_CURSOR_SHAPE_UNDERLINE" => Some(Self::Underline),
+            _ => None,
+        }
+    }
+}
+/// Generated client implementations.
+#[cfg(feature = "grpc")]
+pub mod terminals1_client {
+    #![allow(
+        unused_variables,
+        dead_code,
+        missing_docs,
+        clippy::wildcard_imports,
+        clippy::let_unit_value,
+    )]
+    use tonic::codegen::*;
+    use tonic::codegen::http::Uri;
+    /// A host service, answered by the workspace's device, only for persons, and
+    /// only while the host runs the experiment; anything else is answered
+    /// UNIMPLEMENTED or refused (PERMISSION_DENIED for an agent caller).
+    #[derive(Debug, Clone)]
+    pub struct Terminals1Client<T> {
+        inner: tonic::client::Grpc<T>,
+    }
+    impl<T> Terminals1Client<T>
+    where
+        T: tonic::client::GrpcService<tonic::body::Body>,
+        T::Error: Into<StdError>,
+        T::ResponseBody: Body<Data = Bytes> + std::marker::Send + 'static,
+        <T::ResponseBody as Body>::Error: Into<StdError> + std::marker::Send,
+    {
+        pub fn new(inner: T) -> Self {
+            let inner = tonic::client::Grpc::new(inner);
+            Self { inner }
+        }
+        pub fn with_origin(inner: T, origin: Uri) -> Self {
+            let inner = tonic::client::Grpc::with_origin(inner, origin);
+            Self { inner }
+        }
+        pub fn with_interceptor<F>(
+            inner: T,
+            interceptor: F,
+        ) -> Terminals1Client<InterceptedService<T, F>>
+        where
+            F: tonic::service::Interceptor,
+            T::ResponseBody: Default,
+            T: tonic::codegen::Service<
+                http::Request<tonic::body::Body>,
+                Response = http::Response<
+                    <T as tonic::client::GrpcService<tonic::body::Body>>::ResponseBody,
+                >,
+            >,
+            <T as tonic::codegen::Service<
+                http::Request<tonic::body::Body>,
+            >>::Error: Into<StdError> + std::marker::Send + std::marker::Sync,
+        {
+            Terminals1Client::new(InterceptedService::new(inner, interceptor))
+        }
+        /// Compress requests with the given encoding.
+        ///
+        /// This requires the server to support it otherwise it might respond with an
+        /// error.
+        #[must_use]
+        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.inner = self.inner.send_compressed(encoding);
+            self
+        }
+        /// Enable decompressing responses.
+        #[must_use]
+        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.inner = self.inner.accept_compressed(encoding);
+            self
+        }
+        /// Limits the maximum size of a decoded message.
+        ///
+        /// Default: `4MB`
+        #[must_use]
+        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
+            self.inner = self.inner.max_decoding_message_size(limit);
+            self
+        }
+        /// Limits the maximum size of an encoded message.
+        ///
+        /// Default: `usize::MAX`
+        #[must_use]
+        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
+            self.inner = self.inner.max_encoding_message_size(limit);
+            self
+        }
+        /// The terminals of the agent's workspace, each with what a list shows:
+        /// the whole list first, then the whole list again on every change.
+        pub async fn follow_terminals(
+            &mut self,
+            request: impl tonic::IntoRequest<super::TerminalFollowRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::TerminalList>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.experimental.Terminals1/FollowTerminals",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.experimental.Terminals1", "FollowTerminals"),
+                );
+            self.inner.server_streaming(req, path, codec).await
+        }
+        /// Starts a terminal in the workspace's root, in the person's shell.
+        pub async fn create_terminal(
+            &mut self,
+            request: impl tonic::IntoRequest<super::TerminalCreateRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TerminalSummary>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.experimental.Terminals1/CreateTerminal",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.experimental.Terminals1", "CreateTerminal"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Ends a terminal, killing what runs in it.
+        pub async fn end_terminal(
+            &mut self,
+            request: impl tonic::IntoRequest<super::TerminalRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TerminalEndResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.experimental.Terminals1/EndTerminal",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.experimental.Terminals1", "EndTerminal"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Names a terminal; an empty name goes back to the derived one.
+        pub async fn rename_terminal(
+            &mut self,
+            request: impl tonic::IntoRequest<super::TerminalRenameRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TerminalSummary>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.experimental.Terminals1/RenameTerminal",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.experimental.Terminals1", "RenameTerminal"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// A view: the first message is `open`; the host answers with frames until
+        /// either side ends the call. Ending the call is leaving the view.
+        pub async fn attach_terminal(
+            &mut self,
+            request: impl tonic::IntoStreamingRequest<
+                Message = super::TerminalClientMessage,
+            >,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::TerminalHostMessage>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.experimental.Terminals1/AttachTerminal",
+            );
+            let mut req = request.into_streaming_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.experimental.Terminals1", "AttachTerminal"),
+                );
+            self.inner.streaming(req, path, codec).await
+        }
+        /// Captures a command's output, rows or the screen as an attachment the
+        /// agent can read, written on the agent's host for the person to send.
+        pub async fn capture_terminal(
+            &mut self,
+            request: impl tonic::IntoRequest<super::TerminalCaptureRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TerminalCaptureResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.experimental.Terminals1/CaptureTerminal",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.experimental.Terminals1", "CaptureTerminal"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+    }
+}
+/// Generated server implementations.
+#[cfg(feature = "grpc")]
+pub mod terminals1_server {
+    #![allow(
+        unused_variables,
+        dead_code,
+        missing_docs,
+        clippy::wildcard_imports,
+        clippy::let_unit_value,
+    )]
+    use tonic::codegen::*;
+    /// Generated trait containing gRPC methods that should be implemented for use with Terminals1Server.
+    #[async_trait]
+    pub trait Terminals1: std::marker::Send + std::marker::Sync + 'static {
+        /// Server streaming response type for the FollowTerminals method.
+        type FollowTerminalsStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::TerminalList, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// The terminals of the agent's workspace, each with what a list shows:
+        /// the whole list first, then the whole list again on every change.
+        async fn follow_terminals(
+            &self,
+            request: tonic::Request<super::TerminalFollowRequest>,
+        ) -> std::result::Result<
+            tonic::Response<Self::FollowTerminalsStream>,
+            tonic::Status,
+        >;
+        /// Starts a terminal in the workspace's root, in the person's shell.
+        async fn create_terminal(
+            &self,
+            request: tonic::Request<super::TerminalCreateRequest>,
+        ) -> std::result::Result<tonic::Response<super::TerminalSummary>, tonic::Status>;
+        /// Ends a terminal, killing what runs in it.
+        async fn end_terminal(
+            &self,
+            request: tonic::Request<super::TerminalRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TerminalEndResponse>,
+            tonic::Status,
+        >;
+        /// Names a terminal; an empty name goes back to the derived one.
+        async fn rename_terminal(
+            &self,
+            request: tonic::Request<super::TerminalRenameRequest>,
+        ) -> std::result::Result<tonic::Response<super::TerminalSummary>, tonic::Status>;
+        /// Server streaming response type for the AttachTerminal method.
+        type AttachTerminalStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::TerminalHostMessage, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// A view: the first message is `open`; the host answers with frames until
+        /// either side ends the call. Ending the call is leaving the view.
+        async fn attach_terminal(
+            &self,
+            request: tonic::Request<tonic::Streaming<super::TerminalClientMessage>>,
+        ) -> std::result::Result<
+            tonic::Response<Self::AttachTerminalStream>,
+            tonic::Status,
+        >;
+        /// Captures a command's output, rows or the screen as an attachment the
+        /// agent can read, written on the agent's host for the person to send.
+        async fn capture_terminal(
+            &self,
+            request: tonic::Request<super::TerminalCaptureRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TerminalCaptureResponse>,
+            tonic::Status,
+        >;
+    }
+    /// A host service, answered by the workspace's device, only for persons, and
+    /// only while the host runs the experiment; anything else is answered
+    /// UNIMPLEMENTED or refused (PERMISSION_DENIED for an agent caller).
+    #[derive(Debug)]
+    pub struct Terminals1Server<T> {
+        inner: Arc<T>,
+        accept_compression_encodings: EnabledCompressionEncodings,
+        send_compression_encodings: EnabledCompressionEncodings,
+        max_decoding_message_size: Option<usize>,
+        max_encoding_message_size: Option<usize>,
+    }
+    impl<T> Terminals1Server<T> {
+        pub fn new(inner: T) -> Self {
+            Self::from_arc(Arc::new(inner))
+        }
+        pub fn from_arc(inner: Arc<T>) -> Self {
+            Self {
+                inner,
+                accept_compression_encodings: Default::default(),
+                send_compression_encodings: Default::default(),
+                max_decoding_message_size: None,
+                max_encoding_message_size: None,
+            }
+        }
+        pub fn with_interceptor<F>(
+            inner: T,
+            interceptor: F,
+        ) -> InterceptedService<Self, F>
+        where
+            F: tonic::service::Interceptor,
+        {
+            InterceptedService::new(Self::new(inner), interceptor)
+        }
+        /// Enable decompressing requests with the given encoding.
+        #[must_use]
+        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.accept_compression_encodings.enable(encoding);
+            self
+        }
+        /// Compress responses with the given encoding, if the client supports it.
+        #[must_use]
+        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.send_compression_encodings.enable(encoding);
+            self
+        }
+        /// Limits the maximum size of a decoded message.
+        ///
+        /// Default: `4MB`
+        #[must_use]
+        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
+            self.max_decoding_message_size = Some(limit);
+            self
+        }
+        /// Limits the maximum size of an encoded message.
+        ///
+        /// Default: `usize::MAX`
+        #[must_use]
+        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
+            self.max_encoding_message_size = Some(limit);
+            self
+        }
+    }
+    impl<T, B> tonic::codegen::Service<http::Request<B>> for Terminals1Server<T>
+    where
+        T: Terminals1,
+        B: Body + std::marker::Send + 'static,
+        B::Error: Into<StdError> + std::marker::Send + 'static,
+    {
+        type Response = http::Response<tonic::body::Body>;
+        type Error = std::convert::Infallible;
+        type Future = BoxFuture<Self::Response, Self::Error>;
+        fn poll_ready(
+            &mut self,
+            _cx: &mut Context<'_>,
+        ) -> Poll<std::result::Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+        fn call(&mut self, req: http::Request<B>) -> Self::Future {
+            match req.uri().path() {
+                "/amux.experimental.Terminals1/FollowTerminals" => {
+                    #[allow(non_camel_case_types)]
+                    struct FollowTerminalsSvc<T: Terminals1>(pub Arc<T>);
+                    impl<
+                        T: Terminals1,
+                    > tonic::server::ServerStreamingService<super::TerminalFollowRequest>
+                    for FollowTerminalsSvc<T> {
+                        type Response = super::TerminalList;
+                        type ResponseStream = T::FollowTerminalsStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::TerminalFollowRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Terminals1>::follow_terminals(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = FollowTerminalsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.experimental.Terminals1/CreateTerminal" => {
+                    #[allow(non_camel_case_types)]
+                    struct CreateTerminalSvc<T: Terminals1>(pub Arc<T>);
+                    impl<
+                        T: Terminals1,
+                    > tonic::server::UnaryService<super::TerminalCreateRequest>
+                    for CreateTerminalSvc<T> {
+                        type Response = super::TerminalSummary;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::TerminalCreateRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Terminals1>::create_terminal(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = CreateTerminalSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.experimental.Terminals1/EndTerminal" => {
+                    #[allow(non_camel_case_types)]
+                    struct EndTerminalSvc<T: Terminals1>(pub Arc<T>);
+                    impl<
+                        T: Terminals1,
+                    > tonic::server::UnaryService<super::TerminalRequest>
+                    for EndTerminalSvc<T> {
+                        type Response = super::TerminalEndResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::TerminalRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Terminals1>::end_terminal(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = EndTerminalSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.experimental.Terminals1/RenameTerminal" => {
+                    #[allow(non_camel_case_types)]
+                    struct RenameTerminalSvc<T: Terminals1>(pub Arc<T>);
+                    impl<
+                        T: Terminals1,
+                    > tonic::server::UnaryService<super::TerminalRenameRequest>
+                    for RenameTerminalSvc<T> {
+                        type Response = super::TerminalSummary;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::TerminalRenameRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Terminals1>::rename_terminal(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = RenameTerminalSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.experimental.Terminals1/AttachTerminal" => {
+                    #[allow(non_camel_case_types)]
+                    struct AttachTerminalSvc<T: Terminals1>(pub Arc<T>);
+                    impl<
+                        T: Terminals1,
+                    > tonic::server::StreamingService<super::TerminalClientMessage>
+                    for AttachTerminalSvc<T> {
+                        type Response = super::TerminalHostMessage;
+                        type ResponseStream = T::AttachTerminalStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<
+                                tonic::Streaming<super::TerminalClientMessage>,
+                            >,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Terminals1>::attach_terminal(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = AttachTerminalSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.experimental.Terminals1/CaptureTerminal" => {
+                    #[allow(non_camel_case_types)]
+                    struct CaptureTerminalSvc<T: Terminals1>(pub Arc<T>);
+                    impl<
+                        T: Terminals1,
+                    > tonic::server::UnaryService<super::TerminalCaptureRequest>
+                    for CaptureTerminalSvc<T> {
+                        type Response = super::TerminalCaptureResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::TerminalCaptureRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Terminals1>::capture_terminal(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = CaptureTerminalSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                _ => {
+                    Box::pin(async move {
+                        let mut response = http::Response::new(
+                            tonic::body::Body::default(),
+                        );
+                        let headers = response.headers_mut();
+                        headers
+                            .insert(
+                                tonic::Status::GRPC_STATUS,
+                                (tonic::Code::Unimplemented as i32).into(),
+                            );
+                        headers
+                            .insert(
+                                http::header::CONTENT_TYPE,
+                                tonic::metadata::GRPC_CONTENT_TYPE,
+                            );
+                        Ok(response)
+                    })
+                }
+            }
+        }
+    }
+    impl<T> Clone for Terminals1Server<T> {
+        fn clone(&self) -> Self {
+            let inner = self.inner.clone();
+            Self {
+                inner,
+                accept_compression_encodings: self.accept_compression_encodings,
+                send_compression_encodings: self.send_compression_encodings,
+                max_decoding_message_size: self.max_decoding_message_size,
+                max_encoding_message_size: self.max_encoding_message_size,
+            }
+        }
+    }
+    /// Generated gRPC service name
+    pub const SERVICE_NAME: &str = "amux.experimental.Terminals1";
+    impl<T> tonic::server::NamedService for Terminals1Server<T> {
+        const NAME: &'static str = SERVICE_NAME;
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TunnelConnectRequest {
     #[prost(oneof = "tunnel_connect_request::Of", tags = "1, 2")]
     pub of: ::core::option::Option<tunnel_connect_request::Of>,

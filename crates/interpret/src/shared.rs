@@ -3105,8 +3105,14 @@ mod tests {
     #[test]
     fn a_command_is_titled_by_its_arguments_and_a_bare_one_not_at_all() {
         assert_eq!(titled_by("  Fix the login bug "), Some("Fix the login bug"));
-        assert_eq!(titled_by("/goal Implement the plan in PLAN.md"), Some("Implement the plan in PLAN.md"));
-        assert_eq!(titled_by("/goal\n  Ship the release"), Some("Ship the release"));
+        assert_eq!(
+            titled_by("/goal Implement the plan in PLAN.md"),
+            Some("Implement the plan in PLAN.md")
+        );
+        assert_eq!(
+            titled_by("/goal\n  Ship the release"),
+            Some("Ship the release")
+        );
         assert_eq!(titled_by("/clear"), None);
         assert_eq!(titled_by("/compact   "), None);
         assert_eq!(titled_by("   "), None);

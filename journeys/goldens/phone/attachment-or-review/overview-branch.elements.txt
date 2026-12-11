@@ -14,7 +14,7 @@ chat.model | claude-fake-1 · medium |  | 72,779,179,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
 chat.overview |  |  | 0,116,402,724
-chat.place | reviewer/desk |  | 24,140,348,156
+chat.place | reviewer |  | 24,140,348,156
 chat.overview.branch | Branch | main | 91,254,31,17
 chat.overview.comparison |  | Uncommitted | 24,345,354,31
 chat.overview.file.deploy.sh | deploy.sh | +2 −1 | 24,386,354,19

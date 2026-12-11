@@ -267,7 +267,7 @@ final class MacPictureView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         Thumbnails.draw(
-            blob, in: bounds, radius: Radius.well, within: Int(max(box.width, box.height)) * 2, bytes: links.bytes
+            blob, in: bounds, radius: Radius.well, bytes: links.bytes
         ) { [weak self] in self?.needsDisplay = true }
     }
 

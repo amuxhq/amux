@@ -101,7 +101,6 @@ import sh.amux.uiview.CardState
 import sh.amux.appvalues.ChatFrame
 import sh.amux.uiview.Choice
 import sh.amux.uiview.ChoiceOutcome
-import sh.amux.uiview.Comparison
 import sh.amux.uistate.Composer
 import sh.amux.uistate.ExitCause
 import sh.amux.uiview.FamilyHeader
@@ -1684,8 +1683,7 @@ object Stories {
     /**
      * A chat as the app's chat state would show [rows] under [frame]: runs
      * and groups folded as the shared view folds them, the surroundings
-     * applied to the frame, and the comparisons and change totals the chat
-     * model derives from its git facts. Dictation is on, as it is on a phone
+     * applied to the frame. Dictation is on, as it is on a phone
      * that offers it, so the composer draws its microphone.
      */
     private fun chat(
@@ -1714,7 +1712,6 @@ object Stories {
     ): StoryChat {
         val folded = ScriptedChat.feed(rows, runs = openRuns, groups = openGroups, turns = openTurns)
         val shown = strip.appliedTo(frame)
-        val git = shown.git
         val running = (shown.composer.activity?.kind as? ActivityKind.Running)?.key
         val state = ChatScreenState(
             subject = subject,
@@ -1736,12 +1733,7 @@ object Stories {
             expanded = expanded,
             canResume = canResume,
             canSend = canSend,
-            comparisons = if (git?.baseBranch == null) {
-                listOf(Comparison.UNCOMMITTED)
-            } else {
-                listOf(Comparison.UNCOMMITTED, Comparison.ON_BRANCH)
-            },
-            changes = git?.uncommitted?.takeIf { it.files > 0u || it.added + it.removed > 0u },
+            changes = shown.changes,
             activitySubject = running?.let { key -> rows.firstOrNull { it.id == key } }?.let(ChatWords::subject),
             keptAskDraft = askDraft,
             dictationEnabled = true,
@@ -1824,7 +1816,7 @@ object Stories {
                 phase = PhaseView.Exited(ExitCause.Failed("ended while amux was stopped")),
                 mode = Composer.Resume,
             ),
-            strip = ScriptedChat.strip(model = "opus 4.6", git = F.git),
+            strip = ScriptedChat.strip(model = "opus 4.6", totals = F.changes.totals),
             subject = ChatSubject(
                 name = first.name,
                 host = first.host,
@@ -1845,9 +1837,6 @@ object Stories {
         subject = state.subject.toOverviewUi(),
         overview = state.overview,
         context = state.frame?.context,
-        comparisons = state.comparisons,
-        comparison = state.comparison,
-        baseBranch = state.frame?.git?.baseBranch,
         changeTotals = state.changes,
         family = state.family,
         nowMs = NOW_MS,

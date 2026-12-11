@@ -350,7 +350,7 @@
     },
     {
       "name": "new-agent.picker",
-      "shows": "The agent picker open: the providers, the chosen one's models with what each is for, and its efforts.",
+      "shows": "The agent picker open: the providers, the chosen one's newest models with what each is for and its default marked, its older models folded under one row, and its efforts.",
       "clients": ["mac"],
       "why": "Only the Mac picks the agent, model and effort in one panel; the phone and the terminal use their own menus."
     },
@@ -438,6 +438,12 @@
       "name": "chat.asking",
       "shows": "A chat whose agent is asking: the ask stands in the composer's place.",
       "clients": ["phone", "terminal", "mac"]
+    },
+    {
+      "name": "chat.question",
+      "shows": "A chat whose agent asks the person a question with a long body and described options, in the composer's place.",
+      "clients": ["mac"],
+      "why": "The Mac's question card is where long questions crowded; the phone and terminal draw questions in their own sheets."
     },
     {
       "name": "chat.subagents",

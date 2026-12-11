@@ -19,7 +19,6 @@
     <string name="chat_menu_pin">Pin</string>
     <string name="chat_menu_unpin">Unpin</string>
     <string name="chat_menu_rename">Rename</string>
-    <string name="chat_menu_copy_address">Copy Address</string>
     <string name="chat_menu_settle">Settle</string>
     <string name="chat_menu_unsettle">Un-settle</string>
     <string name="chat_menu_cancel_stop">Cancel Stop</string>

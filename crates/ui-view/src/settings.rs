@@ -62,6 +62,14 @@ pub struct ModelChoice {
     /// or a new agent was given it elsewhere (the installation's settings,
     /// a chat, typed).
     pub unlisted: bool,
+    /// A newer model of its line is listed ([`older_models`]), so a client
+    /// tucks it away under "Older models". Never set on the current model
+    /// or the provider's default, which are always shown.
+    #[uniffi(default = false)]
+    pub older: bool,
+    /// The provider's own default model, which a client labels "Default".
+    #[uniffi(default = false)]
+    pub default: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
@@ -870,6 +878,13 @@ fn model_choices(
                     .position(|model| model.resolved_model == current)
             })
     });
+    let older = older_models(offered.iter().map(|model| {
+        if model.display_name.is_empty() {
+            model.value.as_str()
+        } else {
+            model.display_name.as_str()
+        }
+    }));
     let mut models: Vec<ModelChoice> = offered
         .iter()
         .enumerate()
@@ -881,6 +896,8 @@ fn model_choices(
             default_effort: model.default_effort.clone(),
             current: at == Some(index),
             unlisted: false,
+            older: older[index] && at != Some(index) && !model.default,
+            default: model.default,
         })
         .collect();
     if let Some(value) = current
@@ -894,9 +911,101 @@ fn model_choices(
             default_effort: None,
             current: true,
             unlisted: true,
+            older: false,
+            default: false,
         });
     }
     models
+}
+
+/// Which of the models named `names`, in the provider's order, are older
+/// than another of their line. A model's line is its name with its version
+/// numbers taken out ("GPT-6.2-Sol" is "gpt sol", "Opus 5.5" is "opus",
+/// "grok-4.7-build-fast" is "grok build fast"); the highest version of a
+/// line is its latest (its release date breaking a tie), the first listed
+/// of equals, and every other is older. Providers list every version they
+/// still serve, and a person mostly wants the newest of each.
+fn older_models<'a>(names: impl Iterator<Item = &'a str>) -> Vec<bool> {
+    let read: Vec<ModelName> = names.map(read_model_name).collect();
+    read.iter()
+        .enumerate()
+        .map(|(index, name)| {
+            read.iter().enumerate().any(|(other, other_name)| {
+                other != index
+                    && other_name.line == name.line
+                    && match compare_versions(&other_name.version, &name.version)
+                        .then_with(|| compare_versions(&other_name.dates, &name.dates))
+                    {
+                        std::cmp::Ordering::Greater => true,
+                        std::cmp::Ordering::Equal => other < index,
+                        std::cmp::Ordering::Less => false,
+                    }
+            })
+        })
+        .collect()
+}
+
+/// A model name read by [`read_model_name`].
+struct ModelName {
+    /// Its words, lowercased, without version numbers or dates.
+    line: String,
+    /// Every version number in it, in order.
+    version: Vec<u64>,
+    /// Every date stamp in it ("20250929"), in order.
+    dates: Vec<u64>,
+}
+
+/// A model name's line, version and dates. A word is a version when it is
+/// digits and dots, optionally after a "v" ("v4.1"); a run of six or more
+/// digits alone is a date stamp, not a version part, so
+/// "claude-sonnet-4-5-20250929" is version 4.5 and newer than
+/// "claude-sonnet-4-20250514", version 4.
+fn read_model_name(name: &str) -> ModelName {
+    const DATE_DIGITS: usize = 6;
+    let mut line: Vec<String> = Vec::new();
+    let mut version: Vec<u64> = Vec::new();
+    let mut dates: Vec<u64> = Vec::new();
+    for word in name
+        .split(|c: char| c.is_whitespace() || matches!(c, '-' | '_' | '/' | '(' | ')' | ':'))
+        .filter(|word| !word.is_empty())
+    {
+        let digits = word
+            .strip_prefix(['v', 'V'])
+            .filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+            .unwrap_or(word);
+        let is_version = digits.starts_with(|c: char| c.is_ascii_digit())
+            && digits.chars().all(|c| c.is_ascii_digit() || c == '.');
+        if is_version && digits.len() >= DATE_DIGITS && !digits.contains('.') {
+            dates.extend(digits.parse::<u64>().ok());
+        } else if is_version {
+            version.extend(
+                digits
+                    .split('.')
+                    .filter_map(|part| part.parse::<u64>().ok()),
+            );
+        } else {
+            line.push(word.to_lowercase());
+        }
+    }
+    ModelName {
+        line: line.join(" "),
+        version,
+        dates,
+    }
+}
+
+/// Versions compared number by number, a missing number counting as 0
+/// ("6" is "6.0").
+fn compare_versions(a: &[u64], b: &[u64]) -> std::cmp::Ordering {
+    (0..a.len().max(b.len()))
+        .map(|at| {
+            a.get(at)
+                .copied()
+                .unwrap_or(0)
+                .cmp(&b.get(at).copied().unwrap_or(0))
+        })
+        .find(|order| order.is_ne())
+        .unwrap_or(std::cmp::Ordering::Equal)
 }
 
 /// `model`'s efforts with `current` marked, one it does not take added

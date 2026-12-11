@@ -289,6 +289,15 @@ pub fn pane_lines(
         push(&mut line, section.words(), words_ink, inner);
         let words_end = INSET + text::line_width(&line);
         push(&mut line, format!(" {count} "), theme.faint(), inner);
+        if section == Section::Changes
+            && let Some(changes) = &contents.overview.changes
+        {
+            let against = match &changes.base {
+                Some(base) => format!("since {base} "),
+                None => "uncommitted ".to_owned(),
+            };
+            push(&mut line, &against, theme.faint(), inner);
+        }
         let rule = inner.saturating_sub(text::line_width(&line));
         push(&mut line, "─".repeat(rule), theme.hairline(), inner);
         out.item_lines.push((item.clone(), out.body.len()));

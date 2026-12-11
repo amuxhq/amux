@@ -105,8 +105,8 @@ home: the first agent is home's business, not a step. The steps, in order:
   them, then come back; this list updates by itself.` Where the account comes before the phone, it says why: `You're
   connected to desk over SSH, so your phone probably isn't on its network. You'll sign in first, and your phone finds
   desk through your account.` Then `Send a report automatically when something goes wrong`, unticked, with `Never your
-  chats, code, or file names.` under it, and one line: `amux sends usage counts to help improve it, never your
-  code or chats. You can turn this off in Settings.`
+  chats, code, or file names.` under it, and one line: `amux sends usage counts, never your chats,
+  code, or file names. Turn them off in Settings.`
 - **Connect your phone.** `Scan with your phone's camera to pair. No amux yet? It opens the App Store or Google
   Play.` and `Or enter 418 207 in the amux app.` beside a QR code, then `Waiting for your phone…`. The code holds
   the pairing link, the device's name in it: scanned by a phone without amux it opens the store, with amux it pairs
@@ -167,29 +167,30 @@ Below it, `+ New Agent`, then the agents in sections drawn alike (a fold marker,
 folded until opened. Pinned and Settled hold the families the person filed there, newest filed first; within the
 other sections agents are listed by when each last changed state (a turn starting or ending, an ask opening or
 answered), newest first, so a row never moves while an agent streams. The sections, their order and each row's second line come from the shared
-fleet view every client draws. A family sits in its loudest member's section;
-`→`, `←` or Space shows and hides its members, indented under their parent. A settled member (one its parent
-stopped, or the person settled) is not listed or counted under its family: it is done with, and kept only so its
-parent can start it again.
+fleet view every client draws. Only the agents the person started are listed: each family's head, in its loudest
+member's section. Its children (agents it started, and subagents Claude or Codex runs for it) are its own business,
+reached from its chat; there is no unfolding a family in the list. A settled member (one its parent stopped, or the
+person settled) is not counted with its family: it is done with, and kept only so its parent can start it again.
 
 Each row is the agent's mark (`○` idle, starting, exited or on a host that is away; `●` working; `●` in the
-attention ink when it needs you), its name, its branch when it works in a repository, then faint which agent it is,
+attention ink when it or one of its family needs you), its name, then faint which agent it is,
 by the name its host gives it (`Claude`, `Codex`, `OpenCode`), its folder from `~` and its host when that is not this machine, and at
 the right how long it has been in its state. Short of room, the folder is cut from the left down to its last name,
 then the host goes, then the agent. The second line says what the agent's state calls for: what it asks (`wants to
-run cargo test -p auth`), the step it is running, what it last said, or why it cannot go on (`signed out of
+run cargo test -p auth`), the newest step it took since it last spoke, what it last said, or why it cannot go on (`signed out of
 Codex`, `usage limit reached`); why it exited (`finished`, a crash in red). An agent on a host that is away keeps
 the line it last had, its faint mark saying the host is out of reach. A starting
-agent has no second line. A folded family whose member needs you says that member's name and what it asks. The
+agent has no second line. A head speaking for a member that needs you reads as needing you, and its second line says
+what that member asks, without naming the member. The
 highlighted row is tinted, with half a line of the tint above and below; under the pointer or the
 keys alike, and it shows `[x]` in place of its age to settle the agent, or delete it once it is settled.
 A terminal that gives no background to tint marks it with `›` instead. `+ New Agent` and the section headings
 highlight the same way, tinted or marked, so a keyboard user always sees where Enter lands.
 
-A subagent Claude or Codex runs for an agent (Claude's Agent tool, a Codex child thread) is listed under that agent
-like any child, by the title the provider gave it, with `Claude subagent` or `Codex subagent` where a folder would
-be: it works in its parent's folder and has none of its own. It has no terminal, so `a` offers nothing on it, and it
-goes with its parent, so once settled it shows no `[x]` and `x` does not delete it.
+A subagent Claude or Codex runs for an agent (Claude's Agent tool, a Codex child thread) is listed only when its
+parent is not in the fleet, by the title the provider gave it, with `Claude subagent` or `Codex subagent` where a
+folder would be: it works in its parent's folder and has none of its own. It has no terminal, so `a` offers nothing
+on it, and it goes with its parent, so once settled it shows no `[x]` and `x` does not delete it.
 
 On a row, `r` renames it in place (Enter saves, Esc cancels), `p` pins or unpins an agent with no parent, and `x`
 settles it, or deletes it once it is settled. Settling asks first in a small window (Enter confirms, Esc cancels)
@@ -200,7 +201,8 @@ right of the top line.
 ### A new agent
 
 `n`, `+ New Agent`, or the leader then `n` from a chat start a new agent, with the composer first. Type what the new
-agent should work on and Enter starts it and opens its chat (Ctrl+Enter starts it and stays home). The composer's bottom edge is the settings:
+agent should work on and Enter starts it and opens its chat at once, the message drawn as sent while the host makes
+the agent; a host that refuses brings back the draft with why (Ctrl+Enter starts it and stays home). The composer's bottom edge is the settings:
 `+ Name │ Claude · Opus (high) · ask │ ~/source/amux │ laptop`, that is the name (named automatically
 unless given one), the agent with its model, effort and permission (and Codex's mode when it is not the default),
 the folder and the host. `ctrl+s` then a letter opens one in a small panel rising from its place on the edge: `n`
@@ -246,7 +248,8 @@ Enter on a row opens its chat. From top to bottom:
 - **The header**: the agent's name, a faint `│`, then faintly the folder it works in (`~/source/amux`) and, when it
   runs on another machine, `· <host>`. At the right, split by the same faint `│`: how much of its context is used
   (`41K / 200K`, in the warning ink near the limit), `[Diff +42 −7]`, which opens the review page, and `[Home]`.
-  The change totals come from the agent's row, as of its last turn end, and count the uncommitted changes. The
+  The change totals come from the agent's row, as of its last turn end, and count what the review shows:
+  everything since the branch left its base, committed or not. The
   header says where the chat stands only when that is a problem: `exited` with its cause, `catching up` before the
   first CaughtUp, `reconnecting`, `refreshing` while a rebuilt history is on its way, or why the host is away (not
   current, this device signed out, or the host unpaired this device).
@@ -370,7 +373,7 @@ more, or of 1000 characters or more, becomes a pasted-text chip (`[pasted-1 · 2
 after itself; one Backspace removes a chip with its attachment. [ATTACHMENTS.md](ATTACHMENTS.md) covers what happens
 to attachments after that. In a new agent's first message the bytes wait with the draft, since a file is stored in
 its agent's directory: Enter creates the agent, stores the files and then sends the message, and a file that cannot be
-stored leaves the agent running with the message in its composer and says why.
+stored leaves the agent running with the message, less that file, back in its composer and says why.
 
 The composer draws what it can of a draft's markdown without hiding a character, so the cursor and wrapping never
 depend on it: a `>` line becomes a rail, on its wrapped rows too; `**bold**`, `*italic*` and `` `code` `` take their
@@ -459,13 +462,13 @@ running, its command with how long it has run (a subagent or monitor the provide
 description after `subagent` or `monitor`), which opens the step that started it. On Claude and Codex,
 `x` on a job opens a Stop window naming it ("Stop `cargo test`? The agent keeps running.", Stop and Cancel); a job
 asked to stop reads `Stopping…` in place of its age until the provider says it ended, and a stop the provider
-refused shows its words under the job, which can be stopped again. Then the changed files of the
-comparison the header counts, root files first and then each folder with its files and their lines added and
+refused shows its words under the job, which can be stopped again. Then the changed files the
+header counts, with what they are counted against (`Changes 6 since main`), root files first and then each folder with its files and their lines added and
 removed, each opening the review page at that file; its tool servers that need signing in or failed; and, near a
 usage limit, every usage window with its name (`5-hour limit`, `Weekly limit`, `Fable weekly limit`), how full it
 is (`—` when the provider has not said), its state and when it resets, and Codex's credits. A window whose use is
 unknown is never the one the composer names as nearest the limit or reached. The changed files are asked for (`GetChanges`) while the
-overview shows, again when the row's totals move or the comparison changes. Each chat keeps its own: open or
+overview shows, again when the row's totals move. Each chat keeps its own: open or
 closed as it was left there, with its folds.
 
 ### A file the agent named
@@ -602,7 +605,6 @@ stops the agent or answers an ask; clearing a field and stopping the agent are n
 | Home End or `g` `G` | First or last |
 | Enter | Open the chat; on a section heading, fold or unfold it |
 | `/` | Filter by name, folder or host |
-| → ← or Space | Show or hide a family's agents |
 | `n` | A new agent |
 | `r` | Rename, in place |
 | `x` | Settle (asking first only when it cuts work short), or delete a settled agent, asking first |

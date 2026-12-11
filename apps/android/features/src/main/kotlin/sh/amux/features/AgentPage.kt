@@ -66,7 +66,6 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.wire.ChangeTotals
 import sh.amux.uiview.Changes
-import sh.amux.uiview.Comparison
 import sh.amux.uiview.ContextView
 import sh.amux.uiview.FileStatus
 import sh.amux.uiview.Folder
@@ -88,7 +87,6 @@ data class ChatSubjectUi(
     val host: String = "",
     val directory: String = "",
     val branch: String? = null,
-    val address: String = "",
 )
 
 /** Pure UI state rendered by [AgentPageContent]. */
@@ -96,13 +94,9 @@ data class ChatSubjectUi(
 data class ChatOverviewState(
     val subject: ChatSubjectUi,
     val overview: Overview? = null,
-    val changesComparison: Comparison? = null,
     val changesLoading: Boolean = false,
     val changesError: String? = null,
     val context: ContextView? = null,
-    val comparisons: List<Comparison> = listOf(Comparison.UNCOMMITTED),
-    val comparison: Comparison = Comparison.UNCOMMITTED,
-    val baseBranch: String? = null,
     val changeTotals: ChangeTotals? = null,
     /** The agent that started this one, and the ones it started. */
     val family: FamilyHeader? = null,
@@ -113,7 +107,6 @@ data class ChatOverviewState(
 sealed interface ChatOverviewAction {
     data class OpenAgent(val agent: AgentKey) : ChatOverviewAction
     data class StopJob(val key: String) : ChatOverviewAction
-    data class SelectComparison(val comparison: Comparison) : ChatOverviewAction
     data object RetryChanges : ChatOverviewAction
     data object OpenReview : ChatOverviewAction
     data object Dismiss : ChatOverviewAction
@@ -124,7 +117,7 @@ sealed interface ChatOverviewAction {
  * with the way back to the chat and the agent's name, its place, then
  * everything around the chat, each in a section of its own: its task list,
  * the agents it started (each opening its chat) and the one that started
- * it, the background jobs, the changed files for the chosen comparison, the
+ * it, the background jobs, the changed files, the
  * tool servers that failed, the usage windows near a limit and the context
  * near its end. A section is one more entry here.
  *
@@ -189,14 +182,9 @@ fun AgentPageContent(
 
         OverviewChangesSection(
             changes = overview?.changes,
-            changesComparison = state.changesComparison,
             changesLoading = state.changesLoading,
             changesError = state.changesError,
             totals = state.changeTotals,
-            comparisons = state.comparisons,
-            comparison = state.comparison,
-            baseBranch = state.baseBranch,
-            onSelectComparison = { onAction(ChatOverviewAction.SelectComparison(it)) },
             onRetryChanges = { onAction(ChatOverviewAction.RetryChanges) },
             onOpenReview = { onAction(ChatOverviewAction.OpenReview) },
         )
@@ -247,7 +235,6 @@ private fun OverviewPlace(subject: ChatSubjectUi) {
         if (!subject.branch.isNullOrEmpty()) {
             add(PlaceFact(stringResource(R.string.overview_label_branch), subject.branch, AskReviewTags.OVERVIEW_BRANCH))
         }
-        if (subject.address.isNotEmpty()) add(PlaceFact(stringResource(R.string.overview_label_address), subject.address))
     }
     PlaceFacts(
         facts = facts,
@@ -737,52 +724,22 @@ internal fun ContextMeterBlock(
 @Composable
 private fun OverviewChangesSection(
     changes: Changes?,
-    changesComparison: Comparison?,
     changesLoading: Boolean,
     changesError: String?,
     totals: ChangeTotals?,
-    comparisons: List<Comparison>,
-    comparison: Comparison,
-    baseBranch: String?,
-    onSelectComparison: (Comparison) -> Unit,
     onRetryChanges: () -> Unit,
     onOpenReview: () -> Unit,
 ) {
     val colors = AmuxTheme.colors
-    val comparisonMatches = changesComparison == null || changesComparison == comparison
-    val matchedChanges = if (!changesLoading && changesError == null && comparisonMatches) {
-        changes
-    } else {
-        null
-    }
-    val displayTotals = matchedChanges?.totals ?: totals
-
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
     ) {
         AmuxSectionHeader(
             title = stringResource(R.string.overview_section_changes),
-            trailing = displayTotals?.let { ChatWords.files(it.files.toInt()) },
+            // What is listed, once it is; until then the totals the frame carries.
+            trailing = changes?.let(ChatWords::changes) ?: totals?.let { ChatWords.files(it.files.toInt()) },
         )
-
-        if (comparisons.size > 1) {
-            AmuxSegmentedChoice(
-                options = comparisons,
-                selected = comparison,
-                label = { option -> ChatWords.comparison(option, base = baseBranch) },
-                onSelect = onSelectComparison,
-                tag = { option ->
-                    AskReviewTags.overviewComparison(
-                        when (option) {
-                            Comparison.UNCOMMITTED -> "uncommitted"
-                            Comparison.ON_BRANCH -> "onbranch"
-                        },
-                    )
-                },
-                modifier = Modifier.padding(horizontal = Space.margin),
-            )
-        }
 
         if (changesError != null) {
             Row(
@@ -810,7 +767,7 @@ private fun OverviewChangesSection(
                     )
                 }
             }
-        } else if (changesLoading || (changes != null && !comparisonMatches)) {
+        } else if (changesLoading && changes == null) {
             Text(
                 text = stringResource(R.string.overview_changes_listing),
                 style = AmuxTheme.typography.detail,
@@ -819,9 +776,9 @@ private fun OverviewChangesSection(
                     .padding(horizontal = Space.margin)
                     .testTag(AskReviewTags.OVERVIEW_CHANGES_LOADING),
             )
-        } else if (matchedChanges != null && matchedChanges.totals.files > 0u) {
+        } else if (changes != null && changes.totals.files > 0u) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                matchedChanges.folders.forEach { folder ->
+                changes.folders.forEach { folder ->
                     OverviewFolderGroup(folder = folder)
                 }
             }
@@ -840,7 +797,7 @@ private fun OverviewChangesSection(
                     .testTag(AskReviewTags.OVERVIEW_REVIEW),
             )
         } else {
-            val emptyMessage = if (matchedChanges == null && totals != null) {
+            val emptyMessage = if (changes == null && totals != null) {
                 stringResource(R.string.overview_changes_listing)
             } else {
                 stringResource(R.string.overview_changes_none)

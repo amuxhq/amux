@@ -31,7 +31,7 @@ final class RowStateTests: XCTestCase {
                 phaseSinceMs: 0,
                 host: "Studio.local",
                 hostReach: .online(.direct),
-                children: 0,
+                place: "amux", placeAndDevice: "amux",
                 familyAttention: attention,
                 members: 1,
                 descendants: 0,
@@ -40,7 +40,7 @@ final class RowStateTests: XCTestCase {
                 filing: filing,
                 topLevel: true,
                 native: false),
-            depth: 0, expanded: false, secondLine: .blank, loud: nil)
+            secondLine: .blank, memberAsks: false)
     }
 
     func testEachStateSpeaksInWords() {

@@ -23,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -145,6 +146,8 @@ fun Shell(
     newAgentBridge: NewAgentBridge = NativeNewAgentBridge,
 ) {
     val routerState by router.state.collectAsState()
+    val shellScope = rememberCoroutineScope()
+    val newAgentHold = remember(stores) { NewAgentHold(shellScope) }
     val signInState = signIn?.state?.collectAsState()?.value ?: SignInState()
     val reportState = report?.state?.collectAsState()?.value
     val isSelectedSignedIn by accounts.state.collectPart { registry ->
@@ -260,6 +263,7 @@ fun Shell(
                     Route.NewAgent -> NewAgentRoute(
                         stores = stores,
                         router = router,
+                        hold = newAgentHold,
                         sourceProvider = newAgentSourceProvider,
                         bridge = newAgentBridge,
                     )

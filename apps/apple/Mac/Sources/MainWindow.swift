@@ -27,8 +27,10 @@ struct AppWindow: View {
                 } inspector: {
                     tools
                 }
-                .onChange(of: model.stores?.newAgent.created) { _, created in
-                    if let created, model.starting != nil { model.started(created) }
+                // A chat opens as the person sends its first message; a
+                // refusal brings them back to the page, which says why.
+                .onChange(of: model.stores?.newAgent.refused) { _, refused in
+                    if let refused { model.startFailed(refused) }
                 }
                 .alert(
                     settlingTitle, isPresented: settling, presenting: model.settling
@@ -84,9 +86,6 @@ struct AppWindow: View {
     private func hostPage(_ host: HostView, id: [UInt8]) -> some View {
         HostPage(
             host: host,
-            agents: model.stores?.fleet.rows.filter { $0.card.agent.host == id } ?? [],
-            now: model.stores?.fleet.orderedAt ?? Date(),
-            openAgent: { model.openChat($0) },
             revoke: { model.revoke($0) }
         )
         .id(id)
@@ -171,12 +170,12 @@ struct AppWindow: View {
             opened: opened)
     }
 
-    /// The open agent's branch, changes, relatives and actions, for the
-    /// bars around its chat.
+    /// The open agent's changes, relatives and actions, for the bars
+    /// around its chat.
     private var opened: OpenAgentBar? {
         guard model.place.surface == .agents, let agent = model.place.agent else { return nil }
         return OpenAgentBar(
-            branch: model.chat?.frame?.git?.branch, changes: model.chat?.changes, family: model.family(agent),
+            changes: model.chat?.changes, family: model.family(agent),
             file: model.chat?.file?.name, previewDevice: model.previewDevice(agent),
             browserTitles: model.browserTitles, actions: agentActions(agent))
     }

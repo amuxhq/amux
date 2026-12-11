@@ -44,7 +44,7 @@ import sh.amux.appvalues.SendOutcome
 import sh.amux.uiview.SettingsView
 import sh.amux.uiview.TypedAddress
 import sh.amux.appvalues.SignInOfferOutcome
-import sh.amux.appvalues.StartedAgent
+import sh.amux.appvalues.StartOutcome
 
 /** Why the embedded Rust library did not do what it was asked, in its own words. */
 class RuntimeFailure(val description: String) : Exception(description) {
@@ -255,7 +255,7 @@ object Bridge {
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }
 
-    internal fun expectStarted(result: ActResult): Result<StartedAgent> = when (result) {
+    internal fun expectStarted(result: ActResult): Result<StartOutcome> = when (result) {
         is ActResult.Started -> Result.success(result.v1)
         is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))

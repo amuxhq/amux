@@ -120,11 +120,12 @@ fn the_activity_line_says_a_subagent_waits_on_you() {
     assert!(!screen.contains("subagents working"), "{screen}");
 }
 
-/// Home's line for a parent that waits on its subagents says how they
-/// stand once one of them waits on the person, in the words and from the
-/// same source as the chat's activity line, not that they all work.
+/// Home's line for a parent that waits on its subagents says what the
+/// parent last said, not how its subagents stand: they are its chat's
+/// business. Once one of them waits on the person, the line is that
+/// subagent's, unnamed, and the subagents still go uncounted.
 #[test]
-fn home_says_a_parents_subagent_waits_on_you_as_its_chat_does() {
+fn home_says_a_parents_last_words_while_its_subagents_work() {
     let mut family = running();
     let parent = ui_state::agent_key(family.state.agent());
     inventory(&mut family.fleet, host(&parent.host, "host", Reads::Online));
@@ -133,13 +134,17 @@ fn home_says_a_parents_subagent_waits_on_you_as_its_chat_does() {
     let mut working = family.state.agent().clone();
     working.status_mut().phase = Phase::Working as i32;
     inventory(&mut family.fleet, wire::inventory_event::Of::Agent(working));
-    let lines =
-        |family: &Family| HashMap::from([(parent.clone(), ui_view::session_line(&family.state))]);
+    let mut line = ui_view::session_line(&family.state);
+    assert_eq!(line.step, None, "its subagents are not its steps");
+    // In the recording the parent said nothing before it started them;
+    // give it words, as most turns have.
+    line.last_said = Some("Splitting the colours three ways.".into());
+    let lines = HashMap::from([(parent.clone(), line)]);
     let mut home = crate::home::Home::default();
     home.select(parent.clone());
-    home.key(&family.fleet, key(KeyCode::Right));
-    let screen = home_screen_with(&mut home, &family.fleet, &lines(&family), theme());
-    assert!(screen.contains("3 subagents working"), "{screen}");
+    let screen = home_screen_with(&mut home, &family.fleet, &lines, theme());
+    assert!(screen.contains("Splitting the colours"), "{screen}");
+    assert!(!screen.contains("subagent"), "{screen}");
 
     let mut asking = family.sub(1).row.clone();
     asking.status_mut().phase = Phase::NeedsYou as i32;
@@ -148,12 +153,9 @@ fn home_says_a_parents_subagent_waits_on_you_as_its_chat_does() {
         .update(ui_state::FleetMsg::Event(Box::new(wire::InventoryEvent {
             of: Some(wire::inventory_event::Of::Agent(asking)),
         })));
-    let screen = home_screen_with(&mut home, &family.fleet, &lines(&family), theme());
-    assert!(
-        screen.contains("3 subagents · 2 running · 1 waiting on you"),
-        "{screen}"
-    );
-    assert!(!screen.contains("subagents working"), "{screen}");
+    let screen = home_screen_with(&mut home, &family.fleet, &lines, theme());
+    assert!(!screen.contains("subagent"), "{screen}");
+    assert!(!screen.contains("GREEN"), "{screen}");
 }
 
 /// A lone call reads its subagent's state from the fleet: waiting on you
@@ -321,36 +323,24 @@ fn a_subagents_stop_shows_stopping_then_the_providers_refusal() {
     assert!(screen.contains("ctrl+x stop"), "{screen}");
 }
 
-/// Home lists subagents under their host by their titles, with no folder
-/// of their own, and offers them no delete.
+/// Home lists the agent the person started, never the subagents its
+/// provider runs for it: those are reached from its chat.
 #[test]
-fn home_lists_subagents_under_their_host_without_a_delete() {
+fn home_lists_a_parent_and_none_of_its_subagents() {
     let family = running();
     let mut home = crate::home::Home::default();
-    let host = ui_state::agent_key(&family.state.agent().clone());
-    home.select(host.clone());
+    let parent = ui_state::agent_key(&family.state.agent().clone());
+    home.select(parent);
     let fleet = &family.fleet;
     home.key(fleet, key(KeyCode::Right));
     let screen = fleet_screen(&mut home, fleet);
     for colour in ["RED", "GREEN", "BLUE"] {
-        let line = screen
-            .lines()
-            .find(|line| line.contains(&format!("Run sleep then echo {colour}")))
-            .unwrap_or_else(|| panic!("{screen}"));
-        assert!(line.contains("Claude subagent"), "{screen}");
+        assert!(
+            !screen.contains(&format!("Run sleep then echo {colour}")),
+            "{screen}"
+        );
     }
-    let red = ui_state::agent_key(&family.sub(0).row);
-    home.select(red.clone());
-
-    // Settled, it is not deleted on its own.
-    let mut fleet = fleet.clone();
-    let mut row = family.sub(0).row.clone();
-    row.filing = wire::Filing::Closed as i32;
-    row.lifecycle = wire::Lifecycle::Exited as i32;
-    inventory(&mut fleet, wire::inventory_event::Of::Agent(row.clone()));
-    assert!(home.key(&fleet, key(KeyCode::Char('x'))).is_empty());
-    let screen = fleet_screen(&mut home, &fleet);
-    assert!(!screen.contains("Delete"), "{screen}");
+    assert!(!screen.contains("Claude subagent"), "{screen}");
 }
 
 /// A click on the group's line opens it and another closes it; a click on

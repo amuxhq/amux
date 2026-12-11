@@ -240,6 +240,7 @@ it and answers from its copy, so the caller's call is never passed on.
 | --- | --- | --- |
 | `GetCatalogue` | a catalogue and its hash | What a provider on the host offers with no agent running: the encoded `Catalogue` and its hash. An agent's catalogue is a blob, read with `GetBlob` |
 | `PinFolder` | nothing | Pins a folder among the host's repositories, or unpins it: a person's act, refused to an agent. The folders themselves replicate on the host's entry |
+| `RemoveFolder` | nothing | Takes a folder off the recent ones the host offers, and off those Claude Code and Codex ran in, until an agent starts there again: a person's act, refused to an agent. A pinned folder stays pinned |
 
 `service ReviewService` in [`review_service.proto`](../proto/amux/v1/review_service.proto):
 
@@ -1110,9 +1111,10 @@ its `kind`. A folder in Git carries its `Checkout`: the working tree's
 matches an agent to a folder by `root` and groups checkouts of one
 repository by `remote`, else by `main` (or `root`) on that host. A client
 searches the list itself; `HostService.PinFolder`, addressed to that host,
-is the only call that changes the pinned part, and the host's entry says it.
+is the only call that changes the pinned part, `HostService.RemoveFolder`
+takes a folder off the rest, and the host's entry says either.
 The host works the list out again when its pins change, when an agent starts
-somewhere, and every ten minutes.
+somewhere, when a folder is removed, and every ten minutes.
 
 A `CreateAgentRequest` with `continue_from` starts the agent on a copy of a
 chat its person had outside amux (Claude's `--fork-session`, Codex's

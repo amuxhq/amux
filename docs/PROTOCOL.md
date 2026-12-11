@@ -1127,7 +1127,8 @@ What a paired host may reach follows from that, with no list of refusals:
 - Names, drafts and other hosts are local services, not served on a link: a
   peer resolves names itself, and a draft stays on the machine it was typed
   on.
-- `PinFolder` answers for this host only, and only for a person.
+- `PinFolder` and `RemoveFolder` answer for this host only, and only for a
+  person.
 
 ### Filing
 
@@ -1271,7 +1272,7 @@ for an agent here and for one of a paired host.
   refused with `PERMISSION_DENIED` otherwise, and the node lets an
   agent read only its own children's conversations, files and drafts. `SetFiling`
   for an agent only closes: pinning and filing open are the person's, and so
-  is `PinFolder`. An agent reaches any other agent by messaging it.
+  are `PinFolder` and `RemoveFolder`. An agent reaches any other agent by messaging it.
 - The reviews experiment's `Reviews1` refuses an agent with
   `PERMISSION_DENIED`, even for its own children: a review is a person's, and an agent reads what it is sent. It is never mounted on an
   agent's tools socket, so there it answers `UNIMPLEMENTED`.

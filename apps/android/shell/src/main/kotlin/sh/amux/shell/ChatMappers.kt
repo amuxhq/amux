@@ -29,7 +29,7 @@ object ChatMappers {
     /**
      * Who the chat is with, from its own fleet row and, before the fleet has
      * one, from the computer it runs on: [host] and whether it is
-     * [connecting].
+     * [connecting], and what to call one still [unnamed], being made.
      */
     fun toChatSubject(
         agent: AgentKey,
@@ -37,6 +37,7 @@ object ChatMappers {
         frame: ChatFrame?,
         host: HostView?,
         connecting: Boolean,
+        unnamed: String,
     ): ChatSubject {
         if (fleetRow != null) {
             val card = fleetRow.card
@@ -44,6 +45,7 @@ object ChatMappers {
                 name = frame?.name?.takeIf { it.isNotEmpty() } ?: fleetRow.name,
                 host = card.host,
                 directory = card.folder,
+                cardPlace = card.placeAndDevice,
                 branch = card.branch,
                 reach = card.hostReach,
                 connecting = connecting,
@@ -58,7 +60,7 @@ object ChatMappers {
         }
         val hostView = host
         return ChatSubject(
-            name = frame?.name?.takeIf { it.isNotEmpty() } ?: agent.toString(),
+            name = frame?.name?.ifEmpty { unnamed } ?: agent.toString(),
             host = hostView?.name.orEmpty(),
             directory = "",
             branch = null,
@@ -98,7 +100,6 @@ object ChatMappers {
             frame = chat.frame,
             ask = chat.ask,
             overview = chat.overview,
-            overviewChangesComparison = chat.overviewChangesComparison,
             overviewChangesLoading = chat.overviewChangesLoading,
             overviewChangesError = chat.overviewChangesError,
             settings = chat.settings,
@@ -121,8 +122,6 @@ object ChatMappers {
             canSend = chat.canSend,
             canResume = chat.canResume,
             notice = chat.notice,
-            comparison = chat.comparison,
-            comparisons = chat.comparisons,
             changes = chat.changes,
             slashMatches = chat.slashMatches,
             activitySubject = chat.activitySubject,

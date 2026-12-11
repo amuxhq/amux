@@ -27,9 +27,7 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.push.Said
 import sh.amux.push.Wants
-import sh.amux.uistate.Activity
-import sh.amux.uistate.ActivityKind
-import sh.amux.uiview.ActivityLine
+import sh.amux.uiview.LastStep
 import sh.amux.uistate.AgentKey
 import sh.amux.uistate.Attention
 import sh.amux.uistate.ExitCause
@@ -104,7 +102,8 @@ class AgentsHomeTest {
             phaseSinceMs = nowMs - 120_000L,
             host = host.name,
             hostReach = host.reach,
-            children = children.toUInt(),
+            place = "amux",
+            placeAndDevice = "amux · ${host.name}",
             familyAttention = attention,
             members = (1 + children).toUInt(),
             descendants = children.toUInt(),
@@ -114,8 +113,6 @@ class AgentsHomeTest {
             topLevel = true,
             native = false,
         ),
-        depth = 0u,
-        expanded = false,
         secondLine = secondLine,
     )
 
@@ -142,16 +139,7 @@ class AgentsHomeTest {
             host = studio,
             attention = Attention.WORKING,
             children = 2,
-            secondLine = SecondLine.Step(
-                ActivityLine(
-                    activity = Activity(
-                        kind = ActivityKind.Running("t1"),
-                        sinceMs = nowMs - 10_000L,
-                        turnSinceMs = nowMs - 10_000L,
-                    ),
-                    step = "cargo test -p store",
-                ),
-            ),
+            secondLine = SecondLine.Step(LastStep(words = "cargo test -p store", code = true)),
         )
         val settledRow = row(
             index = 3,
@@ -258,9 +246,6 @@ class AgentsHomeTest {
                 )
             }
         }
-
-        composeRule.onNodeWithTag(TestTags.homeFamily("migration")).performClick()
-        assertEquals(HomeAction.ToggleFamily(workingRow.card.agent), actions.last())
 
         composeRule.onNodeWithTag(TestTags.homeRow(workingRow.card.agent.agent)).performTouchInput { longClick() }
         composeRule.onNodeWithTag(TestTags.HOME_ACTION_SETTLE).performClick()

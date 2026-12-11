@@ -14,6 +14,9 @@ struct MenuItem {
     var chosen = false
     /// Listed but not choosable, such as a host that cannot be reached.
     var disabled = false
+    /// A submenu under the title in place of an action of its own, such as
+    /// the older models a provider still serves.
+    var children: [MenuItem] = []
     let action: () -> Void
 }
 
@@ -112,16 +115,24 @@ private struct MenuTrigger: UIViewRepresentable {
         context.coordinator.pressed = { pressed.wrappedValue = $0 }
         button.accessibilityLabel = name
         button.accessibilityIdentifier = identifier
-        button.menu = UIMenu(children: items.map { item in
-            let action = UIAction(
-                title: item.title, image: item.icon?.uiImage(size: 22),
-                attributes: UIMenuElement.Attributes(item.destructive ? [.destructive] : [])
-                    .union(item.disabled ? [.disabled] : []),
-                state: item.chosen ? .on : .off
-            ) { _ in item.action() }
-            action.subtitle = item.subtitle
-            return action
-        })
+        button.menu = UIMenu(children: items.map(Self.element))
+    }
+
+    private static func element(_ item: MenuItem) -> UIMenuElement {
+        if !item.children.isEmpty {
+            let menu = UIMenu(
+                title: item.title, image: item.icon?.uiImage(size: 22), children: item.children.map(element))
+            menu.subtitle = item.subtitle
+            return menu
+        }
+        let action = UIAction(
+            title: item.title, image: item.icon?.uiImage(size: 22),
+            attributes: UIMenuElement.Attributes(item.destructive ? [.destructive] : [])
+                .union(item.disabled ? [.disabled] : []),
+            state: item.chosen ? .on : .off
+        ) { _ in item.action() }
+        action.subtitle = item.subtitle
+        return action
     }
 }
 

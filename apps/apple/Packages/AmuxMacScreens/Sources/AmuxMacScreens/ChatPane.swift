@@ -1,6 +1,7 @@
 import AmuxValues
 import AmuxWords
 import QuickLook
+import Quartz
 import SwiftUI
 
 /// An open agent: its chat down the reading width, and under it the ask it
@@ -64,6 +65,14 @@ private struct Feed: View {
             }
             .overlay(alignment: .bottom) { ToNewest(chat: chat) }
             .quickLookPreview(Binding(get: { chat.previewed }, set: { chat.previewed = $0 }))
+            // The chat outlives its pane for a while, so an attachment left
+            // marked open would show again each time the chat comes back.
+            // It stops being open when its panel closes, however that
+            // happens, and when the reader leaves the chat.
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+                if note.object is QLPreviewPanel { chat.previewed = nil }
+            }
+            .onDisappear { chat.previewed = nil }
             .sheet(item: $openedSentReview) { review in
                 ReviewRoundSheet(
                     round: review.sent.round, text: review.text,
@@ -140,6 +149,12 @@ private struct Footer: View {
     let host: String
     let openReview: @MainActor () -> Void
 
+    /// An agent its host is still making has no name yet.
+    private var name: String {
+        let named = row?.name ?? chat.frame?.name ?? ""
+        return named.isEmpty ? "agent" : named
+    }
+
     var body: some View {
         VStack(spacing: 8) {
             if let notice = chat.notice {
@@ -176,7 +191,7 @@ private struct Footer: View {
                         QueueList(chat: chat, queue: frame.queue)
                     }
                     Composer(
-                        chat: chat, name: row?.name ?? chat.frame?.name ?? "agent", host: host, reach: row?.hostReach,
+                        chat: chat, name: name, host: host, reach: row?.hostReach,
                         openReview: openReview)
                 }
             }

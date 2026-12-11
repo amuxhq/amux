@@ -259,10 +259,10 @@ pub struct ChatFrame {
     /// The model, effort in force, and a permission or mode other than the
     /// normal one, as the composer says them.
     pub controls: ControlsSummary,
-    /// The agent's branch and change totals as of its last turn end; None
-    /// outside a repository.
+    /// What the agent has changed, as of its last turn end, counted as its
+    /// review counts it; None when nothing has.
     #[uniffi(default = None)]
-    pub git: Option<wire::Git>,
+    pub changes: Option<wire::ChangeTotals>,
     #[uniffi(default = None)]
     pub context: Option<ContextView>,
     /// Only a problem; a notice above the composer, which still sends.
@@ -705,28 +705,23 @@ pub struct HeldFile {
     pub bytes: Vec<u8>,
 }
 
-/// An agent started, and what kept its first message from going, if
-/// anything did. The agent runs either way; what was not sent is its
-/// draft, which its chat opens with.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct StartedAgent {
-    pub agent: AgentKey,
-    #[uniffi(default = None)]
-    pub trouble: Option<FirstTrouble>,
-}
-
-/// Why a new agent's first message did not plainly reach it.
+/// What the host answered a start. A made agent's first message is its
+/// chat's from the press: one that did not go comes back to its composer as
+/// any refused prompt does. Two starts under way are answered each for
+/// itself, by the key each chat opened on.
+// One is made per start, so its size costs nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum FirstTrouble {
-    /// A photo or file could not be stored with the agent, so the message
-    /// waits without it.
-    NotStored { name: String, why: String },
-    /// The agent or its host refused the message.
-    Rejected(Refusal),
-    /// The reply was lost: the message may have reached the agent.
-    NotConfirmed,
-    /// The message did not reach the agent.
-    Failed(String),
+pub enum StartOutcome {
+    /// The host made the agent.
+    Started { agent: AgentKey },
+    /// The host did not make it, and why. Its chat is ended; the new-agent
+    /// screen comes back with `asked`, the message and choices as sent.
+    Refused {
+        agent: AgentKey,
+        reason: String,
+        asked: NewAgent,
+    },
 }
 
 /// A directory a host offers to start an agent in.

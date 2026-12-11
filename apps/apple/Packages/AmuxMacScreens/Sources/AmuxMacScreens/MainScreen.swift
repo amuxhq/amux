@@ -12,7 +12,9 @@ public struct FleetContent: Sendable {
     /// The clock ages are read against.
     public var now: Date
 
-    public init(sections: [FleetSection] = [], loaded: Bool = true, now: Date = Date()) {
+    public init(
+        sections: [FleetSection] = [], loaded: Bool = true, now: Date = Date()
+    ) {
         self.sections = sections
         self.loaded = loaded
         self.now = now
@@ -473,26 +475,27 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
 
     /// The open agent as a path: its repository's tile and name, the agent
     /// that started it when it has a parent, and its own name, a menu of
-    /// what can be done to it and its relatives; then its branch, and its
-    /// host when that is not this Mac. Else what the centre shows. What it
-    /// can leave out goes as the room runs out — the repository's name,
-    /// then the host, then the branch — each only once the whole name
-    /// would otherwise be cut, and the agent's name truncates last.
+    /// what can be done to it and its relatives; then its host when that is
+    /// not this Mac. Else what the centre shows. What it can leave out goes
+    /// as the room runs out — the repository's name, then the host — each
+    /// only once the whole name would otherwise be cut, and the agent's
+    /// name truncates last.
     @ViewBuilder private func chatToolbar() -> some View {
         if place.surface == .agents, let agent = place.agent, let row = content.row(agent) {
             HStack(spacing: 6) {
                 ViewThatFits(in: .horizontal) {
-                    agentPath(row, repository: true, host: true, branch: true)
-                    agentPath(row, repository: false, host: true, branch: true)
-                    agentPath(row, repository: false, host: false, branch: true)
-                    agentPath(row, repository: false, host: false, branch: false)
-                    agentPath(row, repository: false, host: false, branch: false, truncating: true)
+                    agentPath(row, repository: true, host: true)
+                    agentPath(row, repository: false, host: true)
+                    agentPath(row, repository: false, host: false)
+                    agentPath(row, repository: false, host: false, truncating: true)
                 }
                 Spacer(minLength: 8)
             }
             .font(.ui(.row))
             .help("\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))")
-        } else if place.surface == .agents, place.agent == nil {
+        } else if place.surface == .agents {
+            // Also an agent still being made, which the fleet does not
+            // list yet: its chat opened as it was sent for.
             Text("New Agent").font(.ui(.row, weight: .medium))
         } else if place.surface == .hosts, let id = place.host,
             let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
@@ -504,12 +507,12 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// One variant of the open agent's path, for the toolbar to pick the
     /// fullest that fits; the last truncates the agent's name.
     private func agentPath(
-        _ row: FleetRow, repository: Bool, host: Bool, branch: Bool, truncating: Bool = false
+        _ row: FleetRow, repository: Bool, host: Bool, truncating: Bool = false
     ) -> some View {
         HStack(spacing: 6) {
             RepositoryTile(repository: row.card.repository, size: 16, native: row.native)
             if repository {
-                Text(row.card.repository?.name ?? FleetCardFace.folder(row))
+                Text(row.card.place)
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
                     .fixedSize()
@@ -543,18 +546,6 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             .fixedSize(horizontal: !truncating, vertical: false)
             .layoutPriority(1)
             .padding(.leading, -6)
-            if branch, let name = content.opened?.branch ?? row.branch, !name.isEmpty {
-                HStack(spacing: 4) {
-                    Icon(.gitBranch, size: 12)
-                    Text(name).font(.mono(.small)).lineLimit(1).fixedSize()
-                }
-                .foregroundStyle(Palette.textTertiary)
-                .padding(.leading, 4)
-                // The smaller monospaced line, centred, sits above the
-                // title's baseline; this puts them on one.
-                .offset(y: 1)
-                .help("Branch \(name)")
-            }
             if host, row.card.agent.host != content.thisMac?.hostId {
                 Text(PlaceNames.host(row.hostName))
                     .font(.ui(.caption, weight: .medium))

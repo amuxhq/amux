@@ -2,7 +2,7 @@
 //! its head, else by its loudest member, and ordered by since-when, every
 //! row with its second line; cards; and the family header a chat shows.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 pub use ui_state::ExitCause;
@@ -14,7 +14,6 @@ use wire::{Agent, Filing, HostEntry, Kind, Lifecycle, RouteKind, Said, Wants, tr
 use crate::repository::Repository;
 use crate::rows::RowKind;
 use crate::status::{SettleCuts, settle_cuts};
-use crate::subagents::GroupState;
 use crate::text::{within, without_direction_controls};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
@@ -47,8 +46,14 @@ pub struct FleetCard {
     pub phase_since_ms: i64,
     pub host: String,
     pub host_reach: Reach,
-    /// Children in the fleet, and how loud the family is.
-    pub children: u32,
+    /// Where it works, as a person knows it: its repository's name, else
+    /// its folder's, else its device's. "amux".
+    pub place: String,
+    /// The place, and its device after it when the agents listed beside it
+    /// span more than one device: "amux · build-box". What its card's first
+    /// line and its chat's header say.
+    pub place_and_device: String,
+    /// How loud the family is.
     pub family_attention: Attention,
     /// The whole family below and including this agent: what a folded
     /// family stands for when a client counts its fleet.
@@ -153,7 +158,9 @@ pub struct FleetSection {
     /// Whether the section starts folded: closed agents are done with,
     /// rarely opened.
     pub folded_by_default: bool,
-    /// Each family's head, with the members of expanded families under it.
+    /// Each family's head. Its members are not listed: a list is of the
+    /// agents the person started, and a member is its parent's business,
+    /// which the parent's chat shows.
     pub rows: Vec<FleetRow>,
 }
 
@@ -175,59 +182,50 @@ pub enum SectionKind {
 #[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
 pub struct FleetRow {
     pub card: FleetCard,
-    /// Zero for a family's head.
-    pub depth: u32,
-    pub expanded: bool,
+    /// The agent's own words under its name, by its state; for a head
+    /// speaking for a member, the member's question.
     pub second_line: SecondLine,
-    /// On a folded family's head that does not itself need the person: the
-    /// member that does, which the row speaks for.
-    #[uniffi(default = None)]
-    pub loud: Option<LoudMember>,
+    /// A member of the family, not the head, waits on the person: the
+    /// card's state is `NeedsYou` and the second line says what the member
+    /// asks, without naming the member, which the list does not show. Only
+    /// for wording, such as what a screen reader says of the row.
+    #[uniffi(default = false)]
+    pub member_asks: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
-pub struct LoudMember {
-    pub agent: AgentKey,
-    pub name: String,
-    pub second_line: SecondLine,
-}
-
-/// What a row says under its name, by the agent's state. What the agent is
-/// working on is a fact for agents finding each other, not for this line.
+/// What a row says under its name, by the agent's state: always the
+/// agent's own words, never where it works or what runs beside it. What
+/// the agent is working on is a fact for agents finding each other, not
+/// for this line.
 #[derive(Clone, Debug, PartialEq, Serialize, uniffi::Enum)]
 pub enum SecondLine {
     /// What it wants of the person: what it asks, or what stops it. The
     /// same words a push says.
     Said(Said),
-    /// Working: the step it is running, as the chat's activity line has it.
-    Step(ActivityLine),
-    /// Idle: the first line of what it last said.
+    /// Working, and the newest thing it did is newer than the last thing
+    /// it said: that step, named as its row in the chat names it.
+    Step(LastStep),
+    /// The first line of what it last said: idle, or working with nothing
+    /// done since it spoke. What it is thinking, and how it is getting on
+    /// (compacting, retrying, waiting on its subagents), is its chat's to
+    /// show, not the list's.
     LastSaid(String),
     Exited(ExitCause),
     /// The agent's host no longer trusts this machine: it will not come
     /// back on its own, only by pairing again. The agent is only as it last
     /// said.
     HostRevoked,
-    /// Starting, or nothing known yet.
+    /// Starting, or nothing said yet: the line is left out.
     Blank,
 }
 
-/// The activity line, with the subject of the step it names when the step
-/// is a held row: the command, the file, the query.
+/// A step the agent took, as its row in the chat names it: what the agent
+/// said a command is for, else the command, the file or the query, which
+/// are drawn as code.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
-pub struct ActivityLine {
-    pub activity: Activity,
-    #[uniffi(default = None)]
-    pub step: Option<String>,
-    /// While the agent waits on its subagents: how those its chat opened
-    /// that are still at work or waiting on the person stand, by their
-    /// fleet rows, as the chat's activity line reads them
-    /// (`ChatAgents::live`). Only the fleet knows of a subagent's ask, so
-    /// the fleet's view fills it, not the session; while one of them waits
-    /// on the person each client says this, in the group row's words,
-    /// rather than that they all work.
-    #[uniffi(default = None)]
-    pub subagents: Option<GroupState>,
+pub struct LastStep {
+    pub words: String,
+    pub code: bool,
 }
 
 /// What one agent's session knows for its row. Read from the session alone,
@@ -236,30 +234,14 @@ pub struct ActivityLine {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SessionLine {
     pub said: Option<Said>,
-    pub step: Option<ActivityLine>,
+    pub step: Option<LastStep>,
     pub last_said: Option<String>,
-    /// While it waits on its subagents, the agents its held rows open, once
-    /// each: what [`fleet_view`] reads the step's `subagents` from.
-    pub opens: Vec<Vec<u8>>,
 }
 
 pub fn session_line(state: &SessionState) -> SessionLine {
-    let step = activity(state).map(|activity| ActivityLine {
-        step: step_subject(state, &activity),
-        activity,
-        subagents: None,
-    });
-    let waits_on_subagents = step
-        .as_ref()
-        .is_some_and(|line| matches!(line.activity.kind, ActivityKind::Subagents { .. }));
     SessionLine {
         said: said(state),
-        opens: if waits_on_subagents {
-            crate::subagents::opened_agents(state)
-        } else {
-            Vec::new()
-        },
-        step,
+        step: last_step(state),
         last_said: last_said(state),
     }
 }
@@ -277,7 +259,7 @@ fn said(state: &SessionState) -> Option<Said> {
     Some(said)
 }
 
-/// The activity line, for the chat and the agent's row alike. While
+/// The chat's activity line. While
 /// nothing more specific is under way, a step still running in this turn
 /// is what the agent is doing: Codex writes reasoning and notes while a
 /// command runs, and the newest item alone would say only "Working".
@@ -318,30 +300,43 @@ pub(crate) fn activity(state: &SessionState) -> Option<Activity> {
     })
 }
 
-/// The subject of the step a running activity names: its row's. A command the
-/// agent described is named by what it said it is for, as its row reads;
-/// a path in the agent's folder is named from it, as on the step's row.
-fn step_subject(state: &SessionState, activity: &Activity) -> Option<String> {
-    let ActivityKind::Running { key } = &activity.kind else {
-        return None;
-    };
-    let subject = match state.transcript().get(key) {
-        Some(held) => match crate::rows::kind_of(state, held).0 {
-            RowKind::Command { description, .. } | RowKind::Background { description, .. }
-                if !description.trim().is_empty() =>
-            {
-                description
-                    .trim()
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned()
-            }
-            _ => within(&state.agent().folder, &crate::rows::subject_of(held)),
-        },
-        None => String::new(),
-    };
-    (!subject.is_empty()).then_some(subject)
+/// The newest step the agent took since it last said anything in this
+/// turn, if it took one. A step stays named after it ends, so the line
+/// holds still while the agent thinks between steps. Hidden steps are not
+/// shown anywhere.
+fn last_step(state: &SessionState) -> Option<LastStep> {
+    state
+        .transcript()
+        .iter()
+        .rev()
+        .take_while(|held| {
+            !matches!(
+                held.class,
+                ItemClass::Prompt
+                    | ItemClass::Steer
+                    | ItemClass::Prose { .. }
+                    | ItemClass::AgentMessage
+                    | ItemClass::Boundary
+            )
+        })
+        .filter(|held| matches!(&held.class, ItemClass::Tool(tool) if !tool.hidden))
+        .find_map(|held| {
+            let (words, code) = match crate::rows::kind_of(state, held).0 {
+                RowKind::Command { description, .. } | RowKind::Background { description, .. }
+                    if !description.trim().is_empty() =>
+                {
+                    (description, false)
+                }
+                // Its subagents, running or done, are its own business.
+                RowKind::Subagent { .. } | RowKind::Child { .. } => return None,
+                _ => (
+                    within(&state.agent().folder, &crate::rows::subject_of(held)),
+                    true,
+                ),
+            };
+            let words = words.trim().lines().next().unwrap_or_default().to_owned();
+            (!words.is_empty()).then_some(LastStep { words, code })
+        })
 }
 
 /// The first line of the newest message the agent wrote to the person, as
@@ -409,14 +404,13 @@ fn second_line(
     };
     let said = match attention {
         Attention::NeedsYou => line.said.clone().map(SecondLine::Said),
-        Attention::Working => line.step.clone().map(|mut step| {
-            if matches!(step.activity.kind, ActivityKind::Subagents { .. }) {
-                step.subagents = Some(crate::subagents::live_state(
-                    fleet,
-                    line.opens.iter().map(Vec::as_slice),
-                ));
-            }
-            SecondLine::Step(step)
+        // Waiting on its subagents, it is as it last said: what they do is
+        // its chat's to show, not the list's.
+        Attention::Working => line.step.clone().map(SecondLine::Step).or_else(|| {
+            line.last_said
+                .clone()
+                .or_else(recorded)
+                .map(SecondLine::LastSaid)
         }),
         Attention::Idle => line.said.clone().map(SecondLine::Said).or_else(|| {
             line.last_said
@@ -451,10 +445,29 @@ fn section_of(attention: Attention) -> SectionKind {
     }
 }
 
-fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> FleetCard {
+/// `names_devices`: the agents listed beside this one span more than one
+/// device, so its place names its device too.
+fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent, names_devices: bool) -> FleetCard {
     let at = ui_state::agent_key(agent);
     let attention = ui_state::attention(agent);
+    let repository = Repository::of_checkout(
+        agent.git().and_then(|git| git.checkout.as_deref()),
+        &agent.folder,
+    );
+    let host = fleet
+        .host(&agent.host_id)
+        .map(|host| host.name().to_owned())
+        .unwrap_or_default();
+    let place = place(repository.as_ref(), &agent.folder, &host);
+    let device = device_name(&host);
+    let place_and_device = if names_devices && !device.is_empty() && place != device {
+        format!("{place} · {device}")
+    } else {
+        place.clone()
+    };
     FleetCard {
+        place,
+        place_and_device,
         name: without_direction_controls(ui_state::shown_name(agent)),
         handle: without_direction_controls(&agent.name),
         kind: agent.kind(),
@@ -466,17 +479,10 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> FleetCard {
             .then(|| ui_state::exit_cause(fleet.host(&agent.host_id), agent)),
         branch: agent.git().and_then(|git| git.branch.clone()),
         folder: agent.folder.clone(),
-        repository: Repository::of_checkout(
-            agent.git().and_then(|git| git.checkout.as_deref()),
-            &agent.folder,
-        ),
+        repository,
         phase_since_ms: agent.status().phase_since_ms,
-        host: fleet
-            .host(&agent.host_id)
-            .map(|host| host.name().to_owned())
-            .unwrap_or_default(),
+        host,
         host_reach: reach(fleet, local_host, &agent.host_id),
-        children: fleet.listed_children(&at).count() as u32,
         family_attention: fleet.family_attention(&at).unwrap_or(Attention::Exited),
         members: fleet.listed_family(&at).len() as u32,
         descendants: agent.descendants,
@@ -490,6 +496,46 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> FleetCard {
         native: agent.native.is_some(),
         agent: at,
     }
+}
+
+/// Where an agent works, as a person knows it: its repository's name, else
+/// its folder's own name, else its device's, for an agent with no folder
+/// (a subagent, which works in its parent's) or one at a filesystem root.
+fn place(repository: Option<&Repository>, folder: &str, host: &str) -> String {
+    if let Some(repository) = repository.filter(|repository| !repository.name.is_empty()) {
+        return repository.name.clone();
+    }
+    let folder = folder
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default();
+    if folder.is_empty() {
+        device_name(host).to_owned()
+    } else {
+        folder.to_owned()
+    }
+}
+
+/// A device's name without the ".local" a Mac adds to it on its own
+/// network: every Mac has it, so it tells devices apart not at all and
+/// costs a quarter of the line.
+fn device_name(host: &str) -> &str {
+    const SUFFIX: &str = ".local";
+    match host.len().checked_sub(SUFFIX.len()) {
+        Some(at)
+            if at > 0 && host.is_char_boundary(at) && host[at..].eq_ignore_ascii_case(SUFFIX) =>
+        {
+            &host[..at]
+        }
+        _ => host,
+    }
+}
+
+/// Whether agents on `hosts` span more than one device, so each place
+/// names its device; with one device it goes without saying.
+fn spans_devices<'a>(hosts: impl IntoIterator<Item = &'a [u8]>) -> bool {
+    hosts.into_iter().collect::<BTreeSet<_>>().len() > 1
 }
 
 /// Which agents home lists: those whose row says the words, narrowed to
@@ -561,10 +607,9 @@ pub fn matches(fleet: &FleetState, agent: &Agent, needle: &str) -> bool {
 
 /// Home: every family whose head the person pinned or closed in that
 /// section, newest filing first; every other in the section of its loudest
-/// member not closed, newest since-when first; with the members of
-/// expanded families (by root agent id in `expand`) under their parents,
-/// newest first. A family stays when
-/// `keep` holds for any member, so a filter finds folded members too.
+/// member not closed, newest since-when first. Only heads are listed. A
+/// family stays when `keep` holds for any member, so a filter finds a
+/// member's words too.
 /// `lines` holds what each session knows; an agent without one says only
 /// what its inventory row does.
 ///
@@ -574,7 +619,6 @@ pub fn fleet_view(
     fleet: &FleetState,
     local_host: &[u8],
     lines: &HashMap<AgentKey, SessionLine>,
-    expand: &HashSet<Vec<u8>>,
     keep: &dyn Fn(&Agent) -> bool,
 ) -> FleetView {
     let mut families: Vec<(SectionKind, i64, &Agent)> = fleet
@@ -610,7 +654,10 @@ pub fn fleet_view(
         b.1.cmp(&a.1)
             .then_with(|| ui_state::agent_key(a.2).cmp(&ui_state::agent_key(b.2)))
     });
-    let sections = [
+    // The rows listed span more than one device, so each names its device
+    // after its place; with one device it goes without saying.
+    let names_devices = spans_devices(families.iter().map(|family| family.2.host_id.as_slice()));
+    let sections: Vec<FleetSection> = [
         SectionKind::Pinned,
         SectionKind::NeedsYou,
         SectionKind::Live,
@@ -626,10 +673,10 @@ pub fn fleet_view(
         if heads.is_empty() {
             return None;
         }
-        let mut rows = Vec::new();
-        for head in &heads {
-            push(fleet, local_host, lines, head, 0, expand, &mut rows);
-        }
+        let rows = heads
+            .iter()
+            .map(|head| row(fleet, local_host, lines, head, names_devices))
+            .collect();
         Some(FleetSection {
             kind,
             families: heads.len() as u32,
@@ -651,42 +698,33 @@ pub fn fleet_view(
             .count() as u32
     };
     FleetView {
-        sections,
         need_you: counted(&[Attention::NeedsYou]),
         working: counted(&[Attention::Working, Attention::Starting]),
+        sections,
     }
 }
 
-fn push(
+/// A family's head as home lists it. A head that does not itself need the
+/// person speaks for the newest member that does, so the person is never
+/// kept waiting by an agent the list does not show.
+fn row(
     fleet: &FleetState,
     local_host: &[u8],
     lines: &HashMap<AgentKey, SessionLine>,
     agent: &Agent,
-    depth: u32,
-    expand: &HashSet<Vec<u8>>,
-    rows: &mut Vec<FleetRow>,
-) {
-    let card_ = card(fleet, local_host, agent);
-    let mut children: Vec<&Agent> = fleet
-        .listed_children(&card_.agent)
-        .filter_map(|child| fleet.agent(child))
-        .collect();
-    children.sort_by(|a, b| {
-        b.status()
-            .phase_since_ms
-            .cmp(&a.status().phase_since_ms)
-            .then_with(|| ui_state::agent_key(a).cmp(&ui_state::agent_key(b)))
-    });
-    let expanded = !children.is_empty() && expand.contains(&card_.agent.agent);
+    names_devices: bool,
+) -> FleetRow {
+    let mut card_ = card(fleet, local_host, agent, names_devices);
     // Whether the head needs the person is judged as its row shows it: a
     // head whose host is out of reach is only as it last said, so its old
     // ask must not keep the row from speaking for a member that asks now.
     let head_asks = placed(fleet, local_host, agent) == Attention::NeedsYou;
-    let loud = (!children.is_empty() && !expanded && !head_asks)
+    let member = (!head_asks)
         .then(|| {
             fleet
                 .listed_family(&card_.agent)
                 .into_iter()
+                .filter(|member| ui_state::agent_key(member) != card_.agent)
                 .filter(|member| placed(fleet, local_host, member) == Attention::NeedsYou)
                 .max_by(|a, b| {
                     a.status()
@@ -694,27 +732,27 @@ fn push(
                         .cmp(&b.status().phase_since_ms)
                         .then_with(|| ui_state::agent_key(b).cmp(&ui_state::agent_key(a)))
                 })
-                .map(|member| {
-                    let key = ui_state::agent_key(member);
-                    LoudMember {
-                        name: without_direction_controls(ui_state::shown_name(member)),
-                        second_line: second_line(fleet, local_host, member, lines.get(&key)),
-                        agent: key,
-                    }
-                })
         })
         .flatten();
-    rows.push(FleetRow {
-        second_line: second_line(fleet, local_host, agent, lines.get(&card_.agent)),
+    let second_line = match member {
+        Some(member) => second_line(
+            fleet,
+            local_host,
+            member,
+            lines.get(&ui_state::agent_key(member)),
+        ),
+        None => second_line(fleet, local_host, agent, lines.get(&card_.agent)),
+    };
+    // The row needs the person whatever its head is doing: the member that
+    // asks is reachable (it was placed as needing the person), and every
+    // client reads the card's state alone.
+    if member.is_some() {
+        card_.state = RowState::NeedsYou;
+    }
+    FleetRow {
         card: card_,
-        depth,
-        expanded,
-        loud,
-    });
-    if expanded {
-        for child in children {
-            push(fleet, local_host, lines, child, depth + 1, expand, rows);
-        }
+        second_line,
+        member_asks: member.is_some(),
     }
 }
 
@@ -987,10 +1025,18 @@ fn live_descendants(fleet: &FleetState, agent: &AgentKey) -> u32 {
     count
 }
 
+/// Whether the whole fleet, unfiltered, spans more than one device: what a
+/// card read on its own (a chat's, a family's) names its device by.
+fn whole_fleet_names_devices(fleet: &FleetState) -> bool {
+    spans_devices(fleet.roots().map(|root| root.host_id.as_slice()))
+}
+
+/// One agent's card, as its chat reads it. Its place names its device when
+/// the whole fleet spans devices, whatever home's filter lists.
 pub fn fleet_card(fleet: &FleetState, local_host: &[u8], agent_id: &[u8]) -> Option<FleetCard> {
     fleet
         .find(agent_id)
-        .map(|agent| card(fleet, local_host, agent))
+        .map(|agent| card(fleet, local_host, agent, whole_fleet_names_devices(fleet)))
 }
 
 /// A chat's family: its parent, its children, how loud the whole family
@@ -1013,13 +1059,14 @@ pub fn family_header(
 ) -> Option<FamilyHeader> {
     let agent = fleet.find(agent_id)?;
     let at = ui_state::agent_key(agent);
+    let names_devices = whole_fleet_names_devices(fleet);
     let parent = fleet
         .parent(&at)
-        .map(|parent| card(fleet, local_host, parent));
+        .map(|parent| card(fleet, local_host, parent, names_devices));
     let children: Vec<FleetCard> = fleet
         .listed_children(&at)
         .filter_map(|child| fleet.agent(child))
-        .map(|child| card(fleet, local_host, child))
+        .map(|child| card(fleet, local_host, child, names_devices))
         .collect();
     if parent.is_none() && children.is_empty() {
         return None;

@@ -299,6 +299,7 @@ fn what_the_fetched_catalogue_offers_shows_while_the_snapshot_names_it() {
         efforts: vec!["low".into(), "high".into()],
         default_effort: None,
         resolved_model: "claude-sonnet-5".into(),
+        default: false,
     }];
     let commands = vec![wire::OfferedCommand {
         name: "stripe:test-cards".into(),

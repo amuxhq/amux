@@ -115,7 +115,6 @@ import sh.amux.uiview.Choice
 import sh.amux.uiview.ChoiceOutcome
 import sh.amux.uiview.CommandMatch
 import sh.amux.uiview.CommandView
-import sh.amux.uiview.Comparison
 import sh.amux.uistate.Composer
 import sh.amux.uiview.ComposerView
 import sh.amux.uistate.Connection
@@ -132,7 +131,6 @@ import sh.amux.uiview.FleetView
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormProblem
 import sh.amux.uiview.FormValue
-import sh.amux.wire.Git
 import sh.amux.uiview.HostGroup
 import sh.amux.appvalues.HostView
 import sh.amux.appvalues.Identity
@@ -171,7 +169,7 @@ import sh.amux.words.EMPTY_GROUP_STATE
 import sh.amux.uiview.ProsePart
 import sh.amux.testsupport.plainMarkdown
 import sh.amux.testsupport.FixtureProviders
-import sh.amux.appvalues.StartedAgent
+import sh.amux.appvalues.StartOutcome
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -452,7 +450,8 @@ class ShellTest {
                 phaseSinceMs = 1_000L,
                 host = "desk",
                 hostReach = Reach.Online(RouteKind.DIRECT),
-                children = 0u,
+                place = "amux",
+                placeAndDevice = "amux",
                 familyAttention = Attention.IDLE,
                 members = 1u,
                 descendants = 0u,
@@ -462,8 +461,6 @@ class ShellTest {
                 topLevel = true,
                 native = false,
             ),
-            depth = 0u,
-            expanded = false,
             secondLine = SecondLine.LastSaid("Ready for the next step."),
         )
 
@@ -608,7 +605,8 @@ class ShellTest {
             phaseSinceMs = 1_000L,
             host = "desk",
             hostReach = Reach.Online(RouteKind.DIRECT),
-            children = 0u,
+            place = "amux",
+            placeAndDevice = "amux",
             familyAttention = Attention.IDLE,
             members = 1u,
             descendants = 0u,
@@ -618,8 +616,6 @@ class ShellTest {
             topLevel = true,
             native = false,
         ),
-        depth = 0u,
-        expanded = false,
         secondLine = SecondLine.LastSaid("Ready for the next step."),
     )
 
@@ -982,7 +978,8 @@ class ShellTest {
     }
 
     @Test
-    fun newAgentRouteCreatesAgentPopsAndOpensConversation() {
+    fun newAgentRouteOpensTheChatAtThePressAndComesBackWithWhyIfTheHostRefuses() {
+        val answer = CompletableDeferred<Result<StartOutcome>>()
         val (hostId, desk) = sampleDeskHost("cccccccc-cccc-cccc-cccc-cccccccccccc")
         val createdKey = AgentKey(host = hostId.bytes, agent = ByteKey(ByteArray(16) { 21 }))
         val router = Router()
@@ -1027,10 +1024,14 @@ class ShellTest {
             override suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit> =
                 Result.success(Unit)
 
-            override suspend fun createAgent(agent: NewAgent): Result<StartedAgent> {
+            override suspend fun removeFolder(host: HostId, path: String): Result<Unit> = Result.success(Unit)
+
+            override fun startAgent(agent: NewAgent): Result<AgentKey> {
                 createdRequests += agent
-                return Result.success(StartedAgent(agent = createdKey, trouble = null))
+                return Result.success(createdKey)
             }
+
+            override suspend fun startAnswer(agent: AgentKey): Result<StartOutcome> = answer.await()
         }
         val fakeNewAgentBridge = object : NewAgentBridge {
             override fun newAgentSettings(catalogue: Catalogue, chosen: NewAgentChoices): SettingsView? = null
@@ -1063,6 +1064,15 @@ class ShellTest {
         assertEquals(Route.Conversation(createdKey), router.snapshot.topRoute)
         assertFalse(Route.NewAgent in router.snapshot.currentStack)
         composeRule.onNodeWithTag(TestTags.SCREEN_CHAT).assertIsDisplayed()
+
+        composeRule.runOnIdle {
+            answer.complete(Result.success(StartOutcome.Refused(createdKey, "desk is full", createdRequests.single())))
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf<Route>(Route.NewAgent), router.snapshot.currentStack)
+        assertNull("the refused agent's chat is gone", stores.leaseCached(createdKey))
+        composeRule.onNodeWithTag(NewAgentTags.SCREEN).assertIsDisplayed()
+        composeRule.onNodeWithText("desk is full", substring = true).assertExists()
     }
 
     @Test
@@ -1567,7 +1577,7 @@ class ShellTest {
             askInput = null,
             context = null,
             ended = null,
-            git = Git(baseBranch = "main", uncommitted = changes, onBranch = changes),
+            changes = changes,
             signIn = null,
         )
 
@@ -1631,7 +1641,7 @@ class ShellTest {
         override fun blob(hash: ByteKey): ByteArray? = null
         override suspend fun readFile(link: FileLink): Result<FilePage> =
             Result.failure(RuntimeFailure("no files"))
-        override suspend fun openOverview(comparison: Comparison): Result<Overview> =
+        override suspend fun openOverview(): Result<Overview> =
             Result.success(Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, usageNearLimit = null))
     }
 }

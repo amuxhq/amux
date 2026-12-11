@@ -39,6 +39,9 @@ public protocol NewAgentSurface: DraftSurface {
     func isPinned(_ path: String) -> Bool
     /// Pins a folder among the host's repositories, or unpins it.
     func pin(_ directory: Directory, _ on: Bool)
+    /// Takes a folder off the host's recent ones, until an agent starts
+    /// there again.
+    func remove(_ directory: Directory)
     /// Where an agent is most likely wanted: where agents worked lately,
     /// then the repositories.
     var likely: [Directory] { get }
@@ -60,6 +63,9 @@ public protocol NewAgentSurface: DraftSurface {
     /// was asked.
     var offer: OfferState? { get }
     var settings: SettingsView? { get }
+    /// What `provider` would offer a new agent here if chosen now, for a
+    /// picker showing it before it is chosen; nil until the host has said.
+    func preview(provider: String) -> SettingsView?
     func choose(_ pick: NewAgentPick)
     var newWorktree: Bool { get set }
     var name: String { get set }
@@ -390,7 +396,7 @@ public struct NewAgentPage: View {
     }
 
     /// The provider's glyph, then the model and the effort as the chat's
-    /// composer shows them: "✳ Opus 5.5 High". The glyph always stays: the
+    /// composer shows them: "✳ Opus 5.5 high". The glyph always stays: the
     /// provider is what the agent is; the model, else the provider's name.
     /// An agent the app carries no mark for is named in the glyph's place.
     private func agentLabel(_ fit: Compaction) -> some View {
@@ -399,7 +405,7 @@ public struct NewAgentPage: View {
         if let settings = surface.settings, surface.offer == .offered {
             model = fit.model ? settings.models.first(where: \.current)?.displayName : nil
             effort = fit.effort && settings.changeable.effort
-                ? settings.efforts.first(where: \.current)?.value.capitalized : nil
+                ? settings.efforts.first(where: \.current)?.value : nil
         }
         let name = agent?.name ?? "Agent"
         let glyph = surface.provider.flatMap(ProviderMark.glyph)
@@ -500,6 +506,13 @@ public struct NewAgentPage: View {
                 .buttonStyle(ChipStyle())
                 .fixedSize()
                 .help("Start in \(PlaceNames.path(directory.path))")
+                .contextMenu {
+                    if surface.isPinned(directory.path) {
+                        Button("Remove from Repositories") { surface.pin(directory, false) }
+                    } else {
+                        Button("Remove from Recent") { surface.remove(directory) }
+                    }
+                }
             }
         }
     }
@@ -638,6 +651,7 @@ public struct AgentPicker: View {
             },
             provider: surface.provider,
             settings: surface.offer == .offered ? surface.settings : nil,
+            preview: { surface.preview(provider: $0) },
             chooseProvider: { surface.choose(provider: $0) },
             chooseModel: { surface.choose(.model($0)) },
             chooseEffort: { surface.choose(.effort($0)) },
@@ -808,7 +822,8 @@ public struct DirectoryChooser: View {
                 surface.choose(directory: directory.path)
                 done()
             },
-            pin: { surface.pin(directory, $0) })
+            pin: { surface.pin(directory, $0) },
+            remove: { surface.remove(directory) })
     }
 
     private func message(_ text: String) -> some View {
@@ -820,7 +835,8 @@ public struct DirectoryChooser: View {
 }
 
 /// One folder in the chooser: a click starts there; under the pointer a pin
-/// keeps it among the computer's repositories, or lets it go.
+/// keeps it among the computer's repositories, or lets it go, and a cross
+/// takes one that is not kept off the list.
 private struct DirectoryRow: View {
     let directory: Directory
     /// Where the arrows have got to.
@@ -829,6 +845,7 @@ private struct DirectoryRow: View {
     let pinned: Bool
     let choose: () -> Void
     let pin: (Bool) -> Void
+    let remove: () -> Void
     @State private var hovering = false
 
     var body: some View {
@@ -852,10 +869,15 @@ private struct DirectoryRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            BarButton(
-                symbol: pinned ? .pinOff : .pin,
-                help: pinned ? "Remove from repositories" : "Keep in repositories", size: 14
-            ) { pin(!pinned) }
+            HStack(spacing: 0) {
+                if !pinned {
+                    BarButton(symbol: .x, help: "Remove from recent", size: 14, action: remove)
+                }
+                BarButton(
+                    symbol: pinned ? .pinOff : .pin,
+                    help: pinned ? "Remove from repositories" : "Keep in repositories", size: 14
+                ) { pin(!pinned) }
+            }
             .opacity(hovering ? 1 : 0)
             // Unseen, it takes no clicks: a press there is the row's.
             .allowsHitTesting(hovering)

@@ -84,8 +84,14 @@ async fn reported_git(runtime: &node::ProfileRuntime, agent: &wire::Agent) -> wi
     })
     .await
     .unwrap();
+    // The agent's own read names its branch; what its host read as it
+    // made the agent names only the checkout.
     let git = |event: &SessionEvent| match &event.of {
-        Some(session_event::Of::Snapshot(snapshot)) => snapshot.status().git.clone(),
+        Some(session_event::Of::Snapshot(snapshot)) => snapshot
+            .status()
+            .git
+            .clone()
+            .filter(|git| git.branch.is_some()),
         _ => None,
     };
     let mut seen = Vec::new();

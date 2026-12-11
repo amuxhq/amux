@@ -499,11 +499,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
             shown.insert(item)
             let view = cell(for: item)
             let target = frame.offsetBy(dx: x, dy: Self.top).integral
-            if view.frame != target {
-                view.frame = target
-            } else if view.contentDirty {
-                view.layoutContent()
-            }
+            view.place(at: target)
             if view.isHidden { view.isHidden = false }
         }
         for (item, cell) in cells where !shown.contains(item) {

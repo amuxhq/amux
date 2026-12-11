@@ -581,7 +581,7 @@ private final class StubChat: ChatSource, @unchecked Sendable {
             exit: nil,
             composer: ComposerView(mode: .send, activity: nil),
             controls: ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil),
-            git: nil,
+            changes: nil,
             context: nil,
             signIn: nil,
             connection: .live,
@@ -619,5 +619,5 @@ private final class StubChat: ChatSource, @unchecked Sendable {
     }
     func blob(_ hash: [UInt8]) -> Data? { nil }
     func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(RuntimeFailure("no")) }
-    func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> { .failure(RuntimeFailure("no")) }
+    func openOverview() async -> Result<Overview, RuntimeFailure> { .failure(RuntimeFailure("no")) }
 }

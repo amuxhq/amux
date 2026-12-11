@@ -35,6 +35,9 @@ struct AmuxMacApp: App {
                 // Window menu and Mission Control name the window by it.
                 .windowTitle(model.place.agent.flatMap { model.row($0)?.name } ?? "amux")
                 .environment(\.codeHighlighting, .bridge)
+                // Paths, names, model ids and messages to agents are typed
+                // in this window's fields: the Mac must not rewrite them.
+                .autocorrectionDisabled()
         }
         // The app draws its own title row: the system's title and its band
         // must never come back over it.
@@ -44,6 +47,7 @@ struct AmuxMacApp: App {
         .commands { AppCommands(model: model) }
         Settings {
             SettingsWindow(model: model)
+                .autocorrectionDisabled()
         }
     }
 }

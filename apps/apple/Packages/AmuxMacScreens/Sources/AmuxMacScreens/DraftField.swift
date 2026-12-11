@@ -131,7 +131,7 @@ final class DraftScrollView: NSScrollView {
 
 /// The text view a ``DraftField`` is made of.
 @MainActor
-final class DraftTextView: NSTextView {
+final class DraftTextView: PreviewlessTextView {
     var submit: () -> Void = {}
     var key: (DraftKey) -> Bool = { _ in false }
     var dropFolder: (URL) -> Bool = { _ in false }
@@ -190,15 +190,19 @@ final class DraftTextView: NSTextView {
         isVerticallyResizable = true
         isHorizontallyResizable = false
         maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        // Code and commands are typed here: curly quotes and long dashes
-        // would break them. Spelling follows what the person set for the Mac.
+        // Code, commands, paths and identifiers are typed here: curly quotes,
+        // long dashes, replacements and spelling corrections all rewrite them
+        // behind the person's back, whatever the Mac's own setting. Nor is
+        // anything underlined: a message to an agent is full of identifiers,
+        // paths and commands the spelling dictionary marks as wrong.
         isAutomaticQuoteSubstitutionEnabled = false
         isAutomaticDashSubstitutionEnabled = false
         isAutomaticLinkDetectionEnabled = false
         isAutomaticDataDetectionEnabled = false
-        isAutomaticSpellingCorrectionEnabled = NSSpellChecker.isAutomaticSpellingCorrectionEnabled
-        isAutomaticTextReplacementEnabled = NSSpellChecker.isAutomaticTextReplacementEnabled
-        isContinuousSpellCheckingEnabled = true
+        isAutomaticSpellingCorrectionEnabled = false
+        isAutomaticTextReplacementEnabled = false
+        isContinuousSpellCheckingEnabled = false
+        isGrammarCheckingEnabled = false
         smartInsertDeleteEnabled = false
         typingAttributes = Self.plain
         insertionPointColor = Palette.nsText
@@ -347,6 +351,17 @@ final class DraftTextView: NSTextView {
     }
 
     // MARK: - Focus
+
+    /// The caret stands as tall as a line of the words, not their line and
+    /// the spacing under it: on a line nothing is written on yet, the one a
+    /// new line opens, the text system counted the spacing in and drew a
+    /// caret a third taller than the line beside it.
+    override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
+        var caret = rect
+        let font = (typingAttributes[.font] as? NSFont) ?? Faces.ui(.prose)
+        caret.size.height = min(rect.height, ceil(manager.defaultLineHeight(for: font)))
+        super.drawInsertionPoint(in: caret, color: color, turnedOn: flag)
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

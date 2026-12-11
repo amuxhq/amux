@@ -154,15 +154,19 @@ panel, repository tiles, rows, tabs, chips, cards).
   host's repositories, its recent folders, then where Claude Code and
   Codex ran, read from the host's entry and searched as typed; a pin on
   each row under the pointer keeps it among the host's repositories or
-  lets it go; Add Repository… on this Mac; and a typed path), New workspace as a switch of its own (a git worktree on a new branch today), and at the far end the
+  lets it go, and a cross beside it takes a folder that is not one off the
+  list; Add Repository… on this Mac; and a typed path), New workspace as a switch of its own (a git worktree on a new branch today), and at the far end the
   permission. Folders that are repositories carry their tile. As the
   window narrows the chips give way to their icons, the folder last. The
-  recent folders sit under the strip as one line of chips. Return starts
+  recent folders sit under the strip as one line of chips, each with the
+  same removal on a right-click. Return starts
   the agent on the host the placeholder names with the message as its
-  first prompt, and opens its chat; with no
+  first prompt, and opens its chat at once ([Starting an
+  agent](CLIENT.md#starting-an-agent)); with no
   folder chosen yet it opens the folder popover instead. A folder dragged
   from Finder onto the page is the folder, when the agent runs on this
-  Mac. A refusal is said under the composer in the host's words. Files
+  Mac. A refusal brings the page back as it was sent and is said under the
+  composer in the host's words. Files
   attach here as they do in a chat. There is no agent yet for them to
   belong to, so the page holds their bytes in memory and the app stores
   them with the agent as it starts, then sends the message, even if the

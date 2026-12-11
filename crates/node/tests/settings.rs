@@ -330,11 +330,12 @@ async fn a_paired_hosts_person_pins_a_folder_and_sees_the_desks_entry_say_it() {
 }
 
 /// The pinned folders are the host's `repositories` setting, which is its
-/// person's to change: an agent asking to pin is refused, whether it is
+/// person's to change, as the recent ones are theirs to take off the list:
+/// an agent asking to pin or remove one is refused, whether it is
 /// one of the host's own on its tools socket or a paired host's carried
 /// over the link, and the setting stays as it was.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_agent_may_not_pin_a_folder() {
+async fn an_agent_may_not_pin_or_remove_a_folder() {
     use node::harness::{Calling, Served, served_as};
 
     let desk = Install::new();
@@ -354,18 +355,20 @@ async fn an_agent_may_not_pin_a_folder() {
             provider: "claude".into(),
             permission: Some("auto".into()),
         };
-        let refused = wire::host_service_client(served_as(&desk_runtime, served, calling))
-            .pin_folder(wire::PinFolderRequest {
-                path: app.to_str().unwrap().to_owned(),
-                pinned: true,
-            })
-            .await
-            .unwrap_err();
-        assert_eq!(
-            refused.code(),
-            tonic::Code::PermissionDenied,
-            "{served:?}: {refused:?}"
-        );
+        let mut client = wire::host_service_client(served_as(&desk_runtime, served, calling));
+        let path = app.to_str().unwrap().to_owned();
+        let removing = wire::RemoveFolderRequest { path: path.clone() };
+        let pinning = wire::PinFolderRequest { path, pinned: true };
+        for refused in [
+            client.pin_folder(pinning).await.unwrap_err(),
+            client.remove_folder(removing).await.unwrap_err(),
+        ] {
+            assert_eq!(
+                refused.code(),
+                tonic::Code::PermissionDenied,
+                "{served:?}: {refused:?}"
+            );
+        }
     }
     assert!(
         settings::InstallationConfig::from_file(&file)

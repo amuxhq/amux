@@ -1358,6 +1358,15 @@ impl ProfileRuntime {
         let recent = crate::plain_paths::canonical(Path::new(&folder))
             .ok()
             .and_then(|path| path.to_str().map(str::to_owned));
+        let mut spec = spec;
+        spec.checkout = {
+            let folder = PathBuf::from(&folder);
+            tokio::task::spawn_blocking(move || git_facts::checkout(&folder))
+                .await
+                .ok()
+                .flatten()
+                .map(crate::repositories::to_wire)
+        };
         let create = daemon_core::Create {
             agent: core_agent(id),
             folder,
@@ -1439,6 +1448,7 @@ impl ProfileRuntime {
             };
             let pinned = held.launch().repositories;
             let home = held.pins.home().map(Path::to_owned);
+            let workspaces = held.workspaces().clone();
             let recent = held
                 .driver()
                 .read(|store| store.recent_directories())
@@ -1455,7 +1465,9 @@ impl ProfileRuntime {
                 let history = home
                     .map(|home| crate::suggestions::suggest(&home, std::time::SystemTime::now()))
                     .unwrap_or_default();
-                crate::repositories::folders(&pinned, &recent, &history)
+                crate::repositories::folders(&pinned, &recent, history, |path| {
+                    workspaces.made_by_amux(path)
+                })
             })
             .await
             else {
@@ -1503,6 +1515,14 @@ impl ProfileRuntime {
         tokio::task::spawn_blocking(move || pins.pin(&path, pinned))
             .await
             .map_err(|error| crate::host_settings::SettingsError::Invalid(error.to_string()))?
+    }
+
+    /// Takes a folder off the recent ones this host offers, until an agent
+    /// starts there again; the host's entry then says so.
+    pub async fn remove_folder(&self, path: String) {
+        let request = ClientRequest::RemoveFolder { path };
+        let mut answers = self.driver().call(Ask::Ready(request), 1).await;
+        let _ = answers.next().await;
     }
 
     /// Gives a waiting agent's chat the turns it had outside amux, by

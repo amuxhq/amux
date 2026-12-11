@@ -16,7 +16,6 @@ import sh.amux.uiview.CallPhase
 import sh.amux.uiview.CardState
 import sh.amux.uiview.CommandMatch
 import sh.amux.uiview.CommandView
-import sh.amux.uiview.Comparison
 import sh.amux.uiview.ExploreVerb
 import sh.amux.uiview.FileBody
 import sh.amux.uiview.FileLink
@@ -117,7 +116,8 @@ class ScriptedChatTest {
         model.change(SettingChange.Effort("high"))!!.join()
         assertEquals(listOf(SettingChange.Effort("high")), scripted.changed)
 
-        model.openOverview(Comparison.UNCOMMITTED).await()
+        model.showOverview(true)
+        model.listingJob!!.join()
 
         // A file opens on the lines its link names; one not scripted is not there.
         val readme = FilePage(path = "/repo/README.md", name = "README.md", size = 2uL, cut = false, body = FileBody.Text("hi"))

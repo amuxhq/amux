@@ -1595,13 +1595,6 @@ impl AmuxProfile {
             .flatten()
     }
 
-    pub fn toggle_family(&self, head: AgentKey) {
-        self.with_inner(|inner| {
-            inner.app.toggle_family(&head.agent);
-            inner.shared.outbox.redraw(inner.fleet, 0);
-        });
-    }
-
     pub fn filter(&self, filter: ui_view::FleetFilter) {
         self.with_inner(|inner| {
             inner.app.set_filter(filter);
@@ -1834,13 +1827,30 @@ impl AmuxProfile {
         self.start_act(async move { map_result(embedded.roster(id), ActResult::Roster) })
     }
 
-    pub fn create_agent(&self, agent: NewAgent) -> u64 {
+    /// Starts an agent and answers the key it is made under: its chat opens
+    /// on it at once with `open_chat`, its first message drawn as sent
+    /// while the host makes it. `start_answer` answers what the host did.
+    pub fn start_agent(&self, agent: NewAgent) -> Result<AgentKey, BridgeError> {
+        let Some((app, shared)) =
+            self.with_inner(|inner| (inner.app.clone(), inner.shared.clone()))
+        else {
+            return Err(BridgeError::from(PROFILE_CLOSED));
+        };
+        let _entered = shared.handle().enter();
+        Ok(app.start_agent(agent))
+    }
+
+    /// What the host answered the start of `agent`, once it has.
+    pub fn start_answer(&self, agent: AgentKey) -> u64 {
         let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
             return 0;
         };
-        self.start_act(
-            async move { map_result(app.create_agent(&agent).await, ActResult::Started) },
-        )
+        self.start_act(async move {
+            match app.start_answer(&agent).await {
+                Some(outcome) => ActResult::Started(outcome),
+                None => ActResult::Err("no start of this agent is under way".to_owned()),
+            }
+        })
     }
 
     pub fn directories(&self, host_id: ByteKey, query: String, limit: u32) -> u64 {
@@ -1860,6 +1870,13 @@ impl AmuxProfile {
             return 0;
         };
         self.start_act(async move { unit_result(app.pin_folder(&host_id, &path, pinned).await) })
+    }
+
+    pub fn remove_folder(&self, host_id: ByteKey, path: String) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(async move { unit_result(app.remove_folder(&host_id, &path).await) })
     }
 
     pub fn agent_act(&self, agent: AgentKey, act: AgentAct) -> u64 {
@@ -2169,10 +2186,10 @@ impl AmuxChat {
         self.start_act(|chat| async move { ActResult::PageOutcome(chat.page_older().await) })
     }
 
-    pub fn open_overview(&self, comparison: ui_view::Comparison) -> u64 {
-        self.start_act(move |chat| async move {
-            map_result(chat.open_overview(comparison).await, ActResult::Overview)
-        })
+    pub fn open_overview(&self) -> u64 {
+        self.start_act(
+            |chat| async move { map_result(chat.open_overview().await, ActResult::Overview) },
+        )
     }
 
     pub fn read_file(&self, link: ui_view::FileLink) -> u64 {

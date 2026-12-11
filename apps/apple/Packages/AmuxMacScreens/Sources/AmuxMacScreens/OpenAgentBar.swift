@@ -42,11 +42,10 @@ public struct AgentActions {
     }
 }
 
-/// What the window's bars show of the open agent beyond its row: the
-/// branch its folder is on now, its changes, its relatives, and what can
-/// be done about it from around its chat.
+/// What the window's bars show of the open agent beyond its row: its
+/// changes, its relatives, and what can be done about it from around its
+/// chat.
 public struct OpenAgentBar {
-    public var branch: String?
     public var changes: ChangeTotals?
     public var family: FamilyHeader?
     /// The name of the file open in the File tab; nil when none is.
@@ -58,10 +57,9 @@ public struct OpenAgentBar {
     public var actions: AgentActions
 
     public init(
-        branch: String? = nil, changes: ChangeTotals? = nil, family: FamilyHeader? = nil, file: String? = nil,
+        changes: ChangeTotals? = nil, family: FamilyHeader? = nil, file: String? = nil,
         previewDevice: String? = nil, browserTitles: [UUID: String] = [:], actions: AgentActions = AgentActions()
     ) {
-        self.branch = branch
         self.changes = changes
         self.family = family
         self.file = file

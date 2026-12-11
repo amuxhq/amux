@@ -240,6 +240,7 @@ pub(crate) fn offered_models(page: &[Model]) -> Vec<OfferedModel> {
                 .collect(),
             default_effort: some(model.default_reasoning_effort.as_str()),
             resolved_model: model.model.clone(),
+            default: model.is_default,
         })
         .collect()
 }

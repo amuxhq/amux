@@ -68,6 +68,7 @@ class NativeBridgeJvmTest {
                     efforts = listOf("medium", "high"),
                     resolvedModel = "claude-sonnet-4",
                     defaultEffort = "high",
+                    default = false,
                 ),
             ),
             commands = emptyList(),

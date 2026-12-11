@@ -4128,7 +4128,7 @@ private final class PreviewChatSource: ChatSource, @unchecked Sendable {
         }
     }
     func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(RuntimeFailure("no")) }
-    func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> {
+    func openOverview() async -> Result<Overview, RuntimeFailure> {
         .failure(RuntimeFailure("preview"))
     }
 }

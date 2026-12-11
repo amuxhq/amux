@@ -457,19 +457,18 @@ impl Frame<'_> {
     pub fn layout(&self, state: &SessionState) -> Laid {
         let transcript = state.transcript();
         let Some(head) = self.rows.rows.len().checked_sub(1) else {
+            // The live end draws without a row above it: a new agent's first
+            // message is on its way before the feed holds anything.
             return Laid {
-                lines: vec![Line::default(); self.height],
-                hits: vec![Vec::new(); self.height],
-                at_bottom: true,
                 page: transcript.has_older(),
-                ..Laid::default()
+                ..self.upward(state, 0)
             };
         };
         let mut laid = match self.anchored(state) {
             Some((at, offset, lead)) => self
                 .downward(state, at, offset, lead)
-                .unwrap_or_else(|| self.upward(state, head)),
-            None => self.upward(state, head),
+                .unwrap_or_else(|| self.upward(state, head + 1)),
+            None => self.upward(state, head + 1),
         };
         // Following, a page brings only what fits under the cap, so at the
         // cap there is nothing to ask for.
@@ -495,11 +494,12 @@ impl Frame<'_> {
         Some((at, 0, lead))
     }
 
-    /// Fills the feed upward from `from`, newest at the bottom.
-    fn upward(&self, state: &SessionState, from: usize) -> Laid {
+    /// Fills the feed upward from the last of its first `rows` rows, newest
+    /// at the bottom.
+    fn upward(&self, state: &SessionState, rows: usize) -> Laid {
         let mut blocks = Vec::new();
         let mut total = self.tail.len();
-        for at in (0..=from).rev() {
+        for at in (0..rows).rev() {
             if total >= self.height {
                 break;
             }

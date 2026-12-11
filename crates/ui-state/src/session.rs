@@ -516,9 +516,18 @@ impl SessionState {
     /// Caught up and the entry says live: whether a send goes now. Drafting
     /// is never gated; while the chat is not current a client refuses a
     /// send at once and keeps the draft (see [`Composer::Waiting`]). A
-    /// subagent its parent's provider runs takes nothing from a composer.
+    /// subagent its parent's provider runs takes nothing from a composer. A
+    /// new agent takes sends before its chat first streams: they wait for
+    /// its first message and go after it.
     pub fn can_send(&self) -> bool {
-        self.caught_up && !self.exited() && !self.native()
+        (self.caught_up || self.never_streamed()) && !self.exited() && !self.native()
+    }
+
+    /// Nothing has streamed here yet, as in the chat of a new agent its
+    /// host is still making: there is nothing to catch up on, and no link
+    /// to wait for.
+    pub fn never_streamed(&self) -> bool {
+        self.connection == Connection::Connecting && !self.has_snapshot()
     }
 
     /// A subagent its parent's provider runs: no process, folder, terminal,
@@ -564,7 +573,7 @@ impl SessionState {
             Composer::Resume
         } else if self.exited() {
             Composer::Ended
-        } else if self.caught_up {
+        } else if self.can_send() {
             Composer::Send
         } else if self.connection == Connection::Reconnecting {
             Composer::Waiting(Waiting::Reconnecting)

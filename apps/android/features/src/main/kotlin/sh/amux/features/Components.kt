@@ -758,6 +758,8 @@ fun AmuxRadioRow(
     detail: String = "",
     warn: Boolean = false,
     enabled: Boolean = true,
+    /// A quiet word beside the title, such as "Default".
+    badge: String? = null,
 ) {
     val colors = AmuxTheme.colors
     Row(
@@ -792,15 +794,23 @@ fun AmuxRadioRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(Space.xxs),
         ) {
-            Text(
-                text = title,
-                style = if (selected) AmuxTheme.typography.bodyEmphasis else AmuxTheme.typography.body,
-                color = when {
-                    warn -> colors.removed
-                    !enabled && !selected -> colors.inkFaint
-                    else -> colors.ink
-                },
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.xs),
+            ) {
+                Text(
+                    text = title,
+                    style = if (selected) AmuxTheme.typography.bodyEmphasis else AmuxTheme.typography.body,
+                    color = when {
+                        warn -> colors.removed
+                        !enabled && !selected -> colors.inkFaint
+                        else -> colors.ink
+                    },
+                )
+                if (badge != null) {
+                    Text(text = badge, style = AmuxTheme.typography.caption, color = colors.inkFaint)
+                }
+            }
             if (detail.isNotEmpty() && detail != title) {
                 Text(
                     text = detail,

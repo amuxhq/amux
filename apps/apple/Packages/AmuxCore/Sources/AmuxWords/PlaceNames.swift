@@ -1,11 +1,7 @@
 import Foundation
 
-/// How a machine and a directory are written where there is one line for them.
-///
-/// One formatter for every such line — the conversation's pill and the rows on
-/// the home — so an agent is placed the same way
-/// wherever it is listed. The full names are never lost: VoiceOver reads them,
-/// and the conversation's place sheet shows them whole.
+/// How a machine's name and a directory are written, so an agent is placed
+/// the same way wherever it is named.
 public enum PlaceNames {
     /// The machine's name without the `.local` a Mac appends to it on its own
     /// network. The suffix is the same on every machine, so it tells machines
@@ -14,23 +10,6 @@ public enum PlaceNames {
         let suffix = ".local"
         guard name.count > suffix.count, name.lowercased().hasSuffix(suffix) else { return name }
         return String(name.dropLast(suffix.count))
-    }
-
-    /// The directory the way a shell prompt writes it: the home directory as
-    /// `~`, every parent shortened to its first letter, and the directory
-    /// itself whole — `/Users/ada/source/amux` is `~/s/amux`.
-    ///
-    /// The last component is the one a person recognises a project by, and
-    /// the parents are there only to tell two of the same name apart, which a
-    /// letter each still does. A hidden parent keeps its dot and first letter.
-    public static func directory(_ path: String) -> String {
-        guard let (root, parts) = homed(path) else { return path }
-        guard let last = parts.last else { return "~" }
-        let parents = parts.dropLast().map { part -> String in
-            if part.hasPrefix("."), part.count > 1 { return String(part.prefix(2)) }
-            return String(part.prefix(1))
-        }
-        return root + (parents + [last]).joined(separator: "/")
     }
 
     /// The directory with only its home written as `~` —
@@ -63,14 +42,5 @@ public enum PlaceNames {
             root = "~/"
         }
         return (root, parts)
-    }
-
-    /// "~/s/amux · studio": the directory first, because it is what tells one
-    /// agent from another on the same machine, then the machine. Either is left
-    /// out where it is not known.
-    public static func place(host: String?, directory: String) -> String {
-        [directory.isEmpty ? nil : Self.directory(directory), host.map(Self.host)]
-            .compactMap { $0 }
-            .joined(separator: " · ")
     }
 }

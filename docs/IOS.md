@@ -933,6 +933,7 @@ leaf. Every name is a leaf.
 | `menuButton` | Leaf, `Leaves/MenuButton.swift` | SwiftUI's `Menu` does not pass its name or identifier to the button VoiceOver reaches |
 | `workingMotion` | Leaf, `Leaves/WorkingMotion.swift` | The activity line's rule and the working marks, animated by SwiftUI, kept a phone's main thread about 16% busy with nothing arriving and froze while it was busy |
 | `fileLines` | Leaf, `Leaves/FileLines.swift` | A file of megabytes opens at a line far down it, with words selected and searched across lines. SwiftUI selects only within one `Text`, and a lazy stack guesses the height of every wrapped line above. Argued, not measured |
+| `attachmentPreview` | Leaf, `Leaves/AttachmentPreview.swift` | An opened attachment goes away with a swipe down. SwiftUI's Quick Look modifier covers the screen and offers only its Done button, since the system grants the swipe only to a preview that knows the view it grew from; the system's preview on a sheet takes the sheet's swipe. Argued, not measured |
 
 A leaf costs a file outside the platform-neutral package, a representable to
 wrap it, a second layout system to keep in step with the design tokens, and a

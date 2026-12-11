@@ -112,7 +112,7 @@ class ChatScreenTest {
         askInput = null,
         context = null,
         ended = ended,
-        git = null,
+        changes = null,
         signIn = null,
     )
 
@@ -168,7 +168,8 @@ class ChatScreenTest {
         phaseSinceMs = 1_000L,
         host = "desk",
         hostReach = Reach.Online(RouteKind.DIRECT),
-        children = 0u,
+        place = "amux",
+        placeAndDevice = "amux",
         familyAttention = attention,
         members = 1u,
         descendants = 0u,
@@ -275,7 +276,6 @@ class ChatScreenTest {
 
     @Test
     fun overflowMenuSupportsOverviewSettingsRenameSettleAndOmitsNativeRestrictedItems() {
-        var copiedAddress: String? = null
         var renamedTo: String? = null
         var settled = false
         val rows = sampleRows()
@@ -306,7 +306,6 @@ class ChatScreenTest {
                     state = state,
                     rowSource = StaticChatRowSource(rows),
                     callbacks = ChatScreenCallbacks(
-                        onCopyAddress = { copiedAddress = it },
                         onRename = { renamedTo = it },
                         onSettle = { settled = true },
                     ),
@@ -325,11 +324,6 @@ class ChatScreenTest {
         composeRule.onNodeWithTag(ChatScreenTags.MENU_SETTINGS).performClick()
         composeRule.onNodeWithTag(AskReviewTags.CHAT_SETTINGS_SHEET).assertIsDisplayed()
         composeRule.onNodeWithTag(AskReviewTags.CHAT_SETTINGS_CLOSE).performClick()
-
-        // Copy Address from overflow menu
-        composeRule.onNodeWithTag(ChatScreenTags.MORE).performClick()
-        composeRule.onNodeWithTag(ChatScreenTags.MENU_COPY_ADDRESS).performClick()
-        assertEquals("refactor-auth/studio", copiedAddress)
 
         // Rename dialog validates invalid names and confirms valid name
         composeRule.onNodeWithTag(ChatScreenTags.MORE).performClick()
@@ -355,7 +349,7 @@ class ChatScreenTest {
     }
 
     @Test
-    fun nativeSubagentMenuOmitsCopyAddressAndDelete() {
+    fun nativeSubagentMenuOmitsDelete() {
         val state = ChatScreenState(
             subject = ChatSubject(
                 name = "sub-1",
@@ -389,7 +383,6 @@ class ChatScreenTest {
 
         composeRule.onNodeWithTag(ChatScreenTags.MORE).performClick()
         composeRule.onNodeWithTag(ChatScreenTags.MENU_UNSETTLE).assertIsDisplayed()
-        composeRule.onNodeWithTag(ChatScreenTags.MENU_COPY_ADDRESS).assertDoesNotExist()
         composeRule.onNodeWithTag(ChatScreenTags.MENU_DELETE).assertDoesNotExist()
     }
 

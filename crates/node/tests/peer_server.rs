@@ -514,6 +514,15 @@ async fn a_host_service_refuses_the_paired_daemon_asking_for_itself() {
                 .err(),
         ),
         (
+            "RemoveFolder",
+            wire::host_service_client(channel.clone())
+                .remove_folder(wire::RemoveFolderRequest {
+                    path: pair.laptop.path("code").display().to_string(),
+                })
+                .await
+                .err(),
+        ),
+        (
             "GetChanges",
             wire::review_service_client(channel.clone())
                 .get_changes(wire::GetChangesRequest {

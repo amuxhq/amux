@@ -46,6 +46,7 @@ import sh.amux.core.runtime.SentRound
 import sh.amux.core.runtime.StoreBundle
 import sh.amux.core.runtime.failureDescription
 import sh.amux.design.AmuxGround
+import androidx.compose.ui.res.stringResource
 import sh.amux.features.AskAction
 import sh.amux.features.AttachChoice
 import sh.amux.features.ChatOpenedAttachmentUi
@@ -333,13 +334,16 @@ internal fun ChatRoute(
     val familyAtOpen = remember(stores, agent) { stores.familyNow(agent) }
     val family by remember(stores, agent) { stores.family(agent) }.collectAsState(initial = familyAtOpen)
 
-    val subject = remember(agent, fleetRow, chatState.frame, host, connecting) {
+    // An agent still being made has no name of its own yet.
+    val unnamed = stringResource(R.string.shell_chat_new_agent)
+    val subject = remember(agent, fleetRow, chatState.frame, host, connecting, unnamed) {
         ChatMappers.toChatSubject(
             agent = agent,
             fleetRow = fleetRow,
             frame = chatState.frame,
             host = host,
             connecting = connecting,
+            unnamed = unnamed,
         )
     }
     val rowSource = remember(model) { ModelChatRowSource(model) }
@@ -397,7 +401,6 @@ internal fun ChatRoute(
                 router.push(if (page != null) Route.Browser(agent, page) else Route.File(agent, link))
             },
             onCopyCode = { code -> ShellPlatform.copyToClipboard(context, code) },
-            onCopyAddress = { address -> ShellPlatform.copyToClipboard(context, address) },
             onDraftChange = { written -> model.compose(written) },
             pastesAsAttachment = { text -> model.pastesAsAttachment(text) },
             onReply = { words -> model.reply(words) },
@@ -509,7 +512,6 @@ internal fun ChatRoute(
                 model.keepAskDraft(askKey, draft)
             },
             askReducer = model.askReducer,
-            onSelectComparison = { comparison -> model.compare(comparison) },
             onRetryChangedFiles = { model.retryChangedFiles() },
             onChangeSetting = { setting -> model.change(setting) },
             onOverviewOpenChange = { shown -> model.showOverview(shown) },

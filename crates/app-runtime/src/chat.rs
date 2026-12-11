@@ -9,8 +9,8 @@ use tokio::task::JoinHandle;
 use ui_runtime::{Fleet, InputError, PageError, Session};
 use ui_state::{AgentKey, InputOutcome, InputState, InputWhat, Key, Refusal, SessionState};
 use ui_view::{
-    AskCard, Comparison, Feed, FilePage, FoldState, FormValue, Overview, QuestionResponse, Row,
-    SettingChange, SettingsView,
+    AskCard, Feed, FilePage, FoldState, FormValue, Overview, QuestionResponse, Row, SettingChange,
+    SettingsView,
 };
 use wire::{BlobRef, GetChangesResponse, send_input_response};
 
@@ -328,16 +328,12 @@ impl Chat {
         ui_view::overview(&self.session.state(), files.as_ref())
     }
 
-    /// Asks the agent's host which files changed for `comparison`, and
-    /// answers the overview with them: the uncommitted work against HEAD,
-    /// or everything on the branch from the base the host's own rule picks.
-    /// A provider subagent, which has no folder of its own, lists none.
-    pub async fn open_overview(
-        &self,
-        comparison: Comparison,
-    ) -> Result<Overview, client::RpcError> {
+    /// Asks the agent's host which files it has changed, and answers the
+    /// overview with them. A provider subagent, which has no folder of its
+    /// own, lists none.
+    pub async fn open_overview(&self) -> Result<Overview, client::RpcError> {
         let files = if ui_view::lists_changes(&self.session.state()) {
-            Some(self.session.changes(comparison.base()).await?)
+            Some(self.session.changes().await?)
         } else {
             None
         };
@@ -893,7 +889,7 @@ pub(crate) fn frame(state: &SessionState, ended: Option<String>) -> ChatFrame {
         exit,
         composer: ui_view::composer(state),
         controls: ui_view::controls(state),
-        git: agent.git().cloned(),
+        changes: ui_view::change_totals(state),
         context: ui_view::context(state),
         sign_in: ui_view::sign_in(state),
         connection: state.connection(),

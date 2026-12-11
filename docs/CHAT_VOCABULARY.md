@@ -338,11 +338,12 @@ Beside it, read from the same state:
 | `controls(state)`: the model's name, the effort in force, a permission or mode other than the normal one | Composer facts and the settings view | full | full |
 | `sign_in(state)` | A notice above the composer when there is a problem; the composer still sends, which is how to try again | full | full |
 
-`Comparison::base()` names what the changed files are counted against: the uncommitted work against HEAD, or
-nothing, so the agent's host picks the base for everything on the branch by its own rule.
-`Comparison::offered(state)` offers the branch once the row names a base branch. The review page takes no
-comparison from the overview: a review keeps the base branch it began with, picked by the default rule `GetChanges`
-uses unless the page names another.
+`change_totals(state)` counts what the agent has changed, for the way to its review beside its name, and the
+overview lists the files: both everything since its branch left its base, committed or not, which is what the review
+opens on, so the three agree. The host picks the base by the default rule `GetChanges` and reviews share; with none to
+count from, all three are the uncommitted work. On the base branch itself, with no upstream to count from, the count
+and the overview hold the uncommitted work while a review goes on from the commit it began at, so it keeps what was
+committed since. A review keeps the base branch it began with unless the page names another.
 
 `settings(state)` is the settings view, read from the agent's catalogue: the offered models with their efforts,
 the permissions (how much the agent may do without asking), the modes (how it works: whether it plans first,

@@ -41,7 +41,7 @@ pub struct Window {
 }
 
 /// The window of a session no chat shows.
-const HELD: Window = Window {
+pub(crate) const HELD: Window = Window {
     tail: HELD_ENTRIES,
     cap: HELD_ENTRIES,
 };
@@ -133,7 +133,7 @@ struct Model {
     ended: Option<RpcError>,
 }
 
-struct Inner {
+pub(crate) struct Inner {
     client: Client,
     clock: Arc<dyn Clock>,
     model: Mutex<Model>,
@@ -299,7 +299,6 @@ impl Inner {
         window: Window,
         on_screen: bool,
     ) -> Result<Arc<Session>, RpcError> {
-        let host = self.model().state.host(&entry.host_id).cloned();
         let Window { tail, cap } = window;
         let session = Session::start(
             self.client.clone(),
@@ -314,23 +313,88 @@ impl Inner {
         if !on_screen {
             session.set_window(tail, cap, false);
         }
-        if let Some(host) = host {
-            session.set_host(host);
-        }
-        let fleet = self.me.clone();
-        let woken = key.clone();
-        session.on_home(Box::new(move || {
-            if let Some(fleet) = fleet.upgrade() {
-                fleet.model().changed.insert(woken.clone());
-                fleet.changed.send_replace(());
-            }
-        }));
+        self.adopt(key, &session);
         // A chat opened out of the foreground (a notification bringing it
         // current) streams; the fleet's own sessions wait for the foreground.
         if !on_screen && !self.foreground.load(Ordering::Acquire) {
             session.set_foreground(false);
         }
         Ok(session)
+    }
+
+    /// Ties a session to the fleet: its host for the header, and home woken
+    /// when it moves the agent's line.
+    fn adopt(&self, key: AgentKey, session: &Session) {
+        let host_id = session.state().agent().host_id.clone();
+        if let Some(host) = self.model().state.host(&host_id).cloned() {
+            session.set_host(host);
+        }
+        let fleet = self.me.clone();
+        session.on_home(Box::new(move || {
+            if let Some(fleet) = fleet.upgrade() {
+                fleet.model().changed.insert(key.clone());
+                fleet.changed.send_replace(());
+            }
+        }));
+    }
+
+    pub(crate) fn client(&self) -> &Client {
+        &self.client
+    }
+
+    pub(crate) fn clock(&self) -> Arc<dyn Clock> {
+        self.clock.clone()
+    }
+
+    pub(crate) fn catalogues(&self) -> Arc<Catalogues> {
+        self.catalogues.clone()
+    }
+
+    /// Holds a session opened at an agent's start, on its key, until its
+    /// start is answered: a chat opens on it like any other, before the
+    /// fleet lists the agent.
+    pub(crate) fn hold_starting(&self, key: AgentKey, session: Arc<Session>) {
+        self.adopt(key.clone(), &session);
+        self.drafts.hold(&key);
+        let slot = Slot::new();
+        let _ = slot.session.set(session);
+        self.sessions().insert(key, slot);
+    }
+
+    /// Whether a chat has `session` on `key`, on screen or parked: a parked
+    /// one shows what came to the session meanwhile when it is back.
+    pub(crate) fn in_chat(&self, key: &AgentKey, session: &Arc<Session>) -> bool {
+        self.sessions().get(key).is_some_and(|slot| {
+            (slot.viewers > 0 || slot.warm > 0)
+                && slot
+                    .session
+                    .get()
+                    .is_some_and(|held| Arc::ptr_eq(held, session))
+        })
+    }
+
+    /// A starting session may stream: it does at once when a chat shows it
+    /// or the client is in the foreground, else when the client next is.
+    pub(crate) fn begin(&self, key: &AgentKey, session: &Session) {
+        let shown = self
+            .sessions()
+            .get(key)
+            .is_some_and(|slot| slot.viewers > 0 || slot.warm > 0);
+        if shown || self.foreground.load(Ordering::Acquire) {
+            session.set_foreground(true);
+        }
+    }
+
+    /// The host did not make the agent: its session goes from the fleet,
+    /// and a chat still showing it reads it as ended.
+    pub(crate) fn forget_start(&self, key: &AgentKey) {
+        self.sessions().remove(key);
+    }
+
+    /// Each agent's composer draft, a new agent's held until its start is
+    /// over.
+    pub(crate) fn drafts(&self) -> &Drafts {
+        &self.drafts
     }
 
     /// Every session's entry and host, where the inventory moved them.
@@ -356,11 +420,17 @@ impl Inner {
                     host.as_ref().is_none_or(|host| state.host() == Some(host)),
                 )
             };
+            let listed = entry.is_some();
             if !same_entry && let Some(entry) = entry {
                 session.set_entry(entry);
             }
             if !same_host && let Some(host) = host {
                 session.set_host(host);
+            }
+            // A new agent's session streams once its agent is listed, as
+            // well as made.
+            if listed && session.listed() {
+                self.begin(&key, &session);
             }
         }
     }
@@ -408,7 +478,7 @@ impl Deref for FleetGuard<'_> {
 }
 
 pub struct Fleet {
-    inner: Arc<Inner>,
+    pub(crate) inner: Arc<Inner>,
     pump: JoinHandle<()>,
 }
 
@@ -573,41 +643,49 @@ impl Fleet {
         agent: &AgentKey,
         window: Window,
     ) -> Result<(Arc<Session>, Option<u32>), OpenError> {
-        let entry = self
-            .state()
-            .agent(agent)
-            .cloned()
-            .ok_or_else(|| OpenError::NoAgent(agent.clone()))?;
+        let entry = self.state().agent(agent).cloned();
         let cell = {
             let mut sessions = self.inner.sessions();
+            // A new agent's session is held before the fleet lists it.
+            let held = sessions
+                .get(agent)
+                .is_some_and(|slot| slot.session.get().is_some());
+            if entry.is_none() && !held {
+                return Err(OpenError::NoAgent(agent.clone()));
+            }
             let slot = sessions.entry(agent.clone()).or_insert_with(Slot::new);
             slot.viewers += 1;
             slot.session.clone()
         };
         let made = cell
-            .get_or_try_init(|| self.inner.make(agent.clone(), entry, window, true))
+            .get_or_try_init(|| async {
+                let entry = entry.ok_or_else(|| OpenError::NoAgent(agent.clone()))?;
+                Ok::<_, OpenError>(self.inner.make(agent.clone(), entry, window, true).await?)
+            })
             .await;
         let session = match made {
             Ok(session) => session.clone(),
             Err(error) => {
                 self.close(agent);
-                return Err(error.into());
+                return Err(error);
             }
         };
         session.set_window(window.tail, window.cap, true);
-        let wanted = session
-            .state()
-            .transcript()
-            .tail_wanted(window.tail as usize);
+        // A session on an agent still being made opens on the tail once it
+        // streams; there is nothing older to page in.
+        let wanted = if !session.agent_exists() {
+            0
+        } else {
+            session
+                .state()
+                .transcript()
+                .tail_wanted(window.tail as usize)
+        };
         if !self.inner.foreground.load(Ordering::Acquire) {
             session.set_foreground(true);
         }
         let wanted = (wanted > 0).then(|| u32::try_from(wanted).unwrap_or(u32::MAX));
         Ok((session, wanted))
-    }
-
-    pub(crate) fn client(&self) -> &Client {
-        &self.inner.client
     }
 
     /// Keeps the composer's draft for an agent with this machine's daemon,
@@ -664,11 +742,15 @@ impl Fleet {
             if slot.viewers > 0 {
                 return;
             }
+            // A new agent's session stays until the fleet lists the agent
+            // or its host refuses it: what becomes of its first message
+            // lands there.
+            let starting = slot.session.get().is_some_and(|s| s.starting());
             if slot.warm > 0 {
                 let window = slot.warm_window.unwrap_or(HELD);
                 slot.session.get().cloned().map(|s| (s, window))
             } else {
-                if !live {
+                if !live && !starting {
                     sessions.remove(agent);
                     return;
                 }

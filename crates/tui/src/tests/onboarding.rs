@@ -229,7 +229,7 @@ fn welcome_shows_readiness_and_asks_about_reports() {
         "{drawn}"
     );
     assert!(
-        drawn.contains("amux sends usage counts to help improve it, never your code or chats."),
+        drawn.contains("amux sends usage counts, never your chats, code, or file names. Turn them off in Settings."),
         "{drawn}"
     );
     press(&mut scene, KeyCode::Char(' '));
@@ -1020,28 +1020,72 @@ fn home_offers_to_finish_setting_up_and_takes_the_settings_key() {
 fn the_picker_offers_the_hosts_folders_in_its_order() {
     let mut setup = crate::setup::Setup::defaults("/src/here", b"desk");
     // As the host's entry lists them: repositories, then recent folders.
-    let offered: Vec<String> = ["/src/app", "/src/lib", "/src/recent"]
-        .map(String::from)
-        .to_vec();
+    let offered = [
+        ("/src/app", true),
+        ("/src/lib", true),
+        ("/src/recent", false),
+    ]
+    .map(|(path, pinned)| crate::setup::OfferedFolder {
+        path: path.to_owned(),
+        pinned,
+    });
+    let paths = |setup: &crate::setup::Setup| -> Vec<String> {
+        let choices = setup.folder_choices();
+        choices.into_iter().map(|(path, _)| path).collect()
+    };
     assert!(!setup.holds_folders(b"desk", &offered));
     setup.take_folders(b"desk", &offered);
     assert!(setup.holds_folders(b"desk", &offered));
     assert_eq!(
-        setup.folder_choices(),
+        paths(&setup),
         ["/src/here", "/src/app", "/src/lib", "/src/recent"],
         "the folder the client started in, then the host's folders"
     );
     // A folder the host lists keeps its place among the others.
     setup.pick(crate::setup::Item::Folder, "/src/lib");
-    assert_eq!(
-        setup.folder_choices(),
-        ["/src/app", "/src/lib", "/src/recent"]
-    );
+    assert_eq!(paths(&setup), ["/src/app", "/src/lib", "/src/recent"]);
     // On another host the folder is the first that host offers.
     setup.pick(crate::setup::Item::Host, "6c6170746f70");
     assert!(!setup.holds_folders(b"laptop", &offered));
     setup.take_folders(b"laptop", &offered);
     assert_eq!(setup.folder, "/src/app");
+}
+
+/// Ctrl+X in the folder list takes the one under the pointer off it: a
+/// recent folder is removed, a repository let go, and the folder the client
+/// started in, which the host does not offer, is neither.
+#[test]
+fn ctrl_x_takes_a_folder_off_the_list() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    use crate::setup::{Item, Pick, Picker, Setup};
+    let mut setup = Setup::defaults("/src/here", b"desk");
+    setup.take_folders(
+        b"desk",
+        &[("/src/app", true), ("/src/recent", false)].map(|(path, pinned)| {
+            crate::setup::OfferedFolder {
+                path: path.to_owned(),
+                pinned,
+            }
+        }),
+    );
+    let choices = setup.choices(Item::Folder, &ui_state::FleetState::default());
+    let mut picker = Picker::new(Item::Folder, "Folder", choices, true);
+    let ctrl_x = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL);
+    let hinted = |picker: &Picker| picker.hints().contains(&("ctrl+x", "remove"));
+    assert!(!hinted(&picker));
+    assert_eq!(picker.key(ctrl_x), Pick::None);
+    for (folder, pinned) in [("/src/app", true), ("/src/recent", false)] {
+        picker.key(KeyCode::Down.into());
+        assert!(hinted(&picker));
+        assert_eq!(
+            picker.key(ctrl_x),
+            Pick::Remove {
+                folder: folder.to_owned(),
+                pinned
+            }
+        );
+    }
 }
 
 #[test]

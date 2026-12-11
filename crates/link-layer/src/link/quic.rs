@@ -254,6 +254,7 @@ impl LinkEndpoint {
     }
 
     pub fn close(&self, code: quinn::VarInt, reason: &[u8]) {
+        self.socket.close();
         self.endpoint.close(code, reason);
     }
 }

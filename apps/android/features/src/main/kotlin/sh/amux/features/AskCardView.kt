@@ -716,11 +716,13 @@ internal fun AskSubjectBox(
 
 @Composable
 internal fun AskWhyText(text: String) {
-    Text(
-        text = text,
-        style = AmuxTheme.typography.detail,
-        color = AmuxTheme.colors.inkMuted,
-    )
+    SelectionContainer {
+        Text(
+            text = text,
+            style = AmuxTheme.typography.detail,
+            color = AmuxTheme.colors.inkMuted,
+        )
+    }
 }
 
 @Composable

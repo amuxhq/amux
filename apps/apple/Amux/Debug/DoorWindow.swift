@@ -63,18 +63,26 @@ enum DoorWindow {
     /// actually is once it has been laid out.
     @MainActor
     static func textInput(in view: UIView) -> (any UIKeyInput & UIResponder)? {
-        if let input = view as? (any UIKeyInput & UIResponder) { return input }
+        if let input = view as? (any UIKeyInput & UIResponder), writable(view) { return input }
         for subview in view.subviews {
             if let found = textInput(in: subview) { return found }
         }
         return nil
     }
 
+    /// Whether a view takes typing. Words that can be selected are a text
+    /// input too, one that is not editable.
+    @MainActor
+    private static func writable(_ view: UIView) -> Bool {
+        guard view is any UIKeyInput else { return false }
+        return (view as? any UITextInput)?.isEditable ?? true
+    }
+
     /// Every text input in a view, in the order they are drawn.
     @MainActor
     static func allTextViews(in view: UIView) -> [UIView] {
         var found: [UIView] = []
-        if view is any UIKeyInput { found.append(view) }
+        if writable(view) { found.append(view) }
         for subview in view.subviews { found += allTextViews(in: subview) }
         return found
     }

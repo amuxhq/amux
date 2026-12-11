@@ -317,24 +317,9 @@ pub fn chat_agents(state: &SessionState, fleet: &FleetState) -> ChatAgents {
     }
 }
 
-/// Each agent the held rows open, once, oldest call first: what
-/// [`live_state`] sums for a client that holds the session apart from the
-/// fleet, as home does.
-pub(crate) fn opened_agents(state: &SessionState) -> Vec<Vec<u8>> {
-    let mut seen = HashSet::new();
-    state
-        .transcript()
-        .iter()
-        .filter_map(|held| ui_state::opens(&held.body))
-        .filter(|agent| seen.insert(*agent))
-        .map(<[u8]>::to_vec)
-        .collect()
-}
-
 /// How those of `opened` still at work or waiting on the person stand, by
-/// their fleet rows: [`ChatAgents::live`], and what home says of a parent
-/// that waits on them, so the two agree. An agent the fleet does not hold
-/// is left out.
+/// their fleet rows: [`ChatAgents::live`]. An agent the fleet does not
+/// hold is left out.
 pub(crate) fn live_state<'a>(
     fleet: &FleetState,
     opened: impl IntoIterator<Item = &'a [u8]>,

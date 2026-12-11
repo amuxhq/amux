@@ -43,7 +43,6 @@ import sh.amux.uiview.PreviewTarget
 import sh.amux.appvalues.SignInAnswer
 import sh.amux.appvalues.SignInOfferOutcome
 import sh.amux.appvalues.SignInOfferView
-import sh.amux.appvalues.FirstTrouble
 
 /**
  * A balanced viewer lease on an open [ChatModel] in [StoreBundle].
@@ -128,10 +127,6 @@ class StoreBundle(
         fleet.actions = object : FleetActions {
             override fun filterFleet(filter: FleetFilter) {
                 profile?.filter(filter)
-            }
-
-            override fun toggleFamily(head: AgentKey) {
-                this@StoreBundle.toggleFamily(head)
             }
 
             override suspend fun pin(agent: AgentKey): Result<Unit> =
@@ -270,10 +265,6 @@ class StoreBundle(
 
     fun filterFleet(filter: FleetFilter) {
         fleet.setFilter(filter)
-    }
-
-    fun toggleFamily(head: AgentKey) {
-        profile?.toggleFamily(head)
     }
 
     // --- Chats -------------------------------------------------------------
@@ -420,19 +411,16 @@ class StoreBundle(
     }
 
     /**
-     * Says in [agent]'s chat why its first message did not plainly go: the
-     * message waits in its composer, kept there as the agent started.
+     * Waits for [made] to say whether [agent], whose chat is open meanwhile,
+     * was made by its host. If not, its chat goes and [refused] is called.
+     * The wait runs on the bundle's scope, so the screen that started the
+     * agent can go.
      */
-    suspend fun firstMessageTrouble(agent: AgentKey, trouble: FirstTrouble) {
-        val lease = try {
-            acquireChat(agent)
-        } catch (_: RuntimeFailure) {
-            return
-        }
-        try {
-            lease.model.firstMessage(trouble)
-        } finally {
-            lease.release()
+    fun awaitStart(agent: AgentKey, made: suspend (AgentKey) -> Boolean, refused: () -> Unit) {
+        scope.launch {
+            if (made(agent)) return@launch
+            evictCachedChat(agent)
+            refused()
         }
     }
 

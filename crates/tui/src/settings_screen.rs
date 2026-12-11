@@ -582,7 +582,10 @@ impl SettingsScreen {
                     "On battery it stays awake only while an agent works.".to_owned(),
                     theme.faint(),
                 )],
-                Row::Telemetry => vec![("Never your code or chats.".to_owned(), theme.faint())],
+                Row::Telemetry => vec![(
+                    "Counts and choices. Never your chats, code, or file names.".to_owned(),
+                    theme.faint(),
+                )],
                 Row::Experiment(at) => {
                     let experiment = &self.settings.experiments[at];
                     let mut said = vec![(experiment.description.clone(), theme.faint())];

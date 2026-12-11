@@ -118,7 +118,8 @@ fn home_leads_with_what_needs_you_and_folds_the_settled() {
     let heading = row_of(&screen, "Needs you 1");
     let planner = row_of(&screen, "planner");
     assert!(heading < planner, "{screen}");
-    assert!(screen.contains("↳ worker"), "{screen}");
+    // The child that needs you is the planner's business, not a row.
+    assert!(!screen.contains("worker"), "{screen}");
     assert!(
         row_of(&screen, "alpha") < row_of(&screen, "beta"),
         "{screen}"
@@ -143,14 +144,9 @@ fn home_keeps_its_order_while_agents_stream_and_moves_one_whose_turn_ended() {
         agent: b"w2".to_vec(),
     };
     let step = |subject: &str| ui_view::SessionLine {
-        step: Some(ui_view::ActivityLine {
-            activity: ui_state::Activity {
-                kind: ui_state::ActivityKind::Running { key: "call".into() },
-                since_ms: 0,
-                turn_since_ms: 0,
-            },
-            step: Some(subject.to_owned()),
-            subagents: None,
+        step: Some(ui_view::LastStep {
+            words: subject.to_owned(),
+            code: true,
         }),
         ..Default::default()
     };
@@ -887,13 +883,26 @@ fn a_new_agent_asks_for_a_new_worktree_and_shows_why_a_start_failed() {
         panic!("{effects:?}");
     };
     assert!(setup.request(b"id".to_vec(), None).new_workspace);
-    assert!(home.start_failed(refused.to_owned()));
+    // What was sent and left unsent in its chat meanwhile comes back after
+    // the words it started with.
+    let later = ["then test it", "and"].map(|text| wire::Draft {
+        text: text.to_owned(),
+        ..Default::default()
+    });
+    assert!(home.start_failed(refused.to_owned(), later));
     let screen = home_screen(&mut home, &fleet, theme());
     assert!(
         screen.contains("Could not start the agent: starting in a new worktree:"),
         "{screen}"
     );
-    assert!(screen.contains("fix it"), "{screen}");
+    let lines: Vec<usize> = ["fix it", "then test it", "and "]
+        .iter()
+        .map(|words| {
+            let at = screen.lines().position(|line| line.contains(words));
+            at.unwrap_or_else(|| panic!("{words}: {screen}"))
+        })
+        .collect();
+    assert!(lines.is_sorted(), "in the order written: {screen}");
     // Started again, the old reason goes; off again, the request asks for
     // none.
     home.key(&fleet, ctrl_s);
@@ -905,9 +914,17 @@ fn a_new_agent_asks_for_a_new_worktree_and_shows_why_a_start_failed() {
     assert!(!setup.request(b"id".to_vec(), None).new_workspace);
     let screen = home_screen(&mut home, &fleet, theme());
     assert!(!screen.contains("Could not start"), "{screen}");
-    // Left meanwhile, the draft has nowhere to say it.
+    // Left meanwhile, the draft has nowhere to say it, and what was written
+    // since waits in it all the same.
     home.key(&fleet, key(KeyCode::Esc));
-    assert!(!home.start_failed(refused.to_owned()));
+    let last = wire::Draft {
+        text: "and ship it".to_owned(),
+        ..Default::default()
+    };
+    assert!(!home.start_failed(refused.to_owned(), [last]));
+    home.key(&fleet, key(KeyCode::Char('n')));
+    let screen = home_screen(&mut home, &fleet, theme());
+    assert!(screen.contains("and ship it"), "{screen}");
 }
 
 #[test]

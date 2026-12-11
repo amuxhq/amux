@@ -9,7 +9,7 @@
                                                                                 │   cargo watch -x 'test…  Stopping…
                                                                                 │
                                                                                 │
-                                                                                │   ▾ Changes 4 ────────────────────
+                                                                                │   ▾ Changes 4 since main ─────────
                                                                                 │
                                                                                 │   README.md                     +2
                                                                                 │

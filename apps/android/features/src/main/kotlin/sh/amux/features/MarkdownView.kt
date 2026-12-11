@@ -286,6 +286,18 @@ fun rememberInlineRuns(
 }
 
 /**
+ * Inline runs in their faces with nothing in them to open: words inside a
+ * control, whose tap is the control's, or on a card that opens nothing.
+ */
+@Composable
+internal fun rememberInlineWords(runs: List<InlineRun>, workingNote: Boolean = false): AnnotatedString {
+    val colors = AmuxTheme.colors
+    return remember(runs, colors, workingNote) {
+        buildInlineAnnotatedString(runs.map { it.copy(link = null, file = null) }, colors, workingNote)
+    }
+}
+
+/**
  * Converts inline runs into a Compose [AnnotatedString]. A link is
  * underlined and coloured only when the phone will open it, and a file
  * marked only with an [onOpenFile] to open it; any other target stays as its

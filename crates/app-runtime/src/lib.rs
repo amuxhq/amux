@@ -20,7 +20,7 @@ mod previews;
 mod review;
 #[cfg(test)]
 mod schedules;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -37,9 +37,7 @@ pub use ui_runtime::{CHAT_CAP, OpenError};
 use ui_runtime::{Fleet, Window};
 use ui_state::AgentKey;
 use ui_view::{FamilyHeader, FleetCard, FleetView, Repository, SettleWarning};
-use values::{
-    AgentAct, Directories, Directory, FirstTrouble, HostProvider, NewAgent, StartedAgent,
-};
+use values::{AgentAct, Directories, Directory, HostProvider, NewAgent, StartOutcome};
 pub use values::{FleetDelta, HostView};
 use wire::{DumpRequest, Filing};
 
@@ -63,8 +61,6 @@ pub struct AppRuntime {
     fleet_changes: Arc<Coalescer<AgentKey>>,
     fleet_watcher: JoinHandle<()>,
     next_chat: AtomicU64,
-    /// The family roots whose members home lists under them, by agent id.
-    expanded: Mutex<HashSet<Vec<u8>>>,
     /// What home's list is narrowed to.
     filter: Mutex<ui_view::FleetFilter>,
     /// The hosts the app is still dialling since it last came to the
@@ -74,6 +70,9 @@ pub struct AppRuntime {
     /// The view and hosts the host was last handed; None until it opens on
     /// the fleet, and no delta is computed before.
     fleet_sent: Mutex<Option<(FleetView, Vec<HostView>)>>,
+    /// The starts under way, by the key each agent's chat opens on, with
+    /// what each asked for: the answer to a refused one carries it back.
+    starts: Mutex<HashMap<AgentKey, (ui_runtime::Start, NewAgent)>>,
     /// The previews open on this profile, each with its proxy.
     previews: previews::Previews,
 }
@@ -101,10 +100,10 @@ impl AppRuntime {
             fleet_changes,
             fleet_watcher,
             next_chat: AtomicU64::new(1),
-            expanded: Mutex::new(HashSet::new()),
             filter: Mutex::new(ui_view::FleetFilter::default()),
             dialling: Mutex::new(HashSet::new()),
             fleet_sent: Mutex::new(None),
+            starts: Mutex::default(),
             previews: previews::Previews::default(),
         })
     }
@@ -150,15 +149,6 @@ impl AppRuntime {
         Ok(chat)
     }
 
-    /// Lists a family's members under its root, by the root's agent id,
-    /// or folds them away again.
-    pub fn toggle_family(&self, root: &[u8]) {
-        let mut expanded = self.expanded.lock().unwrap();
-        if !expanded.remove(root) {
-            expanded.insert(root.to_vec());
-        }
-    }
-
     /// Narrows home's list to what `filter` keeps.
     pub fn set_filter(&self, filter: ui_view::FleetFilter) {
         *self.filter.lock().unwrap() = filter;
@@ -170,11 +160,9 @@ impl AppRuntime {
         *self.dialling.lock().unwrap() = hosts.into_iter().collect();
     }
 
-    /// Home's sections: families under their roots, expanded where the
-    /// person listed their members, each row with its second line, listing
-    /// the agents the filter keeps.
+    /// Home's sections: each family by its head, with its second line,
+    /// listing the agents the filter keeps.
     pub fn fleet_view(&self) -> FleetView {
-        let expand = self.expanded.lock().unwrap().clone();
         let filter = self.filter.lock().unwrap().clone();
         // Each session is read on its own, before the fleet is.
         let lines = self
@@ -190,7 +178,7 @@ impl AppRuntime {
             })
             .collect();
         let fleet = self.fleet.state();
-        ui_view::fleet_view(&fleet, &self.local_host, &lines, &expand, &|agent| {
+        ui_view::fleet_view(&fleet, &self.local_host, &lines, &|agent| {
             filter.keeps(&fleet, &self.local_host, agent)
         })
     }
@@ -326,14 +314,17 @@ impl AppRuntime {
         (delta.view.is_some() || delta.hosts.is_some()).then_some(delta)
     }
 
-    /// Starts an agent on a host and returns it as the fleet names it: an
-    /// agent of the program the person picked, which the host starts as it
-    /// starts that program. What is not picked is the host's remembered
-    /// pick, else the program's own default. Its first message goes with it
-    /// (see [`ui_runtime::Fleet::start`]); what of the message could not go
-    /// is the agent's draft by the time this returns, and the result says
-    /// why.
-    pub async fn create_agent(&self, agent: &NewAgent) -> Result<StartedAgent, RpcError> {
+    /// Starts an agent on a host: an agent of the program the person
+    /// picked, which the host starts as it starts that program. What is not
+    /// picked is the host's remembered pick, else the program's own
+    /// default. Its first message goes with it (see
+    /// [`ui_runtime::Fleet::start`]).
+    ///
+    /// Answers at once with the key the agent is made under: its chat opens
+    /// on it with [`AppRuntime::open_chat`] like any other, the first
+    /// message drawn as sent, before the host has made the agent. What the
+    /// host answered comes from [`AppRuntime::start_answer`].
+    pub fn start_agent(&self, agent: NewAgent) -> AgentKey {
         let chosen = ui_view::NewAgentChoices {
             model: agent.model.clone(),
             effort: agent.effort.clone(),
@@ -350,20 +341,32 @@ impl AppRuntime {
             remember_effort: agent.effort.is_some(),
             ..ui_view::create_request(&agent.provider, &chosen)
         };
-        let started = self
+        let start = self
             .fleet
-            .start(&agent.host_id, request, first_message(agent))
-            .await?;
-        Ok(StartedAgent {
-            agent: ui_state::agent_key(&started.agent),
-            trouble: started.trouble.map(|trouble| match trouble {
-                ui_runtime::FirstTrouble::NotStored { name, why } => {
-                    FirstTrouble::NotStored { name, why }
-                }
-                ui_runtime::FirstTrouble::Rejected(refusal) => FirstTrouble::Rejected(refusal),
-                ui_runtime::FirstTrouble::NotConfirmed => FirstTrouble::NotConfirmed,
-                ui_runtime::FirstTrouble::Failed(why) => FirstTrouble::Failed(why),
-            }),
+            .start(&agent.host_id, request, first_message(&agent));
+        let key = start.key.clone();
+        self.starts
+            .lock()
+            .unwrap()
+            .insert(key.clone(), (start, agent));
+        key
+    }
+
+    /// What the host answered the start of `agent`, once it has: made, or
+    /// refused with what was asked for, for the new-agent screen to bring
+    /// back, its message followed by everything written in the agent's chat
+    /// meanwhile, sent or not. None for a key no start answers.
+    pub async fn start_answer(&self, agent: &AgentKey) -> Option<StartOutcome> {
+        let (start, asked) = self.starts.lock().unwrap().remove(agent)?;
+        Some(match start.answered().await {
+            Ok(_) => StartOutcome::Started {
+                agent: agent.clone(),
+            },
+            Err(why) => StartOutcome::Refused {
+                agent: agent.clone(),
+                reason: why.error.to_string(),
+                asked: followed_by(asked, why.sent.into_iter().chain(why.unsent)),
+            },
         })
     }
 
@@ -435,6 +438,12 @@ impl AppRuntime {
         pinned: bool,
     ) -> Result<(), RpcError> {
         self.client.host(host_id).pin_folder(path, pinned).await
+    }
+
+    /// Takes a folder off the recent ones a host offers, until an agent
+    /// starts there again. The host's entry says the change.
+    pub async fn remove_folder(&self, host_id: &[u8], path: &str) -> Result<(), RpcError> {
+        self.client.host(host_id).remove_folder(path).await
     }
 
     /// What a delete's confirmation says of the workspace that goes with
@@ -590,12 +599,31 @@ async fn watch_fleet(fleet: Weak<Fleet>, changes: Arc<Coalescer<AgentKey>>) {
     }
 }
 
+/// What was asked for, its first message followed by what the person wrote
+/// after it.
+fn followed_by(mut asked: NewAgent, later: impl Iterator<Item = wire::Draft>) -> NewAgent {
+    let mut later = later.peekable();
+    if later.peek().is_some() {
+        let first = asked.first.take().map(|first| {
+            let (text, attachments) = first.to_prompt();
+            wire::Draft { text, attachments }
+        });
+        let written = ui_runtime::joined(first.into_iter().chain(later));
+        asked.first = Some(values::Draft::kept(&written));
+    }
+    asked
+}
+
 /// A new agent's first message as the shared start takes it: its words with
 /// each attachment marked among them, and the bytes of each file it names.
 /// A file the message no longer names is left behind.
 fn first_message(agent: &NewAgent) -> ui_runtime::FirstMessage {
+    let input_id = ui_runtime::inputs::input_id();
     let Some(first) = &agent.first else {
-        return ui_runtime::FirstMessage::default();
+        return ui_runtime::FirstMessage {
+            input_id,
+            ..ui_runtime::FirstMessage::default()
+        };
     };
     let (text, attachments) = first.to_prompt();
     let files = attachments
@@ -612,8 +640,69 @@ fn first_message(agent: &NewAgent) -> ui_runtime::FirstMessage {
         })
         .collect();
     ui_runtime::FirstMessage {
+        input_id,
         text,
         attachments,
         files,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use values::{Draft, DraftAttachment, DraftPart};
+
+    use super::*;
+
+    /// What a refused start hands back holds everything the person wrote:
+    /// the first message with its picture, then what they sent and left
+    /// unsent after it, each on its own line.
+    #[test]
+    fn a_refused_start_hands_back_everything_written_in_order() {
+        let shot = DraftAttachment::Image(wire::BlobRef {
+            hash: vec![1],
+            name: "shot.png".into(),
+            mime: "image/png".into(),
+            size: 3,
+        });
+        let first = Draft {
+            parts: vec![
+                DraftPart::Text("look ".into()),
+                DraftPart::Attachment(shot.clone()),
+            ],
+        };
+        let asked = NewAgent {
+            host_id: vec![1].into(),
+            provider: "claude".into(),
+            folder: "/src".into(),
+            name: String::new(),
+            model: None,
+            effort: None,
+            permission: None,
+            mode: None,
+            new_worktree: false,
+            first: Some(first.clone()),
+            files: Vec::new(),
+        };
+        let later = ["and then", "and last"].map(|text| wire::Draft {
+            text: text.into(),
+            ..Default::default()
+        });
+        let back = followed_by(asked.clone(), later.clone().into_iter());
+        assert_eq!(
+            back.first.unwrap().parts,
+            [
+                DraftPart::Text("look ".into()),
+                DraftPart::Attachment(shot),
+                DraftPart::Text("\nand then\nand last".into()),
+            ]
+        );
+        let back = followed_by(asked.clone(), std::iter::empty());
+        assert_eq!(back.first, Some(first), "as it was with nothing after it");
+        let wordless = NewAgent {
+            first: None,
+            ..asked
+        };
+        let back = followed_by(wordless, later.into_iter());
+        assert_eq!(back.first, Some(Draft::words("and then\nand last")));
     }
 }

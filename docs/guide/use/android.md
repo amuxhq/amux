@@ -52,8 +52,8 @@ or a device name) to narrow the list.
 Agents that are working are left out of the list until they finish, since
 there's nothing to do for them yet. **Working 3** at the top right says how
 many there are; tap it to list them too, and tap it again to hide them. The
-app remembers your choice. Pinned agents, the one you have open, ones that
-speak for a subagent that needs you, and search results always show.
+app remembers your choice. Pinned agents, the one you have open, ones with
+a subagent that needs you, and search results always show.
 
 Cards above the list offer things to do, such as pairing a device it found
 or turning on notifications, or say something is wrong, such as a device
@@ -70,7 +70,9 @@ Tap **New Agent** at the bottom right to start an agent. Pick the device and
 the folder (your repositories come first, then folders your agents used lately,
 then ones you used with Claude Code or Codex, or type a path). Tap the pin
 beside a folder to keep it among that device's repositories, or tap it again
-to remove it. Then tap **Agent** to pick Claude or Codex, and pick its model,
+to remove it. To clear a folder you no longer want to see, touch and hold it and
+choose **Remove from Recent**; it comes back the next time an agent starts
+there. Then tap **Agent** to pick Claude or Codex, and pick its model,
 effort and permission. Turn on
 **New worktree** to give the agent a worktree of its own, made from the folder's
 repository, so it can work without touching your checkout. The device says
@@ -96,7 +98,9 @@ Tap an agent to open its chat.
   with **Show all** to read the rest. Tapping an image or file opens or shares it.
 - **Agent settings:** the model chip under the message box changes the
   agent's model, effort, permission or mode, wherever that agent allows it.
-  Planning is a mode, beside the permission: for Claude and Antigravity,
+  The newest version of each model is listed first, with the agent's own
+  default marked **Default**; older versions the agent still offers are under
+  **Older models**. Planning is a mode, beside the permission: for Claude and Antigravity,
   picking a permission while the agent plans stops planning, and switching
   planning off goes back to the permission it planned under.
 - **Finished turns:** each finished turn folds to your message, any messages
@@ -154,9 +158,8 @@ Tap an agent to open its chat.
   chat folds them into one line, such as **4 subagents** with how many are
   running, waiting on you or done. Tap it to list them, and tap one to open
   its chat. A helper's chat has no message box, since only the agent that
-  started it can talk to it, but it has **Stop** while it runs. In the
-  Agents list the helpers sit under the agent that started them, by their
-  titles. See
+  started it can talk to it, but it has **Stop** while it runs. The
+  Agents list shows only the agent that started them. See
   [Agents working together](agents-working-together.md#claudes-and-codexs-own-subagents).
 
 If you lose the connection, the chat says so (for example

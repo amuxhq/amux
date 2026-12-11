@@ -9,16 +9,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
-/// Puts text on the system clipboard.
-///
-/// The clipboard is the system's and not this app's, so it is reached from
-/// here rather than from a screen: a screen that touched UIKit would be a
-/// screen that could not be photographed or replayed away from a device.
-@MainActor
-private func copy(_ text: String) {
-    UIPasteboard.general.string = text
-}
-
 /// What the shell cannot do for itself and hands back to whoever assembled the
 /// app: anything that reaches the cloud, the store or another account.
 public enum ShellAction: Equatable, Sendable {
@@ -157,6 +147,13 @@ public struct Shell: View {
     /// the capture; the shell only knows where the row that asks for it is.
     private let report: @MainActor () -> Void
     private let actions: @MainActor (ShellAction) -> Void
+    /// The new agent's first message, held here rather than in its sheet:
+    /// the sheet goes as the person sends.
+    @State private var firstMessage = NewAgentMessage()
+    /// `firstMessage` went with an agent: the next starts from an empty one.
+    @State private var firstSent = false
+    /// The sheet is coming back over a refused start, its choices kept.
+    @State private var returningToStart = false
     @Environment(\.scenePhase) private var scenePhase
 
     public init(
@@ -253,9 +250,34 @@ public struct Shell: View {
         }
         // Starting an agent is raised over whatever tab asked for it, the way
         // a new message is: the list stays beneath, and Cancel puts it away.
-        .sheet(isPresented: $router.composing) {
-            NewAgentPage(router: self.router, stores: stores)
-                .surface()
+        .sheet(isPresented: $router.composing, onDismiss: {
+            // Cleared once the sheet is down, so it does not go empty on its
+            // way out.
+            if firstSent { firstMessage = NewAgentMessage() }
+            firstSent = false
+        }) {
+            NewAgentPage(
+                router: self.router, stores: stores, first: firstMessage, returning: $returningToStart
+            ) {
+                firstSent = true
+            }
+            .surface()
+        }
+        // The host did not make the agent: its chat goes, and the sheet
+        // comes back as it was sent, with why, unless the person is already
+        // writing to the next one.
+        .onChange(of: stores.newAgent.refused) { _, refused in
+            guard let refused else { return }
+            router.close(.conversation(refused.agent))
+            if firstSent || firstMessage.message.parts.isEmpty {
+                firstMessage = NewAgentMessage(of: refused.asked)
+                firstSent = false
+                stores.bringBack(refused)
+            }
+            if !router.composing {
+                returningToStart = true
+                router.composing = true
+            }
         }
         // Pairing is a short task with an end, so it is raised the same way.
         // Putting it away by hand ends it; stepping aside for a subscription
@@ -669,15 +691,18 @@ private struct ChatPage: View {
     private func read() -> Standing {
         let row = stores.fleet.row(agent)
         let host = stores.fleet.host(agent.hostId)
-        let name = row?.name ?? model?.frame?.name ?? agent.description
+        // An agent still being made has no name yet anywhere.
+        let unlisted = model?.frame.map { $0.name.isEmpty ? String(localized: "New agent") : $0.name }
+        let name = row?.name ?? unlisted ?? agent.description
         // The card counts what a close cuts on hosts this phone cannot see; a
-        // folded family's member has one though home lists no row for it.
+        // subagent has one though home lists no row for it.
         let card = row?.card ?? stores.profile?.card(agent)
         let subject = ChatSubject(
             name: name.isEmpty ? agent.description : name,
             host: host?.name ?? row?.hostName ?? "",
-            directory: row?.workingDirectory ?? "",
-            branch: row?.branch,
+            directory: row?.workingDirectory ?? card?.folder ?? "",
+            cardPlace: card?.placeAndDevice ?? "",
+            branch: card?.branch,
             reach: host?.reach ?? row?.hostReach ?? .offline(.plain),
             connecting: host?.group == .connecting,
             descendants: Int(card?.descendants ?? 0),
@@ -712,7 +737,6 @@ private struct ChatPage: View {
                     router.close(.conversation(agent))
                 }
             }
-        case .copyAddress: copy(subject.address)
         case .open(let other): router.open(.conversation(other))
         case .openFile(let link): router.open(Route.opening(link, of: agent))
         case .openWeb(let url):
@@ -799,7 +823,6 @@ private struct AgentsTab: View {
             // The one place the list is allowed to regroup. Data arriving
             // never reorders what a thumb is already travelling towards.
             case .refresh: stores.fleet.refreshOrder(now: stores.now())
-            case .toggleFamily(let head): stores.toggleFamily(head)
             case .filter(let filter): stores.filterFleet(filter)
             case .lookOnNetwork: actions(.lookOnNetwork)
             }
@@ -913,8 +936,12 @@ private struct NewAgentPage: View {
     @Environment(\.design) private var design
     let router: Router
     let stores: StoreBundle
-    /// The agent's first message, held here until the agent exists.
-    @State private var first = NewAgentMessage()
+    /// The agent's first message, held by the shell until the agent exists.
+    let first: NewAgentMessage
+    /// Back over a refused start: the choices and the reason stay.
+    @Binding var returning: Bool
+    /// `first` went with an agent.
+    let sent: () -> Void
     @State private var field = DraftFieldHandle()
     @State private var picking: AttachChoice?
     @State private var photo: PhotosPickerItem?
@@ -929,14 +956,17 @@ private struct NewAgentPage: View {
                 case .point(let host): stores.point(at: host)
                 case .search: stores.searchDirectories()
                 case .pin(let directory, let on): stores.pin(directory, on)
+                case .remove(let directory): stores.remove(directory)
                 case .attach(let choice): picking = choice
-                // Starting is the one thing on this screen that leaves the
-                // phone. Leaving is what the confirmation below does, when the
-                // machine says the agent exists — a screen that left on the
-                // press would be claiming something it has not been told.
-                // The first message goes with the agent from here, so
-                // closing the sheet while it starts loses nothing.
-                case .start: stores.startAgent(first: first.message, files: first.files)
+                // The conversation opens on the press, the first message
+                // drawn as sent while the machine makes the agent: sending
+                // reads as sent at once, as it does in a chat. A refusal
+                // brings the sheet back (the shell's onChange).
+                case .start:
+                    if let agent = stores.startAgent(first: first.message, files: first.files) {
+                        sent()
+                        router.started(agent)
+                    }
                 case .cancel: router.composing = false
                 }
             }
@@ -966,23 +996,18 @@ private struct NewAgentPage: View {
                 field.attach(picked.data, name: picked.name, mime: picked.mime, image: picked.image, to: first)
             }
         }
-        .onAppear { stores.startNewAgent(on: stores.hosts.online.first?.id) }
+        .onAppear {
+            if returning {
+                returning = false
+            } else {
+                stores.startNewAgent(on: stores.hosts.online.first?.id)
+            }
+        }
         // Opened before any machine answered, as a reopened app can be: the
         // first one to come back is chosen, as it would have been had it
         // answered sooner.
         .onChange(of: stores.hosts.online.first?.id) { _, first in
             if stores.newAgent.machine == nil, let first { stores.point(at: first) }
-        }
-        // The sheet goes and the conversation opens over the list: going
-        // back from an agent that was just started belongs at the list it
-        // joined, not at the form that made it. A first message that did
-        // not go waits in its composer, which says why.
-        .onChange(of: stores.newAgent.created) { _, started in
-            guard let started else { return }
-            router.started(started)
-            if let trouble = stores.newAgent.trouble, let chat = try? stores.chat(started) {
-                chat.firstMessage(trouble)
-            }
         }
     }
 }

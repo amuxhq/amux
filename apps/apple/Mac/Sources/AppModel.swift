@@ -45,9 +45,9 @@ final class AppModel {
             // A note says why an agent opened; another agent makes it old.
             note = nil
             showChat(place.agent, leaving: oldValue.agent)
-            // Leaving the new-agent page leaves what was typed there; an
-            // agent on its way took its first message with it.
-            if place.agent != nil, starting?.starting != true { starting = nil }
+            // Leaving the new-agent page leaves what was typed there; what
+            // was sent comes back if its host refuses it (`returned`).
+            if place.agent != nil { starting = nil }
         }
     }
     /// The open agent's chat, while one is open.
@@ -62,6 +62,8 @@ final class AppModel {
     static let keptFeeds = 6
     /// The new-agent page's store, while the page is open.
     var starting: MacNewAgent?
+    /// A start its host refused, kept until the new-agent page opens with it.
+    @ObservationIgnored private var returned: RefusedStart?
     /// The installation's settings, as the daemon last answered them.
     private(set) var settings: MachineSettings?
     /// Setting up the open profile.
@@ -154,12 +156,13 @@ final class AppModel {
         }
     }
 
-    /// Moves the fleet's clock on every half minute, so a row's age counts
-    /// while the window shows it.
+    /// Moves the fleet's clock on every second, so a row's age counts while
+    /// the window shows it: an age under a minute is spelled in seconds, and
+    /// a slower tick left it standing still.
     private func tickAges() {
         Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
+                try? await Task.sleep(for: .seconds(1))
                 guard let self else { return }
                 self.stores?.fleet.refreshOrder(now: Date())
             }
@@ -189,6 +192,8 @@ final class AppModel {
         chat = nil
         feed = nil
         recent = []
+        returned = nil
+        starting = nil
         for page in pages.values { page.close() }
         pages = [:]
         pageAgents = [:]
@@ -311,6 +316,8 @@ final class AppModel {
     /// session stays open a while, so going back to it is instant.
     private func showChat(_ agent: AgentKey?, leaving old: AgentKey?) {
         if let old { stores?.leave(old) }
+        // A kept chat must not come back with its attachment preview open.
+        chat?.previewed = nil
         chat = nil
         feed = nil
         guard let agent, let stores else { return }
@@ -353,7 +360,7 @@ final class AppModel {
         guard let card = profile?.card(agent) else {
             return nil
         }
-        return FleetRow(card: card, depth: 1, expanded: false, secondLine: .blank, loud: nil)
+        return FleetRow(card: card, secondLine: .blank, memberAsks: false)
     }
 
     /// The head of the family an agent is in: its eldest ancestor this Mac
@@ -376,11 +383,21 @@ final class AppModel {
     }
 
     /// Readies the new-agent page's store, once per visit: its host's
-    /// folders and offers are asked for as it opens.
+    /// folders and offers are asked for as it opens. After a refused start it
+    /// opens as that was sent, with why.
     func prepareNewAgent() {
         guard starting == nil, let stores else { return }
         stores.startNewAgent(on: stores.hosts.local?.id)
-        starting = MacNewAgent(stores: stores)
+        let page = MacNewAgent(stores: stores)
+        // Its agent's chat opens as it is sent, the first message drawn as
+        // sent while the host makes the agent.
+        page.sent = { [weak self] in self?.openChat($0) }
+        if let refused = returned {
+            returned = nil
+            stores.bringBack(refused)
+            page.bringBack(refused.asked)
+        }
+        starting = page
     }
 
     /// Whether the agent open now has tools to show.
@@ -483,16 +500,21 @@ final class AppModel {
         place.agent = agent
     }
 
-    /// The new-agent page's agent started: its chat opens, unless the person
-    /// has gone to another meanwhile. Its first message went with it; one
-    /// that did not go waits in its composer, which says why when it opens
-    /// here.
-    func started(_ agent: AgentKey) {
-        starting = nil
-        guard place.agent == nil else { return }
-        openChat(agent)
-        if let trouble = stores?.newAgent.trouble, let chat = try? stores?.chat(agent) {
-            chat.firstMessage(trouble)
+    /// The host did not make the agent: the person is back on the page it
+    /// was sent from, with what they wrote and why. One who went elsewhere
+    /// meanwhile, or is writing to the next agent, is told, and finds it on
+    /// the page when they next open it.
+    func startFailed(_ refused: RefusedStart) {
+        recent.removeAll { $0.agent == refused.agent }
+        returned = refused
+        if place.agent == refused.agent {
+            place.agent = nil
+            prepareNewAgent()
+        } else if place.agent == nil, starting?.message.isBlank == true {
+            starting = nil
+            prepareNewAgent()
+        } else {
+            note = "Could not start the agent: \(refused.reason)"
         }
     }
 

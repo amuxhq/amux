@@ -63,13 +63,15 @@ public final class NewAgentStore {
     /// Start it in a worktree of its own, made from the folder's repository.
     public var newWorktree = false
     public private(set) var typedName: String?
-    public private(set) var starting = false
+    /// The agent this page's press started. Its chat opens as it is sent
+    /// and the page goes; a second press while it is going starts nothing.
+    private var sent: AgentKey?
+    public var starting: Bool { sent != nil }
     public private(set) var failure: String?
-    /// The agent the host started, once it confirms.
-    public private(set) var created: AgentKey?
-    /// What kept the started agent's first message from going, if anything
-    /// did; the message waits in its chat's composer.
-    public private(set) var trouble: FirstTrouble?
+    /// The start its host last refused, for the app to bring back. Another
+    /// may be on its way: a phone's sheet goes as the person sends, and
+    /// they may start a second agent before the host answers the first.
+    public private(set) var refused: RefusedStart?
 
     /// Where the fleet's agents on each host work, newest first: what the
     /// chooser offers when the host lists nothing of its own.
@@ -79,6 +81,10 @@ public final class NewAgentStore {
     /// both providers after a listing leaves the listing's answer current.
     @ObservationIgnored private var offerAsks = 0
     @ObservationIgnored private var offerAsked: [String: Int] = [:]
+    /// Each provider's preview, with the catalogue ask it was built from: a
+    /// picker reads a hovered provider's many times a draw, and building it
+    /// crosses into the runtime. A newer ask's answer builds it again.
+    @ObservationIgnored private var previews: [String: (ask: Int, view: SettingsView)] = [:]
     /// Whether the chosen machine could be reached when last told.
     @ObservationIgnored private var machineOnline: Bool?
     /// Whether the person has picked the agent since the screen opened, so
@@ -119,9 +125,9 @@ public final class NewAgentStore {
         offerAsked = [:]
         startAfresh()
         newWorktree = false
-        starting = false
+        sent = nil
         failure = nil
-        created = nil
+        refused = nil
         asked += 1
     }
 
@@ -203,13 +209,14 @@ public final class NewAgentStore {
 
     public func listed(_ result: Result<Directories, RuntimeFailure>, asked number: Int) {
         guard number == asked else { return }
-        let fallback = machine.flatMap { worked[$0] } ?? []
         // Where an agent worked last, repository or not, is what is prefilled.
-        var last = fallback.first
+        let last: Directory?
         switch result {
         case .success(let directories):
             repositories = directories.repositories
-            let lately = directories.recent.isEmpty ? fallback : directories.recent
+            // As the host says it, though it be none: its person can have
+            // taken every folder off, where the fleet's agents still are.
+            let lately = directories.recent
             last = lately.first
             // A folder that is a repository is listed once, among the repositories.
             let chosen = Set(repositories.map(\.path))
@@ -221,7 +228,8 @@ public final class NewAgentStore {
                     + directories.history.count) >= Self.limit
             listing = .ready
         case .failure:
-            recent = fallback
+            recent = machine.flatMap { worked[$0] } ?? []
+            last = recent.first
             repositories = []
             history = []
             capped = false
@@ -251,8 +259,16 @@ public final class NewAgentStore {
         }
     }
 
-    /// The host refused a pin: says why, until the next change.
-    public func pinRefused(_ why: String) {
+    /// Takes a folder off the recent ones at once, ahead of the host's entry
+    /// saying so.
+    public func removed(_ directory: Directory) {
+        recent.removeAll { $0.path == directory.path }
+        history.removeAll { $0.path == directory.path }
+    }
+
+    /// The host refused a change to its folders: says why, until the next
+    /// change.
+    public func foldersRefused(_ why: String) {
         failure = why
     }
 
@@ -326,6 +342,19 @@ public final class NewAgentStore {
         return Bridge.newAgentSettings(catalogue: catalogue, chosen: chosen)
     }
 
+    /// What `provider` would offer if it were chosen now, starting afresh
+    /// as a newly chosen agent does; the chosen one's own settings for it.
+    /// Nil until the host has said what it offers.
+    public func preview(provider candidate: String) -> SettingsView? {
+        if candidate == provider { return settings }
+        guard case .offered(let catalogue)? = offers[candidate], let ask = offerAsked[candidate] else { return nil }
+        if let kept = previews[candidate], kept.ask == ask { return kept.view }
+        let view = Bridge.newAgentSettings(
+            catalogue: catalogue, chosen: NewAgentChoices(model: nil, effort: nil, permission: nil, mode: nil))
+        previews[candidate] = (ask, view)
+        return view
+    }
+
     public func choose(_ pick: NewAgentPick) {
         let offered = catalogue ?? Catalogue(models: [], commands: [], permissions: [], modes: [], skills: [], newAgent: nil)
         chosen = Bridge.newAgentPick(catalogue: offered, chosen: chosen, pick: pick)
@@ -389,20 +418,51 @@ public final class NewAgentStore {
             newWorktree: newWorktree)
     }
 
-    public func starts() {
-        starting = true
+    public func starts(_ agent: AgentKey) {
+        sent = agent
         failure = nil
     }
 
-    public func started(_ result: Result<StartedAgent, RuntimeFailure>) {
-        starting = false
-        switch result {
-        case .success(let started):
-            trouble = started.trouble
-            created = started.agent
-        case .failure(let refusal):
-            failure = refusal.description
-        }
+    /// Nothing was started: says why, until the next change.
+    public func notStarted(_ why: String) {
+        failure = why
+    }
+
+    /// The host refused a start, this page's or one sent before it.
+    public func refuse(_ start: RefusedStart) {
+        if sent == start.agent { sent = nil }
+        failure = start.reason
+        refused = start
+    }
+
+    /// The page as a refused start described it, on the host it named, with
+    /// why it was refused. The host's remembered picks stand where it made
+    /// none of its own.
+    public func bringBack(_ start: RefusedStart) {
+        let asked = start.asked
+        sent = nil
+        provider = asked.provider
+        providerPicked = true
+        directory = asked.folder
+        typedName = asked.name.isEmpty ? nil : asked.name
+        chosen = NewAgentChoices(
+            model: asked.model, effort: asked.effort, permission: asked.permission, mode: asked.mode)
+        newWorktree = asked.newWorktree
+        failure = start.reason
+    }
+}
+
+/// An agent its host did not make: why, and what was asked for, with the
+/// first message and its files, for New Agent to bring back.
+public struct RefusedStart: Equatable, Sendable {
+    public let agent: AgentKey
+    public let reason: String
+    public let asked: NewAgent
+
+    public init(agent: AgentKey, reason: String, asked: NewAgent) {
+        self.agent = agent
+        self.reason = reason
+        self.asked = asked
     }
 }
 

@@ -28,7 +28,7 @@ use std::collections::{HashMap, HashSet};
 
 pub(crate) use composer::resets;
 use crossterm::event::{KeyCode, KeyEvent, MouseEvent};
-use draw::{ChipSpot, ROUNDED, StopAsk, change_totals, framed, line_places, review_counter};
+use draw::{ChipSpot, ROUNDED, StopAsk, framed, line_places, review_counter};
 #[cfg(feature = "fixtures")]
 use draw::{boxed_composer, hint_line, marked_edge_in};
 use ratatui::layout::Rect;
@@ -41,7 +41,7 @@ use words::{
     native_hint, problem_words, quiet_activity, refused_command_words, settled, sign_in_notice,
     turn_hint, unchangeable_words, withdraw_effect,
 };
-pub(crate) use words::{Keys, activity_words, keys, refusal_words};
+pub(crate) use words::{Keys, keys, refusal_words};
 #[cfg(feature = "fixtures")]
 pub(crate) use words::{composer_lines, native_composer_lines, sign_in_composer_lines};
 
@@ -334,7 +334,7 @@ pub struct ChatView {
     /// Whether the agent runs on this machine; the header names its host
     /// only when it does not.
     pub local: bool,
-    /// The uncommitted changes the overview lists, as last fetched.
+    /// The changed files the overview lists, as last fetched.
     pub changes: Option<GetChangesResponse>,
     /// The row's totals when the list was last asked for. New totals mean
     /// the files changed, and it is fetched again.
@@ -783,7 +783,7 @@ impl ChatView {
         {
             return false;
         }
-        let totals = Some(change_totals(state));
+        let totals = Some(ui_view::change_totals(state));
         if self.changes_asked == totals {
             return false;
         }

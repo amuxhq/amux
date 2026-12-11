@@ -114,7 +114,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             exit: nil,
             composer: ComposerView(mode: mode, activity: activity),
             controls: ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil),
-            git: nil,
+            changes: nil,
             context: nil,
             signIn: nil,
             connection: .live,
@@ -136,7 +136,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         public var controls: ControlsSummary
         public var context: ContextView?
         public var signIn: SignInView?
-        public var git: Git?
+        public var totals: ChangeTotals?
         /// What the overview lists once it asks for the changed files.
         public var changes: Changes?
 
@@ -146,7 +146,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             frame.controls = controls
             frame.context = context
             frame.signIn = signIn
-            frame.git = git
+            frame.changes = totals
             return frame
         }
     }
@@ -155,7 +155,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         tasks: TasksView? = nil, context: ContextView? = nil, model: String? = nil,
         effort: String? = nil, mode: String? = nil, usage: UsageView? = nil,
         failedServers: [ServerView] = [], signIn: SignInView? = nil, background: UInt32? = nil,
-        git: Git? = nil, changes: Changes? = nil
+        totals: ChangeTotals? = nil, changes: Changes? = nil
     ) -> Surroundings {
         let jobs = (0..<(background ?? 0)).map {
             JobRow(step: nil, command: "job \($0 + 1)", startedAtMs: 0, kind: .shell, stop: .unavailable)
@@ -172,7 +172,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
                 effort: effort,
                 permission: mode.flatMap(Self.unusual),
                 mode: nil),
-            context: context, signIn: signIn, git: git, changes: changes)
+            context: context, signIn: signIn, totals: totals, changes: changes)
     }
 
     /// A permission by its provider value as the controls summary carries
@@ -695,7 +695,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
 
     public func fetchBlob(_ hash: [UInt8]) { lock.withLock { retried.append(hash) } }
 
-    public func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> {
+    public func openOverview() async -> Result<Overview, RuntimeFailure> {
         .success(lock.withLock {
             facts.changes = files
             return facts

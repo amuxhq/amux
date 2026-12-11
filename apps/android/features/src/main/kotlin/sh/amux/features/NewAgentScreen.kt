@@ -1,27 +1,19 @@
 package sh.amux.features
 
-import sh.amux.design.AmuxIcon
-import sh.amux.design.Icon
-import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import sh.amux.appvalues.Draft
-import sh.amux.words.EMPTY_DRAFT
-import sh.amux.wire.ByteKey
-
-import sh.amux.design.backdrop
-import sh.amux.design.ThumbTarget
-import androidx.compose.foundation.layout.heightIn
-import sh.amux.design.IconSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -29,9 +21,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,40 +34,51 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import sh.amux.design.AmuxGround
-import sh.amux.design.AmuxHairline
-import sh.amux.design.AmuxPanel
-import sh.amux.design.AmuxTheme
-import sh.amux.design.Space
-import sh.amux.wire.AgentNameProblem
 import sh.amux.appvalues.Directory
-import sh.amux.uiview.HostGroup
+import sh.amux.appvalues.Draft
 import sh.amux.appvalues.HostProvider
 import sh.amux.appvalues.HostView
+import sh.amux.design.AmuxGround
+import sh.amux.design.AmuxHairline
+import sh.amux.design.AmuxIcon
+import sh.amux.design.AmuxPanel
+import sh.amux.design.AmuxTheme
+import sh.amux.design.Icon
+import sh.amux.design.IconSize
+import sh.amux.design.Space
+import sh.amux.design.ThumbTarget
+import sh.amux.design.backdrop
+import sh.amux.uiview.HostGroup
 import sh.amux.uiview.NewAgentPick
 import sh.amux.uiview.SettingsView
+import sh.amux.wire.AgentNameProblem
+import sh.amux.wire.ByteKey
 import sh.amux.words.ChatWords
+import sh.amux.words.EMPTY_DRAFT
 import sh.amux.words.PlaceNames
 
 /** Semantic test tags for [NewAgentScreen] and its picker / browser sheets. */
@@ -81,6 +87,7 @@ object NewAgentTags {
     const val BACK: String = "new-agent.back"
     const val NO_HOSTS: String = "new-agent.no-hosts"
     const val HOST_ROW: String = "new-agent.host"
+    const val OLDER_MODELS: String = "new-agent.older-models"
     const val HOST_SHEET: String = "new-agent.host.sheet"
     const val PROVIDER_ROW: String = "new-agent.provider"
     const val DIRECTORY_ROW: String = "new-agent.directory"
@@ -119,6 +126,7 @@ object NewAgentTags {
     fun hostOption(name: String): String = "new-agent.host.$name"
     /** An agent's choice in the Agent list, by the id its host lists it by. */
     fun providerChip(provider: String): String = "new-agent.provider.$provider"
+    const val FOLDER_REMOVE = "new-agent.remove"
     fun recentChip(name: String): String = "new-agent.recent.$name"
     fun browseDirectory(name: String): String = "new-agent.repository.$name"
     fun browsePin(name: String): String = "new-agent.pin.$name"
@@ -225,6 +233,7 @@ sealed interface NewAgentAction {
     data class UpdateQuery(val query: String) : NewAgentAction
     data class UpdateTypedPath(val path: String) : NewAgentAction
     data class PinFolder(val directory: Directory, val pinned: Boolean) : NewAgentAction
+    data class RemoveFolder(val directory: Directory) : NewAgentAction
     data class PickSetting(val pick: NewAgentPick) : NewAgentAction
     data class SetNewWorktree(val enabled: Boolean) : NewAgentAction
     data class UpdateName(val name: String) : NewAgentAction
@@ -372,30 +381,34 @@ fun NewAgentScreen(
                             ) {
                                 for (dir in chips) {
                                     val chipSpoken = stringResource(R.string.new_agent_recent_spoken, dir.name)
-                                    FilterChip(
-                                        selected = false,
+                                    FolderHold(
+                                        pinned = state.isPinned(dir.path),
                                         onClick = { onAction(NewAgentAction.ChooseDirectory(dir.path)) },
-                                        label = {
+                                        onUnpin = { onAction(NewAgentAction.PinFolder(dir, pinned = false)) },
+                                        onRemove = { onAction(NewAgentAction.RemoveFolder(dir)) },
+                                    ) { held ->
+                                        Box(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .height(FilterChipDefaults.Height)
+                                                .clip(FilterChipDefaults.shape)
+                                                .background(colors.sunken)
+                                                .border(AmuxTheme.metrics.hairline, colors.hairline, FilterChipDefaults.shape)
+                                                .then(held)
+                                                .semantics { contentDescription = chipSpoken }
+                                                .testTag(NewAgentTags.recentChip(dir.name))
+                                                .padding(horizontal = Space.l),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
                                             Text(
                                                 text = dir.name,
                                                 style = AmuxTheme.typography.monoSmall,
+                                                color = colors.ink,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                        },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = colors.sunken,
-                                            labelColor = colors.ink,
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            enabled = true,
-                                            selected = false,
-                                            borderColor = colors.hairline,
-                                        ),
-                                        modifier = Modifier
-                                            .semantics { contentDescription = chipSpoken }
-                                            .testTag(NewAgentTags.recentChip(dir.name)),
-                                    )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -676,6 +689,7 @@ fun NewAgentScreen(
                 }
                 ActiveNewAgentPicker.Model -> {
                     val models = state.settings?.models.orEmpty()
+                    val defaultModel = stringResource(R.string.chat_settings_default_model)
                     ChoicePickerSheetContent(
                         title = stringResource(R.string.new_agent_model_label),
                         options = models.map { model ->
@@ -686,6 +700,8 @@ fun NewAgentScreen(
                                 current = model.current,
                                 warn = false,
                                 enabled = true,
+                                badge = if (model.default) defaultModel else null,
+                                older = model.older,
                             )
                         },
                         onSelect = { value ->
@@ -1060,6 +1076,7 @@ fun NewAgentDirectoriesContent(
                         onAction(NewAgentAction.SetBrowsing(false))
                     },
                     onTogglePin = { dir, pin -> onAction(NewAgentAction.PinFolder(dir, pin)) },
+                    onRemove = { dir -> onAction(NewAgentAction.RemoveFolder(dir)) },
                 )
             } else if (state.listing != NewAgentListingUi.Asking) {
                 Text(
@@ -1084,6 +1101,7 @@ fun NewAgentDirectoriesContent(
                         onAction(NewAgentAction.SetBrowsing(false))
                     },
                     onTogglePin = { dir, pin -> onAction(NewAgentAction.PinFolder(dir, pin)) },
+                    onRemove = { dir -> onAction(NewAgentAction.RemoveFolder(dir)) },
                 )
             }
             if (state.recent.isNotEmpty()) {
@@ -1098,6 +1116,7 @@ fun NewAgentDirectoriesContent(
                         onAction(NewAgentAction.SetBrowsing(false))
                     },
                     onTogglePin = { dir, pin -> onAction(NewAgentAction.PinFolder(dir, pin)) },
+                    onRemove = { dir -> onAction(NewAgentAction.RemoveFolder(dir)) },
                 )
             }
             if (state.history.isNotEmpty()) {
@@ -1112,6 +1131,7 @@ fun NewAgentDirectoriesContent(
                         onAction(NewAgentAction.SetBrowsing(false))
                     },
                     onTogglePin = { dir, pin -> onAction(NewAgentAction.PinFolder(dir, pin)) },
+                    onRemove = { dir -> onAction(NewAgentAction.RemoveFolder(dir)) },
                 )
             }
             if (state.listing == NewAgentListingUi.Ready &&
@@ -1197,6 +1217,64 @@ fun NewAgentDirectoriesContent(
     }
 }
 
+/**
+ * A folder that is chosen by a tap and, held, opens its one other act: off
+ * the host's recent folders, or out of its repositories where it is kept
+ * there. [content] puts the modifier it is given on what is pressed.
+ */
+@Composable
+private fun FolderHold(
+    pinned: Boolean,
+    onClick: () -> Unit,
+    onUnpin: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable (Modifier) -> Unit,
+) {
+    val colors = AmuxTheme.colors
+    var open by remember { mutableStateOf(false) }
+    val act = if (pinned) onUnpin else onRemove
+    val label = stringResource(
+        if (pinned) R.string.new_agent_browse_pin_remove else R.string.new_agent_recent_remove,
+    )
+    Box(modifier = modifier) {
+        content(
+            Modifier
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onClick,
+                    onLongClick = { open = true },
+                    onLongClickLabel = stringResource(R.string.action_more),
+                )
+                .semantics {
+                    customActions = listOf(
+                        CustomAccessibilityAction(label) {
+                            act()
+                            true
+                        },
+                    )
+                },
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = colors.raised) {
+            DropdownMenuItem(
+                text = { Text(text = label, color = colors.ink) },
+                leadingIcon = {
+                    Icon(
+                        icon = if (pinned) AmuxIcon.PinOff else AmuxIcon.X,
+                        contentDescription = null,
+                        tint = colors.inkMuted,
+                    )
+                },
+                onClick = {
+                    open = false
+                    act()
+                },
+                modifier = Modifier.testTag(NewAgentTags.FOLDER_REMOVE),
+            )
+        }
+    }
+}
+
 @Composable
 private fun DirectorySection(
     title: String,
@@ -1206,6 +1284,7 @@ private fun DirectorySection(
     isPinned: (String) -> Boolean,
     onChoose: (Directory) -> Unit,
     onTogglePin: (Directory, Boolean) -> Unit,
+    onRemove: (Directory) -> Unit,
 ) {
     val colors = AmuxTheme.colors
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -1222,47 +1301,55 @@ private fun DirectorySection(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = ThumbTarget.MinSize)
-                            .clickable(role = Role.Button) { onChoose(dir) }
-                            .padding(start = Space.l, end = Space.s, top = Space.s, bottom = Space.s)
-                            .semantics {
-                                contentDescription = dir.path
-                                selected = chosen
-                            }
-                            .testTag(NewAgentTags.browseDirectory(dir.name)),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Space.m),
-                    ) {
-                        Icon(
-                            icon = if (isRecent) AmuxIcon.Clock else AmuxIcon.Folder,
-                            contentDescription = null,
-                            tint = colors.inkFaint,
-                            modifier = Modifier.size(IconSize.Control),
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(Space.xxs),
+                    FolderHold(
+                        pinned = pinned,
+                        onClick = { onChoose(dir) },
+                        onUnpin = { onTogglePin(dir, false) },
+                        onRemove = { onRemove(dir) },
+                        modifier = Modifier.weight(1f),
+                    ) { held ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = ThumbTarget.MinSize)
+                                .then(held)
+                                .padding(start = Space.l, end = Space.s, top = Space.s, bottom = Space.s)
+                                .semantics {
+                                    contentDescription = dir.path
+                                    selected = chosen
+                                }
+                                .testTag(NewAgentTags.browseDirectory(dir.name)),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Space.m),
                         ) {
-                            Text(
-                                text = dir.name,
-                                style = AmuxTheme.typography.identifier,
-                                color = colors.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            Icon(
+                                icon = if (isRecent) AmuxIcon.Clock else AmuxIcon.Folder,
+                                contentDescription = null,
+                                tint = colors.inkFaint,
+                                modifier = Modifier.size(IconSize.Control),
                             )
-                            Text(
-                                text = PlaceNames.path(dir.path),
-                                style = AmuxTheme.typography.monoSmall,
-                                color = colors.inkFaint,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (chosen) {
-                            AmuxCheckMark()
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(Space.xxs),
+                            ) {
+                                Text(
+                                    text = dir.name,
+                                    style = AmuxTheme.typography.identifier,
+                                    color = colors.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = PlaceNames.path(dir.path),
+                                    style = AmuxTheme.typography.monoSmall,
+                                    color = colors.inkFaint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (chosen) {
+                                AmuxCheckMark()
+                            }
                         }
                     }
                     IconButton(
@@ -1336,6 +1423,10 @@ private data class PickerOptionUi(
     val current: Boolean,
     val warn: Boolean,
     val enabled: Boolean,
+    /// A quiet word beside the title: "Default".
+    val badge: String? = null,
+    /// Listed under "Older models", opened in place.
+    val older: Boolean = false,
 )
 
 @Composable
@@ -1362,18 +1453,38 @@ private fun ChoicePickerSheetContent(
                 .fillMaxWidth()
                 .padding(horizontal = Space.margin),
         ) {
+            val row: @Composable (PickerOptionUi) -> Unit = { option ->
+                AmuxRadioRow(
+                    title = option.title,
+                    detail = option.detail,
+                    badge = option.badge,
+                    selected = option.current,
+                    warn = option.warn,
+                    enabled = option.enabled,
+                    onClick = { if (option.enabled) onSelect(option.value) },
+                    modifier = Modifier.testTag(tagOf(option.value)),
+                )
+            }
+            val older = options.filter { it.older }
+            var showOlder by rememberSaveable { mutableStateOf(false) }
             Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
-                options.forEachIndexed { index, option ->
+                options.filterNot { it.older }.forEachIndexed { index, option ->
                     if (index > 0) AmuxHairline()
-                    AmuxRadioRow(
-                        title = option.title,
-                        detail = option.detail,
-                        selected = option.current,
-                        warn = option.warn,
-                        enabled = option.enabled,
-                        onClick = { if (option.enabled) onSelect(option.value) },
-                        modifier = Modifier.testTag(tagOf(option.value)),
+                    row(option)
+                }
+                if (older.isNotEmpty()) {
+                    AmuxHairline()
+                    OlderModelsRow(
+                        shown = showOlder,
+                        onClick = { showOlder = !showOlder },
+                        tag = NewAgentTags.OLDER_MODELS,
                     )
+                    if (showOlder) {
+                        older.forEach { option ->
+                            AmuxHairline()
+                            row(option)
+                        }
+                    }
                 }
             }
         }

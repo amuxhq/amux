@@ -311,10 +311,6 @@ public final class Profile: @unchecked Sendable {
         call(nil) { $0.settleWarning(agent: agent) }
     }
 
-    public func toggleFamily(_ head: AgentKey) {
-        call(()) { $0.toggleFamily(head: head) }
-    }
-
     public func filter(_ filter: FleetFilter) {
         call(()) { $0.filter(filter: filter) }
     }
@@ -377,8 +373,24 @@ public final class Profile: @unchecked Sendable {
         Bridge.expectRoster(await ticketed { $0.roster() })
     }
 
-    public func createAgent(_ agent: NewAgent) async -> Result<StartedAgent, RuntimeFailure> {
-        Bridge.expectStarted(await ticketed { $0.createAgent(agent: agent) })
+    /// Starts an agent and answers the key it is made under, which
+    /// `openChat` opens at once, its first message drawn as sent.
+    public func startAgent(_ agent: NewAgent) throws(RuntimeFailure) -> AgentKey {
+        let started = loop.blocking { [self] () -> Result<AgentKey, RuntimeFailure> in
+            call(.failure(RuntimeFailure(Bridge.stoppedReason))) { live in
+                do {
+                    return .success(try live.startAgent(agent: agent))
+                } catch {
+                    return .failure(Bridge.failure(error, otherwise: "the agent did not start"))
+                }
+            }
+        }
+        return try started.get()
+    }
+
+    /// What the host answered the start of `agent`, once it has.
+    public func startAnswer(_ agent: AgentKey) async -> Result<StartOutcome, RuntimeFailure> {
+        Bridge.expectStarted(await ticketed { $0.startAnswer(agent: agent) })
     }
 
     public func directories(
@@ -391,6 +403,10 @@ public final class Profile: @unchecked Sendable {
         hostId: [UInt8], path: String, pinned: Bool
     ) async -> Result<Nothing, RuntimeFailure> {
         Bridge.expectUnit(await ticketed { $0.pinFolder(hostId: hostId, path: path, pinned: pinned) })
+    }
+
+    public func removeFolder(hostId: [UInt8], path: String) async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await ticketed { $0.removeFolder(hostId: hostId, path: path) })
     }
 
     public func agentAct(agent: AgentKey, act: AgentAct) async -> Result<Nothing, RuntimeFailure> {
@@ -690,7 +706,7 @@ public enum Bridge {
         }
     }
 
-    static func expectStarted(_ result: ActResult) -> Result<StartedAgent, RuntimeFailure> {
+    static func expectStarted(_ result: ActResult) -> Result<StartOutcome, RuntimeFailure> {
         switch result {
         case .started(let value): .success(value)
         case .err(let reason): .failure(RuntimeFailure(reason))

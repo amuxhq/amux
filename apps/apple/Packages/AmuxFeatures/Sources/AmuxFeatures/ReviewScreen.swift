@@ -260,6 +260,12 @@ public struct ReviewScreen: View {
                     began: { drawing.end(); press($0) }, moved: press, ended: drawing.end))
             }
             .scrollPosition($position)
+            // A file's name stays pinned under the bar while its lines pass;
+            // with the bar's soft edge the lines showed through around the
+            // bar's glass, and the name read as floating over them. A hard
+            // edge closes the bar's band, the system's way for a list with
+            // pinned headers.
+            .scrollEdgeEffectStyle(.hard, for: .top)
             .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, geometry in
                 drawing.scroll = geometry
             }

@@ -8,7 +8,7 @@ use crate::{
     ActOutcome, Bearer, ChatDelta, CommandOutcome, Directories, FleetDelta, MachineSettings,
     OnboardingState, PageFile, PageOutcome, PairingStatusView, PairingWindowView, PendingPair,
     PreviewProxy, ProfileView, ReportSent, ReviewOutcome, Roster, SendOutcome, SignInCodeView,
-    SignInOfferOutcome, SignInOfferView, StartedAgent,
+    SignInOfferOutcome, SignInOfferView, StartOutcome,
 };
 
 /// Error returned by fallible bridge operations.
@@ -155,7 +155,7 @@ pub enum ActResult {
     Onboarding(OnboardingState),
     PairingWindow(PairingWindowView),
     Roster(Roster),
-    Started(StartedAgent),
+    Started(StartOutcome),
     Directories(Directories),
     DeleteWarning(Option<DeleteWarning>),
     Catalogue(Catalogue),

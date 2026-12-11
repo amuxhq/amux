@@ -222,7 +222,10 @@ public enum Stories {
         branch: String = "main", reach: Reach = .online(.direct), state: RowState? = nil,
         agent: HostProvider = agents[0]
     ) -> FleetCard {
-        FleetCard(
+        let place = repository(folder)?.name ?? host
+        // The stories' fleets span this Mac and the build box, so every card
+        // names its device, as the runtime's do.
+        return FleetCard(
             agent: AgentKey(host: host == machine ? Array(repeating: 1, count: 16) : elsewhere, agent: Array(repeating: number, count: 16)),
             name: name,
             handle: name,
@@ -238,7 +241,8 @@ public enum Stories {
             phaseSinceMs: Int64(Date.now.timeIntervalSince1970 * 1000) - ago * 1000,
             host: host,
             hostReach: reach,
-            children: children,
+            place: place,
+            placeAndDevice: place == host ? place : "\(place) · \(host)",
             familyAttention: attention,
             members: children + 1,
             descendants: children,
@@ -280,17 +284,12 @@ public enum Stories {
             mark: letters.count == 1 ? String(first) : "\(first)\(last)", tint: tint, colour: colours[Int(tint)])
     }
 
-    private static func row(
-        _ card: FleetCard, _ line: SecondLine, depth: UInt32 = 0, expanded: Bool = false
-    ) -> FleetRow {
-        FleetRow(card: card, depth: depth, expanded: expanded, secondLine: line, loud: nil)
+    private static func row(_ card: FleetCard, _ line: SecondLine, memberAsks: Bool = false) -> FleetRow {
+        FleetRow(card: card, secondLine: line, memberAsks: memberAsks)
     }
 
     private static func step(_ text: String) -> SecondLine {
-        .step(
-            ActivityLine(
-                activity: Activity(kind: .running(key: "s"), sinceMs: 0, turnSinceMs: 0),
-                step: text, subagents: nil))
+        .step(LastStep(words: text, code: true))
     }
 
     private static let pinned = FleetSection(
@@ -596,11 +595,7 @@ public enum Stories {
                     return Activity(kind: $0, sinceMs: now - 4_000, turnSinceMs: card.phaseSinceMs)
                 }),
             controls: ControlsSummary(model: "Opus 5.5", effort: "High", permission: nil, mode: nil),
-            git: Git(
-                branch: card.branch ?? "main", baseBranch: "main",
-                uncommitted: ChangeTotals(files: 2, added: 30, removed: 4),
-                onBranch: ChangeTotals(files: 3, added: 48, removed: 12),
-                checkout: Checkout(root: card.folder, main: nil, remote: "github.com/amuxhq/amux")),
+            changes: ChangeTotals(files: 3, added: 48, removed: 12),
             context: nil,
             signIn: nil,
             connection: .live,
@@ -749,11 +744,15 @@ public enum Stories {
     // MARK: - Subagents
 
     /// An agent that handed its audit to four of Claude's subagents.
-    /// One of them waits on the person, which the head's row says.
+    /// One of them waits on the person, which the head's row says, in that
+    /// subagent's words and without naming it.
     private static var auditor: FleetRow {
         var head = card(12, "Audit the pairing code", on: machine, .working, children: 4, ago: 50, branch: "pairing-audit")
         head.familyAttention = .needsYou
-        return row(head, .said(.ask(key: "a", wants: .run(command: "cargo check --target x86_64-pc-windows-msvc"), why: "", more: 0)))
+        head.state = .needsYou
+        return row(
+            head, .said(.ask(key: "a", wants: .run(command: "cargo check --target x86_64-pc-windows-msvc"), why: "", more: 0)),
+            memberAsks: true)
     }
 
     /// Its subagents, by the titles Claude gave them: each its own agent,
@@ -777,14 +776,14 @@ public enum Stories {
             case .exited: .lastSaid("Three readers, all on the same string.")
             default: step("Reading crates/relay-core/src/dial.rs")
             }
-            return row(member, line, depth: 1)
+            return row(member, line)
         }
     }
 
     private static var delegatingFleet: FleetContent {
         FleetContent(sections: [
-            needsYou,
-            FleetSection(kind: .live, families: 2, foldedByDefault: false, rows: [auditor, live.rows[0]]),
+            FleetSection(kind: .needsYou, families: 2, foldedByDefault: false, rows: [auditor] + needsYou.rows),
+            FleetSection(kind: .live, families: 1, foldedByDefault: false, rows: [live.rows[0]]),
         ])
     }
 
@@ -953,6 +952,40 @@ public enum Stories {
                     state: .open),
                 changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
         },
+        chatStory("chat.question", flaky) {
+            StillChat(
+                rows: askRows, frame: frame(flaky.card, .needsYou),
+                ask: AskCard(
+                    kind: .claude, key: "q", itemKey: "r7", position: 1, count: 1,
+                    body: .question([
+                        QuestionView(
+                            header: "Watchman",
+                            question: "Watchman, which every worktree's Buck2 shares, has run out of file handles: it "
+                                + "holds about 39,000 open files, roughly 5,000 per tree. Buck2 in this tree can't start "
+                                + "until that's fixed. May I restart Watchman? Each tree's Buck2 reconnects and "
+                                + "re-crawls once, and a build running right now in another tree could fail.",
+                            headerRuns: [], questionRuns: [], multiSelect: false,
+                            options: [
+                                OptionView(
+                                    label: "Restart it",
+                                    description: "I run `watchman shutdown-server` now and carry on building.",
+                                    preview: "", recommended: true, labelRuns: [],
+                                    descriptionRuns: [
+                                        InlineRun(text: "I run ", strong: false, emphasis: false, strikethrough: false, code: false),
+                                        InlineRun(text: "watchman shutdown-server", strong: false, emphasis: false, strikethrough: false, code: true),
+                                        InlineRun(text: " now and carry on building.", strong: false, emphasis: false, strikethrough: false, code: false),
+                                    ]),
+                                OptionView(
+                                    label: "I'll handle it",
+                                    description: "I wait. You restart Watchman, or close some trees, and tell me when it's done.",
+                                    preview: "", recommended: false, labelRuns: [], descriptionRuns: []),
+                            ],
+                            allowOther: true, secret: false)
+                    ]),
+                    choices: [], replyInstead: true, stopsTurn: false, defaultToNo: false,
+                    state: .open),
+                changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
+        },
         Story("chat.subagents") {
             MainStory(
                 delegating,
@@ -970,7 +1003,7 @@ public enum Stories {
                     var native = frame(
                         subagents[0].card, .working, activity: .running(key: "u7"),
                         mode: .native(stop: .offered(key: "toolu_02")))
-                    native.git = nil
+                    native.changes = nil
                     native.controls = ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil)
                     return StillChat(rows: subagentRows, frame: native)
                 }(),
@@ -1829,13 +1862,13 @@ private struct SetupStory: View {
 /// The main window with its first profile open, somewhere the storybook
 /// can move around, and a still chat for the agent it opens.
 private struct MainStory: View {
-    /// The content, with the open agent's branch, changes and relatives
-    /// for the bars, as the app reads them off its chat.
+    /// The content, with the open agent's changes and relatives for the
+    /// bars, as the app reads them off its chat.
     private var opened: MainContent {
         var opened = content
         if place.surface == .agents, place.agent != nil {
             opened.opened = OpenAgentBar(
-                branch: chat?.frame?.git?.branch, changes: chat?.changes, family: family, file: chat?.file?.name,
+                changes: chat?.changes, family: family, file: chat?.file?.name,
                 previewDevice: previewDevice, browserTitles: pages.mapValues { $0.blank ? "Browser" : $0.title.isEmpty ? $0.label : $0.title },
                 actions: actions)
         }
@@ -1891,10 +1924,7 @@ private struct MainStory: View {
             } else if place.surface == .hosts, let id = place.host,
                 let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
             {
-                HostPage(
-                    host: host,
-                    agents: content.fleet.sections.flatMap(\.rows).filter { $0.card.agent.host == id },
-                    now: content.fleet.now)
+                HostPage(host: host)
             } else {
                 EmptyCentre(surface: place.surface)
             }

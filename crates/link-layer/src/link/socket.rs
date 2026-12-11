@@ -19,7 +19,7 @@ use std::fmt;
 use std::io::{self, IoSliceMut};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::task::{Context, Poll, Waker};
 
@@ -174,6 +174,8 @@ pub struct LinkSocket {
     own: HostId,
     state: Mutex<State>,
     drops: DropCounts,
+    /// The endpoint over it is closed: see [`LinkSocket::close`].
+    closed: AtomicBool,
     /// What the peers' clock counts from.
     epoch: Instant,
     /// Every link waiting for the substrate to take a send.
@@ -197,6 +199,7 @@ impl LinkSocket {
             own,
             state: Mutex::new(State::default()),
             drops: DropCounts::default(),
+            closed: AtomicBool::new(false),
             epoch: Instant::now(),
             send_waiters: Arc::default(),
         }))
@@ -303,11 +306,29 @@ impl LinkSocket {
         self.lock().peers.name(stand_in, host, now)
     }
 
+    /// Answers no more probes: the endpoint over the socket is closed, and
+    /// keeps it only while its connections drain. An answer would have a
+    /// peer move its link to the host's next run here, where none is served.
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+    }
+
     /// Holds `stand_in` as a dialled connection's until the hold drops;
     /// see [`Peers::dial_held`].
     pub fn hold_dial(self: &Arc<Self>, stand_in: SocketAddr) -> DialHold {
         self.lock().peers.dial_held(stand_in);
         DialHold {
+            socket: Arc::downgrade(self),
+            stand_in,
+        }
+    }
+
+    /// Holds `stand_in` as one a connection dialled to this host is
+    /// shaking hands at until the hold drops; see
+    /// [`Peers::handshake_held`].
+    pub fn hold_handshake(self: &Arc<Self>, stand_in: SocketAddr) -> HandshakeHold {
+        self.lock().peers.handshake_held(stand_in);
+        HandshakeHold {
             socket: Arc::downgrade(self),
             stand_in,
         }
@@ -644,7 +665,9 @@ impl LinkSocket {
             }
             PacketKind::Probe { from, nonce } => {
                 self.lock().peers.probed_from(from, arrival);
-                self.reply(arrival, &encode_probe_answer(self.own, nonce));
+                if !self.closed.load(Ordering::SeqCst) {
+                    self.reply(arrival, &encode_probe_answer(self.own, nonce));
+                }
                 None
             }
             PacketKind::ProbeAnswer { from, nonce } => {
@@ -679,8 +702,10 @@ impl LinkSocket {
                     Some((self.heard(heard), FORWARD_HEADER))
                 }
                 PacketKind::Probe { nonce, .. } => {
-                    let answer = encode_probe_answer(self.own, nonce);
-                    self.reply(arrival, &encode_forwarded(host, &answer));
+                    if !self.closed.load(Ordering::SeqCst) {
+                        let answer = encode_probe_answer(self.own, nonce);
+                        self.reply(arrival, &encode_forwarded(host, &answer));
+                    }
                     None
                 }
                 PacketKind::ProbeAnswer { from, nonce } => {
@@ -1126,6 +1151,21 @@ impl Drop for DialHold {
     fn drop(&mut self) {
         if let Some(socket) = self.socket.upgrade() {
             socket.lock().peers.dial_ended(self.stand_in);
+        }
+    }
+}
+
+/// A stand-in a connection dialled to this host is shaking hands at.
+#[derive(Debug)]
+pub struct HandshakeHold {
+    socket: std::sync::Weak<LinkSocket>,
+    stand_in: SocketAddr,
+}
+
+impl Drop for HandshakeHold {
+    fn drop(&mut self) {
+        if let Some(socket) = self.socket.upgrade() {
+            socket.lock().peers.handshake_ended(self.stand_in);
         }
     }
 }
@@ -1756,6 +1796,39 @@ mod tests {
         let (moved, _) = receive(&socket).unwrap();
         assert!(socket.name(moved, desk));
         assert_eq!(socket.stand_in(desk), moved, "no dial holds it now");
+    }
+
+    /// A host resuming its link while this host dials it: the link is named
+    /// before its handshake ends, and until it does quinn takes its packets
+    /// only from the address the first came from, so they are heard there
+    /// rather than at the dial's.
+    #[test]
+    fn socket_hears_a_crossing_link_where_it_came_from_until_its_handshake_ends() {
+        let (fake, socket, _own) = fake_socket();
+        let laptop = HostId::new_v4();
+        let remembered: SocketAddr = "192.168.1.9:7000".parse().unwrap();
+        let at: SocketAddr = "192.168.1.9:7001".parse().unwrap();
+        let dialled = socket.dial_on_all(laptop, vec![Path::Direct(remembered)], false);
+        let _dial = socket.hold_dial(dialled);
+
+        fake.push(at, QUIC);
+        let (resuming, _) = receive(&socket).unwrap();
+        let handshake = socket.hold_handshake(resuming);
+        assert!(socket.name(resuming, laptop));
+        fake.push(at, QUIC);
+        assert_eq!(
+            receive(&socket).unwrap().0,
+            resuming,
+            "the end of its handshake reaches it"
+        );
+
+        drop(handshake);
+        fake.push(at, QUIC);
+        assert_eq!(
+            receive(&socket).unwrap().0,
+            dialled,
+            "and then the dial hears the laptop too"
+        );
     }
 
     /// An address is one host's at a time. A host proving itself at the
@@ -2420,6 +2493,16 @@ mod tests {
             PathKind::RelayUdp,
         );
         assert!(fake.take_sent().is_empty());
+    }
+
+    #[test]
+    fn socket_answers_no_probe_once_closed() {
+        let (fake, socket, _own) = fake_socket();
+        let at: SocketAddr = "192.168.1.9:7000".parse().unwrap();
+        socket.close();
+        fake.push(at, &encode_probe(HostId::new_v4(), 1));
+        assert!(receive(&socket).is_none());
+        assert_eq!(fake.take_sent(), vec![]);
     }
 
     #[test]

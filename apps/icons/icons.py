@@ -237,6 +237,8 @@ def generate() -> None:
 # is a decision made here, not at the call site.
 OUTSIDE = re.compile(
     r"Image\(systemName:|systemImage:|UIImage\(systemName:|NSImage\(systemSymbolName:"
+    # A system bar button (`UIBarButtonItem(systemItem: .close)`) draws an SF Symbol.
+    r"|\bsystemItem:|barButtonSystemItem:"
     r"|androidx\.compose\.material\.icons|\bIcons\.(?:AutoMirrored\.)?(?:Default|Filled|Outlined|Rounded|Sharp|TwoTone)\."
 )
 APPS = [ROOT / "apps/apple", ROOT / "apps/android"]

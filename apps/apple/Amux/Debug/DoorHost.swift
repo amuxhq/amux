@@ -218,9 +218,6 @@ final class DoorHost {
         case "conversation":
             guard let agent else { return .error("no agent named \(subject ?? "")") }
             router.open(.conversation(agent.id))
-        case "family":
-            guard let agent else { return .error("no agent named \(subject ?? "")") }
-            stores.toggleFamily(agent.id)
         default:
             return .error("the running app has no page named \(screen)")
         }

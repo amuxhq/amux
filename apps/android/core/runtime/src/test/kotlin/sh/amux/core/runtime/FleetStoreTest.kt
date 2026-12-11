@@ -62,7 +62,6 @@ class FleetStoreTest {
         host: HostId,
         name: String,
         filing: Filing = Filing.OPEN,
-        expanded: Boolean = false,
         members: Int = 1,
         phaseSinceMs: Long = 1_000L,
     ): FleetRow = FleetRow(
@@ -79,7 +78,8 @@ class FleetStoreTest {
             phaseSinceMs = phaseSinceMs,
             host = "desk",
             hostReach = Reach.Online(RouteKind.DIRECT),
-            children = (members - 1).toUInt(),
+            place = "repo",
+            placeAndDevice = "repo",
             familyAttention = Attention.WORKING,
             members = members.toUInt(),
             descendants = 0u,
@@ -89,26 +89,24 @@ class FleetStoreTest {
             topLevel = true,
             native = false,
         ),
-        depth = 0u,
-        expanded = expanded,
         secondLine = SecondLine.Blank,
     )
 
     @Test
-    fun showPopulatesSectionsCountsSubtitleAndExpandedFamilies() {
+    fun showPopulatesSectionsCountsAndSubtitle() {
         var now = 5_000L
         val store = FleetStore(clock = { now })
 
-        val head = makeRow(hostA, "parent", expanded = true, members = 3, phaseSinceMs = 8_000L)
-        val child = makeRow(hostA, "child", expanded = false, members = 1, phaseSinceMs = 6_000L)
-        val folded = makeRow(hostA, "folded-family", expanded = false, members = 4, phaseSinceMs = 4_000L)
+        val head = makeRow(hostA, "parent", members = 3, phaseSinceMs = 8_000L)
+        val alone = makeRow(hostA, "alone", members = 1, phaseSinceMs = 6_000L)
+        val family = makeRow(hostA, "family", members = 4, phaseSinceMs = 4_000L)
         val settled = makeRow(hostA, "done", filing = Filing.CLOSED, phaseSinceMs = 2_000L)
 
         val liveSection = FleetSection(
             kind = SectionKind.LIVE,
-            families = 2u,
+            families = 3u,
             foldedByDefault = false,
-            rows = listOf(head, child, folded),
+            rows = listOf(head, alone, family),
         )
         val closedSection = FleetSection(
             kind = SectionKind.CLOSED,
@@ -118,7 +116,11 @@ class FleetStoreTest {
         )
 
         store.show(
-            view = FleetView(sections = listOf(liveSection, closedSection), needYou = 2u, working = 3u),
+            view = FleetView(
+                sections = listOf(liveSection, closedSection),
+                needYou = 2u,
+                working = 3u,
+            ),
             hosts = listOf(
                 makeHost(localHost, "Pixel", local = true),
                 makeHost(hostA, "desk"),
@@ -130,9 +132,8 @@ class FleetStoreTest {
         assertTrue(state.loaded)
         assertEquals(2, state.needYou)
         assertEquals(3, state.working)
-        assertEquals(setOf(head.id), state.expandedFamilies)
-        // Expanded head counts 1 + child 1 + folded family (members=4) = 6 open agents; closed excluded.
-        assertEquals("2 need you · 6 agents", state.subtitle)
+        // Each family stands for its members: 3 + 1 + 4 = 8 open agents; closed excluded.
+        assertEquals("2 need you · 8 agents", state.subtitle)
         assertEquals(8_000L, state.orderedAtMs)
         assertEquals(2, state.machines.size)
         assertEquals("mini", state.awayHost)

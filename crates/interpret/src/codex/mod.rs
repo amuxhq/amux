@@ -41,6 +41,7 @@ pub use opening::INITIALIZE_WAIT_MS;
 #[cfg(any(test, feature = "golden"))]
 mod recording;
 mod title;
+pub mod usage;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -64,8 +65,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wire::{
     AgentSpec, AskClosed, AskItem, BackgroundJob, CodexAnswer, CodexAsk, CodexDecision, CodexGrant,
-    CodexItem, CodexSnapshot, CodexUsage, ContextMeter, DecisionOutcome, Envelope, FormAction,
-    Input, KindInput, OfferedCommand, OfferedMode, OfferedModel, OfferedPermission, OfferedSkill,
+    CodexItem, CodexSnapshot, ContextMeter, DecisionOutcome, Envelope, FormAction, Input,
+    KindInput, OfferedCommand, OfferedMode, OfferedModel, OfferedPermission, OfferedSkill,
     QueuedInput, Refusal, Rejected, Step, TaskList, TaskListEntry, ToolDecision, ToolServer, Work,
     codex_answer, codex_ask, codex_grant, codex_input, codex_item, tool_decision, work,
 };
@@ -670,8 +671,9 @@ pub struct State {
     asks: BTreeMap<String, AskMeta>,
     context_tokens: Option<u64>,
     context_window: Option<u64>,
-    #[serde(with = "serde_pb::opt_msg")]
-    usage: Option<CodexUsage>,
+    /// Each thread's tokens as Codex last totalled them, by thread id.
+    #[serde(default)]
+    totals: BTreeMap<String, usage::Total>,
     #[serde(with = "serde_pb::msgs")]
     servers: Vec<ToolServer>,
     #[serde(with = "serde_pb::opt_msg")]
@@ -810,7 +812,7 @@ impl State {
             asks: BTreeMap::new(),
             context_tokens: None,
             context_window: None,
-            usage: None,
+            totals: BTreeMap::new(),
             servers: Vec::new(),
             sign_in: None,
             reviewed: BTreeMap::new(),
@@ -852,7 +854,7 @@ impl State {
                 self.model.as_deref(),
                 None,
                 &self.models,
-                tidy_model,
+                wire::agents::model_name,
             ),
             sign_in: self.sign_in.clone(),
             conversation: self.thread_id.as_deref(),
@@ -869,7 +871,6 @@ impl State {
         CodexSnapshot {
             asks: self.shared.asks().open_asks().to_vec(),
             approval_policy: self.approval.clone(),
-            usage: Some(self.usage.clone().unwrap_or_else(unknown::codex_usage)),
             plan: Some(match &self.plan {
                 None => unknown::task_list(),
                 Some(steps) => TaskList {
@@ -2798,31 +2799,9 @@ fn describe_ask(ask: &CodexAsk) -> String {
     )
 }
 
-/// Codex's usage as goldens print it: the overall state, each window by
-/// its limit (its length when unrecognised), use and state, and credits.
-fn describe_codex_usage(usage: &wire::CodexUsage) -> String {
-    if usage.state() == wire::UsageState::Unspecified && usage.windows.is_empty() {
-        return "?".into();
-    }
-    let mut text = crate::shared::describe_usage_state(usage.state).to_owned();
-    for window in &usage.windows {
-        text.push_str(&crate::shared::describe_usage_window(
-            window.limit(),
-            None,
-            || format!("{}m?", window.window_minutes),
-            window.meter,
-        ));
-    }
-    if let Some(credits) = &usage.credits {
-        text.push_str(&format!(" credits={credits}"));
-    }
-    text
-}
-
 fn describe_snapshot(envelope: &wire::Snapshot) -> SnapshotView {
     let snapshot = CodexSnapshot::decode(envelope.body.as_slice()).unwrap_or_default();
     let context = envelope.context.unwrap_or_default();
-    let usage = snapshot.usage.unwrap_or_default();
     let servers = &envelope.tool_servers;
     SnapshotView {
         asks: snapshot
@@ -2831,7 +2810,7 @@ fn describe_snapshot(envelope: &wire::Snapshot) -> SnapshotView {
             .map(|ask| (ask.key.clone(), ask.item_key.clone()))
             .collect(),
         text: format!(
-            "asks=[{}] approval={} context={} plan={} usage={} servers={}",
+            "asks=[{}] approval={} context={} plan={} servers={}",
             snapshot
                 .asks
                 .iter()
@@ -2851,23 +2830,8 @@ fn describe_snapshot(envelope: &wire::Snapshot) -> SnapshotView {
                 "?".into()
             },
             describe_tasks(&snapshot.plan.unwrap_or_default()),
-            describe_codex_usage(&usage),
             crate::shared::describe_servers(servers),
         ),
-    }
-}
-
-/// A Codex model id read as a name when Codex lists no name for it:
-/// "gpt-5-codex" reads "GPT-5 Codex", "gpt-5.1-codex-max" reads
-/// "GPT-5.1 Codex Max". An id of no recognisable shape stays as it is.
-fn tidy_model(id: &str) -> String {
-    let parts: Vec<&str> = id.split('-').filter(|part| !part.is_empty()).collect();
-    let numeric = |part: &str| part.chars().all(|c| c.is_ascii_digit() || c == '.');
-    match parts.as_slice() {
-        ["gpt", version, rest @ ..] if numeric(version) => {
-            crate::shared::tidy_model_parts(id, vec![format!("GPT-{version}")], rest)
-        }
-        _ => crate::shared::tidy_model_parts(id, Vec::new(), &parts),
     }
 }
 
@@ -2886,13 +2850,6 @@ fn thousands(count: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn codex_ids_tidy_into_names() {
-        assert_eq!(super::tidy_model("gpt-5-codex"), "GPT-5 Codex");
-        assert_eq!(super::tidy_model("gpt-5.1-codex-max"), "GPT-5.1 Codex Max");
-        assert_eq!(super::tidy_model("o3"), "o3");
-    }
-
     /// A prompt that starts with an absolute path is words, not a command:
     /// a command's name holds no further slash.
     #[test]

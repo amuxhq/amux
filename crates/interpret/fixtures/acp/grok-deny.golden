@@ -79,6 +79,7 @@ item message:2 message open at=9883 text="done" turn=1
 item message:2 message final at=9883 text="done" turn=1
 snapshot said "done"
 snapshot IDLE queue=[] working_on=- at=10077 conversation=01a1fa68-e4c4-7f40-b2e5-5520add38215 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21176/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
+usage at=10077 account=? worked=9564ms
 turn 1 ended completed at=10077 started=513 opened_by=[prompt:70312d33] steers=[] answer=[message:2]
 report 1
 ## 141 recorded 140: provider_exit Some(0)

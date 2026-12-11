@@ -37,6 +37,8 @@ method_enum! {
         "model/list" => ModelList(ModelListParams),
         "skills/list" => SkillsList(SkillsListParams),
         "account/read" => AccountRead(AccountReadParams),
+        "account/rateLimits/read" => AccountRateLimitsRead(AccountRateLimitsReadParams),
+        "account/rateLimitResetCredit/consume" => ResetCreditConsume(ResetCreditConsumeParams),
         "config/read" => ConfigRead(ConfigReadParams),
     }
 }
@@ -339,6 +341,24 @@ pub struct SkillsListParams {
 pub struct AccountReadParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh_token: Option<bool>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AccountRateLimitsReadParams {
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// Redeems a reset of the account's limits: `credit_id`'s, or the oldest
+/// when it names none. A repeat with the same key redeems nothing again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetCreditConsumeParams {
+    pub idempotency_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_id: Option<String>,
     #[serde(flatten)]
     pub extra: Extra,
 }

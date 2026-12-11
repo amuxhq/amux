@@ -560,9 +560,9 @@ impl State {
     // --- the child's side ----------------------------------------------
 
     /// A notification about child thread `thread`: its turns, and what its
-    /// conversation says, read as the agent's own are. Its settings, token
-    /// use, tool servers and status are the agent's process's business and
-    /// draw nothing on the subagent.
+    /// conversation says, read as the agent's own are. What it spent is the
+    /// agent's. Its settings, tool servers and status are the agent's
+    /// process's business and draw nothing on the subagent.
     pub(super) fn child_notification(
         &mut self,
         emit: &mut Emit,

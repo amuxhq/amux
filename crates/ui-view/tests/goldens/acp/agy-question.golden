@@ -21,7 +21,7 @@
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3980), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      4 ask:ask-1 Ask(Form { server: "Antigravity", message: "The agent has a question.", fields: ["Do you prefer tea or coffee?", "Other"], resolution: Answered })
      5 message:1 Prose { text: [Text("kiwi")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 9091, window_tokens: Some(1048576), percent: Some(0), near_full: false }) sign-in None
 == settings
   model  gemini-4-neon "Gemini 4 Neon" efforts=[low,medium,high]

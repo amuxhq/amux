@@ -30,7 +30,7 @@
      5 prompt:9ae0ce9f0ea64a848b7de25b4826ae48 Prompt { text: [Text("Never mind the shape. Reply with the single word done and nothing else.")], steered: false }
      5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(2618), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })
      6 msg_0f54218eddf6a768016ae5d7108c108191a39d499a786fe094 Prose { text: [Text("done")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 19410, window_tokens: Some(475000), percent: Some(4), near_full: false }) sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low

@@ -23,6 +23,7 @@ pub(crate) mod items;
 mod recording;
 mod streamed;
 mod subagents;
+pub mod usage;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -44,9 +45,9 @@ use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wire::{
-    AgentSpec, AskClosed, ClaudeAnswer, ClaudeAsk, ClaudeSnapshot, ClaudeUsage, Envelope, Input,
-    KindInput, OfferedCommand, OfferedModel, Refusal, SignIn, Step, ToolServer, claude_answer,
-    claude_input, claude_item,
+    AgentSpec, AskClosed, ClaudeAnswer, ClaudeAsk, ClaudeSnapshot, Envelope, Input, KindInput,
+    OfferedCommand, OfferedModel, Refusal, SignIn, Step, ToolServer, claude_answer, claude_input,
+    claude_item,
 };
 
 use crate::{
@@ -275,8 +276,6 @@ pub struct State {
     active_tasks: BTreeMap<String, TaskState>,
     context_tokens: Option<u64>,
     context_window: Option<u64>,
-    #[serde(with = "serde_pb::opt_msg")]
-    usage: Option<ClaudeUsage>,
     #[serde(with = "serde_pb::msgs")]
     servers: Vec<ToolServer>,
     /// Launched without amux's tool server, by organization policy.
@@ -483,7 +482,6 @@ impl State {
             active_tasks: BTreeMap::new(),
             context_tokens: None,
             context_window: None,
-            usage: None,
             servers: Vec::new(),
             tools_withheld: false,
             sign_in: None,
@@ -579,7 +577,7 @@ impl State {
             self.model.as_deref(),
             self.chosen_model.as_deref(),
             &self.models,
-            items::tidy_model,
+            wire::agents::model_name,
         );
         self.shared.report(crate::shared::Report {
             model: self.model.as_deref(),
@@ -613,7 +611,6 @@ impl State {
                 })
                 .map(|(id, task)| task.to_wire(id))
                 .collect(),
-            usage: Some(self.usage.clone().unwrap_or_else(unknown::claude_usage)),
         }
         .encode_to_vec()
     }

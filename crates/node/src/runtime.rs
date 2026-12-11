@@ -1044,6 +1044,10 @@ impl ProfileRuntime {
         self.dir.join(AGENTS).join(id.to_string())
     }
 
+    pub(crate) fn me(&self) -> Weak<Self> {
+        self.me.clone()
+    }
+
     pub(crate) fn clock(&self) -> &Arc<dyn Clock> {
         &self.clock
     }
@@ -2000,8 +2004,8 @@ impl ProfileRuntime {
 
     /// Starts the background work, once the daemon has gone live (a build
     /// that only prepared starts no provider): the retention sweep now and
-    /// then on its interval, the analytics check-ins, and asking Claude and
-    /// Codex what they offer.
+    /// then on its interval, the analytics check-ins, asking Claude and Codex
+    /// what they offer, and reading what their accounts have left.
     pub fn start_background(&self) {
         let retention = self.start_retention();
         self.background.lock().unwrap().push(retention);
@@ -2010,6 +2014,10 @@ impl ProfileRuntime {
             self.background.lock().unwrap().push(check_ins);
         }
         self.refresh_own_at_start();
+        if self.launch().ask_providers_at_start {
+            let reading = self.start_reading_limits();
+            self.background.lock().unwrap().push(reading);
+        }
     }
 
     /// Records the profile's check-in once a day while it runs.

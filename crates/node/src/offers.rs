@@ -54,7 +54,7 @@ pub enum CatalogueError {
     /// The agent's command is not found where agents are started from.
     #[error("{0} is not installed on this device")]
     NotInstalled(String),
-    #[error("asking the provider what it offers: {0}")]
+    #[error("asking the provider: {0}")]
     Helper(String),
     #[error("reading the catalogue: {0}")]
     Read(io::Error),
@@ -194,13 +194,41 @@ impl Offers {
     }
 
     /// The lock that keeps to one helper run at a time for `provider`.
-    fn run(&self, provider: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(crate) fn run(&self, provider: &str) -> Arc<tokio::sync::Mutex<()>> {
         self.runs
             .lock()
             .unwrap()
             .entry(provider.to_owned())
             .or_default()
             .clone()
+    }
+
+    /// The providers whose limits can be read: Claude and Codex, whom a
+    /// person may have signed in to since they last answered, and each ACP
+    /// agent `launch` names that said what account it is signed in to.
+    pub(crate) fn with_limits(&self, launch: &Launch) -> Vec<String> {
+        let held = self.held.lock().unwrap();
+        let agents = launch.agents.iter().map(|program| program.id.as_str());
+        let agents = agents.filter(|agent| {
+            held.get(*agent)
+                .is_some_and(|held| held.asked.account.is_some())
+        });
+        let own = wire::agents::own().map(|own| own.id);
+        own.chain(agents).map(str::to_owned).collect()
+    }
+
+    /// Makes `provider`'s copy due, so its next ask reaches the provider;
+    /// false, changing nothing, where it was asked within `fresh_ms` of
+    /// `now`.
+    pub(crate) fn ask_again(&self, provider: &str, now: i64, fresh_ms: i64) -> bool {
+        match self.held.lock().unwrap().get_mut(provider) {
+            Some(held) if now.saturating_sub(held.asked_at_ms) < fresh_ms => false,
+            Some(held) => {
+                held.asked_at_ms = i64::MIN;
+                true
+            }
+            None => true,
+        }
     }
 
     /// Claude's or Codex's copy, whether it holds at `now`, and whether
@@ -298,6 +326,8 @@ impl Offers {
                         .unwrap_or_default(),
                 }),
                 capabilities: AgentCapabilities::fixed(provider.kind),
+                // The core's, which lays them on the entry.
+                accounts: Vec::new(),
             }
         });
         let agents = launch.agents.iter().filter_map(|program| {
@@ -318,6 +348,7 @@ impl Offers {
                         .capabilities
                         .unwrap_or_else(|| AgentCapabilities::acp(false, false, false)),
                 ),
+                accounts: Vec::new(),
             })
         });
         own.chain(agents).collect()
@@ -504,6 +535,14 @@ impl ProfileRuntime {
         }
     }
 
+    /// Asks `provider` again in the background where its copy is due.
+    pub(crate) fn refresh(&self, provider: &str) {
+        match wire::agents::own_provider(provider) {
+            Some(_) => self.refresh_own(provider),
+            None => self.refresh_agent(provider),
+        }
+    }
+
     /// Asks Claude or Codex again in the background where its copy is due,
     /// unless an ask of it is under way already, which answers the same.
     fn refresh_own(&self, provider: &str) {
@@ -530,7 +569,7 @@ impl ProfileRuntime {
     /// version moved or the copy is old. A copy that changed is kept and
     /// the host's entry published again. A failed ask answers with the copy
     /// when there is one. The caller holds the provider's run lock.
-    async fn ask_own(&self, provider: &str) -> Result<HostCatalogue, CatalogueError> {
+    pub(crate) async fn ask_own(&self, provider: &str) -> Result<HostCatalogue, CatalogueError> {
         let offers = self.offers();
         let launch = self.launch();
         let kind = wire::agents::own_provider(provider)
@@ -603,36 +642,62 @@ impl ProfileRuntime {
             .map_err(CatalogueError::Write)
     }
 
-    /// Runs `amux internal catalogue <word> --command <command> [--arg
+    /// Runs `amux internal catalogue <provider> --command <command> [--arg
     /// <arg>]...` in `folder`, with `env` added to the daemon's
-    /// environment. The caller holds the provider's or agent's run lock.
+    /// environment, and hands the core the account the provider is signed in
+    /// to. The caller holds the provider's or agent's run lock.
     async fn run_helper(
         &self,
-        word: &str,
+        provider: &str,
         command: &str,
         args: &[String],
         env: &HashMap<String, String>,
         launch: &Launch,
         folder: &Path,
     ) -> Result<ProviderOffer, CatalogueError> {
+        let mut asked = vec![
+            "catalogue".to_owned(),
+            provider.to_owned(),
+            format!("--command={command}"),
+        ];
+        // Joined, so an argument starting with a dash is never read as one
+        // of the helper's own options.
+        asked.extend(args.iter().map(|arg| format!("--arg={arg}")));
+        let offer: ProviderOffer = self
+            .run_internal(&asked, &format!("{provider}.asked"), env, launch, folder)
+            .await?;
+        let read = daemon_core::AccountRead {
+            provider: provider.to_owned(),
+            account: offer.account.clone(),
+            limits: offer.limits.clone(),
+        };
+        self.driver()
+            .report(daemon_core::Input::AccountRead(Box::new(read)));
+        Ok(offer)
+    }
+
+    /// Runs `amux internal <args> --out <file>` in `folder`, with `env`
+    /// added to the daemon's environment, and reads what it wrote to the
+    /// file, which is named `out` while it runs.
+    pub(crate) async fn run_internal<M: prost::Message + Default>(
+        &self,
+        args: &[String],
+        out: &str,
+        env: &HashMap<String, String>,
+        launch: &Launch,
+        folder: &Path,
+    ) -> Result<M, CatalogueError> {
         let dir = self.dir().join(PROVIDERS);
         std::fs::create_dir_all(&dir).map_err(CatalogueError::Write)?;
-        let out = dir.join(format!("{word}.asked"));
+        let out = dir.join(out);
         let _ = std::fs::remove_file(&out);
         // The helper and what it starts are found on, and run with, the
         // one `PATH` the provider's own start would have.
         let lookup = os::paths::Lookup::new(env);
         let mut helper = tokio::process::Command::new(&launch.install_path);
         helper
-            .args(["internal", "catalogue", word])
-            .arg("--command")
-            .arg(command);
-        for arg in args {
-            // Joined, so an argument starting with a dash is never read as
-            // one of the helper's own options.
-            helper.arg(format!("--arg={arg}"));
-        }
-        helper
+            .arg("internal")
+            .args(args)
             .arg("--out")
             .arg(&out)
             .envs(env)
@@ -659,7 +724,7 @@ impl ProfileRuntime {
             Err(_) => {
                 drop(running);
                 return Err(CatalogueError::Helper(format!(
-                    "asking {word} took longer than {}ms",
+                    "it took longer than {}ms",
                     launch.core.start_deadline_ms
                 )));
             }
@@ -671,12 +736,12 @@ impl ProfileRuntime {
         }
         let bytes = std::fs::read(&out).map_err(CatalogueError::Read)?;
         let _ = std::fs::remove_file(&out);
-        ProviderOffer::decode(bytes.as_slice())
+        M::decode(bytes.as_slice())
             .map_err(|_| CatalogueError::Helper(format!("{} does not decode", out.display())))
     }
 }
 
-/// A catalogue helper still running, pinned: dropped before it exits, as
+/// A helper still running, pinned: dropped before it exits, as
 /// when its ask takes too long or the daemon stops mid-ask, it is killed
 /// with the provider it started. Killing the helper alone would leave the
 /// provider running with whatever the daemon's process handed down to it.
@@ -1041,6 +1106,8 @@ mod tests {
             }),
             capabilities: None,
             launched: Vec::new(),
+            account: None,
+            limits: None,
         }
     }
 

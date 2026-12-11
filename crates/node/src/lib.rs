@@ -37,6 +37,7 @@ mod onboarding;
 mod outbox;
 mod peer_calls;
 mod plain_paths;
+mod prices;
 mod profile_admin;
 mod profiles;
 mod reach;
@@ -59,6 +60,7 @@ mod suggestions;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod supervisor;
 mod telemetry;
+mod usage;
 mod window;
 mod workspaces;
 

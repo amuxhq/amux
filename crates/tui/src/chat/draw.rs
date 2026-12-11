@@ -420,16 +420,7 @@ impl ChatView {
         // from whatever is above. It is the pane folded: while the pane is
         // open it takes the row's place.
         let running = overview.jobs.len();
-        if !side
-            && let Some(line) = edge_row(
-                &overview,
-                running,
-                !self.editor.is_empty(),
-                now_ms,
-                width,
-                theme,
-            )
-        {
+        if !side && let Some(line) = edge_row(&overview, running, width, theme) {
             if !bottom.is_empty() {
                 bottom.push(Line::default());
             }

@@ -168,9 +168,82 @@ pub fn name_or_id(id: &str) -> &str {
     display_name(id).unwrap_or(id)
 }
 
+/// A model's id read as a name, where no provider names it:
+/// "claude-opus-4-1-20250805" reads "Opus 4.1", "claude-opus-5[1m]" reads
+/// "Opus 5" and "gpt-5.1-codex-max" reads "GPT-5.1 Codex Max". Claude's
+/// family prefix, a trailing date and a bracketed variant go, and version
+/// numbers join with dots. An id of no recognisable shape, a path such as
+/// "opencode/big-pickle" among them, stays as it is.
+pub fn model_name(id: &str) -> String {
+    let digits = |part: &str| part.chars().all(|c| c.is_ascii_digit());
+    let numeric = |part: &str| part.chars().all(|c| c.is_ascii_digit() || c == '.');
+    let base = match id.split_once('[') {
+        Some((base, _)) if id.ends_with(']') => base,
+        _ => id,
+    };
+    let mut parts: Vec<&str> = base.split('-').filter(|part| !part.is_empty()).collect();
+    if parts
+        .last()
+        .is_some_and(|last| last.len() == 8 && digits(last))
+    {
+        parts.pop();
+    }
+    let mut words: Vec<String> = Vec::new();
+    match parts.as_slice() {
+        [] => return id.to_owned(),
+        _ if id.contains('/') => return id.to_owned(),
+        ["claude", _, ..] => {
+            parts.remove(0);
+        }
+        ["gpt", version, ..] if numeric(version) => {
+            words.push(format!("GPT-{version}"));
+            parts.drain(..2);
+        }
+        ["gpt", ..] => {
+            words.push("GPT".to_owned());
+            parts.remove(0);
+        }
+        _ => {}
+    }
+    for part in parts {
+        match words.last_mut() {
+            Some(last) if numeric(part) && last.ends_with(|c: char| c.is_ascii_digit()) => {
+                last.push('.');
+                last.push_str(part);
+            }
+            // OpenAI's o-series is written small.
+            _ if part.strip_prefix('o').is_some_and(digits) => words.push(part.to_owned()),
+            _ => {
+                let mut chars = part.chars();
+                let first = chars.next().map(|first| first.to_ascii_uppercase());
+                words.push(first.into_iter().chain(chars).collect());
+            }
+        }
+    }
+    words.join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_ids_read_as_names() {
+        for (id, name) in [
+            ("claude-opus-4-1-20250805", "Opus 4.1"),
+            ("claude-opus-5[1m]", "Opus 5"),
+            ("claude-haiku-4-5-20251001", "Haiku 4.5"),
+            ("opus", "Opus"),
+            ("gpt-5-codex", "GPT-5 Codex"),
+            ("gpt-5.1-codex-max", "GPT-5.1 Codex Max"),
+            ("gemini-3.8-flash-high", "Gemini 3.8 Flash High"),
+            ("o3", "o3"),
+            ("opencode/big-pickle", "opencode/big-pickle"),
+            ("", ""),
+        ] {
+            assert_eq!(model_name(id), name);
+        }
+    }
 
     /// Every provider has a name people see; an id a person's config added
     /// is its own name.

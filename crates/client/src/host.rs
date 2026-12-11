@@ -64,6 +64,35 @@ impl Host {
         self.stub()?.pin_folder(request).await?;
         Ok(())
     }
+
+    /// What this host's own agents used between each two of `edges_ms`,
+    /// which rise, each on a quarter of an hour.
+    pub async fn activity(
+        &self,
+        edges_ms: Vec<i64>,
+    ) -> Result<wire::GetActivityResponse, RpcError> {
+        let request = wire::GetActivityRequest { edges_ms };
+        Ok(self.stub()?.get_activity(request).await?.into_inner())
+    }
+
+    /// Has the host read its accounts' limits again. What it finds shows on
+    /// its entry in the inventory.
+    pub async fn refresh_limits(&self) -> Result<(), RpcError> {
+        let request = wire::RefreshLimitsRequest {};
+        self.stub()?.refresh_limits(request).await?;
+        Ok(())
+    }
+
+    /// Redeems a reset of an account this host is signed in to, which
+    /// cannot be undone. A try whose answer was lost is made again with the
+    /// same `idempotency_key`, and redeems nothing twice.
+    pub async fn redeem_reset(
+        &self,
+        request: wire::RedeemResetRequest,
+    ) -> Result<wire::RedeemOutcome, RpcError> {
+        let answer = self.stub()?.redeem_reset(request).await?.into_inner();
+        Ok(answer.outcome())
+    }
 }
 
 /// Making agents on one host.

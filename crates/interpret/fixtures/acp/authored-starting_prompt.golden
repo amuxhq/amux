@@ -21,5 +21,6 @@ item message:1 message open at=1800000003000 text="The parser looks right." turn
 item message:1 message final at=1800000003000 text="The parser looks right." turn=1
 snapshot said "The parser looks right."
 snapshot IDLE queue=[] working_on=- at=1800000003000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
+usage at=1800000003000 account=? worked=3000ms
 turn 1 ended completed at=1800000003000 started=1800000000000 opened_by=[prompt:696e697469616c] steers=[] answer=[message:1]
 report 1

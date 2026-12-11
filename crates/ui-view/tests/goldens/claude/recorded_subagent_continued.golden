@@ -60,7 +60,7 @@
     10 notification:c79ecc46-cb70-4a98-af2a-c887c5c2a904 Task { description: "Run echo ALPHA", state: Succeeded, result: "The command `echo BETA` printed exactly:\n\n```\nBETA\n```", exit_code: None }
     10 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(1450), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })
     11 msg_011Ch5eEa5q3FVdCon6aqkhp:0 Prose { text: [Text("DONE")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 24925, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
@@ -149,5 +149,5 @@
      5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(2886), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      6 toolu_01M9Jnn7H9bt486EAP8wVk7L Command { command: "echo BETA", description: "Print BETA via echo", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["BETA"], output_lines: 1, duration_ms: Some(16) } run[..toolu_01M9Jnn7H9bt486EAP8wVk7L x1 recent=0]
      7 msg_011Ch5eEUM3uim5t5yGsut2L:0 Prose { text: [Text("The command `echo BETA` printed exactly:\n\n```\nBETA\n```")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0

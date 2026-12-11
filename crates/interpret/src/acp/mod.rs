@@ -23,6 +23,7 @@ mod offer;
 mod opening;
 #[cfg(any(test, feature = "golden"))]
 mod recording;
+pub mod usage;
 
 use std::collections::BTreeMap;
 
@@ -188,6 +189,10 @@ pub struct Quirks {
     /// How the agent lists its models to a host that has had no
     /// conversation with it, for the host's copy.
     pub lists_models: ModelListing,
+    /// The agent's program prints the account it is signed in to run with
+    /// `login --status`, and that account's limits with `usage --json`
+    /// ([`usage`]).
+    pub prints_usage: bool,
     /// How the agent names a call to a tool server's tool, by which a call
     /// to amux's own server is told from the rest.
     pub tool_naming: ToolNaming,
@@ -365,6 +370,7 @@ pub fn quirks(agent: &str) -> Quirks {
                 args: LIST_MODELS,
                 printed: Printed::IdsByEffort,
             },
+            prints_usage: true,
             tool_naming: ToolNaming::RunMcp,
             steps_as_tool: true,
             ..Quirks::default()

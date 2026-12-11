@@ -19,9 +19,7 @@ mod model;
 mod session;
 mod transcript;
 
-pub use body::{
-    AgentState, Fold, ItemBody, ItemClass, OpenAsk, ToolFacts, Usage, decode_snapshot, opens,
-};
+pub use body::{AgentState, Fold, ItemBody, ItemClass, OpenAsk, ToolFacts, decode_snapshot, opens};
 pub use fleet::{
     AgentKey, Attention, DeleteWarning, ExitCause, Families, FleetMsg, FleetState, HostId,
     WorkspaceGoes, agent_key, attention, exit_cause, exit_words, offered_capabilities, parent_key,

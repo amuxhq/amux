@@ -2053,21 +2053,23 @@ fn rate_limits(id: Option<&str>, used: i64) -> Value {
     json!({"method": "account/rateLimits/updated", "params": {"rateLimits": limits}})
 }
 
-/// Codex reports several limits, each under its own id; the meter is the
-/// `codex` limit's (an update without an id is that one), as in Codex's own
-/// app, so another limit's update leaves it alone.
+/// Codex reports several limits, each under its own id: the `codex` limit
+/// counts every model, an update without an id is that one, and another
+/// limit's windows are its own.
 #[test]
-fn the_usage_meter_reads_the_codex_limit_only() {
+fn each_codex_limit_has_its_own_windows() {
     let mut agent = Driven::started();
-    agent.rpc(rate_limits(None, 12));
-    agent.rpc(rate_limits(Some("other_model"), 100));
-    let usage = agent.snapshot.usage.clone().expect("usage");
-    let used = usage.windows[0].meter.as_ref().unwrap().used_percent;
-    assert_eq!(used, 12.0, "another limit's update moved the meter");
-    assert_ne!(usage.state(), wire::UsageState::Blocked);
-    agent.rpc(rate_limits(Some("codex"), 40));
-    let usage = agent.snapshot.usage.clone().unwrap();
-    assert_eq!(usage.windows[0].meter.as_ref().unwrap().used_percent, 40.0);
+    let mut window = |id: Option<&str>, used: i64| {
+        let usage = agent.rpc(rate_limits(id, used)).step.usage.expect("news");
+        let window = usage.limits.expect("limits").windows.remove(0);
+        (window.scope, window.used_percent, window.blocked)
+    };
+    assert_eq!(window(None, 12), (String::new(), 12.0, false));
+    assert_eq!(
+        window(Some("other_model"), 100),
+        ("other_model".to_owned(), 100.0, true)
+    );
+    assert_eq!(window(Some("codex"), 40), (String::new(), 40.0, false));
 }
 
 impl Driven {

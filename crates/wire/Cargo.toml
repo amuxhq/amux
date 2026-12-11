@@ -19,6 +19,8 @@ prost = { workspace = true }
 # Any, which an error status packs its details in.
 prost-types = { workspace = true }
 serde = { workspace = true }
+# An account's key is a hash of who it is.
+sha2 = { workspace = true }
 tonic = { workspace = true, optional = true }
 tonic-prost = { workspace = true, optional = true }
 tracing = { workspace = true }

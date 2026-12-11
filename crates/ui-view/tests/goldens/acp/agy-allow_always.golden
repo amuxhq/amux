@@ -41,7 +41,7 @@
      5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(4055), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      6 tool:call_17224119568329202485 Command { command: "./amux-acp-allow-always.sh amux-acp-allow-always.txt", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: ["Created At: 2026-11-20T20:27:07+01:00", "Completed At: 2026-11-20T20:27:07+01:00", "Command exited with code 0.", "", "No output from the command."], output_lines: 5, duration_ms: Some(24) } run[.…
      7 message:2 Prose { text: [Text("done")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 9389, window_tokens: Some(1048576), percent: Some(0), near_full: false }) sign-in None
 == settings
   model  gemini-4-neon "Gemini 4 Neon" efforts=[low,medium,high]

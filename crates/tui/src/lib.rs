@@ -34,6 +34,9 @@ pub(crate) mod text;
 pub mod theme;
 mod tool_servers;
 pub mod update;
+#[cfg(any(test, feature = "fixtures"))]
+pub mod usage_scenes;
+pub mod usage_screen;
 #[cfg(feature = "fixtures")]
 pub mod vocabulary;
 pub mod wheel;

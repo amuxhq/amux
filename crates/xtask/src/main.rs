@@ -50,7 +50,6 @@ const UNIFFI_ENUMS: &[&str] = &[
     "amux.v1.RouteKind",
     "amux.v1.SendState",
     "amux.v1.SignInState",
-    "amux.v1.UsageState",
 ];
 
 /// Wire types a view value holds.
@@ -83,7 +82,6 @@ const VIEW_VALUES: &[&str] = &[
     "amux.v1.RouteKind",
     "amux.v1.SendState",
     "amux.v1.SignInState",
-    "amux.v1.UsageState",
 ];
 
 /// The proto files of the public contract, relative to `proto/` at the
@@ -91,6 +89,7 @@ const VIEW_VALUES: &[&str] = &[
 const PROTO_FILES: &[&str] = &[
     "amux/v1/error.proto",
     "amux/v1/link.proto",
+    "amux/v1/usage.proto",
     "amux/v1/records.proto",
     "amux/v1/chat.proto",
     "amux/v1/inventory.proto",

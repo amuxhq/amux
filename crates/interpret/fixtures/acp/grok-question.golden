@@ -96,6 +96,7 @@ item message:2 message open at=4197 text="Tea" turn=1
 item message:2 message final at=4197 text="Tea" turn=1
 snapshot said "Tea"
 snapshot IDLE queue=[] working_on=- at=4337 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21165/256000 plan=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
+usage at=4337 account=? worked=3935ms
 turn 1 ended completed at=4337 started=402 opened_by=[prompt:70312d33] steers=[] answer=[message:2]
 report 1
 ## 133 recorded 132: provider_exit Some(0)

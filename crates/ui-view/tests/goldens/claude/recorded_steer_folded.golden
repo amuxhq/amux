@@ -32,7 +32,7 @@
      7 307e9a0e-17d0-46e8-a689-ed22e4efb9fa Prompt { text: [Text("Then reply with exactly LATER.")], steered: false }
      7 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1055), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })
      8 msg_011CgZmSfP6uwinEfc7dXBfD:0 Prose { text: [Text("LATER")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 20855, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]

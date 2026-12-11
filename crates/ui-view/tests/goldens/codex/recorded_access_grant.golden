@@ -24,7 +24,7 @@
      5 ask:0 Ask(Grant { reason: "Run curl -sI https://example.com and report its status line.", read: [], write: [], network: true, hosts: [], granted: Some(Granted { read: [], write: [], network: true, for_session: false }), resolution: Answered })
      6 exec-c1430556-68e8-499e-8b32-6864423b2962 Command { command: "curl -sI https://example.com", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: ["HTTP/2 200 ", "date: Sat, 31 Oct 2026 11:57:13 GMT", "content-type: text/html; charset=utf-8", "server: cloudflare", "last-modified: Sat, 24 Oct 2026 11:34:40 GMT", "allow: GET, HEAD", "accept-ranges: bytes", …
      7 msg_0457a67687b0968f016ae5d79b24748191881e5726a550d1ec Prose { text: [Text("HTTP/2 200")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 15273, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low

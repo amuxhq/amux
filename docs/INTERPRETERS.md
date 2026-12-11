@@ -159,8 +159,10 @@ stand-in for each API in November 2026 (Claude 2.1.327, Codex 0.166):
 ## The step rule
 
 Every event yields exactly one step: zero or more items, the snapshot when it
-changed, the records of the turns it opened or ended, and a report
-(`Step.report`) when the step ended a turn a parent hears of. The agent appends the step to the
+changed, the records of the turns it opened or ended, a report
+(`Step.report`) when the step ended a turn a parent hears of, and what it
+learned of the provider account and spent on it
+([`Step.usage`](#accounts-limits-and-use)). The agent appends the step to the
 journal as one frame; a step with nothing in it writes nothing.
 
 - **Items are self-contained.** Each item is emitted at its full current
@@ -550,6 +552,40 @@ model; else the entry whose value is the model's id; else the id tidied by
 the kind's interpreter ("claude-opus-4-1-20250805" reads "Opus 4.1",
 "gpt-5-codex" reads "GPT-5 Codex").
 
+## Accounts, limits and use
+
+A step says what it learned of the provider account its agent works on, once,
+as `Step.usage`: who the account is where the provider names it, its limits
+where they differ from the last stated, what each model spent and how long
+the turns that ended had worked, at the interpreter's clock. It is not in the
+snapshot, because it is the account's and not the agent's: the daemon files it
+in its own records ([the store](JOURNAL_AND_STORE.md#schema)) without reading
+any kind's body, and an account ten agents share is held once. Codex and the
+ACP agents name no account to their sessions, and the host takes theirs for
+the one the provider is signed in to.
+
+`usage::Account` in [`usage.rs`](../crates/interpret/src/usage.rs) is the
+shared part. Each window carries when it was observed, and one rule
+(`Limits::absorb` in [`wire`](../crates/wire/src/usage.rs)) says which of two readings stands, the same for the
+interpreter, the daemon and the clients, so a partial reading never undoes a
+whole one. What stops the agent is still the agent's: a spent window is a
+notice on its snapshot.
+
+With no agent running, the host asks each provider itself
+([`catalogue.rs`](../crates/agent/src/catalogue.rs), the helper that also
+asks what it offers), when it starts, every half hour while signed in, and
+when a client opens its usage:
+
+| Provider | Asked | Answers |
+| --- | --- | --- |
+| Claude | `get_usage` after `initialize` | Every window, the ones that belong to one model included; no turn runs |
+| Codex | `account/read`, `account/rateLimits/read` | The account and its workspace, the windows, and the resets to redeem |
+| Antigravity | `agy login --status`, `agy usage --json` | The email, and the windows by model group |
+
+A program too old to know the question leaves its limits unread. A window
+nobody has used yet has no start, and Codex and Antigravity give it a reset
+time that slides with the clock, so such a window is kept with none.
+
 ## Plans
 
 A plan the agent puts to the person is an item of its own, kind `plan`: the
@@ -749,22 +785,16 @@ nothing is inferred.
   the agent's, and its stream events are skipped. So a subagent working in
   the background holds no turn open, and the person's next prompt goes in at
   once.
-- **Usage.** A `rate_limit_event` states one window's status (its
-  `rateLimitType`) and every window's use (`unifiedWindows`). The named
-  window takes the status; every other keeps the last status stated for it,
-  so a person can see the weekly limit reached while the five-hour one is
-  fine, until the window resets: a report whose reset for a window is later
-  than the one held drops the status stated for it, back to unknown. A
-  report can name a window without its use or reset (a window outside
-  `unifiedWindows` carries both only when Claude has them): a window seen
-  before keeps the use and reset it was last given, and a window first named
-  that way says its use is unknown (`used_unknown`) rather than empty.
-  Windows are five-hour or weekly, and a weekly window that belongs to
-  one model carries the model as Claude's own labels name it
-  (`seven_day_opus` Opus, `seven_day_sonnet` Sonnet,
-  `seven_day_overage_included` Fable); a window amux does not recognise
-  carries Claude's name for it. The overall state is the report's own: with
-  overage a window can be spent while the agent still works.
+- **Usage.** `initialize` names the account. A `rate_limit_event`, about one
+  a turn, states one window's status (its `rateLimitType`) and the general
+  windows' use (`unifiedWindows`), never every window, so it is merged into
+  what is held. What a turn used is its result's
+  `model_usage_since_last_result`: by model, subagents' work included, with
+  Claude's own cost, and started again on a resume. An interrupted turn's
+  result can carry none, and then nothing is counted. Windows are five-hour or
+  weekly, and a weekly window that belongs to one model carries the model as
+  Claude's own labels name it (`seven_day_opus` Opus, `seven_day_sonnet`
+  Sonnet, `seven_day_overage_included` Fable).
 - **Agent messages** go as a user message on stdin, an immediate hand-off to
   Claude's own queue. The agent-message item is written at acceptance, and
   the message is consumed when Claude reports taking that UUID.
@@ -819,11 +849,11 @@ answer.
   An answer to a request the interpreter does not track (`amux-persist`, in
   older recordings) is ignored.
 - **Usage.** `account/rateLimits/updated` gives up to two windows, each
-  described only by its length: 300 minutes is the five-hour limit, 10080
-  the weekly one, and any other length is carried as it is. A window is
-  blocked when fully used and near its limit from 80%; Codex saying a limit
-  was reached, without saying which, blocks the whole. Codex's credits text
-  is kept beside the windows.
+  described only by its length: 300 minutes is the five-hour limit, 10080 the
+  weekly one, and any other length is carried as it is. It names no account.
+  `thread/tokenUsage/updated` totals the thread's whole life and is said
+  again on a resume, so a step spends the difference from the total last
+  seen, each child thread against its own.
 - **Offers.** Once the thread is known, the interpreter asks `model/list`
   (following `nextCursor` to the last page, leaving hidden models out) and
   `skills/list`, once per server, and asks `skills/list` again on
@@ -1182,8 +1212,9 @@ complete it with a notice saying which limit stopped it (a stop at a limit
 is not a failure), an error fails it with an error row and the error's
 words on the turn's record. The prompt or agent message sent is the
 turn's opener, and each steer the agent took into it is named on its record. The context
-meter comes from `usage_update`; the turn's token counts and the session's cost are not
-read, since no client shows them. Calls still running at the turn's end are cancelled and
+meter comes from `usage_update`, and what the turn spent from the `usage` on the prompt's answer.
+Antigravity counts thoughts inside the output there and OpenCode beside it, so output is the total
+less input and cache. Calls still running at the turn's end are cancelled and
 its asks dismissed.
 
 **Cancel.** An interrupt or stop sends `session/cancel`, a notification,

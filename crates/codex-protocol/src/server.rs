@@ -1,6 +1,8 @@
 //! What Codex's server sends: notifications, requests that wait for amux's
 //! answer, and the results of amux's requests.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -825,6 +827,65 @@ pub struct AccountReadResponse {
     #[serde(default)]
     pub account: Option<Account>,
     pub requires_openai_auth: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_routing: Option<WorkspaceRouting>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// Which of the account's workspaces Codex works in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceRouting {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chatgpt_account_id: Option<String>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// The answer to `account/rateLimits/read`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountRateLimitsResponse {
+    pub rate_limits: RateLimitSnapshot,
+    /// Every limit the account has, by its id.
+    #[serde(default)]
+    pub rate_limits_by_limit_id: Option<BTreeMap<String, RateLimitSnapshot>>,
+    /// Absent from a Codex older than resets.
+    #[serde(default)]
+    pub rate_limit_reset_credits: Option<RateLimitResetCredits>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RateLimitResetCredits {
+    #[serde(default)]
+    pub credits: Option<Vec<RateLimitResetCredit>>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RateLimitResetCredit {
+    pub id: String,
+    /// `available`, until it is redeemed or expires.
+    pub status: String,
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// The answer to `account/rateLimitResetCredit/consume`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResetCreditConsumeResponse {
+    /// `reset`, `nothingToReset`, `noCredit` or `alreadyRedeemed`.
+    pub outcome: String,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -842,6 +903,15 @@ tagged_enum! {
 pub struct ChatgptAccount {
     #[serde(default)]
     pub email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_type: Option<PlanType>,
+    /// The workspace's name; null for a personal account.
+    #[serde(
+        default,
+        deserialize_with = "crate::present_nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub workspace_name: Option<Option<String>>,
     #[serde(flatten)]
     pub extra: Extra,
 }

@@ -276,6 +276,7 @@ append message:3 "?"
 item message:3 message final at=9569 text="The call was cancelled before it returned a word. The tool result was:\n\n[grok] MCP server \"spec\" asked the user for input while this call was running and it was cancelled without an answer. Do not assume the requested action was performed; tell the user and ask before retrying.\nelicitation cancel\n\nShould I call `ask_the_operator` again with kiwi?" turn=1
 snapshot said "The call was cancelled before it returned a word. The tool result was:"
 snapshot IDLE queue=[] working_on=- at=9852 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21479/256000 plan=? servers=[linear-server:NEEDS_AUTH,spec:READY,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
+usage at=9852 account=? worked=9270ms
 turn 1 ended completed at=9852 started=582 opened_by=[prompt:70312d33] steers=[] answer=[message:3]
 report 1
 ## 263 recorded 262: provider_exit Some(0)

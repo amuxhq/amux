@@ -240,11 +240,11 @@ acp = { mark = "full", carriers = ["envelope:status.settings.model", "envelope:m
 
 [[row]]
 id = "C29"
-item = "Usage limits"
-claude = { mark = "full", carriers = ["snapshot:usage"], golden = ["snapshot ", " usage=", "!usage=?"] }
-codex = { mark = "full", carriers = ["snapshot:usage"], golden = ["snapshot ", " usage=", "!usage=?"] }
-# ACP reports a session's tokens and cost, not its limits.
-acp = { mark = "none" }
+item = "Account usage"
+claude = { mark = "full", carriers = ["step:usage"], golden = ["usage at=", " limits=[300m:"] }
+codex = { mark = "full", carriers = ["step:usage"], golden = ["usage at=", " limits=[300m:"] }
+# ACP says what a turn spent, not its account's limits.
+acp = { mark = "partial", carriers = ["step:usage"], golden = ["usage at=", " spent "] }
 
 [[row]]
 id = "C30"

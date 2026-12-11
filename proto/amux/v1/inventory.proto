@@ -4,6 +4,7 @@ package amux.v1;
 
 import "amux/v1/link.proto";
 import "amux/v1/records.proto";
+import "amux/v1/usage.proto";
 
 // The inventory: hosts and agent rows, as InventoryService.SubscribeInventory
 // streams them.
@@ -174,6 +175,12 @@ message ProviderOnHost {
   // What an agent of the provider started on this host now can do: what a
   // client reads for an agent until its first snapshot says what it can.
   AgentCapabilities capabilities = 5;
+  // The accounts the host knows of for the provider: the one it is signed
+  // in to, the ones its agents run on, and the ones activity it still keeps
+  // is filed under. Said again at once when the provider is asked, and when
+  // what a person would act on changes (a window reaches a limit or resets,
+  // a reset is granted), else at most once a minute.
+  repeated AccountOnHost accounts = 6;
 }
 
 // What a client needs to name a provider and start one of its agents,

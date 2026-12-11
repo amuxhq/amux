@@ -8,7 +8,7 @@
      2 prompt:70312d35 Prompt { text: [Text("Reply with exactly the word: ok")], steered: false }
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2484), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })
      3 message:1 Prose { text: [Text("ok")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 20932, window_tokens: Some(256000), percent: Some(8), near_full: false }) sign-in None
 == settings
   model  grok-4.7 "Grok 4.7" efforts=[xhigh,high,medium,low]

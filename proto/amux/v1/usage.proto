@@ -1,0 +1,150 @@
+syntax = "proto3";
+
+package amux.v1;
+
+// A provider account's limits and what agents spent on it: what an
+// interpreter writes on a journal step, what a host says of the accounts
+// its providers are signed in to, and the activity a host answers with.
+
+// Who a provider is signed in as, in the provider's words; each field empty
+// where it does not say. An account with no email (an API key, a cloud
+// platform's credentials) is the host's own: two hosts' are never the same.
+message ProviderAccount {
+  string email = 1;
+  // The organization or workspace the account works in, as people name it.
+  string organization = 2;
+  // What it pays with, as people name it: a plan ("Max", "Plus"), "API
+  // key", "Amazon Bedrock".
+  string plan = 3;
+  // The provider's own id for the account or workspace, where it gives one:
+  // what tells two workspaces of one email apart.
+  string id = 4;
+}
+
+// What one step learned of the account its agent's provider works on, and
+// what the agent's work used since the last step that said. Written by the
+// interpreter; the agent's host adds it to its own records in the commit
+// that files the step.
+message UsageReport {
+  // The interpreter's clock.
+  int64 at_ms = 1;
+  // Absent where the provider does not name it to its agents: the host
+  // takes it for the account its provider is signed in to.
+  optional ProviderAccount account = 2;
+  // Set when the provider stated limits that differ from the last it did.
+  optional Limits limits = 3;
+  // One per model, its provider subagents' included.
+  repeated Spent spent = 4;
+  // How long the turns this step ended had run.
+  uint64 work_ms = 5;
+}
+
+// What one model's work used.
+message Spent {
+  // The provider's id for the model, or its name where it gives no id.
+  string model = 1;
+  // Input read neither from the provider's cache nor written to it.
+  uint64 input_tokens = 2;
+  uint64 cache_read_tokens = 3;
+  uint64 cache_write_tokens = 4;
+  // Reasoning included.
+  uint64 output_tokens = 5;
+  uint64 reasoning_tokens = 6;
+  // What it costs at API prices, in millionths of a US dollar, where the
+  // provider says; what a subscription pays is not this.
+  optional uint64 cost_micros = 7;
+}
+
+// How much of an account's subscription is used.
+message Limits {
+  // One per window, told apart by `minutes` and `scope`.
+  repeated LimitWindow windows = 1;
+  // When the provider last listed every window; zero when it never has. A
+  // window observed before this one is gone.
+  int64 listed_at_ms = 2;
+  // The resets the person can still redeem; absent where the provider has
+  // not said.
+  optional ResetCredits resets = 3;
+}
+
+message LimitWindow {
+  // How long it runs; zero where the provider does not say.
+  uint32 minutes = 1;
+  // The models it counts, as the provider names them; empty for all.
+  string scope = 2;
+  // 0..100.
+  double used_percent = 3;
+  // Absent until the window's first use starts it.
+  optional int64 resets_at_ms = 4;
+  // The provider refuses work until it resets.
+  bool blocked = 5;
+  // When the provider said so, on the clock of the host that heard it.
+  int64 observed_at_ms = 6;
+}
+
+message ResetCredits {
+  repeated ResetCredit credits = 1;
+  int64 observed_at_ms = 2;
+}
+
+// One reset a provider gave an account: redeeming it empties the windows
+// the provider says it covers, once.
+message ResetCredit {
+  // The provider's own id for it.
+  string id = 1;
+  // What it resets, in the provider's words ("Full reset (Weekly + 5 hr)").
+  string kind = 2;
+  optional int64 expires_at_ms = 3;
+}
+
+// One provider account as a host knows it, on the host's own entry. A
+// client merges the hosts' by `key`.
+message AccountOnHost {
+  // The same on every host signed in to the account, and made from what
+  // `account` says, so a client never compares the parts.
+  bytes key = 1;
+  ProviderAccount account = 2;
+  // Absent for an account with no limits, and until the host has read them.
+  optional Limits limits = 3;
+  // What this host's own agents used on the account in the last seven days,
+  // every kind of token counted.
+  uint64 tokens_7d = 4;
+  // The provider is signed in to it on this host now; false for one only
+  // past activity is filed under.
+  bool current = 5;
+}
+
+// What some agents used on one account with one model between two of the
+// edges a client asked for.
+message ActivityRow {
+  // Which stretch: the one that starts at edge `bucket`.
+  uint32 bucket = 1;
+  // AccountOnHost.key.
+  bytes account_key = 2;
+  // The index of the agent in the answer's `agents`.
+  uint32 agent = 3;
+  // `Spent.model`; empty on the row that holds only `work_ms`.
+  string model = 4;
+  uint64 input_tokens = 5;
+  uint64 cache_read_tokens = 6;
+  uint64 cache_write_tokens = 7;
+  uint64 output_tokens = 8;
+  uint64 reasoning_tokens = 9;
+  uint64 work_ms = 10;
+  // At API prices, in millionths of a US dollar: the provider's own word
+  // where it gave one, else the host's price list. Absent where neither
+  // knows the model.
+  optional uint64 cost_micros = 11;
+}
+
+// An agent some activity is filed under, whether or not it still exists.
+message ActivityAgent {
+  bytes agent_id = 1;
+  string provider = 2;
+  // What people read it as: its title, else its name.
+  string name = 3;
+  // The repository it worked in, as Checkout.remote names it; else the
+  // folder it was started in.
+  string repository = 4;
+  bool deleted = 5;
+}

@@ -88,6 +88,7 @@ snapshot WORKING queue=[] working_on=- at=5666 conversation=ses_e0597a75cffe3aOX
 snapshot WORKING queue=[] working_on=- at=5744 conversation=ses_e0597a75cffe3aOXl0XvxpGSY4 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12946/200000 plan=?
 ## 58 recorded 57: fact Rpc "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
 snapshot IDLE queue=[] working_on=- at=5744 conversation=ses_e0597a75cffe3aOXl0XvxpGSY4 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12946/200000 plan=?
+usage at=5744 account=? spent opencode/deepseek-v4.1-flash-free in=11154 read=1792 write=0 out=105 thought=55 worked=2978ms
 turn 1 ended completed at=5744 started=2766 opened_by=[prompt:70312d32] steers=[] answer=[]
 report 1
 ## 61 recorded 60: provider_exit Some(0)

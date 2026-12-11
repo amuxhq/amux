@@ -192,6 +192,11 @@ pub struct ResultCommon {
     pub usage: Usage,
     #[serde(rename = "modelUsage", default = "crate::absent::model_usage")]
     pub model_usage: Option<BTreeMap<String, ModelUsage>>,
+    /// What each model used since the session's last result, subagents
+    /// included, where [`model_usage`](Self::model_usage) adds the whole
+    /// session up.
+    #[serde(default)]
+    pub model_usage_since_last_result: Option<BTreeMap<String, ModelUsage>>,
     #[serde(default)]
     pub user_message_uuid: Option<String>,
     /// Every client uuid whose prompt this turn consumed.

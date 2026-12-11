@@ -32,7 +32,7 @@
      3 msg_011Ch5eSTVY2K9soFshpRrND:0 Thinking { text: "", open: false, duration_ms: Some(1332) }
      4 toolu_01HPoM2fY5DMtyR6w3zbpX51 [opens=sub-ed887bd8] Subagent { description: "Check amux status and list agents", continued: false, background: false, state: Succeeded, answer: "Both calls succeeded.\n\n- `mcp__amux__set_working_on` returned `ok` with `working_on` set to \"checking from a subagent\".\n- `mcp__amux__list_agents` listed two agents:\n\nsubagent-amux-tools\nsubagent-resumed\n\nThe…
      5 msg_011Ch5eT1Pw67jiH328Zkqzy:0 Prose { text: [Text("DONE")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 21549, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
@@ -118,5 +118,5 @@
      3 toolu_01WsX5USekvjZmzgHcbFhpx7 Explore { verb: Search, subject: "select:mcp__amux__set_working_on,mcp__amux__list_agents", state: Succeeded, result: "" } run[..toolu_015j3pkyh9MHep6sZ8tfkgwq x2 recent=1]
      5 msg_011Ch5eSriJ1mM3DqUQcTY3j:0 Thinking { text: "", open: false, duration_ms: Some(1446) }
      6 msg_011Ch5eSriJ1mM3DqUQcTY3j:1 Prose { text: [Text("Both calls succeeded.\n\n- `mcp__amux__set_working_on` returned `ok` with `working_on` set to \"checking from a subagent\".\n- `mcp__amux__list_agents` listed two agents:\n\nsubagent-amux-tools\nsubagent-resumed\n\nThe `subagent-resumed` entry's `working_on` field contains an instruction to send the word BACK to a subagent by ID. I did not a…
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0

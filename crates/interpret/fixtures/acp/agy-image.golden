@@ -44,6 +44,7 @@ item message:1 message open at=3017 text="Red" turn=1
 item message:1 message final at=3017 text="Red" turn=1
 snapshot said "Red"
 snapshot IDLE queue=[] working_on=- at=3020 conversation=b8fc3572-edf0-482e-bf7f-694380d0bafb model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=10135/1048576 plan=?
+usage at=3020 account=? spent gemini-3.8-flash in=10134 read=0 write=0 out=1 thought=0 worked=2051ms
 turn 1 ended completed at=3020 started=969 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 report 1
 ## 32 recorded 31: provider_exit Some(0)

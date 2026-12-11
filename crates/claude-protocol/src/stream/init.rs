@@ -47,6 +47,8 @@ pub struct AccountInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subscription_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_source: Option<String>,

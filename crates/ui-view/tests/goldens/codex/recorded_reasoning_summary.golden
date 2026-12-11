@@ -13,7 +13,7 @@
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4741), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 rs_029584f7bd91a598016ae5d6637dcc8191b671150f7eacc225 Thinking { text: "**Computing 391 × 399**", open: false, duration_ms: Some(3328) }
      4 msg_029584f7bd91a598016ae5d664fc7c819197b40c257463ba18 Prose { text: [Text("399")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 15348, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low

@@ -38,6 +38,7 @@ snapshot WORKING queue=[] working_on=- at=2865 conversation=ses_e059dc095ffePOy8
 item message:1 message final at=2843 text="one" turn=1
 snapshot said "one"
 snapshot IDLE queue=[] working_on=- at=2865 conversation=ses_e059dc095ffePOy87S2V8A0rLG model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12897/200000 plan=?
+usage at=2865 account=? spent opencode/deepseek-v4.1-flash-free in=11105 read=1792 write=0 out=3 thought=0 worked=1844ms
 turn 1 ended completed at=2865 started=1021 opened_by=[prompt:70312d32] steers=[] answer=[message:1]
 report 1
 ## 19 recorded 18: input p1-3
@@ -52,6 +53,7 @@ item message:2 message open at=4352 text="two" turn=2
 item message:2 message final at=4352 text="two" turn=2
 snapshot said "two"
 snapshot IDLE queue=[] working_on=- at=4356 conversation=ses_e059dc095ffePOy87S2V8A0rLG model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12910/200000 plan=?
+usage at=4356 account=? spent opencode/deepseek-v4.1-flash-free in=110 read=12800 write=0 out=3 thought=0 worked=1490ms
 turn 2 ended completed at=4356 started=2866 opened_by=[prompt:70312d33] steers=[] answer=[message:2]
 report 2
 ## 27 recorded 26: provider_exit Some(0)

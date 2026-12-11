@@ -248,6 +248,37 @@
       "why": "The terminal draws every story at each of its sizes instead."
     },
     {
+      "name": "usage.overview",
+      "shows": "What is left of each provider account, one nearly out, and what the agents used this week, with one device that did not answer and a model with no price.",
+      "clients": ["phone", "terminal", "mac"]
+    },
+    {
+      "name": "usage.account",
+      "shows": "One account nearly out: its windows and their pace, two resets to redeem, and what its agents used this month, a deleted one among them.",
+      "clients": ["phone", "terminal", "mac"]
+    },
+    {
+      "name": "usage.today",
+      "shows": "Accounts well within their limits, and today's use by the hour.",
+      "clients": ["phone", "terminal", "mac"]
+    },
+    {
+      "name": "usage.no-limits",
+      "shows": "Accounts paid by use, which have no limits to show.",
+      "clients": ["phone", "terminal", "mac"]
+    },
+    {
+      "name": "usage.glance",
+      "shows": "The glyph's popover: every account and window while the pointer rests on it.",
+      "clients": ["mac"],
+      "why": "Only the Mac has a pointer to rest on the glyph; the others open the Usage page."
+    },
+    {
+      "name": "usage.blocked",
+      "shows": "An account used up until its window resets.",
+      "clients": ["phone", "terminal", "mac"]
+    },
+    {
       "name": "host.page",
       "shows": "One machine's page: how it is reached, what it runs, its addresses and key.",
       "clients": ["phone"],

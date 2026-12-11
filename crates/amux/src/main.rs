@@ -332,6 +332,28 @@ enum Internal {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Redeem a reset of the account a provider is signed in to, and write
+    /// what came of it to a file.
+    Redeem {
+        provider: String,
+        /// How the provider is started.
+        #[arg(long)]
+        command: String,
+        /// The account's key, in hex.
+        #[arg(long)]
+        account: String,
+        /// The id of the host that made the key, in hex.
+        #[arg(long)]
+        host: String,
+        /// The provider's id for the reset.
+        #[arg(long)]
+        credit: String,
+        /// The same for every try of one redemption.
+        #[arg(long)]
+        idempotency_key: String,
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Serve amux's tools over stdio to the agent in the directory.
     Mcp { dir: PathBuf },
     /// The far end of an SSH pairing, over stdin and stdout.
@@ -382,6 +404,28 @@ fn main() -> ExitCode {
         } => ExitCode::from(
             agent::catalogue::main(&provider, &command, &args, &out).clamp(0, 255) as u8,
         ),
+        Command::Internal {
+            command:
+                Internal::Redeem {
+                    provider,
+                    command,
+                    account,
+                    host,
+                    credit,
+                    idempotency_key,
+                    out,
+                },
+        } => {
+            let reset = agent::catalogue::Redemption {
+                account: &account,
+                host: &host,
+                credit: &credit,
+                idempotency_key: &idempotency_key,
+            };
+            ExitCode::from(
+                agent::catalogue::redeem(&provider, &command, &reset, &out).clamp(0, 255) as u8,
+            )
+        }
         Command::Daemon => {
             // SAFETY: no other thread exists yet.
             let pipe = unsafe { node::InheritedPipe::take() };
@@ -745,6 +789,19 @@ mod tests {
                 "agent",
                 "--arg",
                 "stdio",
+                "--out",
+                "o",
+            ],
+            &[
+                "amux",
+                "internal",
+                "redeem",
+                "codex",
+                "--command=c",
+                "--account=00",
+                "--host=00",
+                "--credit=r",
+                "--idempotency-key=k",
                 "--out",
                 "o",
             ],

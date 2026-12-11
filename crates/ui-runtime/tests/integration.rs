@@ -7,3 +7,4 @@ mod fleet;
 mod node;
 mod review;
 mod session;
+mod usage;

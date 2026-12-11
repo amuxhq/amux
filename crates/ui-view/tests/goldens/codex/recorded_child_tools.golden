@@ -69,7 +69,7 @@
      4 exec-296ed999-4835-4a46-996e-de8f5133215a ToolCall { server: "meta", tool: "whoami", fact: "parent", state: Succeeded, result: "{\"_meta\":null,\"content\":[{\"text\":\"process 51775 heard parent\",\"type\":\"text\"}],\"structuredContent\":null}" } run[..exec-296ed999-4835-4a46-996e-de8f5133215a x1 recent=0] decision=Decision { outcome: Allowed, granted: None, note: None }
      5 call_138e12130f6347f5b434da1109111041 [opens=sub-06d04fa6] Subagent { description: "", continued: false, background: false, state: Succeeded, answer: "", duration_ms: None }
      7 msg_06c8235076ad9215016afa49179fd487d2a648fa6dd93df926 Prose { text: [Text("process 66980 heard child")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 16118, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
@@ -120,5 +120,5 @@
      1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3883), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      1 exec-defcd16e-011a-4eaf-b215-306f74b8d5f8 ToolCall { server: "meta", tool: "whoami", fact: "child", state: Succeeded, result: "{\"_meta\":null,\"content\":[{\"text\":\"process 66980 heard child\",\"type\":\"text\"}],\"structuredContent\":null}" } run[..exec-defcd16e-011a-4eaf-b215-306f74b8d5f8 x1 recent=0] decision=Decision { outcome: Allowed, granted: None, note: None }
      2 msg_0f3c585ed1d4184b016afa491546c487d2ad1e82ef70072151 Prose { text: [Text("process 66980 heard child")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0

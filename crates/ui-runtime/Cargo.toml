@@ -10,6 +10,7 @@ autotests = false
 [dependencies]
 client = { workspace = true }
 futures-util = { workspace = true }
+jiff = { workspace = true }
 prost = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }

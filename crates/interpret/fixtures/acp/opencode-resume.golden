@@ -38,6 +38,7 @@ snapshot WORKING queue=[] working_on=- at=3386 conversation=ses_e059d42ccffepEqy
 item message:1 message final at=3376 text="ok" turn=1
 snapshot said "ok"
 snapshot IDLE queue=[] working_on=- at=3387 conversation=ses_e059d42ccffepEqynZfNOqOGDI model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12903/200000 plan=?
+usage at=3387 account=? spent opencode/deepseek-v4.1-flash-free in=11111 read=1792 write=0 out=3 thought=0 worked=2386ms
 turn 1 ended completed at=3387 started=1001 opened_by=[prompt:70312d32] steers=[] answer=[message:1]
 report 1
 ## 19 recorded 18: provider_exit Some(0)
@@ -63,6 +64,7 @@ item message:2 message open at=4915 text="kiwi" turn=2
 item message:2 message final at=4915 text="kiwi" turn=2
 snapshot said "kiwi"
 snapshot IDLE queue=[] working_on=- at=4923 conversation=ses_e059d42ccffepEqynZfNOqOGDI model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=[] asks=[] context=12924/200000 plan=?
+usage at=4923 account=? spent opencode/deepseek-v4.1-flash-free in=124 read=12800 write=0 out=4 thought=0 worked=1536ms
 turn 2 ended completed at=4923 started=3387 opened_by=[prompt:70322d31] steers=[] answer=[message:2]
 report 2
 ## 37 recorded 16: provider_exit Some(0)

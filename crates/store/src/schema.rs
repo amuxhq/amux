@@ -294,4 +294,49 @@ CREATE TRIGGER turn_pools_delete AFTER DELETE ON turns BEGIN
   ) WHERE origin_host = OLD.origin_host;
 END;
 "#,
+    // 2: provider accounts, what the agents used on them, and what each
+    // paired host last said its providers offer.
+    r#"
+-- The provider accounts this host knows: what its providers are signed in
+-- to, and what its agents ran on.
+CREATE TABLE accounts (
+  key                 BLOB    PRIMARY KEY, -- amux.v1.AccountOnHost.key
+  provider            TEXT    NOT NULL,  -- the provider id
+  account             BLOB    NOT NULL,  -- amux.v1.ProviderAccount
+  limits              BLOB,              -- amux.v1.Limits, the newest word on each window; NULL until one is heard
+  current             INTEGER NOT NULL   -- the provider is signed in to it on this host
+) STRICT;
+
+-- What this host's own agents used, by quarter of an hour.
+CREATE TABLE activity (
+  stretch             INTEGER NOT NULL,  -- the quarter of an hour, counted from the epoch
+  agent_id            BLOB    NOT NULL,  -- the own agent, which may be gone from agents
+  account             BLOB    NOT NULL,  -- accounts.key
+  model               TEXT    NOT NULL,  -- the provider's id for the model; empty on the row that holds the time worked
+  input               INTEGER NOT NULL,  -- tokens, neither read from the provider's cache nor written to it
+  cache_read          INTEGER NOT NULL,
+  cache_write         INTEGER NOT NULL,
+  output              INTEGER NOT NULL,  -- reasoning included
+  reasoning           INTEGER NOT NULL,
+  work_ms             INTEGER NOT NULL,  -- how long the turns that ended in it had run
+  cost_micros         INTEGER,           -- the provider's word on what it cost, in millionths of a dollar; NULL where it gave none
+  PRIMARY KEY (stretch, agent_id, account, model)
+) STRICT, WITHOUT ROWID;
+
+-- The agents activity is filed under, as they were last known: they outlive
+-- their rows in agents.
+CREATE TABLE activity_agents (
+  agent_id            BLOB    PRIMARY KEY,
+  provider            TEXT    NOT NULL,
+  name                TEXT    NOT NULL,  -- what a person read it as
+  repository          TEXT    NOT NULL   -- its checkout's remote, else the folder it was started in
+) STRICT;
+
+-- What each paired host last said its providers offer, shown until it says
+-- more.
+CREATE TABLE host_providers (
+  host_id             BLOB    PRIMARY KEY, -- a paired host, never this one
+  providers           BLOB    NOT NULL   -- amux.v1.HostEntry holding providers alone
+) STRICT;
+"#,
 ];

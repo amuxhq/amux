@@ -468,6 +468,10 @@ impl Fleet {
         Ok(Fleet { inner, pump })
     }
 
+    pub(crate) fn clock(&self) -> &dyn Clock {
+        &*self.inner.clock
+    }
+
     pub fn state(&self) -> FleetGuard<'_> {
         FleetGuard(self.inner.model())
     }

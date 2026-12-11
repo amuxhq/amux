@@ -13,6 +13,8 @@ amux_rust_library(
     deps = DEPS,
     features = FEATURES,
     test_deps = TEST_DEPS,
+    # What each provider answered of its limits, read by the unit tests.
+    test_srcs = native.glob(["fixtures/limits/**"]),
 )
 
 amux_rust_test(

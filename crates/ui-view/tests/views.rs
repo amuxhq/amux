@@ -700,30 +700,6 @@ fn full_snapshot(
     asks: Vec<wire::ClaudeAsk>,
     codex_asks: Vec<wire::CodexAsk>,
 ) -> wire::Snapshot {
-    let meter = Some(wire::UsageMeter {
-        used_percent: 91.0,
-        resets_at_ms: Some(5),
-        state: wire::UsageState::NearLimit as i32,
-        used_unknown: false,
-    });
-    let claude_usage = wire::ClaudeUsage {
-        state: wire::UsageState::NearLimit as i32,
-        windows: vec![wire::ClaudeUsageWindow {
-            limit: wire::Limit::FiveHour as i32,
-            model: None,
-            provider_name: "five_hour".into(),
-            meter,
-        }],
-    };
-    let codex_usage = wire::CodexUsage {
-        state: wire::UsageState::NearLimit as i32,
-        windows: vec![wire::CodexUsageWindow {
-            limit: wire::Limit::FiveHour as i32,
-            window_minutes: 300,
-            meter,
-        }],
-        credits: None,
-    };
     let servers = vec![
         wire::ToolServer {
             name: "ok".into(),
@@ -791,7 +767,6 @@ fn full_snapshot(
             wire::ClaudeSnapshot {
                 asks,
                 tasks: Some(tasks),
-                usage: Some(claude_usage),
                 ..Default::default()
             }
             .encode_to_vec(),
@@ -802,7 +777,6 @@ fn full_snapshot(
                 asks: codex_asks,
                 plan: Some(tasks),
                 approval_policy: Some("on-request".into()),
-                usage: Some(codex_usage),
             }
             .encode_to_vec(),
             picked(Some("gpt"), Some("high"), None, None),

@@ -181,6 +181,8 @@ pub enum Input {
     /// This host's own entry as the driver describes it now: its name,
     /// sign-in, version, capabilities, platform and providers.
     OwnHost(#[serde(with = "codec::boxed")] Box<wire::HostEntry>),
+    /// What a provider answered of the account it is signed in to.
+    AccountRead(Box<crate::usage::AccountRead>),
     /// Every machine discovery holds in this profile's scope now, newest
     /// first.
     Candidates {
@@ -347,6 +349,7 @@ impl Input {
             Input::PeerRevoked { .. } => "PeerRevoked",
             Input::ChannelAnswered { .. } => "ChannelAnswered",
             Input::OwnHost(_) => "OwnHost",
+            Input::AccountRead(_) => "AccountRead",
             Input::Candidates { .. } => "Candidates",
             Input::AgentHello { .. } => "AgentHello",
             Input::Nudge { .. } => "Nudge",

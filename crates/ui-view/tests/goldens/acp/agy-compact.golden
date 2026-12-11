@@ -14,7 +14,7 @@
      3 message:1 Prose { text: [Text("one")], streaming: false, working_note: false }
      4 prompt:70312d34 Prompt { text: [Text("/compact")], steered: false }
      4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(4255), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 10100, window_tokens: Some(1048576), percent: Some(0), near_full: false }) sign-in None
 == settings
   model  gemini-4-neon "Gemini 4 Neon" efforts=[low,medium,high]

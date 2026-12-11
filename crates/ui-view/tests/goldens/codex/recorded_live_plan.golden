@@ -49,7 +49,7 @@
      9 exec-dea75c96-4bec-4375-8a9b-81794c0e9e5d Command { command: "git diff -- README.md", description: "", state: Failed, exit_code: Some(129), output_trimmed: false, output_tail: ["    -G <regex>            look for differences that change the number of occurrences of the specified regex", "    --pickaxe-all         show all changes in the changeset with -S or -G", "    --pickaxe-regex       tre…
     10 exec-d564e0a3-885e-40f6-b3bf-2d18c1965ffa Command { command: "od -An -tx1 README.md", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: ["           55  50  44  41  54  45  44  0a                                ", ""], output_lines: 2, duration_ms: Some(0) } run[..exec-d564e0a3-885e-40f6-b3bf-2d18c1965ffa x3 recent=0]
     11 msg_0b58a38fe8255793016ae5d7071dd48191bc386941a12cbdab Prose { text: [Text("Updated README.md’s only line to `UPDATED`. Verified the trailing newline is preserved.")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 20836, window_tokens: Some(475000), percent: Some(4), near_full: false }) sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low

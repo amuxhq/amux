@@ -32,6 +32,7 @@ use tui::chat::review::Page as ReviewPage;
 use tui::report::Report;
 use tui::sessions::{agent, caught_up, host_entry, offered, offered_providers};
 use tui::setup_scenes::{SettingsScene, SetupScene};
+use tui::usage_scenes::UsageScene;
 use tui::vocabulary::{ChatScene, HomeScene};
 use ui_state::{Connection, FleetMsg, FleetState, InputOutcome, Msg, PhaseView, SessionState};
 use wire::Kind;
@@ -92,6 +93,7 @@ pub enum Scene {
     /// An onboarding screen.
     Setup(Box<SetupScene>),
     Settings(Box<SettingsScene>),
+    Usage(Box<UsageScene>),
     Home(Box<HomeScene>),
     Chat(Box<ChatScene>),
     Review(Box<ReviewPage>),
@@ -105,6 +107,7 @@ impl Scene {
         match self {
             Scene::Setup(setup) => setup.draw(frame, area, theme),
             Scene::Settings(settings) => settings.draw(frame, area, theme),
+            Scene::Usage(usage) => usage.draw(frame, area, theme),
             Scene::Home(home) => home.draw(frame, area, theme),
             Scene::Chat(chat) => chat.draw(frame, area, theme),
             Scene::Review(page) => page.draw(frame, area, None, theme),
@@ -212,6 +215,22 @@ pub fn all() -> Vec<Story> {
             let mut home = first_run();
             home.key(KeyCode::Char('h'));
             Scene::Home(Box::new(home))
+        }),
+        // Usage.
+        whole("usage.overview", || {
+            Scene::Usage(Box::new(tui::usage_scenes::overview()))
+        }),
+        whole("usage.account", || {
+            Scene::Usage(Box::new(tui::usage_scenes::account()))
+        }),
+        story("usage.today", || {
+            Scene::Usage(Box::new(tui::usage_scenes::today()))
+        }),
+        story("usage.no-limits", || {
+            Scene::Usage(Box::new(tui::usage_scenes::no_limits()))
+        }),
+        story("usage.blocked", || {
+            Scene::Usage(Box::new(tui::usage_scenes::blocked()))
         }),
         // A new agent.
         story("new-agent.claude", || {

@@ -102,6 +102,44 @@ pub fn scripted_version(own: &str) -> String {
         .unwrap_or_else(|| own.to_owned())
 }
 
+/// The resets redeemed of the script in [`SCRIPT_ENV`], each with the
+/// idempotency key that did, kept beside it for the next process.
+pub(crate) struct Redeemed(Option<std::path::PathBuf>);
+
+impl Redeemed {
+    pub(crate) fn of_script() -> Self {
+        Self(std::env::var_os(SCRIPT_ENV).map(|path| {
+            let mut path = std::path::PathBuf::from(path);
+            path.set_extension("redeemed");
+            path
+        }))
+    }
+
+    pub(crate) fn read(&self) -> Vec<(String, String)> {
+        let text = self
+            .0
+            .as_ref()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .unwrap_or_default();
+        let pairs = text.lines().filter_map(|line| line.split_once(' '));
+        pairs
+            .map(|(credit, key)| (credit.to_owned(), key.to_owned()))
+            .collect()
+    }
+
+    pub(crate) fn add(&self, credit: &str, key: &str) {
+        let mut all = self.read();
+        all.push((credit.to_owned(), key.to_owned()));
+        let text: String = all
+            .iter()
+            .map(|(credit, key)| format!("{credit} {key}\n"))
+            .collect();
+        if let Some(path) = &self.0 {
+            let _ = std::fs::write(path, text);
+        }
+    }
+}
+
 /// Exit status a fake uses when the host did not do what the recording or
 /// protocol says it must.
 pub const DRIFT_EXIT: i32 = 70;

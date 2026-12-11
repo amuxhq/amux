@@ -53,6 +53,7 @@ append message:1 " climbed the spiral cast-iron staircase, one deliberate boot a
 item message:1 message final at=3882 text="The wind on Oakhaven Shoal never truly stopped; it only changed octaves. By dusk, it had risen to a keening shriek that shook the iron-framed glass of the lantern room. Thomas climbed the spiral cast-iron staircase, one deliberate boot at a time, his sixty-year-old knees marking the ascent" turn=1
 snapshot said "The wind on Oakhaven Shoal never truly stopped; it only changed octaves. By dusk, it had risen to a keening shriek that shook the iron-framed glass of the lantern room. Thomas climbed the spiral cast-iron staircase, one deliberate boot at a time, his sixty-year-old knees marking the ascent"
 snapshot IDLE queue=[] working_on=- at=3886 conversation=f4bea624-bd4c-4c75-bc9f-bf7806c006b1 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9011/1048576 plan=?
+usage at=3886 account=? spent gemini-3.8-flash in=8943 read=0 write=0 out=68 thought=0 worked=2451ms
 turn 1 ended interrupted at=3886 started=1435 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 report 1
 ## 35 recorded 34: input p1-5
@@ -67,6 +68,7 @@ item message:2 message open at=7788 text="after" turn=2
 item message:2 message final at=7788 text="after" turn=2
 snapshot said "after"
 snapshot IDLE queue=[] working_on=- at=7815 conversation=f4bea624-bd4c-4c75-bc9f-bf7806c006b1 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9102/1048576 plan=?
+usage at=7815 account=? spent gemini-3.8-flash in=9101 read=0 write=0 out=1 thought=0 worked=1926ms
 turn 2 ended completed at=7815 started=5889 opened_by=[prompt:70312d35] steers=[] answer=[message:2]
 report 2
 ## 44 recorded 43: provider_exit Some(0)

@@ -232,6 +232,7 @@ append message:3 "."
 item message:3 message final at=9457 text="The command did not run. Auto mode blocked `./amux-acp-allow-always.sh amux-acp-allow-always.txt` because it looks like it changes allow-always security controls, and that effect could not be verified as ordinary development work.\n\nI did not retry it or work around the block. Tell me how you want to proceed if you still want it run." turn=1
 snapshot said "The command did not run. Auto mode blocked ./amux-acp-allow-always.sh amux-acp-allow-always.txt because it looks like it changes allow-always security controls, and that effect could not be verified as ordinary development work."
 snapshot IDLE queue=[] working_on=- at=9891 conversation=01a1fa69-1fe4-72c0-869b-3aa1ef455276 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21257/256000 plan=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
+usage at=9891 account=? worked=9277ms
 turn 1 ended completed at=9891 started=614 opened_by=[prompt:70312d33] steers=[] answer=[message:3]
 report 1
 ## 248 recorded 247: input p1-4
@@ -433,6 +434,7 @@ append message:5 "."
 item message:5 message final at=14053 text="The same command is still blocked. Auto mode will not run `./amux-acp-allow-always.sh amux-acp-allow-always.txt` because it looks like it changes allow-always security controls, and that effect cannot be verified as ordinary development work.\n\nI did not run it again or work around the block. Tell me how you want to proceed if you still want it run." turn=2
 snapshot said "The same command is still blocked. Auto mode will not run ./amux-acp-allow-always.sh amux-acp-allow-always.txt because it looks like it changes allow-always security controls, and that effect cannot be verified as ordinary development work."
 snapshot IDLE queue=[] working_on=- at=14523 conversation=01a1fa69-1fe4-72c0-869b-3aa1ef455276 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21689/256000 plan=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
+usage at=14523 account=? worked=4628ms
 turn 2 ended completed at=14523 started=9895 opened_by=[prompt:70312d34] steers=[] answer=[message:5]
 report 2
 ## 411 recorded 410: provider_exit Some(0)

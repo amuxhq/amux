@@ -55,6 +55,7 @@ snapshot WORKING queue=[] working_on=- at=2556 conversation=01a1fa63-8232-77a3-9
 item message:2 message final at=2479 text="ok" turn=1
 snapshot said "ok"
 snapshot IDLE queue=[] working_on=- at=2690 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20930/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
+usage at=2690 account=? worked=2241ms
 turn 1 ended completed at=2690 started=449 opened_by=[prompt:70312d33] steers=[] answer=[message:2]
 report 1
 ## 100 recorded 99: provider_exit Some(0)
@@ -90,6 +91,7 @@ snapshot WORKING queue=[] working_on=- at=5941 conversation=01a1fa63-8232-77a3-9
 item message:3 message final at=5829 text="kiwi" turn=2
 snapshot said "kiwi"
 snapshot IDLE queue=[] working_on=- at=6073 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=21124/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
+usage at=6073 account=? worked=1837ms
 turn 2 ended completed at=6073 started=4236 opened_by=[prompt:70322d31] steers=[] answer=[message:3]
 report 2
 ## 176 recorded 74: provider_exit Some(0)

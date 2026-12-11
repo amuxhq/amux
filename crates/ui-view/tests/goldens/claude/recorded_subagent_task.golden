@@ -20,7 +20,7 @@
      3 toolu_012VXWzW2WdrKc71g3eWUc4e [opens=sub-df8e53a5] Subagent { description: "Run counter subagent", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(417) }
      4 notification:6df25af8-5553-4d7a-8549-7e8ea48dda52 Task { description: "Run counter subagent", state: Succeeded, result: "ONE TWO THREE", exit_code: None }
      5 msg_011CgZkUceLXT9mEkW4mUDRn:0 Prose { text: [Text("The `counter` subagent is running in the background. I'll reply with its exact output once its completion notification arrives.")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 20917, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
@@ -102,5 +102,5 @@
      1 prompt:toolu_012VXWzW2WdrKc71g3eWUc4e Prompt { text: [Text("Count to three and report the result.")], steered: false }
      1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1195), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })
      2 msg_011CgZkUcTgnvFgTmE99hYH6:0 Prose { text: [Text("ONE TWO THREE")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0

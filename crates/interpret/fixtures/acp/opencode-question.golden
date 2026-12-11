@@ -177,6 +177,7 @@ snapshot WORKING queue=[] working_on=- at=5534 conversation=ses_e0595fdd8ffeXJxi
 item message:2 message final at=5142 text="I don't have a built-in question-asking tool available in this session—my tools are limited to shell, file operations, search, and web access. So I can't satisfy the \"not plain chat\" part.\n\nTea or coffee?" turn=1
 snapshot said "I don't have a built-in question-asking tool available in this session—my tools are limited to shell, file operations, search, and web access. So I can't satisfy the \"not plain chat\" part."
 snapshot IDLE queue=[] working_on=- at=5534 conversation=ses_e0595fdd8ffeXJximwK6kAMMXl model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12931/200000 plan=?
+usage at=5534 account=? spent opencode/deepseek-v4.1-flash-free in=11139 read=1792 write=0 out=245 thought=193 worked=3513ms
 turn 1 ended completed at=5534 started=2021 opened_by=[prompt:70312d32] steers=[] answer=[message:2]
 report 1
 ## 153 recorded 152: provider_exit Some(0)

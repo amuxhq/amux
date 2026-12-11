@@ -32,7 +32,7 @@
      5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(2000), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      6 msg_011Ch5eCcvRgsFg27KBbckhR:0 Thinking { text: "", open: false, duration_ms: Some(1329) }
      7 msg_011Ch5eCcvRgsFg27KBbckhR:1 Prose { text: [Text("The subagent was stopped by the user before it reported any output.")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 21792, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
@@ -115,5 +115,5 @@
      1 prompt:toolu_01G62xuDxvuo9LRNu7oF319q Prompt { text: [Text("Run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground (do not run it in the background). Once it finishes, report exactly what it printed.")], steered: false }
      1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4872), outcome: Stopped, work: true, open: true, loading: false, unreachable: false, failed: false })
      2 toolu_01Rio1BxEfGRqAHc3nk7TrWC Command { command: "python3 -c 'import time; time.sleep(90)'; echo LATE", description: "Sleep 90 seconds then print LATE", state: Cancelled, exit_code: None, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(3059) } run[..toolu_01Rio1BxEfGRqAHc3nk7TrWC x1 recent=0]
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0

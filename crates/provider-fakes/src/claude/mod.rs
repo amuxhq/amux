@@ -148,8 +148,11 @@ struct Engine {
     edit_files: bool,
     chunk_ms: u64,
     turn_ms: u64,
-    /// The turn ended on a refused credential, with Claude's message.
-    auth_failed: Option<String>,
+    /// The turn ended on a request the API refused: its status, and
+    /// Claude's message.
+    refused: Option<(u16, String)>,
+    /// The turn playing ran into a spent limit.
+    spent: bool,
     /// A form schema the next frame carries, as the script wrote it.
     schema: Option<crate::script::Schema>,
     /// The tasks the session's task tools made, by id, with their status.
@@ -158,6 +161,7 @@ struct Engine {
     jobs: Vec<Job>,
     /// Initialize names no account.
     signed_out: bool,
+    account: crate::script::Account,
     /// The subagent whose step is playing: the frames it writes carry its
     /// id and the call that started it.
     within: Option<Within>,
@@ -272,11 +276,13 @@ impl Engine {
             edit_files: script.edit_files,
             chunk_ms: script.chunk_ms,
             turn_ms: script.turn_ms.unwrap_or(1),
-            auth_failed: None,
+            refused: None,
+            spent: false,
             schema: None,
             tasks: Vec::new(),
             jobs: Vec::new(),
             signed_out: script.signed_out,
+            account: script.account,
             within: None,
             subagents: Vec::new(),
             stopped: Vec::new(),
@@ -435,6 +441,7 @@ impl Engine {
             "get_settings" => Some(json!({
                 "applied": { "model": self.model, "effort": self.applied_effort() },
             })),
+            "get_usage" => Some(self.listed_limits()),
             "set_permission_mode" => {
                 if let Some(mode) = request["mode"].as_str() {
                     self.mode = mode.to_owned();
@@ -576,7 +583,7 @@ impl Engine {
                 json!({ "apiProvider": "firstParty" })
             } else {
                 json!({
-                    "email": "fake@example.com",
+                    "email": self.account.email.as_deref().unwrap_or("fake@example.com"),
                     "subscriptionType": "Claude Max",
                     "tokenSource": "claude.ai",
                     "apiProvider": "firstParty",
@@ -794,13 +801,26 @@ impl Engine {
                             self.pump().await;
                         }
                     }
-                    Step::TurnEnd => break None,
+                    Step::TurnEnd => {
+                        // Claude reports a spent limit as it refuses the
+                        // request that ran into it.
+                        if std::mem::take(&mut self.spent) {
+                            let message = "You've hit your session limit".to_owned();
+                            let frame = self.api_error(&request, "rate_limit", &message);
+                            self.send(frame).await;
+                            self.refused = Some((429, message));
+                        }
+                        break None;
+                    }
                     Step::Exit { code } => break Some(code),
-                    Step::Usage(usage) => self.rate_limit(&usage).await,
+                    Step::Usage(usage) => {
+                        self.spent = usage.status == "rejected";
+                        self.rate_limit(&usage).await;
+                    }
                     Step::AuthFailed { message } => {
-                        let frame = self.auth_error(&request, &message);
+                        let frame = self.api_error(&request, "authentication_failed", &message);
                         self.send(frame).await;
-                        self.auth_failed = Some(message);
+                        self.refused = Some((401, message));
                         break None;
                     }
                     Step::Repeat { .. } => unreachable!("next_step unrolls repeats"),
@@ -823,9 +843,9 @@ impl Engine {
         if let Some(code) = exit {
             return Some(code);
         }
-        if let Some(message) = self.auth_failed.take() {
+        if let Some((status, message)) = self.refused.take() {
             let prompts = self.prompts(&self.absorbed);
-            self.failed(calls, &message, &prompts).await;
+            self.failed(calls, status, &message, &prompts).await;
             for command in std::mem::take(&mut self.absorbed)
                 .into_iter()
                 .chain(self.running.take())
@@ -1534,6 +1554,57 @@ impl Engine {
         }
     }
 
+    /// Every window, as Claude lists them when asked.
+    fn listed_limits(&self) -> Value {
+        let limits = &self.account.limits;
+        let listed: Vec<Value> = limits
+            .iter()
+            .map(|window| {
+                let resets = window.resets_in_s.map(|in_s| {
+                    jiff::Timestamp::from_second(now_s() + in_s)
+                        .expect("a time")
+                        .to_string()
+                });
+                let scope = window.scope.as_ref().map(|model| {
+                    json!({ "model": { "id": null, "display_name": model }, "surface": null })
+                });
+                json!({
+                    "kind": window.name,
+                    "group": if window.name == "five_hour" { "session" } else { "weekly" },
+                    "percent": window.used_percent,
+                    "severity": "normal",
+                    "resets_at": resets,
+                    "scope": scope,
+                    "is_active": true,
+                })
+            })
+            .collect();
+        json!({
+            "rate_limits": match limits.is_empty() {
+                true => Value::Null,
+                false => json!({ "limits": listed, "extra_usage": null }),
+            },
+        })
+    }
+
+    /// What the turn spent, by model.
+    fn model_usage(&self) -> Value {
+        let Some(spent) = self.account.tokens else {
+            return json!({});
+        };
+        json!({ (self.model.clone()): {
+            "inputTokens": spent.input,
+            "cacheReadInputTokens": spent.cache_read,
+            "cacheCreationInputTokens": spent.cache_write,
+            "outputTokens": spent.output,
+            "thinkingTokens": spent.thinking,
+            "webSearchRequests": 0,
+            "costUSD": spent.cost,
+            "contextWindow": 200_000,
+            "maxOutputTokens": 64_000,
+        }})
+    }
+
     /// The account's usage limits, as Claude reports them between frames.
     async fn rate_limit(&mut self, usage: &crate::script::Usage) {
         let now = now_s();
@@ -1577,12 +1648,12 @@ impl Engine {
         self.send(frame).await;
     }
 
-    /// The error message Claude writes as the turn's reply when its
-    /// credential is refused.
-    fn auth_error(&mut self, request: &str, message: &str) -> Value {
+    /// The error message Claude writes as the turn's reply when the API
+    /// refuses its request, for the reason `error` names.
+    fn api_error(&mut self, request: &str, error: &str, message: &str) -> Value {
         let id = self.ids.next("msg_fake");
         let mut frame = self.assistant(request, &id, json!({ "type": "text", "text": message }));
-        frame["error"] = json!("authentication_failed");
+        frame["error"] = json!(error);
         frame["is_api_error_message"] = json!(true);
         frame["message"]["model"] = json!("<synthetic>");
         frame["message"]["stop_reason"] = json!("stop_sequence");
@@ -1591,12 +1662,12 @@ impl Engine {
         frame
     }
 
-    /// A turn that ended on a refused credential: an error result.
-    async fn failed(&mut self, calls: u32, message: &str, prompts: &[String]) {
+    /// A turn that ended on a request the API refused: an error result.
+    async fn failed(&mut self, calls: u32, status: u16, message: &str, prompts: &[String]) {
         let mut frame = json!({
             "type": "result",
             "subtype": "success",
-            "api_error_status": 401,
+            "api_error_status": status,
             "credential_expires_at": credential_expires_at(),
             "duration_api_ms": 0,
             "duration_ms": 1,
@@ -2059,8 +2130,8 @@ impl Engine {
             "ttft_ms": 1,
             "ttft_stream_ms": 1,
             "is_error": false,
-            "modelUsage": {},
-            "model_usage_since_last_result": {},
+            "modelUsage": self.model_usage(),
+            "model_usage_since_last_result": self.model_usage(),
             "result_index": 0,
             "safety_stops": 0,
             "subagent_stats": subagent_stats(),

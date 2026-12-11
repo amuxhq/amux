@@ -61,7 +61,7 @@
     13 tool:c2 FileChange { files: [FileRow { path: "/work/notes.md", change: Created { lines: 1 }, added: 1, removed: 0, line: Some(1) }], state: Succeeded } run[..tool:c2 x1 recent=0]
     14 notice:6 Notice { reason: MaxTokens, severity: Warning, title: "", text: "" }
     15 ask:ask-2 Ask(Link { server: "my-own-agent", message: "Sign in to the docs server.", url: "https://example.com/sign-in", resolution: Answered })
-== overview Overview { tasks: Some(TasksView { done: 0, total: 2, current: "Run the tests", entries: [TaskLine { subject: "Run the tests", mark: Current }, TaskLine { subject: "Report", mark: Todo }] }), jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: Some(TasksView { done: 0, total: 2, current: "Run the tests", entries: [TaskLine { subject: "Run the tests", mark: Current }, TaskLine { subject: "Report", mark: Todo }] }), jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 1200, window_tokens: Some(200000), percent: Some(0), near_full: false }) sign-in None
 == settings
   mode  "ask" "Ask" normal

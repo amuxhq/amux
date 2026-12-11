@@ -1,6 +1,6 @@
 ## 0 initial
 snapshot capabilities stops_job resumable sends_now images forks
-snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? usage=? servers=[]
+snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? servers=[]
 ## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"result\":{\"codexHome\":\"<MACHINE_PATH>\",\"pla…
 effect write "{\"method\":\"initialized\"}"
 effect write "{\"id\":\"agent-thread\",\"method\":\"thread/start\",\"params\":{}}"
@@ -10,24 +10,24 @@ effect write "{\"id\":\"amux-models-1\",\"method\":\"model/list\",\"params\":{}}
 effect write "{\"id\":\"amux-skills\",\"method\":\"skills/list\",\"params\":{}}"
 item boundary:1 boundary final at=1793447530010 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=gpt-6.1-sol effort=? permission=read-only mode=?
-snapshot IDLE queue=[] working_on=- at=1793447530010 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1793447530010 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[]
 ## 7 recorded 6: fact Rpc method=mcpServer/startupStatus/updated
-snapshot IDLE queue=[] working_on=- at=1793447530010 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_STARTING]
+snapshot IDLE queue=[] working_on=- at=1793447530010 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[amux:TOOL_SERVER_STATUS_STARTING]
 ## 9 recorded 8: fact Rpc method=mcpServer/startupStatus/updated
-snapshot IDLE queue=[] working_on=- at=1793447530014 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1793447530014 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 10 recorded 9: fact Rpc "{\"id\":\"amux-models-1\",\"result\":{\"data\":[{\"additionalSpeedTiers\":[\"fa…
 effect catalogue 8784f393 models=[gpt-6.1-sol{low*/medium/high/xhigh/max/ultra},gpt-6-astra{low*/medium/high/xhigh/max/ultra},gpt-6-sol{low/medium*/high/xhigh/max/ultra},gpt-6-luna{low/medium*/high/xhigh/max},gpt-5.6-sol{low*/medium/high/xhigh/max/ultra},gpt-6.1-terra{low*/medium/high/xhigh/max/ultra},gpt-5.6-terra{low/medium*/high/xhigh/max/ultra},gpt-5.6-luna{low/medium*/high/xhigh/max},gpt-5.5{low/medium*/high/xhigh}] commands=5 permissions=[read-only,default,auto,full-access] modes=[default,plan{plans else=default}]
 snapshot catalogue 8784f393
-snapshot IDLE queue=[] working_on=- at=1793447530014 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1793447530014 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 12 recorded 11: fact Rpc "{\"id\":\"amux-skills\",\"result\":{\"data\":[{\"cwd\":\"<MACHINE_PATH>\",\"err…
 effect catalogue b861fa14 models=[gpt-6.1-sol{low*/medium/high/xhigh/max/ultra},gpt-6-astra{low*/medium/high/xhigh/max/ultra},gpt-6-sol{low/medium*/high/xhigh/max/ultra},gpt-6-luna{low/medium*/high/xhigh/max},gpt-5.6-sol{low*/medium/high/xhigh/max/ultra},gpt-6.1-terra{low*/medium/high/xhigh/max/ultra},gpt-5.6-terra{low/medium*/high/xhigh/max/ultra},gpt-5.6-luna{low/medium*/high/xhigh/max},gpt-5.5{low/medium*/high/xhigh}] commands=5 skills=11 permissions=[read-only,default,auto,full-access] modes=[default,plan{plans else=default}]
 snapshot catalogue b861fa14
-snapshot IDLE queue=[] working_on=- at=1793447530015 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1793447530015 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 17 recorded 16: input 0x98663ab4362d4fb3a7975e161738cab4
 effect reply 0x98663ab4362d4fb3a7975e161738cab4 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"98663ab4362d4fb3a7975e161738cab4\",\"input\":[{\"text\":\"Reply with exactly SIGNED_OUT.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191cd-8e0e-7c71-8f8a-d4539f0844f3\"}}"
 item prompt:98663ab4362d4fb3a7975e161738cab4 prompt final input=0x98663ab4362d4fb3a7975e161738cab4 at=1793447530059 text="Reply with exactly SIGNED_OUT." turn=1
-snapshot WORKING queue=[] working_on=- at=1793447530059 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793447530059 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 1 open at=1793447530059 opened_by=[prompt:98663ab4362d4fb3a7975e161738cab4]
 ## 28 recorded 27: fact Rpc method=error
 item error:01a191cd-8e4d-7052-bc16-685dc4f61d2e error final at=1793447530824 text="" responseStreamDisconnected "unexpected status 401 Unauthorized: Missing bearer or basic authentication in he…" retry=true 2/5 turn=1
@@ -51,9 +51,10 @@ item error:01a191cd-8e4d-7052-bc16-685dc4f61d2e error final at=1793447541118 tex
 item error:01a191cd-8e4d-7052-bc16-685dc4f61d2e error final at=1793447543100 text="" responseStreamDisconnected "unexpected status 401 Unauthorized: Missing bearer or basic authentication in he…" retry=true 5/5 turn=1
 ## 49 recorded 48: fact Rpc method=error
 item error:01a191cd-8e4d-7052-bc16-685dc4f61d2e error final at=1793447546233 text="" httpConnectionFailed "unexpected status 401 Unauthorized: Missing bearer or basic authentication in he…" retry=false 0/0 turn=1
-snapshot WORKING queue=[] working_on=- at=1793447546233 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1-Sol" sign_in=FAILED - "unexpected status 401 Unauthorized: Missing bearer or basic …" background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793447546233 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1-Sol" sign_in=FAILED - "unexpected status 401 Unauthorized: Missing bearer or basic …" background=? asks=[] approval=on-request context=? plan=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 51 recorded 50: fact Rpc method=turn/completed
-snapshot IDLE queue=[] working_on=- at=1793447546236 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1-Sol" sign_in=FAILED - "unexpected status 401 Unauthorized: Missing bearer or basic …" background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1793447546236 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1-Sol" sign_in=FAILED - "unexpected status 401 Unauthorized: Missing bearer or basic …" background=[] asks=[] approval=on-request context=? plan=? servers=[amux:TOOL_SERVER_STATUS_READY]
 notice blocked signed-out
+usage at=1793447546236 account=? worked=16172ms
 turn 1 ended failed at=1793447546236 started=1793447530059 opened_by=[prompt:98663ab4362d4fb3a7975e161738cab4] steers=[] answer=[] measured=16172 detail="unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses, cf-ray: a532741adb8e3355-CPH, request id: req_77f4bfa714e14d25b47cf205ad72e361"
 report 1

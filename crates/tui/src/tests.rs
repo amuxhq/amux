@@ -38,6 +38,7 @@ mod round2;
 mod selection;
 mod subagents;
 mod text_layout;
+mod usage;
 
 use composer::{Reads, agent_row, fleet_screen, host, inventory, studio_host};
 use feed::{Turned, click, turned_chat};

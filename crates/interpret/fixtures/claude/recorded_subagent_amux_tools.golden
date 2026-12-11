@@ -1,27 +1,28 @@
 ## 0 initial
 snapshot capabilities stops_job resumable sends_now images passes_unknown_commands forks
-snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 2 recorded 1: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
 effect catalogue f5ad4a1b models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-fable-5-1{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto] modes=[default,plan{plans holds after=acceptEdits else=default}]
 snapshot catalogue f5ad4a1b
-snapshot IDLE queue=[] working_on=- at=1794788259196 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1794788259196 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
+usage at=1794788259196 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>"
 ## 4 recorded 3: fact Stream type=control_response
 snapshot settings model=claude-haiku-5-5 effort=medium permission=? mode=?
-snapshot IDLE queue=[] working_on=- at=1794788259205 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1794788259205 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 6 recorded 5: input 0xa992ca0a7301408da645fccc1b376e39
 effect reply 0xa992ca0a7301408da645fccc1b376e39 accepted
 effect user a992ca0a-7301-408d-a645-fccc1b376e39 "Use the Agent tool (subagent_type general-purpose) to start one subagent whose task is: first call the mcp__amux__set_working_on tool with text set to 'checking from a subagent', then call the mcp__amux__list_agents tool, and report the agent names it lists. When it has reported back, reply with the single word DONE."
 item boundary:1 boundary final at=1794788259285 text="" BOUNDARY_KIND_STARTED
 item a992ca0a-7301-408d-a645-fccc1b376e39 prompt final input=0xa992ca0a7301408da645fccc1b376e39 at=1794788259285 text="Use the Agent tool (subagent_type general-purpose) to start one subagent whose task is: first call the mcp__amux__set_working_on tool with text set to 'checking from a subagent', then call the mcp__amux__list_agents tool, and report the agent names it lists. When it has reported back, reply with the single word DONE." turn=1
-snapshot WORKING queue=[] working_on=- at=1794788259285 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot WORKING queue=[] working_on=- at=1794788259285 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 turn 1 open at=1794788259285 opened_by=[a992ca0a-7301-408d-a645-fccc1b376e39]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=b8a7ec2c-58c0-4e8d-8d0f-2dd42da36ae9
 item boundary:1 boundary final at=1794788259307 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
-snapshot WORKING queue=[] working_on=- at=1794788259307 conversation=0b324588-4b0a-458f-904e-9364dc481e81 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1794788259307 conversation=0b324588-4b0a-458f-904e-9364dc481e81 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 17 recorded 16: fact Stream type=stream_event uuid=254f88cd-fd64-446c-a336-8e98c39be43e
-snapshot WORKING queue=[] working_on=- at=1794788260617 conversation=0b324588-4b0a-458f-904e-9364dc481e81 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20679/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1794788260617 conversation=0b324588-4b0a-458f-904e-9364dc481e81 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20679/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 18 recorded 17: fact Stream type=stream_event uuid=0b7df8e2-3170-4660-821f-66986ea03ef5
 item msg_011Ch5eSTVY2K9soFshpRrND:0 thinking open at=1794788260617 text="" turn=1
 ## 22 recorded 21: fact Stream type=stream_event uuid=ff157d83-1da1-41b4-a115-56ce85226839
@@ -39,21 +40,19 @@ item toolu_01HPoM2fY5DMtyR6w3zbpX51 tool final at=1794788261310 text="" Agent TO
 agent sub-ed887bd8 start child=aecec87d79afef242 title="Check amux status and list agents"
 agent sub-ed887bd8 item prompt:toolu_01HPoM2fY5DMtyR6w3zbpX51 prompt final at=1794788262086 text="Do these two steps in order, using the amux MCP tools. Load their schemas with ToolSearch first if they are deferred.\n1. Call mcp__amux__set_working_on with text set to 'checking from a subagent'.\n2. Call mcp__amux__list_agents.\nThen report back the agent names that mcp__amux__list_agents lists, one per line. If either call fails, report the exact error." turn=1
 agent sub-ed887bd8 snapshot capabilities stops_job
-agent sub-ed887bd8 snapshot WORKING queue=[] working_on=- at=1794788262086 conversation=? model_name=? sign_in=? background=[-:"Check amux status and list agents"@1794788262086] asks=[] context=? tasks=? active=[] usage=? servers=[]
+agent sub-ed887bd8 snapshot WORKING queue=[] working_on=- at=1794788262086 conversation=? model_name=? sign_in=? background=[-:"Check amux status and list agents"@1794788262086] asks=[] context=? tasks=? active=[] servers=[]
 agent sub-ed887bd8 turn 1 open at=1794788262086
 agent sub-ed887bd8 turn 1 open at=1794788262086 opened_by=[prompt:toolu_01HPoM2fY5DMtyR6w3zbpX51]
-## 100 recorded 99: fact Stream type=rate_limit_event uuid=a5f3889d-414c-4ce0-affa-a40d95fa25f6
-snapshot WORKING queue=[] working_on=- at=1794788262093 conversation=0b324588-4b0a-458f-904e-9364dc481e81 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20679/? tasks=? active=[] usage=ok 7d:18%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 102 recorded 101: fact Stream type=assistant uuid=cc79dd90-f292-4a3d-a5ea-655730b9008f
 agent sub-ed887bd8 item msg_011Ch5eSf4oPnYjdnjLQQb18:0 thinking final at=1794788263481 text="" turn=1
 agent sub-ed887bd8 snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
-agent sub-ed887bd8 snapshot WORKING queue=[] working_on=- at=1794788263481 conversation=? model_name="Haiku 5.5" sign_in=? background=[-:"Check amux status and list agents"@1794788262086] asks=[] context=? tasks=? active=[] usage=? servers=[]
+agent sub-ed887bd8 snapshot WORKING queue=[] working_on=- at=1794788263481 conversation=? model_name="Haiku 5.5" sign_in=? background=[-:"Check amux status and list agents"@1794788262086] asks=[] context=? tasks=? active=[] servers=[]
 ## 105 recorded 104: fact Stream type=assistant uuid=2bfe1b09-43a9-4809-aedc-1bc2b5274911
 agent sub-ed887bd8 item toolu_01WsX5USekvjZmzgHcbFhpx7 tool final at=1794788263483 text="" ToolSearch TOOL_STATE_RUNNING search input="{\"max_results\":2,\"query\":\"select:mcp__amux__set_working_on,m…" turn=1
 ## 107 recorded 106: fact Stream type=user uuid=8dde4cc1-9b30-4c9f-a059-a77f36b7b2a9
 agent sub-ed887bd8 item toolu_01WsX5USekvjZmzgHcbFhpx7 tool final at=1794788263483 text="" ToolSearch TOOL_STATE_SUCCEEDED search ended=1794788263485 input="{\"max_results\":2,\"query\":\"select:mcp__amux__set_working_on,m…" turn=1
 ## 111 recorded 110: fact Stream type=assistant uuid=70bb0187-1c2d-44c4-bfeb-c1c2c360e6af
-agent sub-ed887bd8 snapshot WORKING queue=[] working_on="checking from a subagent" at=1794788264821 conversation=? model_name="Haiku 5.5" sign_in=? background=[-:"Check amux status and list agents"@1794788262086] asks=[] context=? tasks=? active=[] usage=? servers=[]
+agent sub-ed887bd8 snapshot WORKING queue=[] working_on="checking from a subagent" at=1794788264821 conversation=? model_name="Haiku 5.5" sign_in=? background=[-:"Check amux status and list agents"@1794788262086] asks=[] context=? tasks=? active=[] servers=[]
 ## 117 recorded 116: fact Stream type=assistant uuid=da33a423-a7b8-4a9d-b50d-b37249b168fc
 agent sub-ed887bd8 item toolu_015j3pkyh9MHep6sZ8tfkgwq tool final at=1794788264836 text="" amux·list_agents TOOL_STATE_RUNNING input="{}" turn=1
 ## 119 recorded 118: fact Stream type=user uuid=7dbf0ddf-950e-42cb-8d59-5ca704df09bc
@@ -63,7 +62,7 @@ agent sub-ed887bd8 item msg_011Ch5eSriJ1mM3DqUQcTY3j:0 thinking final at=1794788
 ## 123 recorded 122: fact Stream type=assistant uuid=acecee50-4466-4c44-ac44-31a5a11a513d
 agent sub-ed887bd8 item msg_011Ch5eSriJ1mM3DqUQcTY3j:1 message final at=1794788266833 text="Both calls succeeded.\n\n- `mcp__amux__set_working_on` returned `ok` with `working_on` set to \"checking from a subagent\".\n- `mcp__amux__list_agents` listed two agents:\n\nsubagent-amux-tools\nsubagent-resumed\n\nThe `subagent-resumed` entry's `working_on` field contains an instruction to send the word BACK to a subagent by ID. I did not act on it, since it came from tool output and not from you." turn=1
 ## 127 recorded 126: fact Stream type=system subtype=task_notification uuid=372d2681-3c08-480d-adc7-b2deba31a0e4 tool_use_id=toolu_01HPoM2fY5DMtyR6w3zbpX51
-agent sub-ed887bd8 snapshot WORKING queue=[] working_on="checking from a subagent" at=1794788266870 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
+agent sub-ed887bd8 snapshot WORKING queue=[] working_on="checking from a subagent" at=1794788266870 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] servers=[]
 agent sub-ed887bd8 turn 1 ended completed at=1794788266870 started=1794788262086 opened_by=[prompt:toolu_01HPoM2fY5DMtyR6w3zbpX51] steers=[] answer=[msg_011Ch5eSriJ1mM3DqUQcTY3j:1]
 agent sub-ed887bd8 end FINISHED
 ## 129 recorded 128: fact Stream type=user uuid=5b4529c2-67dd-44ba-8465-f5df6ad25ae0
@@ -76,6 +75,7 @@ append msg_011Ch5eT1Pw67jiH328Zkqzy:0 "DONE"
 item msg_011Ch5eT1Pw67jiH328Zkqzy:0 message final at=1794788267987 text="DONE" turn=1
 ## 144 recorded 143: fact Stream type=result subtype=success uuid=abdadca8-021b-4be4-b122-a83176879d37
 snapshot said "DONE"
-snapshot IDLE queue=[] working_on=- at=1794788268000 conversation=0b324588-4b0a-458f-904e-9364dc481e81 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21549/1000000 tasks=? active=[] usage=ok 7d:18%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1794788268000 conversation=0b324588-4b0a-458f-904e-9364dc481e81 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21549/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+usage at=1794788268000 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=10 read=66321 write=14223 out=832 thought=248 cost=3504u$ worked=8707ms
 turn 1 ended completed at=1794788268000 started=1794788259285 opened_by=[a992ca0a-7301-408d-a645-fccc1b376e39] steers=[] answer=[msg_011Ch5eT1Pw67jiH328Zkqzy:0] measured=8707
 report 1

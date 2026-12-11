@@ -59,6 +59,7 @@ snapshot WORKING queue=[] working_on=- at=2364 conversation=01a1fa62-fb38-7673-b
 item message:2 message final at=2337 text="Red." turn=1
 snapshot said "Red."
 snapshot IDLE queue=[] working_on=- at=2454 conversation=01a1fa62-fb38-7673-b957-0da68fd663d7 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21129/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
+usage at=2454 account=? worked=2098ms
 turn 1 ended completed at=2454 started=356 opened_by=[prompt:70312d33] steers=[] answer=[message:2]
 report 1
 ## 99 recorded 98: provider_exit Some(0)

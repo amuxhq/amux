@@ -417,6 +417,7 @@ directly (a name, a path, a count the state holds), but never works out a judgem
 | `composer_tokens(draft, attachments)`, `segments(text, attachments)` | Text runs and attachment chips at their placeholder positions. |
 | `queue_rows(state)`, `sends_to_feed(state)`, `prompts_underway(state, in_feed)`, `refused_prompts(state)` | Queued prompts (withdraw, and send now only where the agent's capabilities say `sends_now`); whether a new prompt lands at the feed's end or in the queue; this client's prompts on their way, each where it was first drawn, sending or may not have arrived; the prompts the agent refused, with why. |
 | `overview(state, changed)`, `changes(changed)`, `Comparison::base()`, `lists_changes(state)` | The `Overview`: tasks, background jobs (each with its `JobStop`: unavailable where the agent's capabilities say it stops no one job, or for a job with no key, offered with its key, stopping, or refused with the provider's words), failed tool servers, usage near a limit, and the changed files by folder (root files first, renames with their old path) as the agent's host answered `GetChanges`, with the base it used; what a comparison asks for: HEAD, or nothing for the host's own rule on the branch. |
+| `usage_view(fleet, local_host, now_ms)`, `activity_edges(range, now_ms, zone)`, `activity_view(…)` | What is left of every provider account: each once however many hosts are signed in to it, its windows with pace, the resets it can redeem and the host to ask, and the ring, which is the account nearest its limit among those used this week. The edges of a person's hours or days to ask a host about, and what the hosts' agents used, folded from their `GetActivity` rows by stretch, provider, model, repository and agent, for everything and for each account, with the hosts that did not answer. |
 | `context(state)`, `sign_in(state)` | Context use (near full from 80%) and a sign-in problem, with the provider's name and its host's words for signing in (the descriptor's `sign_in_hint`, which may mark commands in backticks). |
 | `untaken(state, attachments)`, `untaken_file(state, mime)` | The first attachment the agent's capabilities say it does not take (`Untaken::Images`), so a client refuses it before storing the file; by type, only PNG, JPEG, GIF and WebP go as images (`attachments::native_image_type`), so an SVG goes as a file; files, pasted text and page comments always go. |
 | `settings(state)`, `setting_input(kind, change)` | What the agent offers to change (models, efforts, permissions, modes, commands), each choice named and its current one marked; whether each setting is offered, which the catalogue alone decides; and the input a pick sends. |
@@ -692,6 +693,13 @@ row's second line, and a chat on the agent reads the same one, so one agent neve
 The fleet feeds each session its entry and host (`set_entry`, `set_host`) whenever the inventory moves them,
 which is how the chat's header and its exited rule stay current. The two streams can disagree for one round trip, and the ownership rule above decides who wins:
 the entry on lifecycle, the snapshot on everything else.
+
+### Usage
+
+The limits are on each host's entry, so `Fleet::usage` is a read of the fleet that asks no one: a client calls it
+when the hosts move and on its own slow tick, since a window resets with the clock alone. `Fleet::activity` calls `GetActivity` on this host and every paired one at once, with the edges of the person's own hours or days,
+and answers with what came back inside a few seconds, naming the hosts that did not answer. `UsageView.activity_mark`
+moves when a host says its totals did, which is when an open page asks again; with no page open nothing asks.
 
 ### Streaming
 

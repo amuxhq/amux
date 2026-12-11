@@ -34,6 +34,7 @@ use crate::hosts;
 use crate::setup::{Item as Setting, Pick, Picker, Setup};
 use crate::text::{self, pad_to, push};
 use crate::theme::Theme;
+use crate::usage_screen::{self, USAGE_KEY};
 
 /// What a fleet key asks the event loop to do.
 #[derive(Clone, Debug, PartialEq)]
@@ -76,6 +77,8 @@ pub enum FleetEffect {
     Report,
     /// The settings screen.
     Settings,
+    /// The Usage screen.
+    Usage,
     /// Back into onboarding, at the steps still to finish.
     FinishSetup,
     /// No more "Finish setting up": the person dismissed it.
@@ -240,6 +243,8 @@ pub struct Home {
     /// How many onboarding steps are left to finish; none hides "Finish
     /// setting up".
     pub finish: u32,
+    /// What is left of the provider accounts, read for each frame.
+    pub usage: ui_view::UsageView,
     /// The first list line drawn.
     top: usize,
     /// A key moved the highlight, so the list scrolls to keep it in view.
@@ -839,6 +844,7 @@ impl Home {
             }
             KeyCode::Char('h') => self.overlay = Some(Overlay::Hosts),
             KeyCode::Char(SETTINGS_KEY) => return vec![FleetEffect::Settings],
+            KeyCode::Char(USAGE_KEY) => return vec![FleetEffect::Usage],
             KeyCode::Char('r') => {
                 if let Some(agent) = agent
                     && let Some(entry) = fleet.agent(&agent)
@@ -1270,7 +1276,7 @@ impl Home {
         } else {
             let view = self.view(fleet, &self.place.local_host, lines);
             let (top, at) = self.top_line(fleet, &view, width, theme);
-            laid.push(Laid::plain(top));
+            laid.push(top);
             cursor = at.map(|col| (col, 1));
             laid.push(Laid::default());
             // A blank, the top line and a blank above the list; a blank and
@@ -1430,7 +1436,7 @@ impl Home {
         view: &FleetView,
         width: usize,
         theme: Theme,
-    ) -> (Line<'static>, Option<usize>) {
+    ) -> (Laid, Option<usize>) {
         let place = &self.place;
         let local_host = &place.local_host[..];
         let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
@@ -1461,7 +1467,7 @@ impl Home {
                 Line::from(Span::styled(right, theme.muted())),
                 width,
             );
-            return (line, cursor);
+            return (Laid::plain(line), cursor);
         }
         // Home is the whole fleet, across hosts and directories, so the top
         // line names no directory: where a new agent starts belongs to
@@ -1543,15 +1549,33 @@ impl Home {
                 theme.attention(),
             ));
         }
-        let mut right = Line::default();
-        for (i, (words, style)) in parts.into_iter().enumerate() {
-            if i > 0 {
-                right.spans.push(Span::styled(" · ", theme.muted()));
+        let usage = usage_screen::status(&self.usage, theme);
+        let usage_width = usage
+            .as_ref()
+            .map_or(0, |(words, _)| text::str_width(words));
+        let joined = |parts: Vec<(String, Style)>| {
+            let mut right = Line::default();
+            for (i, (words, style)) in parts.into_iter().enumerate() {
+                if i > 0 {
+                    right.spans.push(Span::styled(" · ", theme.muted()));
+                }
+                right.spans.push(Span::styled(words, style));
             }
-            right.spans.push(Span::styled(words, style));
+            right
+        };
+        // Usage goes first in the row and is the first to give way.
+        let with_usage = joined(usage.into_iter().chain(parts.iter().cloned()).collect());
+        let used = text::line_width(&line) + text::line_width(&with_usage) + 2 + MARGIN;
+        let mut spots = Vec::new();
+        if usage_width > 0 && used <= width {
+            let from = width - MARGIN - text::line_width(&with_usage);
+            let key = Hit::Key(plain_key(KeyCode::Char(USAGE_KEY)));
+            spots.push((Some((from, from + usage_width)), key));
+            place_right(&mut line, with_usage, width);
+        } else {
+            place_right(&mut line, joined(parts), width);
         }
-        place_right(&mut line, right, width);
-        (line, None)
+        (Laid { line, spots }, None)
     }
 
     fn draft_top(&self, width: usize, theme: Theme) -> Line<'static> {
@@ -2201,6 +2225,10 @@ pub fn help_rows() -> Vec<(&'static str, String)> {
         ),
         ("p", "pin to the top, or unpin".into()),
         ("h", "devices".into()),
+        (
+            "u",
+            "usage: what is left of each subscription, and what the agents used".into(),
+        ),
         (
             ",",
             "settings: this device, repositories, chats, usage counts, the account".into(),

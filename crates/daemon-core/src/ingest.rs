@@ -319,6 +319,9 @@ impl Daemon {
                         },
                     )?;
             self.committed(agent);
+            if committed.usage {
+                self.accounts_moved(out);
+            }
             report.turn_ends = read
                 .frames
                 .iter()

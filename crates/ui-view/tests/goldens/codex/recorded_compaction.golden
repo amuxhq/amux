@@ -15,7 +15,7 @@
      4 prompt:737464696e2d38 Prompt { text: [Text("/compact")], steered: false }
      4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(5487), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      5 01a191d1-8a99-7b92-a8bf-a02d53b8003a Compaction { tokens_before: None, tokens_after: None, automatic: false, idle: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 20080, window_tokens: Some(475000), percent: Some(4), near_full: false }) sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low

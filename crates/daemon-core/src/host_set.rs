@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use wire::host_entry::Standing;
@@ -63,6 +64,8 @@ pub struct HostSet {
     /// Where each trusted host offers to start an agent, as its own entry
     /// said.
     folders: BTreeMap<HostId, Folders>,
+    /// This host's provider accounts.
+    pub(crate) accounts: crate::usage::Accounts,
     /// The set as last published, by host id.
     #[serde(with = "codec::messages")]
     published: Vec<HostEntry>,
@@ -130,12 +133,43 @@ impl Daemon {
         self.host_set.dial_errors.get(&host).map(String::as_str)
     }
 
-    /// What a trusted host's own entry said its providers offer.
+    /// What a trusted host's own entry said its providers offer. Kept, so a
+    /// client that starts while the host is away still shows its accounts.
     pub(crate) fn providers_said(&mut self, host: HostId, providers: Vec<wire::ProviderOnHost>) {
         let providers = Providers(providers);
         if self.host_set.providers.get(&host) != Some(&providers) {
+            let kept = HostEntry {
+                providers: providers.0.clone(),
+                ..HostEntry::default()
+            };
+            if let Err(error) = self
+                .store
+                .put_host_providers(&host.0, &kept.encode_to_vec())
+            {
+                tracing::warn!(%error, "keeping what a host's providers offer failed");
+            }
             self.host_set.providers.insert(host, providers);
             self.touched.host_set = true;
+        }
+    }
+
+    /// What each trusted host's providers last offered, as an earlier run
+    /// kept it; what a host has said in this one stands.
+    pub(crate) fn load_providers(&mut self) {
+        let kept = self.store.host_providers().unwrap_or_else(|error| {
+            tracing::warn!(%error, "reading what the hosts' providers offer failed");
+            Default::default()
+        });
+        for (host, entry) in kept {
+            if let Some(host) = HostId::from_slice(&host)
+                && let Ok(entry) = HostEntry::decode(entry.as_slice())
+            {
+                self.host_set
+                    .providers
+                    .entry(host)
+                    .or_insert(Providers(entry.providers));
+                self.touched.host_set = true;
+            }
         }
     }
 
@@ -242,6 +276,9 @@ impl Daemon {
         let mut own = self.host_set.own.clone().unwrap_or_default();
         own.host.get_or_insert_with(wire::Host::default).host_id = own_host.clone();
         own.generation = self.options.generation;
+        for offered in &mut own.providers {
+            offered.accounts = self.host_set.accounts.of(&offered.provider);
+        }
         own.standing = Some(Standing::Trusted(wire::Trusted {
             reach: Some(trusted::Reach::Here(wire::Here {})),
             current: true,

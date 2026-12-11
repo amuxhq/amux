@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package amux.v1;
 
+import "amux/v1/usage.proto";
+
 // Session records: what an agent's interpreter writes to its journal, what
 // the daemon commits to the store, and what every SubscribeSession stream
 // carries.
@@ -159,6 +161,9 @@ message Step {
   // the daemon answers the sender from this rather than from the row. A
   // message handed over again is accepted again.
   repeated bytes accepted = 9;
+  // What the step learned of the agent's provider account and what its work
+  // used, its provider subagents' included.
+  optional UsageReport usage = 10;
 }
 
 // One provider subagent's part of a step, filed under the subagent's own

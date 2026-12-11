@@ -1,32 +1,33 @@
 ## 0 initial
 snapshot capabilities stops_job resumable sends_now images passes_unknown_commands forks
-snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 1 fact {"channel":"stream","json":{"claude_code_version":"2.1.282","model":"claude-opus-5-5","permissionMode":"default","session_id":"s1","subtype":"init","type":"system","uuid":"init-s1"}}
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-opus-5-5 effort=? permission=default mode=default
-snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 2 input {"id":"p1","prompt":{"text":"/cost"}}
 effect reply p1 accepted
 effect user 70310000-0000-4000-8000-000000000000 "/cost"
 item 70310000-0000-4000-8000-000000000000 prompt final input=p1 at=1800000000000 text="/cost" turn=1
-snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
 turn 1 open at=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000]
 ## 3 fact {"channel":"stream","json":{"content":"Total cost: $0.12","subtype":"local_command_output","type":"system","uuid":"lc"}}
 item lc slash final at=1800000000000 text="Total cost: $0.12" /cost args="" turn=1
 ## 4 fact {"channel":"stream","json":{"duration_ms":1000,"is_error":false,"subtype":"success","total_cost_usd":0.01,"type":"result","uuid":"r0"}}
-snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
+usage at=1800000000000 account=? worked=1000ms
 turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[] measured=1000
 report 1
 ## 5 input {"id":"p2","prompt":{"text":"go"}}
 effect reply p2 accepted
 effect user 70320000-0000-4000-8000-000000000000 "go"
 item 70320000-0000-4000-8000-000000000000 prompt final input=p2 at=1800000000000 text="go" turn=2
-snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
 turn 2 open at=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000]
 ## 6 fact {"channel":"stream","json":{"api_refusal_explanation":"The request was declined by the safety system","content":"Switched model","direction":"down","fallback_model":"claude-sonnet-5","original_model":"claude-opus-5-5","request_id":null,"subtype":"model_refusal_fallback","trigger":"refusal","type":"system","uuid":"mr"}}
 item mr model_switch final at=1800000000000 text="" claude-opus-5-5 -> claude-sonnet-5 "The request was declined by the safety system" turn=2
 snapshot settings model=claude-sonnet-5 effort=? permission=default mode=default
-snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 7 fact {"channel":"stream","json":{"content":"Declined","original_model":"claude-sonnet-5","request_id":null,"subtype":"model_refusal_no_fallback","type":"system","uuid":"mn"}}
 item mn api_error final at=1800000000000 text="" refusal "Declined" retry=false 0/0 turn=2
 ## 8 tick 1800000001000
@@ -35,12 +36,13 @@ item ar api_error final at=1800000001000 text="" server_error "HTTP 529" retry=t
 ## 10 fact {"channel":"stream","json":{"message":{"content":[{"text":"On it.","type":"text"},{"id":"t1","input":{"working_on":"Fixing the parser"},"name":"mcp__amux__set_working_on","type":"tool_use"},{"id":"s1","name":"web_search","type":"server_tool_use"}],"id":"m1","model":"claude-sonnet-5","role":"assistant"},"type":"assistant","uuid":"m1"}}
 item m1:0 message final at=1800000001000 text="On it." turn=2
 item m1:2 unrecognized final at=1800000001000 text="" assistant/server_tool_use "" turn=2
-snapshot WORKING queue=[] working_on="Fixing the parser" at=1800000001000 conversation=s1 model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot WORKING queue=[] working_on="Fixing the parser" at=1800000001000 conversation=s1 model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 11 fact {"channel":"stream","json":{"error":"server_error","message":{"content":[{"text":"API Error: 529 overloaded","type":"text"}],"id":"m3","model":"claude-sonnet-5","role":"assistant"},"type":"assistant","uuid":"e3"}}
 item e3 api_error final at=1800000001000 text="" server_error "API Error: 529 overloaded" retry=false 0/0 turn=2
 ## 12 fact {"channel":"stream","json":{"duration_ms":1000,"is_error":false,"subtype":"success","total_cost_usd":0.25,"type":"result","uuid":"r1"}}
 snapshot said "On it."
-snapshot IDLE queue=[] working_on="Fixing the parser" at=1800000001000 conversation=s1 model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot IDLE queue=[] working_on="Fixing the parser" at=1800000001000 conversation=s1 model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
 notice blocked failed "API Error: 529 overloaded"
+usage at=1800000001000 account=? worked=1000ms
 turn 2 ended completed at=1800000001000 started=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000] steers=[] answer=[m1:0] measured=1000
 report 2

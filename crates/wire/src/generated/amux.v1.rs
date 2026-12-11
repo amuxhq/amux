@@ -529,6 +529,300 @@ impl Platform {
         }
     }
 }
+/// Who a provider is signed in as, in the provider's words; each field empty
+/// where it does not say. An account with no email (an API key, a cloud
+/// platform's credentials) is the host's own: two hosts' are never the same.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ProviderAccount {
+    #[prost(string, tag = "1")]
+    pub email: ::prost::alloc::string::String,
+    /// The organization or workspace the account works in, as people name it.
+    #[prost(string, tag = "2")]
+    pub organization: ::prost::alloc::string::String,
+    /// What it pays with, as people name it: a plan ("Max", "Plus"), "API
+    /// key", "Amazon Bedrock".
+    #[prost(string, tag = "3")]
+    pub plan: ::prost::alloc::string::String,
+    /// The provider's own id for the account or workspace, where it gives one:
+    /// what tells two workspaces of one email apart.
+    #[prost(string, tag = "4")]
+    pub id: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ProviderAccount {
+    const NAME: &'static str = "ProviderAccount";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ProviderAccount".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ProviderAccount".into()
+    }
+}
+/// What one step learned of the account its agent's provider works on, and
+/// what the agent's work used since the last step that said. Written by the
+/// interpreter; the agent's host adds it to its own records in the commit
+/// that files the step.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct UsageReport {
+    /// The interpreter's clock.
+    #[prost(int64, tag = "1")]
+    pub at_ms: i64,
+    /// Absent where the provider does not name it to its agents: the host
+    /// takes it for the account its provider is signed in to.
+    #[prost(message, optional, tag = "2")]
+    pub account: ::core::option::Option<ProviderAccount>,
+    /// Set when the provider stated limits that differ from the last it did.
+    #[prost(message, optional, tag = "3")]
+    pub limits: ::core::option::Option<Limits>,
+    /// One per model, its provider subagents' included.
+    #[prost(message, repeated, tag = "4")]
+    pub spent: ::prost::alloc::vec::Vec<Spent>,
+    /// How long the turns this step ended had run.
+    #[prost(uint64, tag = "5")]
+    pub work_ms: u64,
+}
+impl ::prost::Name for UsageReport {
+    const NAME: &'static str = "UsageReport";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.UsageReport".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.UsageReport".into()
+    }
+}
+/// What one model's work used.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Spent {
+    /// The provider's id for the model, or its name where it gives no id.
+    #[prost(string, tag = "1")]
+    pub model: ::prost::alloc::string::String,
+    /// Input read neither from the provider's cache nor written to it.
+    #[prost(uint64, tag = "2")]
+    pub input_tokens: u64,
+    #[prost(uint64, tag = "3")]
+    pub cache_read_tokens: u64,
+    #[prost(uint64, tag = "4")]
+    pub cache_write_tokens: u64,
+    /// Reasoning included.
+    #[prost(uint64, tag = "5")]
+    pub output_tokens: u64,
+    #[prost(uint64, tag = "6")]
+    pub reasoning_tokens: u64,
+    /// What it costs at API prices, in millionths of a US dollar, where the
+    /// provider says; what a subscription pays is not this.
+    #[prost(uint64, optional, tag = "7")]
+    pub cost_micros: ::core::option::Option<u64>,
+}
+impl ::prost::Name for Spent {
+    const NAME: &'static str = "Spent";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.Spent".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.Spent".into()
+    }
+}
+/// How much of an account's subscription is used.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Limits {
+    /// One per window, told apart by `minutes` and `scope`.
+    #[prost(message, repeated, tag = "1")]
+    pub windows: ::prost::alloc::vec::Vec<LimitWindow>,
+    /// When the provider last listed every window; zero when it never has. A
+    /// window observed before this one is gone.
+    #[prost(int64, tag = "2")]
+    pub listed_at_ms: i64,
+    /// The resets the person can still redeem; absent where the provider has
+    /// not said.
+    #[prost(message, optional, tag = "3")]
+    pub resets: ::core::option::Option<ResetCredits>,
+}
+impl ::prost::Name for Limits {
+    const NAME: &'static str = "Limits";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.Limits".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.Limits".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct LimitWindow {
+    /// How long it runs; zero where the provider does not say.
+    #[prost(uint32, tag = "1")]
+    pub minutes: u32,
+    /// The models it counts, as the provider names them; empty for all.
+    #[prost(string, tag = "2")]
+    pub scope: ::prost::alloc::string::String,
+    /// 0..100.
+    #[prost(double, tag = "3")]
+    pub used_percent: f64,
+    /// Absent until the window's first use starts it.
+    #[prost(int64, optional, tag = "4")]
+    pub resets_at_ms: ::core::option::Option<i64>,
+    /// The provider refuses work until it resets.
+    #[prost(bool, tag = "5")]
+    pub blocked: bool,
+    /// When the provider said so, on the clock of the host that heard it.
+    #[prost(int64, tag = "6")]
+    pub observed_at_ms: i64,
+}
+impl ::prost::Name for LimitWindow {
+    const NAME: &'static str = "LimitWindow";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.LimitWindow".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.LimitWindow".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ResetCredits {
+    #[prost(message, repeated, tag = "1")]
+    pub credits: ::prost::alloc::vec::Vec<ResetCredit>,
+    #[prost(int64, tag = "2")]
+    pub observed_at_ms: i64,
+}
+impl ::prost::Name for ResetCredits {
+    const NAME: &'static str = "ResetCredits";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ResetCredits".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ResetCredits".into()
+    }
+}
+/// One reset a provider gave an account: redeeming it empties the windows
+/// the provider says it covers, once.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ResetCredit {
+    /// The provider's own id for it.
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    /// What it resets, in the provider's words ("Full reset (Weekly + 5 hr)").
+    #[prost(string, tag = "2")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(int64, optional, tag = "3")]
+    pub expires_at_ms: ::core::option::Option<i64>,
+}
+impl ::prost::Name for ResetCredit {
+    const NAME: &'static str = "ResetCredit";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ResetCredit".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ResetCredit".into()
+    }
+}
+/// One provider account as a host knows it, on the host's own entry. A
+/// client merges the hosts' by `key`.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AccountOnHost {
+    /// The same on every host signed in to the account, and made from what
+    /// `account` says, so a client never compares the parts.
+    #[prost(bytes = "vec", tag = "1")]
+    pub key: ::prost::alloc::vec::Vec<u8>,
+    #[prost(message, optional, tag = "2")]
+    pub account: ::core::option::Option<ProviderAccount>,
+    /// Absent for an account with no limits, and until the host has read them.
+    #[prost(message, optional, tag = "3")]
+    pub limits: ::core::option::Option<Limits>,
+    /// What this host's own agents used on the account in the last seven days,
+    /// every kind of token counted.
+    #[prost(uint64, tag = "4")]
+    pub tokens_7d: u64,
+    /// The provider is signed in to it on this host now; false for one only
+    /// past activity is filed under.
+    #[prost(bool, tag = "5")]
+    pub current: bool,
+}
+impl ::prost::Name for AccountOnHost {
+    const NAME: &'static str = "AccountOnHost";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AccountOnHost".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AccountOnHost".into()
+    }
+}
+/// What some agents used on one account with one model between two of the
+/// edges a client asked for.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ActivityRow {
+    /// Which stretch: the one that starts at edge `bucket`.
+    #[prost(uint32, tag = "1")]
+    pub bucket: u32,
+    /// AccountOnHost.key.
+    #[prost(bytes = "vec", tag = "2")]
+    pub account_key: ::prost::alloc::vec::Vec<u8>,
+    /// The index of the agent in the answer's `agents`.
+    #[prost(uint32, tag = "3")]
+    pub agent: u32,
+    /// `Spent.model`; empty on the row that holds only `work_ms`.
+    #[prost(string, tag = "4")]
+    pub model: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "5")]
+    pub input_tokens: u64,
+    #[prost(uint64, tag = "6")]
+    pub cache_read_tokens: u64,
+    #[prost(uint64, tag = "7")]
+    pub cache_write_tokens: u64,
+    #[prost(uint64, tag = "8")]
+    pub output_tokens: u64,
+    #[prost(uint64, tag = "9")]
+    pub reasoning_tokens: u64,
+    #[prost(uint64, tag = "10")]
+    pub work_ms: u64,
+    /// At API prices, in millionths of a US dollar: the provider's own word
+    /// where it gave one, else the host's price list. Absent where neither
+    /// knows the model.
+    #[prost(uint64, optional, tag = "11")]
+    pub cost_micros: ::core::option::Option<u64>,
+}
+impl ::prost::Name for ActivityRow {
+    const NAME: &'static str = "ActivityRow";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ActivityRow".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ActivityRow".into()
+    }
+}
+/// An agent some activity is filed under, whether or not it still exists.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ActivityAgent {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "2")]
+    pub provider: ::prost::alloc::string::String,
+    /// What people read it as: its title, else its name.
+    #[prost(string, tag = "3")]
+    pub name: ::prost::alloc::string::String,
+    /// The repository it worked in, as Checkout.remote names it; else the
+    /// folder it was started in.
+    #[prost(string, tag = "4")]
+    pub repository: ::prost::alloc::string::String,
+    #[prost(bool, tag = "5")]
+    pub deleted: bool,
+}
+impl ::prost::Name for ActivityAgent {
+    const NAME: &'static str = "ActivityAgent";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ActivityAgent".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ActivityAgent".into()
+    }
+}
 #[derive(serde::Serialize, serde::Deserialize)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Empty {}
@@ -814,6 +1108,10 @@ pub struct Step {
     /// message handed over again is accepted again.
     #[prost(bytes = "vec", repeated, tag = "9")]
     pub accepted: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+    /// What the step learned of the agent's provider account and what its work
+    /// used, its provider subagents' included.
+    #[prost(message, optional, tag = "10")]
+    pub usage: ::core::option::Option<UsageReport>,
 }
 impl ::prost::Name for Step {
     const NAME: &'static str = "Step";
@@ -3514,33 +3812,6 @@ impl ::prost::Name for TaskListEntry {
         "type.googleapis.com/amux.v1.TaskListEntry".into()
     }
 }
-/// How full one usage window is; the same for every provider.
-#[derive(Clone, Copy, PartialEq, ::prost::Message)]
-pub struct UsageMeter {
-    /// 0..100.
-    #[prost(double, tag = "1")]
-    pub used_percent: f64,
-    #[prost(int64, optional, tag = "2")]
-    pub resets_at_ms: ::core::option::Option<i64>,
-    /// This window's own state: a person can reach the weekly limit before
-    /// the five-hour one.
-    #[prost(enumeration = "UsageState", tag = "3")]
-    pub state: i32,
-    /// The provider has named this window without saying how much of it is
-    /// used, so `used_percent` means nothing.
-    #[prost(bool, tag = "4")]
-    pub used_unknown: bool,
-}
-impl ::prost::Name for UsageMeter {
-    const NAME: &'static str = "UsageMeter";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.UsageMeter".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.UsageMeter".into()
-    }
-}
 /// U+FFFC per attachment.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PromptInput {
@@ -4298,70 +4569,6 @@ impl TaskListStatus {
         }
     }
 }
-#[derive(serde::Serialize, serde::Deserialize)]
-#[derive(uniffi::Enum)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum UsageState {
-    Unspecified = 0,
-    Ok = 1,
-    NearLimit = 2,
-    Blocked = 3,
-}
-impl UsageState {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "USAGE_STATE_UNSPECIFIED",
-            Self::Ok => "USAGE_STATE_OK",
-            Self::NearLimit => "USAGE_STATE_NEAR_LIMIT",
-            Self::Blocked => "USAGE_STATE_BLOCKED",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "USAGE_STATE_UNSPECIFIED" => Some(Self::Unspecified),
-            "USAGE_STATE_OK" => Some(Self::Ok),
-            "USAGE_STATE_NEAR_LIMIT" => Some(Self::NearLimit),
-            "USAGE_STATE_BLOCKED" => Some(Self::Blocked),
-            _ => None,
-        }
-    }
-}
-/// A usage window's length, the same for every provider.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum Limit {
-    Unspecified = 0,
-    FiveHour = 1,
-    Weekly = 2,
-}
-impl Limit {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "LIMIT_UNSPECIFIED",
-            Self::FiveHour => "LIMIT_FIVE_HOUR",
-            Self::Weekly => "LIMIT_WEEKLY",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "LIMIT_UNSPECIFIED" => Some(Self::Unspecified),
-            "LIMIT_FIVE_HOUR" => Some(Self::FiveHour),
-            "LIMIT_WEEKLY" => Some(Self::Weekly),
-            _ => None,
-        }
-    }
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum FormAction {
@@ -4682,7 +4889,7 @@ impl ::prost::Name for Candidate {
 /// not a per-kind body: a client reads it to name an agent and decide what
 /// New Agent offers before any agent of the program exists, for programs
 /// it has never heard of.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ProviderOnHost {
     /// The provider's id: "claude", "codex", or an ACP agent's id
     /// ("antigravity", "opencode", "grok", or one a person added in the host's
@@ -4705,6 +4912,13 @@ pub struct ProviderOnHost {
     /// client reads for an agent until its first snapshot says what it can.
     #[prost(message, optional, tag = "5")]
     pub capabilities: ::core::option::Option<AgentCapabilities>,
+    /// The accounts the host knows of for the provider: the one it is signed
+    /// in to, the ones its agents run on, and the ones activity it still keeps
+    /// is filed under. Said again at once when what a person would act on
+    /// changes (a window reaches a limit or resets, a reset is granted), else
+    /// at most once a minute.
+    #[prost(message, repeated, tag = "6")]
+    pub accounts: ::prost::alloc::vec::Vec<AccountOnHost>,
 }
 impl ::prost::Name for ProviderOnHost {
     const NAME: &'static str = "ProviderOnHost";
@@ -8647,6 +8861,142 @@ impl ::prost::Name for PinFolderResponse {
         "type.googleapis.com/amux.v1.PinFolderResponse".into()
     }
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GetActivityRequest {
+    /// The stretches to add activity up in, as their edges: n + 1 times,
+    /// oldest first, make n stretches. The caller picks them in its person's
+    /// time zone, each on a quarter of an hour, which is what activity is kept
+    /// by.
+    #[prost(int64, repeated, tag = "1")]
+    pub edges_ms: ::prost::alloc::vec::Vec<i64>,
+}
+impl ::prost::Name for GetActivityRequest {
+    const NAME: &'static str = "GetActivityRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.GetActivityRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.GetActivityRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GetActivityResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub rows: ::prost::alloc::vec::Vec<ActivityRow>,
+    #[prost(message, repeated, tag = "2")]
+    pub agents: ::prost::alloc::vec::Vec<ActivityAgent>,
+}
+impl ::prost::Name for GetActivityResponse {
+    const NAME: &'static str = "GetActivityResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.GetActivityResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.GetActivityResponse".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RefreshLimitsRequest {}
+impl ::prost::Name for RefreshLimitsRequest {
+    const NAME: &'static str = "RefreshLimitsRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RefreshLimitsRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RefreshLimitsRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RefreshLimitsResponse {}
+impl ::prost::Name for RefreshLimitsResponse {
+    const NAME: &'static str = "RefreshLimitsResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RefreshLimitsResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RefreshLimitsResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RedeemResetRequest {
+    #[prost(string, tag = "1")]
+    pub provider: ::prost::alloc::string::String,
+    /// AccountOnHost.key.
+    #[prost(bytes = "vec", tag = "2")]
+    pub account_key: ::prost::alloc::vec::Vec<u8>,
+    /// ResetCredit.id.
+    #[prost(string, tag = "3")]
+    pub credit_id: ::prost::alloc::string::String,
+    /// The same for every try of one redemption, so a try whose answer was
+    /// lost redeems nothing twice.
+    #[prost(string, tag = "4")]
+    pub idempotency_key: ::prost::alloc::string::String,
+}
+impl ::prost::Name for RedeemResetRequest {
+    const NAME: &'static str = "RedeemResetRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RedeemResetRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RedeemResetRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RedeemResetResponse {
+    #[prost(enumeration = "RedeemOutcome", tag = "1")]
+    pub outcome: i32,
+}
+impl ::prost::Name for RedeemResetResponse {
+    const NAME: &'static str = "RedeemResetResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RedeemResetResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RedeemResetResponse".into()
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum RedeemOutcome {
+    Unspecified = 0,
+    /// The windows were reset, by this try or an earlier one of the same
+    /// redemption.
+    Reset = 1,
+    /// No window was used enough to reset; the credit is kept.
+    NothingToReset = 2,
+    /// The credit is gone: spent, or expired.
+    NoCredit = 3,
+}
+impl RedeemOutcome {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "REDEEM_OUTCOME_UNSPECIFIED",
+            Self::Reset => "REDEEM_OUTCOME_RESET",
+            Self::NothingToReset => "REDEEM_OUTCOME_NOTHING_TO_RESET",
+            Self::NoCredit => "REDEEM_OUTCOME_NO_CREDIT",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "REDEEM_OUTCOME_UNSPECIFIED" => Some(Self::Unspecified),
+            "REDEEM_OUTCOME_RESET" => Some(Self::Reset),
+            "REDEEM_OUTCOME_NOTHING_TO_RESET" => Some(Self::NothingToReset),
+            "REDEEM_OUTCOME_NO_CREDIT" => Some(Self::NoCredit),
+            _ => None,
+        }
+    }
+}
 /// Generated client implementations.
 #[cfg(feature = "grpc")]
 pub mod host_service_client {
@@ -8784,6 +9134,86 @@ pub mod host_service_client {
                 .insert(GrpcMethod::new("amux.v1.HostService", "PinFolder"));
             self.inner.unary(req, path, codec).await
         }
+        /// What this host's own agents used, deleted ones included, between the
+        /// edges the caller names. Read once; what changes since is asked again.
+        pub async fn get_activity(
+            &mut self,
+            request: impl tonic::IntoRequest<super::GetActivityRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::GetActivityResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.HostService/GetActivity",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.HostService", "GetActivity"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Reads the limits of the accounts the host's providers are signed in to
+        /// again. Answered as soon as the reads are asked for: what they find shows
+        /// on the host's own entry.
+        pub async fn refresh_limits(
+            &mut self,
+            request: impl tonic::IntoRequest<super::RefreshLimitsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RefreshLimitsResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.HostService/RefreshLimits",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.HostService", "RefreshLimits"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Redeems a reset the account was given, which cannot be undone. A
+        /// person's act, refused to an agent. Refused with FAILED_PRECONDITION when
+        /// the host's provider is no longer signed in to the account.
+        pub async fn redeem_reset(
+            &mut self,
+            request: impl tonic::IntoRequest<super::RedeemResetRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RedeemResetResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.HostService/RedeemReset",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.HostService", "RedeemReset"));
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -8820,6 +9250,35 @@ pub mod host_service_server {
             request: tonic::Request<super::PinFolderRequest>,
         ) -> std::result::Result<
             tonic::Response<super::PinFolderResponse>,
+            tonic::Status,
+        >;
+        /// What this host's own agents used, deleted ones included, between the
+        /// edges the caller names. Read once; what changes since is asked again.
+        async fn get_activity(
+            &self,
+            request: tonic::Request<super::GetActivityRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::GetActivityResponse>,
+            tonic::Status,
+        >;
+        /// Reads the limits of the accounts the host's providers are signed in to
+        /// again. Answered as soon as the reads are asked for: what they find shows
+        /// on the host's own entry.
+        async fn refresh_limits(
+            &self,
+            request: tonic::Request<super::RefreshLimitsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RefreshLimitsResponse>,
+            tonic::Status,
+        >;
+        /// Redeems a reset the account was given, which cannot be undone. A
+        /// person's act, refused to an agent. Refused with FAILED_PRECONDITION when
+        /// the host's provider is no longer signed in to the account.
+        async fn redeem_reset(
+            &self,
+            request: tonic::Request<super::RedeemResetRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RedeemResetResponse>,
             tonic::Status,
         >;
     }
@@ -8974,6 +9433,141 @@ pub mod host_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = PinFolderSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.HostService/GetActivity" => {
+                    #[allow(non_camel_case_types)]
+                    struct GetActivitySvc<T: HostService>(pub Arc<T>);
+                    impl<
+                        T: HostService,
+                    > tonic::server::UnaryService<super::GetActivityRequest>
+                    for GetActivitySvc<T> {
+                        type Response = super::GetActivityResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::GetActivityRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as HostService>::get_activity(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = GetActivitySvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.HostService/RefreshLimits" => {
+                    #[allow(non_camel_case_types)]
+                    struct RefreshLimitsSvc<T: HostService>(pub Arc<T>);
+                    impl<
+                        T: HostService,
+                    > tonic::server::UnaryService<super::RefreshLimitsRequest>
+                    for RefreshLimitsSvc<T> {
+                        type Response = super::RefreshLimitsResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::RefreshLimitsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as HostService>::refresh_limits(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = RefreshLimitsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.HostService/RedeemReset" => {
+                    #[allow(non_camel_case_types)]
+                    struct RedeemResetSvc<T: HostService>(pub Arc<T>);
+                    impl<
+                        T: HostService,
+                    > tonic::server::UnaryService<super::RedeemResetRequest>
+                    for RedeemResetSvc<T> {
+                        type Response = super::RedeemResetResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::RedeemResetRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as HostService>::redeem_reset(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = RedeemResetSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -16657,6 +17251,12 @@ pub struct ProviderOffer {
     /// changed is asked again. Empty for Claude and Codex.
     #[prost(bytes = "vec", tag = "7")]
     pub launched: ::prost::alloc::vec::Vec<u8>,
+    /// The account the provider is signed in to, and its limits where the
+    /// provider answered; absent when it did not say.
+    #[prost(message, optional, tag = "8")]
+    pub account: ::core::option::Option<ProviderAccount>,
+    #[prost(message, optional, tag = "9")]
+    pub limits: ::core::option::Option<Limits>,
 }
 impl ::prost::Name for ProviderOffer {
     const NAME: &'static str = "ProviderOffer";
@@ -17180,10 +17780,8 @@ pub struct ClaudeSnapshot {
     pub asks: ::prost::alloc::vec::Vec<ClaudeAsk>,
     #[prost(message, optional, tag = "2")]
     pub tasks: ::core::option::Option<TaskList>,
-    #[prost(message, optional, tag = "3")]
-    pub usage: ::core::option::Option<ClaudeUsage>,
     /// The subagents and tasks Claude reports running.
-    #[prost(message, repeated, tag = "4")]
+    #[prost(message, repeated, tag = "3")]
     pub active_tasks: ::prost::alloc::vec::Vec<ClaudeTask>,
 }
 impl ::prost::Name for ClaudeSnapshot {
@@ -17237,48 +17835,6 @@ impl ::prost::Name for ClaudeInput {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ClaudeInput".into()
-    }
-}
-/// Claude's usage limits. `state` says whether the agent can work at all,
-/// which is not the same as any one window when Claude allows overage.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ClaudeUsage {
-    #[prost(enumeration = "UsageState", tag = "1")]
-    pub state: i32,
-    #[prost(message, repeated, tag = "2")]
-    pub windows: ::prost::alloc::vec::Vec<ClaudeUsageWindow>,
-}
-impl ::prost::Name for ClaudeUsage {
-    const NAME: &'static str = "ClaudeUsage";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ClaudeUsage".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ClaudeUsage".into()
-    }
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ClaudeUsageWindow {
-    #[prost(enumeration = "Limit", tag = "1")]
-    pub limit: i32,
-    /// Set for a limit that belongs to one model.
-    #[prost(string, optional, tag = "2")]
-    pub model: ::core::option::Option<::prost::alloc::string::String>,
-    /// Claude's own name for the window, shown when `limit` is unspecified.
-    #[prost(string, tag = "3")]
-    pub provider_name: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "4")]
-    pub meter: ::core::option::Option<UsageMeter>,
-}
-impl ::prost::Name for ClaudeUsageWindow {
-    const NAME: &'static str = "ClaudeUsageWindow";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ClaudeUsageWindow".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ClaudeUsageWindow".into()
     }
 }
 /// Rejected REFUSAL_CLOSED_ASK if ask_key is not open.
@@ -17784,10 +18340,8 @@ pub struct CodexSnapshot {
     /// permission, a client reads the settings as custom.
     #[prost(string, optional, tag = "2")]
     pub approval_policy: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(message, optional, tag = "3")]
-    pub usage: ::core::option::Option<CodexUsage>,
     /// Plan steps with status.
-    #[prost(message, optional, tag = "4")]
+    #[prost(message, optional, tag = "3")]
     pub plan: ::core::option::Option<TaskList>,
 }
 impl ::prost::Name for CodexSnapshot {
@@ -17798,47 +18352,6 @@ impl ::prost::Name for CodexSnapshot {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.CodexSnapshot".into()
-    }
-}
-/// Codex's usage limits.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct CodexUsage {
-    #[prost(enumeration = "UsageState", tag = "1")]
-    pub state: i32,
-    #[prost(message, repeated, tag = "2")]
-    pub windows: ::prost::alloc::vec::Vec<CodexUsageWindow>,
-    #[prost(string, optional, tag = "3")]
-    pub credits: ::core::option::Option<::prost::alloc::string::String>,
-}
-impl ::prost::Name for CodexUsage {
-    const NAME: &'static str = "CodexUsage";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.CodexUsage".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.CodexUsage".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, ::prost::Message)]
-pub struct CodexUsageWindow {
-    /// Named from the window's length.
-    #[prost(enumeration = "Limit", tag = "1")]
-    pub limit: i32,
-    /// The only description Codex gives of a window.
-    #[prost(uint32, tag = "2")]
-    pub window_minutes: u32,
-    #[prost(message, optional, tag = "3")]
-    pub meter: ::core::option::Option<UsageMeter>,
-}
-impl ::prost::Name for CodexUsageWindow {
-    const NAME: &'static str = "CodexUsageWindow";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.CodexUsageWindow".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.CodexUsageWindow".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]

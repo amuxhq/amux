@@ -36,6 +36,7 @@ mod settings;
 mod status;
 mod subagents;
 mod text;
+mod usage;
 
 pub use ask::{
     Answer, AskBody, AskCard, CardState, Choice, ChoiceOutcome, OptionView, QuestionResponse,
@@ -84,9 +85,9 @@ pub use markdown::{
 };
 pub use onboarding::{OnboardingView, SetupRun, SetupStep, next_step, onboarding_view, step_open};
 pub use overview::{
-    ChangeTotals, ChangedFile, Changes, Comparison, FileStatus, Folder, JobRow, JobStop, Overview,
-    ServerView, TaskLine, TaskMark, TasksView, UsageLabel, UsageView, UsageWindowView, changes,
-    lists_changes, overview, usage_windows,
+    ChangeTotals, ChangedFile, Changes, Comparison, FileStatus, Folder, JobRow, JobStop,
+    LimitReached, Overview, ServerView, TaskLine, TaskMark, TasksView, changes, lists_changes,
+    overview,
 };
 pub use repository::{REPOSITORY_COLOURS, REPOSITORY_TINTS, Repository};
 pub use review_page::*;
@@ -109,10 +110,9 @@ pub use settings::{
     setting_input, settings, slash,
 };
 pub use status::{
-    ActivityNotice, AgentExit, AwayReason, ChatProblem, CompactionKind, ComposerPrompt,
-    ComposerWait, LimitNotice, NoticeDisplay, PermissionDetail, ReadingState, SettleCuts, Tone,
-    activity_notice, chat_problem, compaction_kind, composer_prompt, composer_wait, limit_notice,
-    notice_display, permission_detail, reading_state, settle_cuts,
+    ActivityNotice, AgentExit, AwayReason, ChatProblem, CompactionKind, ComposerWait,
+    NoticeDisplay, PermissionDetail, ReadingState, SettleCuts, Tone, activity_notice, chat_problem,
+    compaction_kind, composer_wait, notice_display, permission_detail, reading_state, settle_cuts,
 };
 pub use subagents::{
     AgentStanding, ChatAgents, GroupState, GroupView, OpenedAgent, StandingCount, SubagentGroup,
@@ -120,6 +120,12 @@ pub use subagents::{
 };
 /// Why an input was refused, which every client words.
 pub use ui_state::Refusal;
+pub use usage::{
+    AccountActivity, AccountOn, ActivityBar, ActivityRange, ActivitySummary, ActivityView,
+    AgentUse, LimitStanding, LimitView, ModelUse, PaceView, ProviderPart, RepositoryUse,
+    ResetRedeemed, ResetView, UsageAccount, UsageRing, UsageView, UsedView, activity_edges,
+    activity_view, usage_hosts, usage_view,
+};
 /// The most an attachment may hold, which every client checks before it
 /// reads or uploads one.
 pub use wire::ATTACHMENT_SIZE_LIMIT;

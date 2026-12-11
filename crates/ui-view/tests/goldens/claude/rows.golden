@@ -24,7 +24,7 @@
      9 m1:2 Unrecognized { what: "assistant/server_tool_use", summary: "" }
     10 e3 Error { error_kind: "server_error", message: "API Error: 529 overloaded", attempts: 0, gave_up: true } attention
      8 m1:0 Prose { text: [Text("On it.")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context None sign-in None
 == settings
   model* unlisted claude-sonnet-5 "Sonnet 5" efforts=[]

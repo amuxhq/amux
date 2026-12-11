@@ -19,16 +19,12 @@ const GROUP_GAP: usize = 4;
 
 /// The row that sits on the composer's box, starting on its border's
 /// column so it reads as the composer's and not the feed's: what is still
-/// in flight in this chat at the left (the task in progress and how many
-/// are done, how many `jobs` run in the background), set apart by space
-/// rather than dots, and at the right the usage limit,
-/// only near it and only while `typing`, since that is when it bears on a
-/// choice. None when there is nothing to say.
+/// in flight in this chat (the task in progress and how many are done, how
+/// many `jobs` run in the background), set apart by space rather than dots.
+/// None when there is nothing to say.
 pub fn edge_row(
     overview: &Overview,
     jobs: usize,
-    typing: bool,
-    now_ms: i64,
     width: usize,
     theme: Theme,
 ) -> Option<Line<'static>> {
@@ -52,25 +48,10 @@ pub fn edge_row(
     if !groups.is_empty() {
         groups.push(vec![("ctrl+o".to_owned(), theme.faint())]);
     }
-    let usage = overview
-        .usage_near_limit
-        .as_ref()
-        .filter(|usage| typing && !usage.blocked)
-        .and_then(|usage| fullest(&usage.windows))
-        .map(|(window, used)| usage_words(window, used, now_ms, theme));
-    if groups.is_empty() && usage.is_none() {
+    if groups.is_empty() {
         return None;
     }
-    let end = width.saturating_sub(MARGIN);
-    let right_width = usage
-        .as_ref()
-        .map(|spans| spans.iter().map(|(w, _)| text::str_width(w)).sum::<usize>())
-        .unwrap_or(0);
-    let room = if right_width > 0 {
-        end.saturating_sub(right_width + GROUP_GAP)
-    } else {
-        end
-    };
+    let room = width.saturating_sub(MARGIN);
     let fixed: usize = MARGIN
         + groups
             .iter()
@@ -96,69 +77,15 @@ pub fn edge_row(
             push(&mut line, words, style, room);
         }
     }
-    if let Some(spans) = usage
-        && text::line_width(&line) + GROUP_GAP + right_width <= end
-    {
-        text::pad_to(&mut line, end - right_width);
-        for (words, style) in spans {
-            line.spans.push(Span::styled(words, style));
-        }
-    }
     Some(line)
 }
 
-/// The window nearest its limit, and its use, of those whose use is known.
-fn fullest(windows: &[ui_view::UsageWindowView]) -> Option<(&ui_view::UsageWindowView, f64)> {
-    windows
-        .iter()
-        .filter_map(|window| Some((window, window.used_percent?)))
-        .max_by(|(_, a), (_, b)| a.total_cmp(b))
-}
-
-/// "5-hour limit 81% used · resets 22:56": one usage window in words.
-fn usage_words(
-    window: &ui_view::UsageWindowView,
-    used: f64,
-    now_ms: i64,
-    theme: Theme,
-) -> Vec<(String, ratatui::style::Style)> {
-    let name = limit_name(&window.label);
-    let mut spans = vec![
-        (name, theme.muted()),
-        (format!(" {used:.0}% used"), theme.text()),
-    ];
-    if let Some(at) = window.resets_at_ms.filter(|at| *at > now_ms) {
-        spans.push((format!(" · resets {}", resets(at, now_ms)), theme.faint()));
-    }
-    spans
-}
-
-/// A usage window in words: the 5-hour limit, the weekly one or a model's
-/// weekly one; a window known only by its length or the provider's own
-/// name says that.
-pub(crate) fn limit_name(label: &ui_view::UsageLabel) -> String {
-    match label {
-        ui_view::UsageLabel::FiveHour => "5-hour limit".to_owned(),
-        ui_view::UsageLabel::Weekly { model: None } => "Weekly limit".to_owned(),
-        ui_view::UsageLabel::Weekly { model: Some(model) } => format!("{model} weekly limit"),
-        ui_view::UsageLabel::Minutes(minutes) => format!("{minutes}-minute limit"),
-        ui_view::UsageLabel::Named(name) => format!("{name} limit"),
-    }
-}
-
-/// "5-hour limit reached · resets 23:24": the window of a usage limit that
-/// has been reached, for the composer's edge; the fullest one when the
-/// provider does not say which. None when no limit is reached.
+/// "Usage limit reached · resets 23:24": the account's limit that stopped
+/// the last turn, for the composer's edge; None when none did.
 pub fn limit_reached(overview: &Overview, now_ms: i64) -> Option<String> {
-    let notice = overview
-        .usage_near_limit
-        .as_ref()
-        .and_then(|usage| usage.limit_notice.as_ref())?;
-    let Some(label) = &notice.label else {
-        return Some("Usage limit reached".to_owned());
-    };
-    let mut words = format!("{} reached", limit_name(label));
-    if let Some(at) = notice.resets_at_ms.filter(|at| *at > now_ms) {
+    let resets_at_ms = overview.limit_reached.as_ref()?.resets_at_ms;
+    let mut words = "Usage limit reached".to_owned();
+    if let Some(at) = resets_at_ms.filter(|at| *at > now_ms) {
         words.push_str(&format!(" · resets {}", resets(at, now_ms)));
     }
     Some(words)

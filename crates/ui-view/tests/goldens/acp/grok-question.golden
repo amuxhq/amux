@@ -22,7 +22,7 @@
      3 message:1 Prose { text: [Text("I'll ask with the question tool, then answer in one word.")], streaming: false, working_note: false }
      5 ask:ask-1 [Answered:  = Tea skipped=0] Ask(Questions { questions: [QuestionView { header: "", question: "Do you prefer tea or coffee?", header_runs: [], question_runs: ["Do you prefer tea or coffee?"], multi_select: false, options: [OptionView { label: "Tea", description: "You prefer tea.", preview: "", recommended: false, label_runs: ["Tea"], description_runs: ["You prefer tea."] }, OptionVi…
      6 message:2 Prose { text: [Text("Tea")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 21165, window_tokens: Some(256000), percent: Some(8), near_full: false }) sign-in None
 == settings
   model  grok-4.7 "Grok 4.7" efforts=[xhigh,high,medium,low]

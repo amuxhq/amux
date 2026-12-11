@@ -14,7 +14,7 @@
      3 message:1 Prose { text: [Text("I'll run that command in the current folder.")], streaming: false, working_note: false }
      4 tool:call-70022a60-a14f-4329-aed5-98f4c3d35a12-0 Command { command: "./amux-make-file.sh amux-shell-denied.txt", description: "Run amux-make-file.sh to create the named file", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(5081) } run[..tool:call-70022a60-a14f-4329-aed5-98f4c3d35a12-0 x1 recent=0]
      5 message:2 Prose { text: [Text("done")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 21176, window_tokens: Some(256000), percent: Some(8), near_full: false }) sign-in None
 == settings
   model  grok-4.7 "Grok 4.7" efforts=[xhigh,high,medium,low]

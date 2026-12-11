@@ -16,7 +16,7 @@ pub mod types;
 pub use control::{
     ControlCancelRequest, ControlRequest, ControlRequestBody, ControlResponse, ElicitationResult,
     FlagSettings, GenerateSessionTitleRequest, InterruptResult, SessionTitleResult,
-    SetPermissionModeResult, SettingsResult,
+    SetPermissionModeResult, SettingsResult, UsageLimit, UsageLimits, UsageResult,
 };
 pub use init::InitializationResult;
 pub use message::*;

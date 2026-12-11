@@ -1,45 +1,44 @@
 ## 0 initial
 snapshot capabilities stops_job resumable sends_now images passes_unknown_commands forks
-snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 2 recorded 1: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
 effect catalogue f5ad4a1b models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-fable-5-1{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto] modes=[default,plan{plans holds after=acceptEdits else=default}]
 snapshot catalogue f5ad4a1b
-snapshot IDLE queue=[] working_on=- at=1794788062415 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1794788062415 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
+usage at=1794788062415 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>"
 ## 4 recorded 3: fact Stream type=control_response
 snapshot settings model=claude-haiku-5-5 effort=medium permission=? mode=?
-snapshot IDLE queue=[] working_on=- at=1794788062424 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1794788062424 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 6 recorded 5: input 0xdca0d910e2c04175ad4fc3643339ada1
 effect reply 0xdca0d910e2c04175ad4fc3643339ada1 accepted
 effect user dca0d910-e2c0-4175-ad4f-c3643339ada1 "Use the Agent tool once, with run_in_background set to true, to start one general-purpose subagent whose task is exactly: run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground and report what it printed. When the subagent has reported or ended, reply with one line saying how it ended."
 item boundary:1 boundary final at=1794788062475 text="" BOUNDARY_KIND_STARTED
 item dca0d910-e2c0-4175-ad4f-c3643339ada1 prompt final input=0xdca0d910e2c04175ad4fc3643339ada1 at=1794788062475 text="Use the Agent tool once, with run_in_background set to true, to start one general-purpose subagent whose task is exactly: run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground and report what it printed. When the subagent has reported or ended, reply with one line saying how it ended." turn=1
-snapshot WORKING queue=[] working_on=- at=1794788062475 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot WORKING queue=[] working_on=- at=1794788062475 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 turn 1 open at=1794788062475 opened_by=[dca0d910-e2c0-4175-ad4f-c3643339ada1]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=58eae457-442c-43e3-bf85-c4b2ee0fd413
 item boundary:1 boundary final at=1794788062499 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
-snapshot WORKING queue=[] working_on=- at=1794788062499 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1794788062499 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 17 recorded 16: fact Stream type=stream_event uuid=a652727a-e97b-40c2-abe5-2f518f436e47
-snapshot WORKING queue=[] working_on=- at=1794788064965 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20681/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1794788064965 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20681/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 18 recorded 17: fact Stream type=stream_event uuid=63645205-9e71-41be-a161-9ce2c5f817de
 item toolu_01G62xuDxvuo9LRNu7oF319q tool final at=1794788064965 text="" Agent TOOL_STATE_RUNNING input=subagent:"" turn=1
 ## 47 recorded 46: fact Stream type=assistant uuid=33f94a55-25ca-4f8e-a497-e24cc47dd826
 item toolu_01G62xuDxvuo9LRNu7oF319q tool final at=1794788064965 text="" Agent TOOL_STATE_RUNNING background input=subagent:"Run foreground sleep command" turn=1
 ## 51 recorded 50: fact Stream type=system subtype=background_tasks_changed uuid=a024f499-9ddf-42e9-9961-e4867aec2fff
-snapshot WORKING queue=[] working_on=- at=1794788065549 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20681/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1794788065549 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20681/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 53 recorded 52: fact Stream type=system subtype=task_started uuid=64c516b2-0a8b-4de2-a356-523b8f72a03b tool_use_id=toolu_01G62xuDxvuo9LRNu7oF319q
 item toolu_01G62xuDxvuo9LRNu7oF319q tool final at=1794788064965 text="" Agent TOOL_STATE_RUNNING background opens=sub-8486cc2a input=subagent:"Run foreground sleep command" turn=1
 agent sub-8486cc2a start child=aa4a50a2edefbaa42 title="Run foreground sleep command"
 agent sub-8486cc2a item prompt:toolu_01G62xuDxvuo9LRNu7oF319q prompt final at=1794788065550 text="Run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground (do not run it in the background). Once it finishes, report exactly what it printed." turn=1
 agent sub-8486cc2a snapshot capabilities stops_job
-agent sub-8486cc2a snapshot WORKING queue=[] working_on=- at=1794788065550 conversation=? model_name=? sign_in=? background=[-:"Run foreground sleep command"@1794788065550] asks=[] context=? tasks=? active=[] usage=? servers=[]
+agent sub-8486cc2a snapshot WORKING queue=[] working_on=- at=1794788065550 conversation=? model_name=? sign_in=? background=[-:"Run foreground sleep command"@1794788065550] asks=[] context=? tasks=? active=[] servers=[]
 agent sub-8486cc2a turn 1 open at=1794788065550
 agent sub-8486cc2a turn 1 open at=1794788065550 opened_by=[prompt:toolu_01G62xuDxvuo9LRNu7oF319q]
 ## 55 recorded 54: fact Stream type=user uuid=2fa11851-b7d9-4db1-aeb5-e56cda2ac723
 item toolu_01G62xuDxvuo9LRNu7oF319q tool final at=1794788064965 text="" Agent TOOL_STATE_SUCCEEDED background opens=sub-8486cc2a ended=1794788065555 input=subagent:"Run foreground sleep command" turn=1
-## 60 recorded 59: fact Stream type=rate_limit_event uuid=1e9dcd4b-169d-44c9-b742-e7bf33d0d2d0
-snapshot WORKING queue=[] working_on=- at=1794788065557 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20681/? tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 65 recorded 64: fact Stream type=stream_event uuid=d24ffeef-6ee7-4c3a-b842-c0b1323ba851
 item msg_011Ch5eCGJSzQe9fmvHewMja:0 message open at=1794788066976 text="" turn=1
 ## 67 recorded 66: fact Stream type=stream_event uuid=989a1d04-5d0f-45da-9350-44c685c1118a
@@ -64,19 +63,20 @@ append msg_011Ch5eCGJSzQe9fmvHewMja:0 "."
 item msg_011Ch5eCGJSzQe9fmvHewMja:0 message final at=1794788066976 text="The subagent is running in the background. I'll reply once it reports back." turn=1
 ## 91 recorded 90: fact Stream type=result subtype=success uuid=2d4fea58-ab4a-417b-990e-4943719b3422
 snapshot said "The subagent is running in the background. I'll reply once it reports back."
-snapshot IDLE queue=[] working_on=- at=1794788067216 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21290/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1794788067216 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21290/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+usage at=1794788067216 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=4 read=33608 write=8359 out=218 thought=0 cost=2117u$ worked=4733ms
 turn 1 ended completed at=1794788067216 started=1794788062475 opened_by=[dca0d910-e2c0-4175-ad4f-c3643339ada1] steers=[] answer=[msg_011Ch5eCGJSzQe9fmvHewMja:0] measured=4733
 report 1
 ## 95 recorded 94: fact Stream type=assistant uuid=e15751a0-c2ce-402a-bc2c-a67fc7550011
 agent sub-8486cc2a item toolu_01Rio1BxEfGRqAHc3nk7TrWC tool final at=1794788067363 text="" Bash TOOL_STATE_RUNNING input=shell:"python3 -c 'import time; time.sleep(90)'; echo LATE" turn=1
 agent sub-8486cc2a snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
-agent sub-8486cc2a snapshot WORKING queue=[] working_on=- at=1794788067363 conversation=? model_name="Haiku 5.5" sign_in=? background=[-:"Run foreground sleep command"@1794788065550] asks=[] context=? tasks=? active=[] usage=? servers=[]
+agent sub-8486cc2a snapshot WORKING queue=[] working_on=- at=1794788067363 conversation=? model_name="Haiku 5.5" sign_in=? background=[-:"Run foreground sleep command"@1794788065550] asks=[] context=? tasks=? active=[] servers=[]
 ## 100 recorded 99: fact Stream type=system subtype=task_notification uuid=41fe9c2a-fba2-4f96-9d01-377127ef91a3 tool_use_id=toolu_01G62xuDxvuo9LRNu7oF319q
 item notification:41fe9c2a-fba2-4f96-9d01-377127ef91a3 task final at=1794788070422 text="Run foreground sleep command" aa4a50a2edefbaa42 TASK_STATE_STOPPED "Run foreground sleep command" turn=2
-snapshot WORKING queue=[] working_on=- at=1794788070422 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21290/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1794788070422 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21290/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1794788070422 opened_by=[notification:41fe9c2a-fba2-4f96-9d01-377127ef91a3]
 agent sub-8486cc2a item toolu_01Rio1BxEfGRqAHc3nk7TrWC tool final at=1794788067363 text="" Bash TOOL_STATE_CANCELLED ended=1794788070422 input=shell:"python3 -c 'import time; time.sleep(90)'; echo LATE" turn=1
-agent sub-8486cc2a snapshot WORKING queue=[] working_on=- at=1794788070422 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
+agent sub-8486cc2a snapshot WORKING queue=[] working_on=- at=1794788070422 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] servers=[]
 agent sub-8486cc2a turn 1 ended stopped at=1794788070422 started=1794788065550 opened_by=[prompt:toolu_01G62xuDxvuo9LRNu7oF319q] steers=[] answer=[]
 agent sub-8486cc2a end STOPPED
 ## 114 recorded 113: fact Stream type=stream_event uuid=f570f18d-e5b0-494e-a7d4-79457f38b4d8
@@ -101,6 +101,7 @@ append msg_011Ch5eCcvRgsFg27KBbckhR:1 " output."
 item msg_011Ch5eCcvRgsFg27KBbckhR:1 message final at=1794788072523 text="The subagent was stopped by the user before it reported any output." turn=2
 ## 143 recorded 142: fact Stream type=result subtype=success uuid=f01d8aec-dbc1-4db8-941b-c925a0158492
 snapshot said "The subagent was stopped by the user before it reported any output."
-snapshot IDLE queue=[] working_on=- at=1794788072529 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21792/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1794788072529 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21792/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+usage at=1794788072529 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=6 read=21288 write=10661 out=273 thought=123 cost=1720u$ worked=2000ms
 turn 2 ended completed at=1794788072529 started=1794788070422 opened_by=[notification:41fe9c2a-fba2-4f96-9d01-377127ef91a3] steers=[] answer=[msg_011Ch5eCcvRgsFg27KBbckhR:1] measured=2000
 report 2

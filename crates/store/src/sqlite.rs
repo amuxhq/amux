@@ -559,7 +559,7 @@ impl Sqlite {
 
     /// Runs `f` in one write transaction: all of it lands or none of it
     /// does.
-    fn write<R>(
+    pub(crate) fn write<R>(
         &mut self,
         f: impl FnOnce(&Rows<'_>) -> Result<R, StoreError>,
     ) -> Result<R, StoreError> {
@@ -1794,6 +1794,10 @@ fn commit(
             row.owes_report = true;
         }
         row.ingest_cursor = *offset;
+        if let Some(usage) = &step.usage {
+            crate::usage::file(rows, row, usage)?;
+            committed.usage = true;
+        }
         for part in &step.agents {
             let at = match subagents
                 .iter()

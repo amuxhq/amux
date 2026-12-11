@@ -1,15 +1,12 @@
 //! The overview: what is still in flight around a chat. Its task list,
 //! the background jobs still running, the tool servers that failed, the
-//! usage limits it is near, and the changed files by folder. The
+//! usage limit that stopped it, and the changed files by folder. The
 //! composer's edge reads it folded; the overview reads it whole.
 
 use serde::Serialize;
 pub use ui_state::JobStop;
-use ui_state::{Key, SessionState, Usage};
-use wire::{
-    BackgroundKind, GetChangesResponse, Limit, TaskListStatus, UsageMeter, UsageState,
-    get_changes_request,
-};
+use ui_state::{Key, SessionState};
+use wire::{BackgroundKind, GetChangesResponse, Said, TaskListStatus, get_changes_request};
 
 /// Everything the overview lists; each part is empty or None when there is
 /// nothing to show.
@@ -21,9 +18,11 @@ pub struct Overview {
     pub jobs: Vec<JobRow>,
     /// Only tool servers that failed or need signing in.
     pub failed_servers: Vec<ServerView>,
-    /// Only near or at a limit.
+    /// The account's limit that stopped the last turn, until one runs
+    /// again. Composer words only: the limits themselves are the account's,
+    /// not the chat's.
     #[uniffi(default = None)]
-    pub usage_near_limit: Option<UsageView>,
+    pub limit_reached: Option<LimitReached>,
     /// None until the changed files are fetched.
     #[uniffi(default = None)]
     pub changes: Option<Changes>,
@@ -75,44 +74,11 @@ pub struct ServerView {
     pub needs_auth: bool,
 }
 
-use crate::status::{LimitNotice, limit_notice};
-
-#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
-pub struct UsageView {
-    pub blocked: bool,
-    pub windows: Vec<UsageWindowView>,
-    #[uniffi(default = None)]
-    pub credits: Option<String>,
-    /// The single reached limit window selected by canonical precedence when
-    /// `blocked` is true (`None` when not blocked).
-    #[uniffi(default = None)]
-    pub limit_notice: Option<LimitNotice>,
-}
-
-/// One rate-limit window: which limit it is, how much of it is used (none
-/// when the provider has not said), when it resets, and its own state.
-#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
-pub struct UsageWindowView {
-    pub label: UsageLabel,
-    #[uniffi(default = None)]
-    pub used_percent: Option<f64>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct LimitReached {
+    /// When work can go on, where the provider said.
     #[uniffi(default = None)]
     pub resets_at_ms: Option<i64>,
-    pub state: UsageState,
-}
-
-/// Which limit a usage window is, for a client to word.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
-pub enum UsageLabel {
-    FiveHour,
-    /// The weekly limit, or one model's weekly limit.
-    Weekly {
-        model: Option<String>,
-    },
-    /// A window known only by its length, as Codex gives it.
-    Minutes(u32),
-    /// A window known only by the provider's own name for it.
-    Named(String),
 }
 
 /// The changed files of one comparison, by folder.
@@ -312,28 +278,15 @@ pub fn overview(state: &SessionState, changed: Option<&GetChangesResponse>) -> O
             needs_auth: server.status() == wire::ToolServerStatus::NeedsAuth,
         })
         .collect();
-    let usage_near_limit = match agent.usage.state() {
-        UsageState::NearLimit | UsageState::Blocked => {
-            let blocked = agent.usage.state() == UsageState::Blocked;
-            let windows = usage_windows(&agent.usage);
-            let limit_notice = limit_notice(blocked, &windows);
-            Some(UsageView {
-                blocked,
-                windows,
-                credits: match &agent.usage {
-                    Usage::Codex(usage) => usage.credits.clone(),
-                    Usage::Claude(_) | Usage::Unknown => None,
-                },
-                limit_notice,
-            })
-        }
-        UsageState::Unspecified | UsageState::Ok => None,
+    let limit_reached = match agent.notice.clone().and_then(Said::of) {
+        Some(Said::UsageLimit { resets_at_ms }) => Some(LimitReached { resets_at_ms }),
+        _ => None,
     };
     Overview {
         tasks: tasks.filter(|tasks| tasks.total > 0),
         jobs,
         failed_servers,
-        usage_near_limit,
+        limit_reached,
         changes: changed.map(changes),
     }
 }
@@ -390,57 +343,5 @@ pub fn changes(changed: &GetChangesResponse) -> Changes {
         base: Some(changed.base_branch.clone()).filter(|base| !base.is_empty()),
         totals,
         folders,
-    }
-}
-
-/// Every usage window the provider reported, in its order.
-pub fn usage_windows(usage: &Usage) -> Vec<UsageWindowView> {
-    let view = |label, meter: Option<UsageMeter>| {
-        let meter = meter.unwrap_or_default();
-        UsageWindowView {
-            label,
-            used_percent: (!meter.used_unknown).then_some(meter.used_percent),
-            resets_at_ms: meter.resets_at_ms,
-            state: meter.state(),
-        }
-    };
-    match usage {
-        // An ACP agent names no limit windows.
-        Usage::Unknown => Vec::new(),
-        Usage::Claude(usage) => usage
-            .windows
-            .iter()
-            .map(|window| {
-                let label = window_label(window.limit(), window.model.clone(), || {
-                    UsageLabel::Named(window.provider_name.clone())
-                });
-                view(label, window.meter)
-            })
-            .collect(),
-        Usage::Codex(usage) => usage
-            .windows
-            .iter()
-            .map(|window| {
-                let label = window_label(window.limit(), None, || {
-                    UsageLabel::Minutes(window.window_minutes)
-                });
-                view(label, window.meter)
-            })
-            .collect(),
-    }
-}
-
-/// A window's label from its length. `model` is the one model a weekly
-/// window belongs to, when it belongs to one; `unnamed` labels a length
-/// this build has no word for, from what the provider said of it.
-fn window_label(
-    limit: Limit,
-    model: Option<String>,
-    unnamed: impl FnOnce() -> UsageLabel,
-) -> UsageLabel {
-    match limit {
-        Limit::FiveHour => UsageLabel::FiveHour,
-        Limit::Weekly => UsageLabel::Weekly { model },
-        Limit::Unspecified => unnamed(),
     }
 }

@@ -56,6 +56,48 @@ const INVALID_PARAMS: i64 = -32602;
 const AUTH_REQUIRED: i64 = -32000;
 const RESOURCE_NOT_FOUND: i64 = -32002;
 
+/// What Antigravity's program prints of its account: who is signed in with
+/// `login --status`, and its limits with `usage --json`. None for any other
+/// arguments; nothing to print where the script names no account.
+fn printed_usage(args: &[String], script: &Script) -> Option<Option<String>> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let account = &script.account;
+    Some(match args[..] {
+        ["login", "--status"] => {
+            let email = account.email.as_ref().filter(|_| !script.signed_out);
+            email.map(|email| format!("Signed in as {email} (Google OAuth)."))
+        }
+        ["usage", "--json"] if account.limits.is_empty() => None,
+        ["usage", "--json"] => {
+            let bucket = |window: &crate::script::ListedWindow| {
+                let resets = window.resets_in_s.map(|in_s| {
+                    let at = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(in_s);
+                    at.to_string()
+                });
+                json!({
+                    "window": if window.name == "five_hour" { "5h" } else { "weekly" },
+                    "remaining_fraction": 1.0 - window.used_percent / 100.0,
+                    "reset_time": resets,
+                })
+            };
+            let group = |name: &str| {
+                let windows = account.limits.iter();
+                let of_group = windows.filter(|window| window.scope.as_deref() == Some(name));
+                json!({ "name": name, "buckets": of_group.map(bucket).collect::<Vec<_>>() })
+            };
+            let mut names: Vec<&str> = Vec::new();
+            for name in account.limits.iter().filter_map(|w| w.scope.as_deref()) {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            let groups: Vec<Value> = names.into_iter().map(group).collect();
+            Some(json!({ "command": { "data": { "groups": groups } } }).to_string())
+        }
+        _ => return None,
+    })
+}
+
 pub fn main() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--version") {
@@ -89,6 +131,17 @@ pub fn main() -> i32 {
             }
         }
         return 0;
+    }
+    if let Mode::Script(script) = &mode
+        && let Some(printed) = printed_usage(&args, script)
+    {
+        return match printed {
+            Some(text) => {
+                println!("{text}");
+                0
+            }
+            None => 1,
+        };
     }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -175,6 +228,7 @@ struct Engine {
     edit_files: bool,
     version: String,
     signed_out: bool,
+    tokens: Option<crate::script::TurnTokens>,
     steps: VecDeque<Step>,
     out: Out<tokio::io::Stdout>,
     input: mpsc::UnboundedReceiver<String>,
@@ -214,6 +268,7 @@ impl Engine {
             edit_files: script.edit_files,
             version: script.version.unwrap_or_else(|| VERSION.to_owned()),
             signed_out: script.signed_out,
+            tokens: script.account.tokens,
             agent: script.acp,
             steps: script.steps.into(),
             out: Out::new(tokio::io::stdout()),
@@ -855,7 +910,19 @@ impl Engine {
         let requests = std::mem::take(&mut turn.requests);
         self.turn = None;
         for request in requests {
-            self.result(&request, json!({"stopReason": reason})).await;
+            let mut answer = json!({"stopReason": reason});
+            if let Some(spent) = self.tokens {
+                answer["usage"] = json!({
+                    "inputTokens": spent.input,
+                    "cachedReadTokens": spent.cache_read,
+                    "cachedWriteTokens": spent.cache_write,
+                    "outputTokens": spent.output,
+                    "thoughtTokens": spent.thinking,
+                    "totalTokens":
+                        spent.input + spent.cache_read + spent.cache_write + spent.output,
+                });
+            }
+            self.result(&request, answer).await;
         }
         true
     }

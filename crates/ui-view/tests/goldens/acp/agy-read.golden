@@ -13,7 +13,7 @@
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3288), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 tool:call_11099544057410268664 Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[..tool:call_11099544057410268664 x1 recent=0]
      4 message:1 Prose { text: [Text("lighthouse")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 9107, window_tokens: Some(1048576), percent: Some(0), near_full: false }) sign-in None
 == settings
   model  gemini-4-neon "Gemini 4 Neon" efforts=[low,medium,high]

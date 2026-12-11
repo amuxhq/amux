@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package amux.v1;
 
+import "amux/v1/usage.proto";
+
 // What a host offers before any agent exists: each provider's catalogue,
 // and the folders its person pinned for a new agent to start in.
 //
@@ -24,6 +26,17 @@ service HostService {
   // agent. The host's own entry says the
   // change, as every client sees through its inventory.
   rpc PinFolder(PinFolderRequest) returns (PinFolderResponse);
+  // What this host's own agents used, deleted ones included, between the
+  // edges the caller names. Read once; what changes since is asked again.
+  rpc GetActivity(GetActivityRequest) returns (GetActivityResponse);
+  // Reads the limits of the accounts the host's providers are signed in to
+  // again. Answered as soon as the reads are asked for: what they find shows
+  // on the host's own entry.
+  rpc RefreshLimits(RefreshLimitsRequest) returns (RefreshLimitsResponse);
+  // Redeems a reset the account was given, which cannot be undone. A
+  // person's act, refused to an agent. Refused with FAILED_PRECONDITION when
+  // the host's provider is no longer signed in to the account.
+  rpc RedeemReset(RedeemResetRequest) returns (RedeemResetResponse);
 }
 
 message GetCatalogueRequest {
@@ -48,3 +61,46 @@ message PinFolderRequest {
 }
 
 message PinFolderResponse {}
+
+message GetActivityRequest {
+  // The stretches to add activity up in, as their edges: n + 1 times,
+  // oldest first, make n stretches. The caller picks them in its person's
+  // time zone, each on a quarter of an hour, which is what activity is kept
+  // by.
+  repeated int64 edges_ms = 1;
+}
+
+message GetActivityResponse {
+  repeated ActivityRow rows = 1;
+  repeated ActivityAgent agents = 2;
+}
+
+message RefreshLimitsRequest {}
+
+message RefreshLimitsResponse {}
+
+message RedeemResetRequest {
+  string provider = 1;
+  // AccountOnHost.key.
+  bytes account_key = 2;
+  // ResetCredit.id.
+  string credit_id = 3;
+  // The same for every try of one redemption, so a try whose answer was
+  // lost redeems nothing twice.
+  string idempotency_key = 4;
+}
+
+message RedeemResetResponse {
+  RedeemOutcome outcome = 1;
+}
+
+enum RedeemOutcome {
+  REDEEM_OUTCOME_UNSPECIFIED = 0;
+  // The windows were reset, by this try or an earlier one of the same
+  // redemption.
+  REDEEM_OUTCOME_RESET = 1;
+  // No window was used enough to reset; the credit is kept.
+  REDEEM_OUTCOME_NOTHING_TO_RESET = 2;
+  // The credit is gone: spent, or expired.
+  REDEEM_OUTCOME_NO_CREDIT = 3;
+}

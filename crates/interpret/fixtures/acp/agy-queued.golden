@@ -44,6 +44,7 @@ item message:1 message open at=3184 text="one" turn=1
 item message:1 message final at=3184 text="one" turn=1
 snapshot said "one"
 snapshot IDLE queue=[] working_on=- at=3199 conversation=203ea196-941d-4d3f-a401-252ea4a1b47e model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8942/1048576 plan=?
+usage at=3199 account=? spent gemini-3.8-flash in=8941 read=0 write=0 out=1 thought=0 worked=2134ms
 turn 1 ended completed at=3199 started=1065 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 report 1
 ## 29 recorded 28: input p1-4
@@ -58,6 +59,7 @@ item message:2 message open at=5889 text="two" turn=2
 item message:2 message final at=5889 text="two" turn=2
 snapshot said "two"
 snapshot IDLE queue=[] working_on=- at=5903 conversation=203ea196-941d-4d3f-a401-252ea4a1b47e model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9016/1048576 plan=?
+usage at=5903 account=? spent gemini-3.8-flash in=2117 read=6898 write=0 out=1 thought=0 worked=2704ms
 turn 2 ended completed at=5903 started=3199 opened_by=[prompt:70312d34] steers=[] answer=[message:2]
 report 2
 ## 38 recorded 37: provider_exit Some(0)

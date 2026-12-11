@@ -378,4 +378,4 @@ debug = false
 # ("The rustls patch") says what the patch holds, the jobs that keep it on
 # rustls's newest 0.23 release, and how to drop it.
 [patch.crates-io]
-rustls = { git = "https://github.com/amuxhq/rustls", rev = "31da69ab446dc81b2c60b2d2b483713fd8457a43" }
+rustls = { git = "https://github.com/amuxhq/rustls", rev = "d6db8def668b0ac659bf35c0525403db1f295325" }

@@ -4,9 +4,9 @@ load("@prelude//rust:cargo_package.bzl", "cargo")
 load("//build:third_party.bzl", "third_party_buildscript_run", "third_party_cxx_library", "third_party_git_fetch", "third_party_http_archive", "third_party_rust_library")
 
 third_party_git_fetch(
-    name = "rustls-ce06eb8b8e4fab75.git",
+    name = "rustls-9da6e0edfb5fba39.git",
     repo = "https://github.com/amuxhq/rustls",
-    rev = "31da69ab446dc81b2c60b2d2b483713fd8457a43",
+    rev = "d6db8def668b0ac659bf35c0525403db1f295325",
     visibility = [],
 )
 
@@ -13738,14 +13738,14 @@ alias(
 
 third_party_rust_library(
     name = "rustls-0.23",
-    srcs = [":rustls-ce06eb8b8e4fab75.git"],
+    srcs = [":rustls-9da6e0edfb5fba39.git"],
     crate = "rustls",
-    crate_root = "rustls-ce06eb8b8e4fab75/rustls/src/lib.rs",
+    crate_root = "rustls-9da6e0edfb5fba39/rustls/src/lib.rs",
     edition = "2021",
     env = {
         "CARGO_BIN_NAME": "rustls",
         "CARGO_CRATE_NAME": "rustls",
-        "CARGO_MANIFEST_DIR": "rustls-ce06eb8b8e4fab75/rustls",
+        "CARGO_MANIFEST_DIR": "rustls-9da6e0edfb5fba39/rustls",
         "CARGO_PKG_AUTHORS": "",
         "CARGO_PKG_DESCRIPTION": "Rustls is a modern TLS library written in Rust.",
         "CARGO_PKG_HOMEPAGE": "https://github.com/rustls/rustls",
@@ -13753,10 +13753,10 @@ third_party_rust_library(
         "CARGO_PKG_README": "../README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/rustls/rustls",
         "CARGO_PKG_RUST_VERSION": "1.71",
-        "CARGO_PKG_VERSION": "0.23.48",
+        "CARGO_PKG_VERSION": "0.23.49",
         "CARGO_PKG_VERSION_MAJOR": "0",
         "CARGO_PKG_VERSION_MINOR": "23",
-        "CARGO_PKG_VERSION_PATCH": "48",
+        "CARGO_PKG_VERSION_PATCH": "49",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
@@ -16177,7 +16177,7 @@ third_party_rust_library(
     visibility = [],
     deps = [
         ":fastrand-2",
-        ":getrandom-0.4",
+        ":getrandom-0.3",
         ":once_cell-1",
     ],
 )

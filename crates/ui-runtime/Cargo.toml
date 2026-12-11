@@ -11,6 +11,7 @@ autotests = false
 client = { workspace = true }
 futures-util = { workspace = true }
 prost = { workspace = true }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 ui-state = { workspace = true }

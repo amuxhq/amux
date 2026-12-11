@@ -1256,6 +1256,7 @@ CRATES = {
             "//crates/wire:wire",
             "//third-party/rust:futures-util",
             "//third-party/rust:prost",
+            "//third-party/rust:sha2",
             "//third-party/rust:thiserror",
             "//third-party/rust:tokio",
             "//third-party/rust:uuid"

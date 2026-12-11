@@ -699,14 +699,18 @@ class NewAgentStoreTest {
     @Test
     fun aStartIsNotMadeTwiceAndARefusalKeepsTheMessageAndSaysWhyUntilTheHostIsBack() = runTest {
         val key = AgentKey(host = deskId.bytes, agent = HostId(agentUuid).bytes)
+        val attached = HeldFile(hash = ByteKey(byteArrayOf(7)), bytes = byteArrayOf(1, 2))
         val source = FakeNewAgentSource().apply {
             directoriesHandler = { _, _, _ -> Result.success(sampleDirectories) }
             catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
             startHandler = { Result.success(key) }
         }
         source.answerHandler = { agent ->
-            // With it comes what was written in its chat meanwhile.
-            val asked = source.startRequests.last().copy(first = draftOf("Say hello\nand goodbye"))
+            // With it comes what was written and attached in its chat meanwhile.
+            val asked = source.startRequests.last().copy(
+                first = draftOf("Say hello\nand goodbye"),
+                files = listOf(attached),
+            )
             Result.success(StartOutcome.Refused(agent, "host is away", asked))
         }
         val store = NewAgentStore(source = source, scope = this)
@@ -726,6 +730,7 @@ class NewAgentStoreTest {
         assertFalse(store.snapshot.starting)
         assertEquals("host is away", store.snapshot.failure)
         assertEquals(draftOf("Say hello\nand goodbye"), store.snapshot.message)
+        assertArrayEquals(attached.bytes, store.snapshot.files[attached.hash])
 
         // Host goes offline then back online -> stale offline failure clears.
         store.syncHosts(listOf(hostView(deskId, "desk", reach = Reach.Offline(Offline.PLAIN))))

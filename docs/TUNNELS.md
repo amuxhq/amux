@@ -379,7 +379,8 @@ One implementation serves both (`AmuxPreview`):
   took away loads again, unless it has only just done so.
 - **Dialogs.** `alert`, `confirm` and `prompt` draw as the system's own over
   the page, and on the Mac a file field opens the system's file picker; a
-  web view draws none of these for itself there.
+  web view draws none of these for itself there. Android's draws the dialogs,
+  and leaves the picker to the app (`PageFilePick`).
 - **App Transport Security.** Both apps' `Info.plist` allow insecure HTTP
   for `localhost` and its subdomains (`NSExceptionDomains`), with
   `NSAllowsLocalNetworking`. `http://myapp.test` therefore needs HTTPS on

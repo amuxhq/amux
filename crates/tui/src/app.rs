@@ -328,7 +328,7 @@ pub enum AppEvent {
     /// closes, and the draft, kept, says why.
     StartFailed {
         agent: AgentKey,
-        why: NotMade,
+        why: Box<NotMade>,
     },
     /// The agent's review answered an open: the first, which decides
     /// which page shows, or one made from the page.

@@ -66,7 +66,7 @@ impl FirstMessage {
 pub struct Start {
     pub key: AgentKey,
     fleet: Arc<Inner>,
-    answer: JoinHandle<Result<Agent, NotMade>>,
+    answer: JoinHandle<Result<Agent, Box<NotMade>>>,
 }
 
 /// An agent its host did not make: why, and what the person wrote in its
@@ -100,13 +100,13 @@ impl Start {
     /// holds a refused agent's session until this says so, however soon the
     /// host answered, so its chat always opens first; a chat still showing
     /// it reads as ended.
-    pub async fn answered(self) -> Result<Agent, NotMade> {
+    pub async fn answered(self) -> Result<Agent, Box<NotMade>> {
         let answer = self.answer.await.unwrap_or_else(|error| {
-            Err(NotMade {
+            Err(Box::new(NotMade {
                 error: RpcError::Transport(format!("the start stopped: {error}")),
                 sent: Vec::new(),
                 unsent: None,
-            })
+            }))
         });
         if answer.is_err() {
             self.fleet.forget_start(&self.key);
@@ -207,7 +207,7 @@ impl Starting {
         self,
         mut request: CreateAgentRequest,
         first: FirstMessage,
-    ) -> Result<Agent, NotMade> {
+    ) -> Result<Agent, Box<NotMade>> {
         let with_files = !first.files.is_empty();
         if !with_files && !first.is_blank() {
             request.initial_prompt = Some(wire::PromptSubmission {
@@ -229,11 +229,11 @@ impl Starting {
                 let sent = self.session.upgrade().map_or_else(Vec::new, |session| {
                     session.refuse(error.clone(), &first.input_id)
                 });
-                return Err(NotMade {
+                return Err(Box::new(NotMade {
                     error,
                     sent,
                     unsent,
-                });
+                }));
             }
         };
         if let Some(session) = self.session.upgrade() {

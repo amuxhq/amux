@@ -264,8 +264,8 @@ async fn a_picture_that_could_not_be_stored_gives_the_first_message_back_without
         .ok();
     start.answered().await.expect("the agent is made");
 
-    let state = chat.state();
-    let first = state.inputs().get(b"in-1").expect("the message is shown");
+    let first = chat.state().inputs().get(b"in-1").cloned();
+    let first = first.expect("the message is shown");
     let InputState::Rejected(refusal) = &first.state else {
         panic!("the message comes back: {:?}", first.state);
     };
@@ -274,7 +274,6 @@ async fn a_picture_that_could_not_be_stored_gives_the_first_message_back_without
     let mut words_alone = ui_runtime::inputs::prompt(Kind::Codex, "look ", Vec::new()).unwrap();
     words_alone.input_id = b"in-1".to_vec();
     assert_eq!(first.input, words_alone, "given back without the picture");
-    drop(state);
     calls.none().await;
 }
 

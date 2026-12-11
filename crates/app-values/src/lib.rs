@@ -709,6 +709,8 @@ pub struct HeldFile {
 /// chat's from the press: one that did not go comes back to its composer as
 /// any refused prompt does. Two starts under way are answered each for
 /// itself, by the key each chat opened on.
+// One is made per start, so its size costs nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum StartOutcome {
     /// The host made the agent.

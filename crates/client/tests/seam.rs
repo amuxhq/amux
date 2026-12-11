@@ -111,17 +111,16 @@ async fn the_socket_and_in_memory_clients_answer_alike() {
                 .unwrap()
                 .unwrap()
                 .unwrap();
-            // The reply arrives as itself while the turn runs, or as the
-            // answer its finished turn's entry draws.
-            let items = match event.of {
-                Some(session_event::Of::Item(item)) => vec![item],
-                Some(session_event::Of::Turn(turn)) => turn.shown,
-                _ => Vec::new(),
-            };
-            key = key.or(items
-                .into_iter()
-                .find(|item| item.text.contains("hello"))
-                .map(|item| item.key));
+            // The reply arrives as itself while the turn runs. Only the
+            // finished turn's entry, which draws it as the answer, says the
+            // entries listed below hold it.
+            if let Some(session_event::Of::Turn(turn)) = event.of {
+                key = turn
+                    .shown
+                    .into_iter()
+                    .find(|item| item.text.contains("hello"))
+                    .map(|item| item.key);
+            }
         }
         let item = client
             .sessions()

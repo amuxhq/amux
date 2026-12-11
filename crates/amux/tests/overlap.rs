@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::io::BufRead as _;
 
-use support::desk::{Desk, LONG_GRACE_SECS, kill, lock_held, say};
+use support::desk::{Desk, LONG_GRACE_SECS, kill, say};
 use support::{
     Channel, agent_pid, amux_binary, chat, client, count, created_id, gated_turn, says, texts,
     turns_ended, until,
@@ -353,7 +353,17 @@ async fn the_previous_build_reopens_a_store_the_new_one_opened_before_prepared()
     say(format!(
         "-- amux {running} opened the store and looked, said prepared, and was killed before go"
     ));
-    assert!(!lock_held(&desk.data.join(node::INSTALLATION_LOCK)));
+    // Not at once: a child the daemon was starting as it died holds the
+    // lock's descriptor too until it execs, a few milliseconds.
+    until("the killed build's lock to go", || {
+        std::future::ready(if desk.daemon_running() {
+            Err("still held")
+        } else {
+            Ok(())
+        })
+    })
+    .await
+    .unwrap();
 
     desk.run(&["server", "start"]).await;
     let chats = client(&desk.socket).await;

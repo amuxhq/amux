@@ -76,7 +76,6 @@ object AskReviewTags {
     fun overviewJobStop(index: Int): String = "chat.overview.job.$index.stop"
     fun overviewServer(name: String): String = "chat.overview.server.$name"
     fun overviewUsageWindow(index: Int): String = "chat.overview.usage.$index"
-    fun overviewComparison(name: String): String = "chat.overview.comparison.$name"
     fun overviewFile(path: String): String = "chat.overview.file.$path"
 
     // Chat settings

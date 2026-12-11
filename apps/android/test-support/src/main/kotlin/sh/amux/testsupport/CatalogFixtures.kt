@@ -43,7 +43,6 @@ import sh.amux.uiview.Folder
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormFieldKind
 import sh.amux.uiview.FormValue
-import sh.amux.wire.Git
 import sh.amux.uiview.GroupState
 import sh.amux.uiview.HostGroup
 import sh.amux.appvalues.HostProvider
@@ -140,14 +139,8 @@ internal object CatalogFixtures {
         reach = Reach.Away,
     )
 
-    val git = Git(
-        baseBranch = "main",
-        branch = "refactor-auth",
-        onBranch = ChangeTotals(files = 6u, added = 120u, removed = 30u),
-        uncommitted = ChangeTotals(files = 5u, added = 56u, removed = 20u),
-    )
-
     val changes = Changes(
+        base = "main",
         totals = ChangeTotals(files = 5u, added = 56u, removed = 20u),
         folders = listOf(
             Folder(
@@ -188,7 +181,7 @@ internal object CatalogFixtures {
             credits = null,
         ),
         failedServers = listOf(ServerView(name = "github", error = "The token expired.", needsAuth = true)),
-        git = git,
+        totals = changes.totals,
         changes = changes,
     ).let { strip ->
         strip.copy(

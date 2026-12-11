@@ -385,7 +385,7 @@ pub enum AppEvent {
         link: ui_view::FileLink,
         read: Result<ui_view::FilePage, String>,
     },
-    /// The uncommitted changes, for the chat's overview.
+    /// The files the agent has changed, for the chat's overview.
     Changes {
         agent_id: Vec<u8>,
         changes: wire::GetChangesResponse,
@@ -2196,8 +2196,7 @@ impl App {
             let session = chat.session.clone();
             let agent_id = chat.view.agent_id.clone();
             self.spawn(async move {
-                let base = ui_view::Comparison::Uncommitted.base();
-                let changes = session.changes(base).await.ok()?;
+                let changes = session.changes().await.ok()?;
                 Some(AppEvent::Changes { agent_id, changes })
             });
         }

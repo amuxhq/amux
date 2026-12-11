@@ -339,10 +339,12 @@ pub async fn add_worktree(
 /// `recorded_base` is the branch a worktree was made from when amux made
 /// it; without one the base is the repository's default branch.
 pub async fn facts(cwd: &Path, recorded_base: Option<&str>) -> Result<Option<GitFacts>, GitError> {
-    let inside = run(cwd, None, &["rev-parse", "--is-inside-work-tree"], None).await?;
-    if !inside.status.success() || text(&inside.stdout) != "true" {
+    // Counted from the top, as `changes` lists it: from a subfolder git
+    // would leave out the untracked files elsewhere.
+    let Some(root) = answer(cwd, &["rev-parse", "--show-toplevel"]).await? else {
         return Ok(None);
-    }
+    };
+    let cwd = Path::new(&root);
     let branch = answer(cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"]).await?;
     let head = answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).await?;
     let base_branch = match recorded_base {

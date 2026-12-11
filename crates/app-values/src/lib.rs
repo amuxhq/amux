@@ -259,10 +259,10 @@ pub struct ChatFrame {
     /// The model, effort in force, and a permission or mode other than the
     /// normal one, as the composer says them.
     pub controls: ControlsSummary,
-    /// The agent's branch and change totals as of its last turn end; None
-    /// outside a repository.
+    /// What the agent has changed, as of its last turn end, counted as its
+    /// review counts it; None when nothing has.
     #[uniffi(default = None)]
-    pub git: Option<wire::Git>,
+    pub changes: Option<wire::ChangeTotals>,
     #[uniffi(default = None)]
     pub context: Option<ContextView>,
     /// Only a problem; a notice above the composer, which still sends.

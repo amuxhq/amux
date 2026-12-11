@@ -43,7 +43,6 @@ import sh.amux.appvalues.ProviderLabel
 import sh.amux.uiview.ClientCommand
 import sh.amux.appvalues.CommandOutcome
 import sh.amux.uiview.CommandView
-import sh.amux.uiview.Comparison
 import sh.amux.uistate.Composer
 import sh.amux.uiview.ComposerView
 import sh.amux.uistate.Connection
@@ -64,7 +63,6 @@ import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormFieldKind
 import sh.amux.uiview.FormValue
-import sh.amux.wire.Git
 import sh.amux.uiview.GroupState
 import sh.amux.uiview.GroupView
 import sh.amux.uistate.InputState
@@ -170,7 +168,7 @@ class ChatModelTest {
         var facts: Overview? = null
         var offered: SettingsView? = null
         val changed = mutableListOf<SettingChange>()
-        val listings = mutableListOf<Comparison>()
+        var listings = 0
         var files: Changes? = null
         var overviewGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         var overviewFailure: RuntimeFailure? = null
@@ -442,8 +440,8 @@ class ChatModelTest {
         override suspend fun readFile(link: FileLink): Result<FilePage> =
             Result.failure(RuntimeFailure("no files"))
 
-        override suspend fun openOverview(comparison: Comparison): Result<Overview> {
-            listings.add(comparison)
+        override suspend fun openOverview(): Result<Overview> {
+            listings += 1
             overviewGate?.await()
             overviewFailure?.let { return Result.failure(it) }
             val updated = (facts ?: Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, usageNearLimit = null)).copy(changes = files)
@@ -664,7 +662,7 @@ class ChatModelTest {
         askInput = null,
         context = null,
         ended = ended,
-        git = null,
+        changes = null,
         reviewChip = reviewChip,
         signIn = null,
     )
@@ -1180,6 +1178,8 @@ class ChatModelTest {
         model.toggleGroup(callCell.row!!.group!!)
         source.deliver(model)
         assertEquals(listOf("p1", "c1", "c2"), listOf("p1", "c1", "c2").filter(::drawn))
+    }
+
     /** A new agent's chat has nothing to catch up on: what is written before its host has made it goes behind the first message. */
     @Test
     fun aNewAgentsChatSendsBeforeItsHostHasMadeIt() = runTest {
@@ -1187,8 +1187,6 @@ class ChatModelTest {
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
         model.setDraft("And then the docs.")
         assertTrue(model.canSend)
-    }
-
     }
 
     @Test
@@ -1281,13 +1279,7 @@ class ChatModelTest {
                 placement = Placement.Own,
                 attention = false,
             )
-            val git = Git(
-                baseBranch = "main",
-                branch = "fix",
-                uncommitted = ChangeTotals(files = 1u, added = 2u, removed = 0u),
-                onBranch = ChangeTotals(files = 2u, added = 9u, removed = 1u),
-            )
-            val source = FakeChat(listOf(imageRow), chatFrame().copy(git = git))
+            val source = FakeChat(listOf(imageRow), chatFrame().copy(changes = ChangeTotals(files = 1u, added = 2u, removed = 0u)))
             source.files = Changes(
                 totals = ChangeTotals(1u, 2u, 0u),
                 folders = listOf(Folder("", listOf(ChangedFile(path = "README.md", name = "README.md", added = 2u, removed = 0u, status = FileStatus.MODIFIED, binary = false, language = "")))),
@@ -1320,18 +1312,19 @@ class ChatModelTest {
             model.apply(ChatDelta(chat = 0uL, rows = listOf(imageRow)))
             assertEquals(beforeAttRev + 1, cell.attachmentRevision)
 
-            // Overview changed files fetch when shown and on comparison switch.
+            // The overview's changed files are fetched when it shows, and again when their totals move.
+            assertEquals(0, source.listings)
             model.showOverview(true)
             model.listingJob?.join()
-            assertEquals(listOf(Comparison.UNCOMMITTED), source.listings)
+            assertEquals(1, source.listings)
             assertEquals(source.files, model.currentOverview?.changes)
 
-            model.compare(Comparison.ON_BRANCH)
+            val moved = source.current.copy(changes = ChangeTotals(files = 2u, added = 9u, removed = 1u))
+            model.apply(ChatDelta(chat = 0uL, rows = emptyList(), frame = moved))
             model.listingJob?.join()
-            assertEquals(listOf(Comparison.UNCOMMITTED, Comparison.ON_BRANCH), source.listings)
-
-            val explicit = model.openOverview(Comparison.ON_BRANCH).await()
-            assertTrue(explicit.isSuccess)
+            assertEquals(2, source.listings)
+            model.apply(ChatDelta(chat = 0uL, rows = emptyList(), frame = moved))
+            assertEquals(2, source.listings)
         } finally {
             tempDir.deleteRecursively()
         }
@@ -1496,20 +1489,14 @@ class ChatModelTest {
     }
 
     @Test
-    fun overviewListingCancelsPriorJobTracksComparisonAndRetriesAfterFailure() =
+    fun overviewListingCancelsPriorJobAndRetriesAfterFailure() =
         runTest(StandardTestDispatcher()) {
-            val git = Git(
-                baseBranch = "main",
-                branch = "fix",
-                uncommitted = ChangeTotals(files = 1u, added = 2u, removed = 0u),
-                onBranch = ChangeTotals(files = 2u, added = 9u, removed = 1u),
-            )
-            val source = FakeChat(emptyList(), chatFrame().copy(git = git))
+            val source = FakeChat(emptyList(), chatFrame().copy(changes = ChangeTotals(files = 1u, added = 2u, removed = 0u)))
             source.files = Changes(
                 totals = ChangeTotals(1u, 2u, 0u),
                 folders = listOf(Folder("", listOf(ChangedFile(path = "a.kt", name = "a.kt", added = 2u, removed = 0u, status = FileStatus.MODIFIED, binary = false, language = "")))),
             )
-            source.overviewGate = kotlinx.coroutines.CompletableDeferred()
+            source.overviewGate = CompletableDeferred()
             val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
 
             model.showOverview(true)
@@ -1517,28 +1504,24 @@ class ChatModelTest {
             assertNotNull(firstJob)
             assertTrue(model.snapshot.overviewChangesLoading)
 
-            // Switching comparison cancels the prior in-flight listing job immediately.
-            model.compare(Comparison.ON_BRANCH)
+            // Totals moving while a listing is on its way start it over.
+            val moved = source.current.copy(changes = ChangeTotals(files = 2u, added = 9u, removed = 1u))
+            model.apply(ChatDelta(chat = 0uL, rows = emptyList(), frame = moved))
             assertTrue(firstJob!!.isCancelled)
-            assertEquals(Comparison.ON_BRANCH, model.snapshot.comparison)
-            assertNull(model.snapshot.overviewChangesComparison)
+            assertTrue(model.snapshot.overviewChangesLoading)
 
-            // Simulate failure on OnBranch -> error exposed and listed cleared for retry.
             source.overviewFailure = RuntimeFailure("host away")
             source.overviewGate!!.complete(Unit)
             runCurrent()
             assertFalse(model.snapshot.overviewChangesLoading)
             assertEquals("host away", model.snapshot.overviewChangesError)
-            assertNull(model.snapshot.overviewChangesComparison)
 
-            // Retrying succeeds and binds overviewChangesComparison to OnBranch.
             source.overviewFailure = null
             source.overviewGate = null
             model.retryChangedFiles()
             runCurrent()
             assertFalse(model.snapshot.overviewChangesLoading)
             assertNull(model.snapshot.overviewChangesError)
-            assertEquals(Comparison.ON_BRANCH, model.snapshot.overviewChangesComparison)
             assertEquals(source.files, model.currentOverview?.changes)
         }
 
@@ -1668,86 +1651,6 @@ class ChatModelTest {
             cancelJob.join()
             assertTrue(model.canResume)
             assertEquals(0, model.snapshot.uploading)
-        }
-
-    @Test
-    fun outOfOrderUncommittedDeltaDoesNotOverwriteOnBranchOverviewState() =
-        runTest(StandardTestDispatcher()) {
-            val git = Git(
-                baseBranch = "main",
-                branch = "fix",
-                uncommitted = ChangeTotals(files = 1u, added = 2u, removed = 0u),
-                onBranch = ChangeTotals(files = 2u, added = 9u, removed = 1u),
-            )
-            val uncommittedChanges = Changes(
-                totals = ChangeTotals(1u, 2u, 0u),
-                folders = listOf(Folder("", listOf(ChangedFile(path = "dirty.kt", name = "dirty.kt", added = 2u, removed = 0u, status = FileStatus.MODIFIED, binary = false, language = "")))),
-            )
-            val onBranchChanges = Changes(
-                totals = ChangeTotals(2u, 9u, 1u),
-                folders = listOf(Folder("", listOf(ChangedFile(path = "branch.kt", name = "branch.kt", added = 9u, removed = 1u, status = FileStatus.MODIFIED, binary = false, language = "")))),
-            )
-            val source = FakeChat(emptyList(), chatFrame().copy(git = git))
-            source.files = uncommittedChanges
-            source.overviewGate = CompletableDeferred()
-            val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
-
-            model.showOverview(true)
-            assertTrue(model.snapshot.overviewChangesLoading)
-
-            // Switch to OnBranch while Uncommitted is in flight.
-            model.compare(Comparison.ON_BRANCH)
-            assertTrue(model.snapshot.overviewChangesLoading)
-            assertNull(model.snapshot.overviewChangesComparison)
-
-            // Late untagged delta from the cancelled Uncommitted request arrives while OnBranch is loading.
-            model.apply(
-                ChatDelta(
-                    chat = 0uL,
-                    rows = emptyList(),
-                    overview = Overview(jobs = emptyList(), failedServers = emptyList(), changes = uncommittedChanges),
-                ),
-            )
-            assertTrue(model.snapshot.overviewChangesLoading)
-            assertNull(model.snapshot.overviewChangesComparison)
-            assertNull(model.currentOverview?.changes)
-
-            // OnBranch fails; another stale Uncommitted delta must not clear the error or masquerade as OnBranch.
-            source.overviewFailure = RuntimeFailure("host away")
-            source.overviewGate!!.complete(Unit)
-            runCurrent()
-            assertFalse(model.snapshot.overviewChangesLoading)
-            assertEquals("host away", model.snapshot.overviewChangesError)
-
-            model.apply(
-                ChatDelta(
-                    chat = 0uL,
-                    rows = emptyList(),
-                    overview = Overview(jobs = emptyList(), failedServers = emptyList(), changes = uncommittedChanges),
-                ),
-            )
-            assertEquals("host away", model.snapshot.overviewChangesError)
-            assertNull(model.snapshot.overviewChangesComparison)
-            assertNull(model.currentOverview?.changes)
-
-            // Retry succeeds with OnBranch changes; a subsequent stale delta keeps OnBranch intact.
-            source.overviewFailure = null
-            source.overviewGate = null
-            source.files = onBranchChanges
-            model.retryChangedFiles()
-            runCurrent()
-            assertEquals(Comparison.ON_BRANCH, model.snapshot.overviewChangesComparison)
-            assertEquals(onBranchChanges, model.currentOverview?.changes)
-
-            model.apply(
-                ChatDelta(
-                    chat = 0uL,
-                    rows = emptyList(),
-                    overview = Overview(jobs = emptyList(), failedServers = emptyList(), changes = uncommittedChanges),
-                ),
-            )
-            assertEquals(Comparison.ON_BRANCH, model.snapshot.overviewChangesComparison)
-            assertEquals(onBranchChanges, model.currentOverview?.changes)
         }
 
     @Test

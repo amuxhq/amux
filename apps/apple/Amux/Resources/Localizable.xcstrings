@@ -3217,18 +3217,6 @@
         }
       }
     },
-    "Compare" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatOverview.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Compare"
-          }
-        }
-      }
-    },
     "Confirming with amux.sh…" : {
       "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Paywall.swift.",
       "extractionState" : "manual",
@@ -6009,18 +5997,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "On"
-          }
-        }
-      }
-    },
-    "On branch" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "On branch"
           }
         }
       }
@@ -13245,18 +13221,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "used tools"
-          }
-        }
-      }
-    },
-    "vs %@" : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "vs %@"
           }
         }
       }

@@ -24,7 +24,7 @@ use ui_view::SessionLine;
 use wire::dump::{ClientSessionEvents, ClientSessionHistory, ClientTraced, client_traced};
 use wire::{
     Agent, BlobRef, DumpRequest, GetChangesResponse, HostEntry, Input, PromptSubmission,
-    SendInputResponse, SessionEvent, get_changes_request, send_input_response, session_event,
+    SendInputResponse, SessionEvent, send_input_response, session_event,
 };
 
 use crate::trace::{DriverError, DriverEvent, DriverTrace, Ring, TraceEvent};
@@ -1469,14 +1469,12 @@ impl Session {
         }
     }
 
-    /// What changed in the agent's working tree, as its host compares it
-    /// with `base`: HEAD, a branch, or none for the host's own rule. For an
-    /// overview's list of changed files.
-    pub async fn changes(
-        &self,
-        base: Option<get_changes_request::Base>,
-    ) -> Result<GetChangesResponse, RpcError> {
-        self.inner.agent.changes(base).await
+    /// What changed in the agent's working tree, for an overview's list of
+    /// changed files. Its host picks what it is compared with, by the rule
+    /// its review uses: only the host has the repository, so only it knows
+    /// the branch's upstream.
+    pub async fn changes(&self) -> Result<GetChangesResponse, RpcError> {
+        self.inner.agent.changes(None).await
     }
 
     /// The file `link` names in this conversation, read off the agent's

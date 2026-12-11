@@ -208,7 +208,8 @@ Enter on a row opens its chat. From top to bottom:
 - **The header**: the agent's name, a faint `│`, then faintly the folder it works in (`~/source/amux`) and, when it
   runs on another machine, `· <host>`. At the right, split by the same faint `│`: how much of its context is used
   (`41K / 200K`, in the warning ink near the limit), `[Diff +42 −7]`, which opens the review page, and `[Home]`.
-  The change totals come from the agent's row, as of its last turn end, and count the uncommitted changes. The
+  The change totals come from the agent's row, as of its last turn end, and count what the review shows:
+  everything since the branch left its base, committed or not. The
   header says where the chat stands only when that is a problem: `exited` with its cause, `catching up` before the
   first CaughtUp, `reconnecting`, `refreshing` while a rebuilt history is on its way, or why the host is away (not
   current, this device signed out, or the host unpaired this device).
@@ -421,13 +422,13 @@ running, its command with how long it has run (a subagent or monitor the provide
 description after `subagent` or `monitor`), which opens the step that started it. On Claude and Codex,
 `x` on a job opens a Stop window naming it ("Stop `cargo test`? The agent keeps running.", Stop and Cancel); a job
 asked to stop reads `Stopping…` in place of its age until the provider says it ended, and a stop the provider
-refused shows its words under the job, which can be stopped again. Then the changed files of the
-comparison the header counts, root files first and then each folder with its files and their lines added and
+refused shows its words under the job, which can be stopped again. Then the changed files the
+header counts, with what they are counted against (`Changes 6 since main`), root files first and then each folder with its files and their lines added and
 removed, each opening the review page at that file; its tool servers that need signing in or failed; and, near a
 usage limit, every usage window with its name (`5-hour limit`, `Weekly limit`, `Fable weekly limit`), how full it
 is (`—` when the provider has not said), its state and when it resets, and Codex's credits. A window whose use is
 unknown is never the one the composer names as nearest the limit or reached. The changed files are asked for (`GetChanges`) while the
-overview shows, again when the row's totals move or the comparison changes. Each chat keeps its own: open or
+overview shows, again when the row's totals move. Each chat keeps its own: open or
 closed as it was left there, with its folds.
 
 ### A file the agent named

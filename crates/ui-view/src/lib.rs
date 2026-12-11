@@ -83,8 +83,8 @@ pub use markdown::{
 };
 pub use onboarding::{OnboardingView, SetupRun, SetupStep, next_step, onboarding_view, step_open};
 pub use overview::{
-    ChangeTotals, ChangedFile, Changes, Comparison, FileStatus, Folder, JobRow, JobStop, Overview,
-    ServerView, TaskLine, TaskMark, TasksView, UsageLabel, UsageView, UsageWindowView, changes,
+    ChangeTotals, ChangedFile, Changes, FileStatus, Folder, JobRow, JobStop, Overview, ServerView,
+    TaskLine, TaskMark, TasksView, UsageLabel, UsageView, UsageWindowView, change_totals, changes,
     lists_changes, overview, usage_windows,
 };
 pub use repository::{REPOSITORY_COLOURS, REPOSITORY_TINTS, Repository};

@@ -10,7 +10,6 @@ import sh.amux.wire.BlobRef
 import sh.amux.wire.ByteKey
 import sh.amux.appvalues.ChatDelta
 import sh.amux.appvalues.CommandOutcome
-import sh.amux.uiview.Comparison
 import sh.amux.appvalues.Draft
 import sh.amux.uiview.FileLink
 import sh.amux.uiview.FilePage
@@ -64,7 +63,7 @@ interface ChatSource {
     fun blob(hash: ByteKey): ByteArray?
     fun blobFailed(hash: ByteKey): Boolean = false
     fun fetchBlob(hash: ByteKey) {}
-    suspend fun openOverview(comparison: Comparison): Result<Overview>
+    suspend fun openOverview(): Result<Overview>
 
     /** Reads the file [link] names off the agent's host, as it is now. */
     suspend fun readFile(link: FileLink): Result<FilePage>
@@ -258,8 +257,8 @@ class Chat internal constructor(
     override suspend fun pageOlder(): PageOutcome? =
         Bridge.expectPageOutcome(ticketed { it.pageOlder() }).getOrNull()
 
-    override suspend fun openOverview(comparison: Comparison): Result<Overview> =
-        Bridge.expectOverview(ticketed { it.openOverview(comparison = comparison) })
+    override suspend fun openOverview(): Result<Overview> =
+        Bridge.expectOverview(ticketed { it.openOverview() })
 
     override suspend fun readFile(link: FileLink): Result<FilePage> =
         Bridge.expectFile(ticketed { it.readFile(link = link) })

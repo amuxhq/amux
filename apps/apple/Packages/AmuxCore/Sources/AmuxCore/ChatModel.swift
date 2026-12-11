@@ -52,9 +52,9 @@ public protocol ChatSource: AnyObject, Sendable {
     func blob(_ hash: [UInt8]) -> Data?
     func blobFailed(_ hash: [UInt8]) -> Bool
     func fetchBlob(_ hash: [UInt8])
-    /// Fetches the files changed for `comparison`; the overview lists them
-    /// from then on.
-    func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure>
+    /// Fetches the files the agent has changed; the overview lists them from
+    /// then on.
+    func openOverview() async -> Result<Overview, RuntimeFailure>
     /// Reads a file the agent named off its host, as it is there now.
     func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure>
     /// Runs a draft that names a command the client runs itself (`/model`,
@@ -355,13 +355,9 @@ public final class ChatModel {
     public private(set) var sending = false
     /// What went wrong with the last thing the person did, until the next.
     public private(set) var notice: String?
-    /// What the header's totals, the overview's changed files and the
-    /// review count against.
-    public private(set) var comparison: Comparison = .uncommitted
     /// Whether the overview is on screen: its changed files are fetched only
-    /// then, and again when the comparison or its totals move.
+    /// then, and again when their totals move.
     @ObservationIgnored private var overviewShown = false
-    @ObservationIgnored private var listed: Listed?
     /// Whether the opening is in; deltas before it wait in `early`.
     @ObservationIgnored private var openingIn = true
     @ObservationIgnored private var early: [ChatDelta] = []
@@ -761,7 +757,7 @@ public final class ChatModel {
         // unless the person has started another meanwhile.
         if let kept = delta.keptDraft, !hasDraft { reopen(kept) }
         if let agents = delta.agents { hold(agents) }
-        if latestFrame?.git != before?.git { listChangedFiles() }
+        if latestFrame?.changes != before?.changes { listChangedFiles() }
     }
 
     /// How the agents the rows open stand moved: the rows that draw them
@@ -787,57 +783,14 @@ public final class ChatModel {
 
     // MARK: - Changes
 
-    /// The changed files the overview last asked for, and the totals they
-    /// were asked at.
-    private struct Listed: Equatable {
-        var comparison: Comparison
-        var totals: ChangeTotals?
-    }
-
-    /// The agent's totals for the chosen comparison as of its last turn end;
-    /// nil with nothing to count.
-    public var changes: ChangeTotals? {
-        totals(comparison).flatMap { $0.files > 0 || $0.added + $0.removed > 0 ? $0 : nil }
-    }
-
-    /// The branch everything on the agent's branch is counted against, as
-    /// the agent's row names it: what the review page compares with.
-    public var base: String? { frame?.git?.baseBranch }
-
-    /// The branch the overview's list of everything on the branch was
-    /// counted against, as the agent's host reported it; the row's base
-    /// until the host has listed the branch. The host picks it, and can
-    /// differ from the row, as by counting from the branch's upstream when
-    /// the agent works on its base branch.
-    public var listedBase: String? { hostBase ?? base }
-    private var hostBase: String?
-
-    /// The comparisons there are: everything on the branch only once its
-    /// base is known.
-    public var comparisons: [Comparison] {
-        base == nil ? [.uncommitted] : [.uncommitted, .onBranch]
-    }
-
-    private func totals(_ comparison: Comparison) -> ChangeTotals? {
-        switch comparison {
-        case .uncommitted: frame?.git?.uncommitted
-        case .onBranch: frame?.git?.onBranch
-        }
-    }
-
-    public func compare(_ comparison: Comparison) {
-        guard self.comparison != comparison else { return }
-        self.comparison = comparison
-        listChangedFiles()
-    }
+    /// What the agent has changed as of its last turn end, as its review
+    /// counts it; nil with nothing to count.
+    public var changes: ChangeTotals? { frame?.changes }
 
     /// The overview came on screen or left it.
     public func showOverview(_ shown: Bool) {
         overviewShown = shown
-        if shown {
-            listed = nil
-            listChangedFiles()
-        }
+        if shown { listChangedFiles() }
     }
 
     /// The newest listing of the changed files, so a test can wait for its
@@ -845,19 +798,13 @@ public final class ChatModel {
     @ObservationIgnored private(set) var listing: Task<Void, Never>?
 
     /// Asks the agent's host for the changed files while the overview shows
-    /// them, once per comparison and totals.
+    /// them.
     private func listChangedFiles() {
         guard overviewShown else { return }
-        let asked = Listed(comparison: comparison, totals: totals(comparison))
-        guard asked != listed else { return }
-        listed = asked
+        listing?.cancel()
         listing = Task { [weak self] in
-            guard let self, case .success(let overview) = await self.source.openOverview(asked.comparison),
-                  self.comparison == asked.comparison
+            guard let self, case .success(let overview) = await self.source.openOverview(), !Task.isCancelled
             else { return }
-            if asked.comparison == .onBranch, let reported = overview.changes?.base, self.hostBase != reported {
-                self.hostBase = reported
-            }
             if self.overview != overview { self.overview = overview }
         }
     }
@@ -1612,7 +1559,7 @@ private final class Unopened: ChatSource, @unchecked Sendable {
         .failure(notOpen)
     }
     func blob(_ hash: [UInt8]) -> Data? { nil }
-    func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> { .failure(notOpen) }
+    func openOverview() async -> Result<Overview, RuntimeFailure> { .failure(notOpen) }
     func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(notOpen) }
 }
 

@@ -190,8 +190,8 @@ public final class Chat: ChatSource, @unchecked Sendable {
         Bridge.expectReviewPage(await ticketed { $0.reviewRound(sent: sent) }).answer ?? nil
     }
 
-    public func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> {
-        Bridge.expectOverview(await ticketed { $0.openOverview(comparison: comparison) })
+    public func openOverview() async -> Result<Overview, RuntimeFailure> {
+        Bridge.expectOverview(await ticketed { $0.openOverview() })
     }
 
     public func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> {

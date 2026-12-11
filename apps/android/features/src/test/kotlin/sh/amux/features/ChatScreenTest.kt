@@ -112,7 +112,7 @@ class ChatScreenTest {
         askInput = null,
         context = null,
         ended = ended,
-        git = null,
+        changes = null,
         signIn = null,
     )
 

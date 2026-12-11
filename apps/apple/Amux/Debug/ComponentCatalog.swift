@@ -811,17 +811,11 @@ enum ComponentCatalog {
             chat("family", chat: {
                 ScriptedChat(rows: F.conversation, frame: ScriptedChat.frame(phase: .working))
             }, family: F.family),
-            chat("changes", readiness: ("chat.changes", "Uncommitted"), chat: {
-                let source = ScriptedChat(
-                    rows: F.conversation, frame: ScriptedChat.frame(phase: .idle),
-                    strip: ScriptedChat.strip(git: F.git))
-                return source
-            }),
-            chat("changes-on-branch", readiness: ("chat.changes", "OnBranch"), chat: {
+            chat("changes", chat: {
                 ScriptedChat(
                     rows: F.conversation, frame: ScriptedChat.frame(phase: .idle),
-                    strip: ScriptedChat.strip(git: F.git))
-            }) { model, _ in model.compare(.onBranch) },
+                    strip: ScriptedChat.strip(totals: F.changes.totals))
+            }),
             chat("plan", chat: {
                 ScriptedChat(
                     rows: F.planned, frame: ScriptedChat.frame(kind: .codex, phase: .needsYou),
@@ -904,12 +898,12 @@ extension ComponentCatalog {
 
     /// `confirming` opens the stop question on that background job.
     private static func overview(
-        _ id: String, comparison: Comparison = .uncommitted, confirming: Int? = nil, family: FamilyHeader? = nil,
+        _ id: String, confirming: Int? = nil, family: FamilyHeader? = nil,
         strip: @escaping @MainActor () -> ScriptedChat.Surroundings
     ) -> ComponentExample {
         ComponentExample(
             id: "chat.\(id)", family: .chat, canvas: CGSize(width: 390, height: 844),
-            readinessIdentifier: "chat.overview.comparison", readinessValue: comparison.rawValue
+            readinessIdentifier: strip().changes == nil ? nil : "chat.overview.review", readinessValue: ""
         ) {
             CatalogChat(source: ScriptedChat(
                 rows: CatalogFixtures.conversation, frame: ScriptedChat.frame(phase: .working),
@@ -920,7 +914,6 @@ extension ComponentCatalog {
                     model: model, subject: CatalogFixtures.subject, now: CatalogFixtures.now,
                     family: family, confirming: job
                 ) {}
-                    .onAppear { model.compare(comparison) }
             }
         }
     }
@@ -1477,14 +1470,8 @@ enum CatalogFixtures {
         return Activity(kind: kind, sinceMs: since, turnSinceMs: since)
     }
 
-    static let git = Git(
-        branch: "refactor-auth", baseBranch: "main",
-        uncommitted: ChangeTotals(files: 5, added: 56, removed: 20),
-        onBranch: ChangeTotals(files: 6, added: 120, removed: 30),
-        checkout: nil)
-
     static let changes = Changes(
-        base: nil,
+        base: "main",
         totals: ChangeTotals(files: 5, added: 56, removed: 20),
         folders: [
             Folder(path: "", files: [
@@ -1511,7 +1498,7 @@ enum CatalogFixtures {
                 UsageWindowView(label: .weekly(model: "Fable"), usedPercent: 84, resetsAtMs: ms + 4 * 86_400_000, state: .nearLimit),
             ], credits: nil, limitNotice: nil),
             failedServers: [ServerView(name: "github", error: "The token expired.", needsAuth: true)],
-            git: git, changes: changes)
+            totals: changes.totals, changes: changes)
         strip.overview.jobs = [
             JobRow(step: nil, command: "npm run dev -- --port 5173", startedAtMs: ms - 14 * 60_000, kind: .shell, stop: .offered(key: "b1")),
             JobRow(step: nil, command: "cargo watch -x 'test -p amux-ui'", startedAtMs: ms - 40_000, kind: .shell, stop: .stopping),

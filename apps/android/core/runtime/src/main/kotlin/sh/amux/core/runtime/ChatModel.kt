@@ -5,13 +5,12 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,7 +35,6 @@ import sh.amux.uiview.ClientCommand
 import sh.amux.uiview.CommandMatch
 import sh.amux.appvalues.CommandOutcome
 import sh.amux.uiview.CommandView
-import sh.amux.uiview.Comparison
 import sh.amux.uistate.Composer
 import sh.amux.appvalues.Draft
 import sh.amux.appvalues.DraftAttachment
@@ -309,8 +307,6 @@ data class ChatUiState(
     val uploading: Int = 0,
     val sending: Boolean = false,
     val notice: String? = null,
-    val comparison: Comparison = Comparison.UNCOMMITTED,
-    val overviewChangesComparison: Comparison? = null,
     val overviewChangesLoading: Boolean = false,
     val overviewChangesError: String? = null,
     val asks: ChatAsk? = null,
@@ -385,24 +381,9 @@ data class ChatUiState(
     val landingInQueue: List<SentPrompt>
         get() = frame?.underway.orEmpty().filter { it.lands == Lands.QUEUE }
 
-    val base: String?
-        get() = frame?.git?.baseBranch
-
-    val comparisons: List<Comparison>
-        get() = if (base == null) {
-            listOf(Comparison.UNCOMMITTED)
-        } else {
-            listOf(Comparison.UNCOMMITTED, Comparison.ON_BRANCH)
-        }
-
+    /** What the agent has changed as of its last turn end, as its review counts it; null with nothing to count. */
     val changes: ChangeTotals?
-        get() {
-            val totals = when (comparison) {
-                Comparison.UNCOMMITTED -> frame?.git?.uncommitted
-                Comparison.ON_BRANCH -> frame?.git?.onBranch
-            }
-            return totals?.takeIf { it.files > 0u || it.added + it.removed > 0u }
-        }
+        get() = frame?.changes
 }
 
 /**
@@ -453,7 +434,6 @@ class ChatModel(
     private var frame: ChatFrame? = null
     private var ask: AskCard? = null
     private var overview: Overview? = null
-    private var overviewChangesComparison: Comparison? = null
     private var overviewChangesLoading: Boolean = false
     private var overviewChangesError: String? = null
     private var settings: SettingsView? = null
@@ -490,7 +470,6 @@ class ChatModel(
     private var lastStore: Job? = null
     private var sending: Boolean = false
     private var notice: String? = null
-    private var comparison: Comparison = Comparison.UNCOMMITTED
     private var asks: ChatAsk? = null
     private var openedAttachment: File? = null
     private var openingBlob: BlobRef? = null
@@ -500,10 +479,7 @@ class ChatModel(
 
     private var askKept: Pair<String, AskDraft>? = null
 
-    private data class Listed(val comparison: Comparison, val totals: ChangeTotals?)
     private var overviewShown: Boolean = false
-    private var listed: Listed? = null
-    private var listingGeneration: Long = 0L
     var listingJob: Job? = null
         private set
 
@@ -593,7 +569,6 @@ class ChatModel(
     /** Stops everything this model started: sends, uploads, listings and timers. */
     fun close() {
         loadingHintJob = null
-        listingGeneration += 1
         listingJob = null
         savingAttachment = null
         cancelledWithParent?.dispose()
@@ -923,29 +898,10 @@ class ChatModel(
                 askKept = null
             }
         }
-        delta.overview?.let { incomingOverview ->
-            val keepChanges = overview?.changes?.takeIf {
-                overviewChangesComparison == comparison &&
-                    listed == Listed(comparison = comparison, totals = totals(comparison))
-            }
-            overview = if (keepChanges != null) {
-                incomingOverview.copy(changes = keepChanges)
-            } else if (
-                incomingOverview.changes != null &&
-                !overviewChangesLoading &&
-                overviewChangesError == null &&
-                listingGeneration == 0L
-            ) {
-                overviewChangesComparison = comparison
-                incomingOverview
-            } else {
-                overviewChangesComparison = null
-                incomingOverview.copy(changes = null)
-            }
-        }
+        delta.overview?.let { overview = it }
         delta.settings?.let { settings = it }
         delta.agents?.let { holdAgents(it) }
-        if (frame?.git != before?.git) {
+        if (frame?.changes != before?.changes) {
             listChangedFiles()
         }
     }
@@ -1038,35 +994,12 @@ class ChatModel(
 
     // --- Changes & Overview ------------------------------------------------
 
-    private fun totals(forComparison: Comparison): ChangeTotals? = when (forComparison) {
-        Comparison.UNCOMMITTED -> frame?.git?.uncommitted
-        Comparison.ON_BRANCH -> frame?.git?.onBranch
-    }
-
-    fun compare(comparison: Comparison) {
-        if (this.comparison == comparison) return
-        this.comparison = comparison
-        overviewChangesError = null
-        if (overviewShown) {
-            listChangedFiles()
-        } else {
-            listingGeneration += 1
-            listingJob?.cancel()
-            listingJob = null
-            overviewChangesLoading = false
-        }
-        publish()
-    }
-
-    /** Called when the overview sheet opens or closes. */
+    /** Called when the overview comes on screen or leaves it: its changed files are fetched only while it shows. */
     fun showOverview(shown: Boolean) {
         overviewShown = shown
         if (shown) {
-            listed = null
-            overviewChangesError = null
             listChangedFiles()
         } else {
-            listingGeneration += 1
             listingJob?.cancel()
             listingJob = null
             if (overviewChangesLoading) {
@@ -1076,70 +1009,23 @@ class ChatModel(
         }
     }
 
-    /** Retries loading the changed-file list for the active comparison. */
-    fun retryChangedFiles() {
-        listed = null
-        overviewChangesError = null
-        listChangedFiles()
-        publish()
-    }
+    /** Asks for the changed files again after they could not be listed. */
+    fun retryChangedFiles() = listChangedFiles()
 
-    /** Explicitly fetches the [Overview] (with changed files) for [comparison]. */
-    fun openOverview(comparison: Comparison = this.comparison): Deferred<Result<Overview>> {
-        val gen = ++listingGeneration
-        listingJob?.cancel()
-        if (this.comparison == comparison) {
-            overviewChangesLoading = true
-            overviewChangesError = null
-            publish()
-        }
-        val deferred = scope.async {
-            val result = source.openOverview(comparison)
-            if (gen == listingGeneration && this@ChatModel.comparison == comparison) {
-                overviewChangesLoading = false
-                result.fold(
-                    onSuccess = { fetched ->
-                        overview = fetched
-                        overviewChangesComparison = comparison
-                        overviewChangesError = null
-                    },
-                    onFailure = { failure ->
-                        listed = null
-                        overviewChangesError = failure.failureDescription
-                    },
-                )
-                publish()
-            }
-            result
-        }
-        listingJob = deferred
-        return deferred
-    }
-
+    /** Asks the agent's host for the changed files while the overview shows them. */
     private fun listChangedFiles() {
         if (!overviewShown) return
-        val asked = Listed(comparison = comparison, totals = totals(comparison))
-        if (asked == listed) return
-        listed = asked
-        val gen = ++listingGeneration
         listingJob?.cancel()
         overviewChangesLoading = true
         overviewChangesError = null
         publish()
         listingJob = scope.launch {
-            val result = source.openOverview(asked.comparison)
-            if (gen != listingGeneration || comparison != asked.comparison) return@launch
+            val result = source.openOverview()
+            ensureActive()
             overviewChangesLoading = false
             result.fold(
-                onSuccess = { fetched ->
-                    overview = fetched
-                    overviewChangesComparison = asked.comparison
-                    overviewChangesError = null
-                },
-                onFailure = { failure ->
-                    listed = null
-                    overviewChangesError = failure.failureDescription
-                },
+                onSuccess = { fetched -> overview = fetched },
+                onFailure = { failure -> overviewChangesError = failure.failureDescription },
             )
             publish()
         }
@@ -1784,7 +1670,6 @@ class ChatModel(
             frame = frame,
             ask = ask,
             overview = overview,
-            overviewChangesComparison = overviewChangesComparison,
             overviewChangesLoading = overviewChangesLoading,
             overviewChangesError = overviewChangesError,
             settings = settings,
@@ -1802,7 +1687,6 @@ class ChatModel(
             uploading = uploading,
             sending = sending,
             notice = notice,
-            comparison = comparison,
             asks = asks,
             openedAttachment = openedAttachment,
             dictation = dictation,

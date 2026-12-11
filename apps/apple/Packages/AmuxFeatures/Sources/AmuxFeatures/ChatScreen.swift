@@ -505,9 +505,7 @@ public struct ChatScreen: View {
         .accessibilityLabel(ChatWords.changes(
             files: Int(changes.files), added: changes.added, removed: changes.removed))
         .accessibilityHint("Opens the review")
-        .identified(
-            "chat.changes", label: "+\(changes.added) \u{2212}\(changes.removed)",
-            value: model.comparison.rawValue)
+        .identified("chat.changes", label: "+\(changes.added) \u{2212}\(changes.removed)")
     }
 
     /// What closing would cut short, when anything.

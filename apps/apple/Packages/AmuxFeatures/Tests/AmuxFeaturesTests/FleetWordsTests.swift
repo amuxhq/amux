@@ -77,8 +77,10 @@ final class FleetWordsTests: XCTestCase {
             "near · resets \(now.addingTimeInterval(4 * 86_400).formatted(.dateTime.weekday(.abbreviated)))")
         let unknown = UsageWindowView(label: .fiveHour, usedPercent: 10, resetsAtMs: nil, state: .unspecified)
         XCTAssertNil(ChatWords.usageDetail(unknown, now: now))
-        XCTAssertEqual(ChatWords.comparison(.uncommitted, base: "main"), "Uncommitted")
-        XCTAssertEqual(ChatWords.comparison(.onBranch, base: "main"), "vs main")
+        var changes = Changes(base: "main", totals: ChangeTotals(files: 6, added: 120, removed: 30), folders: [])
+        XCTAssertEqual(ChatWords.changes(changes), "Since main · 6 files")
+        changes.base = nil
+        XCTAssertEqual(ChatWords.changes(changes), "Uncommitted · 6 files")
         XCTAssertEqual(ChatWords.counts(added: 25, removed: 8), "+25 \u{2212}8")
         XCTAssertEqual(ChatWords.counts(added: 0, removed: 12), "\u{2212}12")
         XCTAssertEqual(ChatWords.ran(since: nowMs - 14 * 60_000, now: now), "14m")

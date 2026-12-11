@@ -23,7 +23,6 @@ import sh.amux.appvalues.ChatDelta
 import sh.amux.appvalues.ChatFrame
 import sh.amux.appvalues.Capabilities
 import sh.amux.appvalues.ProviderLabel
-import sh.amux.uiview.Comparison
 import sh.amux.uistate.Composer
 import sh.amux.uiview.ComposerView
 import sh.amux.uistate.Connection
@@ -94,7 +93,7 @@ class StoreBundleChatCacheTest {
         override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<sh.amux.wire.BlobRef> =
             Result.failure(RuntimeFailure("unused"))
         override fun blob(hash: ByteKey): ByteArray? = null
-        override suspend fun openOverview(comparison: Comparison): Result<Overview> =
+        override suspend fun openOverview(): Result<Overview> =
             Result.success(Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, usageNearLimit = null))
         override suspend fun readFile(link: FileLink): Result<FilePage> =
             Result.failure(RuntimeFailure("no files"))

@@ -542,11 +542,7 @@ public enum Stories {
                     return Activity(kind: $0, sinceMs: now - 4_000, turnSinceMs: card.phaseSinceMs)
                 }),
             controls: ControlsSummary(model: "Opus 5.5", effort: "High", permission: nil, mode: nil),
-            git: Git(
-                branch: card.branch ?? "main", baseBranch: "main",
-                uncommitted: ChangeTotals(files: 2, added: 30, removed: 4),
-                onBranch: ChangeTotals(files: 3, added: 48, removed: 12),
-                checkout: Checkout(root: card.folder, main: nil, remote: "github.com/amuxhq/amux")),
+            changes: ChangeTotals(files: 3, added: 48, removed: 12),
             context: nil,
             signIn: nil,
             connection: .live,
@@ -944,7 +940,7 @@ public enum Stories {
                     var native = frame(
                         subagents[0].card, .working, activity: .running(key: "u7"),
                         mode: .native(stop: .offered(key: "toolu_02")))
-                    native.git = nil
+                    native.changes = nil
                     native.controls = ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil)
                     return StillChat(rows: subagentRows, frame: native)
                 }(),

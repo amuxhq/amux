@@ -86,7 +86,6 @@ import sh.amux.wire.BlobRef
 import sh.amux.wire.ChangeTotals
 import sh.amux.appvalues.ChatFrame
 import sh.amux.uiview.CommandMatch
-import sh.amux.uiview.Comparison
 import sh.amux.uistate.Composer
 import sh.amux.uistate.DeleteWarning
 import sh.amux.uiview.FamilyHeader
@@ -223,7 +222,6 @@ data class ChatScreenState(
     val frame: ChatFrame? = null,
     val ask: AskCard? = null,
     val overview: Overview? = null,
-    val overviewChangesComparison: Comparison? = null,
     val overviewChangesLoading: Boolean = false,
     val overviewChangesError: String? = null,
     val settings: SettingsView? = null,
@@ -252,8 +250,6 @@ data class ChatScreenState(
     val canSend: Boolean = false,
     val canResume: Boolean = false,
     val notice: String? = null,
-    val comparison: Comparison = Comparison.UNCOMMITTED,
-    val comparisons: List<Comparison> = listOf(Comparison.UNCOMMITTED),
     val changes: ChangeTotals? = null,
     val slashMatches: List<CommandMatch> = emptyList(),
     val activitySubject: String? = null,
@@ -361,7 +357,6 @@ data class ChatScreenCallbacks(
     val onAskAction: (AskAction) -> Unit = {},
     val onAskDraftChange: (askKey: String, AskDraft) -> Unit = { _, _ -> },
     val askReducer: AskReducer? = null,
-    val onSelectComparison: (Comparison) -> Unit = {},
     val onRetryChangedFiles: () -> Unit = {},
     val onChangeSetting: (SettingChange) -> Unit = {},
     val onOverviewOpenChange: (Boolean) -> Unit = {},
@@ -895,13 +890,9 @@ private fun ChatScreenContent(
                 state = ChatOverviewState(
                     subject = state.subject.toOverviewUi(),
                     overview = state.overview,
-                    changesComparison = state.overviewChangesComparison,
                     changesLoading = state.overviewChangesLoading,
                     changesError = state.overviewChangesError,
                     context = state.frame?.context,
-                    comparisons = state.comparisons,
-                    comparison = state.comparison,
-                    baseBranch = state.frame?.git?.baseBranch,
                     changeTotals = state.changes,
                     family = state.family,
                     nowMs = clock.nowMs(),
@@ -909,7 +900,6 @@ private fun ChatScreenContent(
                 onAction = { action ->
                     when (action) {
                         is ChatOverviewAction.StopJob -> callbacks.onStopJob(action.key)
-                        is ChatOverviewAction.SelectComparison -> callbacks.onSelectComparison(action.comparison)
                         ChatOverviewAction.RetryChanges -> callbacks.onRetryChangedFiles()
                         ChatOverviewAction.OpenReview -> {
                             page.close()

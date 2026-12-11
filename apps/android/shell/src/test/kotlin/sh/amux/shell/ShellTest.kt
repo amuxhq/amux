@@ -115,7 +115,6 @@ import sh.amux.uiview.Choice
 import sh.amux.uiview.ChoiceOutcome
 import sh.amux.uiview.CommandMatch
 import sh.amux.uiview.CommandView
-import sh.amux.uiview.Comparison
 import sh.amux.uistate.Composer
 import sh.amux.uiview.ComposerView
 import sh.amux.uistate.Connection
@@ -132,7 +131,6 @@ import sh.amux.uiview.FleetView
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormProblem
 import sh.amux.uiview.FormValue
-import sh.amux.wire.Git
 import sh.amux.uiview.HostGroup
 import sh.amux.appvalues.HostView
 import sh.amux.appvalues.Identity
@@ -1548,7 +1546,7 @@ class ShellTest {
             askInput = null,
             context = null,
             ended = null,
-            git = Git(baseBranch = "main", uncommitted = changes, onBranch = changes),
+            changes = changes,
             signIn = null,
         )
 
@@ -1612,7 +1610,7 @@ class ShellTest {
         override fun blob(hash: ByteKey): ByteArray? = null
         override suspend fun readFile(link: FileLink): Result<FilePage> =
             Result.failure(RuntimeFailure("no files"))
-        override suspend fun openOverview(comparison: Comparison): Result<Overview> =
+        override suspend fun openOverview(): Result<Overview> =
             Result.success(Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, usageNearLimit = null))
     }
 }

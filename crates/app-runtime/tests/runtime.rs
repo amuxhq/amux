@@ -15,9 +15,7 @@ use net_harness::{AgentDecl, FakeKind, Net, Topology};
 use provider_fakes::script::{Ask, Question, Step, Tool, ToolClass};
 use tokio::sync::mpsc;
 use ui_state::{AgentKey, InputState, PhaseView, Refusal};
-use ui_view::{
-    AskBody, ChoiceOutcome, Comparison, QuestionResponse, ReviewBanner, RowKind, SettingChange,
-};
+use ui_view::{AskBody, ChoiceOutcome, QuestionResponse, ReviewBanner, RowKind, SettingChange};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -801,7 +799,7 @@ async fn opening_the_overview_lists_the_changed_files_by_folder() {
     })
     .await;
     assert_eq!(chat.overview().changes, None, "nothing fetched yet");
-    let opened = chat.open_overview(Comparison::Uncommitted).await.unwrap();
+    let opened = chat.open_overview().await.unwrap();
     let changes = opened.changes.expect("the files were fetched");
     let folders: Vec<(&str, Vec<&str>)> = changes
         .folders
@@ -821,10 +819,9 @@ async fn opening_the_overview_lists_the_changed_files_by_folder() {
         Some(changes.totals),
         "the overview keeps what it fetched"
     );
-    assert_eq!(
-        changes.base, None,
-        "the uncommitted work has no base branch"
-    );
+    // On its base branch with no upstream, the host's rule counts the
+    // uncommitted work alone, from HEAD, and reports no base branch.
+    assert_eq!(changes.base, None, "{changes:?}");
     // A file the agent names is read off its host, a relative path from the
     // agent's folder.
     let link = ui_view::FileLink::whole("notes/plan.md");
@@ -837,22 +834,6 @@ async fn opening_the_overview_lists_the_changed_files_by_folder() {
     let missing = chat.file(&ui_view::FileLink::whole("notes/none.md")).await;
     let missing = missing.unwrap_err().to_string();
     assert!(missing.contains("there is no file at"), "{missing}");
-    let on_branch = chat
-        .open_overview(Comparison::OnBranch)
-        .await
-        .unwrap()
-        .changes
-        .expect("the files were fetched");
-    // On its base branch with no upstream, the host's rule counts the
-    // uncommitted work alone, from HEAD, and reports no base branch.
-    assert_eq!(on_branch.totals, changes.totals, "{on_branch:?}");
-    assert_eq!(on_branch.base, None, "{on_branch:?}");
-    until(&mut host, &chat, "the agent's branch", |chat| {
-        chat.frame()
-            .git
-            .is_some_and(|git| git.branch.as_deref() == Some("main"))
-    })
-    .await;
     net.shutdown().await.unwrap();
 }
 
@@ -906,7 +887,7 @@ async fn the_overview_lists_what_is_not_pushed_on_a_branch_with_an_upstream() {
     })
     .await;
     let listed = chat
-        .open_overview(Comparison::OnBranch)
+        .open_overview()
         .await
         .unwrap()
         .changes

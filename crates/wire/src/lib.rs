@@ -6,7 +6,7 @@
 uniffi::setup_scaffolding!("amux_wire");
 
 mod uniffi_bridge;
-pub use uniffi_bridge::{BlobRefView, ByteKey, GitView, SaidData, WantsData};
+pub use uniffi_bridge::{BlobRefView, ByteKey, SaidData, WantsData};
 
 /// A sized client and server constructor for each service that carries
 /// attachments: every message may be as large as the largest attachment.

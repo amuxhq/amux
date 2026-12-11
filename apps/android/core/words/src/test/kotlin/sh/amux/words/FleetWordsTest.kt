@@ -7,8 +7,9 @@ import org.junit.Test
 import sh.amux.push.Said
 import sh.amux.push.Wants
 import sh.amux.uiview.LastStep
-import sh.amux.uiview.Comparison
+import sh.amux.uiview.Changes
 import sh.amux.uistate.ExitCause
+import sh.amux.wire.ChangeTotals
 import sh.amux.wire.Kind
 import sh.amux.uiview.SecondLine
 import sh.amux.uiview.UsageLabel
@@ -89,9 +90,9 @@ class FleetWordsTest {
         assertEquals("near · resets $weekday", ChatWords.usageDetail(near, now = now, zone = zone, locale = locale))
         val unknown = UsageWindowView(label = UsageLabel.FiveHour, state = UsageState.UNSPECIFIED, resetsAtMs = null, usedPercent = 10.0)
         assertNull(ChatWords.usageDetail(unknown, now = now))
-        assertEquals("Uncommitted", ChatWords.comparison(Comparison.UNCOMMITTED, base = "main"))
-        assertEquals("vs main", ChatWords.comparison(Comparison.ON_BRANCH, base = "main"))
-        assertEquals("On branch", ChatWords.comparison(Comparison.ON_BRANCH, base = null))
+        val changes = Changes(base = "main", totals = ChangeTotals(6u, 120u, 30u), folders = emptyList())
+        assertEquals("Since main · 6 files", ChatWords.changes(changes))
+        assertEquals("Uncommitted · 6 files", ChatWords.changes(changes.copy(base = null)))
         assertEquals("+25 \u22128", ChatWords.counts(added = 25, removed = 8))
         assertEquals("\u221212", ChatWords.counts(added = 0, removed = 12))
         assertEquals("14m", ChatWords.ran(sinceMs = nowMs - 14L * 60_000L, now = now))

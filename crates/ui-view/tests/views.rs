@@ -2830,33 +2830,36 @@ fn the_overview_holds_the_changes_it_is_given() {
         Some(Changes::default()),
         "a fetched clean tree is no changes, not unknown"
     );
-    assert!(
-        !Comparison::OnBranch.offered(&state),
-        "no base branch, nothing to compare the branch with"
-    );
-    assert!(Comparison::Uncommitted.offered(&state));
 }
 
-/// The overview asks the agent's host for HEAD when it counts the
-/// uncommitted work, and for nothing on the branch, so the base is the
-/// host's to pick.
+/// What the agent has changed is everything since its branch left its base,
+/// so it still counts once it is committed; with no base to count from it is
+/// the uncommitted work, and nothing changed is nothing to say.
 #[test]
-fn the_overview_leaves_the_branchs_base_to_the_host() {
-    use wire::get_changes_request::Base;
-    assert!(matches!(
-        Comparison::Uncommitted.base(),
-        Some(Base::Head(_))
-    ));
-    assert_eq!(Comparison::OnBranch.base(), None);
-
-    let mut row = agent(Kind::Codex, Phase::Working);
-    row.status_mut().git = Some(wire::Git {
-        branch: Some("main".into()),
-        base_branch: Some("main".into()),
-        ..Default::default()
-    });
-    let state = SessionState::new(row, CAP);
-    assert!(Comparison::OnBranch.offered(&state));
+fn the_changes_are_counted_since_the_branch_left_its_base() {
+    let totals = |files, added, removed| wire::ChangeTotals {
+        files,
+        added,
+        removed,
+    };
+    let counted = |uncommitted, on_branch| {
+        let mut row = agent(Kind::Codex, Phase::Working);
+        row.status_mut().git = Some(wire::Git {
+            uncommitted,
+            on_branch,
+            ..Default::default()
+        });
+        change_totals(&SessionState::new(row, CAP))
+    };
+    let (none, some) = (Some(totals(0, 0, 0)), Some(totals(6, 120, 30)));
+    assert_eq!(counted(Some(totals(2, 9, 1)), some), some);
+    assert_eq!(counted(none, some), some, "all of it committed");
+    assert_eq!(counted(some, None), some, "no base branch");
+    assert_eq!(counted(none, none), None);
+    // A mode changed, or a binary file: no line of it counts.
+    assert_eq!(counted(none, Some(totals(1, 0, 0))), Some(totals(1, 0, 0)));
+    let outside_git = SessionState::new(agent(Kind::Codex, Phase::Working), CAP);
+    assert_eq!(change_totals(&outside_git), None);
 }
 
 /// A prompt on its way stays where it was first drawn: at the feed's end

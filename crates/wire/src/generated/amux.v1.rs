@@ -1554,7 +1554,6 @@ impl ::prost::Name for DiedNotice {
     }
 }
 /// What a row says about the git repository an agent works in.
-#[derive(serde::Serialize, serde::Deserialize)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Git {
     /// Absent on a detached head.
@@ -1589,7 +1588,6 @@ impl ::prost::Name for Git {
 /// same repository when their remotes match, or, on one host without a
 /// remote, when their main clones do.
 #[derive(serde::Serialize, serde::Deserialize)]
-#[derive(uniffi::Record)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Checkout {
     /// The working tree's top directory.

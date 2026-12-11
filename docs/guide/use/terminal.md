@@ -309,8 +309,8 @@ to see that round again
 ([Look back at a round](reviews.md#look-back-at-a-round)); Enter on a file
 folds it, and `q` goes back to the chat.
 
-The header counts your uncommitted changes. The count is of the agent's whole folder, so agents sharing one checkout count
-the same changes: it updates when any of them finishes a turn.
+The header counts what the review shows: everything since the agent's branch left its base, such as `main`, committed or
+not. The count is of the agent's whole folder, so agents sharing one checkout count the same changes: it updates when any of them finishes a turn.
 
 ## Settings
 

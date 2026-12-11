@@ -493,7 +493,6 @@ internal fun ChatRoute(
                 model.keepAskDraft(askKey, draft)
             },
             askReducer = model.askReducer,
-            onSelectComparison = { comparison -> model.compare(comparison) },
             onRetryChangedFiles = { model.retryChangedFiles() },
             onChangeSetting = { setting -> model.change(setting) },
             onOverviewOpenChange = { shown -> model.showOverview(shown) },

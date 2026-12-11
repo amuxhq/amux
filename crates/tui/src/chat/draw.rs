@@ -1456,13 +1456,8 @@ impl ChatView {
     }
 }
 
-/// The totals of the agent's uncommitted changes, as of the last turn end.
-pub(super) fn change_totals(state: &SessionState) -> Option<wire::ChangeTotals> {
-    state.agent().git()?.uncommitted
-}
-
-/// The header's way to the review page, with the totals of the uncommitted
-/// changes: "[Diff +42 −7]", or a bare "[Diff]" with nothing to count. Each
+/// The header's way to the review page, with the totals of what the agent has
+/// changed: "[Diff +42 −7]", or a bare "[Diff]" with nothing to count. Each
 /// count wears what it counts, unless hovered, when the whole control lights
 /// as one.
 fn diff_spans(state: &SessionState, hovered: bool, theme: Theme) -> Vec<Span<'static>> {
@@ -1473,9 +1468,7 @@ fn diff_spans(state: &SessionState, hovered: bool, theme: Theme) -> Vec<Span<'st
     };
     let mut spans = Vec::new();
     let mut words = "[Diff".to_owned();
-    if let Some(totals) =
-        change_totals(state).filter(|totals| totals.added + totals.removed > 0 || totals.files > 0)
-    {
+    if let Some(totals) = ui_view::change_totals(state) {
         let count = |words: String, changed: u64, ink: ratatui::style::Style| {
             let ink = if hovered {
                 control

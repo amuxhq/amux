@@ -244,7 +244,7 @@ async fn a_new_worktree_is_answered_first_marked_as_this_hosts_and_goes_with_its
     let answered = entry(&agent).expect("the row carries its workspace");
     assert_eq!(answered.kind(), WorkspaceKind::Git);
     assert!(answered.made_by_amux);
-    assert_eq!(Path::new(&agent.folder), Path::new(&answered.id));
+    assert_eq!(Path::new(&agent.folder), Path::new(&answered.root));
     // The answer already names the repository the workspace was made from,
     // before the agent reads its own git facts: no client guesses it from
     // the folder's name, which is the branch's.
@@ -396,7 +396,7 @@ async fn a_new_wt_tree_runs_its_agent_in_its_environment_and_its_hooks_with_its_
     let answered = entry(&agent).expect("the row carries its workspace");
     assert_eq!(answered.kind(), WorkspaceKind::Wt);
     assert!(answered.made_by_amux);
-    assert_eq!(Path::new(&answered.id), tree);
+    assert_eq!(Path::new(&answered.root), tree);
     assert_eq!(Path::new(&agent.folder), tree);
     running(&runtime, &agent).await;
     assert_eq!(
@@ -838,7 +838,7 @@ async fn the_experiments_entry_rides_on_the_row_to_every_host_whatever_it_runs()
     let at_origin = row_until(&a.runtime, &on_a, "A's entry", |row| entry(row).is_some()).await;
     let expected = entry(&at_origin).unwrap();
     assert_eq!(expected.kind(), WorkspaceKind::Folder);
-    assert_eq!(canonical(&expected.id), folder);
+    assert_eq!(canonical(&expected.root), folder);
 
     let on_c = c.sees(&a, &on_a).await;
     assert_eq!(

@@ -419,6 +419,8 @@ Everything the app does is also a command. Name an agent by its name, by
 | `amux pair [target]` | Pair with another device, or open this one for pairing ([Add another device](../get-started/add-another-computer.md)) |
 | `amux devices` | List what you've paired, and devices you could pair |
 | `amux unpair <device>` | Unpair a device or phone |
+| `amux forward <device> <port>` | Reach a port on a paired device's `localhost` from this one; `--socks` runs a proxy for a browser instead ([Previews](previews.md#from-the-terminal)) |
+| `amux tunnel <device> <port>` | Join this terminal to a port on a paired device's `localhost`, for ssh's `ProxyCommand` |
 | `amux login`, `amux logout` | Sign this device in or out of your amux account |
 | `amux status` | Whether amux is running, its version, and each account |
 | `amux update` | Install the latest release now ([Updates and channels](updates.md)) |

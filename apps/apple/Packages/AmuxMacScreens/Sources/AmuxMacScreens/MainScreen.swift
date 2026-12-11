@@ -258,7 +258,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
         // only opening or shutting it slides.
         .transaction(value: place.agent) { $0.animation = nil }
         .animation(.snappy(duration: 0.2), value: place.sidebar)
-        .animation(.snappy(duration: 0.2), value: place.changes)
+        .animation(.snappy(duration: 0.2), value: place.toolsOpen)
         .alert("Rename agent", isPresented: isRenaming, presenting: renaming) { row in
             TextField("Name", text: $newName)
             Button("Rename") { actions.act(.rename(newName), row.card.agent) }
@@ -304,7 +304,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             toggleSidebar: { binding.wrappedValue.toggleSidebar(shown: shown) })
     }
 
-    private var inspecting: Bool { content.showsTools(place) }
+    private var inspecting: Bool { place.showsTools }
 
     private func exists(_ agent: AgentKey) -> Bool { content.row(agent) != nil }
 
@@ -350,11 +350,9 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                     Rectangle().fill(Palette.line).frame(height: 16)
                 } content: {
                     ToolStrip(
-                        tabs: toolTabs, selected: toolTabs.firstIndex { $0.tool == shownTool } ?? 0,
-                        select: { if $0 == .review { place.showReview() } else { place.tool = $0 } }
-                    ) {
-                        toolToggle
-                    }
+                        tabs: toolTabs, selected: place.tab, select: { place.select($0) },
+                        newTab: { place.show(.newTab) }
+                    ) { toolToggle }
                     .padding(.trailing, Self.toggleInset)
                 }
             } else {
@@ -371,54 +369,49 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// the window's buttons are from its left.
     private static var toggleInset: CGFloat { 4 }
 
-    private var shownTool: Tool {
-        place.shownTool(native: ownAgent == nil, file: content.opened?.file != nil)
-    }
-
-    /// The tools the open agent has: its review, unless it has no folder to
-    /// review, and the file opened from its chat. While both stand, the
-    /// review's tab has no close of its own: the tools toggle shuts both.
     private var toolTabs: [ToolTabItem] {
-        let file = content.opened?.file
-        var tabs: [ToolTabItem] = []
-        if ownAgent != nil {
-            let close: @MainActor () -> Void = { place.changes = false }
-            tabs.append(ToolTabItem(
-                tool: .review, symbol: .review, title: "Review", counts: nil, close: file == nil ? close : nil))
+        place.tabs.map { tab in
+            switch tab {
+            case .review:
+                ToolTabItem(id: tab, symbol: .review, title: "Review") { place.close(tab) }
+            case .file:
+                ToolTabItem(id: tab, symbol: .fileText, title: content.opened?.file ?? "File") {
+                    content.opened?.actions.closeFile()
+                }
+            case .browser(let id):
+                ToolTabItem(id: tab, symbol: .globe, title: content.opened?.browserTitles[id] ?? "Page") {
+                    content.opened?.actions.closeBrowser(id)
+                }
+            case .newTab:
+                ToolTabItem(id: tab, symbol: nil, title: "New Tab") { place.close(tab) }
+            }
         }
-        if let file {
-            tabs.append(ToolTabItem(
-                tool: .file, symbol: .fileText, title: file, counts: nil,
-                close: { content.opened?.actions.closeFile() }))
-        }
-        return tabs
     }
 
     /// The room the window's buttons, the sidebar toggle and history take.
     private static var leftCluster: CGFloat { Metrics.windowButtons + 3 * 28 + 2 * 6 + 8 }
 
-    /// Shows or hides the tool window; while it is hidden, the open agent's
-    /// change counts ride on it, so what the window would show is in view.
+    /// Shows or hides the tool window. While it is hidden the open agent's
+    /// change counts stand beside it, and open its review.
     @ViewBuilder private var toolToggle: some View {
-        if ownAgent != nil || content.opened?.file != nil {
-            Button {
-                place.changes.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    if !inspecting, let changes = content.opened?.changes, changes.files > 0 {
-                        ChangeCounts(changes: changes).font(.ui(.meta)).offset(y: 1)
+        if place.offersTools(native: ownAgent == nil, previews: content.opened?.previewDevice != nil) {
+            HStack(spacing: 2) {
+                if !inspecting, ownAgent != nil, let changes = content.opened?.changes, changes.files > 0 {
+                    Button { place.show(.review) } label: {
+                        ChangeCounts(changes: changes)
+                            .font(.ui(.meta))
+                            .padding(.horizontal, 8)
+                            .frame(height: 26)
+                            .contentShape(Rectangle())
                     }
-                    Icon(.panelRight, size: 16, optical: false)
-                        .foregroundStyle(inspecting ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.textSecondary))
+                    .buttonStyle(HoverButtonStyle())
+                    .help("Review changes")
+                    .accessibilityLabel("Review changes, \(changes.added) added, \(changes.removed) removed")
                 }
-                .padding(.horizontal, 6)
-                .frame(minWidth: 28)
-                .frame(height: 26)
-                .contentShape(Rectangle())
+                BarButton(
+                    symbol: .panelRight, help: inspecting ? "Hide tools (⌥⌘I)" : "Show tools (⌥⌘I)", active: inspecting
+                ) { place.toolsOpen.toggle() }
             }
-            .buttonStyle(HoverButtonStyle(active: inspecting))
-            .help(inspecting ? "Hide tools (⌥⌘I)" : "Show tools (⌥⌘I)")
-            .accessibilityLabel(inspecting ? "Hide tools" : "Show tools")
         }
     }
 
@@ -773,19 +766,4 @@ public struct AgentCommandItems: View {
                 .disabled(true)
         }
     }
-}
-
-extension MainContent {
-    /// Whether the window shows the tools at `place`: the changes in the
-    /// open agent's own folder, which a provider subagent does not have, or
-    /// a file opened from its chat.
-    @MainActor public func showsTools(_ place: Place) -> Bool {
-        place.showsTools(native: native(place), file: opened?.file != nil)
-    }
-
-    @MainActor public func shownTool(_ place: Place) -> Tool {
-        place.shownTool(native: native(place), file: opened?.file != nil)
-    }
-
-    @MainActor private func native(_ place: Place) -> Bool { place.agent.flatMap { row($0) }?.native == true }
 }

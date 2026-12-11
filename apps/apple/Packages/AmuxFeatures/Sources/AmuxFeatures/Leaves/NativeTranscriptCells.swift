@@ -348,6 +348,52 @@ protocol IOSMessageActionsProviding: AnyObject {
 @MainActor
 protocol IOSFileOpening: AnyObject {
     func open(file: FileLink)
+    /// Opens a web link: in a browser page when it means the agent's
+    /// machine and the agent can be previewed, else in the system's browser.
+    func open(web url: URL)
+    /// The device a link would open as a preview on, from its menu; nil
+    /// where links do not preview.
+    var previewDevice: String? { get }
+    func openAsPreview(_ url: URL)
+}
+
+extension IOSFileOpening {
+    func open(web url: URL) { UIApplication.shared.open(url) }
+    var previewDevice: String? { nil }
+    func openAsPreview(_ url: URL) {}
+}
+
+/// A link to a web page, as against a file's or a chip's.
+private func webLink(_ item: UITextItem) -> URL? {
+    guard case .link(let url) = item.content else { return nil }
+    return webURL(url)
+}
+
+private func webURL(_ url: URL) -> URL? {
+    guard FileLink(url: url) == nil, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+    return url
+}
+
+/// Links in a chat's words, for a driver that presses one by what it says.
+@MainActor public enum TranscriptLinks {
+    /// Presses the link reading `text` in any message under `root`, as a
+    /// finger does; false when none reads so.
+    public static func tap(reading text: String, under root: UIView) -> Bool {
+        for view in views(under: root) {
+            if let url = view.link(reading: text) { return view.activate(url) }
+        }
+        return false
+    }
+
+    private static func views(under root: UIView) -> [IOSSelectableTextView] {
+        var found: [IOSSelectableTextView] = []
+        var queue = [root]
+        while let view = queue.popLast() {
+            if let text = view as? IOSSelectableTextView { found.append(text) }
+            queue.append(contentsOf: view.subviews)
+        }
+        return found
+    }
 }
 
 extension UIView {
@@ -413,8 +459,41 @@ final class IOSSelectableTextView: UITextView, UITextViewDelegate {
             guard let view = Self.opened(attachment), let openChip else { return nil }
             return UIAction { _ in openChip(view) }
         }
-        guard let file = Self.file(textItem) else { return defaultAction }
-        return UIAction { [weak self] _ in self?.fileOpening?.open(file: file) }
+        guard case .link(let url) = textItem.content, opens(url) else { return defaultAction }
+        return UIAction { [weak self] _ in _ = self?.activate(url) }
+    }
+
+    /// Whether a tap on `url` is this app's to open: a file, or a web page
+    /// in a chat that opens its links itself.
+    private func opens(_ url: URL) -> Bool {
+        FileLink(url: url) != nil || (fileOpening != nil && webURL(url) != nil)
+    }
+
+    /// Opens what a link among the words names, as a tap on it does.
+    func activate(_ url: URL) -> Bool {
+        guard let opening = fileOpening else { return false }
+        if let file = FileLink(url: url) {
+            opening.open(file: file)
+        } else if let web = webURL(url) {
+            opening.open(web: web)
+        } else {
+            return false
+        }
+        return true
+    }
+
+    /// The link whose words read `text`, as the text view holds it.
+    func link(reading text: String) -> URL? {
+        var found: URL?
+        tkStorage.enumerateAttribute(.link, in: NSRange(location: 0, length: tkStorage.length)) { value, range, stop in
+            guard let url = value as? URL else { return }
+            let words = (tkStorage.string as NSString).substring(with: range)
+            if words.trimmingCharacters(in: .whitespacesAndNewlines) == text {
+                found = url
+                stop.pointee = true
+            }
+        }
+        return found
     }
 
     private static func opened(_ attachment: NSTextAttachment) -> AttachmentView? {
@@ -435,6 +514,12 @@ final class IOSSelectableTextView: UITextView, UITextViewDelegate {
         _ textView: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu
     ) -> UITextItem.MenuConfiguration? {
         if case .textAttachment = textItem.content { return nil }
+        if let url = webLink(textItem), let opening = fileOpening, let device = opening.previewDevice {
+            let preview = UIAction(
+                title: String(localized: "Open as Preview on \(device)"), image: AmuxIcon.globe.uiImage(size: 22)
+            ) { [weak opening] _ in opening?.openAsPreview(url) }
+            return .init(menu: UIMenu(children: [preview] + defaultMenu.children))
+        }
         guard let file = Self.file(textItem) else { return .init(menu: defaultMenu) }
         return .init(menu: UIMenu(children: [
             UIAction(title: String(localized: "Open File"), image: AmuxIcon.fileText.uiImage(size: 22)) { [weak self] _ in

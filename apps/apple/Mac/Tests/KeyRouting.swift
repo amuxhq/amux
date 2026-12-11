@@ -311,7 +311,7 @@ final class KeyRouting: XCTestCase {
     func testTheTitleRowsDividerStandsOnTheToolWindowsEdge() throws {
         for width: CGFloat in [1100, 1283] {
             var place = Place(agent: Self.key(1))
-            place.showReview()
+            place.show(.review)
             let fleet = FleetContent(sections: [Self.section([Self.row(1, .idle)])])
             var content = MainContent(profiles: [], fleet: fleet)
             content.opened = OpenAgentBar(changes: nil, family: nil, file: nil, actions: AgentActions())
@@ -583,7 +583,15 @@ final class KeyRouting: XCTestCase {
         window.sendEvent(key.event(window))
     }
 
+    /// Runs the main loop for `seconds`, and on until nothing is waiting on
+    /// it: focus moving reaches a view's shortcuts over several passes,
+    /// which on a busy machine take longer than any wait worth writing.
     private func spin(_ seconds: Double = 0.2) {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+        var quiet = 0
+        let limit = Date().addingTimeInterval(10)
+        while quiet < 3, Date() < limit {
+            quiet = CFRunLoopRunInMode(.defaultMode, 0.02, true) == .timedOut ? quiet + 1 : 0
+        }
     }
 }

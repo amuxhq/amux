@@ -757,7 +757,15 @@ every story written for the phone; name stories to run some, or pass
 just ios journey
 just ios journey reach-host manage-agent
 just ios journey -- --native
+just ios journey -- --device preview-localhost preview-vite
 ```
+
+`--device` tells the stories on the phone plugged into this Mac instead of
+a simulator, as `just ios perf --device` does: the debug app is built for
+the phone and signed with the local signing file's Team ID, and the served
+network listens on the Mac's side of the phone's USB link. The phone must be
+unlocked. Stories that reach into the simulator itself (its keychain, its
+push service, its pasteboard) need a simulator; the preview stories do not.
 
 `testnet journey phone` starts the story's topology with `testnet serve`,
 installs the debug app fresh on the leased simulator with the

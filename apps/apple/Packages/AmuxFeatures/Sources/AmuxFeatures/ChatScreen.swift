@@ -43,14 +43,18 @@ public struct ChatSubject: Equatable, Sendable {
     public let settle: SettleWarning?
     /// Its program's name, as its host lists it.
     public let provider: String
+    /// The device its pages preview on, through amux; nil when they
+    /// cannot be.
+    public let previewDevice: String?
 
     public init(
         name: String, host: String, directory: String, cardPlace: String = "",
         branch: String? = nil, reach: Reach,
         connecting: Bool = false, descendants: Int = 0, backgroundJobs: Int = 0, closeHeld: Bool = false,
         filing: Filing = .open, topLevel: Bool = true,
-        native: Bool = false, settle: SettleWarning? = nil, provider: String = ""
+        native: Bool = false, settle: SettleWarning? = nil, provider: String = "", previewDevice: String? = nil
     ) {
+        self.previewDevice = previewDevice
         self.name = name
         self.host = host
         self.directory = directory
@@ -114,6 +118,11 @@ public enum ChatAction: Equatable, Sendable {
     case open(AgentKey)
     /// A file the agent named, or one a step read or changed.
     case openFile(FileLink)
+    /// A web link in the chat: a page of the agent's machine opens in a
+    /// browser page, anything else in the system's browser.
+    case openWeb(URL)
+    /// A web link opened as a preview as it is written, from its menu.
+    case openAsPreview(URL)
     /// The agent's uncommitted changes, from the header's changes chip.
     case review
     /// Start or stop dictating into the draft.
@@ -601,7 +610,10 @@ public struct ChatScreen: View {
     private var feed: some View {
         TranscriptList(
             model: model, notices: notices, landings: landings,
-            openAgent: { actions(.open($0)) }, openFile: { actions(.openFile($0)) })
+            openAgent: { actions(.open($0)) }, openFile: { actions(.openFile($0)) },
+            links: WebLinks(
+                open: { actions(.openWeb($0)) }, previewDevice: subject.previewDevice,
+                openAsPreview: { actions(.openAsPreview($0)) }))
             .environment(\.chatHost, subject.host)
     }
 

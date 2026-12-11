@@ -57,6 +57,9 @@ public protocol ChatSource: AnyObject, Sendable {
     func openOverview() async -> Result<Overview, RuntimeFailure>
     /// Reads a file the agent named off its host, as it is there now.
     func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure>
+    /// A file a page opened from the chat asked for, by its absolute path
+    /// on the agent's device.
+    func pageFile(_ path: String) async -> Result<PageFile, RuntimeFailure>
     /// Runs a draft that names a command the client runs itself (`/model`,
     /// `/effort`, `/rename`) or one the agent does not run; `.send` says to
     /// send it as typed.
@@ -99,6 +102,10 @@ public protocol ChatSource: AnyObject, Sendable {
 }
 
 extension ChatSource {
+    public func pageFile(_ path: String) async -> Result<PageFile, RuntimeFailure> {
+        .failure(RuntimeFailure("This chat reads no pages"))
+    }
+
     /// A source with no client commands of its own sends every draft.
     public func command(_ draft: Draft) async -> CommandOutcome? { .send }
     /// A source that keeps no drafts opens with none and forgets what is

@@ -13,6 +13,7 @@ import sh.amux.uistate.DeleteWarning
 import sh.amux.appvalues.Directories
 import sh.amux.uiview.FamilyHeader
 import sh.amux.uiview.FleetCard
+import sh.amux.uiview.PreviewTarget
 import sh.amux.appvalues.FleetDelta
 import sh.amux.uiview.FleetFilter
 import sh.amux.appvalues.NewAgent
@@ -21,6 +22,8 @@ import sh.amux.appvalues.OnboardingState
 import sh.amux.appvalues.PairRequest
 import sh.amux.appvalues.PairingWindowView
 import sh.amux.appvalues.PendingPair
+import sh.amux.appvalues.PreviewProblem
+import sh.amux.appvalues.PreviewProxy
 import sh.amux.appvalues.ReportSent
 import sh.amux.appvalues.Roster
 import sh.amux.uiview.SettleWarning
@@ -110,6 +113,30 @@ class Profile internal constructor(
         withOpen(Unit) { it.watchOnboarding() }
     }
 
+    /** Where [agent]'s pages are previewed, when its workspace's device answers tunnels. */
+    fun previewTarget(agent: AgentKey): PreviewTarget? =
+        withOpen(null) { it.previewTarget(agent = agent) }
+
+    /** Every workspace id the fleet's rows carry; null while the fleet is not known. */
+    fun previewWorkspaces(): List<String>? =
+        withOpen(null) { it.previewWorkspaces() }
+
+    /** Closes a preview's proxy; the connections it carries end. */
+    fun closePreview(preview: ULong) {
+        withOpen(Unit) { it.closePreview(preview = preview) }
+    }
+
+    /**
+     * Whether a suspension cut the preview's open connections since this
+     * was last asked; asking clears it.
+     */
+    fun previewCut(preview: ULong): Boolean =
+        withOpen(false) { it.previewCut(preview = preview) }
+
+    /** Why the preview's last connection failed, in words for its page; null once one opened. */
+    fun previewProblem(preview: ULong): PreviewProblem? =
+        withOpen(null) { it.previewProblem(preview = preview) }
+
     // --- Asynchronous acts -------------------------------------------------
 
     suspend fun dump(reason: String): Result<String> =
@@ -163,6 +190,10 @@ class Profile internal constructor(
 
     suspend fun deleteWarning(agent: AgentKey): Result<DeleteWarning?> =
         Bridge.expectDeleteWarning(ticketed { it.deleteWarning(agent = agent) })
+
+    /** Opens a preview's proxy to the device [hostId]: a SOCKS5 port on this phone's loopback. */
+    suspend fun openPreview(hostId: ByteKey): Result<PreviewProxy> =
+        Bridge.expectPreview(ticketed { it.openPreview(hostId = hostId) })
 
     suspend fun hostCatalogue(hostId: ByteKey, provider: String): Result<Catalogue> =
         Bridge.expectCatalogue(ticketed { it.hostCatalogue(hostId = hostId, provider = provider) })

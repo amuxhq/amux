@@ -194,6 +194,12 @@ public final class Chat: ChatSource, @unchecked Sendable {
         Bridge.expectOverview(await ticketed { $0.openOverview() })
     }
 
+    /// A file a page opened from the chat asked for, by its absolute path
+    /// on the agent's device.
+    public func pageFile(_ path: String) async -> Result<PageFile, RuntimeFailure> {
+        Bridge.expectPageFile(await ticketed { $0.pageFile(path: path) })
+    }
+
     public func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> {
         Bridge.expectFile(await ticketed { $0.readFile(link: link) })
     }

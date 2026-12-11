@@ -45,6 +45,9 @@ enum FeedItem: Hashable {
 @MainActor
 public final class ChatFeedView: NSScrollView, MacFileOpening {
     func open(file: FileLink) { context.actions.openFile(file) }
+    func open(web url: URL) { context.actions.openWeb(url) }
+    var previewDevice: String? { context.actions.previewDevice() }
+    func openAsPreview(_ url: URL) { context.actions.openAsPreview(url) }
 
     /// How tall an unmeasured row stands.
     static let estimate: CGFloat = 60
@@ -818,6 +821,9 @@ struct FeedActions {
     var openAgent: @MainActor (AgentKey) -> Void = { _ in }
     var openFile: @MainActor (FileLink) -> Void = { _ in }
     var openSentReview: @MainActor (SentReviewChip.Sent) -> Void = { _ in }
+    var openWeb: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var openAsPreview: @MainActor (URL) -> Void = { _ in }
+    var previewDevice: @MainActor () -> String? = { nil }
 }
 
 /// The rows' document: top-down, as a chat is laid out.

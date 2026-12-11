@@ -123,6 +123,7 @@ const INTERNAL_PROTO_FILES: &[&str] = &[
     "amux/dump/session.proto",
     "amux/experimental/reviews.proto",
     "amux/experimental/suspension.proto",
+    "amux/experimental/tunnels.proto",
     "amux/experimental/workspaces.proto",
 ];
 
@@ -229,6 +230,7 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ".amux.v1.AgentSpec.provider_env",
         ".amux.v1.Attachment.experimental",
         ".amux.v1.DeleteAgentRequest.experimental",
+        ".amux.v1.HostEntry.experimental",
         ".amux.v1.Prompt.experimental",
         ".amux.v1.PromptSubmission.experimental",
         ".amux.v1.QueuedInput.experimental",

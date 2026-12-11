@@ -76,12 +76,23 @@ impl ProfileRuntime {
     /// The channel calls to `host` ride, or why none could be had within
     /// [`REACH_PATIENCE`].
     pub(crate) async fn reach(&self, host: HostId) -> Result<Channel, Unreached> {
+        self.reach_on(host, link_layer::link::ChannelClass::Calls)
+            .await
+    }
+
+    /// The channel of `class` to `host`, or why none could be had within
+    /// [`REACH_PATIENCE`].
+    pub(crate) async fn reach_on(
+        &self,
+        host: HostId,
+        class: link_layer::link::ChannelClass,
+    ) -> Result<Channel, Unreached> {
         let edge = self.edge().ok_or(Unreached::Unreachable)?;
         if !edge.is_trusted(host) {
             return Err(Unreached::Unreachable);
         }
         let since = link_layer::routing::LinkId::next_instance();
-        match tokio::time::timeout(REACH_PATIENCE, edge.channel(host)).await {
+        match tokio::time::timeout(REACH_PATIENCE, edge.channel_of(host, class)).await {
             Ok(Ok(channel)) => Ok(channel),
             // On a free account the relay lists the account's hosts and
             // opens no tunnel between them; the host already reads away.

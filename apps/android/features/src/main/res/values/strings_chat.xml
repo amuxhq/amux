@@ -12,6 +12,8 @@
     <string name="chat_menu_overview">Agent Info</string>
     <string name="chat_selection_reply">Reply</string>
     <string name="chat_selection_copy_message">Copy Message</string>
+    <!-- A selection in a message holding a link: open the link in the agent's preview, on its workspace's device. -->
+    <string name="chat_selection_open_preview">Open as Preview on %1$s</string>
     <string name="chat_menu_settings">Settings</string>
     <string name="chat_menu_review">Review Changes</string>
     <string name="chat_menu_pin">Pin</string>

@@ -6,9 +6,9 @@ use wire::{BlobRef, ByteKey, Catalogue};
 
 use crate::{
     ActOutcome, Bearer, ChatDelta, CommandOutcome, Directories, FleetDelta, MachineSettings,
-    OnboardingState, PageOutcome, PairingStatusView, PairingWindowView, PendingPair, ProfileView,
-    ReportSent, ReviewOutcome, Roster, SendOutcome, SignInCodeView, SignInOfferOutcome,
-    SignInOfferView, StartOutcome,
+    OnboardingState, PageFile, PageOutcome, PairingStatusView, PairingWindowView, PendingPair,
+    PreviewProxy, ProfileView, ReportSent, ReviewOutcome, Roster, SendOutcome, SignInCodeView,
+    SignInOfferOutcome, SignInOfferView, StartOutcome,
 };
 
 /// Error returned by fallible bridge operations.
@@ -170,5 +170,7 @@ pub enum ActResult {
     ReviewOutcome(ReviewOutcome),
     ReviewPage(Option<ReviewPage>),
     BlobRef(BlobRef),
+    Preview(PreviewProxy),
+    PageFile(PageFile),
     Err(String),
 }

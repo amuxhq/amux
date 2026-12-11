@@ -118,6 +118,13 @@ pub(crate) trait Driver {
             .push(format!("paste {} lines into {name}", text.lines().count()));
         Ok(())
     }
+    /// Leaves the app for `pause`, as a person switching to another app
+    /// does, and comes back to it: the app is put in the background, not
+    /// ended.
+    fn away(&mut self, pause: std::time::Duration) -> Result<(), String> {
+        let _ = pause;
+        Err("this driver cannot leave the app and come back".to_owned())
+    }
     /// Back from a pushed page, as the system's back does.
     fn back(&mut self) -> Result<(), String> {
         self.app(json!({"kind": "back"}))?;

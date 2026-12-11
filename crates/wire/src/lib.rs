@@ -172,6 +172,28 @@ pub mod amux {
         /// different message on each map.
         pub const SENT_REVIEW: Entry<SentReview> = Entry::new("reviews/1");
 
+        /// The tunnels experiment's entry on a device's own inventory entry:
+        /// `HostEntry.experimental["tunnels/1"]`, there while the device
+        /// answers Tunnels1.
+        pub const TUNNELS: Entry<TunnelHostEntry> = Entry::new("tunnels/1");
+
+        /// The service path prefix of every Tunnels1 call, which the link
+        /// carries on a channel of its own.
+        pub const TUNNELS1_PATH: &str = "/amux.experimental.Tunnels1/";
+
+        /// The HTTP/2 window every connection on a channel carrying
+        /// tunnels shares, each way: far more than its streams' windows add
+        /// up to in practice, so a connection whose reader stopped holds
+        /// back only its own bytes. What a stalled connection buffers is
+        /// bounded by its stream window, not this.
+        pub const TUNNEL_CONNECTION_WINDOW: u32 = 1 << 30;
+
+        /// The HTTP/2 window of one tunnelled connection, each way: what a
+        /// reader that stopped reading leaves buffered, and enough in
+        /// flight to keep a download moving over a slow route (1 MiB a
+        /// round trip).
+        pub const TUNNEL_STREAM_WINDOW: u32 = 1 << 20;
+
         /// The workspaces experiment's entry on a delete:
         /// `DeleteAgentRequest.experimental["workspaces/1"]`.
         pub const DELETE_CONSENT: Entry<WorkspacesDeleteConsent> = Entry::new("workspaces/1");
@@ -204,6 +226,15 @@ pub mod amux {
             workspaces1_server,
             Workspaces1Server,
             Workspaces1
+        );
+        sized_service!(
+            generic tunnels1_client,
+            tunnels1_server,
+            tunnels1_client,
+            Tunnels1Client,
+            tunnels1_server,
+            Tunnels1Server,
+            Tunnels1
         );
     }
 }
@@ -675,6 +706,12 @@ impl HostEntry {
 }
 
 impl HostEntry {
+    /// Whether the host answers the tunnels experiment's Tunnels1, as its
+    /// own entry says: what decides, without a call, whether a page
+    /// served there can be previewed.
+    pub fn answers_tunnels(&self) -> bool {
+        experimental::TUNNELS.get(&self.experimental).is_some()
+    }
     /// What the host says of the provider with this id, when it runs it.
     pub fn provider(&self, id: &str) -> Option<&ProviderOnHost> {
         self.providers
@@ -952,6 +989,7 @@ mod tests {
                     ".amux.experimental.SentReview",
                     ".amux.experimental.SuspensionContinuation",
                     ".amux.experimental.WorkspacesDeleteConsent",
+                    ".amux.experimental.TunnelHostEntry",
                     ".amux.v1.Caller",
                 ]
                 .map(str::to_owned),

@@ -22,12 +22,13 @@ final class RoutePagesTests: XCTestCase {
         // never reach the root this test reads. The page is the same either
         // way.
         let routes: [Route] = [
-            .conversation(agent), .changes(agent), .file(agent, FileLink(path: "src/a.rs")), .host(machine),
+            .conversation(agent), .changes(agent), .file(agent, FileLink(path: "src/a.rs")),
+            .browser(agent, .link(URL(string: "http://localhost:5173/")!)), .host(machine),
             .paywall(.agents), .closed,
         ]
         for route in routes {
             switch route {
-            case .conversation, .changes, .file, .host, .paywall, .closed:
+            case .conversation, .changes, .file, .browser, .host, .paywall, .closed:
                 break
             }
         }

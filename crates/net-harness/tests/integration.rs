@@ -19,4 +19,5 @@ mod spec_reviews;
 mod spec_sign_in_offers;
 mod spec_subagents;
 mod spec_suspension;
+mod spec_tunnels;
 mod spec_workspaces;

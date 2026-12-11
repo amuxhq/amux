@@ -230,6 +230,12 @@ fun Shell(
                         stores = stores,
                         router = router,
                     )
+                    is Route.Browser -> BrowserRoute(
+                        agent = route.agent,
+                        opening = route.opening,
+                        stores = stores,
+                        router = router,
+                    )
                     is Route.Host -> HostRoute(
                         host = route.host,
                         stores = stores,

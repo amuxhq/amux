@@ -61,8 +61,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   that is not this Mac. As the window narrows the repository's name goes
   first, then the host, then the branch, and the agent's name truncates
   last. Restart to Update shows as a blue pill when an update is ready. At
-  the far right is the tool window's toggle (⌥⌘I), which carries the open
-  agent's change counts while the tool window is closed. Each chat has its own
+  the far right is the tool window's toggle (⌥⌘I); while the tool window is
+  closed the open agent's change counts stand beside it, and open its
+  review. Each chat has its own
   tool window: shut until it is opened there, and as it was left when the
   person comes back. The window drags
   from the row's empty parts and the frame's, and a double-click there does
@@ -72,12 +73,21 @@ panel, repository tiles, rows, tabs, chips, cards).
   Agent menu. It shows the agent's folder in Finder (⌥⌘R) when the folder
   is on this Mac, then pins, settles, renames and deletes it. Rename and Delete ask in the window,
   whichever menu they came from.
-- **The tool window's tabs** stand on the title row over the tool column
-  while it is open: Review, and the file last opened from the chat, under
-  its name, with room for terminals and browsers as tabs later. The open tab
-  is lifted on a faint fill with a hairline ring. Review's × closes the tool
-  window; the file's closes the file, and the tool window with it when there
-  is nothing else to show.
+- **The tool window** opens on the tools the agent has (`ToolsPage`), each
+  with what it shows: Review, with the change counts, and Browser, which
+  says what it needs where the agent's device can't be previewed. Nothing
+  opens until it is picked. Each tool opens in a tab, and every tab closes,
+  Review's included; the file last opened from the chat and each page have
+  one too.
+- **Its tabs** stand on the title row over the tool column, in the order
+  they opened (`Place.tabs`), each as wide as its title. The + comes
+  straight after the last, as in a browser, and the toggle keeps the far
+  right, since it belongs to the whole column. The + opens a new tab that
+  lists the tools again and gives way to the one picked from it. The tab
+  showing is raised as the sidebar's open row is, and every × stays in view,
+  so no title moves under the pointer. Tabs that no longer fit narrow
+  together, then scroll with the + in view. Closing the tab showing goes to
+  the one after it, else the one before; closing the last shuts the window.
 - **The rail** down the frame's left edge switches between surfaces:
   Agents and Devices today, with room for more. Its buttons are 36-point
   rounded squares; the open surface's sits on the hover fill. Its foot
@@ -253,7 +263,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   each is for, searchable once there are many; and the chosen model's
   efforts and the agent's modes on the right. A pick applies at once and
   the panel stays, so a model and its effort are chosen in one visit.
-- **Review**, the tool window's first tool, draws the shared review page
+- **Review**, one of the tool window's tools, draws the shared review page
   (`ReviewPagePane`, [reviews](REVIEWS.md)): one snapshot of the agent's working tree, taken on its
   host, with the person's comments placed on their lines. Its bar switches
   between All changes and Since your last review once a round has been sent
@@ -272,7 +282,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   Shift with them takes in more, and Return opens a comment on what is
   picked. Comments are saved on the agent's host as they are written, and
   the composer shows a review chip while drafts wait: the next send carries
-  them, the chip opens the tool window, and its ✕ discards them after
+  them, the chip opens the review, and its ✕ discards them after
   asking. A review sent into the chat is a chip that opens that round as a
   sheet: its whole diff, from the round's base to its snapshot, every file
   open (a lockfile or generated file too), with the comments it sent on

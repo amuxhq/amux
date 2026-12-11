@@ -1707,6 +1707,58 @@ pub struct Bearer {
     pub bearer: String,
 }
 
+/// A preview's proxy, open: the SOCKS5 listener on this device's loopback
+/// a web view's data store sends names under `.localhost` through, to the
+/// workspace's device.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PreviewProxy {
+    /// Which preview, for closing it and asking after it.
+    pub preview: u64,
+    /// The port on `127.0.0.1`, kept for as long as the preview is open.
+    pub port: u16,
+}
+
+/// A file a page opened from the chat asked for, as the app serves it.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PageFile {
+    /// The type it is served as, by its name.
+    pub mime: String,
+    /// Its bytes, or their start when it is longer than a read carries.
+    pub bytes: Vec<u8>,
+}
+
+/// What a preview's last connection that failed ran into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum PreviewProblemKind {
+    /// Nothing on the device listens on the port: the dev server is not
+    /// running, the commonest case.
+    NothingListening,
+    /// The device cannot be reached now.
+    Unreachable,
+    /// Only the relay reaches the device, and the plan lapsed.
+    PlanLapsed,
+    /// The device does not answer tunnels: the experiment is off there.
+    TunnelsOff,
+    /// The page asked for a name that is not the device.
+    NotTheDevice,
+    /// Anything else, as the device or transport said it.
+    Failed,
+}
+
+/// Why a preview's page did not load, in words its pane shows in place of
+/// the web view's own error page.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PreviewProblem {
+    pub kind: PreviewProblemKind,
+    /// The host and port the failed connection asked for.
+    pub host: String,
+    pub port: u16,
+    /// One line: what happened.
+    pub title: String,
+    /// What to do about it.
+    pub detail: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

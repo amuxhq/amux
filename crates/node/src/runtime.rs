@@ -509,6 +509,9 @@ pub struct ProfileRuntime {
     pub(crate) push: Arc<dyn PushSender>,
     /// What this host's own entry says of notifications.
     pub(crate) push_key: std::sync::Mutex<Option<Vec<u8>>>,
+    /// Held while this host's own entry is read and reported to the core
+    /// ([`ProfileRuntime::tell_own_host`]).
+    pub(crate) telling_own_host: Mutex<()>,
     /// The outbox drains and the retention sweep.
     pub(crate) background: Mutex<Vec<JoinHandle<()>>>,
     /// The dumps the core asked for that are still being written; none
@@ -847,6 +850,7 @@ impl ProfileRuntime {
             skipped_subagent_parts: AtomicU64::new(0),
             push,
             push_key: std::sync::Mutex::new(None),
+            telling_own_host: Mutex::new(()),
             background: Mutex::new(Vec::new()),
             core_dumps: Mutex::new(Some(Vec::new())),
             agent_dumps: Mutex::new(core_ring::DumpLimit::default()),

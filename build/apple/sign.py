@@ -83,9 +83,28 @@ def identity(kind: str, team: str) -> str:
     listed = run(["security", "find-identity", "-v", "-p", "codesigning"]).stdout
     for line in listed.splitlines():
         parts = line.strip().split(" ", 2)
-        if len(parts) == 3 and parts[2].startswith(f'"{kind}') and f"({team})" in parts[2]:
+        if len(parts) == 3 and parts[2].startswith(f'"{kind}') and team_of(parts[2].strip('"'), parts[1]) == team:
             return parts[1]
     sys.exit(f"no valid {kind!r} identity for team {team} in the keychain")
+
+
+def team_of(name: str, sha1: str) -> str | None:
+    """The team a certificate belongs to: its subject's organizational unit.
+    The name's parentheses carry the team only on distribution and
+    Developer ID certificates; a development certificate's carry the
+    person's own id."""
+    found = run(["security", "find-certificate", "-a", "-c", name, "-Z", "-p"]).stdout
+    for block in found.split("SHA-1 hash: ")[1:]:
+        digest, _, pem = block.partition("\n")
+        if digest.strip().upper() != sha1.upper():
+            continue
+        subject = subprocess.run(["openssl", "x509", "-noout", "-subject", "-nameopt", "multiline"],
+                                 input=pem, capture_output=True, text=True, timeout=60).stdout
+        for field in subject.splitlines():
+            key, _, value = field.strip().partition(" = ")
+            if key.strip() == "organizationalUnitName":
+                return value.strip()
+    return None
 
 
 def entitlements(source: Path, team: str, profile: dict) -> dict:

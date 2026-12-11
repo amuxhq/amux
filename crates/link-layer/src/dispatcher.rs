@@ -265,8 +265,15 @@ impl TunnelDispatcher {
             )));
         }
         // Compressed as the opener's end is (`ChannelPool::channel_over`).
+        // Whether the stream carries tunnels the acceptor learns only from
+        // the calls on it, so the service answering them lowers it.
+        let lower = stream.lower_priority();
         self.trusted_tx
-            .send(BoxedGrpcIo::trusted(Compressed::new(stream), adjacent_peer))
+            .send(BoxedGrpcIo::trusted_on_link(
+                Compressed::new(stream),
+                adjacent_peer,
+                lower,
+            ))
             .await
             .map_err(|_| DispatchError::ChannelClosed)
     }

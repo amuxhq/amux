@@ -1,3 +1,4 @@
+import AmuxPreview
 import AmuxValues
 import Foundation
 import Observation
@@ -34,6 +35,11 @@ public final class StoreBundle {
 
     /// The profile serving this account, while it is on screen.
     @ObservationIgnored public private(set) var profile: Profile?
+    /// The profile's previews: each workspace's web data and proxy.
+    @ObservationIgnored public private(set) var previews: Previews?
+    /// Previews' web data no workspace keeps was removed once this
+    /// profile's fleet had loaded.
+    @ObservationIgnored private var pruned = false
     /// Open chats by the id the profile's deltas name them with.
     @ObservationIgnored private var chats: [UInt64: (chat: OpenChat, moved: @MainActor (ChatDelta) -> Void)] = [:]
     /// The chat sessions held open, by agent: every chat a page shows,
@@ -108,6 +114,17 @@ public final class StoreBundle {
     /// when it is gone.
     public func attach(_ profile: Profile?) {
         self.profile = profile
+        pruned = false
+        previews = profile.map { profile in
+            Previews(profile: profile, account: account.value) { [weak self] host in
+                #if os(macOS)
+                    self?.hosts.local?.hostId == host ? .agentsDevice : .blocked
+                #else
+                    // Nothing of the developer's listens on a phone.
+                    .thisDevice
+                #endif
+            }
+        }
         guard let profile else { return }
         // A profile opened afresh holds no machines as being dialled.
         if !hosts.connecting.isEmpty {
@@ -155,6 +172,10 @@ public final class StoreBundle {
         else { return }
         listed = (view, views)
         fleet.show(view, hosts: views)
+        if !pruned, fleet.loaded, let previews {
+            pruned = true
+            Task { await previews.prune() }
+        }
         if delta.hosts != nil {
             hosts.show(views)
             if !hosts.hosts.isEmpty { trusts?() }

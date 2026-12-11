@@ -37,6 +37,9 @@ import sh.amux.appvalues.HostView
 import sh.amux.appvalues.PairingWindowView
 import sh.amux.appvalues.PairRequest
 import sh.amux.appvalues.PendingPair
+import sh.amux.appvalues.PreviewProblem
+import sh.amux.appvalues.PreviewProxy
+import sh.amux.uiview.PreviewTarget
 import sh.amux.appvalues.SignInAnswer
 import sh.amux.appvalues.SignInOfferOutcome
 import sh.amux.appvalues.SignInOfferView
@@ -618,6 +621,34 @@ class StoreBundle(
         val activeProfile = profile ?: return Result.failure(RuntimeFailure("nothing is running"))
         return activeProfile.agentAct(agent = agent, act = act)
     }
+
+    // --- Previews ----------------------------------------------------------
+
+    /** Where [agent]'s pages are previewed; null when they cannot be. */
+    fun previewTarget(agent: AgentKey): PreviewTarget? = profile?.previewTarget(agent)
+
+    /**
+     * Every workspace id the fleet's rows carry, once the fleet has been
+     * shown at least once; null before, so a fleet not yet read never
+     * reads as one with no workspaces.
+     */
+    fun previewWorkspaces(): List<String>? =
+        if (_applied.value > 0) profile?.previewWorkspaces() else null
+
+    /** Opens a preview's proxy to [hostId], the device a [PreviewTarget] names. */
+    suspend fun openPreview(hostId: ByteKey): Result<PreviewProxy> {
+        val activeProfile = profile ?: return Result.failure(RuntimeFailure("nothing is running"))
+        return activeProfile.openPreview(hostId)
+    }
+
+    fun closePreview(preview: ULong) {
+        profile?.closePreview(preview)
+    }
+
+    fun previewProblem(preview: ULong): PreviewProblem? = profile?.previewProblem(preview)
+
+    /** Whether a suspension cut the preview's connections since last asked; asking clears it. */
+    fun previewCut(preview: ULong): Boolean = profile?.previewCut(preview) ?: false
 
     // --- Diagnostics -------------------------------------------------------
 

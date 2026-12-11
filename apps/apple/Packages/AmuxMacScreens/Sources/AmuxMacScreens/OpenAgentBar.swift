@@ -1,4 +1,5 @@
 import AmuxValues
+import AppKit
 import AmuxWords
 import SwiftUI
 
@@ -11,15 +12,33 @@ public struct AgentActions {
     /// Opens a file the agent named in the File tab.
     public var openFile: @MainActor (FileLink) -> Void
     public var closeFile: @MainActor () -> Void
+    /// Opens a web link from the chat: in a browser tab when it means the
+    /// agent's machine and the agent can be previewed, else in the
+    /// system's browser.
+    public var openWeb: @MainActor (URL) -> Void
+    /// Opens any link in a browser tab as it is written, its host sent to
+    /// the agent's device: for developers' own names for their machine.
+    public var openAsPreview: @MainActor (URL) -> Void
+    public var closeBrowser: @MainActor (UUID) -> Void
+    /// The device the agent's links preview on, when they can.
+    public var previewDevice: @MainActor () -> String?
 
     public init(
         openChanges: @escaping @MainActor () -> Void = {}, openAgent: @escaping @MainActor (AgentKey) -> Void = { _ in },
-        openFile: @escaping @MainActor (FileLink) -> Void = { _ in }, closeFile: @escaping @MainActor () -> Void = {}
+        openFile: @escaping @MainActor (FileLink) -> Void = { _ in }, closeFile: @escaping @MainActor () -> Void = {},
+        openWeb: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
+        openAsPreview: @escaping @MainActor (URL) -> Void = { _ in },
+        closeBrowser: @escaping @MainActor (UUID) -> Void = { _ in },
+        previewDevice: @escaping @MainActor () -> String? = { nil }
     ) {
         self.openChanges = openChanges
         self.openAgent = openAgent
         self.openFile = openFile
         self.closeFile = closeFile
+        self.openWeb = openWeb
+        self.openAsPreview = openAsPreview
+        self.closeBrowser = closeBrowser
+        self.previewDevice = previewDevice
     }
 }
 
@@ -31,15 +50,21 @@ public struct OpenAgentBar {
     public var family: FamilyHeader?
     /// The name of the file open in the File tab; nil when none is.
     public var file: String?
+    /// The device the agent's pages are previewed on, when they can be.
+    public var previewDevice: String?
+    /// What each browser tab is called: its page's title, else its address.
+    public var browserTitles: [UUID: String]
     public var actions: AgentActions
 
     public init(
         changes: ChangeTotals? = nil, family: FamilyHeader? = nil, file: String? = nil,
-        actions: AgentActions = AgentActions()
+        previewDevice: String? = nil, browserTitles: [UUID: String] = [:], actions: AgentActions = AgentActions()
     ) {
         self.changes = changes
         self.family = family
         self.file = file
+        self.previewDevice = previewDevice
+        self.browserTitles = browserTitles
         self.actions = actions
     }
 }

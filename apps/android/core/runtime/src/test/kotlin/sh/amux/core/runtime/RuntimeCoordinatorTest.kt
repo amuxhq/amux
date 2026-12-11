@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -135,6 +136,18 @@ class RuntimeCoordinatorTest {
                 assertFalse(listsSources(runtime, defaultProfileId))
                 assertTrue(discovery.stops >= 1)
 
+                // Somebody back while a preview's connection is waited for
+                // finds nothing suspended.
+                val asked = CompletableDeferred<Unit>()
+                coordinator.previewsOpen = { asked.complete(Unit); true }
+                val waiting = launch { coordinator.suspending() }
+                withTimeout(5_000L) { asked.await() }
+                assertEquals(Lifecycle.BACKGROUND, coordinator.fedLifecycles.last())
+                coordinator.setActive(true)
+                withTimeout(5_000L) { waiting.join() }
+                coordinator.setActive(false)
+                coordinator.previewsOpen = { false }
+
                 withTimeout(10_000L) { coordinator.suspending() }
                 coordinator.setActive(true)
                 assertTrue(listsSources(runtime, defaultProfileId))
@@ -146,6 +159,8 @@ class RuntimeCoordinatorTest {
 
                 assertEquals(
                     listOf(
+                        Lifecycle.FOREGROUND,
+                        Lifecycle.BACKGROUND,
                         Lifecycle.FOREGROUND,
                         Lifecycle.BACKGROUND,
                         Lifecycle.SUSPENDING,

@@ -27,6 +27,8 @@ mod live;
 mod markdown;
 mod onboarding;
 mod overview;
+mod page_file;
+mod preview;
 mod repository;
 mod review_page;
 mod rows;
@@ -90,6 +92,11 @@ pub use overview::{
     ChangeTotals, ChangedFile, Changes, FileStatus, Folder, JobRow, JobStop, Overview, ServerView,
     TaskLine, TaskMark, TasksView, UsageLabel, UsageView, UsageWindowView, change_totals, changes,
     lists_changes, overview, usage_windows,
+};
+pub use page_file::{opens_as_page, page_mime, page_path, page_url};
+pub use preview::{
+    PreviewTarget, TypedAddress, preview_link, preview_target, preview_workspaces, shown_address,
+    typed_address,
 };
 pub use repository::{REPOSITORY_COLOURS, REPOSITORY_TINTS, Repository};
 pub use review_page::*;

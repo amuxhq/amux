@@ -11,7 +11,10 @@ mod tcp;
 mod tls;
 
 pub use compress::Compressed;
-pub use io::{BoxedGrpcAuth, BoxedGrpcConnectInfo, BoxedGrpcIo, PreTrustPairingReachability};
+pub use io::{
+    BoxedGrpcAuth, BoxedGrpcConnectInfo, BoxedGrpcIo, LowerPriority, PreTrustPairingReachability,
+    TUNNEL_PRIORITY,
+};
 pub(crate) use memory::ShutdownIo;
 #[cfg(test)]
 pub use pairing::pairing_quic_client_config;

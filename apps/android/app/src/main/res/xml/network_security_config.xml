@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a release build may reach over plain HTTP: a preview's pages at a
+     workspace's name under .localhost (and localhost itself), which the
+     preview's proxy carries to the workspace's device over the encrypted
+     link. The literal loopback addresses stay refused: on the phone they
+     reach the phone, never the device a preview shows. Everything else
+     needs HTTPS, as without this file. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">localhost</domain>
+    </domain-config>
+</network-security-config>

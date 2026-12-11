@@ -4297,6 +4297,18 @@
         }
       }
     },
+    "Forward" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/BrowserScreen.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forward"
+          }
+        }
+      }
+    },
     "Found" : {
       "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
       "extractionState" : "manual",
@@ -6133,6 +6145,18 @@
         }
       }
     },
+    "Open as Preview on %@" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Leaves/NativeTranscriptCells.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open as Preview on %@"
+          }
+        }
+      }
+    },
     "Open link" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AskCardView.swift.",
       "extractionState" : "manual",
@@ -6165,6 +6189,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opened link from"
+          }
+        }
+      }
+    },
+    "Opening the page" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxShell/Sources/AmuxShell/Shell.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opening the page"
           }
         }
       }
@@ -6321,6 +6357,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "PERMISSIONS"
+          }
+        }
+      }
+    },
+    "Pages of %@ on %@" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/BrowserScreen.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pages of %@ on %@"
           }
         }
       }
@@ -6661,6 +6709,18 @@
         }
       }
     },
+    "Port or address" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/BrowserScreen.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port or address"
+          }
+        }
+      }
+    },
     "Preview" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/FileScreen.swift.",
       "extractionState" : "manual",
@@ -6669,6 +6729,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Preview"
+          }
+        }
+      }
+    },
+    "Previews need Workspaces and Tunnels switched on in the device’s experiments." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxShell/Sources/AmuxShell/Shell.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previews need Workspaces and Tunnels switched on in the device’s experiments."
           }
         }
       }
@@ -7029,6 +7101,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Relayed connections need Pro"
+          }
+        }
+      }
+    },
+    "Reload" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/BrowserScreen.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reload"
           }
         }
       }
@@ -9313,6 +9397,18 @@
         }
       }
     },
+    "This page can’t be previewed" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxShell/Sources/AmuxShell/Shell.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This page can’t be previewed"
+          }
+        }
+      }
+    },
     "This page is on the agent’s device. Open the link in a browser there." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AskCardView.swift.",
       "extractionState" : "manual",
@@ -10413,6 +10509,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You’ll see its agents here and can start new ones, which run on that device as you. Pair only with your own devices. This invitation expires %@."
+          }
+        }
+      }
+    },
+    "[Learn more](%@)" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/BrowserScreen.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Learn more](%@)"
           }
         }
       }

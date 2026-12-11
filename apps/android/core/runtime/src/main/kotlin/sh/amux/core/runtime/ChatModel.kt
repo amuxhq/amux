@@ -1371,6 +1371,9 @@ class ChatModel(
     /** Reads the file [link] names off the agent's host, as it is now. */
     suspend fun readFile(link: FileLink): Result<FilePage> = source.readFile(link)
 
+    /** A file a page opened from the chat asks for, by its absolute path on the agent's device. */
+    suspend fun pageFile(path: String): Result<sh.amux.appvalues.PageFile> = source.pageFile(path)
+
     /**
      * The chip's ✕, once the person confirmed it: deletes the review's drafts
      * at the agent's host, with or without its page open. The chip goes when

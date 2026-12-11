@@ -347,7 +347,11 @@ internal fun ChatRoute(
         )
     }
     val rowSource = remember(model) { ModelChatRowSource(model) }
-    val screenState = remember(chatState, subject, family, openedAttachmentUi, dictationAvailable) {
+    // Where the agent's pages are previewed, read again as its row moves
+    // (its workspace made, its device's tunnels turned on or off).
+    val previewTarget = remember(stores, agent, fleetRow) { stores.previewTarget(agent) }
+    val currentPreviewTarget by rememberUpdatedState(previewTarget)
+    val screenState = remember(chatState, subject, family, openedAttachmentUi, dictationAvailable, previewTarget) {
         val askKey = chatState.ask?.key
         ChatMappers.toChatScreenState(
             chat = chatState,
@@ -356,7 +360,7 @@ internal fun ChatRoute(
             keptAskDraft = askKey?.let(model::askDraft),
             openedAttachment = openedAttachmentUi,
             dictationEnabled = dictationAvailable,
-        )
+        ).copy(previewDevice = previewTarget?.device)
     }
 
     val callbacks = remember(model, stores, agent, router, context, dictation) {
@@ -379,8 +383,23 @@ internal fun ChatRoute(
             onOpenAttachmentExternally = { file -> ShellPlatform.openOrShareFile(context, file) },
             onShareAttachment = { file -> ShellPlatform.shareFile(context, file) },
             onClearOpenedAttachment = { model.clearOpenedAttachment() },
-            onOpenLink = { link -> ShellPlatform.openExternalLink(context, link) },
-            onOpenFile = { link -> router.push(Route.File(agent, link)) },
+            // A link that means the agent's machine opens in its preview,
+            // when it has one; any other goes to the system's browser.
+            onOpenLink = { link ->
+                val preview = PreviewEntry.forLink(link.url, currentPreviewTarget, Bridge::previewLink)
+                if (preview != null) {
+                    router.push(Route.Browser(agent, preview))
+                } else {
+                    ShellPlatform.openExternalLink(context, link)
+                }
+            },
+            onOpenAsPreview = { link ->
+                PreviewEntry.asPreview(link)?.let { router.push(Route.Browser(agent, it)) }
+            },
+            onOpenFile = { link ->
+                val page = PreviewEntry.forFile(link, Bridge::opensAsPage)
+                router.push(if (page != null) Route.Browser(agent, page) else Route.File(agent, link))
+            },
             onCopyCode = { code -> ShellPlatform.copyToClipboard(context, code) },
             onDraftChange = { written -> model.compose(written) },
             pastesAsAttachment = { text -> model.pastesAsAttachment(text) },

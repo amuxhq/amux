@@ -269,6 +269,8 @@ data class ChatScreenState(
     val reviewChip: ReviewChip? = null,
     /** The sent review whose round is raised over the chat. */
     val round: OpenedRound? = null,
+    /** The device the agent's workspace lives on, where its pages can be previewed; null when they cannot. */
+    val previewDevice: String? = null,
 ) {
     val arrivalsHeld: Boolean
         get() = frame?.arrivalsHeld == true
@@ -336,6 +338,8 @@ data class ChatScreenCallbacks(
     val onShareAttachment: (File) -> Unit = {},
     val onClearOpenedAttachment: () -> Unit = {},
     val onOpenLink: (OpenableLink) -> Unit = {},
+    /** Opens a web link in the agent's preview, as written, from a selection's menu. */
+    val onOpenAsPreview: (OpenableLink) -> Unit = {},
     /** Opens the page of a file the agent named, or one a step read or changed. */
     val onOpenFile: (FileLink) -> Unit = {},
     val onCopyCode: (String) -> Unit = {},
@@ -715,9 +719,10 @@ private fun ChatScreenContent(
             }
     }
 
-    val rowCallbacks = remember(callbacks, rowSource, state.takesReplies) {
+    val rowCallbacks = remember(callbacks, rowSource, state.takesReplies, state.previewDevice) {
         ChatRowCallbacks(
             onReply = if (state.takesReplies) callbacks.onReply else null,
+            preview = state.previewDevice?.let { device -> ChatPreview(device = device, open = callbacks.onOpenAsPreview) },
             onToggleExpand = callbacks.onToggleExpand,
             onToggleRun = callbacks.onToggleRun,
             onToggleGroup = callbacks.onToggleGroup,

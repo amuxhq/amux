@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A preview: an agent's pages in a browser bound to its workspace -->
+    <string name="browser_copy_address">Copy Address</string>
+    <string name="browser_reload">Reload</string>
+    <string name="browser_go_back">Back a Page</string>
+    <string name="browser_go_forward">Forward a Page</string>
+    <string name="browser_try_again">Try Again</string>
+    <string name="browser_not_loaded">This page didn’t load</string>
+    <string name="browser_notice">This page is calling %1$s directly, which reaches this phone, not %2$s.</string>
+    <string name="browser_reloaded">The connection to %1$s closed while amux was in the background, so the page loaded again.</string>
+    <string name="browser_learn_more">Learn More</string>
+    <string name="browser_dismiss_notice">Dismiss</string>
+</resources>

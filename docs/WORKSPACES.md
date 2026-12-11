@@ -13,8 +13,9 @@ none of the rest runs. The experiment's shapes keep none of amux's promises
 
 ## Kinds
 
-A workspace is named by its kind and an id. For every local kind the id is
-the workspace's root, a canonical path on its host.
+A workspace is named on its host by its kind and its root, for every local
+kind a canonical path on that host. Among every device's workspaces it is
+named by its [id](#its-id).
 
 | Kind | What it is | Hooks, holds and environment |
 | --- | --- | --- |
@@ -43,6 +44,38 @@ goes with its parent, so it never holds, starts or removes a workspace.
 repository, by wt's own answer (a user-layer configuration counts as well as
 the repository's `.wt.toml`), and a git worktree otherwise. wt is Unix-only,
 so Windows builds have no wt backend and make git worktrees.
+
+## Its id
+
+A row's workspace entry carries the workspace's `id`: a UUID, in its
+lowercase hyphenated form, the same for every agent working in the
+workspace and for as long as the workspace lasts. Previews key a
+workspace's web data and name by it ([tunnels](TUNNELS.md#naming)), so
+agents sharing a checkout share one preview, its sign-ins and its storage.
+
+- **Hashed, not stored.** The owning host computes it as a UUID v5 whose
+  namespace is the host's id and whose name is the workspace's root
+  (`workspace_id` in
+  [`crates/daemon-core/src/workspaces.rs`](../crates/daemon-core/src/workspaces.rs)).
+  A root is unique on its host, so the pair names the workspace across
+  restarts and store resets, with nowhere to keep it for folders amux never
+  made and no race to mint it. The kind adds nothing, a root being one kind
+  at a time. Agents in a repository's own checkout share one `folder`
+  workspace, so they share its id.
+- **Opaque, and owned by its device.** Only the owning host computes it, in
+  that one function nothing outside the module calls; every other device
+  and client reads it from the row and never derives it, as the proto
+  comment says. How a host comes by it may change without notice: a later
+  move to stored, random ids is a plain migration, seeding the table with
+  the current hashes so that no id changes.
+- **A row without one gets no preview:** a row whose device runs the
+  experiment off carries no workspace entry at all, and a workspace still
+  `creating` offers none until it is made. A provider subagent, which is no
+  member, previews in its parent's workspace, by its parent's row.
+
+The entry's path field is `root` (field 2), which was called `id` before the
+UUID existed; inside `workspace-core` and daemon-core the root is still the
+`id` of a workspace's `Key`, which never leaves its host.
 
 ## Who made it
 
@@ -245,13 +278,14 @@ check that failed, never discards work the person was not shown.
 | The backends, each a maker (plan, make, start, delete, list owned) and a holder (resolve, claim, release, stop when unheld, environment) | [`crates/node/src/workspaces/`](../crates/node/src/workspaces/mod.rs) |
 | The model, over the real core | `WorkspaceLifecycle` in [`crates/models/src/workspaces.rs`](../crates/models/src/workspaces.rs) |
 | The experiment's name and version | [`crates/settings/src/experiments.rs`](../crates/settings/src/experiments.rs) |
-| What a row says of its workspace | `amux.experimental.AgentWorkspace` (kind, id, `made_by_amux`, `creating`, `problem`) in `Agent.experimental["workspaces/1"]` |
+| What a row says of its workspace | `amux.experimental.AgentWorkspace` (kind, `root`, `made_by_amux`, `creating`, `problem`, `id`) in `Agent.experimental["workspaces/1"]` |
+| The workspace id | `workspace_id` in [`crates/daemon-core/src/workspaces.rs`](../crates/daemon-core/src/workspaces.rs), its only caller `to_entry` |
 | Where that is kept | On the row, in the store's `experimental` column ([experiment tables](JOURNAL_AND_STORE.md#experiment-tables)). For own agents a cache of what the folder says, republished only when it changes; a replica's as its host wrote it, kept and passed on by every host whether it runs the experiment or not, so the phone shows a desk's workspaces though its node has no switch |
 | Git worktrees on disk | `<installation>/worktrees/<repository>/<name>` |
 | wt trees on disk | Where wt's configuration places them, under wt's home (`$WT_HOME`, else `~/.wt`), so `wt ls`, `wt shell` and `wt rm` work on them |
 
 wt is a git dependency pinned to a revision until it publishes a release
-with holds, owners and planning. Workspace ids are paths that name the
+with holds, owners and planning. Workspace roots are paths that name the
 person's folders, so a report's redaction aliases them, and a plan's
 repository, as paths ([debugging](DEBUGGING.md)).
 
@@ -304,6 +338,13 @@ workspace's `problem` instead.
 plain delete of `B` by a person, retention or the family rule, would have
 discarded `B`'s work, which nobody agreed to. Consent covers only the
 members its delete takes with it.
+
+**A stored, random workspace id.** It needs somewhere to write the id for
+folders amux never made, a race to mint it when two agents start in one
+folder, and a store reset would change it, and with it every preview's name
+and sign-ins. It becomes right when workspaces get rows of their own, for
+state that is no one agent's (terminals, a file explorer); the hash seeds
+that table.
 
 **Keeping the rows' workspace entries in an experiment table** of the
 store's (`exp_workspaces_1_members`). A host with the experiment off dropped

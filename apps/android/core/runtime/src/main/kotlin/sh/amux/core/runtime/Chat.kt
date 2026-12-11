@@ -16,6 +16,7 @@ import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormValue
 import sh.amux.appvalues.KeysMoved
 import sh.amux.uiview.Overview
+import sh.amux.appvalues.PageFile
 import sh.amux.appvalues.PageOutcome
 import sh.amux.uiview.QuestionResponse
 import sh.amux.uiview.ReviewAnchor
@@ -67,6 +68,10 @@ interface ChatSource {
 
     /** Reads the file [link] names off the agent's host, as it is now. */
     suspend fun readFile(link: FileLink): Result<FilePage>
+
+    /** A file a page opened from the chat asks for, by its absolute path on the agent's device. */
+    suspend fun pageFile(path: String): Result<PageFile> =
+        Result.failure(RuntimeFailure("This chat reads no pages."))
     suspend fun command(draft: Draft): CommandOutcome? = CommandOutcome.Send
     fun keptDraft(): Draft? = null
 
@@ -262,6 +267,9 @@ class Chat internal constructor(
 
     override suspend fun readFile(link: FileLink): Result<FilePage> =
         Bridge.expectFile(ticketed { it.readFile(link = link) })
+
+    override suspend fun pageFile(path: String): Result<PageFile> =
+        Bridge.expectPageFile(ticketed { it.pageFile(path = path) })
 
     override fun blobFailed(hash: ByteKey): Boolean =
         withOpen(false) { it.blobFailed(hash = hash) }

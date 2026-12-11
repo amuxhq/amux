@@ -65,6 +65,21 @@ pub(crate) enum Transport {
 }
 
 impl Transport {
+    /// The service a tunnel to `host` rides, naming the client as
+    /// `surface`: on a socket, a channel of its own for that host's
+    /// tunnels.
+    pub(crate) fn tunnel_conn(&self, host: Uuid, surface: Surface) -> Conn {
+        let via = match self {
+            Transport::Socket(socket) => Via::Channel(socket.tunnel_channel(host)),
+            Transport::Memory(memory) => Via::Memory(memory.clone()),
+        };
+        Conn {
+            via,
+            origin: Address::Host(host).origin(),
+            surface,
+        }
+    }
+
     /// The service a call to `address` rides, naming the client as
     /// `surface` on every request.
     pub(crate) fn conn(&self, address: Address, surface: Surface) -> Conn {
@@ -91,6 +106,10 @@ pub(crate) struct Socket {
     /// The channels of hosts other than the node's own, or of every host
     /// addressed while the node's id could not be learned.
     hosts: Mutex<HashMap<Uuid, Channel>>,
+    /// The channels tunnels to each host ride, the node's own included:
+    /// apart from every other call, with windows that let a connection
+    /// nobody reads stall only itself, as on the link.
+    tunnels: Mutex<HashMap<Uuid, Channel>>,
 }
 
 impl Socket {
@@ -106,6 +125,7 @@ impl Socket {
             node,
             own: OnceLock::new(),
             hosts: Mutex::new(HashMap::new()),
+            tunnels: Mutex::new(HashMap::new()),
         })
     }
 
@@ -130,6 +150,21 @@ impl Socket {
             .entry(host)
             .or_insert_with(|| {
                 endpoint(Address::Host(host)).connect_with_connector_lazy(connector(&self.path))
+            })
+            .clone()
+    }
+
+    /// The channel tunnels to `host` ride.
+    fn tunnel_channel(&self, host: Uuid) -> Channel {
+        self.tunnels
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(host)
+            .or_insert_with(|| {
+                endpoint(Address::Host(host))
+                    .initial_connection_window_size(wire::experimental::TUNNEL_CONNECTION_WINDOW)
+                    .initial_stream_window_size(wire::experimental::TUNNEL_STREAM_WINDOW)
+                    .connect_with_connector_lazy(connector(&self.path))
             })
             .clone()
     }

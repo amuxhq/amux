@@ -552,8 +552,19 @@ package, drawn from values and reporting through actions; the app's models in
 
 ```sh
 just mac build   # the tree's own amux (`just build`), and the app with the bridge for this Mac
+just mac dev     # build, run the app on the amux installed on this Mac
 just mac run     # build, start this checkout's daemon, run the app on it
 ```
+
+Only a release is "Amux". Any other build is an app of its own, "amux dev"
+(`sh.amux.desktop.dev`), with the mark on a white tile and its own window
+places and settings, so it runs beside the installed app.
+
+`just mac dev` is the quick way to try a change to the app: it shows your own
+profiles and agents, and what you do in it is done to them. The installed
+daemon is a released build, so a change to the daemon, or to what the app and
+the daemon say to each other, needs `just mac run`, whose daemon is the
+checkout's and starts empty.
 
 Buck2 builds the app (`AmuxMac` in `apps/apple/BUCK`, with the iPhone
 app's rules; [the iPhone app](IOS.md#builds) says how they work), linking

@@ -76,6 +76,9 @@ def xctestrun(arguments, scratch: Path) -> Path:
     bundle = Path(arguments.bundle).resolve()
     environment = {
         "AMUX_SOURCE_ROOT": str(Path.cwd()),
+        # As build/test-runner.py sets it: not the account's, which on CI's
+        # Macs is a bash that marks no commands.
+        "SHELL": "/bin/zsh",
         **{name: absolute(value) for name, value in (pair.split("=", 1) for pair in arguments.env)},
     }
     if os.environ.get("AMUX_RUN_QUARANTINED"):

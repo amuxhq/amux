@@ -95,13 +95,21 @@ async fn usage_is_put_together_from_every_host() {
     // none yet knows its provider is signed in to the account.
     assert!(!fleet.usage(&local).accounts[0].signed_in);
     fleet.refresh_limits(&local).await;
-    until(&fleet, "the account's limits", |fleet| {
-        fleet.usage(&local).ring.is_some()
+    until(&fleet, "every host's reading of Claude's limits", |fleet| {
+        let fleet = fleet.state();
+        let read = ui_view::usage_hosts(&fleet, &local).filter(|host| {
+            let mut claude = host.providers.iter().filter(|of| of.provider == "claude");
+            claude.any(|of| of.accounts.iter().any(|account| account.current))
+        });
+        read.count() == 3
     })
     .await;
     let usage = fleet.usage(&local);
-    let [account] = &usage.accounts[..] else {
-        panic!("one sign-in on two hosts is one account: {usage:?}");
+    // Each host reads every provider it has, so Codex's account may be here
+    // too.
+    let claude = usage.accounts.iter().filter(|of| of.provider == "claude");
+    let [account] = &claude.collect::<Vec<_>>()[..] else {
+        panic!("one sign-in on every host is one account: {usage:?}");
     };
     assert_eq!(account.email, "me@example.com");
 
@@ -116,11 +124,14 @@ async fn usage_is_put_together_from_every_host() {
     assert_eq!(today.accounts.len(), 1);
 
     let before = fleet.usage(&local).activity_mark;
+    let gone = net.host("box").unwrap().host_id.as_bytes().to_vec();
     net.remove_host("box").await.unwrap();
     until(&fleet, "the box out of reach", |fleet| {
-        fleet.usage(&local).activity_mark != before
+        let reach = ui_view::reach(&fleet.state(), &local, &gone);
+        !matches!(reach, ui_view::Reach::Online(_))
     })
     .await;
+    assert_ne!(fleet.usage(&local).activity_mark, before);
     let today = fleet.activity(&local, ActivityRange::Week, &zone).await;
     assert_eq!(
         (today.devices, &today.missing[..]),

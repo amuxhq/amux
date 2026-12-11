@@ -560,7 +560,7 @@ public struct PairConfirmation: View {
         let device = name ?? String(localized: "that device")
         return PairingPanel(
             title: String(localized: "Can’t reach \(device)"),
-            detail: String(localized: "Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account: sign in on both, and this phone finds \(device) wherever it is."),
+            detail: String(localized: "Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account, from any network: sign in on both. That needs Pro."),
             identifier: "pair-confirm.unreachable"
         ) {
             VStack(spacing: 10) {

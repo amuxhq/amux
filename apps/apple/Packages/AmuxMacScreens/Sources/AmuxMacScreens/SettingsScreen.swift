@@ -277,7 +277,7 @@ private struct Account: View {
                         if account.signingIn {
                             signingInStatus
                         } else {
-                            Text("Sign in to reach this Mac from your phone on any network.")
+                            Text("Sign in to reach this Mac from your phone on any network, with Pro.")
                                 .font(.ui(.meta))
                                 .foregroundStyle(Palette.textSecondary)
                         }

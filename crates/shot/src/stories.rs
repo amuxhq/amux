@@ -157,6 +157,15 @@ pub fn all() -> Vec<Story> {
         story("onboarding.pair-through-account", || {
             Scene::Setup(Box::new(setup::pair_through_account()))
         }),
+        story("onboarding.pair-account-first-tailscale", || {
+            Scene::Setup(Box::new(setup::pair_account_first_tailscale()))
+        }),
+        story("onboarding.pair-free-plan", || {
+            Scene::Setup(Box::new(setup::pair_free_plan()))
+        }),
+        story("onboarding.pair-over-ssh", || {
+            Scene::Setup(Box::new(setup::pair_over_ssh()))
+        }),
         story("onboarding.pairing", || {
             Scene::Setup(Box::new(setup::pairing()))
         }),
@@ -169,8 +178,14 @@ pub fn all() -> Vec<Story> {
         story("onboarding.sign-in-waiting", || {
             Scene::Setup(Box::new(setup::sign_in_waiting()))
         }),
+        story("onboarding.sign-in-unopened", || {
+            Scene::Setup(Box::new(setup::sign_in_unopened()))
+        }),
         story("onboarding.welcome-over-ssh", || {
             Scene::Setup(Box::new(setup::welcome_over_ssh()))
+        }),
+        story("onboarding.account-over-ssh", || {
+            Scene::Setup(Box::new(setup::account_over_ssh()))
         }),
         story("onboarding.sign-in-over-ssh", || {
             Scene::Setup(Box::new(setup::sign_in_over_ssh()))

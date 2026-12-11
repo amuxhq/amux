@@ -21,7 +21,7 @@
     },
     {
       "name": "onboarding.welcome",
-      "shows": "The first screen of a first run: this machine's name, which agents can start here (an agent missing says where to get it), and whether to send reports when something breaks. The terminal adds the analytics notice.",
+      "shows": "The first screen of a first run: this machine's name, which agents can start here (an agent missing says where to get it), and whether to send reports when something breaks.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
@@ -58,8 +58,20 @@
     {
       "name": "onboarding.pair-account-first-tailscale",
       "shows": "Signed in first with Tailscale reaching the phone: the PIN beside a QR code that dials this machine directly.",
-      "clients": ["mac"],
-      "why": "The terminal reaches the account-first pairing over SSH, where it gives the PIN alone."
+      "clients": ["terminal", "mac"],
+      "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
+    },
+    {
+      "name": "onboarding.pair-free-plan",
+      "shows": "Signed in on the free plan, whose relay connects no phone: what works on this network and what needs Pro.",
+      "clients": ["terminal"],
+      "why": "The Mac app's words for the free plan are on its pairing screen's help."
+    },
+    {
+      "name": "onboarding.pair-over-ssh",
+      "shows": "Over SSH with the account put off: pairing with the code, saying the phone has to be on the machine's network.",
+      "clients": ["terminal"],
+      "why": "Only the terminal runs over SSH; the Mac app is on the machine it sets up."
     },
     {
       "name": "onboarding.pairing",
@@ -87,13 +99,25 @@
     },
     {
       "name": "onboarding.sign-in-waiting",
-      "shows": "Waiting on the browser's approval page. The terminal also gives the code to check and the link, since the browser did not open.",
+      "shows": "Waiting on the browser's approval page, with the code to check there.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
+      "name": "onboarding.sign-in-unopened",
+      "shows": "No browser opened here: the address and the code, beside a QR code of the link, for any device.",
+      "clients": ["terminal"],
+      "why": "The Mac app always has a browser to open."
+    },
+    {
       "name": "onboarding.welcome-over-ssh",
-      "shows": "Welcome over SSH, saying why the account comes before the phone.",
+      "shows": "Welcome over SSH, where the machine goes by its name and the account is the next step.",
+      "clients": ["terminal"],
+      "why": "Only the terminal runs over SSH; the Mac app is on the machine it sets up."
+    },
+    {
+      "name": "onboarding.account-over-ssh",
+      "shows": "The account step over SSH: what works without an account, what signing in adds and what it needs.",
       "clients": ["terminal"],
       "why": "Only the terminal runs over SSH; the Mac app is on the machine it sets up."
     },

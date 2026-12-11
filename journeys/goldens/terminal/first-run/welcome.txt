@@ -1,18 +1,28 @@
 
-  Welcome to amux                                                                                    ● ○ ○ ○
+  amux                                                      ● Welcome   ○ Phone   ○ Account   ○ Repositories
 
-  Agents run on desk. Follow, answer and start them from your phone.
 
-  ✓ amux     Your phone will see it as desk
-  · Claude   Checking…
-  · Codex    Checking…
+  Welcome to amux
+  Agents run on this Mac. Follow them, answer them and start new ones from your phone.
+
+
+  This Mac ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Name      desk   as your phone will see it
+
+
+  Agents ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Claude    —         ○ checking…
+    Codex     —         ○ checking…
+
+
+  Privacy ──────────────────────────────────────────────────────────────────────────────────────────────────
 
   › [ ] Send a report automatically when something goes wrong
-        Never your chats, code, or file names.
+        It never includes your chats, code or file names.
 
-  amux sends usage counts, never your chats, code, or file names. Turn them off in Settings.
-
-
+    amux counts how it's used, never what you write. Settings turns it off.
 
 
 
@@ -21,14 +31,4 @@
 
 
 
-
-
-
-
-
-
-
-
-
-
-  enter continue   space change   r rename   esc later
+  enter continue   space toggle   r rename   esc later

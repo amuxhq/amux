@@ -74,11 +74,11 @@ fn free_scratch() -> Result<(File, PathBuf), String> {
 }
 
 /// Home's title line: amux at the left, the fleet's facts at the right.
+/// Setting up has amux there too, with its steps by name.
 pub(crate) fn at_home(frame: &str) -> bool {
-    frame
-        .lines()
-        .take(3)
-        .any(|line| line == "  amux" || line.starts_with("  amux "))
+    frame.lines().take(3).any(|line| {
+        line == "  amux" || (line.starts_with("  amux ") && !line.ends_with(" Repositories"))
+    })
 }
 
 /// The agent whose chat is open: the header's first cell.

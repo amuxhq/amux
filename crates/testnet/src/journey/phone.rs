@@ -197,9 +197,10 @@ fn is_volatile(identifier: &str, named: &[&str]) -> bool {
 }
 
 /// What is drawn, without what a pushed page covers: the tab roots, and the
-/// chat under a terminal. They are still laid out underneath, where nobody
-/// can see them, and keep changing (a fleet re-sorting behind a chat, a
-/// chat's changes being counted behind a terminal).
+/// chat under a terminal or a preview. They are still laid out underneath,
+/// where nobody can see them, and keep changing (a fleet re-sorting behind a
+/// chat, a chat's changes being counted behind a terminal, its header moving
+/// behind a preview).
 fn uncovered(elements: &[Value]) -> Vec<Value> {
     let covered = covered(elements);
     elements
@@ -212,11 +213,11 @@ fn uncovered(elements: &[Value]) -> Vec<Value> {
 /// Whether a page of `elements` covers the one a name is drawn in.
 fn covered(elements: &[Value]) -> impl Fn(&str) -> bool + use<> {
     let paged = paged(elements);
-    let terminal = elements
+    let over_chat = elements
         .iter()
-        .any(|element| identifier(element) == "terminal");
+        .any(|element| matches!(identifier(element), "terminal" | "browser"));
     move |name| {
-        (paged && tab_root(name)) || (terminal && (name == "chat" || name.starts_with("chat.")))
+        (paged && tab_root(name)) || (over_chat && (name == "chat" || name.starts_with("chat.")))
     }
 }
 
@@ -1762,12 +1763,11 @@ pub(crate) mod tests {
             .map(|e| identifier(e).to_owned())
             .collect();
         assert_eq!(left, ["chat"]);
-        let under = covered(&[
-            json!({"identifier": "chat"}),
-            json!({"identifier": "terminal"}),
-        ]);
-        assert!(under("chat") && under("chat.more"));
-        assert!(!under("terminal") && !under("terminal.more"));
+        for page in ["terminal", "browser"] {
+            let under = covered(&[json!({"identifier": "chat"}), json!({"identifier": page})]);
+            assert!(under("chat") && under("chat.more"));
+            assert!(!under(page) && !under(&format!("{page}.more")));
+        }
         assert!(on_screen("home.row.x", Some("agents")));
         assert!(!on_screen("home.row.x", Some("hosts")));
         assert!(on_screen("chat.field", Some("hosts")));

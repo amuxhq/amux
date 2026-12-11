@@ -2,9 +2,11 @@ package sh.amux.shell
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -12,11 +14,14 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.RememberObserver
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -103,6 +108,10 @@ internal fun BrowserRoute(
     LaunchedEffect(session, model, row?.workingDirectory) {
         if (model != null) session.begin(model, row?.workingDirectory.orEmpty())
     }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        session.files.picked(it.data)
+    }
+    SideEffect { session.openPicker = picker::launch }
     BackHandler(enabled = state.canGoBack) { session.webView.goBack() }
     // The app's return, on the process's start, as the runtime's suspension
     // pairs with its stop.
@@ -213,6 +222,10 @@ internal class PreviewSession(
     /** Why the last page file was not read, in the device's words. */
     @Volatile
     private var pageFailure: String? = null
+
+    /** The page's file field waiting on the system's picker, which the route opens. */
+    val files = PageFilePick()
+    var openPicker: (Intent) -> Unit = {}
 
     private val profileRecord = PreviewProfiles.Preferences(context)
     private val profileName: String? = target?.workspaceId?.let { PreviewProfiles.name(stores.account.value, it) }
@@ -531,6 +544,16 @@ internal class PreviewSession(
     private inner class Chrome : WebChromeClient() {
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             _state.update { it.copy(progress = if (newProgress < 100) newProgress / 100f else null) }
+        }
+
+        override fun onShowFileChooser(
+            view: WebView,
+            answer: ValueCallback<Array<Uri>>,
+            asked: FileChooserParams,
+        ): Boolean {
+            files.asked(answer)
+            openPicker(asked.createIntent())
+            return true
         }
     }
 

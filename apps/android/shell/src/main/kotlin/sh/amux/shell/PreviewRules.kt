@@ -1,6 +1,9 @@
 package sh.amux.shell
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.webkit.ValueCallback
 import androidx.webkit.ProfileStore
 import androidx.webkit.ProxyConfig
 import java.nio.ByteBuffer
@@ -193,6 +196,32 @@ internal object PreviewObserver {
           }, true);
         })();
     """.trimIndent()
+}
+
+/**
+ * A page's file field, while the system's picker is open for it. The web
+ * view opens no other until it is answered, so it always is: with the
+ * files picked, or with null when there were none.
+ */
+internal class PageFilePick {
+    private var answer: ValueCallback<Array<Uri>>? = null
+
+    fun asked(answer: ValueCallback<Array<Uri>>) {
+        picked(null)
+        this.answer = answer
+    }
+
+    /**
+     * [result] is the picker's, null where it was left. Several files come
+     * as its clip, which `FileChooserParams.parseResult` does not read.
+     */
+    fun picked(result: Intent?) {
+        val answer = answer ?: return
+        this.answer = null
+        val files = result?.clipData?.let { clip -> List(clip.itemCount) { clip.getItemAt(it).uri } }
+            ?: listOfNotNull(result?.data)
+        answer.onReceiveValue(files.toTypedArray().takeIf { it.isNotEmpty() })
+    }
 }
 
 /**

@@ -1,5 +1,8 @@
 package sh.amux.shell
 
+import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -134,6 +137,34 @@ class PreviewRulesTest {
         assertEquals(TypedAddress.Preview("http://site-7c2e.localhost:5173/"), Bridge.typedAddress("5173", target.name))
         assertEquals(TypedAddress.Elsewhere("http://example.com"), Bridge.typedAddress("example.com", target.name))
         assertNull(Bridge.typedAddress(" ", target.name))
+    }
+
+    /** A field left unanswered would open no picker again. */
+    @Test
+    fun aPagesFileFieldIsAnsweredOnceWhetherOrNotAFileWasPicked() {
+        val files = PageFilePick()
+        val said = mutableListOf<List<Uri>?>()
+        val photo = Uri.parse("content://documents/photo")
+        val note = Uri.parse("content://documents/note")
+
+        files.asked { said += it?.toList() }
+        files.picked(Intent().setData(photo))
+        files.picked(Intent().setData(photo))
+        assertEquals(listOf(listOf(photo)), said)
+
+        val several = ClipData.newRawUri(null, photo).apply { addItem(ClipData.Item(note)) }
+        files.asked { said += it?.toList() }
+        files.picked(Intent().apply { clipData = several })
+        assertEquals(listOf(listOf(photo), listOf(photo, note)), said)
+
+        said.clear()
+        files.asked { said += it?.toList() }
+        files.picked(null)
+        assertEquals("left without a file", listOf(null), said)
+
+        files.asked { said += it?.toList() }
+        files.asked { said += it?.toList() }
+        assertEquals("the one asked before is let go", listOf(null, null), said)
     }
 
     /** Names in memory, as the preferences keep them. */

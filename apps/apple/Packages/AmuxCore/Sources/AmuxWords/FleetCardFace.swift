@@ -12,7 +12,8 @@ import Foundation
 /// alike wherever it is listed. Which words the third line takes is the
 /// runtime's choice (`FleetRow.secondLine`); this only words it.
 public struct FleetCardFace: Equatable, Sendable {
-    /// The glyph a status carries, which each client draws in its own icons.
+    /// The glyph a status carries, which each client draws alone, in its own
+    /// icons, with the status's word kept for the screen reader.
     public enum Mark: Equatable, Sendable {
         case needsYou
         case failed

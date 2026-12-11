@@ -14,8 +14,9 @@ on several devices is shown once.
 On the Mac and the phones, a small ring shows the account that's closest to
 its limit, out of the ones you used in the last week. The solid arc is what's
 left of its tightest limit, and the faint one behind it is the next tightest.
-The ring empties clockwise. It turns yellow when a tenth or less is left, and
-red when the provider has stopped your agents until the limit resets.
+The ring empties clockwise. It turns yellow when a tenth or less is left. When
+the provider has stopped your agents until the limit resets, only a red tip is
+left.
 
 - **Mac**: the ring is above Settings, at the foot of the bar on the left.
   Rest the pointer on it to see every account. Click it, or press ⌘3, to open
@@ -26,7 +27,7 @@ red when the provider has stopped your agents until the limit resets.
   `Codex 9% left`. Press `u` to open Usage.
 
 If you pay by use, with an API key or through a cloud platform, there's no
-limit to show. You see a dial instead of a ring, and Usage still shows what
+limit to show. You see a bar chart instead of a ring, and Usage still shows what
 your agents used.
 
 ## Limits

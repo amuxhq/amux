@@ -116,11 +116,8 @@ CLOUD = (
 
 PAGE = rrect(5, 3, 14, 18, 3.5)
 
-# The dial: as big as the ring that takes its place on the rail, its needle
-# resting past the middle.
-DIAL = circle(12, 12, 8.75)
-NEEDLE = "M11.2 13.2L15.2 8.6"
-HUB = circle(11.2, 13.2, 1.1)
+# Three bars of no particular trend: rising ones read as signal strength.
+BARS = rrect(3.5, 12.25, 3.5, 7.75, 1.75) + rrect(10.25, 4, 3.5, 16, 1.75) + rrect(17, 8.75, 3.5, 11.25, 1.75)
 
 ICONS = {
     # Where you are: the rail and the tab bar.
@@ -145,8 +142,8 @@ ICONS = {
         ],
     },
     "usage": {
-        "outline": [("s", DIAL), ("s", NEEDLE), ("sf", HUB)],
-        "solid": [("sf", DIAL), ("k", NEEDLE, 1.75), ("k", HUB, 1.75), ("kf", HUB)],
+        "outline": [("s", BARS)],
+        "solid": [("sf", BARS)],
     },
     "settings": {
         "outline": [

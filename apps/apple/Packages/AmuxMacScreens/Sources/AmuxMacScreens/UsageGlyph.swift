@@ -36,7 +36,7 @@ extension Palette {
 /// tightest. It empties clockwise, as a timer does.
 ///
 /// With no limits to show, which is as ordinary as having them, it is a
-/// plain dial of the same size, which claims no level.
+/// bar chart of the same size, which claims no level.
 struct UsageGlyph: View {
     let ring: UsageRing?
     /// The colour of a level with nothing to say, for the button's state.
@@ -48,16 +48,12 @@ struct UsageGlyph: View {
         if let ring {
             let width = size * 0.16
             ZStack {
-                if ring.standing == .blocked {
-                    // Nothing is left to draw an arc of, so the empty ring
-                    // itself says it.
-                    Circle().stroke(Palette.level(.blocked), lineWidth: width)
-                } else {
-                    Circle().stroke(ink.opacity(0.18), lineWidth: width)
-                    if let next = ring.nextLeftPercent { arc(next, width: width).foregroundStyle(ink.opacity(0.35)) }
-                    arc(ring.leftPercent, width: width)
-                        .foregroundStyle(ring.standing == .fine ? ink : Palette.level(ring.standing))
-                }
+                Circle().stroke(ink.opacity(0.18), lineWidth: width)
+                if let next = ring.nextLeftPercent { arc(next, width: width).foregroundStyle(ink.opacity(0.35)) }
+                // Never less than a tip, so a limit that is used up still
+                // has something to be red.
+                arc(max(ring.leftPercent, 8), width: width)
+                    .foregroundStyle(ring.standing == .fine ? ink : Palette.level(ring.standing))
             }
             .padding(width / 2 + size * 0.08)
             .frame(width: size, height: size)

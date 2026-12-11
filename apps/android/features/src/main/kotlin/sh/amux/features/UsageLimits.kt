@@ -64,8 +64,8 @@ internal object LimitInk {
  * arc is its tightest window, the faint one behind it the next tightest. It
  * empties clockwise, as a timer does.
  *
- * With no limits to show, which is as ordinary as having them, it is a plain
- * dial of the same size, which claims no level. Whoever draws it says what it
+ * With no limits to show, which is as ordinary as having them, it is a bar
+ * chart of the same size, which claims no level. Whoever draws it says what it
  * shows to TalkBack.
  */
 @Composable
@@ -91,15 +91,11 @@ internal fun UsageGlyph(ring: UsageRing?, modifier: Modifier = Modifier, size: D
                 style = Stroke(width),
             )
         }
-        if (ring.standing == LimitStanding.BLOCKED) {
-            // Nothing is left to draw an arc of, so the empty ring itself
-            // says it.
-            arc(100f, level)
-        } else {
-            arc(100f, ink.copy(alpha = 0.22f))
-            ring.nextLeftPercent?.let { arc(it.toFloat(), ink.copy(alpha = 0.4f)) }
-            arc(ring.leftPercent.toFloat(), level)
-        }
+        arc(100f, ink.copy(alpha = 0.22f))
+        ring.nextLeftPercent?.let { arc(it.toFloat(), ink.copy(alpha = 0.4f)) }
+        // Never less than a tip, so a limit that is used up still has
+        // something to be red.
+        arc(maxOf(ring.leftPercent.toFloat(), 8f), level)
     }
 }
 

@@ -238,12 +238,14 @@ public struct AgentsHome: View {
             // Once a machine is paired: before then nothing has limits or
             // activity to tell.
             if scope == .fleet && !model.machines.isEmpty {
-                ToolbarSpacer(.fixed, placement: .topBarLeading)
                 ToolbarItem(placement: .topBarLeading) {
                     Button { actions(.openUsage) } label: { UsageGlyph(ring: usage?.ring) }
                         .accessibilityLabel(UsageWords.glyph(usage))
                         .identified("home.usage", label: UsageWords.glyph(usage))
                 }
+                // Bare: the ring is a reading first, and on glass of its own
+                // it stands as tall as the account and New Agent.
+                .sharedBackgroundVisibility(.hidden)
             }
             if scope == .fleet && atWork > 0 && !filtering {
                 ToolbarItem(placement: .topBarTrailing) {

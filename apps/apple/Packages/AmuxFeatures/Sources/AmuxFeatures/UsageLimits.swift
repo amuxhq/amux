@@ -34,7 +34,7 @@ enum LimitInk {
 /// tightest. It empties clockwise, as a timer does.
 ///
 /// With no limits to show, which is as ordinary as having them, it is a
-/// plain dial of the same size, which claims no level.
+/// bar chart of the same size, which claims no level.
 struct UsageGlyph: View {
     @Environment(\.design) private var design
     let ring: UsageRing?
@@ -44,24 +44,24 @@ struct UsageGlyph: View {
         if let ring {
             let width = size * 0.15
             ZStack {
-                if ring.standing == .blocked {
-                    // Nothing is left to draw an arc of, so the empty ring
-                    // itself says it.
-                    Circle().stroke(LimitInk.level(.blocked, design), lineWidth: width)
-                } else {
-                    Circle().stroke(design.ink.color.opacity(0.16), lineWidth: width)
-                    if let next = ring.nextLeftPercent {
-                        arc(next, width).foregroundStyle(design.ink.color.opacity(0.32))
-                    }
-                    arc(ring.leftPercent, width).foregroundStyle(
-                        ring.standing == .fine ? design.ink.color : LimitInk.level(ring.standing, design))
+                Circle().stroke(design.ink.color.opacity(0.16), lineWidth: width)
+                if let next = ring.nextLeftPercent {
+                    arc(next, width).foregroundStyle(design.ink.color.opacity(0.32))
                 }
+                // Never less than a tip, so a limit that is used up still
+                // has something to be red.
+                arc(max(ring.leftPercent, 8), width).foregroundStyle(
+                    ring.standing == .fine ? design.inkMuted.color : LimitInk.level(ring.standing, design))
             }
             .padding(width / 2 + size * 0.08)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
         } else {
-            Icon(.usage, size: size, fixed: true).foregroundStyle(design.ink.color)
+            // Stacked, since a bar gives a lone image other margins than it
+            // gives the ring, and the two stand in the same place.
+            ZStack { Icon(.usage, size: size, fixed: true) }
+                .frame(width: size, height: size)
+                .foregroundStyle(design.inkMuted.color)
         }
     }
 

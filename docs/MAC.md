@@ -88,13 +88,13 @@ panel, repository tiles, rows, tabs, chips, cards).
   its limit among those used in the last week: the solid arc is what is left
   of its tightest window, the faint one the next tightest, and it empties
   clockwise as a timer does. It is grey until a window is nearly out, then
-  yellow, and a plain red ring once one is spent. It answers one question,
+  yellow, and only a red tip once one is spent. It answers one question,
   whether anything is about to stop work; resting the pointer on it opens a
   popover with every account and window, and a click opens Usage. One ring
   per provider was tried and dropped: three concentric rings at this size
   say which provider is which to nobody, and a person with two accounts of
   one provider breaks it. With no limits to show, for someone who pays by
-  use, it is a dial that claims no level.
+  use, it is a bar chart that claims no level.
 - **Usage** lists the accounts in the sidebar and shows everything, or one
   account, in the pane: the windows with their pace, the resets to redeem,
   and the activity with its chart and lists. A meter fills with what is

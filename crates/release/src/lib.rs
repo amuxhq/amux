@@ -47,23 +47,52 @@ pub const TEST_RELEASE_KEY: [u8; 32] = [
     0xf7, 0xc6, 0x51, 0xd6, 0x21, 0x59, 0xde, 0xa9, 0xcd, 0x84, 0x83, 0x74, 0x05, 0x83, 0x9c, 0x2a,
 ];
 
-/// The keys a manifest read from `manifest_url` may be signed with, or None
-/// when this build installs nothing from there. Compiled in from
-/// `AMUX_RELEASE_KEY_FINGERPRINTS` (comma-separated, 64 hex digits each) at build
-/// time: the key releases are signed with and the backup kept offline. A
-/// release build without them never installs anything. A debug build
-/// without them trusts [`TEST_RELEASE_KEY`], and only from a feed on this
-/// machine's loopback, where the test suites serve theirs: the test key's
-/// private half is committed, so trusting it from amux.sh would let anyone
-/// able to write there sign what every development build installs.
-pub fn feed_keys(manifest_url: &str) -> Option<Vec<[u8; 32]>> {
-    match option_env!("AMUX_RELEASE_KEY_FINGERPRINTS").filter(|list| !list.is_empty()) {
-        Some(list) => Some(parse_keys(list).expect(
-            "AMUX_RELEASE_KEY_FINGERPRINTS is comma-separated, 64 hex digits each, at build time",
-        )),
-        None if cfg!(debug_assertions) && is_loopback(manifest_url) => Some(vec![TEST_RELEASE_KEY]),
-        None => None,
+/// The channel whose manifests the nightly key may sign too.
+pub const NIGHTLY: &str = "nightly";
+
+/// The keys a manifest for `channel` read from `manifest_url` may be signed
+/// with, or None when this build installs nothing from there. Compiled in
+/// at build time, comma-separated, 64 hex digits each:
+/// `AMUX_RELEASE_KEY_FINGERPRINTS`, the key the release Mac signs with and
+/// the backup kept offline, and `AMUX_NIGHTLY_KEY_FINGERPRINTS`, the key CI
+/// signs nightlies with ([`channel_keys`]). A release build without the
+/// release keys never installs anything. A debug build without them trusts
+/// [`TEST_RELEASE_KEY`], and only from a feed on this machine's loopback,
+/// where the test suites serve theirs: the test key's private half is
+/// committed, so trusting it from amux.sh would let anyone able to write
+/// there sign what every development build installs.
+pub fn feed_keys(manifest_url: &str, channel: &str) -> Option<Vec<[u8; 32]>> {
+    let built = |name: &str, list: Option<&'static str>| match list.filter(|list| !list.is_empty()) {
+        Some(list) => parse_keys(list).unwrap_or_else(|| {
+            panic!("{name} is comma-separated, 64 hex digits each, at build time")
+        }),
+        None => Vec::new(),
+    };
+    let release = built(
+        "AMUX_RELEASE_KEY_FINGERPRINTS",
+        option_env!("AMUX_RELEASE_KEY_FINGERPRINTS"),
+    );
+    if release.is_empty() {
+        return (cfg!(debug_assertions) && is_loopback(manifest_url)).then(|| vec![TEST_RELEASE_KEY]);
     }
+    let nightly = built(
+        "AMUX_NIGHTLY_KEY_FINGERPRINTS",
+        option_env!("AMUX_NIGHTLY_KEY_FINGERPRINTS"),
+    );
+    Some(channel_keys(channel, &release, &nightly))
+}
+
+/// The keys `channel`'s manifests may be signed with: the release keys on
+/// every channel, and the nightly key only on nightly. The nightly key's
+/// seed is in CI, which signs unattended, so a build on stable never
+/// trusts it: a stable manifest is signed on the release Mac, where every
+/// signature asks the operator.
+pub fn channel_keys(channel: &str, release: &[[u8; 32]], nightly: &[[u8; 32]]) -> Vec<[u8; 32]> {
+    let mut keys = release.to_vec();
+    if channel == NIGHTLY {
+        keys.extend_from_slice(nightly);
+    }
+    keys
 }
 
 /// Whether `url` names a host on this machine's loopback.
@@ -511,12 +540,59 @@ mod tests {
         if option_env!("AMUX_RELEASE_KEY_FINGERPRINTS").is_some() {
             return;
         }
-        assert_eq!(feed_keys("https://amux.sh/releases/stable.json"), None);
+        assert_eq!(
+            feed_keys("https://amux.sh/releases/stable.json", "stable"),
+            None
+        );
         if cfg!(debug_assertions) {
-            assert_eq!(
-                feed_keys("http://127.0.0.1:9/stable.json"),
-                Some(vec![TEST_RELEASE_KEY])
-            );
+            for channel in ["stable", NIGHTLY] {
+                assert_eq!(
+                    feed_keys("http://127.0.0.1:9/stable.json", channel),
+                    Some(vec![TEST_RELEASE_KEY])
+                );
+            }
+        }
+    }
+
+    /// The nightly key signs nightly's manifests and never stable's; the
+    /// release keys sign both.
+    #[test]
+    fn the_nightly_key_is_trusted_on_nightly_alone() {
+        let (release, backup, nightly) = ([1u8; 32], [2u8; 32], [3u8; 32]);
+        let entry = Release {
+            version: "2.0.0".into(),
+            url: "http://127.0.0.1/amux".into(),
+            sha256: sha256_of(b"amux"),
+            size: 4,
+        };
+        let signed = |seed: &[u8; 32], channel: &str| {
+            let mut manifest = Manifest {
+                channel: channel.into(),
+                rollout: None,
+                targets: [("x86_64-unknown-linux-gnu".to_owned(), entry.clone())].into(),
+                signature: Default::default(),
+            };
+            manifest.signature = sign(seed, &manifest);
+            manifest
+        };
+        let releases = [fingerprint(&release), fingerprint(&backup)];
+        let nightlies = [fingerprint(&nightly)];
+        let trusted = |channel: &str| channel_keys(channel, &releases, &nightlies);
+        assert_eq!(
+            verify_manifest(&signed(&nightly, NIGHTLY), NIGHTLY, &trusted(NIGHTLY)),
+            Ok(())
+        );
+        assert_eq!(
+            verify_manifest(&signed(&nightly, "stable"), "stable", &trusted("stable")),
+            Err(VerifyError::Signature)
+        );
+        for seed in [release, backup] {
+            for channel in ["stable", NIGHTLY] {
+                assert_eq!(
+                    verify_manifest(&signed(&seed, channel), channel, &trusted(channel)),
+                    Ok(())
+                );
+            }
         }
     }
 }

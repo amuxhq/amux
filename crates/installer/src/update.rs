@@ -188,10 +188,10 @@ mod tests {
             feed_url(&config),
             "https://amux.sh/releases/mac-stable.json"
         );
-        config.channel = settings::Channel::Preview;
+        config.channel = settings::Channel::Nightly;
         assert_eq!(
             feed_url(&config),
-            "https://amux.sh/releases/mac-preview.json"
+            "https://amux.sh/releases/mac-nightly.json"
         );
     }
 }

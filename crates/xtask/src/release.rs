@@ -11,7 +11,7 @@
 //!   binary with Developer ID, writes `checksums.txt`, cuts the annotated tag
 //!   `v<version>` recording every binary's SHA-256 digest, pushes it and
 //!   creates the GitHub Release.
-//! - `just amux deploy <version> [--channel stable|preview] [--rollout N]
+//! - `just amux deploy <version> [--channel stable|nightly] [--rollout N]
 //!   [--key-file PATH]` downloads the release binaries, refuses any whose
 //!   SHA-256 disagrees with the local tag's recorded digests or
 //!   `checksums.txt`, signs `<channel>.json` with the operator's ML-DSA-87
@@ -26,7 +26,7 @@
 //! ```text
 //! xtask release key generate --file PATH
 //! xtask release cut VERSION [--rehearse]
-//! xtask release deploy VERSION [--channel stable|preview] [--rollout N] [--key-file PATH]
+//! xtask release deploy VERSION [--channel stable|nightly] [--rollout N] [--key-file PATH]
 //! ```
 
 use std::collections::BTreeMap;
@@ -55,7 +55,7 @@ const BESIDE: &[(&str, &str, &str)] = &[(
     release::LAUNCHER,
     "amux-launch-windows-x86_64.exe",
 )];
-const CHANNELS: &[&str] = &["stable", "preview"];
+const CHANNELS: &[&str] = &["stable", "nightly"];
 
 pub fn main(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -63,7 +63,7 @@ pub fn main(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ["key", "generate", "--file", path] => generate(Path::new(path)),
         ["cut", version, rest @ ..] => cut(version, rest),
         ["deploy", version, rest @ ..] => deploy(version, rest),
-        _ => Err("usage: xtask release <key generate --file PATH|cut VERSION [--rehearse]|deploy VERSION [--channel stable|preview] [--rollout N] [--key-file PATH]>".into()),
+        _ => Err("usage: xtask release <key generate --file PATH|cut VERSION [--rehearse]|deploy VERSION [--channel stable|nightly] [--rollout N] [--key-file PATH]>".into()),
     }
 }
 
@@ -580,7 +580,7 @@ fn options(rest: &[&str]) -> Result<Options, Box<dyn std::error::Error>> {
                 let channel = words.next().ok_or("--channel needs a value")?;
                 if !CHANNELS.contains(channel) {
                     return Err(format!(
-                        "no channel {channel}; the channels are stable and preview"
+                        "no channel {channel}; the channels are stable and nightly"
                     )
                     .into());
                 }

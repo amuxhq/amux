@@ -62,6 +62,7 @@ pub fn settings() -> wire::Settings {
         keep_awake: false,
         telemetry: true,
         auto_reports: false,
+        nightly: false,
         experiments: Vec::new(),
         repositories: Vec::new(),
     }
@@ -593,7 +594,7 @@ pub fn settings_page(signed_in: bool) -> SettingsScene {
         screen: SettingsScreen::new(settings, Some(profile(signed_in)), "Mac"),
     };
     if !signed_in {
-        for _ in 0..9 {
+        for _ in 0..10 {
             scene.key(KeyCode::Down);
         }
     }
@@ -602,6 +603,19 @@ pub fn settings_page(signed_in: bool) -> SettingsScene {
 
 /// The settings screen just after Suspension was switched on, while amux
 /// restarts to run it, scrolled to the experiments.
+/// On nightly builds, with usage counts and reports locked on, and the
+/// focus on Nightly builds.
+pub fn settings_nightly() -> SettingsScene {
+    let mut scene = settings_page(true);
+    let mut settings = scene.screen.settings().clone();
+    settings.nightly = true;
+    scene.screen.settings_changed(settings);
+    for _ in 0..9 {
+        scene.key(KeyCode::Down);
+    }
+    scene
+}
+
 pub fn settings_applying() -> SettingsScene {
     let mut scene = settings_page(true);
     let mut settings = scene.screen.settings().clone();

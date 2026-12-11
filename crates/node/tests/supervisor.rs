@@ -1302,12 +1302,12 @@ fn the_manifest_is_verified_whole_and_the_artifact_against_its_entry() {
         release::verify_manifest(&good, "stable", &[]),
         Err(VerifyError::Signature)
     );
-    // A build deployed to preview does not pass as stable.
+    // A build deployed to nightly does not pass as stable.
     assert_eq!(
-        release::verify_manifest(&signed(&TEST_SEED, "preview", None), "stable", &key),
+        release::verify_manifest(&signed(&TEST_SEED, "nightly", None), "stable", &key),
         Err(VerifyError::Channel {
             expected: "stable".into(),
-            actual: "preview".into()
+            actual: "nightly".into()
         })
     );
     // The rollout, a version, the hash and the size are all under the

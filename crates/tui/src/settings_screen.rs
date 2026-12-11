@@ -45,6 +45,7 @@ enum Row {
     CopyOnSelect,
     Telemetry,
     AutoReports,
+    Nightly,
     Account,
     /// One experiment the host's build implements, by its place in the
     /// settings' list.
@@ -66,6 +67,9 @@ pub struct SettingsScreen {
     /// A browser sign-in is running: the code it shows, once it has one,
     /// and whether the browser could not be opened.
     signing_in: Option<Option<(wire::SignInCode, bool)>>,
+    /// Nightly builds were asked for with usage counts or reports off:
+    /// turning it on turns both on, and waits for the person's yes.
+    confirming_nightly: bool,
     error: Option<String>,
     spots: Vec<(u16, (u16, u16), Hit)>,
 }
@@ -130,6 +134,7 @@ impl SettingsScreen {
             rename: None,
             adding: None,
             signing_in: None,
+            confirming_nightly: false,
             error: None,
             spots: Vec::new(),
         }
@@ -154,6 +159,7 @@ impl SettingsScreen {
             Row::CopyOnSelect,
             Row::Telemetry,
             Row::AutoReports,
+            Row::Nightly,
             Row::Account,
         ]);
         rows.extend((0..self.settings.experiments.len()).map(Row::Experiment));
@@ -266,6 +272,18 @@ impl SettingsScreen {
             }
             return Vec::new();
         }
+        if self.confirming_nightly {
+            self.confirming_nightly = false;
+            if key.code == KeyCode::Enter {
+                return self.update(wire::UpdateSettingsRequest {
+                    nightly: Some(true),
+                    telemetry: Some(true),
+                    auto_reports: Some(true),
+                    ..Default::default()
+                });
+            }
+            return Vec::new();
+        }
         let rows = self.rows().len();
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char(',') => {
@@ -323,12 +341,22 @@ impl SettingsScreen {
                 keep_awake: Some(!settings.keep_awake),
                 ..Default::default()
             },
+            // Locked on while nightly is: the daemon would refuse it.
+            Row::Telemetry | Row::AutoReports if settings.nightly => return Vec::new(),
             Row::Telemetry => wire::UpdateSettingsRequest {
                 telemetry: Some(!settings.telemetry),
                 ..Default::default()
             },
             Row::AutoReports => wire::UpdateSettingsRequest {
                 auto_reports: Some(!settings.auto_reports),
+                ..Default::default()
+            },
+            Row::Nightly if !settings.nightly && !(settings.telemetry && settings.auto_reports) => {
+                self.confirming_nightly = true;
+                return Vec::new();
+            }
+            Row::Nightly => wire::UpdateSettingsRequest {
+                nightly: Some(!settings.nightly),
                 ..Default::default()
             },
             Row::Experiment(at) => wire::UpdateSettingsRequest {
@@ -387,6 +415,7 @@ impl SettingsScreen {
             Row::CopyOnSelect => "Copy text when you select it".to_owned(),
             Row::Telemetry => "Send usage counts".to_owned(),
             Row::AutoReports => "Send reports automatically".to_owned(),
+            Row::Nightly => "Nightly builds".to_owned(),
             Row::Account => match &self.profile {
                 Some(profile) if signed_in(profile) => {
                     let who = [&profile.email, &profile.account_name]
@@ -409,8 +438,10 @@ impl SettingsScreen {
             Row::StartAtLogin => on_off(settings.start_at_login == Some(true)).to_owned(),
             Row::KeepAwake => on_off(settings.keep_awake).to_owned(),
             Row::CopyOnSelect => on_off(self.copy_on_select).to_owned(),
+            Row::Telemetry | Row::AutoReports if settings.nightly => "on, for nightly".to_owned(),
             Row::Telemetry => on_off(settings.telemetry).to_owned(),
             Row::AutoReports => on_off(settings.auto_reports).to_owned(),
+            Row::Nightly => on_off(settings.nightly).to_owned(),
             // What the daemon runs: while it restarts to run what the
             // switch now says, neither on nor off is true yet.
             Row::Experiment(at) if settings.experiments[at].applying => "applying…".to_owned(),
@@ -429,7 +460,7 @@ impl SettingsScreen {
             Row::Name | Row::StartAtLogin | Row::KeepAwake => "This device",
             Row::Repository(_) | Row::AddRepository => "Repositories",
             Row::CopyOnSelect => "Chats",
-            Row::Telemetry | Row::AutoReports => "Help improve amux",
+            Row::Telemetry | Row::AutoReports | Row::Nightly => "Help improve amux",
             Row::Account => "Account",
             Row::Experiment(_) => "Experiments",
         };
@@ -445,6 +476,12 @@ impl SettingsScreen {
                 ("esc", "cancel", key(KeyCode::Esc)),
             ];
         }
+        if self.confirming_nightly {
+            return vec![
+                ("enter", "turn on", key(KeyCode::Enter)),
+                ("esc", "cancel", key(KeyCode::Esc)),
+            ];
+        }
         let back = ("esc", "back", key(KeyCode::Esc));
         let account_signed_in = self.profile.as_ref().is_some_and(signed_in);
         match self.focused() {
@@ -456,6 +493,7 @@ impl SettingsScreen {
             }
             Row::Account if self.signing_in.is_some() => vec![back],
             Row::Account => vec![("enter", "sign in", key(KeyCode::Enter)), back],
+            Row::Telemetry | Row::AutoReports if self.settings.nightly => vec![back],
             _ => vec![("enter", "change", key(KeyCode::Enter)), back],
         }
     }
@@ -572,6 +610,24 @@ impl SettingsScreen {
                 )],
                 Row::Telemetry => vec![(
                     "Counts and choices. Never your chats, code, or file names.".to_owned(),
+                    theme.faint(),
+                )],
+                Row::Nightly if self.confirming_nightly => vec![(
+                    "Nightly builds send usage counts and reports automatically, so both \
+                     turn on. Turn on nightly builds?"
+                        .to_owned(),
+                    theme.text(),
+                )],
+                Row::Nightly if self.settings.nightly => vec![(
+                    "Newer builds every few hours. Usage counts and reports stay on while \
+                     you get them."
+                        .to_owned(),
+                    theme.faint(),
+                )],
+                Row::Nightly => vec![(
+                    "Newer builds every few hours, ahead of stable. They send usage counts \
+                     and reports."
+                        .to_owned(),
                     theme.faint(),
                 )],
                 Row::Experiment(at) => {

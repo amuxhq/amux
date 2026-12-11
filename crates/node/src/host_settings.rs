@@ -325,6 +325,10 @@ impl HostSettings {
                 ..edited
             },
         };
+        let keys: Vec<&str> = changes.iter().map(|(key, _)| *key).collect();
+        if let Some(why) = config.nightly_refusal(&keys) {
+            return Err(SettingsError::Invalid(why));
+        }
         before(&held.config)?;
         if let Some(path) = &self.file {
             if let Some(parent) = path.parent() {
@@ -353,6 +357,7 @@ pub(crate) fn to_wire(
         keep_awake: config.keep_awake,
         telemetry: config.telemetry,
         auto_reports: config.auto_reports,
+        nightly: config.channel == settings::Channel::Nightly,
         repositories: config
             .repositories()
             .into_iter()
@@ -397,6 +402,10 @@ fn changes(
     }
     if let Some(on) = request.auto_reports {
         changes.push(("auto_reports", Some(on.into())));
+    }
+    if let Some(on) = request.nightly {
+        let channel = if on { "nightly" } else { "stable" };
+        changes.push(("channel", Some(channel.into())));
     }
     if let Some(list) = &request.experiments {
         changes.push((
@@ -664,11 +673,74 @@ mod tests {
         assert_eq!(unpinned.repositories, [PathBuf::from("relative/one")]);
     }
 
+    /// Nightly comes with usage counts and reports: turning it on with
+    /// them is taken whole, either alone off is refused with the file left
+    /// alone, and turning nightly off leaves them on.
+    #[test]
+    fn nightly_is_taken_only_with_usage_counts_and_reports() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "telemetry = false\n").unwrap();
+        let settings = HostSettings::new(SettingsOptions {
+            file: Some(path.clone()),
+            initial: InstallationConfig::from_file(&path).unwrap(),
+            login: None,
+            home: None,
+        });
+        let refused = settings.update(&UpdateSettingsRequest {
+            nightly: Some(true),
+            ..request()
+        });
+        assert!(matches!(refused, Err(SettingsError::Invalid(_))), "{refused:?}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "telemetry = false\n");
+
+        let config = settings
+            .update(&UpdateSettingsRequest {
+                nightly: Some(true),
+                telemetry: Some(true),
+                auto_reports: Some(true),
+                ..request()
+            })
+            .unwrap();
+        assert_eq!(config.channel, settings::Channel::Nightly);
+        assert!(to_wire(&config, "desk", false, &InEffect::default()).nightly);
+
+        for off in [
+            UpdateSettingsRequest {
+                telemetry: Some(false),
+                ..request()
+            },
+            UpdateSettingsRequest {
+                auto_reports: Some(false),
+                ..request()
+            },
+        ] {
+            let refused = settings.update(&off);
+            assert!(matches!(refused, Err(SettingsError::Invalid(_))), "{refused:?}");
+        }
+
+        let config = settings
+            .update(&UpdateSettingsRequest {
+                nightly: Some(false),
+                ..request()
+            })
+            .unwrap();
+        assert_eq!(config.channel, settings::Channel::Stable);
+        assert!(config.telemetry && config.auto_reports);
+        let config = settings
+            .update(&UpdateSettingsRequest {
+                telemetry: Some(false),
+                ..request()
+            })
+            .unwrap();
+        assert!(!config.telemetry);
+    }
+
     #[test]
     fn a_change_is_written_to_the_file_key_by_key_and_read_back() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
-        std::fs::write(&path, "# mine\nchannel = \"preview\"\nkeep_awake = true\n").unwrap();
+        std::fs::write(&path, "# mine\nchannel = \"nightly\"\nkeep_awake = true\n").unwrap();
         let settings = HostSettings::new(SettingsOptions {
             file: Some(path.clone()),
             initial: InstallationConfig::from_file(&path).unwrap(),
@@ -685,7 +757,7 @@ mod tests {
         assert!(!config.keep_awake);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
-            text.starts_with("# mine\nchannel = \"preview\"\n"),
+            text.starts_with("# mine\nchannel = \"nightly\"\n"),
             "{text}"
         );
         assert_eq!(

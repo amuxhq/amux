@@ -1179,6 +1179,35 @@ fn a_run_the_earlier_work_cuts_is_not_counted() {
     assert!(!gap_below(&whole, "k303"));
 }
 
+/// A thought is timed from the item before it, so the first one under the
+/// earlier work has no time while that item is not held, rather than the time
+/// since the turn's prompt; it has one once that work is read in.
+#[test]
+fn a_thought_under_the_earlier_work_is_not_timed_from_the_prompt() {
+    let mut chat = opened_mid_turn_on(false, || It::Think);
+    let took = |feed: &Feed, key: &str| match row(feed, key).kind {
+        RowKind::Thinking { duration_ms, .. } => duration_ms,
+        ref other => panic!("not a thought: {other:?}"),
+    };
+    let folded = chat.feed(&FoldState::default());
+    assert_eq!(took(&folded, "k277"), None);
+    assert_eq!(took(&folded, "k278"), Some(1_000));
+
+    let epoch = chat.state.epoch();
+    chat.state.update(Msg::TurnItems {
+        turn: 2,
+        items: (5..=276)
+            .map(|order| at(order, 2, It::Say("earlier")))
+            .collect(),
+        done: true,
+        epoch,
+    });
+    let whole = chat.feed(&opening(&[2]));
+    assert_eq!(took(&whole, "k277"), Some(1_000));
+    let changes = feed_changes(&folded, &whole);
+    assert!(changes.changed.contains(&"k277".to_owned()), "{changes:?}");
+}
+
 /// A failed sign-in fails the turn it cut short with the provider's words:
 /// the turn's closing words keep them, as the chat's history, and the notice says
 /// only what to do. Words no turn said stay on the notice.

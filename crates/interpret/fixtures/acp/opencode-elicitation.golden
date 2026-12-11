@@ -69,6 +69,7 @@ snapshot WORKING queue=[] working_on=- at=4639 conversation=ses_e059cda40ffePIaP
 item message:2 message final at=4506 text="The tool returned: `elicitation failed: {\"code\":-32601,\"message\":\"Method not found\"}`" turn=1
 snapshot said "The tool returned: elicitation failed: {\"code\":-32601,\"message\":\"Method not found\"}"
 snapshot IDLE queue=[] working_on=- at=4640 conversation=ses_e059cda40ffePIaPpU8NBZWPXB model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13078/200000 plan=?
+usage at=4640 account=? spent opencode/deepseek-v4.1-flash-free in=150 read=12928 write=0 out=25 thought=0 worked=3614ms
 turn 1 ended completed at=4640 started=1026 opened_by=[prompt:70312d32] steers=[] answer=[message:2]
 report 1
 ## 47 recorded 46: provider_exit Some(0)

@@ -289,7 +289,7 @@ agent says each one is:
   `Questions` row: each question with its options, one answer or several as Grok says, and your own words allowed
   for each. Skipping every question declines them, and Grok goes on with its own judgment. Its call is `Hidden`,
   as a form's is.
-- **Session facts.** No usage limits are shown; settings are picks of the agent's models, efforts and modes.
+- **Session facts.** Settings are picks of the agent's models, efforts and modes.
   A new agent starts on the agent's own mode unless the person picks one: the agent marks none of its modes
   normal, so none is chosen for it.
 - **An exited ACP agent** that offered no way to reopen a session has no Resume: its composer is `Ended`.
@@ -327,7 +327,7 @@ row or the row failed.
 | `tasks` | "3/7 · Updating the pairing copy", opening to the list (Claude's task list, Codex's plan steps) | partial | full |
 | `jobs` | Each background job still running: its command, when it started, the step that started it, and its own stop where the kind has one (behind a confirm; `Stopping…`; the provider's refusal). A provider subagent's own job is left out: its composer stops it. | partial | partial |
 | `failed_servers` | Only tool servers that failed to start or need signing in | full | full |
-| `usage_near_limit` | Nothing while fine; a warning near a limit; a foot card when blocked | full | full |
+| `limit_reached` | Nothing until a limit stops the agent, then when it is over. What is left before then is the account's, on the Usage page | full | full |
 | `changes` | The changed files by folder, root files first, renames with their old path, once the agent's host answers `GetChanges` (`changes(answer)`), with the base branch the host compared against | full | full |
 
 Beside it, read from the same state:
@@ -380,7 +380,7 @@ as a different screen.
 
 **Shared:** messages with images; streaming replies; thinking or reasoning; commands, edits, web search and
 tool-server calls; subagents; a task list or plan steps; compaction, stop and errors with retry; context, model,
-effort, usage limits and tool-server health; permission once, for longer, or deny; structured questions with an
+effort, a limit reached and tool-server health; permission once, for longer, or deny; structured questions with an
 "Other" answer; forms from tool servers.
 
 **Claude only:** question previews and multi-select, up to four questions; plan approval that switches

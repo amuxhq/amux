@@ -55,7 +55,6 @@ public struct AgentPage: View {
                 if let overview, !overview.jobs.isEmpty { background(overview.jobs) }
                 changes(overview?.changes)
                 if let overview, !overview.failedServers.isEmpty { servers(overview.failedServers) }
-                if let usage = overview?.usageNearLimit { self.usage(usage) }
                 if let context = model.context, let left = ChatWords.contextLeft(context) {
                     self.context(left, context)
                 }
@@ -395,45 +394,5 @@ public struct AgentPage: View {
         }
         .accessibilityElement(children: .combine)
         .identified("chat.overview.context", label: left)
-    }
-
-    // MARK: Usage
-
-    private func usage(_ usage: UsageView) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHead(
-                title: String(localized: "Usage"),
-                trailing: usage.blocked ? String(localized: "limit reached") : String(localized: "near a limit"))
-            ForEach(Array(usage.windows.enumerated()), id: \.offset) { index, window in
-                let label = ChatWords.usageLabel(window.label)
-                let detail = ChatWords.usageDetail(window, now: now)
-                let loud = window.state == .blocked || window.state == .nearLimit
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text(verbatim: label)
-                        Spacer(minLength: 6)
-                        Text(verbatim: ChatWords.used(window))
-                    }
-                    .designFont(.body, design)
-                    .foregroundStyle(window.state == .blocked ? design.accent.color
-                                     : loud ? design.ink.color : design.inkMuted.color)
-                    if let detail {
-                        Text(verbatim: detail)
-                            .designFont(.caption, design)
-                            .foregroundStyle(design.inkFaint.color)
-                            // When a window resets is read against the clock.
-                            .reported("chat.overview.usage.\(index).detail.volatile")
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                .identified(
-                    "chat.overview.usage.\(index)", label: label, value: ChatWords.used(window))
-            }
-            if let credits = usage.credits {
-                Text(verbatim: String(localized: "Credits \(credits)"))
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.inkFaint.color)
-            }
-        }
     }
 }

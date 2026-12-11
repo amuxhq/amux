@@ -67,7 +67,7 @@ import sh.amux.uiview.SettingsView
 import sh.amux.uiview.SignInView
 import sh.amux.uiview.SubagentGroup
 import sh.amux.uiview.TasksView
-import sh.amux.uiview.UsageView
+import sh.amux.uiview.LimitReached
 import sh.amux.words.EMPTY_GROUP_STATE
 import sh.amux.uiview.SentReviewRef
 import sh.amux.uiview.ReviewPage
@@ -806,7 +806,7 @@ class ScriptedChat(
             model: String? = null,
             effort: String? = null,
             mode: String? = null,
-            usage: UsageView? = null,
+            limit: LimitReached? = null,
             failedServers: List<ServerView> = emptyList(),
             signIn: SignInView? = null,
             background: Int? = null,
@@ -828,7 +828,7 @@ class ScriptedChat(
                     failedServers = failedServers,
                     changes = null,
                     tasks = tasks,
-                    usageNearLimit = usage,
+                    limitReached = limit,
                 ),
                 controls = ControlsSummary(
                     effort = effort,

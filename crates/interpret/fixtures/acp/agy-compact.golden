@@ -44,6 +44,7 @@ item message:1 message open at=2761 text="one" turn=1
 item message:1 message final at=2761 text="one" turn=1
 snapshot said "one"
 snapshot IDLE queue=[] working_on=- at=2797 conversation=5ba007bd-4187-4e34-a7cd-d7c3eeb2c8d3 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8934/1048576 plan=?
+usage at=2797 account=? spent gemini-3.8-flash in=8933 read=0 write=0 out=1 thought=0 worked=1797ms
 turn 1 ended completed at=2797 started=1000 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 report 1
 ## 31 recorded 30: input p1-4
@@ -54,6 +55,7 @@ snapshot WORKING queue=[] working_on=- at=2798 conversation=5ba007bd-4187-4e34-a
 turn 2 open at=2798 opened_by=[prompt:70312d34]
 ## 35 recorded 34: fact Rpc "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 snapshot IDLE queue=[] working_on=- at=7053 conversation=5ba007bd-4187-4e34-a7cd-d7c3eeb2c8d3 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=10100/1048576 plan=?
+usage at=7053 account=? spent gemini-3.8-flash in=2942 read=6897 write=0 out=261 thought=0 worked=4255ms
 turn 2 ended completed at=7053 started=2798 opened_by=[prompt:70312d34] steers=[] answer=[]
 report 2
 ## 38 recorded 37: provider_exit Some(0)

@@ -59,6 +59,9 @@ impl Daemon {
     /// Runs both sweeps, own rows first.
     pub(crate) fn retain(&mut self, retain: Retain, out: &mut Vec<Output>) {
         let own = self.sweep_own(&retain, out);
+        if let Err(error) = self.store.forget_old_activity(self.timers.now_ms as i64) {
+            tracing::warn!(%error, "forgetting old activity failed");
+        }
         let removed_dirs = match &own {
             Ok(sweep) => sweep
                 .removed

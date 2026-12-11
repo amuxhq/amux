@@ -128,9 +128,7 @@ pub fn components(theme: Theme) -> Vec<Component> {
     }
     for (name, shows, overview, jobs) in edge_rows() {
         let mut lines: Vec<Line<'static>> =
-            edge_row(&overview, jobs, false, written_at(), w, theme)
-                .into_iter()
-                .collect();
+            edge_row(&overview, jobs, w, theme).into_iter().collect();
         lines.extend(composer_lines(
             &Editor::default(),
             &Composer::Send,
@@ -1222,6 +1220,7 @@ pub fn authored_home() -> HomeScene {
     fleet.update(FleetMsg::Connection(Connection::Live));
 
     let mut home = desk_home();
+    home.usage = crate::usage_scenes::nearly_out();
     // Exited unfolded, as the person would open it; the highlight back on
     // the first agent.
     let key = crossterm::event::KeyEvent::from;
@@ -2986,8 +2985,7 @@ fn composers() -> Vec<(&'static str, &'static str, Composer, Reach, &'static str
 
 /// Whole chats around their conversation: the header's change totals
 /// with the overview open on the changed files by folder
-/// and the background jobs, and the overview's usage windows for each
-/// provider.
+/// and the background jobs, and a file opened beside one.
 fn chat_surroundings(theme: Theme) -> Vec<(&'static str, &'static str, Buffer)> {
     surroundings()
         .into_iter()
@@ -3022,14 +3020,14 @@ impl ChatScene {
     }
 }
 
-/// Chats with the overview open beside them: what the agent has changed, and
-/// Claude and Codex near a usage limit.
+/// Chats with something open beside them: the overview on what the agent has
+/// changed, and a file; and one stopped at its account's limit.
 pub fn surroundings() -> Vec<(&'static str, &'static str, ChatScene)> {
     around_a_chat().0
 }
 
 /// A Claude chat with the overview open on everything at once: its
-/// background jobs, the changed files by folder and the usage windows.
+/// background jobs and the changed files by folder.
 pub fn chat_overview() -> ChatScene {
     around_a_chat().1
 }
@@ -3113,55 +3111,6 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
             },
         ],
     };
-    let meter = |used_percent, resets_at_ms: i64, state: wire::UsageState| {
-        Some(wire::UsageMeter {
-            used_percent,
-            resets_at_ms: Some(resets_at_ms),
-            state: state as i32,
-            used_unknown: false,
-        })
-    };
-    use wire::UsageState::{NearLimit, Ok};
-    let claude_usage = wire::ClaudeUsage {
-        state: NearLimit as i32,
-        windows: vec![
-            wire::ClaudeUsageWindow {
-                limit: wire::Limit::FiveHour as i32,
-                model: None,
-                provider_name: "five_hour".into(),
-                meter: meter(91.0, now + 2 * HOUR, NearLimit),
-            },
-            wire::ClaudeUsageWindow {
-                limit: wire::Limit::Weekly as i32,
-                model: None,
-                provider_name: "seven_day".into(),
-                meter: meter(40.0, now + 72 * HOUR, Ok),
-            },
-            wire::ClaudeUsageWindow {
-                limit: wire::Limit::Weekly as i32,
-                model: Some("Fable".into()),
-                provider_name: "seven_day_overage_included".into(),
-                meter: meter(84.0, now + 72 * HOUR, NearLimit),
-            },
-        ],
-    };
-    let codex_usage = wire::CodexUsage {
-        state: NearLimit as i32,
-        windows: vec![
-            wire::CodexUsageWindow {
-                limit: wire::Limit::FiveHour as i32,
-                window_minutes: 300,
-                meter: meter(95.0, now + 3 * HOUR, NearLimit),
-            },
-            wire::CodexUsageWindow {
-                limit: wire::Limit::Weekly as i32,
-                window_minutes: 10_080,
-                meter: meter(30.0, now + 100 * HOUR, Ok),
-            },
-        ],
-        credits: Some("12.50".into()),
-    };
-
     let item = |order: u64, prompt: bool, words: &str, kind: Kind| {
         let body = match kind {
             Kind::Codex => {
@@ -3267,42 +3216,20 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
         Kind::Claude,
         opus(wire::ClaudeSnapshot::default(), Some(jobs.clone())),
     );
-    let claude = session(
+    let stopped = session(
         Kind::Claude,
-        opus(
-            wire::ClaudeSnapshot {
-                usage: Some(claude_usage.clone()),
-                ..Default::default()
-            },
-            None,
-        ),
+        wire::Snapshot {
+            notice: Some(Box::new(wire::Notice {
+                of: Some(wire::notice::Of::Blocked(wire::BlockedNotice {
+                    why: Some(wire::blocked_notice::Why::Usage(wire::UsageBlock {
+                        resets_at_ms: Some(now + 2 * HOUR),
+                    })),
+                })),
+            })),
+            ..opus(wire::ClaudeSnapshot::default(), None)
+        },
     );
-    let everything = session(
-        Kind::Claude,
-        opus(
-            wire::ClaudeSnapshot {
-                usage: Some(claude_usage),
-                ..Default::default()
-            },
-            Some(jobs.clone()),
-        ),
-    );
-    let codex = session(
-        Kind::Codex,
-        running(
-            ("gpt-5.5", "GPT-5.5"),
-            None,
-            None,
-            None,
-            wire::CodexSnapshot {
-                approval_policy: Some("on-request".into()),
-                usage: Some(codex_usage),
-                ..Default::default()
-            }
-            .encode_to_vec(),
-        ),
-    );
-    let overview = scene(&everything, Some(&changed));
+    let overview = scene(&changes, Some(&changed));
     let mut reading = scene(&changes, None);
     reading.view.file = Some(opened_file());
     let goldens = vec![
@@ -3312,14 +3239,9 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
             scene(&changes, Some(&changed)),
         ),
         (
-            "chat_usage_claude",
-            "A Claude chat near a usage limit, the overview listing every window with its name, how full it is, its state and when it resets: the 5-hour limit near, the weekly limit fine, and Fable's own weekly limit near.",
-            scene(&claude, None),
-        ),
-        (
-            "chat_usage_codex",
-            "A Codex chat near a usage limit, the overview listing its 5-hour limit near and its weekly limit fine, each with its fullness and reset time, and the credits left.",
-            scene(&codex, None),
+            "chat_limit_reached",
+            "A Claude chat whose last turn its account's limit stopped: the composer's edge says so and when the limit resets, in the warning ink, and the composer still takes a message. What is left of the account is the Usage screen's to say, so the overview open beside it lists nothing of it.",
+            scene(&stopped, None),
         ),
         (
             "chat_file",

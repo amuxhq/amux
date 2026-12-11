@@ -1,6 +1,6 @@
 ## 0 initial
 snapshot capabilities stops_job resumable sends_now images forks
-snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? usage=? servers=[]
+snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? servers=[]
 ## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"result\":{\"codexHome\":\"<MACHINE_PATH>\",\"pla…
 effect write "{\"method\":\"initialized\"}"
 effect write "{\"id\":\"agent-thread\",\"method\":\"thread/start\",\"params\":{}}"
@@ -10,31 +10,31 @@ effect write "{\"id\":\"amux-models-1\",\"method\":\"model/list\",\"params\":{}}
 effect write "{\"id\":\"amux-skills\",\"method\":\"skills/list\",\"params\":{}}"
 item boundary:1 boundary final at=1793447747286 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=gpt-6.1-sol effort=? permission=read-only mode=?
-snapshot IDLE queue=[] working_on=- at=1793447747286 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1793447747286 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[]
 ## 7 recorded 6: fact Rpc method=mcpServer/startupStatus/updated
-snapshot IDLE queue=[] working_on=- at=1793447747286 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING]
+snapshot IDLE queue=[] working_on=- at=1793447747286 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING]
 ## 8 recorded 7: fact Rpc method=mcpServer/startupStatus/updated
-snapshot IDLE queue=[] working_on=- at=1793447747286 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_STARTING]
+snapshot IDLE queue=[] working_on=- at=1793447747286 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_STARTING]
 ## 10 recorded 9: fact Rpc "{\"id\":\"amux-models-1\",\"result\":{\"data\":[{\"additionalSpeedTiers\":[\"fa…
 effect catalogue 0efddc01 models=[*gpt-6.1-sol{low*/medium/high/xhigh/max/ultra},gpt-6-astra{low/medium*/high/xhigh/max/ultra},gpt-6.1-terra{low*/medium/high/xhigh/max/ultra},gpt-6-sol{low/medium*/high/xhigh/max/ultra},gpt-6-luna{low/medium*/high/xhigh/max},gpt-5.6-sol{low*/medium/high/xhigh/max/ultra},gpt-5.6-terra{low/medium*/high/xhigh/max/ultra},gpt-5.6-luna{low/medium*/high/xhigh/max}] commands=5 permissions=[read-only,default,auto,full-access] modes=[default,plan{plans else=default}]
 snapshot catalogue 0efddc01
-snapshot IDLE queue=[] working_on=- at=1793447747288 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_STARTING]
+snapshot IDLE queue=[] working_on=- at=1793447747288 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_STARTING]
 ## 12 recorded 11: fact Rpc "{\"id\":\"amux-skills\",\"result\":{\"data\":[{\"cwd\":\"<MACHINE_PATH>\",\"err…
 effect catalogue 94dba4f4 models=[*gpt-6.1-sol{low*/medium/high/xhigh/max/ultra},gpt-6-astra{low/medium*/high/xhigh/max/ultra},gpt-6.1-terra{low*/medium/high/xhigh/max/ultra},gpt-6-sol{low/medium*/high/xhigh/max/ultra},gpt-6-luna{low/medium*/high/xhigh/max},gpt-5.6-sol{low*/medium/high/xhigh/max/ultra},gpt-5.6-terra{low/medium*/high/xhigh/max/ultra},gpt-5.6-luna{low/medium*/high/xhigh/max}] commands=5 skills=11 permissions=[read-only,default,auto,full-access] modes=[default,plan{plans else=default}]
 snapshot catalogue 94dba4f4
-snapshot IDLE queue=[] working_on=- at=1793447747289 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_STARTING]
+snapshot IDLE queue=[] working_on=- at=1793447747289 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_STARTING]
 ## 14 recorded 13: fact Rpc method=mcpServer/startupStatus/updated
-snapshot IDLE queue=[] working_on=- at=1793447747290 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1793447747290 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 ## 19 recorded 18: input 0x13038aef24d24324b20ea3385966b63a
 effect reply 0x13038aef24d24324b20ea3385966b63a accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"13038aef24d24324b20ea3385966b63a\",\"input\":[{\"text\":\"Run these three shell commands separately, one tool call each: `cat config.txt`, `ls`, and `grep -n VALUE config.txt`. Then reply DONE.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191d0-dec6-7c40-9a76-630022314498\"}}"
 item prompt:13038aef24d24324b20ea3385966b63a prompt final input=0x13038aef24d24324b20ea3385966b63a at=1793447747328 text="Run these three shell commands separately, one tool call each: `cat config.txt`, `ls`, and `grep -n VALUE config.txt`. Then reply DONE." turn=1
-snapshot WORKING queue=[] working_on=- at=1793447747328 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793447747328 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 turn 1 open at=1793447747328 opened_by=[prompt:13038aef24d24324b20ea3385966b63a]
 ## 26 recorded 25: fact Rpc method=account/updated
-snapshot WORKING queue=[] working_on=- at=1793447747682 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793447747682 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 ## 29 recorded 28: fact Rpc method=mcpServer/startupStatus/updated
-snapshot WORKING queue=[] working_on=- at=1793447747856 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793447747856 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 35 recorded 34: fact Rpc method=item/started
 item msg_055a36b02660a1c6016ae5d745b7388191a028d7cd220635a0 working_note open at=1793447749722 text="" turn=1
 ## 37 recorded 36: fact Rpc method=item/agentMessage/delta
@@ -60,9 +60,8 @@ item exec-8cf92672-f662-4d36-8e26-d5dbe1de89c5 work open at=1793447750037 text="
 ## 50 recorded 49: fact Rpc method=item/completed
 item exec-8cf92672-f662-4d36-8e26-d5dbe1de89c5 work final at=1793447750037 text="VALUE=1\n" command "cat config.txt" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED read started=1793447750037 ended=1793447750037 turn=1
 ## 52 recorded 51: fact Rpc method=thread/tokenUsage/updated
-snapshot WORKING queue=[] working_on=- at=1793447750041 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15370/475000 plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-## 53 recorded 52: fact Rpc method=account/rateLimits/updated
-snapshot WORKING queue=[] working_on=- at=1793447750041 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15370/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793447750041 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15370/475000 plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+usage at=1793447750041 account=? spent gpt-6.1-sol in=3038 read=12288 write=0 out=44 thought=0
 ## 55 recorded 54: fact Rpc method=item/started
 item exec-9c17d222-cea1-43cf-8e39-cde02e77353b work open at=1793447751284 text="" command "ls" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING list turn=1
 ## 57 recorded 56: fact Rpc method=item/completed
@@ -79,6 +78,7 @@ append msg_055a36b02660a1c6016ae5d749c2448191b0a301f6d562d2b8 "DONE"
 item msg_055a36b02660a1c6016ae5d749c2448191b0a301f6d562d2b8 message final at=1793447753770 text="DONE" turn=1
 ## 78 recorded 77: fact Rpc method=turn/completed
 snapshot said "DONE"
-snapshot IDLE queue=[] working_on=- at=1793447753855 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15616/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1793447753855 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15616/475000 plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+usage at=1793447753855 account=? worked=6522ms
 turn 1 ended completed at=1793447753855 started=1793447747328 opened_by=[prompt:13038aef24d24324b20ea3385966b63a] steers=[] answer=[msg_055a36b02660a1c6016ae5d749c2448191b0a301f6d562d2b8] measured=6522
 report 1

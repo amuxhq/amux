@@ -8,7 +8,6 @@ use prost::Message;
 use wire::{
     BackgroundJobs, ClaudeAsk, ClaudeItem, ClaudeSnapshot, ClaudeTask, CodexAsk, CodexItem,
     CodexSnapshot, ContextMeter, Kind, OfferedCommand, OfferedModel, SignIn, TaskList, ToolServer,
-    UsageState,
 };
 
 /// A decoded item body. `Undecodable` covers an empty or unreadable body and
@@ -551,32 +550,10 @@ pub struct AgentState {
     pub tasks: TaskList,
     pub context: ContextMeter,
     pub active_tasks: Vec<ClaudeTask>,
-    /// Each provider's usage limits in its own terms.
-    pub usage: Usage,
     pub servers: Vec<ToolServer>,
     pub sign_in: SignIn,
     pub background: BackgroundJobs,
     pub provider_session: Option<String>,
-}
-
-/// An agent's usage limits as its provider names them.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub enum Usage {
-    #[default]
-    Unknown,
-    Claude(wire::ClaudeUsage),
-    Codex(wire::CodexUsage),
-}
-
-impl Usage {
-    /// Whether the agent can work at all.
-    pub fn state(&self) -> UsageState {
-        match self {
-            Usage::Unknown => UsageState::Unspecified,
-            Usage::Claude(usage) => usage.state(),
-            Usage::Codex(usage) => usage.state(),
-        }
-    }
 }
 
 /// The kind an envelope names, when it is one this build knows.
@@ -604,7 +581,6 @@ pub fn decode_snapshot(kind: Kind, body: &[u8]) -> AgentState {
             state.asks = snapshot.asks.into_iter().map(OpenAsk::Claude).collect();
             state.tasks = snapshot.tasks.unwrap_or_default();
             state.active_tasks = snapshot.active_tasks;
-            state.usage = snapshot.usage.map_or(Usage::Unknown, Usage::Claude);
         }
         Kind::Codex => {
             let Ok(snapshot) = CodexSnapshot::decode(body) else {
@@ -613,7 +589,6 @@ pub fn decode_snapshot(kind: Kind, body: &[u8]) -> AgentState {
             state.asks = snapshot.asks.into_iter().map(OpenAsk::Codex).collect();
             state.tasks = snapshot.plan.unwrap_or_default();
             state.approval_policy = snapshot.approval_policy;
-            state.usage = snapshot.usage.map_or(Usage::Unknown, Usage::Codex);
         }
         Kind::Acp => {
             let Ok(snapshot) = wire::AcpSnapshot::decode(body) else {

@@ -38,6 +38,7 @@ mod outbox;
 mod outside;
 mod peer_calls;
 mod plain_paths;
+mod prices;
 mod profile_admin;
 mod profiles;
 mod reach;
@@ -61,6 +62,7 @@ mod suggestions;
 pub mod supervisor;
 mod telemetry;
 mod terminals;
+mod usage;
 mod window;
 mod workspaces;
 

@@ -31,6 +31,7 @@ _DRIVING_SOURCES = glob(["Amux/Debug/*.swift"]) + [
     _PACKAGES + "AmuxCore:MarkdownFixtures.swift",
     _PACKAGES + "AmuxCore:StillTerminal.swift",
     _PACKAGES + "AmuxCore:TerminalStills.swift",
+    _PACKAGES + "AmuxCore:UsageFixtures.swift",
 ]
 
 swift_library(

@@ -79,6 +79,7 @@ import sh.amux.uiview.LiveRow
 import sh.amux.uiview.AskDraft
 import sh.amux.uiview.AskMode
 import sh.amux.uiview.QuestionDraftItem
+import sh.amux.features.RedeemCard
 import sh.amux.features.RenameAgentCard
 import sh.amux.features.ReportDeliveryUi
 import sh.amux.features.ReportMarkUi
@@ -92,9 +93,11 @@ import sh.amux.features.SettingsScreen
 import sh.amux.features.SettingsScreenState
 import sh.amux.features.StaticChatRowSource
 import sh.amux.features.StoreFailureScreen
+import sh.amux.features.UsageScreen
 import sh.amux.shell.ShellFrame
 import sh.amux.shell.Tab
 import sh.amux.uistate.ActivityKind
+import sh.amux.uiview.ActivityRange
 import sh.amux.uiview.AskBody
 import sh.amux.uiview.AskCard
 import sh.amux.uiview.CardState
@@ -1164,6 +1167,78 @@ object Stories {
             PairingSheetState(phase = PairingPhaseUi.Trusted(name = "laptop"), machine = F.nearbyLaptop, nowMs = NOW_MS),
         ),
 
+        // --- Usage ---------------------------------------------------------
+        Story(
+            id = "usage.overview",
+            area = "Usage",
+            title = "Usage",
+            description = "Codex nearly out, an API key with no limits, a week of activity, and a device that did not answer.",
+            height = 1_760.dp,
+        ) {
+            UsageScreen(page = UsageFixtures.page(UsageFixtures.nearlyOut, missing = listOf("garage-pi")), onAction = {})
+        },
+        Story(
+            id = "usage.account",
+            area = "Usage",
+            title = "One account's usage",
+            description = "Codex's windows with their pace, its resets to redeem, and the agents that used it, one deleted.",
+            height = 1_480.dp,
+        ) {
+            UsageScreen(
+                page = UsageFixtures.page(UsageFixtures.nearlyOut, ActivityRange.MONTH),
+                account = UsageFixtures.CODEX,
+                onAction = {},
+            )
+        },
+        Story(
+            id = "usage.redeem",
+            area = "Usage",
+            title = "Redeeming a reset",
+            description = "The question asked before a reset is redeemed, which cannot be undone.",
+        ) {
+            val page = UsageFixtures.page(UsageFixtures.nearlyOut, ActivityRange.MONTH)
+            DialogStoryFrame(
+                background = { UsageScreen(page = page, account = UsageFixtures.CODEX, onAction = {}) },
+            ) {
+                RedeemCard(account = page.account(UsageFixtures.CODEX)!!, onConfirm = {}, onDismiss = {})
+            }
+        },
+        Story(
+            id = "usage.today",
+            area = "Usage",
+            title = "Today, by the hour",
+            description = "Activity by hour, with the hours to come empty.",
+            height = 1_500.dp,
+        ) {
+            UsageScreen(page = UsageFixtures.page(UsageFixtures.fine, ActivityRange.TODAY), onAction = {})
+        },
+        Story(
+            id = "usage.no-limits",
+            area = "Usage",
+            title = "Usage without a subscription",
+            description = "Accounts paid by use: no level to show, and what they used all the same.",
+            height = 1_300.dp,
+        ) {
+            UsageScreen(page = UsageFixtures.page(UsageFixtures.noLimits), onAction = {})
+        },
+        Story(
+            id = "usage.blocked",
+            area = "Usage",
+            title = "Usage with a limit reached",
+            description = "Claude's five hours used up, and when they start again.",
+        ) {
+            UsageScreen(page = UsageFixtures.page(UsageFixtures.blocked), onAction = {})
+        },
+        Story(
+            id = "usage.large-text",
+            area = "Usage",
+            title = "Usage at the largest text",
+            description = "The same page with nothing cut off at Android's largest text size.",
+            fontScale = LARGEST_FONT_SCALE,
+            height = 2_600.dp,
+        ) {
+            UsageScreen(page = UsageFixtures.page(UsageFixtures.nearlyOut), onAction = {})
+        },
         // --- Settings ------------------------------------------------------
         Story(
             id = "settings.signed-in",

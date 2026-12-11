@@ -102,6 +102,7 @@ item tool:c2 tool final at=1800000000000 text="" EDIT SUCCEEDED "Write notes.md"
 ## 26 fact {"channel":"rpc","json":{"id":"amux-prompt-7034","jsonrpc":"2.0","result":{"stopReason":"max_tokens","usage":{"inputTokens":6,"outputTokens":4,"totalTokens":10}}}}
 item notice:6 notice final at=1800000000000 text="The turn reached the model's token limit." MAX_TOKENS WARNING - turn=4
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=1200/200000 plan=[1:TASK_LIST_STATUS_IN_PROGRESS:"Run the tests",2:TASK_LIST_STATUS_PENDING:"Report"]
+usage at=1800000000000 account=? spent  in=6 read=0 write=0 out=4 thought=0
 turn 4 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7034] steers=[] answer=[]
 report 4
 ## 27 fact {"channel":"rpc","json":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"session_info_update","title":"Test check"}}}}

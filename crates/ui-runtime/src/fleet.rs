@@ -538,6 +538,10 @@ impl Fleet {
         Ok(Fleet { inner, pump })
     }
 
+    pub(crate) fn clock(&self) -> &dyn Clock {
+        &*self.inner.clock
+    }
+
     pub fn state(&self) -> FleetGuard<'_> {
         FleetGuard(self.inner.model())
     }
@@ -686,6 +690,10 @@ impl Fleet {
         }
         let wanted = (wanted > 0).then(|| u32::try_from(wanted).unwrap_or(u32::MAX));
         Ok((session, wanted))
+    }
+
+    pub(crate) fn client(&self) -> &Client {
+        &self.inner.client
     }
 
     /// Keeps the composer's draft for an agent with this machine's daemon,

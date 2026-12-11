@@ -64,7 +64,6 @@ object AskReviewTags {
     const val OVERVIEW_STOP_DIALOG: String = "chat.overview.stop.dialog"
     const val OVERVIEW_STOP_CONFIRM: String = "chat.overview.stop"
     const val OVERVIEW_STOP_CANCEL: String = "chat.overview.stop-cancel"
-    const val OVERVIEW_USAGE: String = "chat.overview.usage"
     const val OVERVIEW_CONTEXT: String = "chat.overview.context"
     const val OVERVIEW_REVIEW: String = "chat.overview.review"
     const val OVERVIEW_CHANGES_LOADING: String = "chat.overview.changes.loading"
@@ -75,7 +74,6 @@ object AskReviewTags {
     fun overviewJob(index: Int): String = "chat.overview.job.$index"
     fun overviewJobStop(index: Int): String = "chat.overview.job.$index.stop"
     fun overviewServer(name: String): String = "chat.overview.server.$name"
-    fun overviewUsageWindow(index: Int): String = "chat.overview.usage.$index"
     fun overviewFile(path: String): String = "chat.overview.file.$path"
 
     // Chat settings

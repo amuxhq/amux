@@ -9,7 +9,7 @@
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4929), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 msg_0f244491af0e524f016ae5d7430de08191bc71ba9bf938d88c Prose { text: [Text("FIRST_NOTE")], streaming: false, working_note: true }
      4 msg_0f244491af0e524f016ae5d7430de881919abdb43b08ab7593 Prose { text: [Text("SECOND_ANSWER")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 15339, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low

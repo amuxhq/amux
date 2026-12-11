@@ -58,6 +58,7 @@ On home:
 | `x` | Settle the agent, asking first if that would cut work short or end a conversation that can't be resumed; on a settled agent, delete it, asking first |
 | `p` | Pin or unpin the agent |
 | `h` | Your devices, and how each one is reached: `direct`, `relayed` or `ssh`, or `away` or `offline` |
+| `u` | [Usage](usage.md): what's left of your limits, and what your agents used |
 | `,` | Settings |
 | `b` | Report a problem |
 | `q` | Leave for the shell. Your agents keep running. |

@@ -20,6 +20,7 @@ use wire::{
 
 use crate::checks::{self, Watch};
 use crate::subagent::{Native, Subagent, subagent_id};
+use crate::usage::Usage;
 use crate::{Effect, Stepped, reply, serde_pb};
 
 /// An open ask as the shared list needs to see it. Implemented by the
@@ -883,6 +884,8 @@ pub struct Shared<A: OpenAsk> {
     /// it.
     #[serde(skip)]
     accepted: Vec<Vec<u8>>,
+    #[serde(default)]
+    usage: Usage,
     working_on: Option<String>,
     /// What a person reads the agent as, when it is not the name.
     title: Option<String>,
@@ -1081,6 +1084,7 @@ impl<A: OpenAsk> Shared<A> {
             pending_messages: BTreeSet::new(),
             taken_messages: BTreeSet::new(),
             accepted: Vec::new(),
+            usage: Usage::default(),
             working_on: None,
             title: spec.title.clone(),
             said: None,
@@ -1241,12 +1245,14 @@ impl<A: OpenAsk> Shared<A> {
         }
     }
 
-    /// Moves the turn records the step wrote into it: the agent's own, and
+    /// Moves what the step learned of the account and the turn records it
+    /// wrote into it: the agent's own, and
     /// a subagent's that was not written with its part (the end of a run
     /// its incarnation never ended). An item of a turn that ended here is
     /// final by the step's end.
     fn flush_turns(&mut self, emit: &mut Emit) {
         emit.step.accepted.append(&mut self.accepted);
+        emit.step.usage = self.usage.take(self.now_ms);
         let (records, ending) = self.turn.take_records();
         emit.step.turns.extend(records);
         if let Some(key) = ending.iter().find(|key| self.open_items.contains_key(*key)) {
@@ -2262,6 +2268,16 @@ impl<A: OpenAsk> Shared<A> {
         }
     }
 
+    /// The provider account the agent works on, and what it used of it.
+    pub fn usage(&mut self) -> &mut Usage {
+        &mut self.usage
+    }
+
+    /// When the limits the provider stated as spent are over.
+    pub fn blocked_until(&self) -> Option<i64> {
+        self.usage.blocked_until()
+    }
+
     pub fn turn(&self) -> Option<&OpenTurn> {
         self.turn.current()
     }
@@ -2304,7 +2320,10 @@ impl<A: OpenAsk> Shared<A> {
         detail: Option<String>,
         exit: Option<wire::IncarnationEnd>,
     ) -> Option<wire::Turn> {
+        let measured = self.turn.current().and_then(|turn| turn.measured_ms);
         let (turn, record) = self.turn.end(self.now_ms, outcome, detail, exit)?;
+        let ran = self.now_ms.saturating_sub(record.started_at_ms).max(0) as u64;
+        self.usage.worked(measured.unwrap_or(ran));
         opener_first(&mut self.watch, &turn);
         Some(record)
     }
@@ -2703,41 +2722,6 @@ pub fn sent_message(arguments_json: &[u8], outcome: SendOutcome<'_>) -> (String,
     (field("text"), body)
 }
 
-/// A usage state as goldens print it: `?` while unknown, else its name.
-pub(crate) fn describe_usage_state(state: i32) -> &'static str {
-    match wire::UsageState::try_from(state).unwrap_or_default() {
-        wire::UsageState::Unspecified => "?",
-        wire::UsageState::Ok => "ok",
-        wire::UsageState::NearLimit => "near",
-        wire::UsageState::Blocked => "blocked",
-    }
-}
-
-/// One usage window as goldens print it: its limit, with the one model a
-/// weekly window belongs to when it belongs to one, then its use and its
-/// state. `unnamed` labels a length this build has no word for, from what
-/// the provider said of it.
-pub(crate) fn describe_usage_window(
-    limit: wire::Limit,
-    model: Option<&str>,
-    unnamed: impl FnOnce() -> String,
-    meter: Option<wire::UsageMeter>,
-) -> String {
-    let label = match (limit, model) {
-        (wire::Limit::FiveHour, _) => "5h".to_owned(),
-        (wire::Limit::Weekly, None) => "7d".to_owned(),
-        (wire::Limit::Weekly, Some(model)) => format!("7d/{model}"),
-        (wire::Limit::Unspecified, _) => unnamed(),
-    };
-    let meter = meter.unwrap_or_default();
-    let used = if meter.used_unknown {
-        "?".to_owned()
-    } else {
-        format!("{:.0}", meter.used_percent)
-    };
-    format!(" {label}:{used}%({})", describe_usage_state(meter.state))
-}
-
 /// Tool servers as goldens print them: each name and its status, in
 /// brackets.
 pub(crate) fn describe_servers(servers: &[wire::ToolServer]) -> String {
@@ -3069,40 +3053,6 @@ pub fn model_name(
         Some(entry) => entry.display_name.clone(),
         None => tidy(model),
     })
-}
-
-/// A model id's parts read as a name: version numbers join with dots ("4",
-/// "1" reads "4.1"), an o-series name stays as written, other words are
-/// capitalised. `words` holds what the kind already named.
-pub fn tidy_model_parts(id: &str, mut words: Vec<String>, parts: &[&str]) -> String {
-    let numeric = |part: &str| part.chars().all(|c| c.is_ascii_digit() || c == '.');
-    for part in parts {
-        match words.last_mut() {
-            Some(last)
-                if numeric(part) && last.chars().last().is_some_and(|c| c.is_ascii_digit()) =>
-            {
-                last.push('.');
-                last.push_str(part);
-            }
-            _ if part.starts_with('o') && part[1..].chars().all(|c| c.is_ascii_digit()) => {
-                words.push((*part).to_owned())
-            }
-            _ => words.push(capitalised(part)),
-        }
-    }
-    if words.is_empty() {
-        id.to_owned()
-    } else {
-        words.join(" ")
-    }
-}
-
-fn capitalised(word: &str) -> String {
-    let mut chars = word.chars();
-    match chars.next() {
-        Some(first) => first.to_ascii_uppercase().to_string() + chars.as_str(),
-        None => String::new(),
-    }
 }
 
 /// What a provider subagent's chat can do: answer its asks, and stop it

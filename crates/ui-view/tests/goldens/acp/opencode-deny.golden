@@ -21,7 +21,7 @@
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2978), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 thought:1 Thinking { text: "The user asks to run a shell command. There's a mention of \"acp-live-opencode-deny\" in the path. This is likely a test of permission denial. I should attempt the command once. If denied, just say so.\n\nLet me try.", open: false, duration_ms: Some(2329) }
      4 tool:call_26302b0e27ac4f0ab157430a Command { command: "./amux-make-file.sh amux-shell-denied.txt", description: "", state: Denied, exit_code: None, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(27) } run[..tool:call_26302b0e27ac4f0ab157430a x1 recent=0] decision=Decision { outcome: Denied, granted: None, note: None }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 12946, window_tokens: Some(200000), percent: Some(6), near_full: false }) sign-in None
 == settings
   model  opencode/beam-free "OpenCode/Beam Free" efforts=[low,high,max,default]

@@ -75,8 +75,6 @@ import sh.amux.uiview.Overview
 import sh.amux.uiview.ServerView
 import sh.amux.uiview.TaskMark
 import sh.amux.uiview.TasksView
-import sh.amux.wire.UsageState
-import sh.amux.uiview.UsageView
 import sh.amux.words.ChatWords
 import java.time.Instant
 
@@ -191,11 +189,6 @@ fun AgentPageContent(
 
         if (overview != null && overview.failedServers.isNotEmpty()) {
             OverviewFailedServersSection(servers = overview.failedServers)
-        }
-
-        val usage = overview?.usageNearLimit
-        if (usage != null) {
-            OverviewUsageSection(usage = usage, now = now)
         }
 
         // Context is said only while it is worth saying: near its end the
@@ -564,79 +557,6 @@ private fun OverviewFailedServersSection(servers: List<ServerView>) {
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun OverviewUsageSection(
-    usage: UsageView,
-    now: Instant,
-) {
-    val colors = AmuxTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(AskReviewTags.OVERVIEW_USAGE),
-        verticalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
-    ) {
-        AmuxSectionHeader(
-            title = stringResource(R.string.overview_section_usage),
-            trailing = stringResource(
-                if (usage.blocked) R.string.overview_usage_blocked else R.string.overview_usage_near_limit,
-            ),
-        )
-        usage.windows.forEachIndexed { index, window ->
-            val label = ChatWords.usageLabel(window.label)
-            val detail = ChatWords.usageDetail(window, now = now)
-            // A reached limit is a failure and takes the accent; one near
-            // its limit reads in ink; the rest stay muted.
-            val rowColor = when (window.state) {
-                UsageState.BLOCKED -> colors.accent
-                UsageState.NEAR_LIMIT -> colors.ink
-                else -> colors.inkMuted
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics(mergeDescendants = true) {}
-                    .padding(horizontal = Space.margin)
-                    .testTag(AskReviewTags.overviewUsageWindow(index)),
-                verticalArrangement = Arrangement.spacedBy(Space.xxs),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = label,
-                        style = AmuxTheme.typography.body,
-                        color = rowColor,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = ChatWords.used(window),
-                        style = AmuxTheme.typography.body,
-                        color = rowColor,
-                    )
-                }
-                if (detail != null) {
-                    Text(
-                        text = detail,
-                        style = AmuxTheme.typography.caption,
-                        color = colors.inkFaint,
-                    )
-                }
-            }
-        }
-        val credits = usage.credits
-        if (!credits.isNullOrEmpty()) {
-            Text(
-                text = stringResource(R.string.overview_usage_credits, credits),
-                style = AmuxTheme.typography.caption,
-                color = colors.inkFaint,
-                modifier = Modifier.padding(horizontal = Space.margin),
-            )
         }
     }
 }

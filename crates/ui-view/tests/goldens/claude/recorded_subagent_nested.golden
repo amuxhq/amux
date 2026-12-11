@@ -40,7 +40,7 @@
      3 msg_011Ch5dY1qFDH2ob26VhGXoN:0 Thinking { text: "", open: false, duration_ms: Some(1734) }
      4 toolu_01HduYPqwHzevgFBrqoruVQE [opens=sub-61910d8a] Subagent { description: "Run ls and nested read of b.txt", continued: false, background: false, state: Succeeded, answer: "**1. `ls` output (step 1):**\n```\nb.txt\n```\n\n**2. Nested subagent's report of b.txt (step 2):**\n```\nThe file `<MACHINE_PATH> contains:\n\n```\nbeta\n```\n\nThe Read tool shows a second line numbered 2 that is empty…
      5 msg_011Ch5dZ1erxb2W6iyCntXum:0 Prose { text: [Text("Done: The `ls` output was `b.txt`. The nested subagent read b.txt and reported its contents as `beta`, followed by a newline.")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 21580, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
@@ -127,7 +127,7 @@
      4 toolu_01KGJc1Exfcon9fTEKR8HBFk [opens=sub-24d2107a] Subagent { description: "Read b.txt verbatim", continued: false, background: false, state: Succeeded, answer: "The file `<MACHINE_PATH> contains:\n\n```\nbeta\n```\n\nThe Read tool shows a second line numbered 2 that is empty, so the file is `beta` followed by a newline.", duration_ms: Some(4106) }
      5 msg_011Ch5dYp9Yr45BHPhHyDQ4u:0 Thinking { text: "", open: false, duration_ms: Some(6216) }
      6 msg_011Ch5dYp9Yr45BHPhHyDQ4u:1 Prose { text: [Text("**1. `ls` output (step 1):**\n```\nb.txt\n```\n\n**2. Nested subagent's report of b.txt (step 2):**\n```\nThe file `<MACHINE_PATH> contains:\n\n```\nbeta\n```\n\nThe Read tool shows a second line numbered 2 that is empty, so the file is `beta` followed by a newline.\n```")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0
 == agent sub-24d2107a "Read b.txt verbatim"
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
@@ -137,5 +137,5 @@
      2 toolu_01LB2QHiAyHdLgVpCMrxUqrk Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[..toolu_01LB2QHiAyHdLgVpCMrxUqrk x1 recent=0]
      3 msg_011Ch5dYeV8WtfVU2zp2Zr21:0 Thinking { text: "", open: false, duration_ms: Some(2056) }
      4 msg_011Ch5dYeV8WtfVU2zp2Zr21:1 Prose { text: [Text("The file `<MACHINE_PATH> contains:\n\n```\nbeta\n```\n\nThe Read tool shows a second line numbered 2 that is empty, so the file is `beta` followed by a newline.")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0

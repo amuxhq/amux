@@ -15,7 +15,7 @@
      4 exec-7885f783-3150-41fe-8f91-81bcff3c1e54 Command { command: "curl -sI https://example.com", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: ["HTTP/2 200 ", "date: Sat, 31 Oct 2026 11:57:22 GMT", "content-type: text/html; charset=utf-8", "server: cloudflare", "last-modified: Sat, 24 Oct 2026 11:34:40 GMT", "allow: GET, HEAD", "accept-ranges: bytes", …
      5 review:9c47dc8f-be63-4075-8c2c-535253234ab0 AutoReview { status: Approved, status_word: "approved", risk: "low", rationale: "Auto-review returned a low-risk allow decision.", subject: "exec-7885f783-3150-41fe-8f91-81bcff3c1e54" }
      6 msg_09ec161390ef28f8016ae5d7a492f48191be9002c539a8d6d6 Prose { text: [Text("HTTP/2 200")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 15125, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low

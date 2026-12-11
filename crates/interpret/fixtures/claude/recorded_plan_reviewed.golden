@@ -1,27 +1,28 @@
 ## 0 initial
 snapshot capabilities stops_job resumable sends_now images passes_unknown_commands forks
-snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 2 recorded 1: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
 effect catalogue 91498aca models=[opus{low/medium/high/xhigh/max},*fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto] modes=[default,plan{plans holds after=acceptEdits else=default}]
 snapshot catalogue 91498aca
-snapshot IDLE queue=[] working_on=- at=1793424643662 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1793424643662 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
+usage at=1793424643662 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>"
 ## 4 recorded 3: fact Stream type=control_response
 snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
-snapshot IDLE queue=[] working_on=- at=1793424643673 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1793424643673 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 6 recorded 5: input 0xd34bc8e58e534de6b91e10859b86b9cb
 effect reply 0xd34bc8e58e534de6b91e10859b86b9cb accepted
 effect user d34bc8e5-8e53-4de6-b91e-10859b86b9cb "Plan changing README.md's only line from CURRENT to UPDATED. It is a one-step plan: do not ask me anything, and put the plan to me for approval with the ExitPlanMode tool."
 item boundary:1 boundary final at=1793424643705 text="" BOUNDARY_KIND_STARTED
 item d34bc8e5-8e53-4de6-b91e-10859b86b9cb prompt final input=0xd34bc8e58e534de6b91e10859b86b9cb at=1793424643705 text="Plan changing README.md's only line from CURRENT to UPDATED. It is a one-step plan: do not ask me anything, and put the plan to me for approval with the ExitPlanMode tool." turn=1
-snapshot WORKING queue=[] working_on=- at=1793424643705 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot WORKING queue=[] working_on=- at=1793424643705 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 turn 1 open at=1793424643705 opened_by=[d34bc8e5-8e53-4de6-b91e-10859b86b9cb]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=82e1ef47-cf37-44b0-a485-7ac74bfce024
 item boundary:1 boundary final at=1793424643858 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
-snapshot WORKING queue=[] working_on=- at=1793424643858 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793424643858 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 17 recorded 16: fact Stream type=stream_event uuid=95eaf50a-cf80-4983-bcc0-43e4c84571c0
-snapshot WORKING queue=[] working_on=- at=1793424644815 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20417/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793424644815 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20417/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 18 recorded 17: fact Stream type=stream_event uuid=5c0fd1cf-a590-453e-a762-a3de02d71d74
 item msg_011CgZmNTVdRrfsTx8Vm6zmD:0 thinking open at=1793424644815 text="" turn=1
 ## 21 recorded 20: fact Stream type=stream_event uuid=910c2767-89a1-40f4-b02a-936543aaa197
@@ -42,8 +43,6 @@ item toolu_012KYqtfJKNPGJYRB9FLeSXs tool final at=1793424646011 text="" Read TOO
 item toolu_01Wyp6nxT4yEUVQwUL9xgrSs tool final at=1793424646294 text="" ToolSearch TOOL_STATE_RUNNING search input="{\"max_results\":1,\"query\":\"select:ExitPlanMode\"}" turn=1
 ## 64 recorded 63: fact Stream type=user uuid=caae97c4-6d32-4dfb-bd96-578aee293fa9
 item toolu_01Wyp6nxT4yEUVQwUL9xgrSs tool final at=1793424646294 text="" ToolSearch TOOL_STATE_SUCCEEDED search ended=1793424646386 input="{\"max_results\":1,\"query\":\"select:ExitPlanMode\"}" turn=1
-## 69 recorded 68: fact Stream type=rate_limit_event uuid=81a4f42d-01c3-42bf-81f1-b6e73f1edb7c
-snapshot WORKING queue=[] working_on=- at=1793424646394 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20417/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 74 recorded 73: fact Stream type=stream_event uuid=7a898e08-504b-4395-a317-4aa7c540631d
 item msg_011CgZmNeKjqDbRTP4uCxXhS:0 thinking open at=1793424647158 text="" turn=1
 ## 77 recorded 76: fact Stream type=stream_event uuid=ba84291c-371e-41a1-bc4e-45a9e4ebd9f4
@@ -144,7 +143,7 @@ item toolu_014Sn8qWLyJQDgHsDxKvVpEB tool final at=1793424652043 text="" EnterPla
 item toolu_014Sn8qWLyJQDgHsDxKvVpEB tool final at=1793424652043 text="" EnterPlanMode TOOL_STATE_RUNNING input="{}" turn=1
 ## 213 recorded 212: fact Stream type=system subtype=status uuid=2200de31-9b54-475f-bd95-293b803209b4
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=plan
-snapshot WORKING queue=[] working_on=- at=1793424652066 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=24403/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793424652066 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=24403/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 215 recorded 214: fact Stream type=user uuid=4b3a8d50-9621-4bab-aa68-0dcf2f0fdddc
 item toolu_014Sn8qWLyJQDgHsDxKvVpEB tool final at=1793424652043 text="" EnterPlanMode TOOL_STATE_SUCCEEDED ended=1793424652073 input="{}" out="Entered plan mode. You should now focus on exploring the cod…" turn=1
 ## 224 recorded 223: fact Stream type=stream_event uuid=28f40d38-8b33-4310-85c5-84b4b65dd113
@@ -168,18 +167,18 @@ append msg_011CgZmP4dyjuaJ4V5Z7XXvq:0 "."
 ## 235 recorded 234: fact Stream type=assistant uuid=6ac95524-cc17-4d5a-9380-559028ad9323
 item msg_011CgZmP4dyjuaJ4V5Z7XXvq:0 message final at=1793424654395 text="The task is trivial and I've already read the file, so I'll skip the agents and write the plan file." turn=1
 snapshot settings model=claude-sonnet-5-5 effort=high permission=default mode=plan
-snapshot WORKING queue=[] working_on=- at=1793424654399 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=26689/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793424654399 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=26689/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 312 recorded 311: fact Stream type=assistant uuid=db29bab4-4654-42c1-95a4-2688e43ee778
 item toolu_01Eo5zemkpU6C1Gky4EY5tfo plan final at=1793424657099 text="# Plan: Update README.md\n\n## Context\n`<MACHINE_PATH> contains a single line, `CURRENT`. The request is to change it to `UPDATED`.\n\n## Step\n1. Edit `README.md`, replacing `CURRENT` on line 1 with `UPDATED`. The trailing newline stays as is.\n\n## Verification\nRe-read `README.md`. It should contain only `UPDATED`.\n\n(The directory is not a git repository, so there is no commit step.)\n" PLAN_VERDICT_UNDECIDED turn=1
 ## 314 recorded 313: fact Stream type=control_request
 snapshot said "The task is trivial and I've already read the file, so I'll skip the agents and write the plan file."
-snapshot NEEDS_YOU queue=[] working_on=- at=1793424657129 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[96440cef-2ca4-48b3-bb65-ed3f6a5f3a5e->toolu_01Eo5zemkpU6C1Gky4EY5tfo plan:[PLAN_CHOICE_START,PLAN_CHOICE_START_SWITCHING,PLAN_CHOICE_KEEP_PLANNING] switch=auto] context=27071/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot NEEDS_YOU queue=[] working_on=- at=1793424657129 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[96440cef-2ca4-48b3-bb65-ed3f6a5f3a5e->toolu_01Eo5zemkpU6C1Gky4EY5tfo plan:[PLAN_CHOICE_START,PLAN_CHOICE_START_SWITCHING,PLAN_CHOICE_KEEP_PLANNING] switch=auto] context=27071/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 notice ask 96440cef-2ca4-48b3-bb65-ed3f6a5f3a5e plan "Update README.md" why="" more=0
 ## 322 recorded 321: input stdin-4
 effect write "{\"response\":{\"request_id\":\"96440cef-2ca4-48b3-bb65-ed3f6a5f3a5e\",\"response\":{\"behavior\":\"deny\",\"interrupt\":false,\"message\":\"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\\nThe user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\\nAlso say why the change is needed, then put the plan to me again with ExitPlanMode.\"},\"subtype\":\"success\"},\"type\":\"control_response\"}"
 effect reply stdin-4 accepted
 item toolu_01Eo5zemkpU6C1Gky4EY5tfo plan final at=1793424657099 text="# Plan: Update README.md\n\n## Context\n`<MACHINE_PATH> contains a single line, `CURRENT`. The request is to change it to `UPDATED`.\n\n## Step\n1. Edit `README.md`, replacing `CURRENT` on line 1 with `UPDATED`. The trailing newline stays as is.\n\n## Verification\nRe-read `README.md`. It should contain only `UPDATED`.\n\n(The directory is not a git repository, so there is no commit step.)\n" PLAN_VERDICT_SENT_BACK note="The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\nAlso say why the change is needed, then put the plan to me again with ExitPlanMode." turn=1
-snapshot WORKING queue=[] working_on=- at=1793424657199 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=27071/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793424657199 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=27071/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 331 recorded 330: fact Stream type=stream_event uuid=8ed9fe29-305f-4626-8a7c-bb4807341abb
 item msg_011CgZmPSm1BWEJgWjKCQbvP:0 thinking open at=1793424658260 text="" turn=1
 ## 335 recorded 334: fact Stream type=stream_event uuid=b5be827a-b392-48b4-9e2f-61bc4645cef5
@@ -191,14 +190,14 @@ item msg_011CgZmPSm1BWEJgWjKCQbvP:0 thinking final at=1793424658260 text="" turn
 ## 462 recorded 461: fact Stream type=assistant uuid=638ba149-7eed-456d-9cb4-be004227313c
 item toolu_018BpaZgnASE7U4XRoKUNFMm plan final at=1793424662396 text="# Plan: Update README.md\n\n## Context\n`<MACHINE_PATH> contains a single line, `CURRENT`. The request is to change it to `UPDATED`.\n\n## Why the change is needed\nThe README's text is out of date relative to what the user wants it to say. Their stated goal is for its only line to read `UPDATED` instead of `CURRENT`. The user gave no further reason, so none is assumed. The change affects only this one file, which has no other content to keep consistent.\n\n## Step\n1. Edit `README.md`, replacing `CURRENT` on line 1 with `UPDATED`. The trailing newline stays as is.\n\n## Verification\nRe-read `README.md`. It should contain only `UPDATED`.\n\n(The directory is not a git repository, so there is no commit step.)\n" PLAN_VERDICT_UNDECIDED turn=1
 ## 464 recorded 463: fact Stream type=control_request
-snapshot NEEDS_YOU queue=[] working_on=- at=1793424662427 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[a58e342e-a1da-44b8-83d8-6c9e9cb6564c->toolu_018BpaZgnASE7U4XRoKUNFMm plan:[PLAN_CHOICE_START,PLAN_CHOICE_START_SWITCHING,PLAN_CHOICE_KEEP_PLANNING] switch=auto] context=27783/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot NEEDS_YOU queue=[] working_on=- at=1793424662427 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[a58e342e-a1da-44b8-83d8-6c9e9cb6564c->toolu_018BpaZgnASE7U4XRoKUNFMm plan:[PLAN_CHOICE_START,PLAN_CHOICE_START_SWITCHING,PLAN_CHOICE_KEEP_PLANNING] switch=auto] context=27783/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 notice ask a58e342e-a1da-44b8-83d8-6c9e9cb6564c plan "Update README.md" why="" more=0
 ## 470 recorded 469: input stdin-5
 effect write "{\"response\":{\"request_id\":\"a58e342e-a1da-44b8-83d8-6c9e9cb6564c\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"plan\":\"# Plan: Update README.md\\n\\n## Context\\n`<MACHINE_PATH> contains a single line, `CURRENT`. The request is to change it to `UPDATED`.\\n\\n## Why the change is needed\\nThe README's text is out of date relative to what the user wants it to say. Their stated goal is for its only line to read `UPDATED` instead of `CURRENT`. The user gave no further reason, so none is assumed. The change affects only this one file, which has no other content to keep consistent.\\n\\n## Step\\n1. Edit `README.md`, replacing `CURRENT` on line 1 with `UPDATED`. The trailing newline stays as is.\\n\\n## Verification\\nRe-read `README.md`. It should contain only `UPDATED`.\\n\\n(The directory is not a git repository, so there is no commit step.)\\n\",\"planFilePath\":\"<MACHINE_PATH>\"},\"updatedPermissions\":[{\"destination\":\"session\",\"mode\":\"auto\",\"type\":\"setMode\"}]},\"subtype\":\"success\"},\"type\":\"control_response\"}"
 effect reply stdin-5 accepted
 item toolu_018BpaZgnASE7U4XRoKUNFMm plan final at=1793424662396 text="# Plan: Update README.md\n\n## Context\n`<MACHINE_PATH> contains a single line, `CURRENT`. The request is to change it to `UPDATED`.\n\n## Why the change is needed\nThe README's text is out of date relative to what the user wants it to say. Their stated goal is for its only line to read `UPDATED` instead of `CURRENT`. The user gave no further reason, so none is assumed. The change affects only this one file, which has no other content to keep consistent.\n\n## Step\n1. Edit `README.md`, replacing `CURRENT` on line 1 with `UPDATED`. The trailing newline stays as is.\n\n## Verification\nRe-read `README.md`. It should contain only `UPDATED`.\n\n(The directory is not a git repository, so there is no commit step.)\n" PLAN_VERDICT_APPROVED_SWITCHING to=auto turn=1
 snapshot settings model=claude-sonnet-5-5 effort=high permission=auto mode=default
-snapshot WORKING queue=[] working_on=- at=1793424662473 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=27783/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793424662473 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=27783/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 482 recorded 481: fact Stream type=stream_event uuid=7aa77b1b-8d6f-491d-9e8e-03e5d5e757f0
 item msg_011CgZmPqAeRs4TX2sxsDAvR:0 thinking open at=1793424663751 text="" turn=1
 ## 485 recorded 484: fact Stream type=stream_event uuid=93c3e02b-7d84-4bf9-b297-4355d8e52d79
@@ -208,7 +207,7 @@ append msg_011CgZmPqAeRs4TX2sxsDAvR:0 ""
 ## 493 recorded 492: fact Stream type=assistant uuid=123d1f7c-bf93-40e3-9c7e-1ff9f0e2e44a
 item msg_011CgZmPqAeRs4TX2sxsDAvR:0 thinking final at=1793424663751 text="" turn=1
 snapshot settings model=claude-haiku-5-5 effort=high permission=auto mode=default
-snapshot WORKING queue=[] working_on=- at=1793424664250 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=28455/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793424664250 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=28455/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 496 recorded 495: fact Stream type=stream_event uuid=a31b547c-29e2-493e-bdf3-5b32ad43e421
 item toolu_01EQtDFgpker651TqbvM1M1U tool final at=1793424664251 text="" Edit TOOL_STATE_RUNNING input=edit:""x1 turn=1
 ## 518 recorded 517: fact Stream type=assistant uuid=ae0359ab-5fa2-4687-82d8-acfa07a9ec5d
@@ -293,6 +292,7 @@ append msg_011CgZmQ4DTgkZi2MaKWYPFt:0 "md`."
 item msg_011CgZmQ4DTgkZi2MaKWYPFt:0 message final at=1793424666360 text="I changed `README.md`'s only line from `CURRENT` to `UPDATED`. Re-reading the file shows `UPDATED` on line 1 and the empty line 2 unchanged. The directory is not a git repository, so there was nothing to commit.\n\nI wrote up the plan with the reason for the change, and you approved it through ExitPlanMode. The plan is saved at `<MACHINE_PATH>" turn=1
 ## 623 recorded 622: fact Stream type=result subtype=success uuid=bebcf830-d6f7-489f-b3a4-99c5594d2791
 snapshot said "I changed README.md's only line from CURRENT to UPDATED. Re-reading the file shows UPDATED on line 1 and the empty line 2 unchanged. The directory is not a git repository, so there was nothing to commit."
-snapshot IDLE queue=[] working_on=- at=1793424667038 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=28892/1000000 tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1793424667038 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=28892/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+usage at=1793424667038 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=14 read=159412 write=15958 out=1741 thought=897 cost=5658u$ spent claude-sonnet-5-5 in=8 read=93916 write=14849 out=834 thought=100 cost=77144u$ worked=23201ms
 turn 1 ended completed at=1793424667038 started=1793424643705 opened_by=[d34bc8e5-8e53-4de6-b91e-10859b86b9cb] steers=[] answer=[msg_011CgZmQ4DTgkZi2MaKWYPFt:0] measured=23201
 report 1

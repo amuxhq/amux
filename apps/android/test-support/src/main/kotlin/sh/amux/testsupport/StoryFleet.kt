@@ -125,6 +125,7 @@ internal object StoryFleet {
             selectedAccount = signedIn.firstOrNull { it.selected },
             accountPro = if (signedIn.isEmpty()) null else !away,
             heldAwayHost = if (away) studioHost.name else null,
+            usage = UsageFixtures.nearlyOut,
         )
     }
 

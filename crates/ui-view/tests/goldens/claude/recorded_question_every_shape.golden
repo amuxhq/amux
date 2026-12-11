@@ -22,7 +22,7 @@
      3 toolu_01Ei1M1GbMjw96MWUkuN9at4 [Answered: Color = Blue; Tools = Hammer, Drill; Layout = Grid; Snack = "Whatever is fresh" skipped=0] Ask(Questions { questions: [QuestionView { header: "Color", question: "Which color do you prefer?", header_runs: ["Color"], question_runs: ["Which color do you prefer?"], multi_select: false, options: [OptionView { label: "Red", description: "Red", preview: "", …
      4 msg_011CgZjnf65Re2jSmvX9Yu6X:0 Thinking { text: "", open: false, duration_ms: Some(2581) }
      5 msg_011CgZjnf65Re2jSmvX9Yu6X:1 Prose { text: [Text("Your answers:\n\n1. **Color:** Blue\n2. **Tools:** Hammer, Drill\n3. **Layout:** Grid\n4. **Snack:** Whatever is fresh (this was not one of the listed options, so I'm quoting your custom answer as given)")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 21422, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]

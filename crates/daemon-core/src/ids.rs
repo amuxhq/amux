@@ -27,6 +27,9 @@ pub enum TimerId {
     Lane(AgentId),
     /// A notification falls due, or a push that failed is tried again.
     Notifications,
+    /// What moved on the provider accounts since the host's entry last said
+    /// them goes on it.
+    Accounts,
     /// Something was committed since the last checkpoint: take the next.
     Checkpoint,
     /// Refresh the credential the relay link presents.

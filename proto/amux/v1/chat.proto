@@ -658,40 +658,6 @@ enum TaskListStatus {
   TASK_LIST_STATUS_COMPLETED = 3;
 }
 
-enum UsageState {
-  USAGE_STATE_UNSPECIFIED = 0;
-  USAGE_STATE_OK = 1;
-  USAGE_STATE_NEAR_LIMIT = 2;
-  USAGE_STATE_BLOCKED = 3;
-}
-
-// How full one usage window is; the same for every provider.
-message UsageMeter {
-  // 0..100.
-  double used_percent = 1;
-  optional int64 resets_at_ms = 2;
-  // This window's own state: a person can reach the weekly limit before
-  // the five-hour one.
-  UsageState state = 3;
-  // The provider has named this window without saying how much of it is
-  // used, so `used_percent` means nothing.
-  bool used_unknown = 4;
-}
-
-// A usage window's length, the same for every provider.
-enum Limit {
-  LIMIT_UNSPECIFIED = 0;
-  LIMIT_FIVE_HOUR = 1;
-  LIMIT_WEEKLY = 2;
-}
-
-
-
-
-
-
-
-
 // ---------------------------------------------------------------------------
 // Input pieces shared by the per-kind inputs
 // ---------------------------------------------------------------------------

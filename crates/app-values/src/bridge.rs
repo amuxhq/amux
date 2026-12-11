@@ -1,7 +1,7 @@
 //! Step outputs, lifecycle events, async act results, and errors crossing the UniFFI bridge.
 
 use ui_state::DeleteWarning;
-use ui_view::{FilePage, Overview, ReviewPage};
+use ui_view::{ActivityView, FilePage, Overview, ResetRedeemed, ReviewPage};
 use wire::{BlobRef, ByteKey, Catalogue};
 
 use crate::{
@@ -159,6 +159,8 @@ pub enum ActResult {
     Directories(Directories),
     DeleteWarning(Option<DeleteWarning>),
     Catalogue(Catalogue),
+    Activity(ActivityView),
+    ResetRedeemed(ResetRedeemed),
     ReportSent(ReportSent),
     SendOutcome(SendOutcome),
     OptionalSendOutcome(Option<SendOutcome>),

@@ -411,7 +411,7 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
 
     func openOverview() async -> Result<Overview, RuntimeFailure> {
         listings += 1
-        var overview = facts ?? Overview(tasks: nil, jobs: [], failedServers: [], usageNearLimit: nil, changes: nil)
+        var overview = facts ?? Overview(tasks: nil, jobs: [], failedServers: [], limitReached: nil, changes: nil)
         overview.changes = files
         facts = overview
         return .success(overview)

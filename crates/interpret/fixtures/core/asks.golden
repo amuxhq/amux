@@ -39,6 +39,7 @@ snapshot WORKING queue=[p2] working_on=- at=600000 conversation=? model_name=? s
 ## 14 fact {"channel":"stream","json":{"type":"turn_end"}}
 effect write "{\"text\":\"while asked\",\"type\":\"user\"}"
 snapshot WORKING queue=[] working_on=- at=600000 conversation=? model_name=? sign_in=? background=? asks=[]
+usage at=600000 account=? worked=599000ms
 turn 1 ended completed at=600000 started=1000 opened_by=[u1] steers=[] answer=[]
 turn 2 open at=600000
 report 1

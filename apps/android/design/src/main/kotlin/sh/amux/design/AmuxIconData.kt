@@ -122,6 +122,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
     Trash2("trash-2", false),
     TriangleAlert("triangle-alert", false),
     Undo2("undo-2", false),
+    Usage("usage", true),
     User("user", false),
     UserMinus("user-minus", false),
     UserPlus("user-plus", false),
@@ -247,6 +248,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
             Trash2 -> listOf(IconOp.Stroke("M10 11v6"), IconOp.Stroke("M14 11v6"), IconOp.Stroke("M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"), IconOp.Stroke("M3 6h18"), IconOp.Stroke("M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"))
             TriangleAlert -> listOf(IconOp.Stroke("m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"), IconOp.Stroke("M12 9v4"), IconOp.Stroke("M12 17h.01"))
             Undo2 -> listOf(IconOp.Stroke("M9 14 4 9l5-5"), IconOp.Stroke("M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"))
+            Usage -> listOf(IconOp.Stroke("M5.25 12.25H5.25A1.75 1.75 0 0 1 7.0 14.0V18.25A1.75 1.75 0 0 1 5.25 20.0H5.25A1.75 1.75 0 0 1 3.5 18.25V14.0A1.75 1.75 0 0 1 5.25 12.25ZM12.0 4H12.0A1.75 1.75 0 0 1 13.75 5.75V18.25A1.75 1.75 0 0 1 12.0 20H12.0A1.75 1.75 0 0 1 10.25 18.25V5.75A1.75 1.75 0 0 1 12.0 4ZM18.75 8.75H18.75A1.75 1.75 0 0 1 20.5 10.5V18.25A1.75 1.75 0 0 1 18.75 20.0H18.75A1.75 1.75 0 0 1 17 18.25V10.5A1.75 1.75 0 0 1 18.75 8.75Z"))
             User -> listOf(IconOp.Stroke("M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"), IconOp.Stroke("M8.0 7.0A4.0 4.0 0 1 0 16.0 7.0A4.0 4.0 0 1 0 8.0 7.0Z"))
             UserMinus -> listOf(IconOp.Stroke("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"), IconOp.Stroke("M5.0 7.0A4.0 4.0 0 1 0 13.0 7.0A4.0 4.0 0 1 0 5.0 7.0Z"), IconOp.Stroke("M22 11L16 11"))
             UserPlus -> listOf(IconOp.Stroke("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"), IconOp.Stroke("M5.0 7.0A4.0 4.0 0 1 0 13.0 7.0A4.0 4.0 0 1 0 5.0 7.0Z"), IconOp.Stroke("M19 8L19 14"), IconOp.Stroke("M22 11L16 11"))
@@ -266,6 +268,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
             NeedsYou -> listOf(IconOp.Solid("M7.055 4.547L14.995 3.572A5 5 0 0 1 20.567 7.926L20.933 10.903A5 5 0 0 1 16.580 16.475L12.113 17.024L8.291 20.767L7.883 17.442A5 5 0 0 1 3.067 13.097L2.701 10.119A5 5 0 0 1 7.055 4.547Z"), IconOp.Erase("M11.482 7.782L11.817 10.511", 1.75f), IconOp.EraseFill("M10.980 13.536A1.2 1.2 0 1 0 13.362 13.243A1.2 1.2 0 1 0 10.980 13.536Z"))
             Phone -> listOf(IconOp.Solid("M10.0 2.75H14.0A3.5 3.5 0 0 1 17.5 6.25V17.75A3.5 3.5 0 0 1 14.0 21.25H10.0A3.5 3.5 0 0 1 6.5 17.75V6.25A3.5 3.5 0 0 1 10.0 2.75Z"), IconOp.Erase("M11 17.5H13", 1.75f))
             Settings -> listOf(IconOp.Stroke("M4 8H5.5M13.5 8H20"), IconOp.Solid("M6.75 8A2.75 2.75 0 1 0 12.25 8A2.75 2.75 0 1 0 6.75 8Z"), IconOp.Stroke("M4 16H10.5M18.5 16H20"), IconOp.Solid("M11.75 16A2.75 2.75 0 1 0 17.25 16A2.75 2.75 0 1 0 11.75 16Z"))
+            Usage -> listOf(IconOp.Solid("M5.25 12.25H5.25A1.75 1.75 0 0 1 7.0 14.0V18.25A1.75 1.75 0 0 1 5.25 20.0H5.25A1.75 1.75 0 0 1 3.5 18.25V14.0A1.75 1.75 0 0 1 5.25 12.25ZM12.0 4H12.0A1.75 1.75 0 0 1 13.75 5.75V18.25A1.75 1.75 0 0 1 12.0 20H12.0A1.75 1.75 0 0 1 10.25 18.25V5.75A1.75 1.75 0 0 1 12.0 4ZM18.75 8.75H18.75A1.75 1.75 0 0 1 20.5 10.5V18.25A1.75 1.75 0 0 1 18.75 20.0H18.75A1.75 1.75 0 0 1 17 18.25V10.5A1.75 1.75 0 0 1 18.75 8.75Z"))
             else -> null
         }
 

@@ -48,6 +48,7 @@ snapshot WORKING queue=[] working_on=- at=2694 conversation=01a1fa64-1bf8-7073-b
 item message:1 message final at=2580 text="one" turn=1
 snapshot said "one"
 snapshot IDLE queue=[] working_on=- at=2893 conversation=01a1fa64-1bf8-7073-b8b9-f78f6d121812 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20859/256000 plan=? servers=[linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH,posthog:NEEDS_AUTH]
+usage at=2893 account=? worked=2023ms
 turn 1 ended completed at=2893 started=870 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 report 1
 ## 102 recorded 101: input p1-4
@@ -60,6 +61,7 @@ turn 2 open at=2893 opened_by=[prompt:70312d34]
 item compaction:auto:2 compaction final at=5548 text="" before=20859 after=20859 automatic=true turn=2
 ## 119 recorded 118: fact Rpc "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"m…
 snapshot IDLE queue=[] working_on=- at=5560 conversation=01a1fa64-1bf8-7073-b8b9-f78f6d121812 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20859/256000 plan=? servers=[linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH,posthog:NEEDS_AUTH]
+usage at=5560 account=? worked=2667ms
 turn 2 ended completed at=5560 started=2893 opened_by=[prompt:70312d34] steers=[] answer=[]
 report 2
 ## 124 recorded 123: provider_exit Some(0)

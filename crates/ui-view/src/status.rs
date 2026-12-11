@@ -1,19 +1,17 @@
 //! Localization-ready semantic status enums for all clients.
 //!
 //! Every precedence rule (exit cause vs settled, host-away vs exit, composer
-//! waiting vs limit, usage window selection, settle-warning combinations,
-//! activity escalation, reading state, permission details, compaction kind,
-//! notice fallback) lives once here with **zero English strings**. Each client
+//! waiting, settle-warning combinations, activity escalation, reading state,
+//! permission details, compaction kind, notice fallback) lives once here with **zero English strings**. Each client
 //! maps these variants 1:1 to whole-sentence localized strings.
 
 use serde::Serialize;
 use ui_state::{
-    Activity, ActivityKind, Composer, ExitCause, Key, PhaseView, Refusal, SessionState, Waiting,
+    Activity, ActivityKind, Composer, ExitCause, Key, PhaseView, SessionState, Waiting,
 };
-use wire::{Filing, UsageState};
+use wire::Filing;
 
 use crate::fleet::{Offline, Reach, SettleTurn, SettleWarning};
-use crate::overview::{UsageLabel, UsageView, UsageWindowView};
 use crate::rows::NoticeReason;
 use crate::settings::PermissionChoice;
 use crate::subagents::{GroupState, SubagentGroupSummary};
@@ -181,97 +179,6 @@ pub fn composer_wait(
         Composer::Waiting(Waiting::Reconnecting) => Some(ComposerWait::Reconnecting),
         Composer::Waiting(Waiting::CatchingUp) => Some(ComposerWait::CatchingUp),
         Composer::Send | Composer::Resume | Composer::Native { .. } | Composer::Ended => None,
-    }
-}
-
-/// The single reached usage window selected by strict precedence:
-/// first `UsageState::Blocked` window > highest `used_percent` window > generic.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
-pub struct LimitNotice {
-    /// `None` when no specific window is reported ("Usage limit reached").
-    #[uniffi(default = None)]
-    pub label: Option<UsageLabel>,
-    /// Epoch milliseconds when the window resets, if reported.
-    #[uniffi(default = None)]
-    pub resets_at_ms: Option<i64>,
-}
-
-/// Selects the primary reached limit window from `windows` when usage is
-/// blocked.
-pub fn limit_notice(blocked: bool, windows: &[UsageWindowView]) -> Option<LimitNotice> {
-    if !blocked {
-        return None;
-    }
-    let chosen = windows
-        .iter()
-        .find(|w| w.state == UsageState::Blocked)
-        .or_else(|| {
-            windows
-                .iter()
-                .filter_map(|w| w.used_percent.map(|p| (w, p)))
-                .max_by(|(_, ap), (_, bp)| ap.total_cmp(bp))
-                .map(|(w, _)| w)
-        });
-    Some(match chosen {
-        Some(window) => LimitNotice {
-            label: Some(window.label.clone()),
-            resets_at_ms: window.resets_at_ms,
-        },
-        None => LimitNotice {
-            label: None,
-            resets_at_ms: None,
-        },
-    })
-}
-
-/// What stands in the composer's field or top edge, in strict precedence order:
-/// `NotSent` > `Waiting` > `Resume` > `LimitReached` > `Ready` > `None`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
-pub enum ComposerPrompt {
-    NotSent(Refusal),
-    Waiting(ComposerWait),
-    Resume,
-    LimitReached(LimitNotice),
-    Ready { working: bool },
-    None,
-}
-
-impl ComposerPrompt {
-    pub fn tone(&self) -> Tone {
-        match self {
-            Self::NotSent(_) => Tone::Error,
-            Self::Waiting(_) => Tone::Quiet,
-            Self::Resume | Self::Ready { .. } | Self::None => Tone::Muted,
-            Self::LimitReached(_) => Tone::Warning,
-        }
-    }
-}
-
-/// Resolves the composer prompt / edge state from its current inputs.
-pub fn composer_prompt(
-    not_sent: Option<&Refusal>,
-    composer: &Composer,
-    working: bool,
-    reach: Reach,
-    host: Option<&str>,
-    usage: Option<&UsageView>,
-) -> ComposerPrompt {
-    if let Some(refusal) = not_sent {
-        return ComposerPrompt::NotSent(refusal.clone());
-    }
-    if let Some(wait) = composer_wait(composer, reach, host) {
-        return ComposerPrompt::Waiting(wait);
-    }
-    match composer {
-        Composer::Resume => ComposerPrompt::Resume,
-        Composer::Send => {
-            if let Some(limit) = usage.and_then(|u| u.limit_notice.clone()) {
-                ComposerPrompt::LimitReached(limit)
-            } else {
-                ComposerPrompt::Ready { working }
-            }
-        }
-        Composer::Native { .. } | Composer::Ended | Composer::Waiting(_) => ComposerPrompt::None,
     }
 }
 
@@ -540,75 +447,6 @@ mod tests {
             AgentExit::Finished
         );
         assert_eq!(AgentExit::of(&ExitCause::Ended, false), AgentExit::Stopped);
-    }
-
-    #[test]
-    fn limit_notice_prefers_blocked_then_highest_percent_then_generic() {
-        let windows = vec![
-            UsageWindowView {
-                label: UsageLabel::FiveHour,
-                used_percent: Some(92.0),
-                resets_at_ms: Some(1000),
-                state: UsageState::NearLimit,
-            },
-            UsageWindowView {
-                label: UsageLabel::Weekly { model: None },
-                used_percent: Some(50.0),
-                resets_at_ms: Some(2000),
-                state: UsageState::Blocked,
-            },
-        ];
-        assert_eq!(limit_notice(false, &windows), None);
-        assert_eq!(
-            limit_notice(true, &windows),
-            Some(LimitNotice {
-                label: Some(UsageLabel::Weekly { model: None }),
-                resets_at_ms: Some(2000),
-            })
-        );
-
-        let unblocked = vec![
-            UsageWindowView {
-                label: UsageLabel::FiveHour,
-                used_percent: Some(40.0),
-                resets_at_ms: Some(1000),
-                state: UsageState::NearLimit,
-            },
-            UsageWindowView {
-                label: UsageLabel::Minutes(60),
-                used_percent: Some(98.0),
-                resets_at_ms: Some(3000),
-                state: UsageState::NearLimit,
-            },
-        ];
-        assert_eq!(
-            limit_notice(true, &unblocked),
-            Some(LimitNotice {
-                label: Some(UsageLabel::Minutes(60)),
-                resets_at_ms: Some(3000),
-            })
-        );
-        assert_eq!(
-            limit_notice(true, &[]),
-            Some(LimitNotice {
-                label: None,
-                resets_at_ms: None,
-            })
-        );
-
-        let unknown_usage = vec![UsageWindowView {
-            label: UsageLabel::FiveHour,
-            used_percent: None,
-            resets_at_ms: Some(4000),
-            state: UsageState::NearLimit,
-        }];
-        assert_eq!(
-            limit_notice(true, &unknown_usage),
-            Some(LimitNotice {
-                label: None,
-                resets_at_ms: None,
-            })
-        );
     }
 
     #[test]

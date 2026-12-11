@@ -951,7 +951,7 @@ calls in full):
 | Kind | Services | Answered by | Served on |
 | --- | --- | --- | --- |
 | Local | `InventoryService` (hosts, agent rows, names resolved), `SessionService` (conversations and their files), `DraftService` (unsent drafts) | The node the client is attached to, from what it holds, its own agents and its copies alike, whether or not any other host is reachable | The profile socket, the phone's entry in memory, an agent's tools socket; never a link |
-| Host | `AgentService` (an agent's lifecycle, input, messages, files put), `HostService` (catalogues, pinning folders), `ReviewService` (changes), `FileService` (files read off the host's disk) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
+| Host | `AgentService` (an agent's lifecycle, input, messages, files put), `HostService` (catalogues, pinning folders, what its agents used, its accounts' limits and resets), `ReviewService` (changes), `FileService` (files read off the host's disk) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
 | Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchBlob`, `DeliverReport`) | A host, to a paired daemon asking for itself | Link streams only |
 
 Each local read has its feed in the peer service: a node keeps its copy of

@@ -2764,6 +2764,7 @@ fn timer_kind(id: &TimerId) -> &'static str {
         TimerId::Retry(_) => "Retry",
         TimerId::RelayRetry => "RelayRetry",
         TimerId::ReleaseHeld => "ReleaseHeld",
+        TimerId::Accounts => "Accounts",
     }
 }
 

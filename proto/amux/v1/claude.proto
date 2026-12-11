@@ -72,9 +72,8 @@ enum ClaudeStatusKind {
 message ClaudeSnapshot {
   repeated ClaudeAsk asks = 1;
   TaskList tasks = 2;
-  ClaudeUsage usage = 3;
   // The subagents and tasks Claude reports running.
-  repeated ClaudeTask active_tasks = 4;
+  repeated ClaudeTask active_tasks = 3;
 }
 
 // ---------------------------------------------------------------------------
@@ -95,26 +94,6 @@ message ClaudeInput {
     StopJob stop_job = 10;
     SetMode mode = 11;
   }
-}
-
-// ---------------------------------------------------------------------------
-// Usage
-// ---------------------------------------------------------------------------
-
-// Claude's usage limits. `state` says whether the agent can work at all,
-// which is not the same as any one window when Claude allows overage.
-message ClaudeUsage {
-  UsageState state = 1;
-  repeated ClaudeUsageWindow windows = 2;
-}
-
-message ClaudeUsageWindow {
-  Limit limit = 1;
-  // Set for a limit that belongs to one model.
-  optional string model = 2;
-  // Claude's own name for the window, shown when `limit` is unspecified.
-  string provider_name = 3;
-  UsageMeter meter = 4;
 }
 
 // ---------------------------------------------------------------------------

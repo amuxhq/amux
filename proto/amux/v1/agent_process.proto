@@ -8,6 +8,7 @@ import "amux/v1/chat.proto";
 import "amux/v1/records.proto";
 import "amux/v1/dump.proto";
 import "amux/v1/session.proto";
+import "amux/v1/usage.proto";
 
 // The agent process's contract with its daemon: the immutable spec file each
 // incarnation starts from, and the frames on the agent directory's ctl.sock.
@@ -123,6 +124,10 @@ message ProviderOffer {
   // it was asked with: a copy asked of a program the config has since
   // changed is asked again. Empty for Claude and Codex.
   bytes launched = 7;
+  // The account the provider is signed in to, and its limits where the
+  // provider answered; absent when it did not say.
+  optional ProviderAccount account = 8;
+  optional Limits limits = 9;
 }
 
 message EffectiveConfig {

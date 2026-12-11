@@ -21,7 +21,7 @@
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(5241), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 exec-6f9ddf39-2ec3-4383-8742-5a3578dd04b5 Command { command: "touch denied.txt", description: "", state: Denied, exit_code: None, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(37) } run[..exec-6f9ddf39-2ec3-4383-8742-5a3578dd04b5 x1 recent=0] decision=Decision { outcome: Denied, granted: None, note: None }
      4 msg_0f72b9eae6f5ee1f016ae5d72d318081919ecef650e02eeb48 Prose { text: [Text("refused")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 15437, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low

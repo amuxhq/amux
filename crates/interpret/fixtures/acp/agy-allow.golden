@@ -61,6 +61,7 @@ item message:1 message open at=5295 text="done" turn=1
 item message:1 message final at=5295 text="done" turn=1
 snapshot said "done"
 snapshot IDLE queue=[] working_on=- at=5307 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9134/1048576 plan=?
+usage at=5307 account=? spent gemini-3.8-flash in=11174 read=6949 write=0 out=57 thought=0 worked=3930ms
 turn 1 ended completed at=5307 started=1377 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 report 1
 ## 47 recorded 46: provider_exit Some(0)

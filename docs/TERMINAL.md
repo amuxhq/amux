@@ -170,7 +170,9 @@ The client opens on home, and every chat returns to it. The top line is `amux` a
 right: hosts it does not reach now, how many agents are working or starting and how many need you (agents, not
 families, folded or not), a daemon running another build (`amux 0.8.0 running · restart to update`, until the
 client restarts itself: [Restarting into an update](#restarting-into-an-update)) and, when
-this machine's hosts are out of reach because it is signed out, `signed out · amux login`. `/` turns the top line into a filter over names, folders and hosts; Enter keeps it, Esc
+this machine's hosts are out of reach because it is signed out, `signed out · amux login`. After it stands the provider
+account nearest its limit and what is left of it (`Codex 9% left`), faint until it is nearly out or spent, when it takes
+the warning or the error ink; clicking it opens [Usage](#usage), and it is the first to go when the line is narrow. `/` turns the top line into a filter over names, folders and hosts; Enter keeps it, Esc
 clears it, and it looks into folded sections too. It matches names, branches, folders and hosts.
 
 Below it, `+ New Agent`, then the agents in sections drawn alike (a fold marker, the label, a count, a faint rule):
@@ -477,10 +479,8 @@ description after `subagent` or `monitor`), which opens the step that started it
 asked to stop reads `Stopping…` in place of its age until the provider says it ended, and a stop the provider
 refused shows its words under the job, which can be stopped again. Then the changed files the
 header counts, with what they are counted against (`Changes 6 since main`), root files first and then each folder with its files and their lines added and
-removed, each opening the review page at that file; its tool servers that need signing in or failed; and, near a
-usage limit, every usage window with its name (`5-hour limit`, `Weekly limit`, `Fable weekly limit`), how full it
-is (`—` when the provider has not said), its state and when it resets, and Codex's credits. A window whose use is
-unknown is never the one the composer names as nearest the limit or reached. The changed files are asked for (`GetChanges`) while the
+removed, each opening the review page at that file; and its tool servers that need signing in or failed. The
+changed files are asked for (`GetChanges`) while the
 overview shows, again when the row's totals move. Each chat keeps its own: open or
 closed as it was left there, with its folds.
 
@@ -530,6 +530,20 @@ with the typed words as the summary, and the ✕ discards the drafts after askin
 read only: its whole diff, from the base commit it was recorded with to its snapshot, every file open (a flagged one
 too), with the comments it sent on their lines, or each with its stored code once the host no longer keeps the round's snapshot; or the text the agent
 read once the host no longer holds the round, or can't be reached with none of it loaded.
+
+### Usage
+
+`u` on home, or `<leader> u` anywhere, opens what is left of each provider account and what the agents used. The
+overview gives an account one block, its tightest window as a meter of what is left with a tick where even use would
+stand, then Today, 7 days or 30 days (← and →, or a click) of activity: tokens, time working and their value at API
+prices, bars stacked by provider, and lists by model and by repository, five lines each until the rest are asked for.
+The pointer on a bar says what it holds. Enter on an account opens its own page: every window with its pace, the resets it
+can redeem, its activity and the agents that used it, deleted ones included; Enter on one still here opens its chat.
+
+Redeeming asks first, in a window that opens on Cancel, since a reset cannot be given back. Esc goes back a page. An
+account paid by use says so where its limits would be. The limits are read from the fleet, so opening costs nothing but the
+activity, which is asked of every host while the page shows and again when one says its totals moved; a host that did
+not answer is named beside the range.
 
 ### Reporting a problem
 
@@ -623,6 +637,7 @@ stops the agent or answers an ask; clearing a field and stopping the agent are n
 | `x` | Settle (asking first only when it cuts work short), or delete a settled agent, asking first |
 | `p` | Pin or unpin an agent with no parent |
 | `h` | Hosts |
+| `u` | Usage |
 | `b` | Report a problem |
 | `,` | Settings |
 | `x` on `Finish setting up` | Dismiss it |
@@ -716,6 +731,7 @@ clicked.
 | `<leader> s` | Home |
 | `<leader> n` | A new agent, starting from this chat's agent, folder and host |
 | `<leader> h` | Hosts |
+| `<leader> u` | Usage |
 | `<leader> b` | Report a problem |
 | `<leader> ,` | Settings |
 | `<leader> d` | Leave for the shell; agents keep running |

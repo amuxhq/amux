@@ -37,5 +37,6 @@ mod supervisor;
 mod suspension;
 mod terminals;
 mod upgrade;
+mod usage;
 mod workspaces;
 mod worktree;

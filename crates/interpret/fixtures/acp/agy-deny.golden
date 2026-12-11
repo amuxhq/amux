@@ -53,6 +53,7 @@ item tool:call_11170335854778236926 tool final at=3221 text="" EXECUTE DENIED ".
 snapshot WORKING queue=[] working_on=- at=3222 conversation=35ec8ec3-90eb-418a-9ff6-3fef6a716abe model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9038/1048576 plan=?
 ## 36 recorded 35: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 snapshot IDLE queue=[] working_on=- at=3224 conversation=35ec8ec3-90eb-418a-9ff6-3fef6a716abe model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9038/1048576 plan=?
+usage at=3224 account=? spent gemini-3.8-flash in=8983 read=0 write=0 out=55 thought=0 worked=2106ms
 turn 1 ended completed at=3224 started=1118 opened_by=[prompt:70312d33] steers=[] answer=[]
 report 1
 ## 39 recorded 38: provider_exit Some(0)

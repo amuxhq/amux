@@ -42,6 +42,7 @@ tagged_enum! {
         "set_model" => SetModel(SetModelRequest),
         "apply_flag_settings" => ApplyFlagSettings(ApplyFlagSettingsRequest),
         "get_settings" => GetSettings(Extensions),
+        "get_usage" => GetUsage(Extensions),
         "stop_task" => StopTask(StopTaskRequest),
         "generate_session_title" => GenerateSessionTitle(GenerateSessionTitleRequest),
         // What Claude asks of amux.
@@ -317,6 +318,77 @@ pub struct SetPermissionModeResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SettingsResult {
     pub applied: AppliedSettings,
+    #[serde(flatten)]
+    pub extensions: Extensions,
+}
+
+/// The answer to `get_usage`: how much of the account's subscription is
+/// used. Claude asks its service for it, which spends nothing. What else it
+/// says (the session's own totals, advice on spending less) is left out.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsageResult {
+    /// Null for an account without a subscription's limits, and when the
+    /// service did not answer.
+    #[serde(default)]
+    pub rate_limits: Option<UsageLimits>,
+    #[serde(flatten)]
+    pub extensions: Extensions,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsageLimits {
+    /// Every window the account has. Absent from a Claude that lists them
+    /// only by name beside this field.
+    #[serde(default)]
+    pub limits: Option<Vec<UsageLimit>>,
+    #[serde(default)]
+    pub extra_usage: Option<ExtraUsage>,
+    #[serde(flatten)]
+    pub extensions: Extensions,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsageLimit {
+    /// How long the window runs: `session` (five hours), `weekly`.
+    #[serde(default)]
+    pub group: Option<String>,
+    /// 0..100.
+    pub percent: f64,
+    /// Null until the window's first use starts it.
+    #[serde(default)]
+    pub resets_at: Option<String>,
+    #[serde(default)]
+    pub scope: Option<UsageScope>,
+    #[serde(flatten)]
+    pub extensions: Extensions,
+}
+
+/// What a window that isn't everything's counts.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsageScope {
+    #[serde(default)]
+    pub model: Option<NamedScope>,
+    #[serde(default)]
+    pub surface: Option<NamedScope>,
+    #[serde(flatten)]
+    pub extensions: Extensions,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NamedScope {
+    #[serde(default)]
+    pub display_name: Option<String>,
+    #[serde(flatten)]
+    pub extensions: Extensions,
+}
+
+/// Paid use past the subscription's limits.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExtraUsage {
+    #[serde(default)]
+    pub is_enabled: bool,
+    #[serde(default)]
+    pub spend_limit_reached: bool,
     #[serde(flatten)]
     pub extensions: Extensions,
 }

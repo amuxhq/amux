@@ -3,6 +3,7 @@ import AmuxMacScreens
 import AmuxPreview
 import AmuxFixtures
 import AmuxValues
+import AmuxWords
 import Foundation
 import SwiftUI
 
@@ -59,8 +60,9 @@ public struct ListedStory: Decodable, Sendable {
 
 public enum Stories {
     /// Every story, in the list's order.
-    public static let all: [Story] = launch + setup + fleet + hosts + newAgent + chat + turns + reviews + tools
-        + terminals + settings
+    public static let all: [Story] = [
+        launch, setup, fleet, hosts, usage, newAgent, chat, turns, reviews, tools, terminals, settings,
+    ].flatMap { $0 }
 
     /// The list's Mac stories, in its order.
     public static func listed(in list: Data) throws -> [ListedStory] {
@@ -455,6 +457,33 @@ public enum Stories {
         },
         Story("hosts.empty") {
             MainStory(MainContent(profiles: [work], thisMac: thisMac), place: Place(surface: .hosts))
+        },
+    ]
+
+    // MARK: - Usage
+
+    private static func using(
+        _ page: UsagePage, account: [UInt8]? = nil, surface: Surface = .usage, glancing: Bool = false
+    ) -> some View {
+        MainStory(
+            MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, usage: page),
+            place: Place(surface: surface, account: account, glancing: glancing))
+    }
+
+    private static let usage = [
+        Story("usage.overview", height: 1_180) {
+            using(UsageFixtures().page(UsageFixtures().nearlyOut, missing: ["build-box"]))
+        },
+        Story("usage.account", height: 1_180) {
+            using(UsageFixtures().page(UsageFixtures().nearlyOut, range: .month), account: UsageFixtures.codexKey)
+        },
+        Story("usage.today") { using(UsageFixtures().page(UsageFixtures().fine, range: .today)) },
+        Story("usage.no-limits") { using(UsageFixtures().page(UsageFixtures().noLimits)) },
+        Story("usage.glance") {
+            using(UsageFixtures().page(UsageFixtures().nearlyOut), surface: .agents, glancing: true)
+        },
+        Story("usage.blocked") {
+            using(UsageFixtures().page(UsageFixtures().blocked), surface: .agents, glancing: true)
         },
     ]
 
@@ -1979,6 +2008,10 @@ private struct MainStory: View {
                 let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
             {
                 HostPage(host: host)
+            } else if place.surface == .usage {
+                UsagePane(
+                    page: content.usage, account: place.account,
+                    actions: UsageActions(openAccount: { place.account = $0 }))
             } else {
                 EmptyCentre(surface: place.surface)
             }

@@ -8,7 +8,7 @@
      2 prompt:70312d35 Prompt { text: [Text("Reply with exactly the word: ok")], steered: false }
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2120), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })
      3 message:1 Prose { text: [Text("ok")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 12897, window_tokens: Some(200000), percent: Some(6), near_full: false }) sign-in None
 == settings
   model  opencode/beam-free "OpenCode/Beam Free" efforts=[low,high,max,default]

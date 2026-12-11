@@ -9,6 +9,7 @@ autotests = false
 
 [dependencies]
 attachments = { workspace = true }
+jiff = { workspace = true }
 preview = { workspace = true }
 pulldown-cmark = { workspace = true }
 serde = { workspace = true, features = ["rc"] }

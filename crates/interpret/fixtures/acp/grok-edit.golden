@@ -118,6 +118,7 @@ append message:3 "`."
 item message:3 message final at=7687 text="Replaced `hello` with `goodbye` in `greeting.txt`. The file now reads `goodbye world`." turn=1
 snapshot said "Replaced hello with goodbye in greeting.txt. The file now reads goodbye world."
 snapshot IDLE queue=[] working_on=- at=7836 conversation=01a1fa61-ad73-72d2-9bfe-35beb62c6069 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21260/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
+usage at=7836 account=? worked=7482ms
 turn 1 ended completed at=7836 started=354 opened_by=[prompt:70312d33] steers=[] answer=[message:3]
 report 1
 ## 160 recorded 159: provider_exit Some(0)

@@ -205,6 +205,7 @@ fn on_host(provider: &str, asked: &Asked, signed_in: bool) -> ProviderOnHost {
             version: String::new(),
         }),
         capabilities: Some(capabilities),
+        accounts: Vec::new(),
         // The fakes stand where the host looks for each program.
         installed: true,
         install_url: wire::agents::provider(provider)
@@ -230,7 +231,8 @@ fn unasked(provider: &str) -> ProviderOnHost {
 }
 
 /// A host's providers as it listed them, each asked one's version checked
-/// as given and then left out, since the fakes' versions are their own.
+/// as given and then left out, since the fakes' versions are their own;
+/// the accounts they are signed in to are the usage tests'.
 fn listed(providers: Vec<ProviderOnHost>) -> Vec<ProviderOnHost> {
     providers
         .into_iter()
@@ -239,6 +241,7 @@ fn listed(providers: Vec<ProviderOnHost>) -> Vec<ProviderOnHost> {
             let descriptor = provider.descriptor.as_mut().expect("a descriptor");
             assert_eq!(!descriptor.version.is_empty(), asked, "{descriptor:?}");
             descriptor.version.clear();
+            provider.accounts.clear();
             provider
         })
         .collect()

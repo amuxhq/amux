@@ -33,7 +33,7 @@
      4 msg_0511c8b5137d6fa3016afa4ae68a2887d2aff998678e5cdfe6 Prose { text: [Text("I started one agent with that exact task. I’ll wait for its answer.")], streaming: false, working_note: true }
      6 steer:df0d8fd0ed23486fa1bbc8d608ff3a86 Prompt { text: [Text("I stopped the agent you started; it will not answer. Stop waiting for it and reply with exactly STOPPED.")], steered: true }
      7 msg_0511c8b5137d6fa3016afa4b070eb887d29565b47382224039 Prose { text: [Text("STOPPED")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 15651, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
@@ -85,5 +85,5 @@
      1 msg_008eea8cbd430d05016afa4ae99dbc87d29eebb8f3d67db42f Prose { text: [Text("I’ll run the command once and wait for its output.\n")], streaming: false, working_note: true }
      2 exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237 Background { command: "sleep 97; echo LATE", description: "", running: false, duration_ms: None } run[..exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237 x1 recent=0]
      3 ended:exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237 Task { description: "sleep 97; echo LATE", state: Failed, result: "", exit_code: Some(-1) } attention
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0

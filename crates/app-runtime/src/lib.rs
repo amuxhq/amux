@@ -442,6 +442,40 @@ impl AppRuntime {
         self.client.host(host_id).pin_folder(path, pinned).await
     }
 
+    /// Every provider account the fleet knows with what is left of it, and
+    /// the one the glyph shows, as they stand now: see [`Fleet::usage`].
+    pub fn usage(&self) -> ui_view::UsageView {
+        self.fleet.usage(&self.local_host)
+    }
+
+    /// What the agents used over `range`, by the hours and days of the zone
+    /// with this IANA name.
+    pub async fn activity(
+        &self,
+        range: ui_view::ActivityRange,
+        zone: &str,
+    ) -> Result<ui_view::ActivityView, String> {
+        let zone = jiff::tz::TimeZone::get(zone).map_err(|error| error.to_string())?;
+        Ok(self.fleet.activity(&self.local_host, range, &zone).await)
+    }
+
+    /// Has every device in reach read its accounts' limits again.
+    pub async fn refresh_limits(&self) {
+        self.fleet.refresh_limits(&self.local_host).await;
+    }
+
+    /// Redeems a reset of an account, on a device signed in to it, which
+    /// cannot be undone.
+    pub async fn redeem_reset(
+        &self,
+        account: &[u8],
+        credit: &str,
+    ) -> Result<ui_view::ResetRedeemed, RpcError> {
+        self.fleet
+            .redeem_reset(&self.local_host, account, credit)
+            .await
+    }
+
     /// Takes a folder off the recent ones a host offers, until an agent
     /// starts there again. The host's entry says the change.
     pub async fn remove_folder(&self, host_id: &[u8], path: &str) -> Result<(), RpcError> {

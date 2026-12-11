@@ -167,7 +167,7 @@ fn the_layout_keeps_the_most_recently_changed_chats() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("layout.json");
     let mut layout = crate::app::Layout::default();
-    let folded: HashSet<Section> = [Section::Usage].into_iter().collect();
+    let folded: HashSet<Section> = [Section::Servers].into_iter().collect();
     for n in 0..crate::app::CHATS_KEPT + 5 {
         let id = (n as u32).to_be_bytes();
         assert!(layout.set_pane(&id, false, &folded));
@@ -306,18 +306,9 @@ fn the_overview_fetches_its_changed_files_once_per_totals() {
 }
 
 /// The overview lists each running background job with its command and
-/// running time, the fetched files under their folders, and every usage
-/// window with its name, fullness, state and reset.
+/// running time, and the fetched files under their folders.
 #[test]
-fn the_overview_lists_jobs_files_by_folder_and_usage_windows() {
-    let meter = |used_percent, state: wire::UsageState| {
-        Some(wire::UsageMeter {
-            used_percent,
-            resets_at_ms: None,
-            state: state as i32,
-            used_unknown: false,
-        })
-    };
+fn the_overview_lists_jobs_and_files_by_folder() {
     let jobs = wire::BackgroundJobs {
         known: true,
         jobs: vec![wire::BackgroundJob {
@@ -327,26 +318,7 @@ fn the_overview_lists_jobs_files_by_folder_and_usage_windows() {
             ..Default::default()
         }],
     };
-    let body = wire::ClaudeSnapshot {
-        usage: Some(wire::ClaudeUsage {
-            state: wire::UsageState::NearLimit as i32,
-            windows: vec![
-                wire::ClaudeUsageWindow {
-                    limit: wire::Limit::FiveHour as i32,
-                    meter: meter(91.0, wire::UsageState::NearLimit),
-                    ..Default::default()
-                },
-                wire::ClaudeUsageWindow {
-                    limit: wire::Limit::Weekly as i32,
-                    model: Some("Fable".into()),
-                    meter: meter(30.0, wire::UsageState::Ok),
-                    ..Default::default()
-                },
-            ],
-        }),
-        ..Default::default()
-    }
-    .encode_to_vec();
+    let body = wire::ClaudeSnapshot::default().encode_to_vec();
     let mut state = chat_in_git(replies(1, 2), Some("main"));
     state.update(jobs_snapshot(Phase::Idle, body, jobs));
     let mut view = ChatView::new(b"agent".to_vec(), 0);
@@ -392,56 +364,41 @@ fn the_overview_lists_jobs_files_by_folder_and_usage_windows() {
     assert!(at("src/") < at("a.rs") && at("a.rs") < at("b.rs"));
     // A renamed file names where it came from.
     assert!(at("b.rs") < at("lib/c.rs \u{2192} c.rs"), "{screen}");
-    assert!(pane[at("5-hour limit")].ends_with("91% used"), "{screen}");
-    assert_eq!(pane[at("5-hour limit") + 1], "near");
-    assert!(
-        pane[at("Fable weekly limit")].ends_with("30% used"),
-        "{screen}"
-    );
-    assert_eq!(pane[at("Fable weekly limit") + 1], "fine");
 }
 
-/// A window whose use the provider did not give reads "—" in the overview,
-/// and never stands for the limit reached: the composer's edge names the
-/// fullest window whose use is known.
+/// A turn the account's limit stopped leaves the composer's edge saying so
+/// and when the limit resets; a reset already past is not named.
 #[test]
-fn a_window_of_unknown_use_reads_a_dash_and_is_never_the_fullest() {
-    let window =
-        |limit: wire::Limit, name: &str, used_percent, used_unknown| wire::ClaudeUsageWindow {
-            limit: limit as i32,
-            provider_name: name.into(),
-            meter: Some(wire::UsageMeter {
-                used_percent,
-                used_unknown,
-                ..Default::default()
-            }),
-            ..Default::default()
+fn the_composer_says_when_a_spent_limit_resets() {
+    let now = 5 * 60_000;
+    let stopped = |resets_at_ms| {
+        let mut state = chat_in_git(replies(1, 2), Some("main"));
+        let mut event = snapshot(Phase::Idle, Vec::new(), vec![]);
+        let Msg::Event(wire::SessionEvent {
+            of: Some(wire::session_event::Of::Snapshot(said)),
+        }) = &mut event
+        else {
+            panic!("a snapshot");
         };
-    let body = wire::ClaudeSnapshot {
-        usage: Some(wire::ClaudeUsage {
-            state: wire::UsageState::Blocked as i32,
-            windows: vec![
-                window(wire::Limit::FiveHour, "five_hour", 60.0, false),
-                window(wire::Limit::Unspecified, "overage", 99.0, true),
-            ],
-        }),
-        ..Default::default()
-    }
-    .encode_to_vec();
-    let mut state = chat_in_git(replies(1, 2), Some("main"));
-    state.update(snapshot(Phase::Idle, body, vec![]));
-    let mut view = ChatView::new(b"agent".to_vec(), 0);
-    view.open_pane();
-    let (buffer, _) = draw(&mut view, &state, 5 * 60_000, 140, 40, theme());
-    let screen = text(&buffer);
-    let overage = screen
-        .lines()
-        .filter_map(|line| line.split_once('│').map(|(_, pane)| pane.trim()))
-        .find(|line| line.starts_with("overage limit"))
-        .unwrap_or_else(|| panic!("no overage window in the pane:\n{screen}"));
-    assert!(overage.ends_with('—'), "{screen}");
-    assert!(!screen.contains("99%"), "{screen}");
-    assert!(screen.contains("5-hour limit reached"), "{screen}");
+        said.notice = Some(Box::new(wire::Notice {
+            of: Some(wire::notice::Of::Blocked(wire::BlockedNotice {
+                why: Some(wire::blocked_notice::Why::Usage(wire::UsageBlock {
+                    resets_at_ms,
+                })),
+            })),
+        }));
+        state.update(event);
+        let mut view = ChatView::new(b"agent".to_vec(), 0);
+        text(&draw(&mut view, &state, now, 140, 40, theme()).0)
+    };
+    let ahead = stopped(Some(now + 3_600_000));
+    assert!(
+        ahead.contains("Usage limit reached \u{b7} resets "),
+        "{ahead}"
+    );
+    let past = stopped(Some(now - 1));
+    assert!(past.contains("Usage limit reached"), "{past}");
+    assert!(!past.contains("resets"), "{past}");
 }
 
 /// A background command reads as code; the provider's own subagent or

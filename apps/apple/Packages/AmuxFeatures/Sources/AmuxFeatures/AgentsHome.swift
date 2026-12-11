@@ -29,6 +29,8 @@ public enum HomeAction: Equatable, Sendable {
     /// The closed agents, on a page of their own.
     case showClosed
     case newAgent
+    /// What is left of the provider accounts and what the agents used.
+    case openUsage
     case switchAccount(AccountId)
     case addAccount
     case signIn
@@ -112,6 +114,8 @@ public struct AgentsHome: View {
     /// to ask first, and what the question says.
     private let settleWarning: @MainActor (AgentKey) -> SettleWarning?
     private let scope: HomeScope
+    /// The provider accounts, for the glyph beside the account disc.
+    private let usage: UsageView?
     /// The fold is view state, not fleet state: opening it is a thing this
     /// screen is doing, and coming back to the screen starts it closed again.
     /// Whether the account switcher is out. View state for the same reason,
@@ -146,12 +150,14 @@ public struct AgentsHome: View {
         dismissed: Set<String> = [],
         signingIn: Bool = false,
         scope: HomeScope = .fleet,
+        usage: UsageView? = nil,
         defaults: UserDefaults = .standard,
         deleteWarning: (@MainActor (AgentKey) async -> Result<DeleteWarning?, RuntimeFailure>)? = nil,
         settleWarning: @escaping @MainActor (AgentKey) -> SettleWarning? = { _ in nil },
         actions: @escaping @MainActor (HomeAction) -> Void
     ) {
         self.scope = scope
+        self.usage = usage
         _showsWorking = AppStorage(wrappedValue: false, "fleet.showsWorking", store: defaults)
         self.deleteWarning = deleteWarning ?? { _ in await DeleteWords.unasked() }
         self.settleWarning = settleWarning
@@ -226,6 +232,18 @@ public struct AgentsHome: View {
                 ToolbarItem(placement: .topBarLeading) {
                     accountMenu
                 }
+            }
+            // Once a machine is paired: before then nothing has limits or
+            // activity to tell.
+            if scope == .fleet && !model.machines.isEmpty {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { actions(.openUsage) } label: { UsageGlyph(ring: usage?.ring) }
+                        .accessibilityLabel(UsageWords.glyph(usage))
+                        .identified("home.usage", label: UsageWords.glyph(usage))
+                }
+                // Bare: the ring is a reading first, and on glass of its own
+                // it stands as tall as the account and New Agent.
+                .sharedBackgroundVisibility(.hidden)
             }
             if scope == .fleet && atWork > 0 && !filtering {
                 ToolbarItem(placement: .topBarTrailing) {

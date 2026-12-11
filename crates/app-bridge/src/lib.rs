@@ -1874,6 +1874,49 @@ impl AmuxProfile {
         self.start_act(async move { unit_result(app.pin_folder(&host_id, &path, pinned).await) })
     }
 
+    /// Every provider account with what is left of it now, and the one the
+    /// glyph shows: read as the app's clock ticks, and when the hosts move.
+    /// None once the profile is closed.
+    pub fn usage(&self) -> Option<ui_view::UsageView> {
+        self.with_inner(|inner| inner.app.usage())
+    }
+
+    /// What the agents used over `range`, by the hours and days of the zone
+    /// with this IANA name ("Europe/Amsterdam").
+    pub fn activity(&self, range: ui_view::ActivityRange, zone: String) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(
+            async move { map_result(app.activity(range, &zone).await, ActResult::Activity) },
+        )
+    }
+
+    /// Has every device in reach read its accounts' limits again; what they
+    /// find shows on the fleet.
+    pub fn refresh_limits(&self) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(async move {
+            app.refresh_limits().await;
+            ActResult::Unit
+        })
+    }
+
+    /// Redeems a reset of an account, which cannot be undone.
+    pub fn redeem_reset(&self, account: ByteKey, credit: String) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(async move {
+            map_result(
+                app.redeem_reset(&account, &credit).await,
+                ActResult::ResetRedeemed,
+            )
+        })
+    }
+
     pub fn remove_folder(&self, host_id: ByteKey, path: String) -> u64 {
         let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
             return 0;

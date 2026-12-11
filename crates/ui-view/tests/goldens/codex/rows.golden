@@ -37,7 +37,7 @@
     11 prompt:7032 Prompt { text: [Text("Run the tests.")], steered: false }
     11 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(0), outcome: Failed, work: true, open: true, loading: false, unreachable: false, failed: false }) attention closing[stream closed failed]
     12 error:turn-2 Error { error_kind: "other", message: "stream closed", attempts: 0, gave_up: true } attention
-== overview Overview { tasks: Some(TasksView { done: 1, total: 3, current: "Split the lexer", entries: [TaskLine { subject: "Read the parser", mark: Done }, TaskLine { subject: "Split the lexer", mark: Current }, TaskLine { subject: "Run the tests", mark: Todo }] }), jobs: [], failed_servers: [ServerView { name: "docs", error: "connection refused", needs_auth: false }], usage_near_limit: Some(UsageView { blocked: true, windows: [UsageWindowView { label: FiveHour, used_percent: Some(100.0), resets_at_ms: Some(1800003600000), state: Blocked }, UsageWindowView { label: Weekly { model: None }, used_percent: Some(40.0), resets_at_ms: Some(1800600000000), state: Ok }], credits: Some("0"), limit_notice: Some(LimitNotice { label: Some(FiveHour), resets_at_ms: Some(1800003600000) }) }), changes: None }
+== overview Overview { tasks: Some(TasksView { done: 1, total: 3, current: "Split the lexer", entries: [TaskLine { subject: "Read the parser", mark: Done }, TaskLine { subject: "Split the lexer", mark: Current }, TaskLine { subject: "Run the tests", mark: Todo }] }), jobs: [], failed_servers: [ServerView { name: "docs", error: "connection refused", needs_auth: false }], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 48000, window_tokens: Some(258400), percent: Some(18), near_full: false }) sign-in Some(SignInView { state: SignedOut, account: "", message: "", provider_name: "Codex", hint: "" })
 == settings
   model* unlisted gpt-5.6-luna "GPT-5.6 Luna" efforts=[]
@@ -48,5 +48,5 @@
 == agent sub-f81c969d ""
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0

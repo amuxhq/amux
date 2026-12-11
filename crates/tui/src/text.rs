@@ -573,12 +573,18 @@ pub(crate) fn duration(ms: i64) -> String {
     }
 }
 
-/// "148k", "1.2M", "812".
+/// "812", "148k", "1.2M", "348M", "1.2B".
 pub(crate) fn tokens(count: u64) -> String {
+    let tenths = |unit: f64, letter| {
+        let words = format!("{:.1}", count as f64 / unit);
+        format!("{}{letter}", words.trim_end_matches(".0"))
+    };
     match count {
         0..1_000 => count.to_string(),
         1_000..1_000_000 => format!("{}k", count / 1_000),
-        _ => format!("{:.1}M", count as f64 / 1_000_000.0),
+        1_000_000..10_000_000 => tenths(1e6, "M"),
+        10_000_000..1_000_000_000 => format!("{}M", count / 1_000_000),
+        _ => tenths(1e9, "B"),
     }
 }
 
@@ -727,6 +733,9 @@ mod tests {
         assert_eq!(duration(7_200_000), "2h");
         assert_eq!(duration(7_500_000), "2h 5m");
         assert_eq!(tokens(148_000), "148k");
+        assert_eq!(tokens(1_000_000), "1M");
+        assert_eq!(tokens(348_900_000), "348M");
+        assert_eq!(tokens(1_240_000_000), "1.2B");
     }
 
     #[test]

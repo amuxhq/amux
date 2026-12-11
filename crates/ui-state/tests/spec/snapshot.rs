@@ -6,42 +6,8 @@ use wire::{Kind, Phase};
 
 use crate::spec::harness::*;
 
-fn strip_facts() -> (
-    wire::ClaudeUsage,
-    wire::CodexUsage,
-    Vec<wire::ToolServer>,
-    wire::SignIn,
-    wire::BackgroundJobs,
-) {
+fn strip_facts() -> (Vec<wire::ToolServer>, wire::SignIn, wire::BackgroundJobs) {
     (
-        wire::ClaudeUsage {
-            state: wire::UsageState::NearLimit as i32,
-            windows: vec![wire::ClaudeUsageWindow {
-                limit: wire::Limit::Weekly as i32,
-                model: Some("Fable".into()),
-                provider_name: "seven_day_overage_included".into(),
-                meter: Some(wire::UsageMeter {
-                    used_percent: 91.0,
-                    resets_at_ms: Some(9),
-                    state: wire::UsageState::NearLimit as i32,
-                    used_unknown: false,
-                }),
-            }],
-        },
-        wire::CodexUsage {
-            state: wire::UsageState::Blocked as i32,
-            windows: vec![wire::CodexUsageWindow {
-                limit: wire::Limit::FiveHour as i32,
-                window_minutes: 300,
-                meter: Some(wire::UsageMeter {
-                    used_percent: 100.0,
-                    resets_at_ms: Some(9),
-                    state: wire::UsageState::Blocked as i32,
-                    used_unknown: false,
-                }),
-            }],
-            credits: Some("12".into()),
-        },
         vec![wire::ToolServer {
             name: "github".into(),
             status: wire::ToolServerStatus::Failed as i32,
@@ -73,8 +39,8 @@ fn strip_facts() -> (
 }
 
 #[test]
-fn every_kind_decodes_its_snapshot_including_the_four_strip_facts() {
-    let (claude_usage, codex_usage, servers, sign_in, background) = strip_facts();
+fn every_kind_decodes_its_snapshot_including_the_three_strip_facts() {
+    let (servers, sign_in, background) = strip_facts();
     let tasks = wire::TaskList {
         known: true,
         entries: vec![wire::TaskListEntry {
@@ -94,7 +60,6 @@ fn every_kind_decodes_its_snapshot_including_the_four_strip_facts() {
             Kind::Claude,
             wire::ClaudeSnapshot {
                 tasks: Some(tasks.clone()),
-                usage: Some(claude_usage.clone()),
                 ..Default::default()
             }
             .encode_to_vec(),
@@ -104,7 +69,6 @@ fn every_kind_decodes_its_snapshot_including_the_four_strip_facts() {
             wire::CodexSnapshot {
                 plan: Some(tasks.clone()),
                 approval_policy: Some("on-request".into()),
-                usage: Some(codex_usage.clone()),
                 ..Default::default()
             }
             .encode_to_vec(),
@@ -135,11 +99,6 @@ fn every_kind_decodes_its_snapshot_including_the_four_strip_facts() {
         assert_eq!(state.context, context);
         assert_eq!(state.model.as_deref(), Some("opus"));
         assert_eq!(state.permission.as_deref(), Some("plan"));
-        let usage = match kind {
-            Kind::Codex => ui_state::Usage::Codex(codex_usage.clone()),
-            _ => ui_state::Usage::Claude(claude_usage.clone()),
-        };
-        assert_eq!(state.usage, usage);
         assert_eq!(state.servers, servers);
         assert_eq!(state.sign_in, sign_in);
         assert_eq!(state.background, background);
@@ -157,7 +116,6 @@ fn unknown_is_explicit_and_never_depends_on_which_fact_came_first() {
             "all unknown is the empty body"
         );
         assert_eq!(state.model, None);
-        assert_eq!(state.usage.state(), wire::UsageState::Unspecified);
         assert!(!state.background.known);
         assert!(!state.context.known);
         let garbage = decode_snapshot(kind, &[0xff, 0xff, 0xff]);

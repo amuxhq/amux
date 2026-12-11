@@ -577,6 +577,10 @@ The rest:
 | `trusted_hosts` | One row per paired host: its pinned key, name, when it was paired, whether it is on the account, what it last said of itself (signed in, platform), its SSH target, the addresses it last answered at and the addresses it listed with their sources (both JSON). Pairing, unpairing and a rollback commit synced; the rest are ordinary commits. |
 | `drafts` | This machine's clients' unsent draft per agent, an encoded `amux.v1.Draft`. Deleted when it is emptied and when the agent goes. |
 | `recent_directories` | The directories agents were started in, with when each was last used: the 200 newest are kept, and a directory stays after the agents that ran there are deleted. One its person took off the list is kept, marked `removed`, until an agent starts there again, so the same folder found in Claude Code's and Codex's own sessions stays off too. |
+| `accounts` | The provider accounts this host knows: who each is and its limits as last stated, window by window, with `current` on the one the provider is signed in to here. |
+| `activity` | What this host's own agents used, one row per quarter of an hour, agent, account and model: tokens by how they were read and written, the time their turns worked, and the cost where the provider said one. A quarter of an hour, because every time zone's hours and days start on one. Filed from a step's `usage` in the transaction that commits the step and moves `ingest_cursor`, so whatever stops the daemon, each step counts once. |
+| `activity_agents` | The agents activity is filed under, as they were last known (provider, name, repository). They outlive their rows in `agents`, so what a deleted agent used still has a name. |
+| `host_providers` | What each paired host last said its providers offer, its accounts among them, so a phone that starts while its hosts sleep still shows what is left. Replaced when the host says more, and gone when it is unpaired. |
 
 The schema's own text comments every column.
 
@@ -901,6 +905,11 @@ refetchable. The one exception is the catalogue blob each remaining replica's
 snapshot names, which the sweep never evicts, so a chat can still offer its
 agent's models and commands while the agent's host is away. Own blobs have no budget of their own; they go with their agent's
 directory, and the own budget counts rows, not blob files.
+
+**Activity** is kept 90 days, three times the longest range a client shows,
+and takes neither budget. Deleting an agent, or a sweep taking it, leaves what
+it used; its row in `activity_agents` goes with the last of its activity, and
+an account nobody is signed in to goes the same way.
 
 The budgets and K are listed in [parameters](PARAMETERS.md).
 

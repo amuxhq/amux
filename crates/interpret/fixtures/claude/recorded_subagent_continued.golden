@@ -1,45 +1,44 @@
 ## 0 initial
 snapshot capabilities stops_job resumable sends_now images passes_unknown_commands forks
-snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 2 recorded 1: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
 effect catalogue 42bc503f models=[*opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-fable-5-1{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto] modes=[default,plan{plans holds after=acceptEdits else=default}]
 snapshot catalogue 42bc503f
-snapshot IDLE queue=[] working_on=- at=1794788084788 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1794788084788 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
+usage at=1794788084788 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>"
 ## 4 recorded 3: fact Stream type=control_response
 snapshot settings model=claude-haiku-5-5 effort=medium permission=? mode=?
-snapshot IDLE queue=[] working_on=- at=1794788084812 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1794788084812 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 6 recorded 5: input 0x269ba7bebb28493d8a52c1a08a011c98
 effect reply 0x269ba7bebb28493d8a52c1a08a011c98 accepted
 effect user 269ba7be-bb28-493d-8a52-c1a08a011c98 "Use the Agent tool (subagent_type general-purpose) to start one subagent whose task is: use Bash to run exactly `echo ALPHA` and report what it printed. When it has reported back, use the SendMessage tool to send that same subagent, by its agent id, this message: use Bash to run exactly `echo BETA` and report what it printed. When it has reported again, reply with the single word DONE."
 item boundary:1 boundary final at=1794788084911 text="" BOUNDARY_KIND_STARTED
 item 269ba7be-bb28-493d-8a52-c1a08a011c98 prompt final input=0x269ba7bebb28493d8a52c1a08a011c98 at=1794788084911 text="Use the Agent tool (subagent_type general-purpose) to start one subagent whose task is: use Bash to run exactly `echo ALPHA` and report what it printed. When it has reported back, use the SendMessage tool to send that same subagent, by its agent id, this message: use Bash to run exactly `echo BETA` and report what it printed. When it has reported again, reply with the single word DONE." turn=1
-snapshot WORKING queue=[] working_on=- at=1794788084911 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot WORKING queue=[] working_on=- at=1794788084911 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 turn 1 open at=1794788084911 opened_by=[269ba7be-bb28-493d-8a52-c1a08a011c98]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=f4be3807-8cdc-4093-90f3-0dc3e71491cd
 item boundary:1 boundary final at=1794788085127 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
-snapshot WORKING queue=[] working_on=- at=1794788085127 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1794788085127 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 17 recorded 16: fact Stream type=stream_event uuid=137caf4b-3f7b-446e-ad4a-bec3420c365d
-snapshot WORKING queue=[] working_on=- at=1794788086993 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20660/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1794788086993 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20660/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 18 recorded 17: fact Stream type=stream_event uuid=0fe62f5d-7068-4c13-a2f0-7ca421ba4269
 item toolu_01F8e5YXiBSZPM3CvjhngKPs tool final at=1794788086993 text="" Agent TOOL_STATE_RUNNING input=subagent:"" turn=1
 ## 45 recorded 44: fact Stream type=assistant uuid=78dcbf79-744b-4cde-99f2-be6c70584bcd
 item toolu_01F8e5YXiBSZPM3CvjhngKPs tool final at=1794788086993 text="" Agent TOOL_STATE_RUNNING input=subagent:"Run echo ALPHA" turn=1
 ## 49 recorded 48: fact Stream type=system subtype=background_tasks_changed uuid=16236812-205d-48a2-9d23-fe8ae4ed45b6
-snapshot WORKING queue=[] working_on=- at=1794788087570 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20660/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1794788087570 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20660/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 51 recorded 50: fact Stream type=system subtype=task_started uuid=228675b6-fa6a-4db8-98c6-8616571e5a7c tool_use_id=toolu_01F8e5YXiBSZPM3CvjhngKPs
 item toolu_01F8e5YXiBSZPM3CvjhngKPs tool final at=1794788086993 text="" Agent TOOL_STATE_RUNNING background opens=sub-8b600219 input=subagent:"Run echo ALPHA" turn=1
 agent sub-8b600219 start child=aa8b33460d86493fd title="Run echo ALPHA"
 agent sub-8b600219 item prompt:toolu_01F8e5YXiBSZPM3CvjhngKPs prompt final at=1794788087583 text="Use the Bash tool to run exactly this command: echo ALPHA\nThen report back exactly what it printed." turn=1
 agent sub-8b600219 snapshot capabilities stops_job
-agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788087583 conversation=? model_name=? sign_in=? background=[-:"Run echo ALPHA"@1794788087583] asks=[] context=? tasks=? active=[] usage=? servers=[]
+agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788087583 conversation=? model_name=? sign_in=? background=[-:"Run echo ALPHA"@1794788087583] asks=[] context=? tasks=? active=[] servers=[]
 agent sub-8b600219 turn 1 open at=1794788087583
 agent sub-8b600219 turn 1 open at=1794788087583 opened_by=[prompt:toolu_01F8e5YXiBSZPM3CvjhngKPs]
 ## 53 recorded 52: fact Stream type=user uuid=8739354f-364f-4ca0-a4cd-21e27bae824e
 item toolu_01F8e5YXiBSZPM3CvjhngKPs tool final at=1794788086993 text="" Agent TOOL_STATE_SUCCEEDED background opens=sub-8b600219 ended=1794788087586 input=subagent:"Run echo ALPHA" turn=1
-## 59 recorded 58: fact Stream type=rate_limit_event uuid=7cfb925d-d029-4983-b529-387ddd7bf444
-snapshot WORKING queue=[] working_on=- at=1794788087596 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20660/? tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 65 recorded 64: fact Stream type=stream_event uuid=9d87df8b-6463-453b-9551-7d821d9bbe2e
 item msg_011Ch5eDr8CUf53fjKZ8tSgL:0 thinking open at=1794788088930 text="" turn=1
 ## 68 recorded 67: fact Stream type=stream_event uuid=211a1a67-545b-44d2-9f92-a2f1b48f6ba8
@@ -47,7 +46,7 @@ append msg_011Ch5eDr8CUf53fjKZ8tSgL:0 ""
 ## 70 recorded 69: fact Stream type=assistant uuid=3b132ddf-8955-48f0-b2d8-bd7f9647f275
 agent sub-8b600219 item toolu_01AU9XgB9WTSHZGvborQZ6cn tool final at=1794788089256 text="" Bash TOOL_STATE_RUNNING input=shell:"echo ALPHA" turn=1
 agent sub-8b600219 snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
-agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788089256 conversation=? model_name="Haiku 5.5" sign_in=? background=[-:"Run echo ALPHA"@1794788087583] asks=[] context=? tasks=? active=[] usage=? servers=[]
+agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788089256 conversation=? model_name="Haiku 5.5" sign_in=? background=[-:"Run echo ALPHA"@1794788087583] asks=[] context=? tasks=? active=[] servers=[]
 ## 74 recorded 73: fact Stream type=user uuid=010bf834-edbc-4ab2-8ca2-e377e78e090e
 agent sub-8b600219 item toolu_01AU9XgB9WTSHZGvborQZ6cn tool final at=1794788089256 text="" Bash TOOL_STATE_SUCCEEDED ended=1794788089471 input=shell:"echo ALPHA" out="ALPHA" turn=1
 ## 76 recorded 75: fact Stream type=stream_event uuid=1dfc9984-978f-4132-8235-8581e43909ca
@@ -84,7 +83,8 @@ append msg_011Ch5eDr8CUf53fjKZ8tSgL:1 "DONE`."
 item msg_011Ch5eDr8CUf53fjKZ8tSgL:1 message final at=1794788089766 text="I've started the subagent (it's running in the background) and asked it to run `echo ALPHA`. I'll send it the `echo BETA` request once it reports back, then reply `DONE`." turn=1
 ## 113 recorded 112: fact Stream type=result subtype=success uuid=ed292500-8a8e-4c7e-b759-97b832fadbf2
 snapshot said "I've started the subagent (it's running in the background) and asked it to run echo ALPHA. I'll send it the echo BETA request once it reports back, then reply DONE."
-snapshot IDLE queue=[] working_on=- at=1794788090026 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21207/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1794788090026 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21207/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+usage at=1794788090026 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=6 read=40383 write=11612 out=434 thought=147 cost=2694u$ worked=5039ms
 turn 1 ended completed at=1794788090026 started=1794788084911 opened_by=[269ba7be-bb28-493d-8a52-c1a08a011c98] steers=[] answer=[msg_011Ch5eDr8CUf53fjKZ8tSgL:1] measured=5039
 report 1
 ## 117 recorded 116: fact Stream type=assistant uuid=f9fba80c-20c7-4827-ba5c-375c81be16f5
@@ -93,9 +93,9 @@ agent sub-8b600219 item msg_011Ch5eDyYBkhU47eVtr35Ts:0 thinking final at=1794788
 agent sub-8b600219 item msg_011Ch5eDyYBkhU47eVtr35Ts:1 message final at=1794788091128 text="The command `echo ALPHA` printed exactly:\n\n```\nALPHA\n```" turn=1
 ## 122 recorded 121: fact Stream type=system subtype=task_notification uuid=22ddcf05-9872-474a-82cd-2495c764a299 tool_use_id=toolu_01F8e5YXiBSZPM3CvjhngKPs
 item notification:22ddcf05-9872-474a-82cd-2495c764a299 task final at=1794788091154 text="The command `echo ALPHA` printed exactly:\n\n```\nALPHA\n```" aa8b33460d86493fd TASK_STATE_COMPLETED "Run echo ALPHA" turn=2
-snapshot WORKING queue=[] working_on=- at=1794788091154 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21207/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1794788091154 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21207/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1794788091154 opened_by=[notification:22ddcf05-9872-474a-82cd-2495c764a299]
-agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788091154 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
+agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788091154 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] servers=[]
 agent sub-8b600219 turn 1 ended completed at=1794788091154 started=1794788087583 opened_by=[prompt:toolu_01F8e5YXiBSZPM3CvjhngKPs] steers=[] answer=[msg_011Ch5eDyYBkhU47eVtr35Ts:1]
 agent sub-8b600219 end FINISHED
 ## 132 recorded 131: fact Stream type=stream_event uuid=a121f653-4a02-4afc-aa25-533f7cf468a0
@@ -113,7 +113,7 @@ item toolu_0115dPdfaNpQp5uZ4Cdj5n7t tool final at=1794788094295 text="" SendMess
 agent sub-8b600219 start child=aa8b33460d86493fd title="Run echo ALPHA"
 agent sub-8b600219 item prompt:toolu_0115dPdfaNpQp5uZ4Cdj5n7t prompt final at=1794788094623 text="Use Bash to run exactly this command: echo BETA\nThen report back exactly what it printed." turn=2
 agent sub-8b600219 snapshot settings none
-agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788094623 conversation=? model_name=? sign_in=? background=[-:"Run echo ALPHA"@1794788094623] asks=[] context=? tasks=? active=[] usage=? servers=[]
+agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788094623 conversation=? model_name=? sign_in=? background=[-:"Run echo ALPHA"@1794788094623] asks=[] context=? tasks=? active=[] servers=[]
 agent sub-8b600219 turn 2 open at=1794788094623
 agent sub-8b600219 turn 2 open at=1794788094623 opened_by=[prompt:toolu_0115dPdfaNpQp5uZ4Cdj5n7t]
 ## 182 recorded 181: fact Stream type=user uuid=cf099011-646d-4a05-b6d9-693136bf1680
@@ -146,22 +146,23 @@ append msg_011Ch5eEMVHvSmowzgNSzANq:0 "er `DONE`."
 item msg_011Ch5eEMVHvSmowzgNSzANq:0 message final at=1794788095815 text="The ALPHA subagent reported `ALPHA`. I've sent it the `echo BETA` request and am waiting for its reply before I answer `DONE`." turn=2
 ## 216 recorded 215: fact Stream type=result subtype=success uuid=e62e3529-4eab-41d4-b922-1f4e37576c3a
 snapshot said "The ALPHA subagent reported ALPHA. I've sent it the echo BETA request and am waiting for its reply before I answer DONE."
-snapshot IDLE queue=[] working_on=- at=1794788096052 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=24354/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1794788096052 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=24354/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+usage at=1794788096052 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=10 read=77405 write=4600 out=350 thought=47 cost=1761u$ worked=4820ms
 turn 2 ended completed at=1794788096052 started=1794788091154 opened_by=[notification:22ddcf05-9872-474a-82cd-2495c764a299] steers=[] answer=[msg_011Ch5eEMVHvSmowzgNSzANq:0] measured=4820
 report 2
 ## 218 recorded 217: fact Stream type=assistant uuid=68b82405-3429-4a04-bed2-c548ff46704c
 agent sub-8b600219 item toolu_01M9Jnn7H9bt486EAP8wVk7L tool final at=1794788096217 text="" Bash TOOL_STATE_RUNNING input=shell:"echo BETA" turn=2
 agent sub-8b600219 snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
-agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788096217 conversation=? model_name="Haiku 5.5" sign_in=? background=[-:"Run echo ALPHA"@1794788094623] asks=[] context=? tasks=? active=[] usage=? servers=[]
+agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788096217 conversation=? model_name="Haiku 5.5" sign_in=? background=[-:"Run echo ALPHA"@1794788094623] asks=[] context=? tasks=? active=[] servers=[]
 ## 222 recorded 221: fact Stream type=user uuid=2f13083f-2bb5-4185-86cf-0800e95e90f3
 agent sub-8b600219 item toolu_01M9Jnn7H9bt486EAP8wVk7L tool final at=1794788096217 text="" Bash TOOL_STATE_SUCCEEDED ended=1794788096233 input=shell:"echo BETA" out="BETA" turn=2
 ## 224 recorded 223: fact Stream type=assistant uuid=8363a342-7279-4e6a-a6ea-eef17dd4da17
 agent sub-8b600219 item msg_011Ch5eEUM3uim5t5yGsut2L:0 message final at=1794788097497 text="The command `echo BETA` printed exactly:\n\n```\nBETA\n```" turn=2
 ## 227 recorded 226: fact Stream type=system subtype=task_notification uuid=c79ecc46-cb70-4a98-af2a-c887c5c2a904 tool_use_id=toolu_0115dPdfaNpQp5uZ4Cdj5n7t
 item notification:c79ecc46-cb70-4a98-af2a-c887c5c2a904 task final at=1794788097509 text="The command `echo BETA` printed exactly:\n\n```\nBETA\n```" aa8b33460d86493fd TASK_STATE_COMPLETED "Run echo ALPHA" turn=3
-snapshot WORKING queue=[] working_on=- at=1794788097509 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=24354/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1794788097509 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=24354/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 3 open at=1794788097509 opened_by=[notification:c79ecc46-cb70-4a98-af2a-c887c5c2a904]
-agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788097509 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
+agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788097509 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] servers=[]
 agent sub-8b600219 turn 2 ended completed at=1794788097509 started=1794788094623 opened_by=[prompt:toolu_0115dPdfaNpQp5uZ4Cdj5n7t] steers=[] answer=[msg_011Ch5eEUM3uim5t5yGsut2L:0]
 agent sub-8b600219 end FINISHED
 ## 235 recorded 234: fact Stream type=stream_event uuid=1ac3266f-61b8-46e4-a1c0-236c1ef37d17
@@ -172,6 +173,7 @@ append msg_011Ch5eEa5q3FVdCon6aqkhp:0 "DONE"
 item msg_011Ch5eEa5q3FVdCon6aqkhp:0 message final at=1794788098996 text="DONE" turn=3
 ## 245 recorded 244: fact Stream type=result subtype=success uuid=a06e9883-17ac-41bc-8f2d-8b6bdab063c3
 snapshot said "DONE"
-snapshot IDLE queue=[] working_on=- at=1794788099009 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=24925/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1794788099009 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=24925/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+usage at=1794788099009 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=10 read=47657 write=817 out=109 thought=0 cost=677u$ worked=1450ms
 turn 3 ended completed at=1794788099009 started=1794788097509 opened_by=[notification:c79ecc46-cb70-4a98-af2a-c887c5c2a904] steers=[] answer=[msg_011Ch5eEa5q3FVdCon6aqkhp:0] measured=1450
 report 3

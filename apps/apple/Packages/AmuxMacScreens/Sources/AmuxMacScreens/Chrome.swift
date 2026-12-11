@@ -58,6 +58,7 @@ enum Metrics {
 ///   than black. The person's prompt sits on a lighter grey.
 /// - Text has four tiers of our own, set at the window's root as the
 ///   primary, secondary and tertiary styles.
+/// - Yellow is a limit nearly used up, and nothing else.
 /// - Blue is amux at work and the send button. Amber is the person: an
 ///   approval or anything else that needs them. Indigo is a question. Red
 ///   is failure; orange a setting that acts without asking; green a turn
@@ -131,6 +132,10 @@ enum Palette {
     /// A turn finished and not yet looked at.
     static let done = Color(nsColor: dynamic(light: 0x15803D, dark: 0x4ADE80))
     static let failure = Color(nsColor: dynamic(light: 0xDC2626, dark: 0xF26B6B))
+    /// A limit nearly used up, in words and as a level. Yellow light enough
+    /// to read as yellow is too light for words on a light ground.
+    static let nearlyOut = Color(nsColor: dynamic(light: 0x9A6700, dark: 0xF5B83D))
+    static let nearlyOutFill = Color(nsColor: dynamic(light: 0xE0A20B, dark: 0xF5B83D))
     /// A setting that acts without asking.
     static let caution = Color(nsColor: dynamic(light: 0xC2410C, dark: 0xF08A4B))
     static let added = Color(nsColor: dynamic(light: 0x087F51, dark: 0x3DBE7E))

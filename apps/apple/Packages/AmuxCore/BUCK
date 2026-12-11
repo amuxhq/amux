@@ -120,6 +120,7 @@ package_library(
     deps = [
         ":AmuxTerminal",
         ":AmuxValues",
+        ":AmuxWords",
     ],
 )
 
@@ -196,5 +197,11 @@ export_file(
 export_file(
     name = "TerminalStills.swift",
     src = "Sources/AmuxFixtures/TerminalStills.swift",
+    visibility = ["PUBLIC"],
+)
+
+export_file(
+    name = "UsageFixtures.swift",
+    src = "Sources/AmuxFixtures/UsageFixtures.swift",
     visibility = ["PUBLIC"],
 )

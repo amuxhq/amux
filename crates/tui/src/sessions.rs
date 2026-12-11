@@ -51,6 +51,7 @@ pub fn offered(id: &str, name: &str, kind: Kind) -> wire::ProviderOnHost {
             Kind::Codex => wire::AgentCapabilities::codex(),
             _ => wire::AgentCapabilities::acp(true, true, false),
         }),
+        accounts: Vec::new(),
         installed: true,
         install_url: wire::agents::provider(id)
             .map(|known| known.install_url.to_owned())

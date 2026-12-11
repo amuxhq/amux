@@ -404,7 +404,7 @@ fun StopJobCard(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AgentDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun AgentDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     BasicAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.padding(horizontal = Space.xl),
@@ -414,7 +414,7 @@ private fun AgentDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) 
 }
 
 @Composable
-private fun AgentDialogCard(
+internal fun AgentDialogCard(
     title: String,
     modifier: Modifier = Modifier,
     buttons: @Composable () -> Unit,
@@ -454,7 +454,7 @@ private fun AgentDialogCard(
 }
 
 @Composable
-private fun DialogTextButton(
+internal fun DialogTextButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,

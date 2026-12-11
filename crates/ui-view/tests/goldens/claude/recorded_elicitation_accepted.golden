@@ -40,7 +40,7 @@
      5 toolu_01DN4rNPX6e9XsqeJ9qP7o6H ToolCall { server: "external", tool: "ask_the_operator", fact: "ALBATROSS", state: Succeeded, result: "ALBATROSS" } run[..toolu_01DN4rNPX6e9XsqeJ9qP7o6H x2 recent=0] decision=Decision { outcome: Allowed, granted: None, note: None }
      6 ask:b8573674-6124-4c21-b3bd-58ef4a4bfc44 Ask(Form { server: "external", message: "Confirm the word ALBATROSS.", fields: ["confirmed"], resolution: Answered })
      7 msg_011CgZnDHp5tCsqDYU6Mg7DY:0 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 20808, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]

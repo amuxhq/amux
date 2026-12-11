@@ -1,5 +1,5 @@
 
-  amux                                                                   signed out · amux login · desk away
+  amux                                                           usage · signed out · amux login · desk away
 
   + New Agent
   ○ Finish setting up (1)

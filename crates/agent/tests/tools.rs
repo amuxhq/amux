@@ -246,6 +246,27 @@ impl HostService for Fleet {
         }))
     }
 
+    async fn get_activity(
+        &self,
+        _: Request<wire::GetActivityRequest>,
+    ) -> Result<Response<wire::GetActivityResponse>, Status> {
+        Err(Status::unimplemented("no tool asks it"))
+    }
+
+    async fn refresh_limits(
+        &self,
+        _: Request<wire::RefreshLimitsRequest>,
+    ) -> Result<Response<wire::RefreshLimitsResponse>, Status> {
+        Err(Status::unimplemented("no tool asks it"))
+    }
+
+    async fn redeem_reset(
+        &self,
+        _: Request<wire::RedeemResetRequest>,
+    ) -> Result<Response<wire::RedeemResetResponse>, Status> {
+        Err(Status::unimplemented("no tool asks it"))
+    }
+
     async fn pin_folder(
         &self,
         _: Request<wire::PinFolderRequest>,

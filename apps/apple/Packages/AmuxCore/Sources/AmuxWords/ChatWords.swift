@@ -973,15 +973,10 @@ public enum ChatWords {
         String(localized: "\(count) in background")
     }
 
-    /// "5-hour limit reached · resets 23:24": formats Rust's pre-selected
-    /// `LimitNotice` without duplicating window precedence.
-    public static func limitReached(_ usage: UsageView, now: Date) -> String {
-        guard let notice = usage.limitNotice, let label = notice.label else {
-            return String(localized: "Usage limit reached")
-        }
-        let reached = String(localized: "\(usageLabel(label)) reached")
-        guard let at = notice.resetsAtMs, Date(milliseconds: at) > now else { return reached }
-        return String(localized: "\(reached) · resets \(resets(at, now: now))")
+    /// "Usage limit reached · resets 23:24": why the last turn stopped, as
+    /// the agent's row on the fleet says it.
+    public static func limitReached(_ limit: LimitReached, now: Date) -> String {
+        PushWords.body(.usageLimit(resetsAtMs: limit.resetsAtMs), now: now)
     }
 
     // MARK: - The dock
@@ -1128,40 +1123,6 @@ public enum ChatWords {
     }
 
     // MARK: - Settings
-
-    /// A usage window by which limit it is.
-    public static func usageLabel(_ label: UsageLabel) -> String {
-        switch label {
-        case .fiveHour: String(localized: "5-hour limit")
-        case .weekly(nil): String(localized: "Weekly limit")
-        case .weekly(let model?): String(localized: "\(model) weekly limit")
-        case .minutes(let minutes): String(localized: "\(minutes)-minute limit")
-        case .named(let name): String(localized: "\(name) limit")
-        }
-    }
-
-    /// How full a usage window is: "91% used", or "—" when the provider
-    /// has not said.
-    public static func used(_ window: UsageWindowView) -> String {
-        guard let used = window.usedPercent else { return "—" }
-        return String(localized: "\(Int(used.rounded()))% used")
-    }
-
-    /// A usage window's state and when it resets: "near · resets 16:07".
-    /// Nil when there is neither.
-    public static func usageDetail(_ window: UsageWindowView, now: Date) -> String? {
-        let state: String? = switch window.state {
-        case .blocked: String(localized: "reached")
-        case .nearLimit: String(localized: "near")
-        case .ok: String(localized: "fine")
-        case .unspecified: nil
-        }
-        let resets = window.resetsAtMs
-            .flatMap { Date(milliseconds: $0) > now ? $0 : nil }
-            .map { String(localized: "resets \(Self.resets($0, now: now))") }
-        let words = [state, resets].compactMap { $0 }
-        return words.isEmpty ? nil : words.joined(separator: " · ")
-    }
 
     /// When a limit resets: the time of day when it is within the day, else
     /// the weekday.

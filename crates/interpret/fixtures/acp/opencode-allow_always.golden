@@ -146,6 +146,7 @@ snapshot WORKING queue=[] working_on=- at=9326 conversation=ses_e05978b1cffefWPI
 item message:3 message final at=9322 text="done" turn=1
 snapshot said "done"
 snapshot IDLE queue=[] working_on=- at=9327 conversation=ses_e05978b1cffefWPIhKFo1pmg03 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13441/200000 plan=?
+usage at=9327 account=? spent opencode/deepseek-v4.1-flash-free in=129 read=13312 write=0 out=3 thought=0 worked=7200ms
 turn 1 ended completed at=9327 started=2127 opened_by=[prompt:70312d32] steers=[] answer=[message:3]
 report 1
 ## 111 recorded 110: input p1-5
@@ -180,6 +181,7 @@ item message:5 message open at=12468 text="done" turn=2
 ## 135 recorded 134: fact Rpc "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
 item message:5 message final at=12468 text="done" turn=2
 snapshot IDLE queue=[] working_on=- at=12504 conversation=ses_e05978b1cffefWPIhKFo1pmg03 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13569/200000 plan=?
+usage at=12504 account=? spent opencode/deepseek-v4.1-flash-free in=129 read=13440 write=0 out=3 thought=0 worked=3177ms
 turn 2 ended completed at=12504 started=9327 opened_by=[prompt:70312d35] steers=[] answer=[message:5]
 report 2
 ## 138 recorded 137: provider_exit Some(0)

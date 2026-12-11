@@ -30,5 +30,6 @@ item m1 message final at=1300 text="Hello world" turn=1
 ## 13 fact {"channel":"stream","json":{"type":"turn_end"}}
 snapshot said "Hello world"
 snapshot IDLE queue=[] working_on=- at=1500 conversation=? model_name=? sign_in=? background=? asks=[]
+usage at=1500 account=? worked=500ms
 turn 1 ended completed at=1500 started=1000 opened_by=[u1] steers=[] answer=[m1]
 report 1

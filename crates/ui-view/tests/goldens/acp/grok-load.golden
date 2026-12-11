@@ -20,7 +20,7 @@
      7 prompt:70322d31 Prompt { text: [Text("Which word did I ask you to remember? Reply with that word only.")], steered: false }
      7 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1837), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })
      8 message:3 Prose { text: [Text("kiwi")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 21124, window_tokens: Some(256000), percent: Some(8), near_full: false }) sign-in None
 == settings
   model  grok-4.7 "Grok 4.7" efforts=[xhigh,high,medium,low]

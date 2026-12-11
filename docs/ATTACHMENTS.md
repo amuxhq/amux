@@ -175,9 +175,14 @@ with the start (`ui_runtime::Fleet::start`): words alone ride in the
 `CreateAgent` as its first prompt, so nothing can come between the agent and
 them; with files, the agent is created, the files stored and then the message
 sent. The agent's chat is open meanwhile, drawing the message's pictures from
-the held bytes. A file that cannot be stored keeps the message from going: the
-chat gives the message back without that file, as a prompt the agent refused,
-saying why, or keeps it as the agent's draft when no chat shows it
+the held bytes. A file attached in that chat before the agent exists is held
+the same way, by its session: it is the person's to send at once, and it is
+stored once the agent is made, before any message that carries it goes. A file
+that cannot be stored keeps its message from going: the chat gives the message
+back whole, as a prompt the agent refused, saying why, and sending it again
+tries the file again. With no chat showing it, a first message waits as the
+agent's draft. If the host refuses the agent, its files go back to the New
+Agent page with the words
 ([Starting an agent](CLIENT.md#starting-an-agent)). `PutBlob` for another host's agent is addressed to
 that host and carried there, since only the agent's own host writes its directory; that host holds the
 attachment limit.

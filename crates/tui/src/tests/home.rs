@@ -889,7 +889,7 @@ fn a_new_agent_asks_for_a_new_worktree_and_shows_why_a_start_failed() {
         text: text.to_owned(),
         ..Default::default()
     });
-    assert!(home.start_failed(refused.to_owned(), later));
+    assert!(home.start_failed(refused.to_owned(), later, Vec::new()));
     let screen = home_screen(&mut home, &fleet, theme());
     assert!(
         screen.contains("Could not start the agent: starting in a new worktree:"),
@@ -917,14 +917,30 @@ fn a_new_agent_asks_for_a_new_worktree_and_shows_why_a_start_failed() {
     // Left meanwhile, the draft has nowhere to say it, and what was written
     // since waits in it all the same.
     home.key(&fleet, key(KeyCode::Esc));
-    let last = wire::Draft {
-        text: "and ship it".to_owned(),
-        ..Default::default()
+    let shot = crate::home::HeldFile {
+        blob: wire::BlobRef {
+            hash: vec![7; 32],
+            name: "shot.png".into(),
+            mime: "image/png".into(),
+            size: 3,
+        },
+        bytes: b"png".to_vec(),
     };
-    assert!(!home.start_failed(refused.to_owned(), [last]));
+    let last = wire::Draft {
+        text: format!("and ship it {}", attachments::PLACEHOLDER),
+        attachments: vec![crate::clipboard::blob_attachment(shot.blob.clone())],
+    };
+    assert!(!home.start_failed(refused.to_owned(), [last], vec![shot.clone()]));
     home.key(&fleet, key(KeyCode::Char('n')));
     let screen = home_screen(&mut home, &fleet, theme());
     assert!(screen.contains("and ship it"), "{screen}");
+    assert!(screen.contains("shot.png"), "{screen}");
+    // A file attached in the refused agent's chat goes with the next start.
+    let effects = home.key(&fleet, key(KeyCode::Enter));
+    let [FleetEffect::Start { files, .. }] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    assert_eq!(files, &[shot]);
 }
 
 #[test]

@@ -1566,7 +1566,7 @@ class ShellTest {
             ask = AskMoved(card = null),
             frame = initialFrame,
             keys = KeysMoved.Reload(initialRows.map { it.id }),
-            overview = Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, usageNearLimit = null),
+            overview = Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, limitReached = null),
             settings = initialSettings,
         )
         override fun follow(following: Boolean) {}
@@ -1601,6 +1601,6 @@ class ShellTest {
         override suspend fun readFile(link: FileLink): Result<FilePage> =
             Result.failure(RuntimeFailure("no files"))
         override suspend fun openOverview(comparison: Comparison): Result<Overview> =
-            Result.success(Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, usageNearLimit = null))
+            Result.success(Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, limitReached = null))
     }
 }

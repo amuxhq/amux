@@ -69,14 +69,10 @@
     <string name="overview_grip">Agent Info</string>
     <string name="overview_section_background">Background</string>
     <string name="overview_section_servers">Tool servers</string>
-    <string name="overview_section_usage">Usage</string>
     <string name="overview_section_context">Context</string>
     <string name="overview_section_changes">Changes</string>
     <string name="overview_stop">Stop</string>
     <string name="overview_stop_job_description">Stop %1$s</string>
-    <string name="overview_usage_blocked">limit reached</string>
-    <string name="overview_usage_near_limit">near a limit</string>
-    <string name="overview_usage_credits">Credits %1$s</string>
     <string name="overview_context_percent">%1$d%%</string>
     <string name="overview_review_changes">Review changes</string>
     <string name="overview_changes_listing">Listing the changed files…</string>
@@ -86,7 +82,6 @@
     <string name="overview_strip_spoken">%1$s, %2$s</string>
     <string name="overview_strip_failed_one">1 tool server failed</string>
     <string name="overview_strip_failed_many">%1$d tool servers failed</string>
-    <string name="overview_strip_usage_near">Near usage limit</string>
 
     <!-- Chat settings sheet -->
     <string name="chat_settings_title">Agent Settings</string>

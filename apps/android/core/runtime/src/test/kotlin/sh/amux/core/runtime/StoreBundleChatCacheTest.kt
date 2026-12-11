@@ -94,7 +94,7 @@ class StoreBundleChatCacheTest {
             Result.failure(RuntimeFailure("unused"))
         override fun blob(hash: ByteKey): ByteArray? = null
         override suspend fun openOverview(comparison: Comparison): Result<Overview> =
-            Result.success(Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, usageNearLimit = null))
+            Result.success(Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, limitReached = null))
         override suspend fun readFile(link: FileLink): Result<FilePage> =
             Result.failure(RuntimeFailure("no files"))
         override fun keptDraft(): Draft? = initialDraft

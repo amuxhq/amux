@@ -79,10 +79,7 @@ import sh.amux.uiview.TaskLine
 import sh.amux.uiview.TaskMark
 import sh.amux.uiview.TasksView
 import sh.amux.uiview.Underway
-import sh.amux.uiview.UsageLabel
-import sh.amux.wire.UsageState
-import sh.amux.uiview.UsageView
-import sh.amux.uiview.UsageWindowView
+import sh.amux.uiview.LimitReached
 import sh.amux.uistate.Waiting
 import sh.amux.wire.BackgroundKind
 import java.time.Instant
@@ -598,16 +595,8 @@ class ChatWordsTest {
     fun aReachedLimitIsNamedWithItsResetInAComposerThatStillSends() {
         val nowMs = 1_800_000_000_000L
         val now = Instant.ofEpochMilli(nowMs)
-        val usage = UsageView(
-            blocked = true,
-            windows = listOf(
-                UsageWindowView(label = UsageLabel.FiveHour, state = UsageState.BLOCKED, resetsAtMs = nowMs + 7_200_000L, usedPercent = 100.0),
-                UsageWindowView(label = UsageLabel.Weekly(null), state = UsageState.OK, resetsAtMs = nowMs + 259_200_000L, usedPercent = 64.0),
-            ),
-            credits = null,
-        )
-        val reached = ChatWords.limitReached(usage, now = now, zone = ZoneOffset.UTC, locale = Locale.US)
-        assertTrue(reached, reached.startsWith("5-hour limit reached · resets "))
+        val reached = ChatWords.limitReached(LimitReached(nowMs + 7_200_000L), now = now, zone = ZoneOffset.UTC, locale = Locale.US)
+        assertTrue(reached, reached.startsWith("Usage limit reached · resets "))
         assertEquals(
             reached,
             ChatWords.placeholder(
@@ -618,29 +607,7 @@ class ChatWordsTest {
                 limit = reached,
             ),
         )
-        val past = usage.copy(
-            windows = listOf(usage.windows[0].copy(resetsAtMs = nowMs - 1L), usage.windows[1]),
-        )
-        assertEquals(
-            "5-hour limit reached",
-            ChatWords.limitReached(past, now = now, zone = ZoneOffset.UTC, locale = Locale.US),
-        )
-        assertEquals(
-            "Usage limit reached",
-            ChatWords.limitReached(UsageView(blocked = true, windows = emptyList(), credits = null), now = now),
-        )
-    }
-
-    @Test
-    fun aWindowOfUnknownUseReadsADashAndIsNeverTheFullest() {
-        val now = Instant.ofEpochMilli(1_800_000_000_000L)
-        val known = UsageWindowView(label = UsageLabel.FiveHour, state = UsageState.NEAR_LIMIT, resetsAtMs = null, usedPercent = 60.0)
-        val unknown = UsageWindowView(label = UsageLabel.Named("overage"), state = UsageState.UNSPECIFIED, resetsAtMs = null, usedPercent = null)
-        assertEquals("\u2014", ChatWords.used(unknown))
-        assertEquals(
-            "5-hour limit reached",
-            ChatWords.limitReached(UsageView(blocked = true, windows = listOf(unknown, known), credits = null), now = now),
-        )
+        assertEquals("Usage limit reached", ChatWords.limitReached(LimitReached(nowMs - 1L), now = now))
     }
 
     @Test

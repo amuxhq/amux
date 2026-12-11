@@ -81,10 +81,6 @@ import sh.amux.uiview.ServerView
 import sh.amux.uiview.SettingsView
 import sh.amux.wire.SignInState
 import sh.amux.uiview.SignInView
-import sh.amux.uiview.UsageLabel
-import sh.amux.wire.UsageState
-import sh.amux.uiview.UsageView
-import sh.amux.uiview.UsageWindowView
 import sh.amux.uiview.TokenKind
 import sh.amux.uiview.SentReviewRef
 import sh.amux.uiview.ReviewViewTab
@@ -174,19 +170,10 @@ internal object CatalogFixtures {
     )
 
     /**
-     * A busy chat's surroundings: two jobs, five changed files, a tool
-     * server that needs signing in and three usage windows.
+     * A busy chat's surroundings: two jobs, five changed files and a tool
+     * server that needs signing in.
      */
     val surroundings: ScriptedChat.Surroundings = ScriptedChat.strip(
-        usage = UsageView(
-            blocked = false,
-            windows = listOf(
-                UsageWindowView(label = UsageLabel.FiveHour, state = UsageState.NEAR_LIMIT, resetsAtMs = null, usedPercent = 91.0),
-                UsageWindowView(label = UsageLabel.Weekly(model = null), state = UsageState.OK, resetsAtMs = NOW_MS + 4 * DAY_MS, usedPercent = 40.0),
-                UsageWindowView(label = UsageLabel.Weekly(model = "Fable"), state = UsageState.NEAR_LIMIT, resetsAtMs = NOW_MS + 4 * DAY_MS, usedPercent = 84.0),
-            ),
-            credits = null,
-        ),
         failedServers = listOf(ServerView(name = "github", error = "The token expired.", needsAuth = true)),
         git = git,
         changes = changes,

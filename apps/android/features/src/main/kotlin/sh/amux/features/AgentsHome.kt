@@ -92,17 +92,18 @@ import sh.amux.uiview.FleetOnly
 import sh.amux.uiview.FleetRow
 import sh.amux.appvalues.HostView
 import sh.amux.appvalues.RelayLink
+import sh.amux.uiview.Repository
 import sh.amux.uiview.SecondLine
 import sh.amux.uiview.SectionKind
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.sp
 import sh.amux.words.FleetCardFace
 import sh.amux.words.native
 import sh.amux.words.ChatWords
 import sh.amux.words.FleetWords
 import sh.amux.words.PlaceNames
+import sh.amux.words.UsageWords
 import sh.amux.words.age
 import sh.amux.words.children
 import sh.amux.words.closed
@@ -275,6 +276,17 @@ fun AgentsHome(
                             shown = state.showsWorking,
                             onToggle = { onAction(HomeAction.ShowWorking(!state.showsWorking)) },
                         )
+                    }
+                    if (state.scope == HomeScope.Fleet && state.machines.isNotEmpty()) {
+                        val spoken = UsageWords.glyph(state.usage)
+                        IconButton(
+                            onClick = { onAction(HomeAction.OpenUsage) },
+                            modifier = Modifier
+                                .testTag(TestTags.HOME_USAGE)
+                                .semantics { contentDescription = spoken },
+                        ) {
+                            UsageGlyph(ring = state.usage?.ring)
+                        }
                     }
                     // While the search is open its field carries the way
                     // out, so the bar offers no second cross beside it.
@@ -1009,10 +1021,17 @@ private fun statusIcon(mark: FleetCardFace.Mark): AmuxIcon = when (mark) {
  * provider's bot.
  */
 @Composable
-private fun RepositoryTile(row: FleetRow, size: Dp = 16.dp) {
-    val repository = row.card.repository
+private fun RepositoryTile(row: FleetRow) =
+    RepositoryTile(row.card.repository, otherwise = if (row.native) AmuxIcon.Agent else AmuxIcon.Folder)
+
+/** [repository]'s tile, or a plain one with [otherwise] on it where there is none. */
+@Composable
+internal fun RepositoryTile(repository: Repository?, size: Dp = 16.dp, otherwise: AmuxIcon = AmuxIcon.Folder) {
     val shape = RoundedCornerShape(size * 0.25f)
     if (repository != null) {
+        // The letters are drawn to fit the tile, which keeps its size
+        // whatever the reader's text size.
+        val letters = with(LocalDensity.current) { (size * 0.5f).toSp() }
         Box(
             modifier = Modifier
                 .size(size)
@@ -1023,9 +1042,9 @@ private fun RepositoryTile(row: FleetRow, size: Dp = 16.dp) {
             Text(
                 text = repository.mark.uppercase(),
                 style = AmuxTheme.typography.caption.copy(
-                    fontSize = (size.value * 0.5f).sp,
+                    fontSize = letters,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = (size.value * 0.5f).sp,
+                    lineHeight = letters,
                 ),
                 color = Color.White,
                 maxLines = 1,
@@ -1040,7 +1059,7 @@ private fun RepositoryTile(row: FleetRow, size: Dp = 16.dp) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                icon = if (row.native) AmuxIcon.Agent else AmuxIcon.Folder,
+                icon = otherwise,
                 contentDescription = null,
                 tint = AmuxTheme.colors.inkMuted,
                 modifier = Modifier.size(size * 0.6f),

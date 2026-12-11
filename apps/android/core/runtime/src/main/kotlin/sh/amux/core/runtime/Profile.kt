@@ -11,6 +11,8 @@ import sh.amux.wire.ByteKey
 import sh.amux.wire.Catalogue
 import sh.amux.uistate.DeleteWarning
 import sh.amux.appvalues.Directories
+import sh.amux.uiview.ActivityRange
+import sh.amux.uiview.ActivityView
 import sh.amux.uiview.FamilyHeader
 import sh.amux.uiview.FleetCard
 import sh.amux.appvalues.FleetDelta
@@ -23,7 +25,9 @@ import sh.amux.appvalues.PairingWindowView
 import sh.amux.appvalues.PendingPair
 import sh.amux.appvalues.ReportSent
 import sh.amux.appvalues.Roster
+import sh.amux.uiview.ResetRedeemed
 import sh.amux.uiview.SettleWarning
+import sh.amux.uiview.UsageView
 import sh.amux.appvalues.SignInAnswer
 import sh.amux.appvalues.SignInOfferOutcome
 import sh.amux.appvalues.StartedAgent
@@ -39,7 +43,7 @@ class Profile internal constructor(
     private val handle: AmuxProfile,
     val runtime: Runtime,
     private val loop: CoreLoop,
-) : ReportSubmitting, AutoCloseable {
+) : ReportSubmitting, UsageSource, AutoCloseable {
     val fleetId: ULong = handle.fleetId()
 
     private val lock = ReentrantLock()
@@ -83,6 +87,10 @@ class Profile internal constructor(
 
     fun settleWarning(agent: AgentKey): SettleWarning? =
         withOpen(null) { it.settleWarning(agent = agent) }
+
+    /** Every provider account the fleet knows, with what is left of it now. */
+    override fun usage(): UsageView? =
+        withOpen(null) { it.usage() }
 
     fun toggleFamily(head: AgentKey) {
         withOpen(Unit) { it.toggleFamily(head = head) }
@@ -156,6 +164,18 @@ class Profile internal constructor(
 
     suspend fun hostCatalogue(hostId: ByteKey, provider: String): Result<Catalogue> =
         Bridge.expectCatalogue(ticketed { it.hostCatalogue(hostId = hostId, provider = provider) })
+
+    /** What the agents used over [range], by the days of the zone named [zone]. */
+    override suspend fun activity(range: ActivityRange, zone: String): Result<ActivityView> =
+        Bridge.expectActivity(ticketed { it.activity(range = range, zone = zone) })
+
+    /** Has every device in reach read its accounts' limits again. */
+    override suspend fun refreshLimits(): Result<Unit> =
+        Bridge.expectUnit(ticketed { it.refreshLimits() })
+
+    /** Redeems a reset of an account, which cannot be undone. */
+    override suspend fun redeemReset(account: ByteKey, credit: String): Result<ResetRedeemed> =
+        Bridge.expectResetRedeemed(ticketed { it.redeemReset(account = account, credit = credit) })
 
     override suspend fun submitReport(upload: ReportUpload): Result<ReportSent> =
         Bridge.expectReportSent(

@@ -90,6 +90,7 @@ class StoreBundle(
     val hosts: HostsStore = HostsStore(scope = scope, clock = clock)
     val pairing: PairingStore = PairingStore(clock = clock)
     val offers: SignInOffers = SignInOffers()
+    val usage: UsageStore = UsageStore(scope = scope, clock = clock)
 
     private val _applied = MutableStateFlow(0)
     val applied: StateFlow<Int> = _applied.asStateFlow()
@@ -189,6 +190,7 @@ class StoreBundle(
             }
             profile.fleetOpening().onSuccess { apply(it) }
         }
+        usage.attach(profile)
         _profileVersion.value += 1
     }
 
@@ -243,6 +245,7 @@ class StoreBundle(
         if (shouldShowHosts) {
             hostsShown = true
             hosts.show(hostViews)
+            usage.read()
             if (hosts.snapshot.hosts.isNotEmpty()) {
                 trusts?.invoke()
             }

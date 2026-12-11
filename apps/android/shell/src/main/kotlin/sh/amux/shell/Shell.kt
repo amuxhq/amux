@@ -251,6 +251,7 @@ fun Shell(
                         choices = settingsChoices,
                         onAction = onAction,
                     )
+                    is Route.Usage -> UsageRoute(account = route.account, stores = stores, router = router)
                     Route.NewAgent -> NewAgentRoute(
                         stores = stores,
                         router = router,

@@ -4,6 +4,7 @@ import sh.amux.core.runtime.HostId
 import sh.amux.core.runtime.PairingInvitation
 import sh.amux.uistate.AgentKey
 import sh.amux.uiview.FileLink
+import sh.amux.wire.ByteKey
 
 /**
  * The two top-level bottom navigation destinations.
@@ -27,13 +28,16 @@ sealed interface Route {
     data class Host(val host: HostId) : Route
     data object Settled : Route
     data object Settings : Route
+
+    /** What is left of the provider accounts and what the agents used, or one account's. */
+    data class Usage(val account: ByteKey? = null) : Route
     data object NewAgent : Route
     data class Paywall(val from: Tab) : Route
 
     /** Preferred owning tab when pushed from outside a tab context. */
     val preferredTab: Tab?
         get() = when (this) {
-            is Conversation, is Review, is File, Settled -> Tab.Agents
+            is Conversation, is Review, is File, is Usage, Settled -> Tab.Agents
             is Host -> Tab.Hosts
             is Paywall -> from
             Settings, NewAgent -> null
@@ -47,6 +51,7 @@ sealed interface Route {
             is Host -> "host"
             Settled -> "settled"
             Settings -> "settings"
+            is Usage -> "usage"
             NewAgent -> "new-agent"
             is Paywall -> "paywall"
         }

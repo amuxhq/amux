@@ -95,11 +95,8 @@ internal fun ChatBottomDock(
 
         // The clock is read only while a limit is reached, the one time the
         // placeholder counts down; otherwise a tick leaves the dock alone.
-        val usage = state.overview?.usageNearLimit
-        val usageLimitMessage = if (usage != null && usage.blocked) {
-            ChatWords.limitReached(usage, now = Instant.ofEpochMilli(clock.nowMs()))
-        } else {
-            null
+        val usageLimitMessage = state.overview?.limitReached?.let { limit ->
+            ChatWords.limitReached(limit, now = Instant.ofEpochMilli(clock.nowMs()))
         }
 
         val composerView = frame?.composer ?: ComposerView(

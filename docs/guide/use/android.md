@@ -55,6 +55,9 @@ many there are; tap it to list them too, and tap it again to hide them. The
 app remembers your choice. Pinned agents, the one you have open, ones that
 speak for a subagent that needs you, and search results always show.
 
+The ring at the top shows how much of your Claude, Codex or Antigravity limits
+is left. Tap it to open [Usage](usage.md).
+
 Cards above the list offer things to do, such as pairing a device it found
 or turning on notifications, or say something is wrong, such as a device
 being out of reach. Tap **✕** to put one away. An offer you put away stays

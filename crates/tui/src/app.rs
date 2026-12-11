@@ -60,6 +60,9 @@ pub struct TuiConfig {
     /// This client runs on the machine the person sits at, so a copy can
     /// go straight to its clipboard as well as through the terminal.
     pub system_clipboard: bool,
+    /// The binary to start again once a newer amux replaces it and the
+    /// person has left the client idle; none never restarts.
+    pub self_update: Option<crate::update::SelfUpdate>,
 }
 
 /// How this client lays its screens out, kept between runs: a person's
@@ -487,6 +490,13 @@ pub struct App {
     home_held: Option<i64>,
     /// Onboarding and settings, when the installation is served.
     desk: Option<desk::Desk>,
+    /// When the person last pressed, clicked, scrolled or pasted, which an
+    /// update waits on: see [`App::restart_at`].
+    last_input: Instant,
+    /// A daemon version found not to be this client's update: running, but
+    /// from a binary other than the one this client started from. Looked
+    /// at again only once the daemon runs another.
+    not_an_update: Option<String>,
     events: mpsc::UnboundedSender<AppEvent>,
     pub receiver: mpsc::UnboundedReceiver<AppEvent>,
 }
@@ -589,6 +599,8 @@ impl App {
             offers_asked: HashSet::new(),
             servers_told: tool_servers::Told::default(),
             desk: None,
+            last_input: Instant::now(),
+            not_an_update: None,
             events,
             receiver,
         }
@@ -697,6 +709,48 @@ impl App {
             at(Instant::now() + Duration::from_millis(50));
         }
         next
+    }
+
+    /// When this client restarts into a newer amux, if nothing is pressed
+    /// first: once the person has been idle for the update's wait while
+    /// this machine's daemon runs another version than this client. None
+    /// while the versions match, or when this client never restarts.
+    pub fn restart_at(&self) -> Option<Instant> {
+        let update = self.config.self_update.as_ref()?;
+        let fleet = self.fleet.state();
+        let running = fleet
+            .host(&self.config.local_host)
+            .and_then(wire::HostEntry::version)?;
+        if running.is_empty()
+            || running == self.config.version
+            || self.not_an_update.as_deref() == Some(running)
+        {
+            return None;
+        }
+        Some(self.last_input + update.idle)
+    }
+
+    /// Whether to restart now, as [`App::restart_at`] has come. A daemon of
+    /// another version whose binary did not replace this client's (one
+    /// started from elsewhere) is not this client's update: it stops
+    /// looking until the daemon runs yet another version, rather than
+    /// asking again each time it falls idle.
+    pub fn restart_due(&mut self) -> bool {
+        if self.restart_at().is_none_or(|at| Instant::now() < at) {
+            return false;
+        }
+        let Some(update) = &self.config.self_update else {
+            return false;
+        };
+        if update.replaced() {
+            return true;
+        }
+        let fleet = self.fleet.state();
+        self.not_an_update = fleet
+            .host(&self.config.local_host)
+            .and_then(wire::HostEntry::version)
+            .map(str::to_owned);
+        false
     }
 
     /// Drops what has expired; true when that changed the screen.
@@ -1204,6 +1258,7 @@ impl App {
     }
 
     pub fn input(&mut self, event: Event) -> Flow {
+        self.last_input = Instant::now();
         // A report has every key, click and paste until it is saved or
         // left: the frame under it is a picture of a moment that is over.
         if let Some(report) = &mut self.report {
@@ -1697,6 +1752,8 @@ impl App {
             FleetEffect::Settings => self.open_settings(),
             FleetEffect::FinishSetup => self.finish_setup(),
             FleetEffect::DismissSetup => self.dismiss_setup(),
+            FleetEffect::DismissCard(card) => self.dismiss_card(card),
+            FleetEffect::OpenTrial => self.open_trial(),
             FleetEffect::Report => self.report_asked = true,
             FleetEffect::Open(agent) => self.open(agent),
             FleetEffect::PasteClipboard => {

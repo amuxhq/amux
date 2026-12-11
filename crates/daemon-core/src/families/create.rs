@@ -51,6 +51,9 @@ impl Daemon {
         // The row comes first: a crash after it leaves a row the sweep
         // marks exited, never a directory nothing lists.
         let folder = create.folder.clone();
+        if let Some(waiting) = create.waiting.clone() {
+            return self.create_waiting(&create, &name, &folder, waiting, out);
+        }
         let row = self.new_row(&create, &name, &folder);
         self.put_own_row(&row, out)?;
         self.remember_directory(&create, out);
@@ -62,6 +65,26 @@ impl Daemon {
         Ok(Began::Waiting(
             self.start_incarnation(create, name, folder, None, out)?,
         ))
+    }
+
+    /// Writes a waiting agent's row, stopped, and starts nothing: its
+    /// driver keeps its spec, which the first resume carries on from.
+    fn create_waiting(
+        &mut self,
+        create: &Create,
+        name: &str,
+        folder: &str,
+        waiting: crate::families::Waiting,
+        out: &mut Vec<Output>,
+    ) -> Result<Began, Refusal> {
+        let mut row = self.new_row(create, name, folder);
+        row.lifecycle = Lifecycle::Exited as i32;
+        row.set_exit(&ended_as(ExitCause::Stopped));
+        row.status.phase_since_ms = waiting.since_ms;
+        row.title = waiting.title.filter(|title| !title.is_empty());
+        self.put_own_row(&row, out)?;
+        self.remember_directory(create, out);
+        Ok(Began::Finished(Box::new(self.row_outcome(create.agent))))
     }
 
     /// The new agent's name. Names are unique on this host, counting exited

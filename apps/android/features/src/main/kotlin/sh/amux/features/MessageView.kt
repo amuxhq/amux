@@ -149,11 +149,19 @@ internal fun messagePieces(parts: List<ProsePart>): List<MessagePiece> {
             }
             is ProsePart.Text -> {
                 val (before, after) = part.v1.source.edges()
-                line += WordsItem.Plain(before)
+                // A blank line between the words and an attachment parts
+                // paragraphs as one inside the words does.
+                fun space(text: String) {
+                    if (BlankLine.containsMatchIn(text)) flush() else line += WordsItem.Plain(text)
+                }
+                space(before)
                 var paragraphBefore = false
                 for (block in part.v1.blocks) {
                     if (block is ProseBlock.Paragraph) {
-                        if (paragraphBefore) line += WordsItem.Plain("\n\n")
+                        // Each paragraph is a block of its own, a gap from
+                        // the one before, as in the agent's replies; the
+                        // first goes on the line an attachment began.
+                        if (paragraphBefore) flush()
                         line += WordsItem.Runs(block.text)
                         paragraphBefore = true
                     } else {
@@ -162,13 +170,16 @@ internal fun messagePieces(parts: List<ProsePart>): List<MessagePiece> {
                         paragraphBefore = false
                     }
                 }
-                line += WordsItem.Plain(after)
+                space(after)
             }
         }
     }
     flush()
     return pieces
 }
+
+/** A line with nothing on it: where one paragraph ends and the next begins. */
+private val BlankLine = Regex("\n[ \t]*\n")
 
 /**
  * Whether words, or a chip, stand after the part at [after] on its own line,
@@ -253,7 +264,8 @@ internal fun MessageBody(
     modifier: Modifier = Modifier,
 ) {
     val pieces = remember(parts) { messagePieces(parts) }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Space.s)) {
+    // Paragraphs and blocks a gap apart, as in a reply.
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(rememberProse().gap)) {
         for (piece in pieces) {
             when (piece) {
                 is MessagePiece.Words -> MessageWords(

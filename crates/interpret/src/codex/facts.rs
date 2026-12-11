@@ -1226,6 +1226,10 @@ impl State {
             return;
         }
         self.keep_thread(emit, id);
+        let earlier = self.take_earlier_turns();
+        for draft in crate::continued::drafts(wire::Kind::Codex, &earlier) {
+            self.emit_item(emit, draft);
+        }
         self.opened();
         self.shared.provider_started();
         let kind = if some_of(thread.forked_from_id.as_deref()).is_some() {
@@ -3017,6 +3021,10 @@ impl State {
     }
 
     pub(super) fn exited(&mut self, emit: &mut Emit, exit: wire::IncarnationEnd) {
+        // A first prompt still waiting for a continued chat's earlier turns
+        // waits no more: the person sees what they wrote.
+        self.release_opening();
+        self.draw_opening(emit);
         emit.end_incarnation(exit.clone());
         // The plan's turn is over at Codex: it ends undecided before the
         // exit can cut it short.

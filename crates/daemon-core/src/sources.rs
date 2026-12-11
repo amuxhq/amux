@@ -2066,6 +2066,7 @@ mod tests {
     fn far_child(new_workspace: bool) -> ClientRequest {
         ClientRequest::CreateAgent(Box::new(crate::Create {
             parent_incarnation: 1,
+            waiting: None,
             agent: FAR_CHILD,
             folder: "/src".into(),
             given: Some("child".into()),

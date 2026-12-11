@@ -81,9 +81,13 @@ pub use form::{
 pub use inputs::{Act, act_input, create_request};
 pub use live::{LiveRow, live_row, newest_row};
 pub use markdown::{
-    InlineRun, Markdown, ProseBlock, ProseItem, TableAlign, inline_runs, runs_text,
+    GALLERY, InlineRun, Markdown, ProseBlock, ProseItem, TableAlign, gallery, inline_runs,
+    runs_text,
 };
-pub use onboarding::{OnboardingView, SetupRun, SetupStep, next_step, onboarding_view, step_open};
+pub use onboarding::{
+    CANT_FIND_AFTER, HomeCard, OnboardingView, SetupOrder, SetupRun, SetupStep, home_cards,
+    next_step, onboarding_view, recent_chats_in, setup_order, setup_part, started_from, step_open,
+};
 pub use overview::{
     ChangeTotals, ChangedFile, Changes, Comparison, FileStatus, Folder, JobRow, JobStop, Overview,
     ServerView, TaskLine, TaskMark, TasksView, UsageLabel, UsageView, UsageWindowView, changes,

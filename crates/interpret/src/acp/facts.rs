@@ -1401,10 +1401,18 @@ impl State {
         self.reopens = Some(super::Reopens::of(&init));
         self.takes = Some(super::Takes::of(&init));
         self.say_capabilities();
-        if self.opening(&init) == super::Opening::Unresumable {
-            return emit.effect(Effect::Exit {
-                cause: super::UNRESUMABLE.to_owned(),
-            });
+        match self.opening(&init) {
+            super::Opening::Unresumable => {
+                return emit.effect(Effect::Exit {
+                    cause: super::UNRESUMABLE.to_owned(),
+                });
+            }
+            super::Opening::Unforkable => {
+                return emit.effect(Effect::Exit {
+                    cause: super::UNFORKABLE.to_owned(),
+                });
+            }
+            _ => {}
         }
         if let Some(method) = self.quirks().signed_in_method {
             let present = init

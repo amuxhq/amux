@@ -323,6 +323,37 @@ class ShellTest {
     }
 
     @Test
+    fun aScannedCodeNoAddressAnswersNamesTheDeviceFromTheCode() {
+        val hostId = HostId(UUID.fromString("66666666-6666-6666-6666-666666666666"))
+        val invitation = sh.amux.core.runtime.PairingInvitation(
+            host = hostId,
+            addrs = listOf("192.0.2.4:9000"),
+            link = "https://amux.sh/p#placeholder",
+            name = "Ada's Mac",
+        )
+        val pairing = sh.amux.core.runtime.PairingState(
+            phase = sh.amux.core.runtime.PairingStore.Phase.Unreachable,
+            throughAccount = true,
+        )
+        val sheet = HostsMappers.toPairingSheetState(
+            pairing = pairing,
+            modal = PairingModal.Link(invitation),
+            signedIn = true,
+            signingIn = false,
+            nowMs = 0L,
+        )
+        assertEquals(
+            sh.amux.features.PairingPhaseUi.Unreachable(
+                device = "Ada's Mac",
+                throughAccount = true,
+                signedIn = true,
+                signingIn = false,
+            ),
+            sheet.phase,
+        )
+    }
+
+    @Test
     fun closingConfirmingPairingSheetAbandonsPendingPair() {
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })

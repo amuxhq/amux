@@ -30,6 +30,18 @@ pub struct Term {
 impl Term {
     /// `binary args…` against the desk's install, in a terminal of its own.
     pub fn run(desk: &Desk, binary: &Path, args: &[&str], rows: u16, cols: u16) -> Term {
+        Term::run_with(desk, binary, args, &[], rows, cols)
+    }
+
+    /// As [`Term::run`], with `env` set besides.
+    pub fn run_with(
+        desk: &Desk,
+        binary: &Path,
+        args: &[&str],
+        env: &[(&str, &str)],
+        rows: u16,
+        cols: u16,
+    ) -> Term {
         prepare_fork();
         let pair = native_pty_system()
             .openpty(PtySize {
@@ -47,6 +59,9 @@ impl Term {
         command.env("PATH", desk.path());
         command.env("TERM", "xterm-256color");
         command.env(super::NO_DISCOVERY.0, super::NO_DISCOVERY.1);
+        for (name, value) in env {
+            command.env(name, value);
+        }
         let mut child = pair
             .slave
             .spawn_command(command)

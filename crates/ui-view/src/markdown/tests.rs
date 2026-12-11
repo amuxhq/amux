@@ -421,6 +421,43 @@ fn an_agent_s_single_line_breaks_stay_line_breaks() {
     assert_eq!(text(paragraph(&blocks("alpha  \nbeta")[0])), "alpha\nbeta");
 }
 
+/// A file is wrapped at a column for its source, so its single newline is
+/// the space CommonMark reads it as; its hard breaks and its paragraphs
+/// stay.
+#[test]
+fn a_soft_break_in_a_file_is_a_space() {
+    let file = Markdown::of_file(
+        "the daemon runs in the\napp, with one profile\n\nNext.  \nLine.\n\n- an item\n  over two lines",
+        "/src/docs/IOS.md",
+    );
+    assert_eq!(
+        text(paragraph(&file.blocks[0])),
+        "the daemon runs in the app, with one profile"
+    );
+    assert_eq!(text(paragraph(&file.blocks[1])), "Next.\nLine.");
+    assert_eq!(item_texts(&file.blocks[2]), ["an item over two lines"]);
+}
+
+/// A list written without blank lines between its items is tight; one
+/// item parted from the next by a blank line makes the whole list loose.
+/// A nested list keeps its own reading.
+#[test]
+fn a_list_says_whether_it_was_written_tight() {
+    let tight = |parsed: &ProseBlock| match parsed {
+        ProseBlock::List { tight, .. } => *tight,
+        other => panic!("expected a list, got {other:?}"),
+    };
+    assert!(tight(&blocks("- one\n- two")[0]));
+    assert!(!tight(&blocks("- one\n\n- two")[0]));
+    assert!(!tight(&blocks("- one\n\n  more of one\n- two")[0]));
+    let parsed = blocks("- one\n\n- two\n  - nested\n  - again");
+    assert!(!tight(&parsed[0]));
+    let ProseBlock::List { items, .. } = &parsed[0] else {
+        unreachable!()
+    };
+    assert!(tight(&items[1].blocks[1]));
+}
+
 #[test]
 fn emphasis_code_spans_and_strikethrough_resolve_rather_than_showing_their_punctuation() {
     let parsed = blocks("run `cargo test` **now** and *soon* ~~not later~~");
@@ -699,7 +736,7 @@ fn the_blocks_cross_as_json() {
     let json = serde_json::to_string(&parsed).unwrap();
     assert_eq!(
         json,
-        r##"{"source":"# Hi\n\n- [x] `a`","blocks":[{"Heading":{"level":1,"text":[{"text":"Hi","strong":false,"emphasis":false,"strikethrough":false,"code":false,"link":null,"file":null}]}},{"List":{"ordered":false,"start":1,"depth":0,"items":[{"task":true,"blocks":[{"Paragraph":{"text":[{"text":"a","strong":false,"emphasis":false,"strikethrough":false,"code":true,"link":null,"file":null}]}}]}]}}]}"##
+        r##"{"source":"# Hi\n\n- [x] `a`","blocks":[{"Heading":{"level":1,"text":[{"text":"Hi","strong":false,"emphasis":false,"strikethrough":false,"code":false,"link":null,"file":null}]}},{"List":{"ordered":false,"start":1,"depth":0,"tight":true,"items":[{"task":true,"blocks":[{"Paragraph":{"text":[{"text":"a","strong":false,"emphasis":false,"strikethrough":false,"code":true,"link":null,"file":null}]}}]}]}}]}"##
     );
     assert_eq!(serde_json::from_str::<Markdown>(&json).unwrap(), parsed);
 }

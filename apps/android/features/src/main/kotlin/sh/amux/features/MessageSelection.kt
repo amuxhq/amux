@@ -12,7 +12,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import android.content.ClipData
 import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.NativeClipboard
@@ -135,6 +137,9 @@ private object OpenPreviewKey
  * that while [take] is set the next text copied is handed to it instead.
  * Compose keeps a selection's words to itself; its own Copy is the one
  * public way to have them, and Reply must not leave them on the clipboard.
+ *
+ * Either way the words go as they were written ([asWritten]): the joiners
+ * that hold a short code span on one line are drawn, never copied.
  */
 private class TakingClipboard(private val system: Clipboard) : Clipboard {
     var take: ((String) -> Unit)? = null
@@ -144,14 +149,17 @@ private class TakingClipboard(private val system: Clipboard) : Clipboard {
     override suspend fun getClipEntry(): ClipEntry? = system.getClipEntry()
 
     override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+        val text = clipEntry?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
         val taker = take
         if (taker == null) {
-            system.setClipEntry(clipEntry)
+            val written = text?.let(::asWritten)
+            system.setClipEntry(
+                if (written == null || written == text) clipEntry else ClipData.newPlainText("", written).toClipEntry(),
+            )
             return
         }
         take = null
-        clipEntry?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
-            ?.takeIf { it.isNotBlank() }?.let(taker)
+        text?.let(::asWritten)?.takeIf { it.isNotBlank() }?.let(taker)
     }
 }
 
@@ -167,12 +175,14 @@ internal fun MessageSelectionContainer(
     content: @Composable () -> Unit,
 ) {
     val actions = LocalMessageActions.current
-    if (actions == null) {
-        SelectionContainer(modifier = modifier, content = content)
-        return
-    }
     val system = LocalClipboard.current
     val clipboard = remember(system) { TakingClipboard(system) }
+    if (actions == null) {
+        CompositionLocalProvider(LocalClipboard provides clipboard) {
+            SelectionContainer(modifier = modifier, content = content)
+        }
+        return
+    }
     // The system's Copy for this selection, kept as the menu is built so
     // Reply can run it into [clipboard].
     val copy = remember { arrayOfNulls<TextContextMenuItem>(1) }

@@ -14,14 +14,18 @@ public struct PairingInvitation: Hashable, Sendable, CustomStringConvertible {
     /// invitation this phone can take up on its own and one that needs an
     /// account.
     public let addrs: [String]
+    /// The machine's name as its own person named it, so a phone that cannot
+    /// reach any address can say which machine it means.
+    public let name: String
     /// The link itself, exactly as it arrived: what the runtime reads to
     /// authenticate. The parts above are read out of it only so the app can
     /// refuse a malformed link before it becomes a screen.
     public let link: String
 
-    public init(host: HostId, addrs: [String], link: String) {
+    public init(host: HostId, addrs: [String], name: String = "", link: String) {
         self.host = host
         self.addrs = addrs
+        self.name = name
         self.link = link
     }
 
@@ -45,7 +49,7 @@ extension PairingInvitation {
     public static let page = "/p"
 
     /// The one invitation layout a machine writes.
-    static let version: UInt8 = 1
+    static let version: UInt8 = 2
 
     /// Reads a pairing link, or refuses it.
     ///
@@ -69,20 +73,25 @@ extension PairingInvitation {
     }
 
     /// Reads the invitation's bytes, in URL-safe base64 without padding in
-    /// the link: a version (1), the host id (16), the one-shot secret (32),
-    /// the port (two, big-endian) and any number of IPv4 addresses (four
+    /// the link: a version (2), the host id (16), the one-shot secret (32),
+    /// the port (two, big-endian), the machine's name (a length byte, then
+    /// that many bytes of UTF-8) and any number of IPv4 addresses (four
     /// each), all at that port.
     init?(bytes: [UInt8], link: String) {
-        let head = 1 + 16 + 32 + 2
-        guard bytes.count >= head, bytes[0] == Self.version, (bytes.count - head) % 4 == 0,
+        let head = 1 + 16 + 32 + 2 + 1
+        guard bytes.count >= head, bytes[0] == Self.version,
             let host = HostId(bytes: Array(bytes[1..<17]))
         else { return nil }
-        let port = UInt16(bytes[head - 2]) << 8 | UInt16(bytes[head - 1])
-        let addrs = stride(from: head, to: bytes.count, by: 4).map {
+        let port = UInt16(bytes[head - 3]) << 8 | UInt16(bytes[head - 2])
+        let nameEnd = head + Int(bytes[head - 1])
+        guard bytes.count >= nameEnd, (bytes.count - nameEnd) % 4 == 0,
+            let name = String(bytes: bytes[head..<nameEnd], encoding: .utf8)
+        else { return nil }
+        let addrs = stride(from: nameEnd, to: bytes.count, by: 4).map {
             "\(bytes[$0]).\(bytes[$0 + 1]).\(bytes[$0 + 2]).\(bytes[$0 + 3]):\(port)"
         }
         guard port != 0 || addrs.isEmpty else { return nil }
-        self.init(host: host, addrs: addrs, link: link)
+        self.init(host: host, addrs: addrs, name: name, link: link)
     }
 }
 

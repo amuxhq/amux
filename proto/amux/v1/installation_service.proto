@@ -144,6 +144,47 @@ message Onboarding {
   // skipped when they did, so a client stops offering to finish them. A
   // step skipped later offers it again.
   bool dismissed = 3;
+  // What this machine's own addresses say about where a phone could reach
+  // it, for which comes first, the phone or the account.
+  Reach reach = 4;
+  // The name of a phone the profile trusts, once there is one: what setup
+  // and home call it.
+  string paired_phone = 5;
+  // The first agent a paired device started here, once one has.
+  FirstAgent first_agent = 6;
+  // Home offers the trial: signed in on the free plan, an agent here has
+  // finished a turn, and the person has not dismissed the offer.
+  bool trial_offer = 7;
+  // How many Claude Code and Codex chats from the last fourteen days each
+  // repository has, for Repositories' "Bring in 7 recent chats" line: the
+  // client adds up the repositories ticked. Found once a step is shown;
+  // empty before that, and once they have been brought in.
+  repeated RecentChats recent_chats = 8;
+}
+
+// A chat is its repository's alone: a linked worktree's are its main
+// clone's, as Folder offers it, and one outside any repository is the
+// folder's it ran in.
+message RecentChats {
+  // The repository, as the host's entry names the folder it offers.
+  string folder = 1;
+  uint32 chats = 2;
+}
+
+// From the same addresses a pairing code carries; nothing is probed.
+message Reach {
+  // An address in a private range (RFC 1918) on Wi-Fi or Ethernet: a phone
+  // on the same network could reach it.
+  bool private_address = 1;
+  // An address in Tailscale's range (100.64.0.0/10), or empty: a phone on
+  // the same tailnet reaches it from anywhere.
+  string tailscale_address = 2;
+}
+
+message FirstAgent {
+  bytes agent_id = 1;
+  // The device that started it, as its own entry names it.
+  string device_name = 2;
 }
 
 message OnboardingStep {
@@ -153,11 +194,16 @@ message OnboardingStep {
 
 enum OnboardingStepId {
   ONBOARDING_STEP_ID_UNSPECIFIED = 0;
-  ONBOARDING_STEP_ID_PAIR_PHONE = 1;
-  ONBOARDING_STEP_ID_KEEP_REACHABLE = 2;
-  ONBOARDING_STEP_ID_SIGN_IN = 3;
-  ONBOARDING_STEP_ID_REPOSITORIES = 4;
-  ONBOARDING_STEP_ID_IMPROVE = 5;
+  // The machine's name, whether an agent can start here, and the usage
+  // and reports choices. Done when the person goes on.
+  ONBOARDING_STEP_ID_WELCOME = 1;
+  ONBOARDING_STEP_ID_PAIR_PHONE = 2;
+  ONBOARDING_STEP_ID_KEEP_REACHABLE = 3;
+  ONBOARDING_STEP_ID_SIGN_IN = 4;
+  ONBOARDING_STEP_ID_REPOSITORIES = 5;
+  // Start an agent from the phone. Drawn as a card on home, not a screen:
+  // done when a paired device starts one here, or when the person
+  // dismisses the card.
   ONBOARDING_STEP_ID_FIRST_AGENT = 6;
 }
 
@@ -182,7 +228,20 @@ message AnswerOnboardingRequest {
     // The client put a one-tap sign-in in front of the person, on the side
     // named: counted for usage, nothing kept.
     OfferRole sign_in_offer_shown = 6;
+    // Home's trial card dismissed, for good.
+    Empty dismiss_trial_offer = 7;
+    // Repositories confirmed, the folders to keep pinned already. This
+    // answers the step; done(REPOSITORIES) is refused.
+    RepositoriesKept repositories_kept = 8;
   }
+}
+
+message RepositoriesKept {
+  // Bring in the ten most recent of the chats Onboarding.recent_chats
+  // counts, from the repositories kept, as stopped agents that each show
+  // the chat so far and continue a copy once written to. Done once per
+  // profile.
+  bool bring_in_recent_chats = 1;
 }
 
 message AnswerOnboardingResponse {

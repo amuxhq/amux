@@ -174,6 +174,11 @@ message ProviderOnHost {
   // What an agent of the provider started on this host now can do: what a
   // client reads for an agent until its first snapshot says what it can.
   AgentCapabilities capabilities = 5;
+  // Whether the provider's program is found on this host. Claude Code and
+  // Codex are listed when it is not, so setup can say so.
+  bool installed = 6;
+  // Where a person installs it; amux opens it and installs nothing itself.
+  string install_url = 7;
 }
 
 // What a client needs to name a provider and start one of its agents,

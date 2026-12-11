@@ -137,7 +137,7 @@ final class IOSFeedTheme {
         }
         self.heading1Font = scaledHeading(size: 21, style: .title3)
         self.heading2Font = scaledHeading(size: 18, style: .headline)
-        self.heading3Font = scaledHeading(size: 15.5, style: .headline)
+        self.heading3Font = scaledHeading(size: 17, style: .headline)
 
         self.inkColor = design.ink.uiColor
         self.inkMutedColor = design.inkMuted.uiColor
@@ -158,16 +158,13 @@ final class IOSFeedTheme {
             heading1Font: heading1Font,
             heading2Font: heading2Font,
             heading3Font: heading3Font,
+            markerFont: NativeProseTheme.tabularDigits(bodyFont),
             ink: inkColor,
             headingInk: inkColor,
             secondaryInk: inkMutedColor,
             tertiaryInk: inkFaintColor,
             codeInk: inkMutedColor,
             linkColor: accentColor,
-            lineSpacing: 4,
-            blockSpacing: 12,
-            listItemSpacing: 6,
-            headingTopSpacing: 4,
             underlineLinks: false)
 
         self.mutedProseTheme = NativeProseTheme(
@@ -179,16 +176,13 @@ final class IOSFeedTheme {
             heading1Font: heading1Font,
             heading2Font: heading2Font,
             heading3Font: heading3Font,
+            markerFont: NativeProseTheme.tabularDigits(bodyFont),
             ink: inkMutedColor,
             headingInk: inkMutedColor,
             secondaryInk: inkMutedColor,
             tertiaryInk: inkFaintColor,
             codeInk: inkColor,
             linkColor: accentColor,
-            lineSpacing: 4,
-            blockSpacing: 12,
-            listItemSpacing: 6,
-            headingTopSpacing: 4,
             underlineLinks: false)
     }
 
@@ -581,6 +575,13 @@ final class IOSSelectableTextView: UITextView, UITextViewDelegate {
         return UIMenu(children: [UIMenu(options: .displayInline, children: own)] + suggestedActions)
     }
 
+    /// Copying puts the words as they were written: the marks that hold
+    /// short code together and break lines are drawing, not text.
+    override func copy(_ sender: Any?) {
+        guard selectedRange.length > 0 else { return }
+        UIPasteboard.general.string = tkStorage.attributedSubstring(from: selectedRange).wordsWithChips
+    }
+
     func measureHeight(forWidth width: CGFloat) -> CGFloat {
         let w = max(1, width)
         // UITextView resets tkContainer.size to frame.size when its frame changes,
@@ -640,6 +641,7 @@ private final class IOSRichTextSegmentView: UIView {
     private var blocks: [ProseBlock] = []
     private var blockLengths: [Int] = []
     private var muted = false
+    private var markerColumn: CGFloat?
     private var themeKey: ObjectIdentifier?
     private var lastMeasuredWidth: CGFloat = -1
     private var cachedHeight: CGFloat = 0
@@ -661,14 +663,17 @@ private final class IOSRichTextSegmentView: UIView {
         cachedHeight = 0
     }
 
-    func configure(blocks newBlocks: [ProseBlock], muted: Bool, theme: IOSFeedTheme) {
+    func configure(
+        blocks newBlocks: [ProseBlock], muted: Bool, markerColumn: CGFloat? = nil, theme: IOSFeedTheme
+    ) {
         let newThemeKey = ObjectIdentifier(theme)
         let proseTheme = muted ? theme.mutedProseTheme : theme.proseTheme
-        if themeKey != newThemeKey || muted != self.muted || blocks.isEmpty {
+        if themeKey != newThemeKey || muted != self.muted || markerColumn != self.markerColumn || blocks.isEmpty {
             self.themeKey = newThemeKey
             self.muted = muted
+            self.markerColumn = markerColumn
             self.blocks = newBlocks
-            let built = NativeText.richText(newBlocks, theme: proseTheme)
+            let built = NativeText.richText(newBlocks, theme: proseTheme, markerColumn: markerColumn)
             textView.setAttributedText(built.text)
             blockLengths = built.blockLengths
             lastMeasuredWidth = -1
@@ -681,7 +686,8 @@ private final class IOSRichTextSegmentView: UIView {
                 oldBlocks: blocks,
                 oldLengths: blockLengths,
                 newBlocks: newBlocks,
-                theme: proseTheme)
+                theme: proseTheme,
+                markerColumn: markerColumn)
         }
         blocks = newBlocks
         lastMeasuredWidth = -1
@@ -836,12 +842,13 @@ private final class IOSCodeBlockView: UIView {
 @MainActor
 private final class IOSQuoteBlockView: UIView {
     private let bar = UIView()
-    private let inner = IOSProseBlockListView(blockSpacing: 4)
+    private let inner = IOSProseBlockListView()
+    private var theme: NativeProseTheme?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
-        bar.layer.cornerRadius = 1.25
+        bar.layer.cornerCurve = .continuous
         addSubview(bar)
         addSubview(inner)
     }
@@ -854,33 +861,63 @@ private final class IOSQuoteBlockView: UIView {
     }
 
     func configure(blocks: [ProseBlock], streaming: Bool, highlighting: CodeHighlighting, theme: IOSFeedTheme) {
+        self.theme = theme.mutedProseTheme
         bar.backgroundColor = theme.inkFaintColor.withAlphaComponent(0.45)
         inner.configure(blocks: blocks, streaming: streaming, muted: true, highlighting: highlighting, theme: theme)
     }
 
+    private var barWidth: CGFloat { theme?.quoteBar ?? 3 }
+    private var inset: CGFloat { barWidth + (theme?.quoteInset ?? 13) }
+
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
-        inner.preferredHeight(forWidth: max(1, width - 12.5))
+        inner.preferredHeight(forWidth: max(1, width - inset))
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let innerW = max(1, bounds.width - 12.5)
+        let innerW = max(1, bounds.width - inset)
         let h = inner.preferredHeight(forWidth: innerW)
-        bar.frame = CGRect(x: 0, y: 0, width: 2.5, height: h)
-        inner.frame = CGRect(x: 12.5, y: 0, width: innerW, height: h)
+        bar.frame = CGRect(x: 0, y: 0, width: barWidth, height: h)
+        bar.layer.cornerRadius = barWidth / 2
+        inner.frame = CGRect(x: inset, y: 0, width: innerW, height: h)
     }
 }
 
+/// A table set open, as the words around it are: a semibold header over a
+/// rule, rows parted by fainter ones, no box. Columns are as wide as what
+/// they hold needs; a table wider than the room scrolls sideways.
 @MainActor
 private final class IOSTableBlockView: UIView {
+    private struct Cell {
+        let view: IOSSelectableTextView
+        let text: NSAttributedString
+        let least: CGFloat
+        let most: CGFloat
+
+        /// Sets the cell's words for a column `width` wide: held together
+        /// where they fit, broken where the text engine would where not.
+        @MainActor func fit(_ width: CGFloat) {
+            let fitted = least > width + 0.5 ? NativeText.unjoined(text) : text
+            if view.storage.string != fitted.string { view.setAttributedText(fitted) }
+        }
+    }
+
+    private struct Layout {
+        var widths: [CGFloat]
+        var tableWidth: CGFloat
+        var headerHeight: CGFloat
+        var rowHeights: [CGFloat]
+        var height: CGFloat
+    }
+
     private let scrollView = UIScrollView()
-    private let container = UIView()
-    private var cellLabels: [[UILabel]] = []
-    /// The first file each cell names, which a tap on the cell opens.
-    private var files: [(label: UILabel, file: FileLink)] = []
-    private var dividers: [UIView] = []
-    private var alignments: [TableAlign] = []
+    private var header: [Cell] = []
+    private var rows: [[Cell]] = []
+    private let headerRule = UIView()
+    private var rowRules: [UIView] = []
+    private var lastData: ([TableAlign], [[InlineRun]], [[[InlineRun]]], ObjectIdentifier)?
     private var theme: IOSFeedTheme = IOSFeedTheme.of(design: .app, dynamicTypeSize: .large)
+    private var cached: (width: CGFloat, layout: Layout)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -888,116 +925,133 @@ private final class IOSTableBlockView: UIView {
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.showsVerticalScrollIndicator = false
         scrollView.backgroundColor = .clear
-        container.layer.cornerCurve = .continuous
-        container.layer.borderWidth = 1
-        scrollView.addSubview(container)
+        scrollView.alwaysBounceHorizontal = false
+        scrollView.addSubview(headerRule)
         addSubview(scrollView)
-        container.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
-    @objc private func tapped(_ tap: UITapGestureRecognizer) {
-        let point = tap.location(in: container)
-        let hit = files.first { $0.label.frame.insetBy(dx: -10, dy: -8).contains(point) }
-        if let hit { fileOpening?.open(file: hit.file) }
-    }
-
     func configure(alignments: [TableAlign], header: [[InlineRun]], rows: [[[InlineRun]]], theme: IOSFeedTheme) {
-        self.alignments = alignments
+        let themeID = ObjectIdentifier(theme)
+        if let last = lastData, last.0 == alignments, last.1 == header, last.2 == rows, last.3 == themeID { return }
+        lastData = (alignments, header, rows, themeID)
         self.theme = theme
-        container.backgroundColor = theme.sunkenColor.withAlphaComponent(0.6)
-        container.layer.cornerRadius = theme.controlRadius
-        container.layer.borderColor = theme.hairlineColor.cgColor
+        cached = nil
+        for cell in self.header { cell.view.removeFromSuperview() }
+        for row in self.rows { for cell in row { cell.view.removeFromSuperview() } }
+        for rule in rowRules { rule.removeFromSuperview() }
 
-        for row in cellLabels { for l in row { l.removeFromSuperview() } }
-        for d in dividers { d.removeFromSuperview() }
-        cellLabels.removeAll(keepingCapacity: true)
-        files.removeAll(keepingCapacity: true)
-        dividers.removeAll(keepingCapacity: true)
-
-        let allRows = [header] + rows
-        for (rIdx, row) in allRows.enumerated() {
-            if rIdx > 0 {
-                let div = UIView()
-                div.backgroundColor = theme.hairlineColor
-                container.addSubview(div)
-                dividers.append(div)
+        let prose = theme.proseTheme
+        headerRule.backgroundColor = theme.inkFaintColor.withAlphaComponent(0.55)
+        let columns = max(header.count, rows.map(\.count).max() ?? 0)
+        func cell(_ runs: [InlineRun], column: Int, isHeader: Bool) -> Cell {
+            let style = NSMutableParagraphStyle()
+            style.lineSpacing = (prose.lineSpacing * 0.6).rounded()
+            switch column < alignments.count ? alignments[column] : .none {
+            case .center: style.alignment = .center
+            case .right: style.alignment = .right
+            case .left, .none: style.alignment = .left
             }
-            var rowLabels: [UILabel] = []
-            let isHeader = (rIdx == 0)
-            for (cIdx, cell) in row.enumerated() {
-                let label = UILabel()
-                label.numberOfLines = 0
-                label.attributedText = NativeText.inline(
-                    cell,
-                    font: isHeader ? theme.captionFont : theme.monoSmallFont,
-                    ink: isHeader ? theme.inkMutedColor : theme.inkColor,
-                    theme: isHeader ? theme.mutedProseTheme : theme.proseTheme,
-                    paragraphStyle: NSParagraphStyle())
-                switch (cIdx < alignments.count ? alignments[cIdx] : .none) {
-                case .center: label.textAlignment = .center
-                case .right: label.textAlignment = .right
-                case .left, .none: label.textAlignment = .left
-                }
-                container.addSubview(label)
-                rowLabels.append(label)
-                if let file = cell.lazy.compactMap(\.file).first { files.append((label, file)) }
+            let font = isHeader ? prose.tableHeaderFont : prose.tableFont
+            let text = NativeText.inline(
+                runs, font: font,
+                boldFont: isHeader ? font : nil, italicFont: nil, boldItalicFont: nil,
+                ink: theme.inkColor, theme: prose, paragraphStyle: style)
+            let view = IOSSelectableTextView()
+            view.setAttributedText(text)
+            scrollView.addSubview(view)
+            let extent = TableLayout.extent(text)
+            return Cell(view: view, text: text, least: extent.least, most: extent.most)
+        }
+        func row(_ cells: [[InlineRun]], isHeader: Bool) -> [Cell] {
+            (0..<columns).map { column in
+                cell(column < cells.count ? cells[column] : [], column: column, isHeader: isHeader)
             }
-            cellLabels.append(rowLabels)
+        }
+        self.header = row(header, isHeader: true)
+        self.rows = rows.map { row($0, isHeader: false) }
+        rowRules = (0..<max(0, rows.count - 1)).map { _ in
+            let rule = UIView()
+            rule.backgroundColor = theme.hairlineColor
+            scrollView.addSubview(rule)
+            return rule
         }
         setNeedsLayout()
     }
 
-    private func colWidth(_ idx: Int) -> CGFloat { idx == 0 ? 146 : 128 }
-
-    private func computeDimensions() -> (totalW: CGFloat, rowHeights: [CGFloat], totalH: CGFloat) {
-        let cols = cellLabels.map(\.count).max() ?? 0
-        var totalW: CGFloat = 0
-        for c in 0..<cols { totalW += colWidth(c) + 20 }
-        var heights: [CGFloat] = []
-        var totalH: CGFloat = 0
-        for (rIdx, row) in cellLabels.enumerated() {
-            if rIdx > 0 { totalH += theme.hairlineHeight }
-            var maxH: CGFloat = 16
-            for (cIdx, label) in row.enumerated() {
-                let sz = label.sizeThatFits(CGSize(width: colWidth(cIdx), height: .greatestFiniteMagnitude))
-                maxH = max(maxH, ceil(sz.height))
+    private func layout(forWidth width: CGFloat) -> Layout {
+        if let cached, abs(cached.width - width) < 0.25 { return cached.layout }
+        let columns = header.count
+        var least = Array(repeating: CGFloat(0), count: columns)
+        var most = Array(repeating: CGFloat(0), count: columns)
+        for row in [header] + rows {
+            for (column, cell) in row.enumerated() {
+                least[column] = max(least[column], cell.least)
+                most[column] = max(most[column], cell.most)
             }
-            let rh = maxH + 16
-            heights.append(rh)
-            totalH += rh
         }
-        return (totalW, heights, totalH)
+        let prose = theme.proseTheme
+        let gap = prose.tableColumnGap
+        let widths = TableLayout.columns(least: least, most: most, room: max(1, width), gap: gap)
+        let tableWidth = widths.reduce(0, +) + gap * CGFloat(max(0, columns - 1))
+        func height(_ row: [Cell]) -> CGFloat {
+            row.enumerated().map {
+                $0.element.fit(widths[$0.offset])
+                return $0.element.view.measureHeight(forWidth: max(1, widths[$0.offset]))
+            }.max() ?? 0
+        }
+        let headerHeight = height(header)
+        let rowHeights = rows.map(height)
+        let pad = prose.tableRowPadding
+        let line = theme.hairlineHeight
+        // Header, a pad, the rule, then each row padded above and below,
+        // with a hairline between rows and nothing under the last.
+        var total = headerHeight + pad + line
+        for (index, rowHeight) in rowHeights.enumerated() {
+            total += pad + rowHeight + (index < rowHeights.count - 1 ? pad + line : 0)
+        }
+        let layout = Layout(
+            widths: widths, tableWidth: tableWidth, headerHeight: headerHeight, rowHeights: rowHeights,
+            height: ceil(total))
+        cached = (width, layout)
+        return layout
     }
 
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
-        computeDimensions().totalH
+        header.isEmpty ? 0 : layout(forWidth: width).height
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        container.layer.borderColor = theme.hairlineColor.cgColor
-        let dims = computeDimensions()
-        scrollView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: dims.totalH)
-        let cw = max(bounds.width, dims.totalW)
-        scrollView.contentSize = CGSize(width: cw, height: dims.totalH)
-        container.frame = CGRect(x: 0, y: 0, width: dims.totalW, height: dims.totalH)
-        var y: CGFloat = 0
-        for (rIdx, row) in cellLabels.enumerated() {
-            if rIdx > 0 {
-                dividers[rIdx - 1].frame = CGRect(x: 0, y: y, width: dims.totalW, height: theme.hairlineHeight)
-                y += theme.hairlineHeight
-            }
-            let rh = dims.rowHeights[rIdx]
+        guard !header.isEmpty else { return }
+        let info = layout(forWidth: bounds.width)
+        let prose = theme.proseTheme
+        let gap = prose.tableColumnGap
+        let pad = prose.tableRowPadding
+        let line = theme.hairlineHeight
+        scrollView.frame = bounds
+        scrollView.contentSize = CGSize(width: max(bounds.width, info.tableWidth), height: info.height)
+        func place(_ row: [Cell], y: CGFloat, height: CGFloat) {
             var x: CGFloat = 0
-            for (cIdx, label) in row.enumerated() {
-                let cwCol = colWidth(cIdx)
-                label.frame = CGRect(x: x + 10, y: y + 8, width: cwCol, height: rh - 16)
-                x += cwCol + 20
+            for (column, cell) in row.enumerated() {
+                cell.view.frame = CGRect(x: x, y: y, width: info.widths[column], height: height)
+                x += info.widths[column] + gap
             }
-            y += rh
+        }
+        place(header, y: 0, height: info.headerHeight)
+        var y = info.headerHeight + pad
+        headerRule.frame = CGRect(x: 0, y: y, width: info.tableWidth, height: line)
+        y += line
+        for (index, row) in rows.enumerated() {
+            y += pad
+            place(row, y: y, height: info.rowHeights[index])
+            y += info.rowHeights[index] + pad
+            if index < rowRules.count {
+                rowRules[index].frame = CGRect(x: 0, y: y, width: info.tableWidth, height: line)
+                y += line
+            }
         }
     }
 }
@@ -1053,11 +1107,11 @@ final class IOSProseBlockListView: UIView {
     }
 
     private var entries: [Entry] = []
-    private let blockSpacing: CGFloat
+    private var placements: [NativeProsePlacement] = []
+    private var proseTheme: NativeProseTheme?
     private var hairlineHeight: CGFloat = 1
 
-    init(blockSpacing: CGFloat = 12) {
-        self.blockSpacing = blockSpacing
+    init() {
         super.init(frame: .zero)
         backgroundColor = .clear
     }
@@ -1071,6 +1125,7 @@ final class IOSProseBlockListView: UIView {
             entry.view.removeFromSuperview()
         }
         entries.removeAll(keepingCapacity: true)
+        placements.removeAll(keepingCapacity: true)
     }
 
     func resetRichText() {
@@ -1084,7 +1139,10 @@ final class IOSProseBlockListView: UIView {
         highlighting: CodeHighlighting, theme: IOSFeedTheme
     ) {
         self.hairlineHeight = theme.hairlineHeight
-        let segments = NativeProseSegment.partition(blocks, streaming: streaming)
+        let prose = muted ? theme.mutedProseTheme : theme.proseTheme
+        self.proseTheme = prose
+        let placed = NativeProseSegment.placed(blocks, streaming: streaming, theme: prose)
+        let segments = placed.map(\.segment)
         var nextEntries: [Entry] = []
         nextEntries.reserveCapacity(segments.count)
 
@@ -1102,7 +1160,7 @@ final class IOSProseBlockListView: UIView {
             }
             switch (entry, segment) {
             case (.richText(let v), .richText(let sub)):
-                v.configure(blocks: sub, muted: muted, theme: theme)
+                v.configure(blocks: sub, muted: muted, markerColumn: placed[i].markerColumn, theme: theme)
             case (.quote(let v), .quote(let sub)):
                 v.configure(
                     blocks: sub, streaming: streaming && i == segments.count - 1,
@@ -1127,6 +1185,7 @@ final class IOSProseBlockListView: UIView {
             }
         }
         entries = nextEntries
+        placements = placed
     }
 
     private func makeEntry(for segment: NativeProseSegment, theme: IOSFeedTheme) -> Entry {
@@ -1142,14 +1201,27 @@ final class IOSProseBlockListView: UIView {
         }
     }
 
-    func preferredHeight(forWidth width: CGFloat) -> CGFloat {
-        guard !entries.isEmpty else { return 0 }
+    /// Where each entry stands at `width`: the spec's space between each
+    /// pair, and a block inside a list's item in under the item's words.
+    private func frames(forWidth width: CGFloat) -> [CGRect] {
+        var out: [CGRect] = []
+        out.reserveCapacity(entries.count)
         var y: CGFloat = 0
         for (i, entry) in entries.enumerated() {
-            y += entry.preferredHeight(forWidth: width, hairline: hairlineHeight)
-            if i < entries.count - 1 { y += blockSpacing }
+            if i > 0, let proseTheme {
+                y += NativeProsePlacement.spacing(from: placements[i - 1], to: placements[i], theme: proseTheme)
+            }
+            let indent = i < placements.count ? placements[i].indent : 0
+            let w = max(1, width - indent)
+            let h = entry.preferredHeight(forWidth: w, hairline: hairlineHeight)
+            out.append(CGRect(x: indent, y: y, width: w, height: h))
+            y += h
         }
-        return y
+        return out
+    }
+
+    func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        frames(forWidth: width).last?.maxY ?? 0
     }
 
     /// Shrink-wrapped size for prompt bubbles (single rich-text segment fast path).
@@ -1162,18 +1234,12 @@ final class IOSProseBlockListView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let w = bounds.width
-        var y: CGFloat = 0
-        for (i, entry) in entries.enumerated() {
-            let h = entry.preferredHeight(forWidth: w, hairline: hairlineHeight)
-            let target = CGRect(x: 0, y: y, width: w, height: h)
+        for (entry, target) in zip(entries, frames(forWidth: bounds.width)) {
             if entry.view.frame != target {
                 entry.view.frame = target
             } else {
                 entry.view.layoutSubviews()
             }
-            y += h
-            if i < entries.count - 1 { y += blockSpacing }
         }
     }
 }
@@ -1291,7 +1357,7 @@ final class IOSMessageView: UIView {
                 view.openChip = links.open
                 return .words(view)
             case .block(let block):
-                let view = IOSProseBlockListView(blockSpacing: 12)
+                let view = IOSProseBlockListView()
                 view.configure(blocks: [block], streaming: false, muted: false, highlighting: highlighting, theme: theme)
                 return .block(view)
             case .paste(let text):
@@ -1637,7 +1703,7 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
                     if !sameRow { view.resetRichText() }
                 } else {
                     if i < partViews.count { partViews[i].view.removeFromSuperview() }
-                    view = IOSProseBlockListView(blockSpacing: 12)
+                    view = IOSProseBlockListView()
                     bodyView.addSubview(view)
                 }
                 view.configure(
@@ -3266,7 +3332,7 @@ private final class IOSAnswerCardView: UIView {
 /// Native rounded container for inline plan body markdown.
 @MainActor
 private final class IOSPlanWellView: UIView {
-    private let prose = IOSProseBlockListView(blockSpacing: 12)
+    private let prose = IOSProseBlockListView()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -3542,7 +3608,7 @@ final class IOSGridCell: IOSFeedCell {
                 if case .text(let md) = part { return md.blocks }
                 return []
             }
-            let p = IOSProseBlockListView(blockSpacing: 12)
+            let p = IOSProseBlockListView()
             p.configure(
                 blocks: allBlocks, streaming: streaming, muted: workingNote,
                 highlighting: environment.codeHighlighting, theme: theme)

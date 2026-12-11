@@ -214,6 +214,18 @@ sealed interface PairingPhaseUi {
 
     data object NeedsSubscription : PairingPhaseUi
     data class NeedsAccount(val signingIn: Boolean = false) : PairingPhaseUi
+
+    /**
+     * None of the device's addresses answered. [device] is its name, from
+     * the code when it was scanned; [throughAccount] once the person chose
+     * to pair through their account instead.
+     */
+    data class Unreachable(
+        val device: String? = null,
+        val throughAccount: Boolean = false,
+        val signedIn: Boolean = false,
+        val signingIn: Boolean = false,
+    ) : PairingPhaseUi
 }
 
 /** Pure UI state rendered by [PairingSheetContent]. */
@@ -238,4 +250,10 @@ sealed interface PairingAction {
     data object Cancel : PairingAction
     data object SignIn : PairingAction
     data object Subscribe : PairingAction
+
+    /** "Pair Through My Account": sign in here, and pair with the device from Devices. */
+    data object PairThroughAccount : PairingAction
+
+    /** Devices, where a device signed in to the same account shows to pair. */
+    data object ShowDevices : PairingAction
 }

@@ -1114,6 +1114,29 @@ is the only call that changes the pinned part, and the host's entry says it.
 The host works the list out again when its pins change, when an agent starts
 somewhere, and every ten minutes.
 
+A `CreateAgentRequest` with `continue_from` starts the agent on a copy of a
+chat its person had outside amux (Claude's `--fork-session`, Codex's
+`thread/fork`, an ACP agent's `session/fork`): the one named by its provider's
+session id, or the newest Claude Code or Codex chat in the folder, which the
+host finds in the providers' own session files. amux reads those files and
+never writes them.
+
+Setup brings in recent chats the same way, without a create from the client.
+`Onboarding.recent_chats` counts the last two weeks' chats by repository, and
+`AnswerOnboardingRequest.repositories_kept` asks for the ten newest in the
+repositories pinned. Each becomes a stopped agent ordered by when its chat was
+last used, and the copy is made when a message is written to it. Its chat
+holds the earlier turns before that: the daemon, which interprets nothing,
+runs the hidden helper `amux internal history <dir>` to read them out of the
+provider's session file into the agent's journal. The agent's first process
+writes the same entries under the same keys, so the chat shows them once.
+
+A chat belongs to the repository its folder is in, a linked worktree's to the
+main clone, as the host's entry offers it. Only the start of each session file
+is read for the count, as far as the first prompt, so it stays cheap however
+long the chats ran. Matching by folder path instead would leave out every chat
+had in a worktree kept elsewhere.
+
 A reader that falls more than the inventory ring's capacity behind is sent
 `Lagged`, and the stream closes. The reader subscribes again at once, with no
 backoff, since nothing is wrong with the connection, and reconciles against

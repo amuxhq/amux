@@ -64,11 +64,11 @@ async fn answers_move_the_steps_and_outlive_a_restart() {
     assert_eq!(
         states(&first),
         [
+            (Id::Welcome, Needed),
             (Id::PairPhone, Needed),
             (Id::KeepReachable, NotNeeded),
             (Id::SignIn, Needed),
             (Id::Repositories, Needed),
-            (Id::Improve, Needed),
             (Id::FirstAgent, Needed),
         ],
         "nothing to keep reachable without a supervisor"
@@ -84,7 +84,7 @@ async fn answers_move_the_steps_and_outlive_a_restart() {
         .into_inner()
         .onboarding
         .unwrap();
-    assert_eq!(skipped.steps[0].state(), Skipped);
+    assert_eq!(skipped.steps[1].state(), Skipped);
     assert!(!skipped.dismissed, "skipping is not dismissing");
     let streamed = steps
         .next()
@@ -102,13 +102,15 @@ async fn answers_move_the_steps_and_outlive_a_restart() {
     assert_eq!(refused.code(), tonic::Code::InvalidArgument, "{refused:?}");
 
     let done = door
-        .answer_onboarding(answer(Answer::Done(Id::Repositories as i32)))
+        .answer_onboarding(answer(Answer::RepositoriesKept(
+            wire::RepositoriesKept::default(),
+        )))
         .await
         .unwrap()
         .into_inner()
         .onboarding
         .unwrap();
-    assert_eq!(done.steps[3].state(), StepState::Done);
+    assert_eq!(done.steps[4].state(), StepState::Done);
     let dismissed = door
         .answer_onboarding(answer(Answer::Dismiss(wire::Empty {})))
         .await
@@ -150,8 +152,8 @@ async fn answers_move_the_steps_and_outlive_a_restart() {
             step(Step::PairPhone, StepOutcome::Shown),
             step(Step::PairPhone, StepOutcome::Skipped),
             step(Step::Repositories, StepOutcome::Done),
+            step(Step::Welcome, StepOutcome::Skipped),
             step(Step::SignIn, StepOutcome::Skipped),
-            step(Step::Improve, StepOutcome::Skipped),
             step(Step::FirstAgent, StepOutcome::Skipped),
         ]
     );

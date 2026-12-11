@@ -33,6 +33,7 @@ pub mod terminal;
 pub(crate) mod text;
 pub mod theme;
 mod tool_servers;
+pub mod update;
 #[cfg(feature = "fixtures")]
 pub mod vocabulary;
 pub mod wheel;
@@ -47,3 +48,4 @@ pub use app::{App, DeskConfig, TuiConfig};
 pub use run::run;
 pub use terminal::{TerminalGuard, query_terminal_colors};
 pub use theme::{ColorMode, TerminalColors, Theme, detect_color_mode};
+pub use update::{Ended, SelfUpdate};

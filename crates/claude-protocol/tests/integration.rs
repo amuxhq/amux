@@ -2,6 +2,7 @@
 //! test binary: one link per crate instead of one per suite.
 
 mod frames;
+mod session_log;
 mod stream_corpus;
 
 use std::path::PathBuf;

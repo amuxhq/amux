@@ -2338,6 +2338,14 @@ extension ComponentCatalog {
         confirm("link-refused", machine: nil) { store in
             store.reached(.failure(RuntimeFailure("expired")), attempt: store.checking())
         },
+        confirm("link-unreachable", machine: nil, invited: "studio") { store in
+            store.reached(
+                .failure(
+                    RuntimeFailure(
+                        "Pairing couldn't reach that device. Check that both devices are online and on the same network, signed in to the same account, or paired with the same device."
+                    )),
+                attempt: store.checking())
+        },
         ComponentExample(
             id: "pair.needs-account", family: .pairing, canvas: CGSize(width: 390, height: 844)
         ) {
@@ -2381,7 +2389,7 @@ extension ComponentCatalog {
 
     /// The machine's answer, after a code or from a link.
     private static func confirm(
-        _ id: String, machine: HostView? = CatalogFixtures.nearbyLaptop,
+        _ id: String, machine: HostView? = CatalogFixtures.nearbyLaptop, invited: String? = nil,
         setUp: @escaping @MainActor (PairingStore) -> Void
     ) -> ComponentExample {
         ComponentExample(
@@ -2390,7 +2398,7 @@ extension ComponentCatalog {
             let store = PairingStore(clock: { CatalogFixtures.now })
             store.open(machine: machine)
             setUp(store)
-            return NavigationStack { PairConfirmation(model: store) { _ in } }
+            return NavigationStack { PairConfirmation(model: store, invited: invited) { _ in } }
         }
     }
 }

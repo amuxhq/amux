@@ -86,7 +86,7 @@ public struct FilePane: View {
                 highlighting: highlighting)
         } else if let prose = file.prose {
             ScrollView {
-                FileProse(markdown: prose, highlighting: highlighting, open: open)
+                MacProse(markdown: prose, highlighting: highlighting, open: open)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 14)
             }
@@ -116,11 +116,12 @@ public struct FilePane: View {
     }
 }
 
-/// A file's prose, drawn by the views the chat draws an agent's with.
-private struct FileProse: NSViewRepresentable {
+/// Prose outside the feed (a file's, a plan's), drawn by the views the
+/// chat draws an agent's with, so it is set as a reply is.
+struct MacProse: NSViewRepresentable {
     let markdown: Markdown
     let highlighting: CodeHighlighting
-    let open: @MainActor (FileLink) -> Void
+    var open: @MainActor (FileLink) -> Void = { _ in }
 
     final class Host: NSView, MacFileOpening {
         let prose = MacProseBlockListView()

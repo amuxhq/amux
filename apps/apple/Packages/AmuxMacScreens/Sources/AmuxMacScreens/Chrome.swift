@@ -162,6 +162,9 @@ enum Palette {
     /// A chip among words, on the composer and on the person's message.
     static let nsChip = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.07, 0.11))
     static let nsLine = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.08))
+    /// A rule that carries structure, under a table's header: firmer than a
+    /// line that only parts.
+    static let nsRule = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.16, 0.2))
     static let nsText = dynamic(light: 0x18181B, dark: 0xF5F5F5)
     static let nsTextSecondary = dynamic(light: 0x71717B, dark: 0xA1A1A1)
     static let nsTextTertiary = dynamic(light: 0xA1A1AA, dark: 0x737373)

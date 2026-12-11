@@ -283,11 +283,21 @@ def fill(template: str, values: dict) -> str:
     return template
 
 
+def local_test_threads(cores: int, total_cores: int | None = None) -> int:
+    """Per-binary test-runner.py thread cap for a local dev NativeLink worker
+    so `cores` concurrent test binaries do not oversubscribe the machine's CPU
+    (leaving compiles free to use all `cores` worker slots)."""
+    cpus = total_cores if total_cores is not None else (os.cpu_count() or cores)
+    return max(1, min(4, cpus // max(1, cores)))
+
+
 def render(cores: int, background: bool, remote: dict, cas_gib: int) -> None:
     # The cores the worker offers, for scripts/buck-config.py: a test that
     # uses every core reserves them all (build/toolchains/BUCK).
     CACHE.mkdir(parents=True, exist_ok=True)
     (CACHE / "cores").write_text(f"{cores}\n")
+    test_threads = local_test_threads(cores)
+    threads_entry = f'          "AMUX_TEST_THREADS": {{ value: "{test_threads}" }},'
     values = {
         "cpu": cpu(),
         "cas_bytes": str(cas_gib * GIB),
@@ -300,10 +310,11 @@ def render(cores: int, background: bool, remote: dict, cas_gib: int) -> None:
         # The installing shell's PATH (its Python, git and Git's sh) and the
         # system's own variables, as on CI's Windows runner; paths written
         # as JSON strings, whose backslashes need escaping.
+        win_env = windows_environment(exclude=frozenset({"PATH", "AMUX_TEST_THREADS"}))
         values |= {
             "os": "windows",
             "path": json.dumps(os.environ["PATH"])[1:-1],
-            "environment": windows_environment(exclude=frozenset({"PATH"})),
+            "environment": f"{win_env}\n{threads_entry}" if win_env else threads_entry,
             "cache": CACHE.as_posix(),
             "entrypoint": "",
         }
@@ -311,7 +322,7 @@ def render(cores: int, background: bool, remote: dict, cas_gib: int) -> None:
         values |= {
             "os": "macos",
             "path": f"{tool_bin()}:/usr/bin:/bin:/usr/sbin:/sbin",
-            "environment": "",
+            "environment": threads_entry,
             "cache": str(CACHE),
             "entrypoint": f'entrypoint: "{background_entrypoint()}",' if background else "",
         }
@@ -345,12 +356,15 @@ WINDOWS_ENVIRONMENT = [
     "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "ProgramData", "ProgramFiles",
     "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "APPDATA", "LOCALAPPDATA",
     "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME", "COMPUTERNAME", "TEMP", "TMP",
+    # Runner-side test concurrency cap (build/test-runner.py), kept outside
+    # Buck2 action keys so CI and local caches stay shared.
+    "AMUX_TEST_THREADS",
 ]
 
-# The slots the Windows worker offers, more than the runner's four cores,
-# since a test spends about two fifths of its time fetching its binary
+# The slots the Windows worker offers, matching the runner's four cores so
+# concurrent sharded integration suites do not oversubscribe the VM
 # (build/toolchains/BUCK).
-WINDOWS_WHOLE_WORKER = 6
+WINDOWS_WHOLE_WORKER = 4
 
 
 def windows_environment(exclude: frozenset[str] = frozenset()) -> str:
@@ -572,9 +586,10 @@ Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false -ErrorAction Silentl
 # What the macOS job hands every test from its own environment, when it is
 # set there: facts about the runner a test needs, which belong in no action's
 # key. AMUX_SIMULATOR_UDID names the simulator the iPhone job made and booted
-# before starting NativeLink (build/apple/xctest.py): in a test's command it
-# would differ on every runner and make every kept result a miss.
-FORWARDED = ["AMUX_SIMULATOR_UDID"]
+# before starting NativeLink (build/apple/xctest.py); AMUX_TEST_THREADS caps
+# test-runner.py's per-binary threads on the 3-core runner without changing
+# cache keys.
+FORWARDED = ["AMUX_SIMULATOR_UDID", "AMUX_TEST_THREADS"]
 
 
 def forwarded() -> str:

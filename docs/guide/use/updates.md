@@ -28,8 +28,11 @@ amux update
 This installs the latest release on your channel straight away and waits for
 it to start. If you're already up to date, it says so.
 
-A terminal app you opened before an update keeps working. It shows
-`restart to update` at the top of home until you quit and run `amux` again.
+A terminal app you opened before an update keeps working, and shows
+`restart to update` at the top of home. Once you've left it untouched for ten
+minutes, it restarts onto the new version by itself, open on the chat you
+had open. A message you were writing is still in the box; anything else you
+had half typed, such as a rename, is not.
 
 ## Updating before 0.11.0
 
@@ -115,5 +118,13 @@ downloads amux from amux.sh over HTTPS, and checks the download's checksum
 before installing it.
 
 ## The apps
+
+The Mac app updates itself. When it has downloaded a new version it shows
+**Restart to Complete Update**. You can click it, or leave the app to
+restart by itself: once it has been in the background, or behind a locked
+screen, for ten minutes without you touching it. It never restarts while
+it's in front of you. It reopens on the chat you had open, behind your other
+windows if it was behind them, and a message you were writing is still in
+the box.
 
 The iPhone app updates through the App Store, like any other app.

@@ -277,16 +277,18 @@ struct FleetSidebar: View {
         if !fleet.loaded {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            VStack(alignment: .leading) {
+            VStack(spacing: 12) {
+                // No agent anywhere yet: the places the first few will take.
+                if !place.settled, search.isEmpty { PlacesToCome().padding(.bottom, 4) }
                 Text(emptyWords)
                     .font(.ui(.meta))
                     .foregroundStyle(Palette.textTertiary)
-                    .padding(.leading, 18)
-                    .padding(.trailing, 16)
-                    .padding(.top, 10)
+                    .multilineTextAlignment(.center)
                 Spacer()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+            .padding(.top, 14)
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -294,6 +296,32 @@ struct FleetSidebar: View {
         if place.settled { return "Nothing settled yet." }
         if !search.isEmpty { return "No agents match “\(search)”." }
         return "Your agents will show up here."
+    }
+}
+
+/// Where the first agents' rows will stand, fading out down the sidebar.
+private struct PlacesToCome: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach([1, 0.65, 0.3], id: \.self) { shows in
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous).frame(width: 18, height: 18)
+                    VStack(alignment: .leading, spacing: 7) {
+                        Capsule().frame(width: 112, height: 5)
+                        Capsule().frame(width: 72, height: 4).opacity(0.6)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Palette.well)
+                .padding(.horizontal, 12)
+                .frame(height: 52)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
+                        .strokeBorder(Palette.edge, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+                .opacity(shows)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 

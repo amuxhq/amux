@@ -1,5 +1,5 @@
 
-  Repositories                                                                               setting up amux
+  Repositories                                                                                       ○ ○ ○ ●
 
   New agents start in a repository. These are where Claude Code and Codex ran lately:
 

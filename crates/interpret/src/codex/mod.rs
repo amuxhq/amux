@@ -747,7 +747,7 @@ pub struct State {
     speaking: Option<String>,
 }
 
-fn item_body(kind: codex_item::Kind) -> Vec<u8> {
+pub(crate) fn item_body(kind: codex_item::Kind) -> Vec<u8> {
     CodexItem { kind: Some(kind) }.encode_to_vec()
 }
 
@@ -1516,7 +1516,10 @@ impl State {
     /// Draws the incarnation's first prompt while Codex is still starting,
     /// under the boundary its thread's start will fill in: a later
     /// incarnation's thread is a resume.
-    fn draw_opening(&mut self, emit: &mut Emit) {
+    pub(super) fn draw_opening(&mut self, emit: &mut Emit) {
+        if self.holds_opening() {
+            return;
+        }
         if let Some(entry) = self.shared.opening_to_draw() {
             let kind = if self.incarnation > 1 {
                 wire::BoundaryKind::Resumed

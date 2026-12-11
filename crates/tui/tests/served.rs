@@ -107,6 +107,7 @@ async fn a_draft_left_in_a_chat_is_in_its_composer_when_the_chat_opens_again() {
         local_host: net.host("desk").unwrap().host_id.as_bytes().to_vec(),
         layout: None,
         system_clipboard: false,
+        self_update: None,
     };
     let mut app = tui::App::new(client, fleet, config);
     let mut changed = app.fleet.changed();
@@ -177,6 +178,7 @@ async fn desk_of(names: &[&str]) -> (Net, client::Client, tui::TuiConfig) {
         local_host: net.host("desk").unwrap().host_id.as_bytes().to_vec(),
         layout: None,
         system_clipboard: false,
+        self_update: None,
     };
     let node = node(&net, "desk");
     (net, node, config)
@@ -572,6 +574,7 @@ async fn far_chat(name: &str) -> (Net, tui::App) {
         local_host: net.host("desk").unwrap().host_id.as_bytes().to_vec(),
         layout: None,
         system_clipboard: false,
+        self_update: None,
     };
     let mut app = app_listing(node(&net, "desk"), config, &[id.as_bytes()]).await;
     open_chat(&mut app, id.as_bytes()).await;
@@ -882,6 +885,7 @@ async fn a_new_agent_on_another_host_and_its_first_message_are_addressed_to_that
         local_host: net.host("laptop").unwrap().host_id.as_bytes().to_vec(),
         layout: None,
         system_clipboard: false,
+        self_update: None,
     };
     let mut app = app_seeing(laptop, config, desk.as_bytes()).await;
     let (agent, bytes, hash) = start_with_a_file(&mut app, Some(desk.as_bytes())).await;
@@ -958,6 +962,7 @@ async fn a_message_typed_to_a_suspended_agent_wakes_it_and_never_reads_stopped()
         local_host: net.host("desk").unwrap().host_id.as_bytes().to_vec(),
         layout: None,
         system_clipboard: false,
+        self_update: None,
     };
     let mut app = app_listing(node(&net, "desk"), config, &[id.as_bytes()]).await;
     open_chat(&mut app, id.as_bytes()).await;
@@ -1123,6 +1128,7 @@ async fn review_from_the_laptop_with(reviews: bool) -> (Net, tui::App, std::path
         local_host: net.host("laptop").unwrap().host_id.as_bytes().to_vec(),
         layout: None,
         system_clipboard: false,
+        self_update: None,
     };
     let mut app = app_listing(node(&net, "laptop"), config, &[id.as_bytes()]).await;
     open_chat(&mut app, id.as_bytes()).await;

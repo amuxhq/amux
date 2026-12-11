@@ -53,6 +53,23 @@ task. It ticks on a clock only while something on screen moves with time: every 
 working (the running turn's elapsed time) or its chat is still empty, and at the end of the quit guard or a
 notice. See [the two draw loops](CLIENT.md#the-two-draw-loops).
 
+### Restarting into an update
+
+An update installs the new `amux` in place of the old and then starts this machine's daemon from it, so a daemon
+reporting another version than the client's means the binary on disk is new and runs. Once that holds and the
+client has had no key, click, scroll or paste for ten minutes ([`crates/tui/src/update.rs`](../crates/tui/src/update.rs)),
+it ends as a quit does, waiting for the composer's draft to reach the daemon, and `amux` execs the binary at the
+path it was started from, with the same arguments. `AMUX_RESUME_CHAT` tells the new client the chat to open (the
+agent id in hex, empty for home), overriding the chat `amux attach` names; a value it cannot read opens home. It
+carries only where the person was, never the client's state, so it needs no compatibility between versions: the
+draft is the daemon's, and what else was half typed (a rename, a filter, an ask's answer) is let go after ten
+idle minutes.
+
+The client restarts only when the file at its path has changed since it started (by device and inode). A daemon
+of another version started from elsewhere, as a development build's client against the installed daemon, is not
+this client's update, and restarting would only start the same binary again. `AMUX_TEST_IDLE_RESTART_SECS`
+shortens the wait for tests.
+
 ## Screens
 
 Every screen has a top line, its content and a line of keys. A margin of two columns runs down each side, and
@@ -67,7 +84,7 @@ you look up (ages, folders, hosts, counts). Colour marks meaning only: the atten
 what needs you, red for failure, a soft blue-violet mixed from the terminal's blue and magenta for code and paths inside
 the agent's text (the terminal's cyan in sixteen colours), green and red for lines added and removed wherever you
 read a diff or its counts, and the terminal's yellow for what is worth noticing, like a usage limit near. Headings
-and links in the agent's text keep the reading inks: a heading bright and bold, a link underlined, a file that opens underlined with dots. Your own messages sit on a plain grey
+and links in the agent's text keep the reading inks: a heading bold, in the brightest ink for the first two levels, the text's ink for the next two and the muted ink below that (docs/PROSE.md), a link underlined, a file that opens underlined with dots. Your own messages sit on a plain grey
 surface, a shade of the terminal's ground; a wash of the terminal's blue was tried and dropped because it clashed
 with the blue-violet of code. An agent that acts without asking has a heavy yellow composer box, heavy so that it
 shows in a scheme whose yellow is pale. Anything that looks like a control can be clicked, and every
@@ -77,39 +94,61 @@ key in a key line too.
 
 While the profile has a step of setting up still to do that nobody skipped, bare `amux` opens it full screen before
 home, at the first such step, and each step asks the daemon whether it is still needed, so a step finished on the
-phone or another terminal is not asked again. The top line is the step's title, with `setting up amux` faint at the
-right; Esc on every step is `later`, which skips it, and the last one goes home. The steps, in order:
+phone or another terminal is not asked again. The top line is the step's title, with four dots at the right for
+where the run is; Esc on every step is `later`, which skips it, and the last one goes home. Setting up ends on
+home: the first agent is home's business, not a step. The steps, in order:
 
-- **Connect your iPhone.** The machine's name (`This machine is called desk.`; `r` renames it in place), then
-  `Scan with your iPhone's camera to pair.` and `Or enter 418 207 in the amux app.` beside a QR code. The code
-  holds the pairing link: scanned by a phone without amux it opens the App Store, with amux it pairs at once, with
-  no PIN. The code takes 41 columns by 21 rows, so it shows beside the steps from about 83 columns by 32 rows; a usual 80 by 24
-  window shows the code of the page alone instead, which still sends the phone to the App Store, with the steps
-  numbered `1. Scan to get amux on your iPhone` and `2. Enter 418 207 in the app`, and one too small even for that
-  says how many columns and rows it needs. The
-  pairing window is asked for ten minutes and renewed half a minute before it ends, with a fresh PIN, except while
-  a phone is confirming; leaving the step, or quitting, closes it. While a phone proves the PIN it reads `Your
-  iPhone is pairing…`; five wrong PINs close the window and `n` opens a new one.
-- **Keep it connected.** `Paired with Jordan's iPhone ✓`, then `Start amux when you log in` (only where a supervisor
-  can) and `Keep this Mac awake while it's plugged in` (`device` off a Mac), both ticked; Space changes one,
-  Enter applies them. It is asked once: pairing a phone after it was answered goes on to the next step still to do, or
-  home, which says `paired with Jordan's iPhone`.
-- **Reach it through the relay.** Signing in, so the phone reaches this machine off the local network. When the phone
-  just paired is signed out, `Also sign in Jordan's iPhone` is ticked and, once signed in, the phone is offered
-  the account. Enter opens the browser at the approval page (`$BROWSER` when set, else the system's handler) and
-  shows the code to check; when no browser opens it shows the link. When a paired host already signed in offers
-  its account, the step asks `Sign in as jordan@example.com (from Jordan's iPhone)?` instead: Enter accepts and
-  opens the account's offer page, `n` declines and the browser sign-in is offered. On a machine already signed in, the
-  step shows only after pairing a phone that is signed out, as `Sign in your phone too`: Enter offers the phone the
-  account, and the phone asks to confirm. The pairing screen waits up to three seconds for the phone to say whether it
-  is signed in.
-- **Repositories.** The folders Claude Code and Codex ran in lately, ticked, and `+ Add a folder…` for a typed path,
-  which the daemon checks as it saves. Enter adds the ticked ones to the repositories already chosen.
-- **Help improve amux.** `Send a report automatically when something goes wrong`, unticked, with `Never your
-  chats, code, or file names.` under it, then one line: `amux sends usage counts to help improve it, never your
+- **Welcome to amux.** `Agents run on desk. Follow, answer and start them from your phone.`, then a column of
+  checks: `✓ amux   Your phone will see it as desk` (`r` renames it in place), and a line for Claude Code and Codex
+  each: `✓ Claude   Signed in`, or, unticked, `Not signed in · <how to sign in>`, `Not installed · <where to get it>`
+  or `Checking…` until the daemon has asked. Once every check is in and none is ready, `Install and sign in to one of
+  them, then come back; this list updates by itself.` Where the account comes before the phone, it says why: `You're
+  connected to desk over SSH, so your phone probably isn't on its network. You'll sign in first, and your phone finds
+  desk through your account.` Then `Send a report automatically when something goes wrong`, unticked, with `Never your
+  chats, code, or file names.` under it, and one line: `amux sends usage counts to help improve it, never your
   code or chats. You can turn this off in Settings.`
-- **Try starting an agent from your phone.** `On your phone, tap + and pick a repository.` When an agent starts on
-  this machine, the client goes home with it selected and says `There it is`.
+- **Connect your phone.** `Scan with your phone's camera to pair. No amux yet? It opens the App Store or Google
+  Play.` and `Or enter 418 207 in the amux app.` beside a QR code, then `Waiting for your phone…`. The code holds
+  the pairing link, the device's name in it: scanned by a phone without amux it opens the store, with amux it pairs
+  at once, with no PIN. The code takes 41 columns by 21 rows, so it shows beside the steps from about 83 columns by
+  32 rows; a usual 80 by 24 window shows the code of the page alone instead, which still sends the phone to the
+  store, with the steps numbered `1. Scan to get amux from the App Store or Google Play` and `2. Enter 418 207 in
+  the app`, and one too small even for that says how many columns and rows it needs. After half a minute with no
+  phone, `Phone can't find this Mac?` (`device` off a Mac) says why (another Wi-Fi, a guest or office network
+  that keeps devices apart, a VPN) and `a` pairs through the account instead: signing in first if needed, then a
+  PIN the phone enters once both are signed in to the same account. The pairing window is asked for ten minutes
+  and renewed half a minute before it ends, with a fresh PIN, except while a phone is confirming; leaving the step,
+  or quitting, closes it. While a phone proves the PIN it reads `Your phone is pairing…`; five wrong PINs close the
+  window and `n` opens a new one.
+- **Keep desk ready.** `✓ Paired with Jordan's iPhone`, `So your phone can reach desk whenever you need it.`, then `Start
+  amux when you log in` (only where a supervisor can) and `Keep this Mac awake while it's plugged in` (`device`
+  off a Mac), both ticked; Space changes one, Enter applies them. It is asked once: pairing a phone after it was
+  answered goes on to the next step still to do, or home, which says `paired with Jordan's iPhone`.
+- **Reach it from anywhere.** Signing in, so the phone reaches this machine off the local network. When the phone
+  just paired is signed out, `Also sign in Jordan's iPhone` is ticked and, once signed in, the phone is offered the
+  account. Enter opens the browser at the approval page (`$BROWSER` when set, else the system's handler) and shows
+  the code to check. Over SSH, or when no browser opens, it says where to sign in on another device
+  (`https://amux.sh/device`) and the code to enter there, beside a QR code of the link that does both; a window too
+  small for the QR code shows the address and the code alone. Approving there
+  only confirms the sign-in: Pro is offered on home later. When a paired host already signed in offers its
+  account, the step asks `Sign in as jordan@example.com (from Jordan's iPhone)?` instead: Enter accepts, `n`
+  declines and the browser sign-in is offered. On a machine already signed in, the step shows only after pairing a
+  phone that is signed out, as `Sign in your phone too`: Enter offers the phone the account, and the phone asks to
+  confirm. The pairing screen waits up to three seconds for the phone to say whether it is signed in.
+- **Repositories.** `New agents start in a repository.`, the folders Claude Code and Codex ran in lately, ticked,
+  and `+ Add a repository…` for a typed path, which the daemon checks as it saves. Under them, when chats started
+  outside amux were found, `Bring in 7 recent chats`, ticked: those from the last two weeks in the repositories
+  ticked, the ten newest at most, counted again as repositories are ticked and unticked. They come in as stopped
+  agents, each continuing a copy of its chat when written to; the originals stay as they were. Enter adds the ticked repositories to those already chosen and goes home.
+
+Over SSH, where the phone cannot scan the screen, signing in comes before the phone, and the phone pairs through
+the account with the PIN shown.
+
+Home then offers what is left as cards under `+ New Agent`, each marked `◇`: `Try it from Jordan's iPhone: tap +
+and pick a repository` until an agent has been started from the phone, and, once an agent has finished a turn on a
+Free account, `Try Pro free: reach your agents from any network`, where Enter opens the browser at the account
+service's offer page. `x` on a card puts it away for good. The first agent a phone starts here is selected on home
+with `Started from Jordan's iPhone`.
 
 Steps skipped stay on home as a quiet `Finish setting up (n)` row under `+ New Agent`: Enter walks the skipped and
 needed steps again, and `x` dismisses it for good.
@@ -118,7 +157,8 @@ needed steps again, and `x` dismisses it for good.
 
 The client opens on home, and every chat returns to it. The top line is `amux` and the overall state at the
 right: hosts it does not reach now, how many agents are working or starting and how many need you (agents, not
-families, folded or not), a daemon running another build (`amux 0.8.0 running · restart to update`) and, when
+families, folded or not), a daemon running another build (`amux 0.8.0 running · restart to update`, until the
+client restarts itself: [Restarting into an update](#restarting-into-an-update)) and, when
 this machine's hosts are out of reach because it is signed out, `signed out · amux login`. `/` turns the top line into a filter over names, folders and hosts; Enter keeps it, Esc
 clears it, and it looks into folded sections too. It matches names, branches, folders and hosts.
 
@@ -723,6 +763,7 @@ only with all of its callers:
 | `amux relay` | The cloud relay's service unit: the relay in the foreground, from the configuration `--config` names. See [CLOUD.md](CLOUD.md). |
 | `amux internal agent <dir>` | The daemon: one agent's process. |
 | `amux internal catalogue <provider>` | The daemon: asks a provider what it offers on this host. |
+| `amux internal history <dir>` | The daemon: reads the turns of a chat started outside amux into the journal of the agent continuing it. |
 | `amux internal mcp <dir>` | An agent's provider: amux's tool server. |
 | `amux internal ssh-pair` | SSH, on the far host of an SSH pairing. |
 | `amux internal ssh-link` | SSH, on the far host of every SSH link after it. |

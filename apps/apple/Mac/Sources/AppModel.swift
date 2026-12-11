@@ -259,10 +259,34 @@ final class AppModel {
     /// The machines the open profile trusts, this Mac apart.
     var hosts: [HostView] { stores?.hosts.hosts ?? [] }
 
+    /// This Mac's host id, once the host list has it.
+    var localHost: [UInt8]? { stores?.hosts.local?.hostId }
+
     /// The agents on this Mac.
     var localAgents: [AgentKey] {
         guard let local = stores?.hosts.local?.hostId else { return [] }
         return agents.map(\.agent).filter { $0.host == local }
+    }
+
+    /// The agent programs this Mac offers.
+    var localProviders: [HostProvider] { stores?.hosts.local?.providers ?? [] }
+
+    /// The cards home shows: trying it from the phone, the trial.
+    var cards: [HomeCard] { setup?.step == nil ? setup?.state?.cards ?? [] : [] }
+
+    /// A home card dismissed, for good, here and on every other device.
+    func dismiss(_ card: HomeCard) {
+        guard let setup else { return }
+        switch card {
+        case .tryFromPhone: setup.answer(.done(.firstAgent))
+        case .trial: setup.answer(.dismissTrialOffer)
+        }
+    }
+
+    /// The trial card's own action: the account's offer page, signed in.
+    func openTrial() {
+        guard let id = current?.id else { return }
+        Task { await openAccountPage("/offer", for: id) }
     }
 
     /// The profile on screen, as the daemon lists it.

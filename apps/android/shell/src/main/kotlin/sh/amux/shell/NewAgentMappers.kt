@@ -46,6 +46,8 @@ object NewAgentMappers {
         messageEdits = state.messageEdits,
         files = state.files,
         refusal = state.refusal,
+        outsideChats = state.outsideChats,
+        continues = state.continues,
     )
 
 }

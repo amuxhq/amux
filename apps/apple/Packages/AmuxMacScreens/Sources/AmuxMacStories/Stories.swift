@@ -15,6 +15,8 @@ public struct Story: Identifiable, Sendable {
         case settings
         /// A sheet, drawn alone at its own size.
         case sheet
+        /// The main window while setting up, at its compact size.
+        case setup
     }
 
     public let name: String
@@ -42,7 +44,7 @@ public struct Story: Identifiable, Sendable {
             switch window {
             case .main: AnyView(build().frame(
                 minWidth: MainWindowSize.least(tools: true).width, minHeight: MainWindowSize.least(tools: true).height))
-            case .settings, .sheet: AnyView(build())
+            case .settings, .sheet, .setup: AnyView(build())
             }
         }
     }
@@ -104,34 +106,77 @@ public enum Stories {
 
     private static func home(_ path: String) -> String { NSHomeDirectory() + path }
 
+    /// Claude Code signed in, Codex not installed: what Welcome checks.
+    private static let readiness = [
+        HostProvider(
+            provider: "claude", name: "Claude", signInHint: "", version: "2.1.340", signedIn: true,
+            capabilities: .claude, installed: true, installUrl: "https://code.claude.com/docs/en/setup"),
+        HostProvider(
+            provider: "codex", name: "Codex", signInHint: "", version: "", signedIn: nil,
+            capabilities: .codex, installed: false, installUrl: "https://developers.openai.com/codex/cli"),
+    ]
+
+    private static let repositories = SetupChoices(repositories: [
+        SetupRepository(path: home("/src/website"), ticked: true, repository: repository(home("/src/website"))),
+        SetupRepository(path: home("/src/amux"), ticked: true, repository: repository(home("/src/amux"))),
+        SetupRepository(path: home("/notes"), ticked: true, repository: repository(home("/notes"))),
+        SetupRepository(path: home("/scratch/old-api"), ticked: false, repository: repository(home("/scratch/old-api"))),
+    ])
+
     private static let setup = [
-        Story("onboarding.pair") {
+        Story("onboarding.welcome", window: .setup) {
+            SetupStory(SetupContent(step: .welcome, machineName: machine, readiness: readiness))
+        },
+        Story("onboarding.welcome-rename", window: .setup) {
+            SetupStory(SetupContent(step: .welcome, machineName: machine, readiness: readiness, renaming: machine))
+        },
+        Story("onboarding.pair", window: .setup) {
             SetupStory(SetupContent(step: .pairPhone, machineName: machine, pairing: PairingContent(window: window)))
         },
-        Story("onboarding.pair-rename") {
+        Story("onboarding.pair-cant-find", window: .setup) {
             SetupStory(
                 SetupContent(
-                    step: .pairPhone, machineName: machine, pairing: PairingContent(window: window),
-                    renaming: machine))
+                    step: .pairPhone, wayRound: true, machineName: machine, pairing: PairingContent(window: window)))
         },
-        Story("onboarding.pairing") {
+        Story("onboarding.pair-help", window: .setup) {
+            SetupStory(
+                SetupContent(
+                    step: .pairPhone, wayRound: true, helpOpen: true, machineName: machine,
+                    pairing: PairingContent(window: window)))
+        },
+        Story("onboarding.pair-through-account", window: .setup) {
+            SetupStory(
+                SetupContent(
+                    step: .pairPhone, throughAccount: true, machineName: machine,
+                    pairing: PairingContent(window: window), account: "ada@example.com"))
+        },
+        Story("onboarding.pair-account-first-tailscale", window: .setup) {
+            SetupStory(
+                SetupContent(
+                    step: .pairPhone, order: .accountFirst(directQr: true), machineName: machine,
+                    pairing: PairingContent(window: window), account: "ada@example.com"))
+        },
+        Story("onboarding.pairing", window: .setup) {
             SetupStory(
                 SetupContent(
                     step: .pairPhone, machineName: machine,
                     pairing: PairingContent(window: window, joining: true)))
         },
-        Story("onboarding.paired") {
+        Story("onboarding.paired", window: .setup) {
             SetupStory(SetupContent(step: .keepReachable, machineName: machine, paired: phone))
         },
-        Story("onboarding.sign-in") {
+        Story("onboarding.sign-in", window: .setup) {
             SetupStory(
-                SetupContent(step: .signIn, machineName: machine, also: phone),
+                SetupContent(step: .signIn, machineName: machine, paired: phone, also: phone),
                 choices: SetupChoices(alsoTicked: true))
         },
-        Story("onboarding.sign-in-waiting") {
-            SetupStory(SetupContent(step: .signIn, machineName: machine, signingIn: true))
+        Story("onboarding.sign-in-account-first", window: .setup) {
+            SetupStory(SetupContent(step: .signIn, throughAccount: true, machineName: machine))
         },
-        Story("onboarding.sign-in-offer") {
+        Story("onboarding.sign-in-waiting", window: .setup) {
+            SetupStory(SetupContent(step: .signIn, machineName: machine, signingIn: true, signInCode: "WXYZ-4821"))
+        },
+        Story("onboarding.sign-in-offer", window: .setup) {
             SetupStory(
                 SetupContent(
                     step: .signIn, machineName: machine,
@@ -139,21 +184,22 @@ public enum Stories {
                         hostId: phone.hostId, hostName: phone.name, email: "ada@example.com",
                         accountName: "Ada")))
         },
-        Story("onboarding.sign-in-phone") {
+        Story("onboarding.sign-in-phone", window: .setup) {
             SetupStory(
                 SetupContent(step: .signIn, machineName: machine, also: phone, offering: "ada@example.com"))
         },
-        Story("onboarding.repositories") {
+        Story("onboarding.repositories", window: .setup) {
             SetupStory(
-                SetupContent(step: .repositories, machineName: machine),
-                choices: SetupChoices(repositories: [
-                    SetupRepository(path: home("/src/website"), ticked: true, repository: repository(home("/src/website"))),
-                    SetupRepository(path: home("/src/amux"), ticked: true, repository: repository(home("/src/amux"))),
-                    SetupRepository(path: home("/scratch/notes"), ticked: false, repository: repository(home("/scratch/notes"))),
-                ]))
+                SetupContent(
+                    step: .repositories, machineName: machine,
+                    outsideAgents: ["Claude Code", "Codex", "Antigravity"]),
+                choices: repositories)
         },
-        Story("onboarding.improve") { SetupStory(SetupContent(step: .improve, machineName: machine)) },
-        Story("onboarding.first-agent") { SetupStory(SetupContent(step: .firstAgent, machineName: machine)) },
+        Story("onboarding.home-cards") {
+            MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                cards: [.tryFromPhone(phone: phone.name), .trial])
+        },
     ]
 
     // MARK: - The agent list
@@ -462,6 +508,19 @@ public enum Stories {
         ])
     }
 
+    /// Chats this Mac had outside amux, as "Continue a Chat…" lists them.
+    static var outsideChats: [OutsideChat] {
+        let now = UInt64(Date().timeIntervalSince1970 * 1000)
+        return [
+            OutsideChat(
+                provider: "claude", session: "c-1", folder: home("/src/website"),
+                title: "Annual toggle overlaps the pricing cards", lastActiveMs: now - 3_600_000, prompts: 14),
+            OutsideChat(
+                provider: "codex", session: "x-1", folder: home("/src/amux"),
+                title: "Flaky relay reconnect test", lastActiveMs: now - 26 * 3_600_000, prompts: 22),
+        ]
+    }
+
     /// What a Claude agent offers to change, as a chat's settings hold it.
     @MainActor static var claude: SettingsView { starting().settings! }
 
@@ -475,6 +534,16 @@ public enum Stories {
             page.message = attachedDraft
             return MainStory(
                 MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac), starting: page)
+        },
+        Story("new-agent.continue-offered") {
+            MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                starting: starting().with(outside: outsideChats))
+        },
+        Story("new-agent.continuing") {
+            MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                starting: starting().with(outside: outsideChats, continuing: true))
         },
         Story("new-agent.picker", window: .sheet) {
             AgentPicker(surface: starting())
@@ -1793,12 +1862,14 @@ private struct MainStory: View {
     let family: FamilyHeader?
     @State private var place: Place
     @State private var starting: StillNewAgent
+    @State private var cards: [HomeCard]
 
     init(
         _ content: MainContent, place: Place = Place(), chat: StillChat? = nil, family: FamilyHeader? = nil,
-        starting: StillNewAgent? = nil
+        starting: StillNewAgent? = nil, cards: [HomeCard] = []
     ) {
         _starting = State(initialValue: starting ?? Stories.starting())
+        _cards = State(initialValue: cards)
         self.content = content
         self.chat = chat
         self.family = family
@@ -1810,7 +1881,7 @@ private struct MainStory: View {
             if place.surface == .agents, let chat, let agent = place.agent {
                 ChatPane(chat: chat, row: content.row(agent), actions: actions)
             } else if place.surface == .agents, place.agent == nil {
-                NewAgentPage(surface: starting)
+                NewAgentPage(surface: starting, cards: cards, dismissCard: { card in cards.removeAll { $0 == card } })
             } else if place.surface == .hosts, let id = place.host,
                 let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
             {

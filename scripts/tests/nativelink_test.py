@@ -4,12 +4,14 @@ of its own, a stand-in for the NativeLink binary that records the
 configuration it was given, and a listener standing in for the remote."""
 
 import importlib.util
+import os
 import socket
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 
@@ -138,6 +140,20 @@ class ConfigTest(unittest.TestCase):
         self.assertIn('worker_api: { scheduler: "SCHEDULER" }', workers)
         self.assertIn('cas: [{ instance_name: "main", cas_store: "LOCAL_ONLY_CAS" }]', workers)
         self.assertIn('bytestream: [{ instance_name: "main", cas_store: "LOCAL_ONLY_CAS" }]', workers)
+
+    def test_amux_test_threads_is_forwarded_to_ci_workers(self):
+        with mock.patch.dict(os.environ, {"AMUX_TEST_THREADS": "1"}, clear=False):
+            self.assertIn('"AMUX_TEST_THREADS": { value: "1" },', nativelink.forwarded())
+            self.assertIn('"AMUX_TEST_THREADS": { value: "1" },', nativelink.windows_environment())
+
+    def test_local_test_threads_avoids_oversubscribing_dev_machines(self):
+        # 12-core Mac with 9 worker slots -> 1 thread per binary (max 9 test procs).
+        self.assertEqual(nativelink.local_test_threads(9, total_cores=12), 1)
+        # 16-core Mac with 13 worker slots -> 1 thread per binary.
+        self.assertEqual(nativelink.local_test_threads(13, total_cores=16), 1)
+        # Fewer worker slots allow more per-binary threads without exceeding CPUs.
+        self.assertEqual(nativelink.local_test_threads(4, total_cores=12), 3)
+        self.assertEqual(nativelink.local_test_threads(2, total_cores=12), 4)
 
 
 @unittest.skipUnless(sys.platform == "darwin", "taskpolicy is macOS's")

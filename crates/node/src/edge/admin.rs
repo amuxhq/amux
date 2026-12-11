@@ -192,6 +192,7 @@ impl Edge {
                     secret,
                     port,
                     addrs,
+                    name: self.host_name(),
                 };
                 link_layer::pairing::qr::qr_link(&self.pairing_page_cloud(), &invitation)
             }

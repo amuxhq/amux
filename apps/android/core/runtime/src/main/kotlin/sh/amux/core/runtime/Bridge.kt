@@ -28,6 +28,7 @@ import sh.amux.appvalues.MachineSettings
 import sh.amux.uiview.NewAgentChoices
 import sh.amux.uiview.NewAgentPick
 import sh.amux.appvalues.OnboardingState
+import sh.amux.appvalues.OutsideChat
 import sh.amux.uiview.Overview
 import sh.amux.appvalues.PageOutcome
 import sh.amux.appvalues.PairingWindowView
@@ -237,6 +238,12 @@ object Bridge {
 
     internal fun expectDirectories(result: ActResult): Result<Directories> = when (result) {
         is ActResult.Directories -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectOutsideChats(result: ActResult): Result<List<OutsideChat>> = when (result) {
+        is ActResult.OutsideChats -> Result.success(result.v1)
         is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }

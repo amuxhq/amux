@@ -2,9 +2,11 @@
 //! `https://<cloud>/p#<invitation>`, the invitation a few bytes in
 //! URL-safe base64 without padding.
 //!
-//! The bytes are, in order: a version (1), the host id (16), the one-shot
-//! secret (32), the listener's port (two, big-endian) and then any number
-//! of IPv4 addresses (four each), all at that port. Binary rather than JSON
+//! The bytes are, in order: a version (2), the host id (16), the one-shot
+//! secret (32), the listener's port (two, big-endian), the device's name
+//! (one length byte, then at most 48 bytes of UTF-8) and then any number of
+//! IPv4 addresses (four each), all at that port. The name lets a phone that
+//! cannot reach any address say which device it means. Binary rather than JSON
 //! because the code is drawn in a terminal too, where every module costs a
 //! cell: a realistic invitation fits QR version 5. There is no cloud in it:
 //! the link's own origin is the cloud's page.
@@ -22,13 +24,16 @@ use crate::HostId;
 const PAIR_PAGE: &str = "/p#";
 
 /// The only invitation layout there is.
-pub const INVITATION_VERSION: u8 = 1;
+pub const INVITATION_VERSION: u8 = 2;
+
+/// The most bytes of the device's name an invitation carries.
+pub const NAME_MAX: usize = 48;
 
 pub const QR_SECRET_LEN: usize = 32;
 
-/// Version, host id, secret and port: what every invitation holds before
-/// its addresses.
-const HEAD_LEN: usize = 1 + 16 + QR_SECRET_LEN + 2;
+/// Version, host id, secret, port and the name's length: what every
+/// invitation holds before its name and addresses.
+const HEAD_LEN: usize = 1 + 16 + QR_SECRET_LEN + 2 + 1;
 
 /// What a one-shot QR pairing code carries: the responder, its one-shot
 /// secret, and the IPv4 addresses it can be dialled at directly, all at one
@@ -39,6 +44,9 @@ pub struct QrPairingPayload {
     pub secret: [u8; QR_SECRET_LEN],
     pub port: u16,
     pub addrs: Vec<Ipv4Addr>,
+    /// The device's name as people see it; cut to [`NAME_MAX`] bytes on a
+    /// character boundary as it is written.
+    pub name: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -49,10 +57,14 @@ pub enum QrPairingError {
     Base64(#[from] base64::DecodeError),
     #[error("the pairing link's invitation is empty")]
     Empty,
-    #[error("the pairing link's invitation is version {0}; this build reads version 1")]
+    #[error("the pairing link's invitation is version {0}; this build reads version 2")]
     Version(u8),
-    #[error("the pairing link's invitation is {0} bytes, too short for a host id, secret and port")]
+    #[error(
+        "the pairing link's invitation is {0} bytes, too short for a host id, secret, port and name"
+    )]
     Truncated(usize),
+    #[error("the pairing link's device name is not UTF-8")]
+    Name,
     #[error(
         "the pairing link's addresses take {0} bytes, not a whole number of four-byte IPv4 \
          addresses"
@@ -73,11 +85,14 @@ impl QrPairingPayload {
 
     /// The invitation's bytes, before the link's base64.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(HEAD_LEN + 4 * self.addrs.len());
+        let name = cut(&self.name, NAME_MAX);
+        let mut bytes = Vec::with_capacity(HEAD_LEN + name.len() + 4 * self.addrs.len());
         bytes.push(INVITATION_VERSION);
         bytes.extend_from_slice(self.host_id.as_bytes());
         bytes.extend_from_slice(&self.secret);
         bytes.extend_from_slice(&self.port.to_be_bytes());
+        bytes.push(u8::try_from(name.len()).expect("at most NAME_MAX bytes"));
+        bytes.extend_from_slice(name.as_bytes());
         for ip in &self.addrs {
             bytes.extend_from_slice(&ip.octets());
         }
@@ -95,7 +110,14 @@ impl QrPairingPayload {
         }
         let (host_id, rest) = rest.split_at(16);
         let (secret, rest) = rest.split_at(QR_SECRET_LEN);
-        let (port, addrs) = rest.split_at(2);
+        let (port, rest) = rest.split_at(2);
+        let (&name_len, rest) = rest.split_first().expect("HEAD_LEN covers the length");
+        let name_len = usize::from(name_len);
+        if rest.len() < name_len {
+            return Err(QrPairingError::Truncated(bytes.len()));
+        }
+        let (name, addrs) = rest.split_at(name_len);
+        let name = std::str::from_utf8(name).map_err(|_| QrPairingError::Name)?;
         if addrs.len() % 4 != 0 {
             return Err(QrPairingError::PartialAddress(addrs.len()));
         }
@@ -113,8 +135,18 @@ impl QrPairingPayload {
                 .iter()
                 .map(|ip| Ipv4Addr::from(*ip))
                 .collect(),
+            name: name.to_owned(),
         })
     }
+}
+
+/// `text` cut to at most `max` bytes, on a character boundary.
+fn cut(text: &str, max: usize) -> &str {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
 }
 
 /// The link a QR code shows for an invitation: the cloud's pairing page,
@@ -165,7 +197,7 @@ pub fn invitation_addrs(listed: &[SocketAddr], routed: Option<Ipv4Addr>) -> Vec<
 }
 
 /// Tailscale's addresses: the shared address space of RFC 6598.
-fn is_tailscale(ip: &Ipv4Addr) -> bool {
+pub fn is_tailscale(ip: &Ipv4Addr) -> bool {
     let [a, b, ..] = ip.octets();
     a == 100 && (b & 0xc0) == 64
 }
@@ -180,6 +212,7 @@ mod tests {
             secret: [9; 32],
             port: 7420,
             addrs: addrs.iter().map(|ip| Ipv4Addr::from(*ip)).collect(),
+            name: "Ada's MacBook Pro".to_owned(),
         }
     }
 
@@ -205,15 +238,26 @@ mod tests {
         assert!(read.dial_addrs().is_empty());
     }
 
-    /// A first run's invitation, naming a home and a Tailscale address, is
-    /// 59 bytes and a 97-character link: QR version 5, which the terminal's
-    /// own test pins.
+    /// A first run's invitation, naming a home and a Tailscale address and
+    /// a typical name, is 77 bytes and a 121-character link: QR version 6,
+    /// which the terminal's own test pins.
     #[test]
-    fn a_realistic_link_is_97_characters() {
+    fn a_realistic_link_is_121_characters() {
         let sent = invitation(&[[192, 168, 1, 24], [100, 101, 102, 103]]);
-        assert_eq!(sent.to_bytes().len(), 59);
+        assert_eq!(sent.to_bytes().len(), 77);
         let link = qr_link("https://amux.sh", &sent);
-        assert_eq!(link.len(), 97, "{link}");
+        assert_eq!(link.len(), 121, "{link}");
+    }
+
+    /// A long name is cut to 48 bytes, never inside a character.
+    #[test]
+    fn a_long_name_is_cut_on_a_character_boundary() {
+        let long = QrPairingPayload {
+            name: format!("{}é and more", "a".repeat(47)),
+            ..invitation(&[])
+        };
+        let read = QrPairingPayload::from_bytes(&long.to_bytes()).unwrap();
+        assert_eq!(read.name, "a".repeat(47));
     }
 
     /// The iPhone app reads invitations itself, to refuse a malformed link
@@ -225,14 +269,15 @@ mod tests {
             secret: std::array::from_fn(|at| at as u8 + 1),
             port: 9001,
             addrs,
+            name: "Ada's Mac".to_owned(),
         };
         assert_eq!(
             qr_link("https://amux.sh", &sent(Vec::new())),
-            "https://amux.sh/p#ATofnSwAAEAAgAAAAAAAAAEBAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICMp"
+            "https://amux.sh/p#AjofnSwAAEAAgAAAAAAAAAEBAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICMpCUFkYSdzIE1hYw"
         );
         assert_eq!(
             qr_link("https://amux.sh", &sent(vec![Ipv4Addr::new(192, 0, 2, 4)])),
-            "https://amux.sh/p#ATofnSwAAEAAgAAAAAAAAAEBAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICMpwAACBA"
+            "https://amux.sh/p#AjofnSwAAEAAgAAAAAAAAAEBAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICMpCUFkYSdzIE1hY8AAAgQ"
         );
     }
 
@@ -259,22 +304,32 @@ mod tests {
             parse_pair_link(&link(&[])),
             Err(QrPairingError::Empty)
         ));
-        let mut later = good.clone();
-        later[0] = 2;
+        let mut older = good.clone();
+        older[0] = 1;
         assert!(matches!(
-            parse_pair_link(&link(&later)),
-            Err(QrPairingError::Version(2))
+            parse_pair_link(&link(&older)),
+            Err(QrPairingError::Version(1))
         ));
         assert!(matches!(
             parse_pair_link(&link(&good[..HEAD_LEN - 1])),
-            Err(QrPairingError::Truncated(50))
+            Err(QrPairingError::Truncated(51))
+        ));
+        assert!(matches!(
+            parse_pair_link(&link(&good[..HEAD_LEN + 3])),
+            Err(QrPairingError::Truncated(55))
+        ));
+        let mut garbled = good.clone();
+        garbled[HEAD_LEN] = 0xff;
+        assert!(matches!(
+            parse_pair_link(&link(&garbled)),
+            Err(QrPairingError::Name)
         ));
         assert!(matches!(
             parse_pair_link(&link(&good[..good.len() - 1])),
             Err(QrPairingError::PartialAddress(3))
         ));
         let mut portless = good;
-        portless[HEAD_LEN - 2..HEAD_LEN].copy_from_slice(&[0, 0]);
+        portless[HEAD_LEN - 3..HEAD_LEN - 1].copy_from_slice(&[0, 0]);
         assert!(matches!(
             parse_pair_link(&link(&portless)),
             Err(QrPairingError::NoPort)

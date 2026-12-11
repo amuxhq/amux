@@ -205,8 +205,12 @@ jobs:
             windows-test-results-${{ github.sha }}-
             windows-test-results-
       # One step, so the NativeLink it starts in the background is still
-      # running while the tests do.
+      # running while the tests do. AMUX_TEST_THREADS=1 (forwarded outside
+      # Buck2 action keys) caps each of the four worker slots to one test
+      # case at a time on the 4-core VM, avoiding load-induced timing flakes.
       - name: Run the tests on a Windows worker
+        env:
+          AMUX_TEST_THREADS: "1"
         run: |
           rm -f "$RUNNER_TEMP/nativelink/port"
           scripts/py scripts/nativelink.py windows "$RUNNER_TEMP/nativelink" --remote "grpc://$BUILD_HOST:50051" \
@@ -576,6 +580,10 @@ jobs:
       actions: write
     env:
       AMUX_BUILD_HERE: "1"
+      # Cap per-binary threads to 1 (forwarded outside Buck2 action keys by
+      # scripts/nativelink.py) so the 3-core runner runs at most 3 concurrent
+      # test cases across its 3 worker slots instead of 12.
+      AMUX_TEST_THREADS: "1"
       JOB_KEY: tests
       JOB_NAME: macOS tests
       JOB_CAS_GIB: "12"

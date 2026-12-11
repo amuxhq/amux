@@ -1036,7 +1036,7 @@ private struct PairByCodePage: View {
             case .digits(let typed): stores.pair(digits: typed)
             // A code cannot reach any of these — nothing on the keypad
             // authenticates, and an account is not what a typed code needs.
-            case .confirm, .abandon, .signIn: break
+            case .confirm, .abandon, .signIn, .throughAccount: break
             case .subscribe: actions(.subscribe)
             case .cancel: router.pairing = nil
             }
@@ -1054,7 +1054,7 @@ private struct PairByCodePage: View {
             // refusing a machine is try the code for the right one.
             case .abandon(let peer): stores.abandonPairing(peer)
             case .cancel: router.pairing = nil
-            case .digits, .signIn, .subscribe: break
+            case .digits, .signIn, .subscribe, .throughAccount: break
             }
         }
     }
@@ -1100,7 +1100,7 @@ private struct PairConfirmationPage: View {
                 switch action {
                 case .signIn: actions(.signIn)
                 case .cancel: router.pairing = nil
-                case .confirm, .abandon, .digits, .subscribe: break
+                case .confirm, .abandon, .digits, .subscribe, .throughAccount: break
                 }
             }
         } else {
@@ -1122,7 +1122,7 @@ private struct PairConfirmationPage: View {
     }
 
     private var confirmation: some View {
-        PairConfirmation(model: stores.pairing) { action in
+        PairConfirmation(model: stores.pairing, invited: invitation.name) { action in
             switch action {
             case .confirm(let peer): stores.confirmPairing(peer)
             // Turning the machine away is a message to it, not just a way off
@@ -1134,6 +1134,12 @@ private struct PairConfirmationPage: View {
             case .cancel: router.pairing = nil
             case .digits, .signIn: break
             case .subscribe: actions(.subscribe)
+            // The device is paired from Devices once this phone is signed
+            // in to the same account, where it shows as Relayed.
+            case .throughAccount:
+                router.pairing = nil
+                router.select(.hosts)
+                if stores.hosts.account?.binding != .signedIn { actions(.signIn) }
             }
         }
     }

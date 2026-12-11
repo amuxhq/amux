@@ -23,6 +23,9 @@ public enum PairingAction: Equatable, Sendable {
     /// Buy the relay tunnel, because the machine authenticated and this
     /// account may not open one to it.
     case subscribe
+    /// "Pair Through My Account", from a code whose machine could not be
+    /// reached: the phone signs in, and the machine is paired from Devices.
+    case throughAccount
 }
 
 /// How a machine gets paired, for a screen that has no machine to offer.
@@ -465,10 +468,15 @@ public struct PairByCode: View {
 public struct PairConfirmation: View {
     @Environment(\.design) private var design
     private let model: PairingStore
+    /// The device the invitation names, from the code itself.
+    private let invited: String?
     private let actions: @MainActor (PairingAction) -> Void
 
-    public init(model: PairingStore, actions: @escaping @MainActor (PairingAction) -> Void) {
+    public init(
+        model: PairingStore, invited: String? = nil, actions: @escaping @MainActor (PairingAction) -> Void
+    ) {
         self.model = model
+        self.invited = invited.flatMap { $0.isEmpty ? nil : $0 }
         self.actions = actions
     }
 
@@ -477,6 +485,7 @@ public struct PairConfirmation: View {
             switch model.phase {
             case .confirming(let peer): offer(peer)
             case .trusted(let name): settled(name)
+            case .refused where model.unreachable: unreachable
             case .refused: refused
             case .needsSubscription: needsSubscription
             default: checking
@@ -496,7 +505,7 @@ public struct PairConfirmation: View {
         switch model.phase {
         case .confirming(let peer): peer.name
         case .trusted(let name): name
-        default: model.machine?.name
+        default: model.machine?.name ?? invited
         }
     }
 
@@ -538,9 +547,34 @@ public struct PairConfirmation: View {
         switch model.phase {
         case .confirming(let peer): peer.name
         case .trusted(let name): "trusted \(name)"
+        case .refused where model.unreachable: "unreachable"
         case .refused: "refused"
         case .needsSubscription: "needs subscription"
         default: "checking"
+        }
+    }
+
+    /// The code was good but its device could not be reached from here: the
+    /// likely causes in one breath, and the way round them.
+    private var unreachable: some View {
+        let device = name ?? String(localized: "that device")
+        return PairingPanel(
+            title: String(localized: "Can’t reach \(device)"),
+            detail: String(localized: "Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account: sign in on both, and this phone finds \(device) wherever it is."),
+            identifier: "pair-confirm.unreachable"
+        ) {
+            VStack(spacing: 10) {
+                Button { actions(.throughAccount) } label: {
+                    ActionLabel("Pair Through My Account", kind: .primary, fill: true)
+                }
+                .buttonStyle(.amuxControl)
+                .identified("pair-confirm.through-account", label: "Pair Through My Account")
+                Button { actions(.cancel) } label: {
+                    ActionLabel("Close", kind: .outline, fill: true)
+                }
+                .buttonStyle(.amuxControl)
+                .identified("pair-confirm.back", label: "Close")
+            }
         }
     }
 

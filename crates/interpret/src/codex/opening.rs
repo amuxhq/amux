@@ -41,6 +41,13 @@ pub(super) struct OpenWith {
     /// The thread the last incarnation saved, as the agent process read
     /// it: the one to resume should the state have lost its own.
     saved: Option<String>,
+    /// The fork copies a chat from outside amux.
+    #[serde(default)]
+    outside: bool,
+    /// What that chat's copy opens with, as the agent process told it; its
+    /// turns come with the fork's answer.
+    #[serde(default)]
+    continued: Option<crate::Continued>,
 }
 
 impl OpenWith {
@@ -56,6 +63,8 @@ impl OpenWith {
             effort: settings.effort,
             fork: spec.fork.as_ref().map(|fork| fork.session.clone()),
             saved: None,
+            outside: spec.fork.as_ref().is_some_and(|fork| fork.outside),
+            continued: None,
         }
     }
 }
@@ -145,7 +154,8 @@ impl State {
                 .map(|named| ApprovalsReviewer::parse(named.approvals_reviewer)),
             sandbox: named.map(|named| SandboxMode::parse(named.sandbox)),
             config: effort,
-            exclude_turns: Some(true),
+            // A chat continued from outside amux shows its earlier turns.
+            exclude_turns: Some(self.launch.continued.is_none()),
             ..Default::default()
         }
     }
@@ -153,6 +163,25 @@ impl State {
     /// The agent process's word on what it found on disk.
     pub(super) fn launched(&mut self, launch: crate::Launch) {
         self.launch.saved = launch.conversation;
+        self.launch.continued = launch.continued;
+    }
+
+    /// Whether the first prompt waits to be drawn: a chat continued from
+    /// outside amux draws its earlier turns first, once the copy is made.
+    pub(super) fn holds_opening(&self) -> bool {
+        self.launch.outside && !matches!(self.opening, Opening::Done)
+    }
+
+    /// What a chat continued from outside amux opens with, once: the turns
+    /// of the copy Codex made, each its prompt and the answer that ended
+    /// it.
+    pub(super) fn take_continued(
+        &mut self,
+        turns: &[codex_protocol::thread::Turn],
+    ) -> Option<crate::Continued> {
+        let mut continued = self.launch.continued.take()?;
+        continued.turns = turns.iter().filter_map(past_turn).collect();
+        Some(continued)
     }
 
     /// Codex answered `initialize`: the thread is opened, unless Codex
@@ -275,4 +304,44 @@ impl State {
             _ => None,
         }
     }
+}
+
+/// One of Codex's turns as a continued chat shows it: the person's words
+/// and the turn's final answer, else its last message.
+fn past_turn(turn: &codex_protocol::thread::Turn) -> Option<crate::PastTurn> {
+    use codex_protocol::items::{MessagePhase, ThreadItem, UserInput};
+    let prompt = turn.items.iter().find_map(|item| match item {
+        ThreadItem::UserMessage(message) => Some(
+            message
+                .content
+                .iter()
+                .filter_map(|input| match input {
+                    UserInput::Text(text) => Some(text.text.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+        _ => None,
+    })?;
+    let messages: Vec<_> = turn
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            ThreadItem::AgentMessage(message) => Some(message),
+            _ => None,
+        })
+        .collect();
+    let reply = messages
+        .iter()
+        .rev()
+        .find(|message| message.phase != Some(MessagePhase::Commentary))
+        .or(messages.last())
+        .map(|message| message.text.clone())
+        .unwrap_or_default();
+    Some(crate::PastTurn {
+        prompt,
+        reply,
+        at_ms: None,
+    })
 }

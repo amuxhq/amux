@@ -1021,6 +1021,7 @@ mod tests {
                 call: CallId(13),
                 request: ClientRequest::CreateAgent(Box::new(crate::Create {
                     parent_incarnation: 0,
+                    waiting: None,
                     agent: AgentId([5; 16]),
                     folder: "/src".into(),
                     given: None,

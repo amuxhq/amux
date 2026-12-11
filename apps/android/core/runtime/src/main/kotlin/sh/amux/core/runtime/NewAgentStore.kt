@@ -28,6 +28,7 @@ import sh.amux.uiview.FleetRow
 import sh.amux.appvalues.HostProvider
 import sh.amux.appvalues.HostView
 import sh.amux.appvalues.NewAgent
+import sh.amux.appvalues.OutsideChat
 import sh.amux.uiview.NewAgentChoices
 import sh.amux.uiview.NewAgentPick
 import sh.amux.uiview.SettingsView
@@ -45,6 +46,12 @@ interface NewAgentSource {
     suspend fun directories(host: HostId, query: String, limit: Int): Result<Directories>
     suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit>
     suspend fun createAgent(agent: NewAgent): Result<StartedAgent>
+
+    /**
+     * The chats a person had outside amux on [host], newest first: what
+     * "Continue a chat…" lists. None where the host cannot say.
+     */
+    suspend fun outsideChats(host: HostId): Result<List<OutsideChat>> = Result.success(emptyList())
 }
 
 /** Wraps a live [Profile] as a [NewAgentSource]. */
@@ -62,6 +69,9 @@ fun Profile.asNewAgentSource(): NewAgentSource = object : NewAgentSource {
     // starting an agent recurses until the stack overflows.
     override suspend fun createAgent(agent: NewAgent): Result<StartedAgent> =
         this@asNewAgentSource.createAgent(agent)
+
+    override suspend fun outsideChats(host: HostId): Result<List<OutsideChat>> =
+        outsideChats(hostId = host.bytes)
 }
 
 /**
@@ -150,6 +160,13 @@ data class NewAgentState(
     val files: Map<ByteKey, ByteArray> = emptyMap(),
     /** Why the last file picked for the message was not attached. */
     val refusal: String? = null,
+    /** The chats the chosen host has from outside amux, newest first. */
+    val outsideChats: List<OutsideChat> = emptyList(),
+    /**
+     * The outside chat the agent continues a copy of; its agent and folder
+     * are the chat's own.
+     */
+    val continues: OutsideChat? = null,
 ) {
     val selectedHost: HostView?
         get() = machine?.let { id -> hosts.firstOrNull { it.id == id } }
@@ -240,6 +257,7 @@ data class NewAgentState(
                 permission = permission,
                 mode = mode,
                 newWorktree = newWorktree,
+                continues = continues,
             )
         }
 }
@@ -280,6 +298,7 @@ class NewAgentStore(
     /** The agent most recently at work in the fleet: the one to start with wherever the host offers it. */
     private var usual: String? = null
     private var directoryJob: Job? = null
+    private var outsideJob: Job? = null
     private var searchJob: Job? = null
     private val offerJobs: MutableMap<String, Job> = mutableMapOf()
 
@@ -315,6 +334,7 @@ class NewAgentStore(
         if (chosenHost != null && source != null && (hostView == null || hostView.online)) {
             fetchDirectories(chosenHost, query = "", quiet = false)
             fetchAllOffers(chosenHost)
+            fetchOutsideChats(chosenHost)
         }
     }
 
@@ -373,6 +393,7 @@ class NewAgentStore(
             val query = if (current.searchesTheMachine) current.query.trim() else ""
             fetchDirectories(host, query = query, quiet = false)
         }
+        if (current.outsideChats.isEmpty()) fetchOutsideChats(host)
         for (offered in current.availableProviders) {
             val offer = current.offers[offered.provider]
             if (offer !is OfferState.Offered) {
@@ -438,6 +459,8 @@ class NewAgentStore(
                 chosen = NewAgentChoices(),
                 settings = null,
                 failure = null,
+                outsideChats = emptyList(),
+                continues = null,
             )
         }
         reconcileProviderForHost(hostView)
@@ -445,6 +468,7 @@ class NewAgentStore(
         if (source != null && (hostView == null || hostView.online)) {
             fetchDirectories(host, query = "", quiet = false)
             fetchAllOffers(host)
+            fetchOutsideChats(host)
         }
     }
 
@@ -457,7 +481,23 @@ class NewAgentStore(
         providerPicked = true
         if (_state.value.provider == provider) return
         useProvider(provider)
-        _state.update { it.copy(failure = null) }
+        // Another agent cannot continue the chat: it is a new one.
+        _state.update { it.copy(failure = null, continues = null) }
+    }
+
+    /**
+     * "Continue a chat…": the agent continues a copy of [chat], on the
+     * chat's own agent and in its folder; null starts a new chat, keeping
+     * the agent and folder as they are.
+     */
+    fun continueChat(chat: OutsideChat?) {
+        if (chat == null) {
+            _state.update { it.copy(continues = null) }
+            return
+        }
+        providerPicked = true
+        if (_state.value.provider != chat.provider) useProvider(chat.provider)
+        _state.update { it.copy(continues = chat, directory = chat.folder, failure = null) }
     }
 
     /** Makes [provider] the chosen agent with its settings afresh, asking the host what it offers if not yet asked. */
@@ -736,6 +776,21 @@ class NewAgentStore(
         if (wanted != current) useProvider(wanted)
     }
 
+    private fun fetchOutsideChats(host: HostId) {
+        val runtimeSource = source ?: return
+        outsideJob?.cancel()
+        outsideJob = scope.launch {
+            val chats = try {
+                runtimeSource.outsideChats(host).getOrDefault(emptyList())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                emptyList()
+            }
+            if (_state.value.machine == host) _state.update { it.copy(outsideChats = chats) }
+        }
+    }
+
     private fun fetchDirectories(host: HostId, query: String, quiet: Boolean) {
         val runtimeSource = source ?: return
         directoryJob?.cancel()
@@ -949,6 +1004,8 @@ class NewAgentStore(
         directoryJob = null
         searchJob?.cancel()
         searchJob = null
+        outsideJob?.cancel()
+        outsideJob = null
         for (job in offerJobs.values) {
             job.cancel()
         }

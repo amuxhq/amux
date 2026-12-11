@@ -35,6 +35,7 @@ mod names;
 mod offers;
 mod onboarding;
 mod outbox;
+mod outside;
 mod peer_calls;
 mod plain_paths;
 mod prices;

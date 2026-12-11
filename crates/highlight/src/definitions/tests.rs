@@ -356,6 +356,66 @@ Class class Limits 1-3
 }
 
 #[test]
+fn kotlin() {
+    check(
+        Language::Kotlin,
+        include_str!("../../testdata/definitions/sample.kt"),
+        "\
+Constant const val MAX_BLOBS 5-5
+Constant val defaultRoot 6-6
+Static var opened 7-7
+TypeAlias typealias Blobs 9-9
+Class class Store 11-43
+  Constructor init 16-18
+  Constructor constructor 20-20
+  Method fun read 22-23
+  Method fun put 25-36
+    Function fun fits 26-26
+  Class companion object 38-42
+    Constant const val LIMIT 39-39
+    Method fun open 41-41
+Interface interface Backend 45-47
+  Method fun read 46-46
+Interface interface Listener 49-51
+  Method fun changed 50-50
+Enum enum class Kind 53-58
+  Method fun isLarge 57-57
+Interface interface Outcome 60-64
+  Class object Done 61-61
+  Class class Failed 63-63
+Class object Registry 66-68
+  Method fun find 67-67
+Constant val Kind.label 70-74
+Function fun List<T>.second 76-76
+Function fun openStore 78-80
+",
+        &[
+            (26, "class Store › fun put › fun fits"),
+            (29, "class Store › fun put"),
+            (33, "class Store › fun put"),
+            (41, "class Store › companion object › fun open"),
+            (72, "val Kind.label"),
+            (3, ""),
+        ],
+    );
+    // A named companion goes by its name, and both accessors below a
+    // property are its own.
+    check(
+        Language::Kotlin,
+        "class Store {\n    companion object Factory {\n        fun String.open() {}\n    }\n}\nclass Other {\n    companion object : Opener {\n    }\n}\nvar Store.size: Int\n    get() = 1\n    set(value) {\n        resize(value)\n    }\n",
+        "\
+Class class Store 1-5
+  Class companion object Factory 2-4
+    Method fun String.open 3-3
+Class class Other 6-9
+  Class companion object 7-8
+Static var Store.size 10-14
+",
+        &[(13, "var Store.size")],
+    );
+}
+
+#[test]
 fn javascript() {
     check(
         Language::JavaScript,
@@ -607,6 +667,7 @@ fn every_query_compiles_and_names_known_kinds() {
                 | Language::C
                 | Language::Cpp
                 | Language::Java
+                | Language::Kotlin
         );
         assert_eq!(Definitions::supported(language), expected, "{language:?}");
     }

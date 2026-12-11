@@ -190,9 +190,22 @@ impl App {
         };
         let fleet = self.fleet.state();
         let mut effects = Vec::new();
+        let mut started_from = None;
         match event {
             DeskEvent::Steps(steps) => {
+                // The first agent a phone starts opens selected, said where
+                // it came from; only when it arrives now, not when amux opens
+                // on an older one.
+                let started = desk
+                    .steps
+                    .as_ref()
+                    .filter(|before| before.first_agent.is_none())
+                    .and(steps.first_agent.as_ref())
+                    .filter(|first| !first.device_name.is_empty())
+                    .map(|first| (first.agent_id.clone(), first.device_name.clone()));
                 desk.steps = Some(steps.clone());
+                self.home.cards = ui_view::home_cards(&steps);
+                started_from = started;
                 let view = ui_view::onboarding_view(&steps);
                 if let Some(onboarding) = &mut desk.onboarding {
                     effects = onboarding.steps_changed(steps, &fleet);
@@ -311,6 +324,13 @@ impl App {
             },
         }
         drop(fleet);
+        if let Some((agent, device)) = started_from {
+            self.home.select(ui_state::AgentKey {
+                host: self.config.local_host.clone(),
+                agent,
+            });
+            self.notice(format!("Started from {device}"), Tone::Info);
+        }
         self.setup_effects(effects);
     }
 
@@ -335,6 +355,7 @@ impl App {
             settings,
             &desk.config.machine,
             &self.config.local_host,
+            std::env::var_os("SSH_CONNECTION").is_some(),
             &fleet,
         );
         let mut effects = effects;
@@ -371,6 +392,44 @@ impl App {
         if let Some(step) = next {
             self.open_onboarding(step, true);
         }
+    }
+
+    /// A home card dismissed: answered, so it stays gone here and on every
+    /// other client.
+    pub(super) fn dismiss_card(&mut self, card: ui_view::HomeCard) {
+        let answer = match card {
+            ui_view::HomeCard::TryFromPhone { .. } => {
+                Answer::Done(wire::OnboardingStepId::FirstAgent as i32)
+            }
+            ui_view::HomeCard::Trial => Answer::DismissTrialOffer(wire::Empty {}),
+        };
+        self.setup_effects(vec![SetupEffect::Answer(answer)]);
+    }
+
+    /// The trial card: the account's offer page, signed in.
+    pub(super) fn open_trial(&mut self) {
+        let Some(desk) = &self.desk else {
+            return;
+        };
+        let installation = desk.config.installation.clone();
+        let profile_id = desk.config.profile.id.clone();
+        let events = self.events.clone();
+        tokio::spawn(async move {
+            let link = installation
+                .web_sign_in_link(wire::WebSignInLinkRequest {
+                    profile_id,
+                    path: "/offer".to_owned(),
+                })
+                .await;
+            let notice = match link {
+                Ok(url) => match super::open_url(&url) {
+                    Ok(()) => return,
+                    Err(_) => format!("open {url} to see what Pro adds"),
+                },
+                Err(error) => format!("could not open the account's page: {error}"),
+            };
+            let _ = events.send(AppEvent::Notice(notice, Tone::Info));
+        });
     }
 
     pub(super) fn dismiss_setup(&mut self) {
@@ -567,6 +626,7 @@ impl App {
         let request = wire::AnswerOnboardingRequest {
             profile_id: desk.config.profile.id.clone(),
             answer: Some(answer),
+            bring_in_recent_chats: false,
         };
         // The steps come back on their stream.
         tokio::spawn(async move {
@@ -663,6 +723,7 @@ impl App {
                         let answer = wire::AnswerOnboardingRequest {
                             profile_id,
                             answer: Some(Answer::Done(step.id() as i32)),
+                            bring_in_recent_chats: false,
                         };
                         if let Err(error) = installation.answer_onboarding(answer).await {
                             return send(DeskEvent::ConfirmFailed(error.to_string()));
@@ -749,30 +810,16 @@ impl App {
                     send(DeskEvent::OfferAnswered(answered));
                 });
             }
-            SetupEffect::OfferPage => {
-                tokio::spawn(async move {
-                    let link = installation
-                        .web_sign_in_link(wire::WebSignInLinkRequest {
-                            profile_id,
-                            path: "/offer".to_owned(),
-                        })
-                        .await;
-                    let notice = match link {
-                        Ok(url) => match super::open_url(&url) {
-                            Ok(()) => return,
-                            Err(_) => format!("open {url} to see what Pro adds"),
-                        },
-                        Err(error) => format!("could not open the account's page: {error}"),
-                    };
-                    let _ = events.send(AppEvent::Notice(notice, Tone::Info));
-                });
-            }
             SetupEffect::OpenUrl(url) => {
                 if let Err(error) = super::open_url(&url) {
                     self.notice(format!("could not open the link: {error}"), Tone::Warn);
                 }
             }
-            SetupEffect::Pin { paths, step } => {
+            SetupEffect::Pin {
+                paths,
+                step,
+                bring_in_recent_chats,
+            } => {
                 let host = self.client.host(&self.config.local_host);
                 let confirm = desk
                     .steps
@@ -788,6 +835,7 @@ impl App {
                         let answer = wire::AnswerOnboardingRequest {
                             profile_id,
                             answer: Some(Answer::Done(step.id() as i32)),
+                            bring_in_recent_chats,
                         };
                         if let Err(error) = installation.answer_onboarding(answer).await {
                             return send(DeskEvent::ConfirmFailed(error.to_string()));
@@ -796,7 +844,7 @@ impl App {
                     send(DeskEvent::Confirmed(step));
                 });
             }
-            SetupEffect::Home(agent) => {
+            SetupEffect::Home => {
                 if let Some(watch) = desk.pairing_watch.take() {
                     watch.abort();
                 }
@@ -805,16 +853,6 @@ impl App {
                     .steps
                     .as_ref()
                     .map_or(0, |steps| ui_view::onboarding_view(steps).to_finish);
-                if let Some(agent) = agent {
-                    let name = self
-                        .fleet
-                        .state()
-                        .agent(&agent)
-                        .map(|entry| entry.name.clone())
-                        .unwrap_or_default();
-                    self.home.select(agent);
-                    self.notice(format!("There it is: {name}"), Tone::Info);
-                }
             }
         }
     }

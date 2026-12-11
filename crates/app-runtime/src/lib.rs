@@ -299,6 +299,13 @@ impl AppRuntime {
             // A value is present here only because the person picked it.
             remember_model: agent.model.is_some(),
             remember_effort: agent.effort.is_some(),
+            continue_from: agent.continues.as_ref().map(|chat| wire::ContinueFrom {
+                session: chat.session.clone(),
+                folder: chat.folder.clone(),
+                when_written_to: false,
+                last_active_ms: chat.last_active_ms,
+                title: chat.title.clone(),
+            }),
             ..ui_view::create_request(&agent.provider, &chosen)
         };
         let started = self
@@ -375,6 +382,19 @@ impl AppRuntime {
             }
         }
         Ok(directories)
+    }
+
+    /// The chats a person had outside amux on a host, newest first: what
+    /// "Continue a chat…" lists.
+    pub async fn outside_chats(
+        &self,
+        host_id: &[u8],
+    ) -> Result<Vec<app_values::OutsideChat>, RpcError> {
+        let chats = self.client.host(host_id).outside_chats("", 0).await?;
+        Ok(chats
+            .into_iter()
+            .map(app_values::OutsideChat::from)
+            .collect())
     }
 
     /// Pins a folder among a host's repositories, or unpins it. The host's

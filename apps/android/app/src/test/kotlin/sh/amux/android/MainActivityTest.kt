@@ -30,11 +30,14 @@ import sh.amux.shell.PairingModal
 @Config(sdk = [34])
 class MainActivityTest {
     private fun pairingUri(host: HostId): Uri {
-        val payload = ByteBuffer.allocate(1 + 16 + 32 + 2 + 4).apply {
-            put(1.toByte())
+        val name = "desk".toByteArray(Charsets.UTF_8)
+        val payload = ByteBuffer.allocate(1 + 16 + 32 + 2 + 1 + name.size + 4).apply {
+            put(2.toByte())
             put(host.byteArray)
             put(ByteArray(32) { 0x11 })
             putShort(4433)
+            put(name.size.toByte())
+            put(name)
             put(byteArrayOf(192.toByte(), 168.toByte(), 1, 20))
         }
         val fragment = Base64.getUrlEncoder().withoutPadding().encodeToString(payload.array())

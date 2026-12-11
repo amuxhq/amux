@@ -30,6 +30,10 @@ pub struct Launch {
     /// None without an install path to run it from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_server: Option<(String, Vec<String>)>,
+    /// A chat from outside amux that this first incarnation continues as a
+    /// copy: what its chat opens with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continued: Option<crate::continued::Continued>,
 }
 
 #[derive(Serialize, Deserialize)]

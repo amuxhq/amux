@@ -14,8 +14,8 @@ use tonic::{Request, Response, Status};
 use wire::host_service_server::HostService;
 use wire::{
     ErrorCode, GetActivityRequest, GetActivityResponse, GetCatalogueRequest, GetCatalogueResponse,
-    PinFolderRequest, PinFolderResponse, RedeemResetRequest, RedeemResetResponse,
-    RefreshLimitsRequest, RefreshLimitsResponse,
+    ListOutsideChatsRequest, ListOutsideChatsResponse, PinFolderRequest, PinFolderResponse,
+    RedeemResetRequest, RedeemResetResponse, RefreshLimitsRequest, RefreshLimitsResponse,
 };
 
 use crate::api::Entry;
@@ -113,6 +113,27 @@ impl HostService for Offers {
             .map_err(|error| status(error.to_wire()))?;
         Ok(Response::new(RedeemResetResponse {
             outcome: outcome as i32,
+        }))
+    }
+
+    async fn list_outside_chats(
+        &self,
+        request: Request<ListOutsideChatsRequest>,
+    ) -> Result<Response<ListOutsideChatsResponse>, Status> {
+        if let Caller::Agent { .. } = Caller::of(&request)? {
+            return Err(status(wire_error(
+                ErrorCode::PermissionDenied,
+                "only a person lists the chats they had outside amux",
+            )));
+        }
+        let runtime = upgrade(&self.runtime)?;
+        let request = request.into_inner();
+        let chats = runtime
+            .outside_chats(&request.folder, request.limit as usize)
+            .await
+            .map_err(|error| status(error.to_wire()))?;
+        Ok(Response::new(ListOutsideChatsResponse {
+            chats: chats.into_iter().map(Into::into).collect(),
         }))
     }
 }

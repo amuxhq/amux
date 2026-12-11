@@ -463,6 +463,7 @@ CRATES = {
             "//third-party/rust:tree-sitter-java",
             "//third-party/rust:tree-sitter-javascript",
             "//third-party/rust:tree-sitter-json",
+            "//third-party/rust:tree-sitter-kotlin-sg",
             "//third-party/rust:tree-sitter-language",
             "//third-party/rust:tree-sitter-md",
             "//third-party/rust:tree-sitter-python",
@@ -773,6 +774,8 @@ CRATES = {
                 "//third-party/rust:wt"
             ],
             "cfg(not(any(target_os = \"ios\", target_os = \"android\")))": [
+                "//crates/claude-protocol:claude-protocol",
+                "//crates/codex-protocol:codex-protocol",
                 "//crates/installer:installer",
                 "//crates/supervisor-core:supervisor-core"
             ],

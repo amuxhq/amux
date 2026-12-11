@@ -300,6 +300,11 @@ pub struct Create {
     pub permission: Option<String>,
     pub mode: Option<String>,
     pub prompt: Option<String>,
+    /// Continue a copy of this chat from outside amux.
+    pub resume: Option<String>,
+    /// Continue a copy of the working directory's newest chat from outside
+    /// amux.
+    pub continue_newest: bool,
     pub args: Vec<String>,
 }
 
@@ -392,14 +397,42 @@ pub async fn create(client: &Client, host: &[u8], create: Create) -> Result<()> 
         bail!("only Claude takes extra arguments");
     }
     let provider = create.agent.provider().to_owned();
+    let folder = cwd.to_string_lossy().into_owned();
+    let session = match (create.resume, create.continue_newest) {
+        (Some(session), _) => Some(session),
+        (None, true) => {
+            let chats = client
+                .host(host)
+                .outside_chats(&folder, 0)
+                .await
+                .map_err(crate::refused)?;
+            let newest = chats
+                .into_iter()
+                .find(|chat| chat.provider == provider && chat.folder == folder)
+                .ok_or_else(|| {
+                    anyhow!(
+                        "no {} chat from outside amux to continue in {folder}",
+                        wire::agents::name_or_id(&provider)
+                    )
+                })?;
+            Some(newest.session)
+        }
+        (None, false) => None,
+    };
+    let continue_from = session.map(|session| wire::ContinueFrom {
+        session,
+        folder: folder.clone(),
+        ..Default::default()
+    });
     let agent = client
         .host(host)
         .agents()
         .create(CreateAgentRequest {
+            continue_from,
             agent_id: Uuid::new_v4().as_bytes().to_vec(),
             name: create.name,
             initial_prompt: create.prompt.as_deref().map(submission),
-            folder: cwd.to_string_lossy().into_owned(),
+            folder,
             provider,
             settings: Some(settings),
             args: create.args.clone(),

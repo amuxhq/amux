@@ -10,6 +10,7 @@ mod decoding;
 mod probe;
 mod strictness;
 
+pub mod session_log;
 pub mod stream;
 
 pub use decoding::{DecodeError, Drift};

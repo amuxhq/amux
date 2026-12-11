@@ -36,6 +36,7 @@ import sh.amux.appvalues.HostProvider
 import sh.amux.appvalues.HostView
 import sh.amux.wire.Kind
 import sh.amux.appvalues.NewAgent
+import sh.amux.appvalues.OutsideChat
 import sh.amux.uiview.NewAgentPick
 import sh.amux.wire.OfferedMode
 import sh.amux.wire.OfferedModel
@@ -240,6 +241,7 @@ class NewAgentStoreTest {
             { _, _, _ -> Result.success(Unit) }
         var createHandler: suspend (NewAgent) -> Result<StartedAgent> =
             { Result.failure(RuntimeFailure("not configured")) }
+        var outside: List<OutsideChat> = emptyList()
 
         val directoryQueries = mutableListOf<Triple<HostId, String, Int>>()
         val pinCalls = mutableListOf<Triple<HostId, String, Boolean>>()
@@ -262,6 +264,46 @@ class NewAgentStoreTest {
             createdRequests.add(agent)
             return createHandler(agent)
         }
+
+        override suspend fun outsideChats(host: HostId): Result<List<OutsideChat>> = Result.success(outside)
+    }
+
+    @Test
+    fun continuingAChatTakesItsAgentAndFolderAndAnotherAgentMakesItANewChat() = runTest {
+        val harbor = OutsideChat(
+            provider = "codex",
+            session = "x-harbor",
+            folder = "/src/harbor",
+            title = "Map the harbor tides",
+            lastActiveMs = 1_000uL,
+            prompts = 3u,
+        )
+        val source = FakeNewAgentSource().apply {
+            directoriesHandler = { _, _, _ -> Result.success(sampleDirectories) }
+            catalogueHandler = { _, _ -> Result.failure(RuntimeFailure("none")) }
+            outside = listOf(harbor)
+        }
+        val store = NewAgentStore(source = source, scope = this)
+        store.open(hosts = listOf(hostView(deskId, "desk")))
+        advanceUntilIdle()
+        assertEquals(listOf(harbor), store.snapshot.outsideChats)
+        assertEquals("claude", store.snapshot.provider)
+
+        store.continueChat(harbor)
+        val s = store.snapshot
+        assertEquals("codex", s.provider)
+        assertEquals("/src/harbor", s.directory)
+        assertEquals(harbor, s.request?.continues)
+
+        store.selectProvider("claude")
+        assertNull(store.snapshot.continues)
+        assertNull(store.snapshot.request?.continues)
+
+        store.continueChat(harbor)
+        store.continueChat(null)
+        assertNull(store.snapshot.continues)
+        assertEquals("/src/harbor", store.snapshot.directory)
+        store.close()
     }
 
     @Test

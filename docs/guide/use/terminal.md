@@ -83,6 +83,7 @@ letter to change one:
 | `h` | The device, to start the agent on another of your devices |
 | `w` | A new worktree of the folder's repository, so the agent works without touching your checkout |
 | `n` | The name, which is optional. Leave it and the agent goes by the title the agent gives the conversation. |
+| `c` | A Claude Code or Codex chat you had outside amux, to carry on with a copy of it; see [continue a chat](continue-a-chat.md) |
 
 The models and permissions on offer are whatever that agent offers on the device
 you picked. If an agent isn't signed in there, the picker says so, with what to
@@ -156,9 +157,9 @@ renders as markdown, like the agent's replies.
 
 Code blocks in the agent's replies, and the diff it asks permission to make,
 are coloured as an editor colours them when they're in a common language:
-Rust, Swift, TypeScript, JavaScript, Python, Go, C, C++, Java, shell, HTML,
-CSS, JSON, YAML, TOML and Markdown. Code in any other language shows in one
-colour. In a terminal limited to 16 colours, a diff's added and removed lines
+Rust, Swift, TypeScript, JavaScript, Python, Go, C, C++, Java, Kotlin, shell,
+HTML, CSS, JSON, YAML, TOML and Markdown. Code in any other language shows in
+one colour. In a terminal limited to 16 colours, a diff's added and removed lines
 stay in the diff's own green and red, so they still read as changes.
 
 When the agent names a file, such as `src/main.rs:12`, it has a dotted

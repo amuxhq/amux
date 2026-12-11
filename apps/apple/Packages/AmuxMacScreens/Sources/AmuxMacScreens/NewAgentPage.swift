@@ -70,6 +70,14 @@ public protocol NewAgentSurface: DraftSurface {
     var failure: String? { get }
     var ready: Bool { get }
     func start()
+
+    /// The chosen host's chats from outside amux, newest first.
+    var outside: [OutsideChat] { get }
+    /// The outside chat the agent continues a copy of.
+    var continuing: OutsideChat? { get }
+    /// Continues a copy of `chat`, in its own agent and folder; nil starts
+    /// a new chat.
+    func continueChat(_ chat: OutsideChat?)
 }
 
 /// Starting an agent the way a chat starts: an empty page
@@ -87,13 +95,30 @@ public struct NewAgentPage: View {
     @State private var room: CGFloat = 0
     @State private var widths: [Int: CGFloat] = [:]
 
-    public init(surface: any NewAgentSurface) {
+    /// Home's cards above the composer: trying it from the phone, the trial.
+    let cards: [HomeCard]
+    let dismissCard: @MainActor (HomeCard) -> Void
+    let openTrial: @MainActor () -> Void
+
+    public init(
+        surface: any NewAgentSurface, cards: [HomeCard] = [],
+        dismissCard: @escaping @MainActor (HomeCard) -> Void = { _ in },
+        openTrial: @escaping @MainActor () -> Void = {}
+    ) {
         self.surface = surface
+        self.cards = cards
+        self.dismissCard = dismissCard
+        self.openTrial = openTrial
     }
 
     public var body: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 40)
+            ForEach(cards, id: \.self) { card in
+                HomeCardView(card: card, dismiss: { dismissCard(card) }, open: openTrial)
+                    .padding(.bottom, 16)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             // Names the folder, so the page says where the work happens. The name is set in a
             // heavier weight than the words around it, so a folder called
             // "amux" reads as the folder rather than the product.
@@ -452,7 +477,8 @@ public struct NewAgentPage: View {
             if let agent, surface.machine != nil, surface.offer == .unavailable {
                 Text("Couldn’t get \(agent.name)’s options from \(hostName). It’ll start with the defaults there.")
             }
-            if !recent.isEmpty, surface.failure == nil {
+            continueRow
+            if !recent.isEmpty, surface.failure == nil, surface.continuing == nil {
                 // As many as fit on one line: a row wider than the window
                 // would push the composer off its edges.
                 ViewThatFits(in: .horizontal) {
@@ -465,6 +491,53 @@ public struct NewAgentPage: View {
         .font(.ui(.meta))
         .foregroundStyle(Palette.textSecondary)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// "Continue a Chat…": the host's chats from outside amux, or the one
+    /// being continued, which a click lets go.
+    @ViewBuilder private var continueRow: some View {
+        if let chat = surface.continuing {
+            HStack(spacing: 6) {
+                Icon(.messageSquareText, size: 14)
+                Text("Continues \(Text("“\(chat.title)”").foregroundStyle(Palette.text)) from \(providerName(chat.provider))")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Button { surface.continueChat(nil) } label: { Icon(.x, size: 12) }
+                    .buttonStyle(HoverButtonStyle())
+                    .help("Start a new chat instead")
+            }
+        } else if !surface.outside.isEmpty {
+            Menu {
+                ForEach(surface.outside, id: \.session) { chat in
+                    Button {
+                        surface.continueChat(chat)
+                    } label: {
+                        Text(chat.title)
+                        Text("\(providerName(chat.provider)) · \(PlaceNames.path(chat.folder)) · \(ago(chat.lastActiveMs))")
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Icon(.messageSquareText, size: 14)
+                    Text("Continue a Chat…")
+                }
+            }
+            .buttonStyle(HoverButtonStyle())
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Continue a chat from Claude Code, Codex or another agent as a copy here")
+        }
+    }
+
+    private func providerName(_ provider: String) -> String {
+        surface.agents.first { $0.provider == provider }?.name ?? provider
+    }
+
+    /// How long ago a chat was last active, in the words a menu has room
+    /// for.
+    private func ago(_ ms: UInt64) -> String {
+        let seconds = Date().timeIntervalSince1970 - TimeInterval(ms) / 1000
+        return RelativeDateTimeFormatter().localizedString(fromTimeInterval: -max(0, seconds))
     }
 
     /// Folders to start in, one click away, each saying where it is on
@@ -490,6 +563,64 @@ public struct NewAgentPage: View {
     /// Other folders the host was used in lately, the chosen one apart.
     private var recent: [Directory] {
         Array(surface.likely.filter { $0.path != surface.directory }.prefix(4))
+    }
+}
+
+/// A card on home above the composer, dismissed for good with its cross.
+struct HomeCardView: View {
+    let card: HomeCard
+    let dismiss: @MainActor () -> Void
+    let open: @MainActor () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Icon(glyph, size: 22)
+                .foregroundStyle(Palette.textSecondary)
+                .frame(width: 44, height: 44)
+                .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.well))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.ui(.body, weight: .semibold))
+                Text(detail)
+                    .font(.ui(.meta))
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if card == .trial {
+                    Button("See the Trial…", action: open)
+                        .buttonStyle(PillButtonStyle(small: true))
+                        .padding(.top, 6)
+                }
+            }
+            Spacer(minLength: 0)
+            Button(action: dismiss) { Icon(.x, size: 12) }
+                .buttonStyle(HoverButtonStyle())
+                .help("Dismiss")
+                .accessibilityLabel("Dismiss")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.raised))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.edge))
+    }
+
+    private var glyph: AmuxIcon {
+        switch card {
+        case .tryFromPhone: .phone
+        case .trial: .globe
+        }
+    }
+
+    private var title: String {
+        switch card {
+        case .tryFromPhone(let phone): "Try it from \(phone)"
+        case .trial: "Try Pro free"
+        }
+    }
+
+    private var detail: String {
+        switch card {
+        case .tryFromPhone: "Tap + and pick a repository. The agent runs on this Mac and opens here."
+        case .trial: "Reach this Mac from any network through amux’s relay."
+        }
     }
 }
 

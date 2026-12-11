@@ -277,15 +277,22 @@ struct FleetSidebar: View {
         if !fleet.loaded {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            VStack(alignment: .leading) {
+            VStack(alignment: .leading, spacing: 10) {
+                // No agent anywhere yet: setup's picture of the Mac with an
+                // agent at work, still, says what will be here.
+                if !place.settled, search.isEmpty {
+                    SetupDrawing(scene: .welcome, still: true)
+                        .frame(maxWidth: 220)
+                        .padding(.top, 18)
+                }
                 Text(emptyWords)
                     .font(.ui(.meta))
                     .foregroundStyle(Palette.textTertiary)
-                    .padding(.leading, 18)
-                    .padding(.trailing, 16)
-                    .padding(.top, 10)
                 Spacer()
             }
+            .padding(.leading, 18)
+            .padding(.trailing, 16)
+            .padding(.top, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

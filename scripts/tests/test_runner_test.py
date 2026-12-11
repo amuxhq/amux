@@ -192,6 +192,16 @@ class TestRunnerTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 runner.shard_tests(items, bad)
 
+    def test_effective_threads_caps_without_raising(self):
+        self.assertEqual(runner.effective_threads(4, ""), 4)
+        self.assertEqual(runner.effective_threads(4, "1"), 1)
+        self.assertEqual(runner.effective_threads(4, "2"), 2)
+        # Never raises a target's own lower thread limit.
+        self.assertEqual(runner.effective_threads(1, "4"), 1)
+        for bad in ("0", "-2", "abc"):
+            with self.assertRaises(ValueError):
+                runner.effective_threads(4, bad)
+
     @unittest.skipUnless(WINDOWS, "the job is how Windows contains a test")
     def test_an_orphan_a_test_leaves_dies_when_the_test_ends(self):
         ran = {}

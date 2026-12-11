@@ -365,4 +365,32 @@ final class NewAgentTests: XCTestCase {
         XCTAssertEqual(store.directory, "/src/amux")
         XCTAssertEqual(store.unasked, ["grok"])
     }
+
+    /// Continuing a chat from outside amux takes its agent and folder and
+    /// names it in the request; another agent starts a new chat again, and a
+    /// listing for an earlier ask is dropped.
+    func testContinuingAnOutsideChatTakesItsAgentAndFolder() {
+        let store = opened()
+        let chat = OutsideChat(
+            provider: "codex", session: "x-1", folder: "/src/relay", title: "Flaky relay reconnect test",
+            lastActiveMs: 0, prompts: 3)
+        let stale = store.askingOutside()
+        let asked = store.askingOutside()
+        store.outsideListed(.success([chat, chat]), asked: stale)
+        XCTAssertTrue(store.outside.isEmpty, "an earlier ask's listing is dropped")
+        store.outsideListed(.success([chat]), asked: asked)
+        XCTAssertEqual(store.outside, [chat])
+
+        store.continueChat(chat)
+        XCTAssertEqual(store.provider, "codex")
+        XCTAssertEqual(store.directory, "/src/relay")
+        XCTAssertEqual(store.request?.continues, chat)
+
+        store.choose(provider: "claude")
+        XCTAssertNil(store.continuing)
+        XCTAssertNil(store.request?.continues)
+
+        store.point(at: HostId(UUID()))
+        XCTAssertTrue(store.outside.isEmpty, "another host lists its own")
+    }
 }

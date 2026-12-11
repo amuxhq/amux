@@ -104,6 +104,9 @@ public struct FieldRow: View {
     private let tint: Color?
     /// The provider whose mark leads the value, where the value names one.
     private let mark: String?
+    /// Where a value too long for the row is cut: at its start for a path,
+    /// whose end says the most, and at its end for a title.
+    private let truncation: Text.TruncationMode
 
     public init(
         label: String,
@@ -112,7 +115,8 @@ public struct FieldRow: View {
         glyph: AmuxIcon? = nil,
         chevron: Bool = true,
         tint: Color? = nil,
-        mark: String? = nil
+        mark: String? = nil,
+        truncation: Text.TruncationMode = .head
     ) {
         self.label = label
         self.value = value
@@ -121,6 +125,7 @@ public struct FieldRow: View {
         self.chevron = chevron
         self.tint = tint
         self.mark = mark
+        self.truncation = truncation
     }
 
     @ViewBuilder private var leadingMark: some View {
@@ -164,7 +169,7 @@ public struct FieldRow: View {
                             .designFont(mono ? .mono : .body, design)
                             .foregroundStyle(design.inkMuted.color)
                             .lineLimit(1)
-                            .truncationMode(.head)
+                            .truncationMode(truncation)
                     }
                 }
             }

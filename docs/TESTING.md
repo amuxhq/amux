@@ -296,9 +296,10 @@ just live claude all                   # live compatibility for one kind (qualif
 just perf                                  # performance qualification (see Performance)
 just coverage                              # every workspace test with line coverage per crate
 just flaky <target> <test> 200             # one test 200 times in a row, stopping at its first failure
-just flaky --load <target> <test>          # the same with every core kept busy beside it
+just flaky --load <target> <test>          # the same with background-priority load on half the host's cores
 just flaky --load --ignored <target> <test> 100  # stress-test a quarantined test before un-quarantining
-just flake-verify <target> <test>          # prove whether a failing test reproduces on origin/main
+just flakes                                # summarize local FLAKY SIGNAL history across worktrees (last 14d)
+just flake-verify <target> <test>          # prove whether a repeat flake reproduces on origin/main
 just quarantine list                       # every quarantined test sorted by age, with repro commands
 just quarantine run [filter]               # run quarantined tests compatible with this host once
 just quarantine probe --load --rounds 10   # probe every quarantined test under load to spot passing/flaking/broken ones
@@ -311,8 +312,9 @@ just sanitize thread                       # the same under the thread sanitizer
 `just flaky` is how a test that fails now and then is made to fail on demand: it runs the tests of one test target
 (`//crates/node:integration`) whose names contain its argument, one round after another (50 by default), and stops
 at the round one fails in, with its output.
-`--load` keeps every core busy meanwhile, as a full parallel run or a slow CI runner does, which is where most
-timing failures show; a failure that `--load` cannot bring back but a full run can is contention with other tests
+`--load` runs background-priority busy loops (`taskpolicy -b` on macOS, `nice -n 19` on Linux) on half the host's
+cores (override with `AMUX_FLAKY_LOAD_CORES`), which creates CPU contention without freezing the laptop or starving
+other worktrees; a failure that `--load` cannot bring back but a full run can is contention with other tests
 rather than with the CPU. To see what the net's in-process hosts did in a failing test, set `RUST_LOG`
 (`RUST_LOG=warn,daemon_core=debug,node=info`): their tracing goes to the test's standard error, which the runner shows
 for a test that failed. Hosts the net runs as processes do not inherit it; their daemon logs are theirs.
@@ -350,9 +352,12 @@ instruction while the system assesses it; rerun before diagnosing a first-launch
 A failing test is assumed to be a real bug until proven otherwise. When a single-round Rust test fails in under a
 minute (up to three tests per binary), [`build/test-runner.py`](../build/test-runner.py) reruns that test once to
 classify it: a second failure prints `CONFIRMED FAIL`, while a passing retry prints `FLAKY SIGNAL` and **still exits
-non-zero** so NativeLink never caches a flaky pass.
+non-zero** so NativeLink never caches a flaky pass. Local `just premerge` and non-interactive `just test` runs append
+any `FLAKY SIGNAL` / `CONFIRMED FAIL` under a failing target (with host load average and git context) to a per-machine
+ledger (`~/Library/Logs/amux/flakes.jsonl` on macOS; inspect with `just flakes`) so repeat offenders stand out from
+one-off local load hiccups.
 
-To prove a test is flaky on `main` rather than broken by a branch, run `just flake-verify <target> <test>`, which runs
+To prove a repeat flake reproduces on `main` rather than on a branch, run `just flake-verify <target> <test>`, which runs
 `just flaky --load` in a clean detached worktree at `origin/main`. If it reproduces on `origin/main`, it prints a
 ready-to-paste `// quarantine:` block.
 

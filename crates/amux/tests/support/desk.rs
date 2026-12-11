@@ -101,6 +101,7 @@ impl Desk {
             answer: Some(wire::answer_onboarding_request::Answer::Dismiss(
                 wire::Empty {},
             )),
+            ..Default::default()
         })
         .await
         .unwrap();

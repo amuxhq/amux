@@ -66,6 +66,8 @@ pub enum Item {
     Folder,
     Worktree,
     Host,
+    /// A chat started outside amux, continued as a copy.
+    Continue,
 }
 
 /// What a new agent will be.
@@ -99,6 +101,11 @@ pub struct Setup {
     /// The folders the chosen host offers, once it has said: its repositories,
     /// then the folders its agents ran in lately.
     pub folders: Option<(Vec<u8>, Vec<String>)>,
+    /// The chats the chosen host has from outside amux, once it has said,
+    /// newest first.
+    pub outside: Option<(Vec<u8>, Vec<wire::OutsideChat>)>,
+    /// The outside chat the agent continues a copy of.
+    pub continued: Option<wire::OutsideChat>,
 }
 
 impl Setup {
@@ -118,6 +125,8 @@ impl Setup {
             worktree: false,
             copied: (None, None),
             folders: None,
+            outside: None,
+            continued: None,
         }
     }
 
@@ -279,12 +288,23 @@ impl Setup {
             place.push((Item::Worktree, "new worktree".to_owned()));
         }
         let name = self.name.clone().unwrap_or_else(|| "+ Name".to_owned());
-        vec![
+        let mut groups = vec![
             vec![(Item::Name, name)],
             runs,
             place,
             vec![(Item::Host, host_name(fleet, &self.host))],
-        ]
+        ];
+        match &self.continued {
+            Some(chat) => groups.push(vec![(
+                Item::Continue,
+                format!("continues “{}”", text::ellipsize(&chat.title, 18)),
+            )]),
+            None if !self.outside_here().is_empty() => {
+                groups.push(vec![(Item::Continue, "Continue a chat…".to_owned())]);
+            }
+            None => {}
+        }
+        groups
     }
 
     /// The choices for one setting, the current one marked.
@@ -324,6 +344,7 @@ impl Setup {
                 })
                 .collect(),
             Item::Host => hosts(fleet, self, true),
+            Item::Continue => self.continue_choices(fleet),
             Item::Name | Item::Worktree => Vec::new(),
         }
     }
@@ -364,6 +385,7 @@ impl Setup {
             Item::Effort => view.changeable.effort,
             Item::Permission => view.changeable.permission || view.changeable.mode,
             Item::Mode => view.changeable.mode,
+            Item::Continue => self.continued.is_some() || !self.outside_here().is_empty(),
             Item::Name | Item::Kind | Item::Folder | Item::Host | Item::Worktree => true,
         }
     }
@@ -426,6 +448,7 @@ impl Setup {
                 if !value.is_empty() && value != self.agent {
                     self.agent = value.to_owned();
                     self.offered = None;
+                    self.continued = None;
                     self.start_from_defaults();
                 }
             }
@@ -468,9 +491,28 @@ impl Setup {
                     self.host = host;
                     self.folder.clear();
                     self.offered = None;
+                    self.continued = None;
                 }
             }
             Item::Worktree => self.worktree = !self.worktree,
+            // A chat brings its agent and its folder; picking "a new chat"
+            // keeps them.
+            Item::Continue => {
+                let chat = self
+                    .outside_here()
+                    .iter()
+                    .find(|chat| chat.session == value)
+                    .cloned();
+                if let Some(chat) = &chat {
+                    if chat.provider != self.agent {
+                        self.agent = chat.provider.clone();
+                        self.offered = None;
+                        self.start_from_defaults();
+                    }
+                    self.folder = chat.folder.clone();
+                }
+                self.continued = chat;
+            }
         }
     }
 
@@ -510,6 +552,70 @@ impl Setup {
         }
     }
 
+    /// The chats outside amux `host` has, newest first.
+    pub fn take_outside(&mut self, host: &[u8], chats: Vec<wire::OutsideChat>) {
+        self.outside = Some((host.to_vec(), chats));
+    }
+
+    /// Whether the setup has asked the chosen host for its outside chats.
+    pub fn holds_outside(&self) -> bool {
+        self.outside
+            .as_ref()
+            .is_some_and(|(held, _)| *held == self.host)
+    }
+
+    fn outside_here(&self) -> &[wire::OutsideChat] {
+        match &self.outside {
+            Some((host, chats)) if *host == self.host => chats,
+            _ => &[],
+        }
+    }
+
+    /// "Continue a chat…": a new chat first, then each outside chat with
+    /// its agent, folder and how long ago it was last active.
+    fn continue_choices(&self, fleet: &FleetState) -> Vec<Choice> {
+        let now = i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis(),
+        )
+        .unwrap_or(i64::MAX);
+        let mut choices = vec![Choice {
+            label: "A new chat".to_owned(),
+            detail: String::new(),
+            value: String::new(),
+            current: self.continued.is_none(),
+            disabled: false,
+            typed: false,
+            caution: false,
+        }];
+        choices.extend(self.outside_here().iter().map(|chat| {
+            let when = text::age(now, i64::try_from(chat.last_active_ms).unwrap_or(0));
+            let when = match when.as_str() {
+                "now" | "" => when,
+                _ => format!("{when} ago"),
+            };
+            Choice {
+                label: text::ellipsize(&chat.title, 48),
+                detail: format!(
+                    "{} · {} · {when}",
+                    agent_name(fleet, &self.host, &chat.provider),
+                    self.shown(&chat.folder)
+                ),
+                value: chat.session.clone(),
+                current: self
+                    .continued
+                    .as_ref()
+                    .is_some_and(|continued| continued.session == chat.session),
+                disabled: false,
+                typed: false,
+                caution: false,
+            }
+        }));
+        choices
+    }
+
     /// Whether the setup holds `folders` as `host`'s already.
     pub fn holds_folders(&self, host: &[u8], folders: &[String]) -> bool {
         self.folders
@@ -533,6 +639,13 @@ impl Setup {
             folder: self.folder.clone(),
             initial_prompt: prompt,
             new_workspace: self.worktree,
+            continue_from: self.continued.as_ref().map(|chat| wire::ContinueFrom {
+                session: chat.session.clone(),
+                folder: chat.folder.clone(),
+                when_written_to: false,
+                last_active_ms: chat.last_active_ms,
+                title: chat.title.clone(),
+            }),
             // What a chat's sibling merely copied is not the person's pick.
             remember_model: self.model.is_some() && self.model != self.copied.0,
             remember_effort: self.effort.is_some() && self.effort != self.copied.1,

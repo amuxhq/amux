@@ -3076,6 +3076,11 @@ pub struct Boundary {
     /// For EXITED: why, and the cause's own words.
     #[prost(message, optional, tag = "2")]
     pub exit: ::core::option::Option<IncarnationEnd>,
+    /// For CONTINUED: the provider the chat came from, by its display name
+    /// ("Claude Code", "Codex"). The chat's earlier turns follow the
+    /// boundary, the new ones after them.
+    #[prost(string, tag = "3")]
+    pub continued_from: ::prost::alloc::string::String,
 }
 impl ::prost::Name for Boundary {
     const NAME: &'static str = "Boundary";
@@ -4346,6 +4351,8 @@ pub enum BoundaryKind {
     Restarted = 6,
     Exited = 7,
     DaemonLost = 8,
+    /// The first row of a chat continued from one had outside amux.
+    Continued = 9,
 }
 impl BoundaryKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4363,6 +4370,7 @@ impl BoundaryKind {
             Self::Restarted => "BOUNDARY_KIND_RESTARTED",
             Self::Exited => "BOUNDARY_KIND_EXITED",
             Self::DaemonLost => "BOUNDARY_KIND_DAEMON_LOST",
+            Self::Continued => "BOUNDARY_KIND_CONTINUED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4377,6 +4385,7 @@ impl BoundaryKind {
             "BOUNDARY_KIND_RESTARTED" => Some(Self::Restarted),
             "BOUNDARY_KIND_EXITED" => Some(Self::Exited),
             "BOUNDARY_KIND_DAEMON_LOST" => Some(Self::DaemonLost),
+            "BOUNDARY_KIND_CONTINUED" => Some(Self::Continued),
             _ => None,
         }
     }
@@ -4912,12 +4921,19 @@ pub struct ProviderOnHost {
     /// client reads for an agent until its first snapshot says what it can.
     #[prost(message, optional, tag = "5")]
     pub capabilities: ::core::option::Option<AgentCapabilities>,
+    /// Whether the provider's program is found on this host. Claude Code and
+    /// Codex are listed when it is not, so setup can say so.
+    #[prost(bool, tag = "6")]
+    pub installed: bool,
+    /// Where a person installs it; amux opens it and installs nothing itself.
+    #[prost(string, tag = "7")]
+    pub install_url: ::prost::alloc::string::String,
     /// The accounts the host knows of for the provider: the one it is signed
     /// in to, the ones its agents run on, and the ones activity it still keeps
-    /// is filed under. Said again at once when what a person would act on
-    /// changes (a window reaches a limit or resets, a reset is granted), else
-    /// at most once a minute.
-    #[prost(message, repeated, tag = "6")]
+    /// is filed under. Said again at once when the provider is asked, and when
+    /// what a person would act on changes (a window reaches a limit or resets,
+    /// a reset is granted), else at most once a minute.
+    #[prost(message, repeated, tag = "8")]
     pub accounts: ::prost::alloc::vec::Vec<AccountOnHost>,
 }
 impl ::prost::Name for ProviderOnHost {
@@ -7685,12 +7701,18 @@ pub struct CreateAgentRequest {
     /// on a host other than the parent's, of a provider other than the
     /// parent's, and for a provider that cannot fork
     /// (AgentCapabilities.forks).
+    #[prost(bool, tag = "11")]
+    pub fork: bool,
+    /// Start the agent on a copy of a chat a person had outside amux, in the
+    /// same provider: amux never writes the chat named here. A person's only;
+    /// refused with INVALID_ARGUMENT for a provider that cannot fork, for a
+    /// chat one of this host's agents already has, and alongside fork.
     ///
     /// No host: the call's address is the host. No parent: an agent that
     /// calls is the parent, a person's agent has none, and a create is
     /// refused when the calling agent has exited or gone.
-    #[prost(bool, tag = "11")]
-    pub fork: bool,
+    #[prost(message, optional, tag = "12")]
+    pub continue_from: ::core::option::Option<ContinueFrom>,
 }
 impl ::prost::Name for CreateAgentRequest {
     const NAME: &'static str = "CreateAgentRequest";
@@ -7700,6 +7722,40 @@ impl ::prost::Name for CreateAgentRequest {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.CreateAgentRequest".into()
+    }
+}
+/// The chat a continued agent copies.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ContinueFrom {
+    /// The provider's own id for the chat (OutsideChat.session).
+    #[prost(string, tag = "1")]
+    pub session: ::prost::alloc::string::String,
+    /// The folder the chat ran in, where its provider keeps it; empty takes
+    /// the agent's folder.
+    #[prost(string, tag = "2")]
+    pub folder: ::prost::alloc::string::String,
+    /// Show the chat's history and stay stopped until a message is written
+    /// to it: the copy is made then, with that message as its first. False
+    /// starts the copy at once, as `amux new --resume` does.
+    #[prost(bool, tag = "3")]
+    pub when_written_to: bool,
+    /// With when_written_to: the chat's last activity outside amux, which
+    /// orders the agent among the others in place of when it was made.
+    #[prost(uint64, tag = "4")]
+    pub last_active_ms: u64,
+    /// With when_written_to: the chat's title (OutsideChat.title), shown
+    /// until the provider gives one.
+    #[prost(string, tag = "5")]
+    pub title: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ContinueFrom {
+    const NAME: &'static str = "ContinueFrom";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ContinueFrom".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ContinueFrom".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -8961,6 +9017,73 @@ impl ::prost::Name for RedeemResetResponse {
         "type.googleapis.com/amux.v1.RedeemResetResponse".into()
     }
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListOutsideChatsRequest {
+    /// Only chats in this folder or under it, as PinFolderRequest.path takes
+    /// a folder; empty lists every folder.
+    #[prost(string, tag = "1")]
+    pub folder: ::prost::alloc::string::String,
+    /// At most this many; the host caps it, and 0 asks for its cap.
+    #[prost(uint32, tag = "2")]
+    pub limit: u32,
+}
+impl ::prost::Name for ListOutsideChatsRequest {
+    const NAME: &'static str = "ListOutsideChatsRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListOutsideChatsRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListOutsideChatsRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListOutsideChatsResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub chats: ::prost::alloc::vec::Vec<OutsideChat>,
+}
+impl ::prost::Name for ListOutsideChatsResponse {
+    const NAME: &'static str = "ListOutsideChatsResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListOutsideChatsResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListOutsideChatsResponse".into()
+    }
+}
+/// One chat started outside amux. CreateAgentRequest.continue_from takes its
+/// session to continue a copy of it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OutsideChat {
+    /// "claude" or "codex", as ProviderOnHost.provider names it.
+    #[prost(string, tag = "1")]
+    pub provider: ::prost::alloc::string::String,
+    /// The provider's own id for the chat.
+    #[prost(string, tag = "2")]
+    pub session: ::prost::alloc::string::String,
+    /// The folder the chat ran in, on the host.
+    #[prost(string, tag = "3")]
+    pub folder: ::prost::alloc::string::String,
+    /// The provider's title for it, else its first prompt's first line.
+    #[prost(string, tag = "4")]
+    pub title: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "5")]
+    pub last_active_ms: u64,
+    /// How many prompts the person wrote in it.
+    #[prost(uint32, tag = "6")]
+    pub prompts: u32,
+}
+impl ::prost::Name for OutsideChat {
+    const NAME: &'static str = "OutsideChat";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.OutsideChat".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.OutsideChat".into()
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum RedeemOutcome {
@@ -9214,6 +9337,35 @@ pub mod host_service_client {
                 .insert(GrpcMethod::new("amux.v1.HostService", "RedeemReset"));
             self.inner.unary(req, path, codec).await
         }
+        /// Chats a person had outside amux on this host, in Claude Code or Codex,
+        /// newest first: what "Continue a chat…" lists. Read from the providers'
+        /// own session files, never written; leaves out chats amux's own agents
+        /// have, subagent logs and a program's one-prompt runs. A person's ask,
+        /// refused to an agent.
+        pub async fn list_outside_chats(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ListOutsideChatsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListOutsideChatsResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.HostService/ListOutsideChats",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.HostService", "ListOutsideChats"));
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -9279,6 +9431,18 @@ pub mod host_service_server {
             request: tonic::Request<super::RedeemResetRequest>,
         ) -> std::result::Result<
             tonic::Response<super::RedeemResetResponse>,
+            tonic::Status,
+        >;
+        /// Chats a person had outside amux on this host, in Claude Code or Codex,
+        /// newest first: what "Continue a chat…" lists. Read from the providers'
+        /// own session files, never written; leaves out chats amux's own agents
+        /// have, subagent logs and a program's one-prompt runs. A person's ask,
+        /// refused to an agent.
+        async fn list_outside_chats(
+            &self,
+            request: tonic::Request<super::ListOutsideChatsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListOutsideChatsResponse>,
             tonic::Status,
         >;
     }
@@ -9568,6 +9732,52 @@ pub mod host_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = RedeemResetSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.HostService/ListOutsideChats" => {
+                    #[allow(non_camel_case_types)]
+                    struct ListOutsideChatsSvc<T: HostService>(pub Arc<T>);
+                    impl<
+                        T: HostService,
+                    > tonic::server::UnaryService<super::ListOutsideChatsRequest>
+                    for ListOutsideChatsSvc<T> {
+                        type Response = super::ListOutsideChatsResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ListOutsideChatsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as HostService>::list_outside_chats(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ListOutsideChatsSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -11637,6 +11847,26 @@ pub struct Onboarding {
     /// step skipped later offers it again.
     #[prost(bool, tag = "3")]
     pub dismissed: bool,
+    /// What this machine's own addresses say about where a phone could reach
+    /// it, for which comes first, the phone or the account.
+    #[prost(message, optional, tag = "4")]
+    pub reach: ::core::option::Option<Reach>,
+    /// The name of a phone the profile trusts, once there is one: what setup
+    /// and home call it.
+    #[prost(string, tag = "5")]
+    pub paired_phone: ::prost::alloc::string::String,
+    /// The first agent a paired device started here, once one has.
+    #[prost(message, optional, tag = "6")]
+    pub first_agent: ::core::option::Option<FirstAgent>,
+    /// Home offers the trial: signed in on the free plan, an agent here has
+    /// finished a turn, and the person has not dismissed the offer.
+    #[prost(bool, tag = "7")]
+    pub trial_offer: bool,
+    /// The agents (by display name, "Claude Code", "Codex") recent chats
+    /// started outside amux were found in, for Repositories' "Bring in your
+    /// recent chats" line. Empty hides it, and once they have been brought in.
+    #[prost(string, repeated, tag = "8")]
+    pub outside_chat_agents: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 impl ::prost::Name for Onboarding {
     const NAME: &'static str = "Onboarding";
@@ -11646,6 +11876,46 @@ impl ::prost::Name for Onboarding {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.Onboarding".into()
+    }
+}
+/// From the same addresses a pairing code carries; nothing is probed.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Reach {
+    /// An address in a private range (RFC 1918) on Wi-Fi or Ethernet: a phone
+    /// on the same network could reach it.
+    #[prost(bool, tag = "1")]
+    pub private_address: bool,
+    /// An address in Tailscale's range (100.64.0.0/10), or empty: a phone on
+    /// the same tailnet reaches it from anywhere.
+    #[prost(string, tag = "2")]
+    pub tailscale_address: ::prost::alloc::string::String,
+}
+impl ::prost::Name for Reach {
+    const NAME: &'static str = "Reach";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.Reach".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.Reach".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FirstAgent {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// The device that started it, as its own entry names it.
+    #[prost(string, tag = "2")]
+    pub device_name: ::prost::alloc::string::String,
+}
+impl ::prost::Name for FirstAgent {
+    const NAME: &'static str = "FirstAgent";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FirstAgent".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FirstAgent".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -11669,7 +11939,12 @@ impl ::prost::Name for OnboardingStep {
 pub struct AnswerOnboardingRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub profile_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(oneof = "answer_onboarding_request::Answer", tags = "2, 3, 4, 5, 6")]
+    /// With done(REPOSITORIES): bring in the ten most recent chats started
+    /// outside amux in the repositories kept, none older than fourteen days,
+    /// as stopped agents. Done once per profile.
+    #[prost(bool, tag = "8")]
+    pub bring_in_recent_chats: bool,
+    #[prost(oneof = "answer_onboarding_request::Answer", tags = "2, 3, 4, 5, 6, 7")]
     pub answer: ::core::option::Option<answer_onboarding_request::Answer>,
 }
 /// Nested message and enum types in `AnswerOnboardingRequest`.
@@ -11691,6 +11966,9 @@ pub mod answer_onboarding_request {
         /// named: counted for usage, nothing kept.
         #[prost(enumeration = "super::OfferRole", tag = "6")]
         SignInOfferShown(i32),
+        /// Home's trial card dismissed, for good.
+        #[prost(message, tag = "7")]
+        DismissTrialOffer(super::Empty),
     }
 }
 impl ::prost::Name for AnswerOnboardingRequest {
@@ -12260,11 +12538,16 @@ impl ::prost::Name for AnswerSignInResponse {
 #[repr(i32)]
 pub enum OnboardingStepId {
     Unspecified = 0,
-    PairPhone = 1,
-    KeepReachable = 2,
-    SignIn = 3,
-    Repositories = 4,
-    Improve = 5,
+    /// The machine's name, whether an agent can start here, and the usage
+    /// and reports choices. Done when the person goes on.
+    Welcome = 1,
+    PairPhone = 2,
+    KeepReachable = 3,
+    SignIn = 4,
+    Repositories = 5,
+    /// Start an agent from the phone. Drawn as a card on home, not a screen:
+    /// done when a paired device starts one here, or when the person
+    /// dismisses the card.
     FirstAgent = 6,
 }
 impl OnboardingStepId {
@@ -12275,11 +12558,11 @@ impl OnboardingStepId {
     pub fn as_str_name(&self) -> &'static str {
         match self {
             Self::Unspecified => "ONBOARDING_STEP_ID_UNSPECIFIED",
+            Self::Welcome => "ONBOARDING_STEP_ID_WELCOME",
             Self::PairPhone => "ONBOARDING_STEP_ID_PAIR_PHONE",
             Self::KeepReachable => "ONBOARDING_STEP_ID_KEEP_REACHABLE",
             Self::SignIn => "ONBOARDING_STEP_ID_SIGN_IN",
             Self::Repositories => "ONBOARDING_STEP_ID_REPOSITORIES",
-            Self::Improve => "ONBOARDING_STEP_ID_IMPROVE",
             Self::FirstAgent => "ONBOARDING_STEP_ID_FIRST_AGENT",
         }
     }
@@ -12287,11 +12570,11 @@ impl OnboardingStepId {
     pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
         match value {
             "ONBOARDING_STEP_ID_UNSPECIFIED" => Some(Self::Unspecified),
+            "ONBOARDING_STEP_ID_WELCOME" => Some(Self::Welcome),
             "ONBOARDING_STEP_ID_PAIR_PHONE" => Some(Self::PairPhone),
             "ONBOARDING_STEP_ID_KEEP_REACHABLE" => Some(Self::KeepReachable),
             "ONBOARDING_STEP_ID_SIGN_IN" => Some(Self::SignIn),
             "ONBOARDING_STEP_ID_REPOSITORIES" => Some(Self::Repositories),
-            "ONBOARDING_STEP_ID_IMPROVE" => Some(Self::Improve),
             "ONBOARDING_STEP_ID_FIRST_AGENT" => Some(Self::FirstAgent),
             _ => None,
         }
@@ -17173,17 +17456,21 @@ impl ::prost::Name for AgentSpec {
         "type.googleapis.com/amux.v1.AgentSpec".into()
     }
 }
-/// The parent's conversation a forked agent starts from.
+/// The conversation a forked agent starts from: its parent's, or a chat a
+/// person had outside amux and continues here.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ForkFrom {
     /// The provider's id for it: Claude's session, Codex's thread, an ACP
     /// agent's session.
     #[prost(string, tag = "1")]
     pub session: ::prost::alloc::string::String,
-    /// The folder the parent's conversation runs in, where its provider keeps
-    /// it.
+    /// The folder the conversation ran in, where its provider keeps it.
     #[prost(string, tag = "2")]
     pub folder: ::prost::alloc::string::String,
+    /// A chat from outside amux: the agent's chat opens with a "Continued
+    /// from" row and the chat's earlier turns under it.
+    #[prost(bool, tag = "3")]
+    pub outside: bool,
 }
 impl ::prost::Name for ForkFrom {
     const NAME: &'static str = "ForkFrom";

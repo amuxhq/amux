@@ -67,6 +67,9 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.wire.AgentNameProblem
 import sh.amux.appvalues.Directory
+import sh.amux.appvalues.OutsideChat
+import sh.amux.words.OutsideChatWords
+import java.time.Instant
 import sh.amux.uiview.HostGroup
 import sh.amux.appvalues.HostProvider
 import sh.amux.appvalues.HostView
@@ -115,6 +118,12 @@ object NewAgentTags {
     const val SIGNED_OUT_WARNING: String = "new-agent.signed-out"
     const val FAILURE: String = "new-agent.refusal"
     const val START_BUTTON: String = "new-agent.start"
+    const val CONTINUE_ROW: String = "new-agent.continue"
+    const val CONTINUE_NOTE: String = "new-agent.continue.note"
+    const val CONTINUE_NEW: String = "new-agent.continue.new"
+
+    /** An outside chat in "Continue a chat…", by its session id. */
+    fun continueOption(session: String): String = "new-agent.continue.$session"
 
     fun hostOption(name: String): String = "new-agent.host.$name"
     /** An agent's choice in the Agent list, by the id its host lists it by. */
@@ -178,9 +187,23 @@ data class NewAgentScreenState(
     val files: Map<ByteKey, ByteArray> = emptyMap(),
     /** Why the last file picked for the message was not attached. */
     val refusal: String? = null,
+    /** The chats the chosen device has from outside amux, newest first. */
+    val outsideChats: List<OutsideChat> = emptyList(),
+    /** The outside chat the agent continues a copy of. */
+    val continues: OutsideChat? = null,
+    /** The moment "how long ago" counts from; 0 for now. */
+    val nowMs: Long = 0L,
 ) {
     val selectedHost: HostView?
         get() = selectedHostId?.let { id -> hosts.firstOrNull { it.hostId == id } }
+
+    /** Whether "Continue a chat…" has anything to offer. */
+    val offersContinuing: Boolean
+        get() = continues != null || outsideChats.isNotEmpty()
+
+    /** The agent a chat ran in, as the device names it. */
+    fun agentName(provider: String): String =
+        availableProviders.firstOrNull { it.provider == provider }?.name ?: provider
 
     val searching: Boolean
         get() = query.trim().isNotEmpty()
@@ -233,9 +256,12 @@ sealed interface NewAgentAction {
     /** Picks a photo or file for the first message, to go at [at], counted as the draft's text counts. */
     data class Attach(val choice: AttachChoice, val at: Int?) : NewAgentAction
     data object Start : NewAgentAction
+    /** "Continue a chat…": the chat by its session id; null for a new chat. */
+    data class ContinueChat(val session: String?) : NewAgentAction
 }
 
 private enum class ActiveNewAgentPicker {
+    Chat,
     Host,
     Provider,
     Model,
@@ -305,6 +331,42 @@ fun NewAgentScreen(
                     onAction = onAction,
                     pastesAsAttachment = pastesAsAttachment,
                 )
+
+                // A chat from outside amux to continue: it brings its agent
+                // and its folder, so it comes before them.
+                if (state.offersContinuing) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(Space.s),
+                    ) {
+                        val continues = state.continues
+                        AmuxRowCard(modifier = Modifier.padding(horizontal = Space.margin)) {
+                            NewAgentFieldRow(
+                                label = stringResource(R.string.new_agent_continue_label),
+                                value = continues?.let(OutsideChatWords::title)
+                                    ?: stringResource(R.string.new_agent_continue_none),
+                                monoValue = false,
+                                isLargeText = isLargeText,
+                                showChevron = true,
+                                enabled = true,
+                                onClick = { activePicker = ActiveNewAgentPicker.Chat },
+                                modifier = Modifier
+                                    .semantics { reportedValue = continues?.session.orEmpty() }
+                                    .testTag(NewAgentTags.CONTINUE_ROW),
+                            )
+                        }
+                        if (continues != null) {
+                            Text(
+                                text = stringResource(R.string.new_agent_continue_note),
+                                style = AmuxTheme.typography.detail,
+                                color = colors.inkMuted,
+                                modifier = Modifier
+                                    .padding(horizontal = Space.margin)
+                                    .testTag(NewAgentTags.CONTINUE_NOTE),
+                            )
+                        }
+                    }
+                }
 
                 // Where: host + directory + quick recent chips
                 Column(
@@ -641,6 +703,14 @@ fun NewAgentScreen(
             onDismissRequest = { activePicker = null },
         ) {
             when (picker) {
+                ActiveNewAgentPicker.Chat -> NewAgentContinueSheetContent(
+                    state = state,
+                    onAction = { action ->
+                        activePicker = null
+                        onAction(action)
+                    },
+                    onDismiss = { activePicker = null },
+                )
                 ActiveNewAgentPicker.Host -> {
                     HostPickerSheetContent(
                         hosts = state.hosts,
@@ -1280,6 +1350,50 @@ private fun DirectorySection(
             }
         }
     }
+}
+
+/**
+ * "Continue a chat…": a new chat, then the chosen device's chats from
+ * outside amux, newest first, each with its agent, folder and how long ago
+ * it was last active.
+ */
+@Composable
+fun NewAgentContinueSheetContent(
+    state: NewAgentScreenState,
+    onAction: (NewAgentAction) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val now = remember(state.nowMs) {
+        if (state.nowMs > 0) Instant.ofEpochMilli(state.nowMs) else Instant.now()
+    }
+    val fresh = stringResource(R.string.new_agent_continue_new)
+    ChoicePickerSheetContent(
+        title = stringResource(R.string.new_agent_continue_sheet_title),
+        options = listOf(
+            PickerOptionUi(
+                value = "",
+                title = fresh,
+                detail = "",
+                current = state.continues == null,
+                warn = false,
+                enabled = true,
+            ),
+        ) + state.outsideChats.map { chat ->
+            PickerOptionUi(
+                value = chat.session,
+                title = OutsideChatWords.title(chat),
+                detail = OutsideChatWords.detail(chat, state.agentName(chat.provider), now),
+                current = chat.session == state.continues?.session,
+                warn = false,
+                enabled = true,
+            )
+        },
+        onSelect = { value -> onAction(NewAgentAction.ContinueChat(value.ifEmpty { null })) },
+        onDismiss = onDismiss,
+        tagOf = { value ->
+            if (value.isEmpty()) NewAgentTags.CONTINUE_NEW else NewAgentTags.continueOption(value)
+        },
+    )
 }
 
 @Composable

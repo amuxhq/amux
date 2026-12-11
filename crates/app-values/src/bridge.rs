@@ -157,6 +157,7 @@ pub enum ActResult {
     Roster(Roster),
     Started(StartedAgent),
     Directories(Directories),
+    OutsideChats(Vec<crate::OutsideChat>),
     DeleteWarning(Option<DeleteWarning>),
     Catalogue(Catalogue),
     Activity(ActivityView),

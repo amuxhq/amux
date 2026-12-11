@@ -173,6 +173,10 @@ fun PairingSheetContent(
                     onSignIn = { onAction(PairingAction.SignIn) },
                     onCancel = { onAction(PairingAction.Cancel) },
                 )
+                is PairingPhaseUi.Unreachable -> UnreachableContent(
+                    phase = phase,
+                    onAction = onAction,
+                )
             }
         }
     }
@@ -194,6 +198,8 @@ internal fun pairingSheetReading(state: PairingSheetState): Pair<String, String>
         is PairingPhaseUi.Confirming -> TestTags.PAIR_CONFIRM_SHEET to phase.pending.name
         is PairingPhaseUi.Trusted -> TestTags.PAIR_CONFIRM_SHEET to "trusted ${phase.name}"
         is PairingPhaseUi.NeedsAccount -> TestTags.PAIR_NEEDS_ACCOUNT_SHEET to ""
+        is PairingPhaseUi.Unreachable ->
+            TestTags.PAIR_UNREACHABLE_SHEET to if (phase.throughAccount) "through account" else "unreachable"
     }
 
 @Composable
@@ -786,6 +792,120 @@ private fun SubscribeCallToAction(
             fillWidth = true,
             onClick = onCancel,
             modifier = Modifier.testTag(TestTags.PIN_NOT_NOW),
+        )
+    }
+}
+
+/**
+ * None of the device's addresses answered: the likely causes in one breath,
+ * and the way round them, pairing through the account. Once chosen, it says
+ * what to do on the device, and the device shows under Devices to pair.
+ */
+@Composable
+private fun UnreachableContent(
+    phase: PairingPhaseUi.Unreachable,
+    onAction: (PairingAction) -> Unit,
+) {
+    val colors = AmuxTheme.colors
+    val device = phase.device
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Space.m),
+    ) {
+        if (!phase.throughAccount) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Text(
+                    text = if (device != null) {
+                        stringResource(R.string.pairing_unreachable_title_host, device)
+                    } else {
+                        stringResource(R.string.pairing_unreachable_title_generic)
+                    },
+                    style = AmuxTheme.typography.screenTitle,
+                    color = colors.ink,
+                    modifier = Modifier.testTag(TestTags.PAIR_UNREACHABLE_TITLE),
+                )
+                Text(
+                    text = stringResource(R.string.pairing_unreachable_detail),
+                    style = AmuxTheme.typography.body,
+                    color = colors.inkMuted,
+                )
+            }
+            AmuxActionButton(
+                label = stringResource(R.string.pairing_unreachable_through_account),
+                kind = ActionButtonKind.Accent,
+                fillWidth = true,
+                onClick = { onAction(PairingAction.PairThroughAccount) },
+                modifier = Modifier.testTag(TestTags.PAIR_THROUGH_ACCOUNT),
+            )
+            AmuxActionButton(
+                label = stringResource(R.string.pairing_button_not_now),
+                kind = ActionButtonKind.Outline,
+                fillWidth = true,
+                onClick = { onAction(PairingAction.Cancel) },
+                modifier = Modifier.testTag(TestTags.PAIR_CONFIRM_BACK),
+            )
+            Text(
+                text = stringResource(
+                    R.string.pairing_unreachable_through_account_detail,
+                    device ?: stringResource(R.string.pairing_device_fallback),
+                ),
+                style = AmuxTheme.typography.detail,
+                color = colors.inkMuted,
+            )
+            return@Column
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            Text(
+                text = stringResource(R.string.pairing_through_account_title),
+                style = AmuxTheme.typography.screenTitle,
+                color = colors.ink,
+            )
+            Text(
+                text = if (device != null) {
+                    stringResource(R.string.pairing_through_account_detail_host, device)
+                } else {
+                    stringResource(R.string.pairing_through_account_detail_generic)
+                },
+                style = AmuxTheme.typography.body,
+                color = colors.inkMuted,
+            )
+        }
+        when {
+            phase.signedIn -> AmuxActionButton(
+                label = stringResource(R.string.pairing_through_account_devices),
+                kind = ActionButtonKind.Accent,
+                fillWidth = true,
+                onClick = { onAction(PairingAction.ShowDevices) },
+                modifier = Modifier.testTag(TestTags.PAIR_SHOW_DEVICES),
+            )
+            phase.signingIn -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                modifier = Modifier
+                    .thumbTarget()
+                    .testTag(TestTags.PAIR_NEEDS_ACCOUNT_SIGN_IN),
+            ) {
+                AmuxStateMark(state = RowState.Working, size = 10.dp)
+                Text(
+                    text = stringResource(R.string.callout_signing_in),
+                    style = AmuxTheme.typography.bodyEmphasis,
+                    color = colors.inkMuted,
+                )
+            }
+            else -> AmuxActionButton(
+                label = stringResource(R.string.callout_sign_in),
+                kind = ActionButtonKind.Accent,
+                fillWidth = true,
+                onClick = { onAction(PairingAction.SignIn) },
+                modifier = Modifier.testTag(TestTags.PAIR_NEEDS_ACCOUNT_SIGN_IN),
+            )
+        }
+        AmuxActionButton(
+            label = stringResource(R.string.pairing_button_not_now),
+            kind = ActionButtonKind.Outline,
+            fillWidth = true,
+            onClick = { onAction(PairingAction.Cancel) },
+            modifier = Modifier.testTag(TestTags.PAIR_CONFIRM_BACK),
         )
     }
 }

@@ -312,9 +312,16 @@ impl Offers {
     /// out.
     pub(crate) fn on_host(&self, launch: &Launch) -> Vec<ProviderOnHost> {
         let held = self.held.lock().unwrap();
+        let lookup = os::paths::Lookup::new(&launch.provider_env);
         let own = wire::agents::own().map(|provider| {
             let held = held.get(provider.id);
+            let command = match provider.kind {
+                wire::Kind::Codex => &launch.codex_command,
+                _ => &launch.claude_command,
+            };
             ProviderOnHost {
+                installed: lookup.find(std::ffi::OsStr::new(command)).is_some(),
+                install_url: provider.install_url.to_owned(),
                 provider: provider.id.to_owned(),
                 catalogue: held.map(|held| held.offer.blob.hash.clone()),
                 signed_in: held.map(|held| held.offer.signed_in),
@@ -333,6 +340,8 @@ impl Offers {
         let agents = launch.agents.iter().filter_map(|program| {
             let held = held.get(&program.id)?;
             Some(ProviderOnHost {
+                installed: true,
+                install_url: String::new(),
                 provider: program.id.clone(),
                 catalogue: Some(held.offer.blob.hash.clone()),
                 signed_in: Some(held.offer.signed_in),

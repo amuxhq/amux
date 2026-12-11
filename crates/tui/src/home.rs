@@ -83,6 +83,10 @@ pub enum FleetEffect {
     FinishSetup,
     /// No more "Finish setting up": the person dismissed it.
     DismissSetup,
+    /// A home card dismissed, for good.
+    DismissCard(ui_view::HomeCard),
+    /// The trial card's own action: the account's offer page.
+    OpenTrial,
 }
 
 /// Blank columns at each side of the screen.
@@ -112,6 +116,8 @@ enum Target {
     New,
     /// "Finish setting up": back into onboarding.
     Finish,
+    /// One of home's cards, by its place among them.
+    Card(usize),
     Agent(AgentKey),
     /// A section's heading, which folds and unfolds it.
     Section(SectionKind),
@@ -245,6 +251,9 @@ pub struct Home {
     pub finish: u32,
     /// What is left of the provider accounts, read for each frame.
     pub usage: ui_view::UsageView,
+    /// The cards home shows under "+ New Agent": trying it from the phone,
+    /// the trial.
+    pub cards: Vec<ui_view::HomeCard>,
     /// The first list line drawn.
     top: usize,
     /// A key moved the highlight, so the list scrolls to keep it in view.
@@ -271,6 +280,8 @@ enum Item {
     New,
     /// "Finish setting up (n)".
     Finish(u32),
+    /// One of home's cards, by its place among them.
+    Card(usize),
     /// A section's heading: its families, and whether it is folded.
     Heading(SectionKind, usize, bool),
     /// A blank line, unless the list already ends in one.
@@ -418,6 +429,13 @@ impl Home {
         setup.take_folders(host, folders);
     }
 
+    /// The chats outside amux `host` has, for the new agent being set up.
+    pub fn take_outside(&mut self, host: &[u8], chats: Vec<wire::OutsideChat>) {
+        if let Some(setup) = self.draft.setup.as_mut().filter(|_| self.draft.open) {
+            setup.take_outside(host, chats);
+        }
+    }
+
     /// The hosts modal, from a chat's `<leader> h`.
     pub fn open_hosts(&mut self) {
         self.draft.open = false;
@@ -552,6 +570,9 @@ impl Home {
         if self.finish > 0 && self.needle().is_none() {
             items.push(Item::Finish(self.finish));
         }
+        if self.needle().is_none() {
+            items.extend((0..self.cards.len()).map(Item::Card));
+        }
         if view.sections.is_empty() {
             items.push(Item::Gap);
             items.push(Item::Note(match (self.needle(), fleet.caught_up()) {
@@ -610,6 +631,7 @@ impl Home {
             .filter_map(|item| match item {
                 Item::New => Some(Target::New),
                 Item::Finish(_) => Some(Target::Finish),
+                Item::Card(at) => Some(Target::Card(*at)),
                 Item::Agent(row) => Some(Target::Agent(row.card.agent.clone())),
                 Item::Heading(section, ..) => Some(Target::Section(*section)),
                 _ => None,
@@ -666,6 +688,11 @@ impl Home {
         match target {
             Target::New => self.open_draft(),
             Target::Finish => return vec![FleetEffect::FinishSetup],
+            Target::Card(at) => {
+                if self.cards.get(at) == Some(&ui_view::HomeCard::Trial) {
+                    return vec![FleetEffect::OpenTrial];
+                }
+            }
             Target::Agent(agent) => return vec![FleetEffect::Open(agent)],
             Target::Section(section) => self.toggle_section(section),
         }
@@ -857,6 +884,14 @@ impl Home {
             KeyCode::Char('x') if current == Target::Finish => {
                 return vec![FleetEffect::DismissSetup];
             }
+            KeyCode::Char('x') if matches!(current, Target::Card(_)) => {
+                if let Target::Card(at) = current
+                    && at < self.cards.len()
+                {
+                    let card = self.cards.remove(at);
+                    return vec![FleetEffect::DismissCard(card)];
+                }
+            }
             KeyCode::Char('x') => {
                 if let Some(agent) = agent {
                     if fleet.close_held(&agent) {
@@ -1007,6 +1042,7 @@ impl Home {
                 KeyCode::Char('h') => Some(Setting::Host),
                 KeyCode::Char('w') => Some(Setting::Worktree),
                 KeyCode::Char('a') => Some(Setting::Kind),
+                KeyCode::Char('c') => Some(Setting::Continue),
                 _ => None,
             };
             if let Some(item) = item {
@@ -1092,6 +1128,7 @@ impl Home {
             Setting::Folder => "Folder",
             Setting::Host => "Device",
             Setting::Worktree => "Worktree",
+            Setting::Continue => "Continue a chat",
         };
         let choices = setup.choices(item, fleet);
         let typed = setup.takes_typed(item);
@@ -1692,6 +1729,33 @@ impl Home {
                         spots: vec![(Some((HEAD_COL, to)), Hit::Row(Target::Finish))],
                     });
                 }
+                Item::Card(at) => {
+                    let chosen = selected == Target::Card(*at);
+                    let (mark, words) = if chosen {
+                        (theme.emphasis(), theme.emphasis())
+                    } else {
+                        (theme.faint(), theme.muted())
+                    };
+                    let said = match self.cards.get(*at) {
+                        Some(ui_view::HomeCard::TryFromPhone { phone }) => {
+                            format!("Try it from {phone}: tap + and pick a repository")
+                        }
+                        Some(ui_view::HomeCard::Trial) => {
+                            "Try Pro free: reach your agents from any network".to_owned()
+                        }
+                        None => String::new(),
+                    };
+                    let mut line = control_lead(chosen, theme);
+                    pad_to(&mut line, HEAD_COL);
+                    push(&mut line, "◇", mark, width);
+                    pad_to(&mut line, MARK_COL);
+                    push(&mut line, said, words, width);
+                    let to = text::line_width(&line);
+                    laid.push(Laid {
+                        line: tint(line, chosen, width, theme),
+                        spots: vec![(Some((HEAD_COL, to)), Hit::Row(Target::Card(*at)))],
+                    });
+                }
                 Item::Gap => blank(&mut laid),
                 Item::Space => laid.push(Laid::default()),
                 Item::Note(words) => {
@@ -1731,6 +1795,7 @@ impl Home {
             let is_selected = match item {
                 Item::New => selected == Target::New,
                 Item::Finish(_) => selected == Target::Finish,
+                Item::Card(at) => selected == Target::Card(*at),
                 Item::Heading(section, ..) => selected == Target::Section(*section),
                 Item::Agent(row) => selected == Target::Agent(row.card.agent.clone()),
                 _ => false,
@@ -2013,6 +2078,7 @@ impl Home {
                         ("d", "folder", Setting::Folder),
                         ("h", "device", Setting::Host),
                         ("w", "worktree", Setting::Worktree),
+                        ("c", "continue a chat", Setting::Continue),
                     ]
                     .into_iter()
                     .filter(|(_, _, item)| offers(*item))
@@ -2052,6 +2118,15 @@ impl Home {
                         ("enter", "finish", key(KeyCode::Enter)),
                         ("x", "dismiss", key(KeyCode::Char('x'))),
                     ],
+                    Some(Target::Card(at))
+                        if self.cards.get(*at) == Some(&ui_view::HomeCard::Trial) =>
+                    {
+                        vec![
+                            ("enter", "see the trial", key(KeyCode::Enter)),
+                            ("x", "dismiss", key(KeyCode::Char('x'))),
+                        ]
+                    }
+                    Some(Target::Card(_)) => vec![("x", "dismiss", key(KeyCode::Char('x')))],
                     Some(Target::Section(_)) if section_folded => {
                         vec![("enter", "show", key(KeyCode::Enter))]
                     }

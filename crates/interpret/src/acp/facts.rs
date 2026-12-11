@@ -1401,10 +1401,18 @@ impl State {
         self.reopens = Some(super::Reopens::of(&init));
         self.takes = Some(super::Takes::of(&init));
         self.say_capabilities();
-        if self.opening(&init) == super::Opening::Unresumable {
-            return emit.effect(Effect::Exit {
-                cause: super::UNRESUMABLE.to_owned(),
-            });
+        match self.opening(&init) {
+            super::Opening::Unresumable => {
+                return emit.effect(Effect::Exit {
+                    cause: super::UNRESUMABLE.to_owned(),
+                });
+            }
+            super::Opening::Unforkable => {
+                return emit.effect(Effect::Exit {
+                    cause: super::UNFORKABLE.to_owned(),
+                });
+            }
+            _ => {}
         }
         if let Some(method) = self.quirks().signed_in_method {
             let present = init
@@ -1500,6 +1508,18 @@ impl State {
                 cause: format!("{} opened a session amux cannot read", self.agent),
             });
         };
+        if let Some(continued) = self.open_with.take_continued() {
+            let drafts = crate::continued::drafts(
+                &continued.from,
+                &continued.turns,
+                |boundary| item_body(acp_item::Kind::Boundary(boundary)),
+                || item_body(acp_item::Kind::Prompt(wire::Prompt::default())),
+                || item_body(acp_item::Kind::Message(wire::Text { complete: true })),
+            );
+            for draft in drafts {
+                self.shared.item(emit, draft);
+            }
+        }
         if let Some(session) = setup.session_id
             && self.session_id.as_ref() != Some(&session)
         {

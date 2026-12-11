@@ -453,9 +453,15 @@ object ChatWords {
             BoundaryKind.RESTARTED -> "Restarted"
             BoundaryKind.EXITED -> "Ended"
             BoundaryKind.DAEMON_LOST -> "amux stopped"
+            // "Continued from Claude Code": the chat came from outside amux.
+            BoundaryKind.CONTINUED -> "Continued from"
             BoundaryKind.UNSPECIFIED -> "Session"
         }
-        return if (cause.isEmpty()) word else "$word · $cause"
+        return when {
+            cause.isEmpty() -> word
+            kind == BoundaryKind.CONTINUED -> "$word $cause"
+            else -> "$word · $cause"
+        }
     }
 
     /**

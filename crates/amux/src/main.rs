@@ -108,6 +108,15 @@ enum Command {
         /// Its first prompt.
         #[arg(long)]
         prompt: Option<String>,
+        /// Continue a copy of a chat you had outside amux, by the agent's own
+        /// session id (Claude's session, Codex's thread). The chat itself is
+        /// left as it is; the agent's chat opens with its earlier turns.
+        #[arg(long, value_name = "SESSION_ID", conflicts_with = "continue_newest")]
+        resume: Option<String>,
+        /// Continue a copy of the newest chat you had outside amux in the
+        /// working directory with this agent.
+        #[arg(long = "continue")]
+        continue_newest: bool,
         /// Extra arguments for Claude, after `--`.
         #[arg(last = true)]
         args: Vec<String>,
@@ -630,6 +639,8 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                         permission,
                         mode,
                         prompt,
+                        resume,
+                        continue_newest,
                         args,
                     } => {
                         let selected = connect::profile(&config, profile).await?;
@@ -646,6 +657,8 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                                 permission,
                                 mode,
                                 prompt,
+                                resume,
+                                continue_newest,
                                 args,
                             },
                         )

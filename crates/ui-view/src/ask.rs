@@ -619,38 +619,7 @@ fn link_body(link: &wire::LinkAsk) -> AskBody {
         server: link.server.clone(),
         message: link.message.clone(),
         url: link.url.clone(),
-        local_page: loopback(&link.url),
-    }
-}
-
-/// Whether a URL names the machine it is opened on: a sign-in that runs
-/// on the agent's machine sends its browser to `localhost`, which any
-/// other device reads as itself.
-fn loopback(url: &str) -> bool {
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return false;
-    };
-    let scheme_like = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
-    if scheme.is_empty() || !scheme.chars().all(scheme_like) {
-        return false;
-    }
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host = authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host);
-    let host = match host.strip_prefix('[') {
-        Some(bracketed) => bracketed.split(']').next().unwrap_or_default(),
-        None => host.split(':').next().unwrap_or_default(),
-    };
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
-    match host.parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.is_unspecified(),
-        Ok(std::net::IpAddr::V6(ip)) => {
-            ip.is_loopback()
-                || ip.is_unspecified()
-                || ip.to_ipv4_mapped().is_some_and(|ip| ip.is_loopback())
-        }
-        Err(_) => host == "localhost" || host.ends_with(".localhost"),
+        local_page: crate::preview::names_the_agents_machine(&link.url),
     }
 }
 
@@ -1469,7 +1438,10 @@ mod tests {
             "http://[::ffff:127.0.0.1]:80/",
             "http://localhost./cb",
         ] {
-            assert!(loopback(url), "{url} is on the agent's machine");
+            assert!(
+                crate::preview::names_the_agents_machine(url),
+                "{url} is on the agent's machine"
+            );
         }
         for url in [
             "https://linear.app/oauth/authorize",
@@ -1479,7 +1451,10 @@ mod tests {
             "https://127.example.com/",
             "example.com/?next=http://localhost:8765",
         ] {
-            assert!(!loopback(url), "{url} opens anywhere");
+            assert!(
+                !crate::preview::names_the_agents_machine(url),
+                "{url} opens anywhere"
+            );
         }
     }
 

@@ -4467,8 +4467,8 @@ pub struct HostEntry {
     /// A build reads only the entries of the versions it implements and
     /// ignores every other key. The map is promised; its entries are not.
     /// Empty outside experiments.
-    #[prost(map = "string, bytes", tag = "1000")]
-    pub experimental: ::std::collections::HashMap<
+    #[prost(btree_map = "string, bytes", tag = "1000")]
+    pub experimental: ::prost::alloc::collections::BTreeMap<
         ::prost::alloc::string::String,
         ::prost::alloc::vec::Vec<u8>,
     >,

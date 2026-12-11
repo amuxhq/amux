@@ -936,7 +936,7 @@ impl QuicCarrier {
                 .map(|(send, recv)| (EarlySend::plain(send), EarlyRecv::plain(recv))),
         }
         .map_err(map_connection_open_error)?;
-        Ok(QuicByteStream { send, recv })
+        Ok(QuicByteStream::of(send, recv))
     }
 
     /// The next stream the far end opened, or none once the link ended.
@@ -1415,13 +1415,40 @@ fn map_connection_open_error(error: quinn::ConnectionError) -> OpenError {
 pub struct QuicByteStream {
     send: EarlySend,
     recv: EarlyRecv,
+    /// The send priority asked for and not yet applied, or [`UNCHANGED`]:
+    /// applied before the next write, so a handle can ask for it from
+    /// anywhere without holding the stream.
+    priority: std::sync::Arc<std::sync::atomic::AtomicI32>,
 }
+
+/// No send priority asked for since the last applied.
+const UNCHANGED: i32 = i32::MIN;
 
 impl QuicByteStream {
     fn plain(send: quinn::SendStream, recv: quinn::RecvStream) -> Self {
+        Self::of(EarlySend::plain(send), EarlyRecv::plain(recv))
+    }
+
+    fn of(send: EarlySend, recv: EarlyRecv) -> Self {
         Self {
-            send: EarlySend::plain(send),
-            recv: EarlyRecv::plain(recv),
+            send,
+            recv,
+            priority: std::sync::Arc::new(std::sync::atomic::AtomicI32::new(UNCHANGED)),
+        }
+    }
+
+    /// A handle that lowers this stream's send priority from its next
+    /// write on.
+    pub fn lower_priority(&self) -> crate::transport::LowerPriority {
+        crate::transport::LowerPriority(self.priority.clone())
+    }
+
+    fn apply_priority(&mut self) {
+        let asked = self
+            .priority
+            .swap(UNCHANGED, std::sync::atomic::Ordering::Relaxed);
+        if asked != UNCHANGED {
+            self.send.set_priority(asked);
         }
     }
 }
@@ -1442,6 +1469,7 @@ impl AsyncWrite for QuicByteStream {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
+        self.apply_priority();
         AsyncWrite::poll_write(Pin::new(&mut self.send), cx, buf)
     }
 

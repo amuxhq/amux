@@ -36,6 +36,7 @@ import sh.amux.features.DiagnosticsExportState
 import sh.amux.features.SettingsNotificationStatus
 import sh.amux.shell.DeepLink
 import sh.amux.shell.NotificationChannels
+import sh.amux.shell.PreviewProfiles
 import sh.amux.shell.ShellAction
 import sh.amux.shell.ShellPlatform
 import sh.amux.appvalues.RelayLink
@@ -133,6 +134,7 @@ class ShellActionHandler(
                     cloud.forgetSession(action.id)
                     runtime.signOut(action.id)
                     runtime.remove(action.id)
+                    PreviewProfiles.forgetAccount(appContext, action.id.value)
                 }
             }
             ShellAction.DismissRemoveAccount -> removal.dismiss()
@@ -289,6 +291,7 @@ class ShellActionHandler(
                 scope.launch {
                     cloud.forgetSession(deletedId)
                     runtime.remove(deletedId)
+                    PreviewProfiles.forgetAccount(appContext, deletedId.value)
                 }
             }
         }

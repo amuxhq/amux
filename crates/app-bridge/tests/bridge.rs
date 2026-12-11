@@ -2008,3 +2008,222 @@ fn an_attached_mac_app_signs_in_through_device_flow_and_can_cancel() {
     runtime.stop();
     tokio.block_on(net.shutdown()).unwrap();
 }
+
+/// This process's resident memory, in KiB.
+fn resident_kib() -> u64 {
+    let output = std::process::Command::new("ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output()
+        .unwrap();
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+/// A blocking SOCKS5 connect through the preview's proxy, as a web view
+/// sends it: the reply code and the stream.
+fn socks_blocking(proxy: u16, host: &str, port: u16) -> (u8, std::net::TcpStream) {
+    use std::io::{Read as _, Write as _};
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", proxy)).unwrap();
+    stream.write_all(&[5, 1, 0]).unwrap();
+    let mut chosen = [0u8; 2];
+    stream.read_exact(&mut chosen).unwrap();
+    let mut request = vec![5, 1, 0, 3, u8::try_from(host.len()).unwrap()];
+    request.extend_from_slice(host.as_bytes());
+    request.extend_from_slice(&port.to_be_bytes());
+    stream.write_all(&request).unwrap();
+    let mut reply = [0u8; 10];
+    stream.read_exact(&mut reply).unwrap();
+    (reply[1], stream)
+}
+
+/// A server on this loopback that writes `size` bytes to each connection
+/// and closes it, or writes until the reader goes.
+fn page_server(size: usize) -> u16 {
+    use std::io::Write as _;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for accepted in listener.incoming() {
+            let Ok(mut accepted) = accepted else { return };
+            std::thread::spawn(move || {
+                let piece = vec![7u8; 64 * 1024];
+                let mut left = size;
+                while left > 0 {
+                    let now = left.min(piece.len());
+                    if accepted.write_all(&piece[..now]).is_err() {
+                        return;
+                    }
+                    left = left.saturating_sub(now);
+                }
+            });
+        }
+    });
+    port
+}
+
+fn median(mut samples: Vec<Duration>) -> Duration {
+    samples.sort();
+    samples[samples.len() / 2]
+}
+
+/// The phone carries a preview's pages on the same single transport thread
+/// as its chats. Measured here: an act's round trip to the desk and back
+/// (a rename, seen on the phone's own row) alone and while a large page
+/// loads through the preview, and what the phone's memory grows by for
+/// the tunnel channel, idle connections, and a connection nobody reads.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn a_large_page_through_a_preview_leaves_the_phones_chats_responsive() {
+    use std::io::Read as _;
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    let options = net_harness::NetOptions {
+        launch: Some(Arc::new(|host: &str, launch: &mut node::Launch| {
+            if host == "desk" {
+                launch.experiments =
+                    settings::experiments::Enabled::of(&[&settings::experiments::TUNNELS]);
+            }
+        })),
+        ..net_harness::NetOptions::default()
+    };
+    let net = tokio
+        .block_on(Net::start_with(topology(), options))
+        .unwrap();
+    let phone = Phone::start();
+    pair_desk(&phone, &net, &tokio);
+    let desk = net.host("desk").unwrap();
+    let worker = net.agent("worker").unwrap();
+    let agent = AgentKey {
+        host: worker.host_id.as_bytes().to_vec(),
+        agent: worker.id.as_bytes().to_vec(),
+    };
+    phone.until("the desk's agent", || {
+        phone.profile.card(agent.clone()).is_some()
+    });
+    let mut renamed = 0;
+    let mut round_trip = || {
+        renamed += 1;
+        let name = format!("worker-{renamed}");
+        let started = Instant::now();
+        phone.started(
+            phone
+                .profile
+                .agent_act(agent.clone(), AgentAct::Rename(name.clone())),
+        );
+        assert_eq!(phone.result(), ActResult::Unit);
+        phone.until("the fleet renamed", || {
+            phone
+                .profile
+                .card(agent.clone())
+                .is_some_and(|card| card.name == name)
+        });
+        started.elapsed()
+    };
+    for _ in 0..3 {
+        round_trip();
+    }
+    let alone: Vec<Duration> = (0..15).map(|_| round_trip()).collect();
+
+    let before_preview = resident_kib();
+    phone.started(
+        phone
+            .profile
+            .open_preview(ByteKey(desk.host_id.as_bytes().to_vec())),
+    );
+    let proxy = match phone.result() {
+        ActResult::Preview(proxy) => proxy,
+        other => panic!("expected Preview, got {other:?}"),
+    };
+    // The channel opens with the first connection.
+    let small = page_server(1024);
+    let (code, mut first) = socks_blocking(proxy.port, "localhost", small);
+    assert_eq!(code, 0);
+    std::io::copy(&mut first, &mut std::io::sink()).unwrap();
+    let with_channel = resident_kib();
+
+    // A page with no end loads at full speed while the phone acts on its
+    // chat, and stops being read once the acts are done.
+    let endless = page_server(usize::MAX);
+    let loaded = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let done = Arc::new(AtomicBool::new(false));
+    let (reading, stopping) = (loaded.clone(), done.clone());
+    let load = std::thread::spawn(move || {
+        let (code, mut page) = socks_blocking(proxy.port, "localhost", endless);
+        assert_eq!(code, 0);
+        let mut buffer = vec![0u8; 256 * 1024];
+        while !stopping.load(Ordering::SeqCst) {
+            let read = page.read(&mut buffer).unwrap();
+            assert_ne!(read, 0, "the page has no end");
+            reading.fetch_add(read, Ordering::SeqCst);
+        }
+    });
+    while loaded.load(Ordering::SeqCst) < 8 << 20 {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let (from, started) = (loaded.load(Ordering::SeqCst), Instant::now());
+    let loading: Vec<Duration> = (0..15).map(|_| round_trip()).collect();
+    let rate = (loaded.load(Ordering::SeqCst) - from) as f64 / started.elapsed().as_secs_f64();
+    done.store(true, Ordering::SeqCst);
+    load.join().unwrap();
+
+    // Idle connections, then one whose reader never reads.
+    let idle: Vec<_> = (0..50)
+        .map(|_| {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let (code, stream) = socks_blocking(proxy.port, "localhost", port);
+            assert_eq!(code, 0);
+            (listener, stream)
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(500));
+    let with_idle = resident_kib();
+    let stalled_port = page_server(64 << 20);
+    let (code, stalled) = socks_blocking(proxy.port, "localhost", stalled_port);
+    assert_eq!(code, 0);
+    std::thread::sleep(Duration::from_secs(2));
+    let with_stalled = resident_kib();
+
+    eprintln!(
+        "MEASURED round trip alone: median {:?} max {:?}",
+        median(alone.clone()),
+        alone.iter().max().unwrap()
+    );
+    eprintln!(
+        "MEASURED round trip while a page loads at {:.0} MiB/s: median {:?} max {:?}",
+        rate / f64::from(1 << 20),
+        median(loading.clone()),
+        loading.iter().max().unwrap()
+    );
+    // Both ends of the channel live in this process: the desk runs here too.
+    eprintln!(
+        "MEASURED resident KiB, both ends: before preview {before_preview}, tunnel channel open \
+         {with_channel} (+{}), 50 idle connections {with_idle} (+{}), a connection nobody reads \
+         {with_stalled} (+{})",
+        with_channel as i64 - before_preview as i64,
+        with_idle as i64 - with_channel as i64,
+        with_stalled as i64 - with_idle as i64
+    );
+    // Loose bounds, far from what was measured, so a slow machine passes
+    // and a regression of kind does not: acts queued behind the page's
+    // bytes would take as long as the page, and a reader nobody drains
+    // buffering without a bound would hold the 64 MiB the server wrote.
+    assert!(
+        median(loading) < Duration::from_millis(250),
+        "acts waited behind the page"
+    );
+    assert!(
+        with_stalled.saturating_sub(with_idle) < 16 << 10,
+        "a connection nobody reads held {} KiB",
+        with_stalled.saturating_sub(with_idle)
+    );
+    drop((idle, stalled, first));
+    phone.profile.close_preview(proxy.preview);
+    drop(phone);
+    tokio.block_on(net.shutdown()).unwrap();
+}

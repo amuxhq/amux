@@ -41,6 +41,10 @@ import sh.amux.features.ElapsedClock
 import sh.amux.features.AgentPageContent
 import sh.amux.features.ChatOverviewState
 import sh.amux.features.StopJobCard
+import sh.amux.appvalues.PreviewProblemKind
+import sh.amux.features.BrowserNotice
+import sh.amux.features.BrowserScreen
+import sh.amux.features.BrowserScreenState
 import sh.amux.features.ChatScreen
 import sh.amux.features.ChatScreenState
 import sh.amux.features.ChatSettingsSheetContent
@@ -1403,6 +1407,38 @@ object Stories {
         fileStory("large-text", "A file (large text)", "Code at Android's largest text size.", fontScale = LARGEST_FONT_SCALE) {
             FileScreenState(link = FileStory.link, page = FileStory.code)
         },
+
+        // --- Browser -------------------------------------------------------
+        browserStory("loading", "A preview loading", "The workspace's page on its way from the desk: its address read as localhost, the workspace beside it, and how far it has loaded.") {
+            BrowserStory.state.copy(progress = 0.35f) to false
+        },
+        browserStory("loaded", "A preview", "A page the desk serves on its own localhost, through the preview's tunnel.") {
+            BrowserStory.state.copy(canGoBack = true) to true
+        },
+        browserStory("nothing-listening", "A preview with nothing running", "Nothing on the desk listens on the port: why, in the proxy's words, and another try.") {
+            BrowserStory.problem(PreviewProblemKind.NOTHING_LISTENING) to false
+        },
+        browserStory("unreachable", "A preview of a device away", "The desk cannot be reached now.") {
+            BrowserStory.problem(PreviewProblemKind.UNREACHABLE) to false
+        },
+        browserStory("plan-lapsed", "A preview past a lapsed plan", "Only the relay reaches the desk, and the plan lapsed.") {
+            BrowserStory.problem(PreviewProblemKind.PLAN_LAPSED) to false
+        },
+        browserStory("tunnels-off", "A preview with tunnels off", "The desk does not carry previews: its Tunnels experiment is off.") {
+            BrowserStory.problem(PreviewProblemKind.TUNNELS_OFF) to false
+        },
+        browserStory("not-the-device", "A preview of an address off the desk", "The address names somewhere other than the desk, which a preview does not reach.") {
+            BrowserStory.problem(PreviewProblemKind.NOT_THE_DEVICE) to false
+        },
+        browserStory("failed", "A preview that failed", "The desk reset the connection: the address that didn't load, in the proxy's words.") {
+            BrowserStory.problem(PreviewProblemKind.FAILED) to false
+        },
+        browserStory("reloaded", "A preview loaded again on return", "amux was away long enough for the desk's connections to close, so the page loaded again on its return, saying so above the page.") {
+            BrowserStory.state.copy(reloadedFrom = "desk") to true
+        },
+        browserStory("notice", "A page calling localhost", "The page called localhost:3000 itself, which on the phone is the phone: the notice under the bar.") {
+            BrowserStory.state.copy(notice = BrowserNotice(address = "localhost:3000", device = "desk")) to true
+        },
         Story(
             id = "composer.reply",
             area = "Chat",
@@ -1609,6 +1645,26 @@ object Stories {
         fontScale = fontScale,
     ) {
         FileScreen(state = remember { state() }, onAction = {})
+    }
+
+    // --- Browser --------------------------------------------------------------
+
+    /** A preview's browser in the state [state] makes, over a stand-in for the desk's page when it shows one. */
+    private fun browserStory(
+        id: String,
+        title: String,
+        description: String,
+        state: () -> Pair<BrowserScreenState, Boolean>,
+    ): Story = Story(
+        id = "browser.$id",
+        area = "Browser",
+        title = title,
+        description = description,
+    ) {
+        val (screen, page) = remember { state() }
+        BrowserScreen(state = screen, onAction = {}) {
+            if (page) BrowserStory.Page() else BrowserStory.Blank()
+        }
     }
 
     // --- Chats ----------------------------------------------------------------

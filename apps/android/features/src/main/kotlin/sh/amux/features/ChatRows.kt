@@ -146,6 +146,8 @@ data class ChatRowCallbacks(
     val onCopyCode: (String) -> Unit = {},
     /** Quotes selected words into the composer; null where it takes none. */
     val onReply: ((String) -> Unit)? = null,
+    /** Where a message's web links open as a preview; null where the agent has none. */
+    val preview: ChatPreview? = null,
 )
 
 internal object RowGridMetrics {
@@ -374,7 +376,7 @@ private fun ChatRowKindView(
     when (val kind = row.kind) {
         is RowKind.Prompt -> {
             val actions = remember(kind.text, callbacks) {
-                MessageActions.of(kind.text, callbacks.onReply, callbacks.onCopyCode)
+                MessageActions.of(kind.text, callbacks.onReply, callbacks.onCopyCode, callbacks.preview)
             }
             CompositionLocalProvider(LocalMessageActions provides actions) {
                 PromptBubbleRow(
@@ -392,7 +394,7 @@ private fun ChatRowKindView(
         }
         is RowKind.Prose -> {
             val actions = remember(kind.text, callbacks) {
-                MessageActions.of(kind.text, callbacks.onReply, callbacks.onCopyCode)
+                MessageActions.of(kind.text, callbacks.onReply, callbacks.onCopyCode, callbacks.preview)
             }
             CompositionLocalProvider(LocalMessageActions provides actions) {
                 ProseRowView(

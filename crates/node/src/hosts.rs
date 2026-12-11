@@ -44,8 +44,19 @@ impl ProfileRuntime {
                     suite: wire::PushSuite::HpkeX25519Chacha20 as i32,
                     public_key,
                 }),
-            experimental: Default::default(),
+            experimental: self.experiments_said(),
         }
+    }
+
+    /// What this host's experiments say on its own entry: `tunnels/1`
+    /// while it answers Tunnels1. Fixed while the daemon runs, since the
+    /// switch is read as it starts.
+    fn experiments_said(&self) -> wire::experimental::Map {
+        let mut map = wire::experimental::Map::new();
+        if self.answers_tunnels() {
+            wire::experimental::TUNNELS.put(&mut map, &wire::experimental::TunnelHostEntry {});
+        }
+        map
     }
 
     /// Says on this host's own entry whether it wants notifications, and the
@@ -56,8 +67,12 @@ impl ProfileRuntime {
         self.tell_own_host();
     }
 
-    /// Tells the core this host's own entry as it stands now.
+    /// Tells the core this host's own entry as it stands now. One caller at
+    /// a time reads it and reports it: the core keeps the entry it was told
+    /// last, so one read before something moved must never follow one read
+    /// after.
     pub(crate) fn tell_own_host(&self) {
+        let _telling = self.telling_own_host.lock().unwrap();
         self.driver()
             .report(daemon_core::Input::OwnHost(Box::new(self.host_entry())));
     }
@@ -131,6 +146,65 @@ mod tests {
             }),
             ..HostEntry::default()
         }
+    }
+
+    /// What a host's own entry is made of moves on several threads at once
+    /// as it starts: its edge comes up while its agents answer what they
+    /// offer. The entry it lists itself under ends as it stands, never as
+    /// one thread read it before another moved it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn own_entry_ends_as_it_stands_however_its_changes_race() {
+        let root = tempfile::tempdir().unwrap();
+        let data_dir = root.path().join("data");
+        let daemon = crate::start(
+            crate::StartOptions {
+                settings: Default::default(),
+                data_dir,
+                boot_id: Some("boot-1".to_owned()),
+                launch: crate::Launch {
+                    install_path: "/nonexistent/amux".into(),
+                    step_budget: daemon_core::StepBudget::UNLIMITED,
+                    ..crate::Launch::default()
+                },
+                clock: std::sync::Arc::new(agent_dir::SystemClock),
+                push: std::sync::Arc::new(crate::NoopSender),
+                daemon_log: None,
+                supervisor_log: None,
+                front_door: None,
+                edge: crate::EdgeOptions::default(),
+                analytics: crate::Telemetry::Off,
+                auto_reports: crate::AutoReports::off(),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        let runtime = daemon.profiles().remove(0);
+        let edge = runtime.edge().unwrap();
+        let mut published = runtime.subscribe_hosts();
+        for round in 0..100 {
+            std::thread::scope(|scope| {
+                for thread in 0..4 {
+                    let (runtime, edge) = (&runtime, &edge);
+                    scope.spawn(move || {
+                        edge.rename(&format!("desk {round} {thread}"));
+                        runtime.tell_own_host();
+                    });
+                }
+            });
+            let stands = edge.host_name();
+            let listed = published.wait_for(|entries| {
+                entries.iter().any(|entry| {
+                    entry.host_id() == runtime.host().as_bytes() && entry.name() == stands
+                })
+            });
+            tokio::time::timeout(std::time::Duration::from_secs(10), listed)
+                .await
+                .unwrap_or_else(|_| panic!("the desk never listed itself as {stands:?}"))
+                .unwrap();
+        }
+        drop((published, edge, runtime));
+        daemon.shutdown().await.unwrap();
     }
 
     #[test]

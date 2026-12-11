@@ -99,6 +99,15 @@ public enum DoorRequest: Sendable, Equatable {
     /// Press the system bar's back button, as a person leaving a pushed
     /// page does. The system draws it and gives it no name to press it by.
     case back
+    /// Press the link in the open chat whose words read `text`, as a finger
+    /// on it does: a file opens, a web page opens where a tap sends it.
+    /// Links are runs inside a message's text and carry no names of their
+    /// own, so they are found by what they say.
+    case tapLink(text: String)
+    /// Evaluate `script`, an expression, in the page on screen and answer
+    /// its value as JSON with the page's address: what a page loaded, read
+    /// from the page itself rather than from a picture of it.
+    case web(script: String)
     /// Run an element's named accessibility action, as VoiceOver's actions
     /// rotor does: what a drag or a hold does for a person with a finger.
     case perform(identifier: String, action: String)
@@ -237,6 +246,9 @@ public enum DoorReply: Sendable, Equatable {
     case calls(cloud: [String], store: [String])
     /// The accounts this phone knows.
     case accounts(AccountsState)
+    /// What a script evaluated to in the page on screen, as JSON, and the
+    /// page's address.
+    case web(value: String, url: String)
     /// Why the request could not be answered, in one line. The door never
     /// half-answers: a request either happened or is reported here.
     case error(String)
@@ -381,7 +393,7 @@ extension DoorRequest: Codable {
         case attachment, name, mime, base64, host, pin
         case motion, transparency, on
         case permission, tier
-        case label, action, direction, count
+        case label, action, direction, count, script
     }
 
     public init(from decoder: any Decoder) throws {
@@ -430,6 +442,8 @@ extension DoorRequest: Codable {
             self = .geometry(on: try fields.decode(Bool.self, forKey: .on))
         case "settle": self = .settle
         case "back": self = .back
+        case "tapLink": self = .tapLink(text: try fields.decode(String.self, forKey: .text))
+        case "web": self = .web(script: try fields.decode(String.self, forKey: .script))
         case "query": self = .query
         case "capture":
             self = .capture(path: try fields.decode(String.self, forKey: .path))
@@ -556,6 +570,12 @@ extension DoorRequest: Codable {
             try fields.encode("settle", forKey: .kind)
         case .back:
             try fields.encode("back", forKey: .kind)
+        case .tapLink(let text):
+            try fields.encode("tapLink", forKey: .kind)
+            try fields.encode(text, forKey: .text)
+        case .web(let script):
+            try fields.encode("web", forKey: .kind)
+            try fields.encode(script, forKey: .script)
         case .query:
             try fields.encode("query", forKey: .kind)
         case .capture(let path):
@@ -636,6 +656,7 @@ extension DoorReply: Codable {
     private enum Key: String, CodingKey {
         case kind, state, path, width, height, scale, message, marks, measurement
         case host, cloud, store, known, conversation, condition, values
+        case value, url
     }
 
     public init(from decoder: any Decoder) throws {
@@ -669,6 +690,10 @@ extension DoorReply: Codable {
                 store: try fields.decode([String].self, forKey: .store))
         case "accounts":
             self = .accounts(try fields.decode(AccountsState.self, forKey: .known))
+        case "web":
+            self = .web(
+                value: try fields.decode(String.self, forKey: .value),
+                url: try fields.decode(String.self, forKey: .url))
         case "error":
             self = .error(try fields.decode(String.self, forKey: .message))
         default:
@@ -716,6 +741,10 @@ extension DoorReply: Codable {
         case .accounts(let known):
             try fields.encode("accounts", forKey: .kind)
             try fields.encode(known, forKey: .known)
+        case .web(let value, let url):
+            try fields.encode("web", forKey: .kind)
+            try fields.encode(value, forKey: .value)
+            try fields.encode(url, forKey: .url)
         case .error(let message):
             try fields.encode("error", forKey: .kind)
             try fields.encode(message, forKey: .message)

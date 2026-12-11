@@ -1,5 +1,6 @@
 import AppKit
 import AmuxMacScreens
+import AmuxPreview
 import AmuxFixtures
 import AmuxValues
 import Foundation
@@ -978,7 +979,7 @@ public enum Stories {
         Story("chat.overview") {
             MainStory(
                 MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
-                place: Place(agent: flaky.card.agent, changes: true),
+                place: Place(agent: flaky.card.agent, tool: .review),
                 chat: {
                     let chat = StillChat(
                         rows: conversationRows, frame: frame(flaky.card, .idle),
@@ -1267,7 +1268,7 @@ public enum Stories {
         Story(name) {
             MainStory(
                 MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
-                place: Place(agent: flaky.card.agent, changes: true),
+                place: Place(agent: flaky.card.agent, tool: .review),
                 chat: {
                     let chat = StillChat(
                         rows: rows, frame: frame(flaky.card, .idle, chip: chip),
@@ -1683,6 +1684,46 @@ public enum Stories {
         return chat
     }
 
+    // MARK: - Browser tabs
+
+    /// The chat with a browser tab open beside it on `page`.
+    private static func browserStory(_ name: String, page: @escaping @MainActor @Sendable () -> PreviewPage) -> Story {
+        Story(name) {
+            let id = UUID(uuidString: "00000000-0000-0000-0000-00000000b0b0")!
+            return MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                place: Place(agent: flaky.card.agent, tool: .browser(id)), chat: browsing(), pages: [id: page()], previewDevice: StillPreviews.device)
+        }
+    }
+
+    /// The chat with the tool window open on `tabs`, the last showing.
+    private static func toolsStory(
+        _ name: String, tabs: [Tool], pages: [UUID] = [], previews: Bool = true
+    ) -> Story {
+        Story(name) {
+            MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                place: {
+                    var place = Place(agent: flaky.card.agent)
+                    place.toolsOpen = true
+                    for tab in tabs { place.show(tab) }
+                    return place
+                }(), chat: browsing(),
+                pages: Dictionary(uniqueKeysWithValues: pages.map { ($0, StillPreviews.page("/")) }),
+                previewDevice: previews ? StillPreviews.device : nil)
+        }
+    }
+
+    /// More browser tabs than the strip has room for.
+    private static let crowd = (1...9).map { UUID(uuidString: "00000000-0000-0000-0000-00000000000\($0)")! }
+
+    /// The conversation a browser tab opens beside.
+    @MainActor private static func browsing() -> StillChat {
+        StillChat(
+            rows: conversationRows, work: [1: conversationWork], openTurns: [1], frame: frame(flaky.card, .idle),
+            changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
+    }
+
     // MARK: - Settings
 
     private static let pinnedFolders = [home("/src/amux"), home("/src/website")]
@@ -1737,12 +1778,22 @@ public enum Stories {
         Story("file.page") {
             MainStory(
                 MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
-                place: {
-                    var place = Place(agent: flaky.card.agent)
-                    place.showFile()
-                    return place
-                }(), chat: readingAFile())
+                place: Place(agent: flaky.card.agent, tool: .file), chat: readingAFile())
         },
+        browserStory("browser.page") { StillPreviews.page("/") },
+        browserStory("browser.file") { StillPreviews.file() },
+        browserStory("browser.notice") { StillPreviews.page("/orders") },
+        browserStory("browser.nothing-listening") { StillPreviews.page("/", problem: StillPreviews.problem(.nothingListening)) },
+        browserStory("browser.unreachable") { StillPreviews.page("/", problem: StillPreviews.problem(.unreachable)) },
+        browserStory("browser.plan-lapsed") { StillPreviews.page("/", problem: StillPreviews.problem(.planLapsed)) },
+        browserStory("browser.tunnels-off") { StillPreviews.page("/", problem: StillPreviews.problem(.tunnelsOff)) },
+        browserStory("browser.not-the-device") { StillPreviews.page("/", problem: StillPreviews.problem(.notTheDevice)) },
+        browserStory("browser.failed") { StillPreviews.page("/", problem: StillPreviews.problem(.failed)) },
+        browserStory("browser.blank") { StillPreviews.blank() },
+        toolsStory("tools.page", tabs: []),
+        toolsStory("tools.page-no-browser", tabs: [], previews: false),
+        toolsStory("tools.new-tab", tabs: [.review, .newTab]),
+        toolsStory("tools.tabs-crowded", tabs: [.review] + crowd.map { .browser($0) }, pages: crowd),
         Story("settings.machine", window: .settings) {
             SettingsScreen(
                 state: .ready(machineSettings), account: SettingsAccount(profile: signedIn),
@@ -1785,6 +1836,7 @@ private struct MainStory: View {
         if place.surface == .agents, place.agent != nil {
             opened.opened = OpenAgentBar(
                 branch: chat?.frame?.git?.branch, changes: chat?.changes, family: family, file: chat?.file?.name,
+                previewDevice: previewDevice, browserTitles: pages.mapValues { $0.blank ? "Browser" : $0.title.isEmpty ? $0.label : $0.title },
                 actions: actions)
         }
         return opened
@@ -1792,33 +1844,41 @@ private struct MainStory: View {
 
     private var actions: AgentActions {
         AgentActions(
-            openChanges: { place.showReview() },
+            openChanges: { place.show(.review) },
             openFile: { link in
                 chat?.open(file: link)
-                place.showFile()
+                place.show(.file)
             },
             closeFile: {
                 chat?.closeFile()
-                place.closedFile()
-            })
+                place.close(.file)
+            },
+            closeBrowser: { id in place.close(.browser(id)) },
+            previewDevice: { previewDevice })
     }
 
     let content: MainContent
     let chat: StillChat?
     let family: FamilyHeader?
+    /// The browser tabs open beside the chat.
+    let pages: [UUID: PreviewPage]
+    let previewDevice: String?
     @State private var place: Place
     @State private var starting: StillNewAgent
     @State private var cards: [HomeCard]
 
     init(
         _ content: MainContent, place: Place = Place(), chat: StillChat? = nil, family: FamilyHeader? = nil,
-        starting: StillNewAgent? = nil, cards: [HomeCard] = []
+        starting: StillNewAgent? = nil, cards: [HomeCard] = [], pages: [UUID: PreviewPage] = [:],
+        previewDevice: String? = nil
     ) {
         _starting = State(initialValue: starting ?? Stories.starting())
         _cards = State(initialValue: cards)
         self.content = content
         self.chat = chat
         self.family = family
+        self.pages = pages
+        self.previewDevice = previewDevice
         _place = State(initialValue: place)
     }
 
@@ -1839,11 +1899,20 @@ private struct MainStory: View {
                 EmptyCentre(surface: place.surface)
             }
         } inspector: {
-            if let chat, opened.showsTools(place) {
-                if opened.shownTool(place) == .file, let file = chat.file {
-                    FilePane(file: file, open: actions.openFile, here: .init(edit: { _ in }, reveal: { _ in }))
-                } else {
+            if let chat, place.showsTools {
+                switch place.tab {
+                case .review:
                     ChangesPane(chat: chat)
+                case .file:
+                    if let file = chat.file {
+                        FilePane(file: file, open: actions.openFile, here: .init(edit: { _ in }, reveal: { _ in }))
+                    }
+                case .browser(let id):
+                    if let page = pages[id] { PreviewPane(page: page).id(id) }
+                case .newTab, nil:
+                    ToolsPage(
+                        reviews: true, changes: chat.changes, device: previewDevice,
+                        openReview: { place.show(.review) }, openBrowser: {})
                 }
             }
         }

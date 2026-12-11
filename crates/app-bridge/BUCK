@@ -6,6 +6,7 @@ TEST_DEPS = [
     "//crates/analytics:analytics",
     "//crates/net-harness:net-harness",
     "//crates/provider-fakes:provider-fakes",
+    "//crates/settings:settings",
     "//third-party/rust:tempfile",
 ]
 

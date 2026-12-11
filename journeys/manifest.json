@@ -291,6 +291,20 @@
       "claim": "An Agent Client Protocol agent that is signed out on its host is created from the phone; its chat says it needs signing in, in the agent's own words for how, on that device. Once it is signed in there, a message sent from the same chat opens its conversation and is answered."
     },
     {
+      "id": "preview-localhost",
+      "stage": 15,
+      "clients": ["phone"],
+      "topology": "journeys/topologies/phone-preview.json",
+      "claim": "An agent on the desk starts a web server on the desk's loopback and names it as http://localhost:41873/ in its reply. On the phone, tapping that link opens the workspace's preview, which loads the page from the desk through the tunnel: its title, its stylesheet and a fetch the page makes all come from the desk, and the address bar shows localhost:41873. Tapping report.html in the same reply opens it as a page read from the desk's files, its relative stylesheet and image loading beside it."
+    },
+    {
+      "id": "preview-vite",
+      "stage": 15,
+      "clients": ["phone"],
+      "topology": "journeys/topologies/phone-preview-vite.json",
+      "claim": "An agent on the desk runs a Vite app with an API behind its dev server's proxy and names it as http://localhost:41874/. On the phone the preview signs in through the proxied API, and a reload keeps the sign-in. An edit to the app on the desk arrives as a hot update without reloading the page. A note half typed in the page survives five seconds in another app. After 40 seconds away the page loads again, still signed in, and says the connection closed while amux was in the background. A page that calls its API by the literal address http://localhost:41875 shows the notice naming that address."
+    },
+    {
       "id": "survive-daemon",
       "clients": ["system"],
       "claim": "Three agents, one of each kind, are mid-turn when amux is killed; they finish their turns into their journals with no daemon, outlive their grace and exit. Any amux command starts amux again under its supervisor, which finds them exited; a newer build is installed under the supervisor and activated; every finished turn is in the store, and resuming the exited agents loses nothing."

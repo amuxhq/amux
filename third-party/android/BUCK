@@ -2452,6 +2452,29 @@ android_prebuilt_aar(
     visibility = ["PUBLIC"],
 )
 
+# androidx.webkit:webkit:1.18.0
+remote_file(
+    name = "androidx.webkit_webkit-file",
+    url = "https://maven.google.com/androidx/webkit/webkit/1.18.0/webkit-1.18.0.aar",
+    sha256 = "f15a0bd7d51f4bb8dffdd3a2cf5829f9a7de9ad4ba2682fa85d619032050581f",
+    size_bytes = 295710,
+    out = "webkit-1.18.0.aar",
+    visibility = ["PUBLIC"],
+)
+
+android_prebuilt_aar(
+    name = "androidx.webkit_webkit",
+    aar = ":androidx.webkit_webkit-file",
+    maven_coords = "androidx.webkit:webkit:1.18.0",
+    deps = [
+        ":androidx.annotation_annotation",
+        ":androidx.annotation_annotation-experimental",
+        ":androidx.core_core",
+        ":org.jspecify_jspecify",
+    ],
+    visibility = ["PUBLIC"],
+)
+
 # androidx.window:window:1.5.0
 remote_file(
     name = "androidx.window_window-file",
@@ -5350,6 +5373,12 @@ alias(
 alias(
     name = "androidx-test-runner",
     actual = ":androidx.test_runner",
+    visibility = ["PUBLIC"],
+)
+
+alias(
+    name = "androidx-webkit",
+    actual = ":androidx.webkit_webkit",
     visibility = ["PUBLIC"],
 )
 

@@ -60,6 +60,10 @@ enum Suite {
         /// phone and no other client.
         #[arg(long, conflicts_with = "stories")]
         native: bool,
+        /// Tell them on the phone plugged into this Mac, over its USB link,
+        /// with the debug app built for it (`ios-build.py --device`).
+        #[arg(long)]
+        device: bool,
         stories: Vec<String>,
     },
     /// The Android app on the pinned emulator: the named stories, or every
@@ -156,7 +160,11 @@ pub fn main(arguments: Vec<String>) -> ExitCode {
             terminal_stories::run_all(shard.as_deref())
         }
         Suite::Terminal { story, .. } => terminal_stories::run(&story),
-        Suite::Phone { native, stories } => phone_stories::run(native, stories),
+        Suite::Phone {
+            native,
+            device,
+            stories,
+        } => phone_stories::run(native, device, stories),
         Suite::Android { stories } => android::run(stories),
         Suite::AndroidBench { runs, out } => android_bench::run(runs, out),
         Suite::Accessibility => accessibility::run(),

@@ -374,7 +374,7 @@ mod tests {
         row.parent = parent;
         let entry = wire::experimental::AgentWorkspace {
             kind: WorkspaceKind::Git as i32,
-            id: workspace.to_owned(),
+            root: workspace.to_owned(),
             made_by_amux: made,
             ..Default::default()
         };

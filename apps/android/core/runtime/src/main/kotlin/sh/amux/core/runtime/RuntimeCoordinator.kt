@@ -13,7 +13,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import sh.amux.wire.ByteKey
 import sh.amux.appvalues.Found
 import sh.amux.appvalues.ProfileView
@@ -104,6 +106,9 @@ class RuntimeCoordinator(
 
     var profile: Profile? = null
         private set
+
+    /** Whether any preview has a connection open; a test says so itself. */
+    internal var previewsOpen: () -> Boolean = { Bridge.previewsLive() }
 
     var storeFailureChanged: ((String?) -> Unit)? = null
     var accountChanged: (() -> Unit)? = null
@@ -489,8 +494,19 @@ class RuntimeCoordinator(
         }
     }
 
-    /** Flushes pending analytics and checkpoints every profile's SQLite WAL. */
+    /**
+     * Flushes pending analytics and checkpoints every profile's SQLite WAL.
+     *
+     * A preview with a connection open is waited for first, up to
+     * [PREVIEW_GRACE_MS], so a trip to the password manager mid-form keeps
+     * the page's connections. Somebody back within the wait finds
+     * everything as it was, and nothing is suspended.
+     */
     suspend fun suspending() {
+        withTimeoutOrNull(PREVIEW_GRACE_MS) {
+            while (previewsOpen() && !_state.value.active) delay(250)
+        }
+        if (_state.value.active) return
         val activeRuntime = runtime ?: return
         feed(activeRuntime, Lifecycle.SUSPENDING).join()
     }
@@ -629,5 +645,10 @@ class RuntimeCoordinator(
                 ),
             )
         }
+    }
+
+    private companion object {
+        /** How long an app put away keeps its links while a preview has a connection open. */
+        const val PREVIEW_GRACE_MS: Long = 25_000
     }
 }

@@ -103,7 +103,9 @@ def main(patterns: list[str]) -> int:
     # Prevent parallel `git` calls (`just`, `inputs.py`, `ci_jobs.py`) from
     # refreshing `.git/index`, which otherwise forces Buck2 to serialize
     # concurrent `cquery`/`uquery` checks behind long-running test builds.
-    env = dict(os.environ, AMUX_BUCK_MODE=mode, GIT_OPTIONAL_LOCKS="0")
+    # AMUX_FLAKE_LOG_ACTIVE=1 avoids double-recording when `just test` runs
+    # inside `premerge` (which records from `tests_log` below).
+    env = dict(os.environ, AMUX_BUCK_MODE=mode, GIT_OPTIONAL_LOCKS="0", AMUX_FLAKE_LOG_ACTIVE="1")
     reach: list[bool] = []
 
     def linux() -> bool:
@@ -237,6 +239,7 @@ def main(patterns: list[str]) -> int:
         })
     else:
         failed.append((" ".join(["just", *tests_cmd]), tests_cmd, tests_log, tests_rc, tests_took, False))
+        _record_local_flakes(tests_log)
 
     for name, recipe in post_scripts:
         log = logs / f"{name}.log"
@@ -307,6 +310,20 @@ def _extract_first_errors(text: str, limit: int = 3) -> list[str]:
                 hits.append(stripped[:200])
                 break
     return hits
+
+
+def _record_local_flakes(tests_log: Path) -> None:
+    try:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import flake_log
+        if tests_log.exists():
+            flake_log.record_from_text(
+                tests_log.read_text(encoding="utf-8", errors="replace"),
+                root=ROOT,
+                source="premerge",
+            )
+    except Exception:
+        pass
 
 
 def _write_summary(path: Path, *, ok: bool, elapsed_s: float, checks: list[dict[str, object]]) -> None:

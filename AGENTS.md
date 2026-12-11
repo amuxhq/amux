@@ -55,8 +55,16 @@ freely, and nothing gets a shim for a shape no release shipped.
 - **Suspect a flake only when** the test runner prints `FLAKY SIGNAL` (failed,
   then passed on its diagnostic retry), or when you have ruled out your
   branch's changes in an unrelated suite.
-- **Prove and contain before unblocking:** run `just flake-verify <target> <test>`
-  against `origin/main`.
+- **Do not immediately stress-test a one-off local `FLAKY SIGNAL`.** Local
+  `FLAKY SIGNAL`s are logged automatically (`just flakes`). If an unrelated
+  test prints `FLAKY SIGNAL` under heavy local load:
+  1. Check `just flakes --test <name>` to see whether it is a repeat offender.
+  2. If it is a first-time occurrence, re-run that single target uncontended
+     once (`just test <target>`). If it passes cleanly, move on — do not run
+     `just flake-verify` or `just flaky --load` for a one-off load hiccup.
+- **Prove and contain repeat flakes before unblocking:** when a test flakes
+  more than once (repeats on the rerun, shows as `REPEAT` in `just flakes`, or
+  repeats in CI), run `just flake-verify <target> <test>` against `origin/main`.
   - If it passes on `origin/main`, it is your branch's bug — fix it.
   - If it fails on `origin/main`, open a small standalone branch off
     `origin/main`, add the `// quarantine:` metadata block and quarantine

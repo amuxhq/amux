@@ -146,6 +146,15 @@ class ConfigTest(unittest.TestCase):
             self.assertIn('"AMUX_TEST_THREADS": { value: "1" },', nativelink.forwarded())
             self.assertIn('"AMUX_TEST_THREADS": { value: "1" },', nativelink.windows_environment())
 
+    def test_local_test_threads_avoids_oversubscribing_dev_machines(self):
+        # 12-core Mac with 9 worker slots -> 1 thread per binary (max 9 test procs).
+        self.assertEqual(nativelink.local_test_threads(9, total_cores=12), 1)
+        # 16-core Mac with 13 worker slots -> 1 thread per binary.
+        self.assertEqual(nativelink.local_test_threads(13, total_cores=16), 1)
+        # Fewer worker slots allow more per-binary threads without exceeding CPUs.
+        self.assertEqual(nativelink.local_test_threads(4, total_cores=12), 3)
+        self.assertEqual(nativelink.local_test_threads(2, total_cores=12), 4)
+
 
 @unittest.skipUnless(sys.platform == "darwin", "taskpolicy is macOS's")
 class BackgroundTest(unittest.TestCase):

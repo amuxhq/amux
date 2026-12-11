@@ -156,7 +156,7 @@ test-windows *ARGS:
 # is skipped even when named (the terminal journeys on Windows).
 # Run the workspace's and the Android app's tests through Buck2.
 test *ARGS:
-    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/... //apps/android/...; prev=""; unsharded="--exclude unsharded"; for a in "$@"; do case "$prev" in --target-platforms|--exclude|--include|-c|--config|--config-file|--flagfile|--isolation-dir) prev=""; continue ;; esac; prev="$a"; case "$a" in -*) ;; *:?*) unsharded="" ;; esac; done; scripts/py build/checks/inputs.py "$@"; status=0; {{bounded}} 3600 {{buck2}} test "$@" --exclude live --exclude nightly --exclude release $unsharded --skip-incompatible-targets -- --timeout 3600 || status=$?; scripts/py scripts/buck-config.py skipped "$@"; exit $status
+    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/... //apps/android/...; prev=""; unsharded="--exclude unsharded"; for a in "$@"; do case "$prev" in --target-platforms|--exclude|--include|-c|--config|--config-file|--flagfile|--isolation-dir) prev=""; continue ;; esac; prev="$a"; case "$a" in -*) ;; *:?*) unsharded="" ;; esac; done; scripts/py build/checks/inputs.py "$@"; status=0; scripts/py -B scripts/flake_log.py run --source test -- {{bounded}} 3600 {{buck2}} test "$@" --exclude live --exclude nightly --exclude release $unsharded --skip-incompatible-targets -- --timeout 3600 || status=$?; scripts/py scripts/buck-config.py skipped "$@"; exit $status
 
 # The repository's checks (the root BUCK file, and the apps' script tests and
 # lints beside their scripts) and the JavaScript's (js/BUCK) as Buck2 tests,
@@ -186,11 +186,17 @@ goldens *ARGS:
 # `just flaky [--load] [--ignored] [--probe] TARGET TEST [COUNT]` runs the
 # tests of TARGET (`//crates/node:integration`) whose names contain TEST COUNT
 # times (default 50), one round after another, and stops at the first failure
-# (unless `--probe` is set); `--load` keeps every core busy meanwhile and
-# `--ignored` also selects `#[ignore]` tests (such as quarantined tests).
+# (unless `--probe` is set); `--load` runs background-priority busy loops on
+# half the host's cores (override with `AMUX_FLAKY_LOAD_CORES`) and `--ignored`
+# also selects `#[ignore]` tests (such as quarantined tests).
 # Make a test that fails now and then fail on demand.
 flaky *ARGS:
     {{bounded}} 7200 scripts/flaky.sh "$@"
+
+# Summarize locally recorded FLAKY SIGNAL events across worktrees on this
+# machine (`~/Library/Logs/amux/flakes.jsonl` on macOS).
+flakes *ARGS:
+    scripts/py -B scripts/flake_log.py report "$@"
 
 # Verify whether a failing test reproduces on `origin/main` in a clean detached
 # worktree (reusing the build cache). Exits 0 and prints a ready-to-paste

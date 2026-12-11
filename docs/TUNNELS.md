@@ -492,8 +492,10 @@ holds them to loose bounds):
   resolves to on the other device; the device is the one check.
 - **Skipping the tunnel for a workspace on the Mac itself.** A second path
   for no visible gain.
-- **Confining `.html` pages to the agent's folder.** The person can already
-  read any file there.
+- **Confining `.html` pages to a folder.** A page can read any file on the
+  device and send it elsewhere, but so can the agent that wrote it, with no
+  page at all. A limit would break pages that share files with a folder
+  above and protect nobody from an agent that was misled.
 - **A tab container on the phones.** One live browser is the phone's
   limit, and a route beside Review and File is enough.
 - **A rig here that runs real frameworks' dev servers through a preview.**

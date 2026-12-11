@@ -275,12 +275,40 @@ public final class Profile: @unchecked Sendable {
         call(nil) { $0.family(agent: agent) }
     }
 
-    public func settleWarning(_ agent: AgentKey) -> SettleWarning? {
-        call(nil) { $0.settleWarning(agent: agent) }
+    // MARK: - Previews
+
+    /// Where the agent's pages are previewed, when they can be.
+    public func previewTarget(_ agent: AgentKey) -> PreviewTarget? {
+        call(nil) { $0.previewTarget(agent: agent) }
     }
 
-    public func toggleFamily(_ head: AgentKey) {
-        call(()) { $0.toggleFamily(head: head) }
+    /// Opens a preview's proxy to the device `hostId`.
+    public func openPreview(hostId: [UInt8]) async -> Result<PreviewProxy, RuntimeFailure> {
+        Bridge.expectPreview(await ticketed { $0.openPreview(hostId: hostId) })
+    }
+
+    public func closePreview(_ preview: UInt64) {
+        call(()) { $0.closePreview(preview: preview) }
+    }
+
+    /// Whether a suspension cut the preview's open connections since this
+    /// was last asked.
+    public func previewCut(_ preview: UInt64) -> Bool {
+        call(false) { $0.previewCut(preview: preview) }
+    }
+
+    /// Why the preview's last connection failed, while no later one opened.
+    public func previewProblem(_ preview: UInt64) -> PreviewProblem? {
+        call(nil) { $0.previewProblem(preview: preview) }
+    }
+
+    /// Every workspace id a fleet row carries; nil once the profile shut.
+    public func previewWorkspaces() -> [String]? {
+        call(nil) { $0.previewWorkspaces() }
+    }
+
+    public func settleWarning(_ agent: AgentKey) -> SettleWarning? {
+        call(nil) { $0.settleWarning(agent: agent) }
     }
 
     public func filter(_ filter: FleetFilter) {
@@ -345,8 +373,24 @@ public final class Profile: @unchecked Sendable {
         Bridge.expectRoster(await ticketed { $0.roster() })
     }
 
-    public func createAgent(_ agent: NewAgent) async -> Result<StartedAgent, RuntimeFailure> {
-        Bridge.expectStarted(await ticketed { $0.createAgent(agent: agent) })
+    /// Starts an agent and answers the key it is made under, which
+    /// `openChat` opens at once, its first message drawn as sent.
+    public func startAgent(_ agent: NewAgent) throws(RuntimeFailure) -> AgentKey {
+        let started = loop.blocking { [self] () -> Result<AgentKey, RuntimeFailure> in
+            call(.failure(RuntimeFailure(Bridge.stoppedReason))) { live in
+                do {
+                    return .success(try live.startAgent(agent: agent))
+                } catch {
+                    return .failure(Bridge.failure(error, otherwise: "the agent did not start"))
+                }
+            }
+        }
+        return try started.get()
+    }
+
+    /// What the host answered the start of `agent`, once it has.
+    public func startAnswer(_ agent: AgentKey) async -> Result<StartOutcome, RuntimeFailure> {
+        Bridge.expectStarted(await ticketed { $0.startAnswer(agent: agent) })
     }
 
     public func directories(
@@ -355,16 +399,14 @@ public final class Profile: @unchecked Sendable {
         Bridge.expectDirectories(await ticketed { $0.directories(hostId: hostId, query: query, limit: limit) })
     }
 
-    /// The chats a person had outside amux on a host, newest first: what
-    /// "Continue a Chat…" lists.
-    public func outsideChats(hostId: [UInt8]) async -> Result<[OutsideChat], RuntimeFailure> {
-        Bridge.expectOutsideChats(await ticketed { $0.outsideChats(hostId: hostId) })
-    }
-
     public func pinFolder(
         hostId: [UInt8], path: String, pinned: Bool
     ) async -> Result<Nothing, RuntimeFailure> {
         Bridge.expectUnit(await ticketed { $0.pinFolder(hostId: hostId, path: path, pinned: pinned) })
+    }
+
+    public func removeFolder(hostId: [UInt8], path: String) async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await ticketed { $0.removeFolder(hostId: hostId, path: path) })
     }
 
     public func agentAct(agent: AgentKey, act: AgentAct) async -> Result<Nothing, RuntimeFailure> {
@@ -683,7 +725,7 @@ public enum Bridge {
         }
     }
 
-    static func expectStarted(_ result: ActResult) -> Result<StartedAgent, RuntimeFailure> {
+    static func expectStarted(_ result: ActResult) -> Result<StartOutcome, RuntimeFailure> {
         switch result {
         case .started(let value): .success(value)
         case .err(let reason): .failure(RuntimeFailure(reason))
@@ -694,14 +736,6 @@ public enum Bridge {
     static func expectDirectories(_ result: ActResult) -> Result<Directories, RuntimeFailure> {
         switch result {
         case .directories(let value): .success(value)
-        case .err(let reason): .failure(RuntimeFailure(reason))
-        default: .failure(RuntimeFailure(unexpectedReason))
-        }
-    }
-
-    static func expectOutsideChats(_ result: ActResult) -> Result<[OutsideChat], RuntimeFailure> {
-        switch result {
-        case .outsideChats(let value): .success(value)
         case .err(let reason): .failure(RuntimeFailure(reason))
         default: .failure(RuntimeFailure(unexpectedReason))
         }
@@ -790,6 +824,22 @@ public enum Bridge {
     static func expectOverview(_ result: ActResult) -> Result<Overview, RuntimeFailure> {
         switch result {
         case .overview(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectPreview(_ result: ActResult) -> Result<PreviewProxy, RuntimeFailure> {
+        switch result {
+        case .preview(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectPageFile(_ result: ActResult) -> Result<PageFile, RuntimeFailure> {
+        switch result {
+        case .pageFile(let value): .success(value)
         case .err(let reason): .failure(RuntimeFailure(reason))
         default: .failure(RuntimeFailure(unexpectedReason))
         }

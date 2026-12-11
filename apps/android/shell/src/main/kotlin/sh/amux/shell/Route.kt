@@ -25,6 +25,9 @@ sealed interface Route {
 
     /** A file an agent named, pushed over its chat or over a file that links to it. */
     data class File(val agent: AgentKey, val link: FileLink) : Route
+
+    /** A preview of an agent's pages, pushed over its chat. */
+    data class Browser(val agent: AgentKey, val opening: BrowserOpening) : Route
     data class Host(val host: HostId) : Route
     data object Settled : Route
     data object Settings : Route
@@ -37,7 +40,7 @@ sealed interface Route {
     /** Preferred owning tab when pushed from outside a tab context. */
     val preferredTab: Tab?
         get() = when (this) {
-            is Conversation, is Review, is File, is Usage, Settled -> Tab.Agents
+            is Conversation, is Review, is File, is Browser, is Usage, Settled -> Tab.Agents
             is Host -> Tab.Hosts
             is Paywall -> from
             Settings, NewAgent -> null
@@ -48,6 +51,7 @@ sealed interface Route {
             is Conversation -> "conversation"
             is Review -> "review"
             is File -> "file"
+            is Browser -> "browser"
             is Host -> "host"
             Settled -> "settled"
             Settings -> "settings"

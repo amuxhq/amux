@@ -9,7 +9,7 @@ use std::ops::Deref;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BlobRef, ChangeTotals, Checkout, Git, Said, Wants};
+use crate::{BlobRef, Said, Wants};
 
 /// A binary identifier or content hash (UUID bytes, SHA-256 hash, pairing token).
 #[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -138,38 +138,6 @@ uniffi::custom_type!(BlobRef, BlobRefView, {
         name: view.name,
         mime: view.mime,
         size: view.size,
-    }),
-});
-
-/// UniFFI record projection of prost-generated [`Git`] (unboxes `checkout`).
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct GitView {
-    #[uniffi(default = None)]
-    pub branch: Option<String>,
-    #[uniffi(default = None)]
-    pub base_branch: Option<String>,
-    #[uniffi(default = None)]
-    pub uncommitted: Option<ChangeTotals>,
-    #[uniffi(default = None)]
-    pub on_branch: Option<ChangeTotals>,
-    #[uniffi(default = None)]
-    pub checkout: Option<Checkout>,
-}
-
-uniffi::custom_type!(Git, GitView, {
-    lower: |git| GitView {
-        branch: git.branch,
-        base_branch: git.base_branch,
-        uncommitted: git.uncommitted,
-        on_branch: git.on_branch,
-        checkout: git.checkout.map(|boxed| *boxed),
-    },
-    try_lift: |view| Ok(Git {
-        branch: view.branch,
-        base_branch: view.base_branch,
-        uncommitted: view.uncommitted,
-        on_branch: view.on_branch,
-        checkout: view.checkout.map(Box::new),
     }),
 });
 

@@ -111,31 +111,17 @@ message CreateAgentRequest {
   bool fork = 11;
   // Start the agent on a copy of a chat a person had outside amux, in the
   // same provider: amux never writes the chat named here. A person's only;
-  // refused with INVALID_ARGUMENT for a provider that cannot fork, for a
-  // chat one of this host's agents already has, and alongside fork.
-  optional ContinueFrom continue_from = 12;
+  // refused with INVALID_ARGUMENT for a provider that cannot fork.
+  oneof continue_from {
+    // The provider's own id for the chat.
+    string session = 12;
+    // The newest Claude Code or Codex chat in `folder` itself, which the
+    // host finds; refused when there is none.
+    Empty newest_session = 13;
+  }
   // No host: the call's address is the host. No parent: an agent that
   // calls is the parent, a person's agent has none, and a create is
   // refused when the calling agent has exited or gone.
-}
-
-// The chat a continued agent copies.
-message ContinueFrom {
-  // The provider's own id for the chat (OutsideChat.session).
-  string session = 1;
-  // The folder the chat ran in, where its provider keeps it; empty takes
-  // the agent's folder.
-  string folder = 2;
-  // Show the chat's history and stay stopped until a message is written
-  // to it: the copy is made then, with that message as its first. False
-  // starts the copy at once, as `amux new --resume` does.
-  bool when_written_to = 3;
-  // With when_written_to: the chat's last activity outside amux, which
-  // orders the agent among the others in place of when it was made.
-  uint64 last_active_ms = 4;
-  // With when_written_to: the chat's title (OutsideChat.title), shown
-  // until the provider gives one.
-  string title = 5;
 }
 
 message CreateAgentResponse {

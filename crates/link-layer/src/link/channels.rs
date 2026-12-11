@@ -31,6 +31,11 @@ pub enum ChannelClass {
     /// Session subscriptions, on a channel of their own so that they
     /// neither wait behind nor hold up the host's calls.
     Session,
+    /// Tunnels' TCP connections, one call each, on a channel of their own
+    /// whose stream gives way to the others when the link is busy, and
+    /// whose flow control lets one connection nobody reads stall only
+    /// itself.
+    Tunnels,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
@@ -403,6 +408,7 @@ impl ChannelPool {
                     let lifetime = Arc::new(CancellationToken::new());
                     let channel = channel_on(
                         peer,
+                        class,
                         Watched::new(stream, ended.clone()),
                         &ended,
                         lifetime.clone(),
@@ -562,6 +568,9 @@ impl ChannelPool {
                 .open_stream()
                 .await
                 .map_err(|error| map_open_error(error, key.route))?;
+            if key.class == ChannelClass::Tunnels {
+                stream.lower_priority().lower();
+            }
             Ok(self.channel_over(key, Watched::new(stream, ended.clone()), &ended))
         }
         .await;
@@ -683,7 +692,7 @@ impl ChannelPool {
     ) -> Channel {
         let lifetime = Arc::new(CancellationToken::new());
         self.track(key, &lifetime);
-        channel_on(key.peer, stream, ended, lifetime)
+        channel_on(key.peer, key.class, stream, ended, lifetime)
     }
 
     /// Cancels `lifetime` when the channels `key` names are forgotten.
@@ -911,6 +920,7 @@ pub fn peer_client(channel: Channel) -> PeerClient {
 /// routes on it.
 fn channel_on(
     peer: HostId,
+    class: ChannelClass,
     stream: Watched<ByteStream>,
     ended: &Arc<Ending>,
     lifetime: Arc<CancellationToken>,
@@ -919,11 +929,13 @@ fn channel_on(
     // The acceptor wraps its end the same way (`TunnelDispatcher`).
     let io = Compressed::new(TrustAnswer::new(stream, ended.clone()));
     let origin = format!("https://{}", wire::authority(&peer));
-    channel_from_single_io(
-        Endpoint::from_shared(origin).expect("a host id is a valid authority"),
-        "native link channel",
-        io,
-    )
+    let mut endpoint = Endpoint::from_shared(origin).expect("a host id is a valid authority");
+    if class == ChannelClass::Tunnels {
+        endpoint = endpoint
+            .initial_connection_window_size(wire::experimental::TUNNEL_CONNECTION_WINDOW)
+            .initial_stream_window_size(wire::experimental::TUNNEL_STREAM_WINDOW);
+    }
+    channel_from_single_io(endpoint, "native link channel", io)
 }
 
 /// A stream a peer opened to this host, from the link it arrived on.

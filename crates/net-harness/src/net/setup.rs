@@ -27,7 +27,6 @@ impl Net {
         door.answer_onboarding(wire::AnswerOnboardingRequest {
             profile_id,
             answer: Some(Answer::Dismiss(wire::Empty {})),
-            ..Default::default()
         })
         .await
         .map_err(|status| NetError::Refused(Box::new(status)))?;

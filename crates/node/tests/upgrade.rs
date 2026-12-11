@@ -202,7 +202,7 @@ fn the_store_holds_what_the_release_left(install: &Install) {
         other => panic!("the notice is an ask, not {other:?}"),
     }
 
-    let recent = store.recent_directories().unwrap();
+    let recent = store.recent_directories().unwrap().used;
     assert_eq!(recent.len(), 1, "where the release's agent was started");
 
     let draft = store

@@ -40,11 +40,10 @@ struct Rail: View {
     }
 
     /// The rail counts the families that need the person, as their rows
-    /// say it: the head itself, or the member a folded head speaks for.
+    /// say it: the head itself, or a subagent its head speaks for.
     private func badge(_ surface: Surface) -> Int {
         guard surface == .agents else { return 0 }
-        return content.fleet.live.flatMap(\.rows)
-            .filter { $0.depth == 0 && ($0.state == .needsYou || $0.speaksForAMember) }.count
+        return content.fleet.live.flatMap(\.rows).filter { $0.state == .needsYou }.count
     }
 }
 

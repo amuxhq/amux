@@ -44,14 +44,15 @@ and it can't reach anything you couldn't.
 
 ## Subagents
 
-An agent started by another agent is its subagent. Subagents appear in your fleet
-beneath the agent that started them, on your phone and in the terminal, and a
-chat shows its agent's family above the messages. A subagent is an ordinary agent
+An agent started by another agent is its subagent. Your agent list shows only
+the agent that started it; that agent's chat shows its family above the
+messages, and you open a subagent from there. A subagent is an ordinary agent
 in every other way. You can open its chat, read what it's doing, and message it
 yourself.
 
 When a subagent needs you, for example to approve a command, it asks in its own
-chat and shows up under **Needs you** like any other agent.
+chat, and the agent that started it moves to **Needs you** with the question
+on its row.
 
 A subagent does one job. When it finishes its task and has nothing left to do,
 it exits, and its last message goes back to the agent that started it, which
@@ -102,7 +103,7 @@ the fleet.
 
 Claude and Codex can also start helpers of their own inside a conversation,
 such as Claude's Agent tool. amux shows each one as a subagent with its own
-chat, under the agent that started it, so you can watch what it does and
+chat, reached from the chat of the agent that started it, so you can watch what it does and
 answer its questions from any device. These are run by Claude or Codex, not by
 amux: you can't message them or resume them, and they work in their parent's
 folder. Where Claude or Codex allows it, you can stop one from its chat, and

@@ -316,12 +316,9 @@ public enum ChatWords {
         case .restarted: String(localized: "Restarted")
         case .exited: String(localized: "Ended")
         case .daemonLost: String(localized: "amux stopped")
-        // "Continued from Claude Code": the chat came from outside amux.
-        case .continued: String(localized: "Continued from")
         case .unspecified: String(localized: "Session")
         }
-        if cause.isEmpty { return word }
-        return kind == .continued ? "\(word) \(cause)" : "\(word) · \(cause)"
+        return cause.isEmpty ? word : "\(word) · \(cause)"
     }
 
     /// "Compacted · 148k → 22k"; "Compacted while idle · 248k → 31k" for one
@@ -748,9 +745,14 @@ public enum ChatWords {
     public static func reviewAgainst(_ header: ReviewHeader) -> String {
         switch header.view {
         case .sinceLast: String(localized: "Since your last review")
-        case .all where header.baseBranch.isEmpty: String(localized: "Uncommitted")
-        case .all: String(localized: "Since \(header.baseBranch)")
+        case .all: against(header.baseBranch)
         }
+    }
+
+    /// What an agent's changes are counted against: "Since main", or
+    /// "Uncommitted" with no base branch.
+    private static func against(_ base: String) -> String {
+        base.isEmpty ? String(localized: "Uncommitted") : String(localized: "Since \(base)")
     }
 
     /// "3 files · +12 −4 · 2 drafts · 1 sent": the view's counts and the
@@ -1127,12 +1129,10 @@ public enum ChatWords {
 
     // MARK: - The overview
 
-    /// What the changes are counted against: "Uncommitted", "vs main".
-    public static func comparison(_ comparison: Comparison, base: String?) -> String {
-        switch comparison {
-        case .uncommitted: String(localized: "Uncommitted")
-        case .onBranch: base.map { String(localized: "vs \($0)") } ?? String(localized: "On branch")
-        }
+    /// What the changed files are counted against and how many there are:
+    /// "Since main · 6 files".
+    public static func changes(_ changes: Changes) -> String {
+        "\(against(changes.base ?? "")) · \(files(Int(changes.totals.files)))"
     }
 
     /// A changed file's row under its folder: its name, and where it came

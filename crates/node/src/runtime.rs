@@ -36,6 +36,7 @@ use tokio::io::{ReadHalf, WriteHalf};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
+use wire::create_agent_request::ContinueFrom;
 use wire::{
     Agent, AgentHello, AgentRef, AgentSpec, Bootstrap, CtlFrame, DumpPart, ErrorCode, Kind,
     SendInputResponse, ctl_frame,
@@ -508,6 +509,9 @@ pub struct ProfileRuntime {
     pub(crate) push: Arc<dyn PushSender>,
     /// What this host's own entry says of notifications.
     pub(crate) push_key: std::sync::Mutex<Option<Vec<u8>>>,
+    /// Held while this host's own entry is read and reported to the core
+    /// ([`ProfileRuntime::tell_own_host`]).
+    pub(crate) telling_own_host: Mutex<()>,
     /// The outbox drains and the retention sweep.
     pub(crate) background: Mutex<Vec<JoinHandle<()>>>,
     /// The dumps the core asked for that are still being written; none
@@ -846,6 +850,7 @@ impl ProfileRuntime {
             skipped_subagent_parts: AtomicU64::new(0),
             push,
             push_key: std::sync::Mutex::new(None),
+            telling_own_host: Mutex::new(()),
             background: Mutex::new(Vec::new()),
             core_dumps: Mutex::new(Some(Vec::new())),
             agent_dumps: Mutex::new(core_ring::DumpLimit::default()),
@@ -1182,6 +1187,17 @@ impl ProfileRuntime {
         request: wire::CreateAgentRequest,
         caller: &crate::api::Caller,
     ) -> Result<Agent, RegistryError> {
+        self.make(request, caller, None).await
+    }
+
+    /// [`Self::create`], and the chats setup brings in (`waiting`): such an
+    /// agent shows its chat so far and starts no process until written to.
+    async fn make(
+        &self,
+        request: wire::CreateAgentRequest,
+        caller: &crate::api::Caller,
+        waiting: Option<daemon_core::Waiting>,
+    ) -> Result<Agent, RegistryError> {
         use crate::api::Caller;
         let id = match request.agent_id.len() {
             0 => Uuid::new_v4(),
@@ -1287,15 +1303,9 @@ impl ProfileRuntime {
                 .map(|parent| parent.folder)
                 .unwrap_or_default();
         }
-        // A continued chat starts where it ran when no folder is named.
-        if folder.is_empty()
-            && let Some(from) = &request.continue_from
-        {
-            folder.clone_from(&from.folder);
-        }
         let folder = this_hosts_folder(&folder, std::env::home_dir().as_deref())?;
         let continued = match request.continue_from.take() {
-            Some(from) => Some(self.continued(&provider, kind, &folder, from).await?),
+            Some(chat) => Some(self.continued(&provider, &folder, chat).await?),
             None => None,
         };
         let parent = match works_here {
@@ -1346,13 +1356,21 @@ impl ProfileRuntime {
                 fork: delegated
                     .as_ref()
                     .and_then(|(_, fork)| fork.clone())
-                    .or_else(|| continued.as_ref().map(|(fork, _)| fork.clone())),
+                    .or(continued),
             },
         )?;
-        let waiting = continued.and_then(|(_, waiting)| waiting);
         let recent = crate::plain_paths::canonical(Path::new(&folder))
             .ok()
             .and_then(|path| path.to_str().map(str::to_owned));
+        let mut spec = spec;
+        spec.checkout = {
+            let folder = PathBuf::from(&folder);
+            tokio::task::spawn_blocking(move || git_facts::checkout(&folder))
+                .await
+                .ok()
+                .flatten()
+                .map(crate::repositories::to_wire)
+        };
         let create = daemon_core::Create {
             agent: core_agent(id),
             folder,
@@ -1383,6 +1401,7 @@ impl ProfileRuntime {
             let dir = self.agent_dir(id);
             private_dir(&dir)?;
             spec::write(&dir, spec)?;
+            self.write_history(id, &dir).await;
         }
         if let Some(picked) = picked {
             self.remember_pick(picked).await;
@@ -1433,6 +1452,7 @@ impl ProfileRuntime {
             };
             let pinned = held.launch().repositories;
             let home = held.pins.home().map(Path::to_owned);
+            let workspaces = held.workspaces().clone();
             let recent = held
                 .driver()
                 .read(|store| store.recent_directories())
@@ -1449,7 +1469,9 @@ impl ProfileRuntime {
                 let history = home
                     .map(|home| crate::suggestions::suggest(&home, std::time::SystemTime::now()))
                     .unwrap_or_default();
-                crate::repositories::folders(&pinned, &recent, &history)
+                crate::repositories::folders(&pinned, &recent, history, |path| {
+                    workspaces.made_by_amux(path)
+                })
             })
             .await
             else {
@@ -1499,218 +1521,144 @@ impl ProfileRuntime {
             .map_err(|error| crate::host_settings::SettingsError::Invalid(error.to_string()))?
     }
 
-    /// The provider sessions this host's agents have, and the outside chats
-    /// they were continued from: never listed as a chat had outside amux,
-    /// so a chat is brought in or continued once.
-    pub(crate) async fn owned_sessions(&self) -> Result<HashSet<String>, RegistryError> {
-        let host = self.host();
-        let rows = self.read_rows(|store| store.agents()).await?;
-        let mut owned = HashSet::new();
-        let mut dirs = Vec::new();
-        for row in rows
-            .into_iter()
-            .filter(|row| row.agent.host == host.as_bytes())
-        {
-            if let Some(session) = row.snapshot.and_then(|snapshot| snapshot.conversation) {
-                owned.insert(session);
-            }
-            if let Ok(id) = Uuid::from_slice(&row.agent.agent) {
-                dirs.push(self.agent_dir(id));
-            }
+    /// Takes a folder off the recent ones this host offers, until an agent
+    /// starts there again; the host's entry then says so.
+    pub async fn remove_folder(&self, path: String) {
+        let request = ClientRequest::RemoveFolder { path };
+        let mut answers = self.driver().call(Ask::Ready(request), 1).await;
+        let _ = answers.next().await;
+    }
+
+    /// Gives a waiting agent's chat the turns it had outside amux, by
+    /// running `amux internal history` on its directory: only the agent
+    /// side reads a provider's conversations. The copy is whole without
+    /// them, so a failure is logged and the agent still waits.
+    async fn write_history(&self, id: AgentId, dir: &Path) {
+        let launch = self.launch();
+        let helper = tokio::process::Command::new(&launch.install_path)
+            .args(["internal", "history"])
+            .arg(dir)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .output();
+        let deadline = std::time::Duration::from_millis(launch.core.start_deadline_ms);
+        let failed = match tokio::time::timeout(deadline, helper).await {
+            Ok(Ok(output)) if output.status.success() => None,
+            Ok(Ok(output)) => Some(String::from_utf8_lossy(&output.stderr).trim().to_owned()),
+            Ok(Err(error)) => Some(error.to_string()),
+            Err(_) => Some(format!(
+                "took longer than {}ms",
+                launch.core.start_deadline_ms
+            )),
+        };
+        if let Some(error) = failed {
+            tracing::warn!(agent = %id, error, "reading a continued chat's history");
         }
-        // A continued agent's first spec names the chat it copies.
-        let continued = tokio::task::spawn_blocking(move || {
-            dirs.iter()
-                .filter_map(|dir| std::fs::read(spec::path(dir, 1)).ok())
-                .filter_map(|bytes| prost::Message::decode(bytes.as_slice()).ok())
-                .filter_map(|spec: wire::AgentSpec| spec.fork)
-                .filter(|fork| fork.outside)
-                .map(|fork| fork.session)
-                .collect::<Vec<_>>()
-        })
-        .await
-        .map_err(|error| RegistryError::Core(error.to_string()))?;
-        owned.extend(continued);
-        owned.remove("");
-        Ok(owned)
+        if let Err(error) = self.ingest(id).await {
+            tracing::warn!(agent = %id, %error, "filing a continued chat's history");
+        }
     }
 
-    /// Chats a person had outside amux on this host, newest first, at most
-    /// `limit` (capped), in `folder` or under it when one is named.
-    pub async fn outside_chats(
-        &self,
-        folder: &str,
-        limit: usize,
-    ) -> Result<Vec<crate::outside::OutsideChat>, RegistryError> {
+    /// Counts the recent chats started outside amux, by repository, in the
+    /// background: setup's "Bring in 7 recent chats".
+    pub(crate) fn look_for_recent_chats(self: &Arc<Self>) {
         let Some(home) = self.home().map(Path::to_owned) else {
-            return Ok(Vec::new());
+            return;
         };
-        let folders = match folder {
-            "" => Vec::new(),
-            typed => vec![PathBuf::from(this_hosts_folder(typed, Some(&home))?)],
-        };
-        let owned = self.owned_sessions().await?;
-        let limit = match limit {
-            0 => crate::outside::LIST_LIMIT,
-            limit => limit.min(crate::outside::LIST_LIMIT),
-        };
+        let runtime = Arc::downgrade(self);
         tokio::task::spawn_blocking(move || {
-            crate::outside::outside_chats(
-                &home,
-                &owned,
-                crate::outside::Query {
-                    folders: &folders,
-                    limit,
-                    ..Default::default()
-                },
-            )
-        })
-        .await
-        .map_err(|error| RegistryError::Core(error.to_string()))
-    }
-
-    /// Looks for recent chats started outside amux in the background, for
-    /// setup's "Bring in your recent chats" line: names the agents found,
-    /// at most [`crate::outside::IMPORT_LIMIT`] of the chats within
-    /// [`crate::outside::IMPORT_WITHIN`], in any folder.
-    pub(crate) fn look_for_outside_chats(self: &Arc<Self>) {
-        let me = Arc::downgrade(self);
-        tokio::spawn(async move {
-            let Some(runtime) = me.upgrade() else { return };
-            let Ok(chats) = runtime.recent_outside_chats(Vec::new()).await else {
-                return;
-            };
-            let mut agents: Vec<String> = Vec::new();
-            for chat in chats {
-                let name = match chat.provider.as_str() {
-                    wire::agents::CLAUDE => "Claude Code",
-                    provider => wire::agents::name_or_id(provider),
-                };
-                if !agents.iter().any(|known| known == name) {
-                    agents.push(name.to_owned());
-                }
+            let chats = crate::outside::recent(&home, std::time::SystemTime::now());
+            let counts = crate::outside::by_repository(&chats);
+            if let Some(runtime) = runtime.upgrade() {
+                runtime.onboarding.found(runtime.profile, counts);
             }
-            runtime.onboarding.found(runtime.profile, agents);
         });
-    }
-
-    /// The chats setup brings in: the newest few within two weeks, in
-    /// `folders` or under them (any when none).
-    async fn recent_outside_chats(
-        &self,
-        folders: Vec<PathBuf>,
-    ) -> Result<Vec<crate::outside::OutsideChat>, RegistryError> {
-        let Some(home) = self.home().map(Path::to_owned) else {
-            return Ok(Vec::new());
-        };
-        let owned = self.owned_sessions().await?;
-        let since = std::time::SystemTime::now()
-            .checked_sub(crate::outside::IMPORT_WITHIN)
-            .and_then(|since| since.duration_since(std::time::UNIX_EPOCH).ok())
-            .and_then(|since| u64::try_from(since.as_millis()).ok());
-        tokio::task::spawn_blocking(move || {
-            crate::outside::outside_chats(
-                &home,
-                &owned,
-                crate::outside::Query {
-                    folders: &folders,
-                    since_ms: since,
-                    limit: crate::outside::IMPORT_LIMIT,
-                    ..Default::default()
-                },
-            )
-        })
-        .await
-        .map_err(|error| RegistryError::Core(error.to_string()))
     }
 
     /// Brings in the most recent chats started outside amux in the
     /// repositories the person kept, each as a stopped agent that continues
     /// a copy once written to. Run once, when setup's Repositories step is
-    /// done with the box ticked; one that fails is logged and skipped.
+    /// confirmed with the box ticked; one that fails is logged and skipped.
     pub(crate) async fn bring_in_recent_chats(self: Arc<Self>) {
-        let folders: Vec<PathBuf> = self
-            .launch()
-            .repositories
-            .iter()
-            .filter_map(|folder| crate::plain_paths::canonical(folder).ok())
-            .collect();
-        if folders.is_empty() {
+        let Some(home) = self.home().map(Path::to_owned) else {
             return;
-        }
-        let chats = match self.recent_outside_chats(folders).await {
-            Ok(chats) => chats,
-            Err(error) => {
-                tracing::warn!(%error, "looking for recent chats to bring in");
-                return;
-            }
         };
+        let kept = self.launch().repositories;
+        let chats = tokio::task::spawn_blocking(move || {
+            let kept: HashSet<PathBuf> = kept
+                .iter()
+                .filter_map(|folder| crate::plain_paths::canonical(folder).ok())
+                .collect();
+            crate::outside::recent(&home, std::time::SystemTime::now())
+                .into_iter()
+                .filter(|chat| kept.contains(&chat.repository()))
+                .take(crate::outside::IMPORT_LIMIT)
+                .map(|chat| (crate::outside::title(&home, &chat), chat))
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
         let person = crate::api::Caller::person_here(analytics::Client::Other);
-        for chat in chats {
+        for (title, chat) in chats {
+            let since = chat.last_active.duration_since(std::time::UNIX_EPOCH);
+            let waiting = daemon_core::Waiting {
+                since_ms: since
+                    .ok()
+                    .and_then(|since| i64::try_from(since.as_millis()).ok())
+                    .unwrap_or_else(|| self.clock_now()),
+                title: Some(title).filter(|title| !title.is_empty()),
+            };
+            let session = chat.session;
             let request = wire::CreateAgentRequest {
-                provider: chat.provider.clone(),
-                folder: chat.folder.clone(),
-                continue_from: Some(wire::ContinueFrom {
-                    session: chat.session.clone(),
-                    folder: chat.folder.clone(),
-                    when_written_to: true,
-                    last_active_ms: chat.last_active_ms,
-                    title: chat.title.clone(),
-                }),
+                provider: chat.provider.to_owned(),
+                folder: chat.folder.to_string_lossy().into_owned(),
+                continue_from: Some(ContinueFrom::Session(session.clone())),
                 ..Default::default()
             };
-            if let Err(error) = self.create(request, &person).await {
-                tracing::warn!(%error, session = chat.session, "bringing in a recent chat");
+            if let Err(error) = self.make(request, &person, Some(waiting)).await {
+                tracing::warn!(%error, session, "bringing in a recent chat");
             }
         }
     }
 
-    /// The conversation a person's continued agent copies, and how its row
-    /// waits when it is to wait for its first message. Refused for a
-    /// provider that cannot fork and for a chat one of this host's agents
-    /// already has.
+    /// The conversation a person's continued agent copies. Claude and Codex
+    /// fork any chat; an ACP agent only when it offers `session/fork`, which
+    /// its process says as it starts, so one that cannot refuses it there.
     async fn continued(
         &self,
         provider: &str,
-        kind: Kind,
         folder: &str,
-        from: wire::ContinueFrom,
-    ) -> Result<(wire::ForkFrom, Option<daemon_core::Waiting>), RegistryError> {
-        let name = wire::agents::name_or_id(provider).to_owned();
-        if from.session.trim().is_empty() {
-            return Err(RegistryError::Continue(
-                "continuing a chat names its session".to_owned(),
-            ));
-        }
-        // Claude and Codex fork any chat; an ACP agent only when it offers
-        // session/fork, which its process says as it starts, so one that
-        // cannot refuses the fork there.
-        if !matches!(kind, Kind::Claude | Kind::Codex | Kind::Acp) {
-            return Err(RegistryError::Continue(format!(
-                "{name} cannot continue a chat as a copy"
-            )));
-        }
-        if self.owned_sessions().await?.contains(&from.session) {
-            return Err(RegistryError::Continue(format!(
-                "that {name} chat is already one of this device's agents: open it there"
-            )));
-        }
-        let chat_folder = match from.folder.as_str() {
-            "" => folder.to_owned(),
-            typed => this_hosts_folder(typed, std::env::home_dir().as_deref())?,
+        chat: ContinueFrom,
+    ) -> Result<wire::ForkFrom, RegistryError> {
+        let session = match chat {
+            ContinueFrom::Session(session) if session.trim().is_empty() => {
+                return Err(RegistryError::Continue(
+                    "continuing a chat names its session".to_owned(),
+                ));
+            }
+            ContinueFrom::Session(session) => session,
+            ContinueFrom::NewestSession(_) => {
+                let home = self.home().map(Path::to_owned);
+                let (of, within) = (provider.to_owned(), PathBuf::from(folder));
+                tokio::task::spawn_blocking(move || crate::outside::newest_in(&home?, &of, &within))
+                    .await
+                    .ok()
+                    .flatten()
+                    .ok_or_else(|| {
+                        RegistryError::Continue(format!(
+                            "no {} chat from outside amux to continue in {folder}",
+                            wire::agents::name_or_id(provider)
+                        ))
+                    })?
+            }
         };
-        let waiting = from.when_written_to.then(|| daemon_core::Waiting {
-            since_ms: i64::try_from(from.last_active_ms).unwrap_or(i64::MAX),
-            title: Some(from.title.clone()).filter(|title| !title.is_empty()),
-        });
-        Ok((
-            wire::ForkFrom {
-                session: from.session,
-                folder: chat_folder,
-                outside: true,
-            },
-            waiting,
-        ))
+        Ok(wire::ForkFrom {
+            session,
+            folder: folder.to_owned(),
+            outside: true,
+        })
     }
 
     /// An agent's unsent draft, as this machine's clients last saved it.

@@ -527,7 +527,6 @@ final class PhoneDecisionsTests: XCTestCase {
         XCTAssertNotNil(opened, "a settled subagent's menu offers Un-settle")
         XCTAssertNotNil(try menuItem("Rename"), "a subagent's menu offers Rename")
         XCTAssertNil(try menuItem("Delete Agent"), "a subagent's menu offers Delete Agent")
-        XCTAssertNil(try menuItem("Copy Address"), "a subagent's menu offers its address")
         XCTAssertNil(try menuItem("Pin"), "a subagent's menu offers Pin")
     }
 
@@ -563,9 +562,9 @@ final class PhoneDecisionsTests: XCTestCase {
 
     // MARK: - Home and new agent
 
-    /// An idle agent whose only work is in the background says how many
-    /// jobs run there on its home row, as the terminal's row does.
-    func testAHomeRowCountsItsBackgroundJobs() async throws {
+    /// An idle agent with work in the background says on its home row what
+    /// it last said, not how many jobs run: those are its chat's business.
+    func testAHomeRowSaysTheAgentsLastWordsAndNoJobCount() async throws {
         let card = FleetCard(
             agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 9, count: 16)),
             name: "cx",
@@ -582,7 +581,7 @@ final class PhoneDecisionsTests: XCTestCase {
             phaseSinceMs: 0,
             host: "desk",
             hostReach: .online(.direct),
-            children: 0,
+            place: "src", placeAndDevice: "src",
             familyAttention: .idle,
             members: 1,
             descendants: 0,
@@ -595,7 +594,7 @@ final class PhoneDecisionsTests: XCTestCase {
         fleet.show(
             FleetView(
                 sections: [FleetSection(kind: .live, families: 1, foldedByDefault: false, rows: [
-                    FleetRow(card: card, depth: 0, expanded: false, secondLine: .lastSaid("Started the dev server."), loud: nil),
+                    FleetRow(card: card, secondLine: .lastSaid("Started the dev server."), memberAsks: false),
                 ])],
                 needYou: 0, working: 0),
             hosts: [])
@@ -604,8 +603,11 @@ final class PhoneDecisionsTests: XCTestCase {
         let row = try XCTUnwrap(
             probe.elements.first { $0.identifier.hasPrefix("home.row.") }, "the agent's row is not drawn")
         XCTAssertTrue(
-            (row.label ?? "").contains("2 background jobs · Started the dev server."),
-            "the row does not count its background jobs: \(row.label ?? "")")
+            (row.label ?? "").contains("Started the dev server."),
+            "the row does not say what the agent last said: \(row.label ?? "")")
+        XCTAssertFalse(
+            (row.label ?? "").contains("background"),
+            "the row counts its background jobs: \(row.label ?? "")")
     }
 
     /// A reopened app draws its home before its saved hosts are read; it must
@@ -650,8 +652,7 @@ final class PhoneDecisionsTests: XCTestCase {
         hosts.show([view(.offline(.plain))])
         let form = NewAgentStore()
         form.open(on: desk)
-        form.starts()
-        form.started(.failure(RuntimeFailure("desk cannot be reached")))
+        form.notStarted("desk cannot be reached")
         try host(NewAgent(model: form, hosts: hosts) { _ in })
         await spin()
         hosts.show([view(.online(.direct))])

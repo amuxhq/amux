@@ -603,8 +603,9 @@ fn choices(
 }
 
 /// The models a session's choices offer, each with the values of its
-/// thought-level option as its efforts.
-fn offered_models(choices: &[Choice]) -> Vec<OfferedModel> {
+/// thought-level option as its efforts; `default`, the model the agent's
+/// first session started on, is its own default.
+fn offered_models(choices: &[Choice], default: Option<&str>) -> Vec<OfferedModel> {
     let choice = |category| choices.iter().find(|choice| choice.category == category);
     let efforts: Vec<String> = choice(Category::Effort)
         .map(|choice| {
@@ -625,6 +626,7 @@ fn offered_models(choices: &[Choice]) -> Vec<OfferedModel> {
                     display_name: value.name.clone(),
                     description: value.description.clone(),
                     efforts: efforts.clone(),
+                    default: default == Some(value.value.as_str()),
                     ..Default::default()
                 })
                 .collect()
@@ -639,7 +641,13 @@ fn offered_models(choices: &[Choice]) -> Vec<OfferedModel> {
 /// permissions; every other is a mode. An agent that holds plan in the same
 /// mode as its permission (Antigravity) lists a mode that does not plan
 /// beside plan, which goes back to the permission it planned under.
-fn session_catalogue(agent: &str, choices: &[Choice], normal: Option<&str>) -> Catalogue {
+/// `default_model` is the model its sessions start on.
+fn session_catalogue(
+    agent: &str,
+    choices: &[Choice],
+    normal: Option<&str>,
+    default_model: Option<&str>,
+) -> Catalogue {
     let values = choices
         .iter()
         .find(|choice| choice.category == Category::Mode)
@@ -648,7 +656,7 @@ fn session_catalogue(agent: &str, choices: &[Choice], normal: Option<&str>) -> C
         .iter()
         .partition(|value| is_permission(agent, &value.value));
     Catalogue {
-        models: offered_models(choices),
+        models: offered_models(choices, default_model),
         permissions: permissions
             .into_iter()
             .map(|value| {
@@ -914,7 +922,7 @@ pub struct State {
     offers_changed: bool,
 }
 
-fn item_body(kind: acp_item::Kind) -> Vec<u8> {
+pub(crate) fn item_body(kind: acp_item::Kind) -> Vec<u8> {
     AcpItem { kind: Some(kind) }.encode_to_vec()
 }
 
@@ -1120,7 +1128,10 @@ impl State {
     }
 
     fn offered_models(&self) -> Vec<OfferedModel> {
-        offered_models(&self.choices)
+        offered_models(
+            &self.choices,
+            self.starting.get(&Category::Model).map(String::as_str),
+        )
     }
 
     fn catalogue(&self) -> Catalogue {
@@ -1133,6 +1144,7 @@ impl State {
                 &self.agent,
                 &self.choices,
                 self.starting.get(&Category::Mode).map(String::as_str),
+                self.starting.get(&Category::Model).map(String::as_str),
             )
         }
     }
@@ -1660,7 +1672,6 @@ impl State {
             wire::Boundary {
                 kind: kind as i32,
                 exit: (kind == wire::BoundaryKind::Exited).then_some(exit),
-                continued_from: String::new(),
             },
         );
     }
@@ -1704,11 +1715,6 @@ impl State {
     }
 
     fn draw_opening(&mut self, emit: &mut Emit) {
-        // A chat continued from outside amux draws where it came from
-        // first, once the copy is made.
-        if self.open_with.outside && self.start != opening::Start::Done {
-            return;
-        }
         if let Some(entry) = self.shared.opening_to_draw() {
             let kind = if self.incarnation > 1 {
                 wire::BoundaryKind::Resumed

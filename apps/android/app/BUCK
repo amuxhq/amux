@@ -113,7 +113,7 @@ DEBUG_DEPS = [
         target_compatible_with = LINUX_WORKERS,
         exec_compatible_with = LINUX_EXEC,
     )
-    for variant in ["main", "debug"]
+    for variant in ["main", "debug", "release"]
 ]
 
 android_build_config(
@@ -130,7 +130,7 @@ android_build_config(
         name = variant + "-lib",
         package = APP_ID,
         srcs = glob(["src/main/kotlin/**/*.kt", "src/{}/kotlin/**/*.kt".format(variant)]),
-        manifest = ":manifest-debug" if variant == "debug" else None,
+        manifest = ":manifest-" + variant,
         compose = True,
         serialization = True,
         deps = DEPS + (DEBUG_DEPS if variant == "debug" else []),

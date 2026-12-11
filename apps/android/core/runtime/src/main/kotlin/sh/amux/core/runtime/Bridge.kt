@@ -28,12 +28,13 @@ import sh.amux.appvalues.MachineSettings
 import sh.amux.uiview.NewAgentChoices
 import sh.amux.uiview.NewAgentPick
 import sh.amux.appvalues.OnboardingState
-import sh.amux.appvalues.OutsideChat
 import sh.amux.uiview.Overview
+import sh.amux.appvalues.PageFile
 import sh.amux.appvalues.PageOutcome
 import sh.amux.appvalues.PairingWindowView
 import sh.amux.uiview.PatchHunk
 import sh.amux.appvalues.PendingPair
+import sh.amux.appvalues.PreviewProxy
 import sh.amux.appvalues.ProfileView
 import sh.amux.appvalues.PurchaseSource
 import sh.amux.appvalues.ReportSent
@@ -43,8 +44,9 @@ import sh.amux.uiview.ReviewPage
 import sh.amux.appvalues.Roster
 import sh.amux.appvalues.SendOutcome
 import sh.amux.uiview.SettingsView
+import sh.amux.uiview.TypedAddress
 import sh.amux.appvalues.SignInOfferOutcome
-import sh.amux.appvalues.StartedAgent
+import sh.amux.appvalues.StartOutcome
 
 /** Why the embedded Rust library did not do what it was asked, in its own words. */
 class RuntimeFailure(val description: String) : Exception(description) {
@@ -136,6 +138,43 @@ object Bridge {
 
     fun subscriptionsPage(source: PurchaseSource): String? =
         sh.amux.bridge.subscriptionsPage(source = source)
+
+    // --- Previews ------------------------------------------------------------
+
+    /**
+     * The address a chat link opens at in the preview named [name] (a name
+     * under `.localhost`), when the link means the agent's machine; null
+     * for any other link.
+     */
+    fun previewLink(url: String, name: String): String? =
+        sh.amux.bridge.previewLink(url = url, name = name)
+
+    /** What a person typed into a preview's address field: open it there, or in the system's browser; null for nothing. */
+    fun typedAddress(typed: String, name: String): TypedAddress? =
+        sh.amux.bridge.typedAddress(typed = typed, name = name)
+
+    /** A preview's address as its address field shows it: the workspace's name read as `localhost`. */
+    fun shownAddress(url: String, name: String): String =
+        sh.amux.bridge.shownAddress(url = url, name = name)
+
+    /** The address an `.html` file at [path], absolute on the agent's device, opens at under [base]. */
+    fun pageUrl(base: String, path: String): String =
+        sh.amux.bridge.pageUrl(base = base, path = path)
+
+    /** The absolute path on the agent's device a page's request names, from its URL's path. */
+    fun pagePath(urlPath: String): String? =
+        sh.amux.bridge.pagePath(urlPath = urlPath)
+
+    /** Whether any preview has a connection open. */
+    fun previewsLive(): Boolean = sh.amux.bridge.previewsLive()
+
+    /** Whether a file link opens as a page rather than as source: an `.html` file with no line named. */
+    fun opensAsPage(link: sh.amux.uiview.FileLink): Boolean =
+        sh.amux.bridge.opensAsPage(link = link)
+
+    /** [path], as an agent started in [folder] wrote it, as its device reads it. */
+    fun filePath(folder: String, path: String): String =
+        sh.amux.uiview.filePath(folder = folder, path = path)
 
     // --- Typed ActResult extractors ----------------------------------------
 
@@ -230,7 +269,7 @@ object Bridge {
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }
 
-    internal fun expectStarted(result: ActResult): Result<StartedAgent> = when (result) {
+    internal fun expectStarted(result: ActResult): Result<StartOutcome> = when (result) {
         is ActResult.Started -> Result.success(result.v1)
         is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
@@ -238,12 +277,6 @@ object Bridge {
 
     internal fun expectDirectories(result: ActResult): Result<Directories> = when (result) {
         is ActResult.Directories -> Result.success(result.v1)
-        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
-        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
-    }
-
-    internal fun expectOutsideChats(result: ActResult): Result<List<OutsideChat>> = when (result) {
-        is ActResult.OutsideChats -> Result.success(result.v1)
         is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }
@@ -298,6 +331,18 @@ object Bridge {
 
     internal fun expectOverview(result: ActResult): Result<Overview> = when (result) {
         is ActResult.Overview -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectPreview(result: ActResult): Result<PreviewProxy> = when (result) {
+        is ActResult.Preview -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectPageFile(result: ActResult): Result<PageFile> = when (result) {
+        is ActResult.PageFile -> Result.success(result.v1)
         is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }

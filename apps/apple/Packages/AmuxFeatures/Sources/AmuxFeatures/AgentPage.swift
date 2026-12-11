@@ -7,14 +7,14 @@ import SwiftUI
 /// name and where it runs, then everything around the chat, each in a
 /// section of its own: its task list, the agents it started (each opening
 /// its chat) and the one that started it, the background jobs, the changed
-/// files by folder for the chosen comparison, the tool servers that failed,
+/// files by folder, the tool servers that failed,
 /// the usage windows near a limit and the context near its end. A section
 /// is one more entry in `body`.
 ///
 /// Opened by tapping the chat's title, from its menu, by swiping in from the
 /// screen's right edge or by dragging the grip at the chat's edge. It asks
-/// for the changed files while it is on screen, and again when the
-/// comparison or the agent's totals move.
+/// for the changed files while it is on screen, and again when the agent's
+/// totals move.
 public struct AgentPage: View {
     @Environment(\.design) private var design
     let model: ChatModel
@@ -24,7 +24,7 @@ public struct AgentPage: View {
     let family: FamilyHeader?
     /// Opens another agent's chat.
     let open: (AgentKey) -> Void
-    /// The review page for the chosen comparison.
+    /// The review page.
     let review: () -> Void
     /// The background job the person asked to stop, while they confirm.
     @State private var stopping: JobRow?
@@ -157,10 +157,9 @@ public struct AgentPage: View {
                 if let branch = subject.branch, !branch.isEmpty {
                     fact(String(localized: "Branch"), branch, identifier: "chat.overview.branch")
                 }
-                fact(String(localized: "Address"), subject.address)
             }
         }
-        .identified("chat.place", label: subject.address)
+        .identified("chat.place", label: subject.name)
     }
 
     private func fact(_ label: String, _ value: String, identifier: String? = nil) -> some View {
@@ -288,26 +287,13 @@ public struct AgentPage: View {
 
     @ViewBuilder
     private func changes(_ changes: Changes?) -> some View {
-        let comparisons = model.comparisons
         let totals = model.changes
         VStack(alignment: .leading, spacing: 10) {
             SectionHead(
                 title: String(localized: "Changes"),
                 // What is listed, once it is; until then the totals the
                 // frame carries.
-                trailing: (changes?.totals ?? totals).map { ChatWords.files(Int($0.files)) })
-            if comparisons.count > 1 {
-                Picker(
-                    String(localized: "Compare"),
-                    selection: Binding(get: { model.comparison }, set: { model.compare($0) })
-                ) {
-                    ForEach(comparisons, id: \.self) { comparison in
-                        Text(ChatWords.comparison(comparison, base: model.listedBase)).tag(comparison)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .identified("chat.overview.comparison", value: model.comparison.rawValue)
-            }
+                trailing: changes.map(ChatWords.changes) ?? totals.map { ChatWords.files(Int($0.files)) })
             if let changes, changes.totals.files > 0 {
                 ForEach(Array(changes.folders.enumerated()), id: \.offset) { _, folder in
                     self.folder(folder)

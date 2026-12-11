@@ -81,4 +81,11 @@ public enum RegisteredLeaves: String, CaseIterable, Sendable {
     /// wrapped line above the one it opens on. The leaf is one text view
     /// that lays out what it shows and draws its own line numbers.
     case fileLines
+    /// Built on an argument rather than a measurement: SwiftUI's Quick Look
+    /// modifier covers the screen and goes away only by its Done button,
+    /// because the system lets a preview be swiped down only when it knows
+    /// the view the preview grew from, and the modifier never says. The leaf
+    /// is the system's preview controller on a sheet, whose swipe down puts
+    /// it away, with its zoom, share and markup intact.
+    case attachmentPreview
 }

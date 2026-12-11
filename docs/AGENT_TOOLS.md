@@ -680,9 +680,9 @@ soon as the child's host sees the stop, since the parent check and the child's
 row are written together. [The protocol](PROTOCOL.md#the-family-rule) gives
 the rule's exact terms.
 
-**In the clients.** The fleet groups each family under its head and ranks it
-by its loudest member (`ui_view::fleet_view`); a family can be expanded to
-show its children, and a chat shows its family in a header. `amux ls` lists
+**In the clients.** The fleet lists each family's head only and ranks it by
+its loudest member (`ui_view::fleet_view`); its children are reached from the
+head's chat, which shows its family in a header. `amux ls` lists
 children beneath their parents. A child's question to its person is answered
 in the child's own chat.
 

@@ -476,7 +476,13 @@ fn leave_and_recover(journey: &mut TerminalJourney) -> Proved {
         "the chat live again after the restart",
     )?;
     journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(&pane, &[third])?;
+    // The turn ends a moment after its reply shows: the frame waits for
+    // both, or it can catch the turn still working.
+    journey.wait(
+        &pane,
+        |frame| at_rest(frame, &[third]),
+        "the turn after the restart",
+    )?;
     let after = journey.wait_chat(
         "desk",
         "keeper",
@@ -2202,7 +2208,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         &pane,
         &[
             "Welcome to amux",
-            "This device is called desk.",
+            "Your phone will see it as desk",
             "Send a report automatically when something goes wrong",
             "enter continue",
         ],
@@ -2250,10 +2256,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     journey.type_text(&asking, &pin)?;
     journey.keys(&asking, &["Enter"])?;
     journey.wait_terms(&asking, &["Paired with desk", "AMUX_EXIT_0"])?;
-    let keep = journey.wait_terms(
-        &pane,
-        &["So your phone reaches desk", "Paired with laptop ✓"],
-    )?;
+    let keep = journey.wait_terms(&pane, &["Keep desk ready", "✓ Paired with laptop"])?;
     if keep.contains("Start amux when you log in") {
         return Err(format!(
             "a desk with no supervisor offered to start at login:\n{keep}"
@@ -2380,6 +2383,8 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
                 && frame.contains("Started from laptop")
                 && super::terminal::selected_row(frame, "first-agent")
                 && frame.contains("Finish setting up (1)")
+                // An agent counts as working until it has started.
+                && !frame.contains("1 working")
         },
         "home with the first agent selected, saying where it was started from",
     )?;
@@ -2425,7 +2430,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     Ok(vec![
         "a first `amux` opened setting up on Welcome, before home; reports were ticked there".to_owned(),
         format!("pairing showed a code ({code_rows} rows) beside the PIN"),
-        "the six digits it showed paired the laptop, and it said `Paired with laptop ✓`".to_owned(),
+        "the six digits it showed paired the laptop, and it said `✓ Paired with laptop`".to_owned(),
         format!("signing in opened the browser at the approval page for {code}; approved, the laptop was offered the account and signed in as jordan@example.com"),
         "quit at repositories, the next `amux` resumed past the steps done".to_owned(),
         "the repository Claude Code ran in was offered ticked and kept beside a typed folder".to_owned(),
@@ -2536,22 +2541,20 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
     )?;
     journey.frame(&pane, "subagent-chat")?;
 
-    // Home lists the two still live under the lead, by what each was
-    // asked; the finished ones are settled, as any finished child is.
+    // Home lists the lead alone, needing the person for the subagent that
+    // asks, whose question its line carries; the subagents are reached
+    // from the lead's chat, never listed.
     journey.home(&pane)?;
-    journey.select_agent(&pane, "lead")?;
-    journey.keys(&pane, &["Right"])?;
     let fleet = journey.wait_terms(
         &pane,
-        &[
-            RETENTION,
-            "wants to run du -sh ~/.local/share/amux/journal",
-            MIGRATIONS,
-        ],
+        &["lead", "wants to run du -sh ~/.local/share/amux/journal"],
     )?;
-    // A subagent's own job is the subagent: its row counts none.
-    if fleet.contains("background job") {
-        return Err(format!("home counts a subagent's own job:\n{fleet}"));
+    if [SURVEY, RETENTION, MIGRATIONS, FIXTURES]
+        .iter()
+        .any(|title| fleet.contains(title))
+        || fleet.contains("background job")
+    {
+        return Err(format!("home lists the lead's subagents:\n{fleet}"));
     }
     journey.frame(&pane, "fleet")?;
 
@@ -2635,7 +2638,7 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
         "the lead's earlier turn stayed in view while four subagents worked",
         "the four calls folded into one row reading 1 running, 1 waiting on you and 2 done, and opened to each call's own state",
         "a click on a call opened its subagent's chat, with its own prompt, steps and answer and a composer taking no messages",
-        "home listed the live subagents under the lead by their titles, counting no job of their own",
+        "home listed the lead alone, its line carrying the asking subagent's command and naming no subagent",
         "the asking subagent's call read waiting on you, and its permission answered in its own chat reached Claude once, allowing its command",
         "Stop in another subagent's chat asked first, then reached Claude as a stop of that subagent's task alone, and its group row ended reading 1 stopped",
     ]);

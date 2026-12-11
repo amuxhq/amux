@@ -464,7 +464,7 @@ The runtime's interface is `store::Sqlite`, in
 | `rewind_cursor`, `record_host_generation`, `host_generation` | Power-loss recovery on this host; the generation a peer last reported |
 | `trusted_hosts`, `put_trusted_host`, `remove_trusted_host` | Paired hosts; a removal forgets the host's generation too |
 | `draft`, `put_draft`, `delete_draft` | The unsent draft for an agent, as the client encoded it |
-| `record_recent_directory`, `recent_directories` | The folders agents were started in, newest first, the 200 most recent kept |
+| `record_recent_directory`, `remove_recent_directory`, `recent_directories` | The folders agents were started in, newest first, the 200 most recent kept, and those their person took off the list |
 | `put_delivery`, `deliveries`, `remove_delivery` | Completion reports a child owes its parent on another host |
 | `turn` | One turn's row |
 | `notifications`, `remove_notifications`, `remove_notification` | Pushes owed for an agent's attention |
@@ -576,7 +576,7 @@ The rest:
 | `hosts` | One row per peer host: the generation its inventory last reported, for the host entry this machine publishes. |
 | `trusted_hosts` | One row per paired host: its pinned key, name, when it was paired, whether it is on the account, what it last said of itself (signed in, platform), its SSH target, the addresses it last answered at and the addresses it listed with their sources (both JSON). Pairing, unpairing and a rollback commit synced; the rest are ordinary commits. |
 | `drafts` | This machine's clients' unsent draft per agent, an encoded `amux.v1.Draft`. Deleted when it is emptied and when the agent goes. |
-| `recent_directories` | The directories agents were started in, with when each was last used: the 200 newest are kept, and a directory stays after the agents that ran there are deleted. |
+| `recent_directories` | The directories agents were started in, with when each was last used: the 200 newest are kept, and a directory stays after the agents that ran there are deleted. One its person took off the list is kept, marked `removed`, until an agent starts there again, so the same folder found in Claude Code's and Codex's own sessions stays off too. |
 | `accounts` | The provider accounts this host knows: who each is and its limits as last stated, window by window, with `current` on the one the provider is signed in to here. |
 | `activity` | What this host's own agents used, one row per quarter of an hour, agent, account and model: tokens by how they were read and written, the time their turns worked, and the cost where the provider said one. A quarter of an hour, because every time zone's hours and days start on one. Filed from a step's `usage` in the transaction that commits the step and moves `ingest_cursor`, so whatever stops the daemon, each step counts once. |
 | `activity_agents` | The agents activity is filed under, as they were last known (provider, name, repository). They outlive their rows in `agents`, so what a deleted agent used still has a name. |

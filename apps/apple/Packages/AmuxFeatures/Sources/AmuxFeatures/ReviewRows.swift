@@ -152,9 +152,12 @@ struct ReviewCodeLineRow: View {
             Text(verbatim: mark)
                 .foregroundStyle(markColor)
                 .frame(width: marks, alignment: .leading)
+            // One line each, cut where the screen ends: the phone's review
+            // is for glancing through, and wrapped code read as new lines.
             Text(words)
+                .lineLimit(1)
+                .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .designFont(.monoSmall, design)
         .padding(.leading, 4)

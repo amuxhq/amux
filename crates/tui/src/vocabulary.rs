@@ -931,8 +931,8 @@ impl HomeScene {
 pub fn authored_home() -> HomeScene {
     use std::collections::HashMap;
 
-    use ui_state::{Activity, ActivityKind, Connection, FleetMsg, FleetState};
-    use ui_view::{ActivityLine, SessionLine};
+    use ui_state::{Connection, FleetMsg, FleetState};
+    use ui_view::{LastStep, SessionLine};
     use wire::inventory_event::Of;
     use wire::trusted::Reach;
     use wire::{Kind, Lifecycle, Phase, Said, Wants};
@@ -989,17 +989,11 @@ pub fn authored_home() -> HomeScene {
     };
     let line = |ask: Option<Said>, step: Option<&str>, said: Option<&str>| SessionLine {
         said: ask,
-        step: step.map(|step| ActivityLine {
-            activity: Activity {
-                kind: ActivityKind::Running { key: "call".into() },
-                since_ms: NOW,
-                turn_since_ms: NOW,
-            },
-            step: Some(step.to_owned()),
-            subagents: None,
+        step: step.map(|step| LastStep {
+            words: step.to_owned(),
+            code: true,
         }),
         last_said: said.map(str::to_owned),
-        opens: Vec::new(),
     };
     #[allow(clippy::type_complexity)]
     let agents: [(
@@ -3026,14 +3020,14 @@ impl ChatScene {
     }
 }
 
-/// Chats with something open beside them: the overview on the changes
-/// uncommitted, and a file; and one stopped at its account's limit.
+/// Chats with something open beside them: the overview on what the agent has
+/// changed, and a file; and one stopped at its account's limit.
 pub fn surroundings() -> Vec<(&'static str, &'static str, ChatScene)> {
     around_a_chat().0
 }
 
 /// A Claude chat with the overview open on everything at once: its
-/// background jobs and the uncommitted files by folder.
+/// background jobs and the changed files by folder.
 pub fn chat_overview() -> ChatScene {
     around_a_chat().1
 }
@@ -3074,8 +3068,8 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
         checkout: None,
         branch: Some("overview-files".into()),
         base_branch: Some("main".into()),
-        uncommitted: Some(totals(4, 42, 7)),
-        on_branch: Some(totals(6, 120, 30)),
+        uncommitted: Some(totals(1, 1, 0)),
+        on_branch: Some(totals(4, 42, 7)),
     };
     use wire::FileStatus::{Changed, Created};
     use wire::{ChangedFile, FileStatus, GetChangesResponse};
@@ -3087,7 +3081,8 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
         language: "rust".into(),
         ..Default::default()
     };
-    let uncommitted = GetChangesResponse {
+    let changed = GetChangesResponse {
+        base_branch: "main".into(),
         files: vec![
             file("crates/ui-view/src/overview.rs", 30, 4, Changed),
             file("README.md", 2, 0, Changed),
@@ -3234,14 +3229,14 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
             ..opus(wire::ClaudeSnapshot::default(), None)
         },
     );
-    let overview = scene(&changes, Some(&uncommitted));
+    let overview = scene(&changes, Some(&changed));
     let mut reading = scene(&changes, None);
     reading.view.file = Some(opened_file());
     let goldens = vec![
         (
-            "chat_changes_uncommitted",
-            "A chat counting uncommitted changes: the header's [Diff +42 −7] from the agent's row, and the overview open beside it with the two background jobs, each command with how long it has run, and the four changed files under their folders, root files first, each with its lines added and removed.",
-            scene(&changes, Some(&uncommitted)),
+            "chat_changes",
+            "A chat counting what its agent has changed since main: the header's [Diff +42 −7] from the agent's row, and the overview open beside it with the two background jobs, each command with how long it has run, and the four changed files under their folders, root files first, each with its lines added and removed.",
+            scene(&changes, Some(&changed)),
         ),
         (
             "chat_limit_reached",

@@ -20,6 +20,7 @@ mod server;
 mod setup;
 mod status;
 mod supervise;
+mod tunnels;
 // out of scope on Windows: tui, the terminal client; `amux` and `amux
 // attach` say so there (`no_terminal_client`).
 #[cfg(unix)]
@@ -201,6 +202,33 @@ enum Command {
     },
     /// List the paired devices and the devices found nearby.
     Devices,
+    /// Join stdin and stdout to a TCP port on a paired device's loopback,
+    /// for `ssh -o ProxyCommand='amux tunnel desk 22' desk`. Needs the
+    /// tunnels experiment on that device.
+    Tunnel {
+        /// The device, by name or id.
+        device: String,
+        /// The port on the device.
+        port: u16,
+    },
+    /// Forward a port on this machine to a port on a paired device's
+    /// loopback, or with --socks, run a SOCKS5 proxy that reaches every
+    /// port there. Needs the tunnels experiment on that device.
+    Forward {
+        /// The device, by name or id.
+        device: String,
+        /// The port on the device; not with --socks.
+        #[arg(required_unless_present = "socks", conflicts_with = "socks")]
+        port: Option<u16>,
+        /// The port on this machine: the device's port when it is free,
+        /// else one the system picks, when not given.
+        #[arg(long)]
+        local_port: Option<u16>,
+        /// Run a SOCKS5 proxy instead, for a browser told to proxy names
+        /// under .localhost through it.
+        #[arg(long)]
+        socks: bool,
+    },
     /// Unpair a paired device, by name or id.
     Unpair {
         host: String,
@@ -363,6 +391,9 @@ enum Internal {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Write the earlier turns of the chat an agent continues into its
+    /// journal, before any provider runs for it.
+    History { dir: PathBuf },
     /// Serve amux's tools over stdio to the agent in the directory.
     Mcp { dir: PathBuf },
     /// The far end of an SSH pairing, over stdin and stdout.
@@ -435,6 +466,9 @@ fn main() -> ExitCode {
                 agent::catalogue::redeem(&provider, &command, &reset, &out).clamp(0, 255) as u8,
             )
         }
+        Command::Internal {
+            command: Internal::History { dir },
+        } => ExitCode::from(agent::history::main(&dir).clamp(0, 255) as u8),
         Command::Daemon => {
             // SAFETY: no other thread exists yet.
             let pipe = unsafe { node::InheritedPipe::take() };
@@ -577,6 +611,26 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                 let selected = connect::profile(&config, profile).await?;
                 let client = connect::client_of(&selected).await?;
                 pairing::hosts(&client, pairing::on_free(&selected)).await
+            }
+            Command::Tunnel { device, port } => {
+                let selected = connect::profile(&config, profile).await?;
+                let client = connect::client_of(&selected).await?;
+                tunnels::tunnel(&client, &device, port).await
+            }
+            Command::Forward {
+                device,
+                port,
+                local_port,
+                socks,
+            } => {
+                let selected = connect::profile(&config, profile).await?;
+                let client = connect::client_of(&selected).await?;
+                match port {
+                    Some(port) if !socks => {
+                        tunnels::forward(&client, &device, port, local_port).await
+                    }
+                    _ => tunnels::socks(&client, &device, local_port).await,
+                }
             }
             Command::Unpair { host, force } => {
                 let selected = connect::profile(&config, profile).await?;
@@ -918,6 +972,8 @@ mod tests {
                 "dump",
                 "pair",
                 "devices",
+                "tunnel",
+                "forward",
                 "unpair",
                 "login",
                 "logout",
@@ -931,8 +987,8 @@ mod tests {
                 "help",
             ]
         );
-        // Every line here but `internal agent` and `internal catalogue` is
-        // run by something an earlier build wrote or a host at another
+        // Every line here but `internal agent`, `internal catalogue` and
+        // `internal history` is run by something an earlier build wrote or a host at another
         // version: a login item or service unit, a supervisor handing over to
         // the release it installed, a running agent's provider, a paired
         // host over SSH. Those lines keep parsing in every later build; a
@@ -952,6 +1008,7 @@ mod tests {
             &["amux", "daemon"],
             &["amux", "relay"],
             &["amux", "internal", "agent", "/dir"],
+            &["amux", "internal", "history", "/dir"],
             &["amux", "internal", "mcp", "/dir"],
             &["amux", "internal", "ssh-pair"],
             &["amux", "internal", "ssh-link", "--profile", "abc"],

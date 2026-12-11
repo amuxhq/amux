@@ -1,5 +1,6 @@
 import AmuxCore
 import AmuxMacScreens
+import AmuxPreview
 import AmuxValues
 import AmuxWords
 import AppKit
@@ -44,9 +45,9 @@ final class AppModel {
             // A note says why an agent opened; another agent makes it old.
             note = nil
             showChat(place.agent, leaving: oldValue.agent)
-            // Leaving the new-agent page leaves what was typed there; an
-            // agent on its way took its first message with it.
-            if place.agent != nil, starting?.starting != true { starting = nil }
+            // Leaving the new-agent page leaves what was typed there; what
+            // was sent comes back if its host refuses it (`returned`).
+            if place.agent != nil { starting = nil }
         }
     }
     /// The open agent's chat, while one is open.
@@ -61,6 +62,8 @@ final class AppModel {
     static let keptFeeds = 6
     /// The new-agent page's store, while the page is open.
     var starting: MacNewAgent?
+    /// A start its host refused, kept until the new-agent page opens with it.
+    @ObservationIgnored private var returned: RefusedStart?
     /// The installation's settings, as the daemon last answered them.
     private(set) var settings: MachineSettings?
     /// Setting up the open profile.
@@ -74,6 +77,14 @@ final class AppModel {
     private(set) var problem: String?
     /// A newer version of the app, staged and swapped in when the app quits.
     private(set) var update: AppUpdate?
+
+    /// The browser tabs open for any agent, by id: the place names them,
+    /// the model holds their pages.
+    private(set) var pages: [UUID: PreviewPage] = [:]
+    /// Whose chat each was opened from.
+    private var pageAgents: [UUID: AgentKey] = [:]
+    /// The open profile's previews: each workspace's web data and proxy.
+    private var previews: Previews? { stores?.previews }
 
     @ObservationIgnored private(set) var runtime: Runtime?
     @ObservationIgnored private var profile: Profile?
@@ -154,12 +165,14 @@ final class AppModel {
             now: stores.fleet.orderedAt)
     }
 
-    /// Moves the fleet's clock on every half minute, so a row's age counts
-    /// while the window shows it, and a limit that has reset since reads so.
+    /// Moves the fleet's clock on every second, so a row's age counts while
+    /// the window shows it: an age under a minute is spelled in seconds, and
+    /// a slower tick left it standing still. A limit that has reset since
+    /// reads so too.
     private func tickAges() {
         Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
+                try? await Task.sleep(for: .seconds(1))
                 guard let self else { return }
                 self.stores?.fleet.refreshOrder(now: Date())
                 self.stores?.usage.read()
@@ -190,6 +203,11 @@ final class AppModel {
         chat = nil
         feed = nil
         recent = []
+        returned = nil
+        starting = nil
+        for page in pages.values { page.close() }
+        pages = [:]
+        pageAgents = [:]
         stores?.closeChats()
         stores?.attach(nil)
         stores = nil
@@ -244,7 +262,11 @@ final class AppModel {
     private func moved(_ moved: Moved, in id: String) {
         guard selected == id else { return }
         switch moved {
-        case .fleet, .chat: stores?.moved(moved)
+        case .fleet:
+            stores?.moved(moved)
+            closeGonePages()
+        case .chat:
+            stores?.moved(moved)
         case .signInOffers(let offers):
             stores?.moved(moved)
             setup?.offersMoved(offers)
@@ -306,6 +328,8 @@ final class AppModel {
     /// session stays open a while, so going back to it is instant.
     private func showChat(_ agent: AgentKey?, leaving old: AgentKey?) {
         if let old { stores?.leave(old) }
+        // A kept chat must not come back with its attachment preview open.
+        chat?.previewed = nil
         chat = nil
         feed = nil
         guard let agent, let stores else { return }
@@ -323,6 +347,8 @@ final class AppModel {
             if recent.count > Self.keptFeeds { recent.removeFirst(recent.count - Self.keptFeeds) }
             chat = entry.chat
             feed = entry.feed
+            // A chat drawn anew has no file open.
+            if entry.chat.file == nil { place.close(.file) }
         } catch {
             problem = error.description
         }
@@ -346,7 +372,7 @@ final class AppModel {
         guard let card = profile?.card(agent) else {
             return nil
         }
-        return FleetRow(card: card, depth: 1, expanded: false, secondLine: .blank, loud: nil)
+        return FleetRow(card: card, secondLine: .blank, memberAsks: false)
     }
 
     /// The head of the family an agent is in: its eldest ancestor this Mac
@@ -369,20 +395,115 @@ final class AppModel {
     }
 
     /// Readies the new-agent page's store, once per visit: its host's
-    /// folders and offers are asked for as it opens.
+    /// folders and offers are asked for as it opens. After a refused start it
+    /// opens as that was sent, with why.
     func prepareNewAgent() {
         guard starting == nil, let stores else { return }
         stores.startNewAgent(on: stores.hosts.local?.id)
-        starting = MacNewAgent(stores: stores)
+        let page = MacNewAgent(stores: stores)
+        // Its agent's chat opens as it is sent, the first message drawn as
+        // sent while the host makes the agent.
+        page.sent = { [weak self] in self?.openChat($0) }
+        if let refused = returned {
+            returned = nil
+            stores.bringBack(refused)
+            page.bringBack(refused.asked)
+        }
+        starting = page
     }
 
-    /// Whether the tool window shows for the agent open now: a provider
-    /// subagent has no changes of its own, and shows it only for a file.
-    var toolsShown: Bool { place.showsTools(native: native, file: chat?.file != nil) }
+    /// Whether the agent open now has tools to show.
+    var offersTools: Bool {
+        guard let agent = place.agent, let row = row(agent) else { return false }
+        return place.offersTools(native: row.native, previews: previewDevice(agent) != nil)
+    }
 
-    var shownTool: Tool { place.shownTool(native: native, file: chat?.file != nil) }
+    // MARK: - Previews
 
-    private var native: Bool { place.agent.flatMap { row($0) }?.native == true }
+    /// The device the agent's pages are previewed on, when they can be.
+    func previewDevice(_ agent: AgentKey) -> String? { previews?.target(agent)?.device }
+
+    /// Opens a web link from the agent's chat: in a browser tab when it
+    /// means the agent's machine, else in the system's browser.
+    func openWeb(_ url: URL, from agent: AgentKey) {
+        guard let page = previews?.page(for: agent, link: url.absoluteString) else {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        show(page, from: agent)
+    }
+
+    /// Opens a link as written in a browser tab, its host sent to the
+    /// agent's device.
+    func openAsPreview(_ url: URL, from agent: AgentKey) {
+        if let page = previews?.page(for: agent, asWritten: url) { show(page, from: agent) }
+    }
+
+    /// Opens a blank browser tab, to type a port or an address into.
+    func openBrowser(for agent: AgentKey) {
+        if let page = previews?.blankPage(for: agent) { show(page, from: agent) }
+    }
+
+    /// Opens an `.html` file the agent named as a page read from its
+    /// device, the files beside it loading with it.
+    func openPage(_ link: FileLink, from agent: AgentKey) async {
+        guard let chat, let row = row(agent) else { return }
+        let read = await chat.model.source.readFile(link)
+        // Another chat was opened while the file was read: its tab would
+        // open there.
+        guard place.agent == agent, self.chat === chat else { return }
+        guard case .success(let read) = read else {
+            // Unreadable: the File tab says why.
+            chat.open(file: link)
+            place.show(.file)
+            return
+        }
+        let device = PlaceNames.host(row.hostName)
+        guard let previews else { return }
+        let held = chat.model.source
+        let page = previews.page(file: read.path, name: read.name, agent: agent, device: device) { [weak self] in
+            // The chat open now, since the session this one began on closes
+            // some time after the person leaves it.
+            guard let self, self.place.agent == agent, let chat = self.chat else { return held }
+            return chat.model.source
+        }
+        show(page, from: agent)
+    }
+
+    func closeBrowser(_ id: UUID) {
+        drop(id)
+        place.close(.browser(id))
+    }
+
+    private func drop(_ id: UUID) {
+        pages.removeValue(forKey: id)?.close()
+        pageAgents[id] = nil
+    }
+
+    /// Closes the pages of agents deleted since: no chat shows their tabs.
+    private func closeGonePages() {
+        guard stores?.fleet.loaded == true else { return }
+        for (id, agent) in pageAgents where row(agent) == nil { drop(id) }
+    }
+
+    /// What each of the open agent's browser tabs is called.
+    var browserTitles: [UUID: String] {
+        var titles: [UUID: String] = [:]
+        for case .browser(let id) in place.tabs {
+            guard let page = pages[id] else { continue }
+            titles[id] = page.blank ? "Browser"
+                : page.title.isEmpty ? (page.address.isEmpty ? page.label : page.address) : page.title
+        }
+        return titles
+    }
+
+    private func show(_ page: PreviewPage, from agent: AgentKey) {
+        let id = UUID()
+        page.openElsewhere = { [weak self] in self?.openWeb($0, from: agent) }
+        pages[id] = page
+        pageAgents[id] = agent
+        place.show(.browser(id))
+    }
 
     /// Opens an agent's chat from elsewhere: the host page, a relative on
     /// the card, or the new-agent page once its agent started.
@@ -391,16 +512,21 @@ final class AppModel {
         place.agent = agent
     }
 
-    /// The new-agent page's agent started: its chat opens, unless the person
-    /// has gone to another meanwhile. Its first message went with it; one
-    /// that did not go waits in its composer, which says why when it opens
-    /// here.
-    func started(_ agent: AgentKey) {
-        starting = nil
-        guard place.agent == nil else { return }
-        openChat(agent)
-        if let trouble = stores?.newAgent.trouble, let chat = try? stores?.chat(agent) {
-            chat.firstMessage(trouble)
+    /// The host did not make the agent: the person is back on the page it
+    /// was sent from, with what they wrote and why. One who went elsewhere
+    /// meanwhile, or is writing to the next agent, is told, and finds it on
+    /// the page when they next open it.
+    func startFailed(_ refused: RefusedStart) {
+        recent.removeAll { $0.agent == refused.agent }
+        returned = refused
+        if place.agent == refused.agent {
+            place.agent = nil
+            prepareNewAgent()
+        } else if place.agent == nil, starting?.message.isBlank == true {
+            starting = nil
+            prepareNewAgent()
+        } else {
+            note = "Could not start the agent: \(refused.reason)"
         }
     }
 

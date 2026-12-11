@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package amux.experimental;
+
+// The tunnels experiment, at version tunnels/1.
+//
+// amux.experimental holds the shapes of experiments: features shipped while
+// their shape still moves. It sits outside the buf module, so it keeps none
+// of amux.v1's promises: a message here may change or go in any release.
+
+// A byte stream between a person's client and a TCP port on a device's own
+// loopback, through the link to that device. A device service, answered by
+// the device a call names while it runs the experiment; anything else is
+// answered UNIMPLEMENTED. People only: an agent's call is refused.
+service Tunnels1 {
+  // One TCP connection. The first request opens the target; later ones
+  // carry bytes, which may be sent before `connected`. Ending the request
+  // stream is the opener's FIN; the target's FIN is `finished`; the call
+  // ends OK once both have. Cancelling resets the connection; a reset by
+  // the target ends the call ABORTED. Before `connected`:
+  // FAILED_PRECONDITION when nothing listens or the connect takes more than
+  // about 5 s, PERMISSION_DENIED for a target that is not this device or a
+  // caller that is an agent.
+  rpc Connect(stream TunnelConnectRequest) returns (stream TunnelConnectResponse);
+}
+
+message TunnelConnectRequest {
+  oneof of {
+    TunnelOpen open = 1;  // First, and only once.
+    bytes data = 2;       // At most 64 KiB.
+  }
+}
+
+message TunnelOpen {
+  // "localhost", any name under ".localhost", a loopback address, or a name
+  // that resolves only to loopback on the answering device.
+  string host = 1;
+  uint32 port = 2;
+}
+
+message TunnelConnectResponse {
+  oneof of {
+    TunnelConnected connected = 1;  // First, and only once.
+    bytes data = 2;                 // At most 64 KiB.
+    TunnelFinished finished = 3;    // The target finished its side.
+  }
+}
+
+message TunnelConnected {}
+
+message TunnelFinished {}
+
+// The device's inventory entry, as `HostEntry.experimental["tunnels/1"]`:
+// it answers Tunnels1. Absent while it does not, which is how a client
+// decides, without a call, whether to offer a preview of a page served
+// there.
+message TunnelHostEntry {}

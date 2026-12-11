@@ -52,6 +52,11 @@ struct Providers(#[serde(with = "codec::messages")] Vec<wire::ProviderOnHost>);
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Folders(#[serde(with = "codec::messages")] Vec<wire::Folder>);
 
+/// What a trusted host's experiments said on its own entry, as it said it:
+/// every entry, whether or not this build implements its version, since a
+/// client of this host may.
+type Experimental = wire::experimental::Map;
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HostSet {
     /// This host's entry as the driver describes it.
@@ -66,6 +71,9 @@ pub struct HostSet {
     folders: BTreeMap<HostId, Folders>,
     /// This host's provider accounts.
     pub(crate) accounts: crate::usage::Accounts,
+    /// What each trusted host's experiments said on its own entry.
+    #[serde(default)]
+    experimental: BTreeMap<HostId, Experimental>,
     /// The set as last published, by host id.
     #[serde(with = "codec::messages")]
     published: Vec<HostEntry>,
@@ -182,6 +190,14 @@ impl Daemon {
         }
     }
 
+    /// What a trusted host's experiments said on its own entry.
+    pub(crate) fn experiments_said(&mut self, host: HostId, said: Experimental) {
+        if self.host_set.experimental.get(&host) != Some(&said) {
+            self.host_set.experimental.insert(host, said);
+            self.touched.host_set = true;
+        }
+    }
+
     /// Recomputes the set, when the step moved anything it is made of, and
     /// tells every inventory stream what changed.
     pub(crate) fn publish_host_set(&mut self, out: &mut Vec<Output>) {
@@ -265,7 +281,12 @@ impl Daemon {
                         .get(&host)
                         .map(|folders| folders.0.clone())
                         .unwrap_or_default(),
-                    experimental: Default::default(),
+                    experimental: self
+                        .host_set
+                        .experimental
+                        .get(&host)
+                        .cloned()
+                        .unwrap_or_default(),
                 },
             );
         }

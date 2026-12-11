@@ -1413,15 +1413,16 @@ fn thinking(state: &SessionState, held: &Held, complete: bool) -> RowKind {
 /// passing over Claude's status items. Claude records one as each
 /// request goes out, and timing from it would leave out the time between
 /// the person's prompt or the last tool result and that request. None when
-/// there is no item before it.
+/// the window does not hold the item before it, as above a running turn's
+/// earlier work: timed from the nearest one held, the turn's prompt, a short
+/// thought read as hours.
 fn thinking_duration(state: &SessionState, held: &Held, complete: bool) -> Option<i64> {
     if !complete {
         return None;
     }
-    let before = state
-        .transcript()
-        .range(0..=held.item.order.saturating_sub(1))
+    let before = (0..held.item.order)
         .rev()
+        .map_while(|order| state.transcript().at(order))
         .find(|before| !is_status(before))?;
     Some(held.item.at_ms - before.item.at_ms).filter(|ms| *ms > 0)
 }
@@ -1457,8 +1458,7 @@ fn error(e: &wire::ApiError) -> (RowKind, Option<Decision>, bool) {
 }
 
 /// A boundary is drawn only where the chat above it no longer holds: a clear,
-/// after which the agent remembers none of it, and a lost daemon; and at the
-/// top of a chat continued from outside amux, naming where it came from. A start, a
+/// after which the agent remembers none of it, and a lost daemon. A start, a
 /// resume, a restart, a fork or an exit carries on the same conversation, and
 /// a rule across it for each said nothing the person acts on; how an exited
 /// agent ended is the composer's to say. A compaction is drawn from its own
@@ -1470,10 +1470,6 @@ fn boundary(state: &SessionState, b: &wire::Boundary) -> RowKind {
             cause: b.exit.as_ref().map_or_else(String::new, |exit| {
                 ui_state::exit_words(&state.provider_name(), exit)
             }),
-        },
-        BoundaryKind::Continued => RowKind::Boundary {
-            kind: b.kind(),
-            cause: b.continued_from.clone(),
         },
         BoundaryKind::Unspecified
         | BoundaryKind::Started

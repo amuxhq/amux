@@ -56,9 +56,9 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
     var facts: Overview?
     var offered: SettingsView?
     var changed: [SettingChange] = []
-    /// The comparisons the overview asked for its changed files, in order,
-    /// and the files it was told.
-    var listings: [Comparison] = []
+    /// How often the overview asked for its changed files, and the files it
+    /// was told.
+    var listings = 0
     var files: Changes?
     /// The window's cap while the reader follows, as the session keeps it.
     var cap = Int.max
@@ -409,8 +409,8 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
         return fileAnswer
     }
 
-    func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> {
-        listings.append(comparison)
+    func openOverview() async -> Result<Overview, RuntimeFailure> {
+        listings += 1
         var overview = facts ?? Overview(tasks: nil, jobs: [], failedServers: [], limitReached: nil, changes: nil)
         overview.changes = files
         facts = overview
@@ -508,7 +508,7 @@ private func frame(
         exit: nil,
         composer: ComposerView(mode: mode, activity: nil),
         controls: ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil),
-        git: nil,
+        changes: nil,
         context: nil,
         signIn: nil,
         connection: .live,
@@ -916,6 +916,16 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(model.draft, "Run the tests.")
     }
 
+    /// A new agent's chat has nothing to catch up on: what is written before
+    /// its host has made it goes behind the first message.
+    func testANewAgentsChatSendsBeforeItsHostHasMadeIt() async {
+        let source = FakeChat(rows: [], frame: frame(mode: .send, caughtUp: false))
+        let model = ChatModel(source: source)
+        model.draft = "And then the docs."
+        await model.send()?.value
+        XCTAssertEqual(source.sent.map(\.text), ["And then the docs."])
+    }
+
     func testAnExitedAgentResumesWithTheDraft() async {
         let source = FakeChat(rows: [], frame: frame(mode: .resume, phase: .exited(cause: .ended)))
         let model = ChatModel(source: source)
@@ -1103,6 +1113,21 @@ final class ChatModelTests: XCTestCase {
         let model = ChatModel(source: FakeChat(rows: [], frame: sending))
         XCTAssertEqual(model.landingInFeed.map(\.inputId), [[1]])
         XCTAssertEqual(model.landingInQueue.map(\.inputId), [[2]])
+    }
+
+    /// A new agent's chat holds no rows while its host makes the agent, only
+    /// its first message on its way: nothing is said to be loading over it.
+    func testAChatWithOnlyAMessageOnItsWayIsNotSaidToBeLoading() async throws {
+        var starting = frame()
+        starting.underway = [
+            SentPrompt(
+                inputId: [7], text: [.text(Markdown(words: "Fix the flaky test"))], lands: .feed,
+                underway: .sending(waiting: false))
+        ]
+        let model = ChatModel(source: FakeChat(rows: [], frame: starting), loadingHintAfter: .milliseconds(1))
+        let empty = ChatModel(source: FakeChat(rows: [], frame: frame()), loadingHintAfter: .milliseconds(1))
+        while !empty.loadingHint { try await Task.sleep(for: .milliseconds(1)) }
+        XCTAssertFalse(model.loadingHint)
     }
 
     func testAPickIsSentAndTheCurrentValueMovesOnlyWhenTheAgentReportsIt() async {
@@ -1344,18 +1369,6 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(model.notice, "a.png is not attached: desk stopped answering")
     }
 
-    /// A new agent's first message that did not plainly go waits in its
-    /// composer, kept there as the agent started; the chat says why.
-    func testANewAgentsFirstMessageThatDidNotGoSaysWhy() {
-        let model = ChatModel(source: FakeChat(rows: [], frame: frame()))
-        model.firstMessage(.notStored(name: "a.png", why: "desk stopped answering"))
-        XCTAssertEqual(model.notice, "a.png is not attached: desk stopped answering")
-        model.firstMessage(.rejected(Refusal(reason: .exited, detail: nil)))
-        XCTAssertTrue(model.notice?.hasPrefix("Not sent: ") == true, model.notice ?? "")
-        model.firstMessage(.notConfirmed)
-        XCTAssertEqual(model.notice, ChatModel.mayHaveReached)
-    }
-
     func testADraftIsTrimmedAtItsEndsAndBlankOnlyWithNothingInIt() {
         let log = DraftAttachment.text(name: "Pasted text", text: "a")
         XCTAssertEqual(
@@ -1593,42 +1606,23 @@ final class ChatModelTests: XCTestCase {
         XCTAssertNil(model.askDraft(onAsk: "ask:2"), "a new form starts empty")
     }
 
-    private func git(uncommitted: ChangeTotals?, onBranch: ChangeTotals?, base: String? = "main") -> Git {
-        Git(branch: "fix", baseBranch: base, uncommitted: uncommitted, onBranch: onBranch, checkout: nil)
-    }
-
-    func testTheHeaderCountsTheChosenComparisonFromTheFrame() async {
+    func testTheHeaderCountsTheChangesOfTheFrame() async {
         var current = frame()
-        current.git = git(
-            uncommitted: ChangeTotals(files: 3, added: 42, removed: 7),
-            onBranch: ChangeTotals(files: 6, added: 120, removed: 30))
         let source = FakeChat(rows: [row("a", 1)], frame: current)
+        XCTAssertNil(ChatModel(source: source).changes)
+        current.changes = ChangeTotals(files: 6, added: 120, removed: 30)
+        source.current = current
         let model = ChatModel(source: source)
-        XCTAssertEqual(model.comparison, .uncommitted)
-        XCTAssertEqual(model.changes, ChangeTotals(files: 3, added: 42, removed: 7))
-        XCTAssertEqual(model.comparisons, [.uncommitted, .onBranch])
-        model.compare(.onBranch)
         XCTAssertEqual(model.changes, ChangeTotals(files: 6, added: 120, removed: 30))
-        XCTAssertEqual(model.base, "main")
-        XCTAssertEqual(source.listings, [], "the totals come with the frame; no files are listed while the overview is not shown")
-    }
-
-    func testNothingToCountShowsNoTotalsAndNoBaseOffersOneComparison() {
-        var current = frame()
-        current.git = git(uncommitted: ChangeTotals(files: 0, added: 0, removed: 0), onBranch: nil, base: nil)
-        let model = ChatModel(source: FakeChat(rows: [row("a", 1)], frame: current))
-        XCTAssertNil(model.changes)
-        XCTAssertEqual(model.comparisons, [.uncommitted])
+        XCTAssertEqual(source.listings, 0, "the totals come with the frame; no files are listed while the overview is not shown")
     }
 
     func testTheOverviewListsTheChangedFilesWhileShownAndAgainWhenTheyMove() async {
         var current = frame()
-        current.git = git(
-            uncommitted: ChangeTotals(files: 1, added: 2, removed: 0),
-            onBranch: ChangeTotals(files: 2, added: 9, removed: 1))
+        current.changes = ChangeTotals(files: 1, added: 2, removed: 0)
         let source = FakeChat(rows: [row("a", 1)], frame: current)
         source.files = Changes(
-            base: nil,
+            base: "main",
             totals: ChangeTotals(files: 1, added: 2, removed: 0),
             folders: [Folder(path: "", files: [ChangedFile(
                 path: "README.md",
@@ -1642,39 +1636,29 @@ final class ChatModelTests: XCTestCase {
         let model = ChatModel(source: source)
         model.showOverview(true)
         await model.listing?.value
-        XCTAssertEqual(source.listings, [.uncommitted])
+        XCTAssertEqual(source.listings, 1)
         XCTAssertEqual(model.overview?.changes, source.files)
 
         // A wake that moves nothing asks nothing again.
         source.pending = ChatChanges(keys: [], reloaded: false, session: true)
         source.deliver(to: model)
         await model.listing?.value
-        XCTAssertEqual(source.listings, [.uncommitted])
+        XCTAssertEqual(source.listings, 1)
 
         // The turn ended with more changed: the totals moved.
-        source.current.git = git(
-            uncommitted: ChangeTotals(files: 2, added: 5, removed: 0),
-            onBranch: ChangeTotals(files: 2, added: 9, removed: 1))
+        source.current.changes = ChangeTotals(files: 2, added: 5, removed: 0)
         source.pending = ChatChanges(keys: [], reloaded: false, session: true)
         source.deliver(to: model)
         await model.listing?.value
-        XCTAssertEqual(source.listings, [.uncommitted, .uncommitted])
-
-        // On the branch the overview names the base the host reported, which
-        // need not be the row's.
-        XCTAssertEqual(model.listedBase, "main", "the row's base until the host has listed the branch")
-        source.files?.base = "origin/main"
-        model.compare(.onBranch)
-        await model.listing?.value
-        XCTAssertEqual(source.listings, [.uncommitted, .uncommitted, .onBranch])
-        XCTAssertEqual(model.listedBase, "origin/main")
-        XCTAssertEqual(model.base, "main", "the review still compares with the row's base")
+        XCTAssertEqual(source.listings, 2)
 
         // Off screen, nothing is listed.
         model.showOverview(false)
-        model.compare(.uncommitted)
+        source.current.changes = ChangeTotals(files: 3, added: 6, removed: 0)
+        source.pending = ChatChanges(keys: [], reloaded: false, session: true)
+        source.deliver(to: model)
         await model.listing?.value
-        XCTAssertEqual(source.listings.count, 3)
+        XCTAssertEqual(source.listings, 2)
     }
 
     // MARK: - The agent's review

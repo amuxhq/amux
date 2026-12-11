@@ -426,7 +426,7 @@ fn archive_in_worktree(git: wire::Git) -> FleetState {
     let mut row = fleet.agent(&key).unwrap().clone();
     let entry = wire::experimental::AgentWorkspace {
         kind: wire::experimental::WorkspaceKind::Git as i32,
-        id: "/worktrees/amux/archive".into(),
+        root: "/worktrees/amux/archive".into(),
         made_by_amux: true,
         ..Default::default()
     };

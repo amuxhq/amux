@@ -13,6 +13,8 @@ import Observation
 @Observable
 final class MacNewAgent: NewAgentSurface {
     @ObservationIgnored let stores: StoreBundle
+    /// Its agent is on its way, on this key: the app opens its chat.
+    @ObservationIgnored var sent: (AgentKey) -> Void = { _ in }
     private var model: NewAgentStore { stores.newAgent }
 
     init(stores: StoreBundle) {
@@ -40,6 +42,7 @@ final class MacNewAgent: NewAgentSurface {
     var history: [Directory] { model.history }
     func isPinned(_ path: String) -> Bool { model.isPinned(path) }
     func pin(_ directory: Directory, _ on: Bool) { stores.pin(directory, on) }
+    func remove(_ directory: Directory) { stores.remove(directory) }
     var likely: [Directory] { model.likely }
     var directory: String { model.directory }
     func choose(directory: String) { model.choose(directory: directory) }
@@ -74,6 +77,7 @@ final class MacNewAgent: NewAgentSurface {
     }
 
     var settings: SettingsView? { model.settings }
+    func preview(provider: String) -> SettingsView? { model.preview(provider: provider) }
     func choose(_ pick: NewAgentPick) { model.choose(pick) }
 
     var newWorktree: Bool {
@@ -97,6 +101,12 @@ final class MacNewAgent: NewAgentSurface {
     @ObservationIgnored private(set) var files: [[UInt8]: Data] = [:]
     private(set) var refusal: String?
 
+    /// Takes back the first message a refused start was sent with.
+    func bringBack(_ asked: NewAgent) {
+        if let first = asked.first { message = first }
+        files = Dictionary(asked.files.map { ($0.hash, $0.bytes) }, uniquingKeysWith: { $1 })
+    }
+
     /// Whether the agent takes the file at all is known only once it runs;
     /// its chat says so then.
     func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? {
@@ -116,9 +126,7 @@ final class MacNewAgent: NewAgentSurface {
     var starting: Bool { model.starting }
     var failure: String? { model.failure }
     var ready: Bool { model.ready }
-    func start() { stores.startAgent(first: message, files: files) }
-
-    var outside: [OutsideChat] { model.outside }
-    var continuing: OutsideChat? { model.continuing }
-    func continueChat(_ chat: OutsideChat?) { model.continueChat(chat) }
+    func start() {
+        if let agent = stores.startAgent(first: message, files: files) { sent(agent) }
+    }
 }

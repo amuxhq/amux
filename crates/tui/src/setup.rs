@@ -66,8 +66,14 @@ pub enum Item {
     Folder,
     Worktree,
     Host,
-    /// A chat started outside amux, continued as a copy.
-    Continue,
+}
+
+/// A folder a host offers to start an agent in, and whether it is one of its
+/// repositories.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OfferedFolder {
+    pub path: String,
+    pub pinned: bool,
 }
 
 /// What a new agent will be.
@@ -100,12 +106,7 @@ pub struct Setup {
     pub copied: (Option<String>, Option<String>),
     /// The folders the chosen host offers, once it has said: its repositories,
     /// then the folders its agents ran in lately.
-    pub folders: Option<(Vec<u8>, Vec<String>)>,
-    /// The chats the chosen host has from outside amux, once it has said,
-    /// newest first.
-    pub outside: Option<(Vec<u8>, Vec<wire::OutsideChat>)>,
-    /// The outside chat the agent continues a copy of.
-    pub continued: Option<wire::OutsideChat>,
+    pub folders: Option<(Vec<u8>, Vec<OfferedFolder>)>,
 }
 
 impl Setup {
@@ -125,8 +126,6 @@ impl Setup {
             worktree: false,
             copied: (None, None),
             folders: None,
-            outside: None,
-            continued: None,
         }
     }
 
@@ -288,23 +287,12 @@ impl Setup {
             place.push((Item::Worktree, "new worktree".to_owned()));
         }
         let name = self.name.clone().unwrap_or_else(|| "+ Name".to_owned());
-        let mut groups = vec![
+        vec![
             vec![(Item::Name, name)],
             runs,
             place,
             vec![(Item::Host, host_name(fleet, &self.host))],
-        ];
-        match &self.continued {
-            Some(chat) => groups.push(vec![(
-                Item::Continue,
-                format!("continues “{}”", text::ellipsize(&chat.title, 18)),
-            )]),
-            None if !self.outside_here().is_empty() => {
-                groups.push(vec![(Item::Continue, "Continue a chat…".to_owned())]);
-            }
-            None => {}
-        }
-        groups
+        ]
     }
 
     /// The choices for one setting, the current one marked.
@@ -317,6 +305,7 @@ impl Setup {
             disabled: false,
             typed: false,
             caution: false,
+            removable: None,
         };
         match item {
             Item::Kind => offered(fleet, &self.host)
@@ -338,13 +327,15 @@ impl Setup {
             Item::Folder => self
                 .folder_choices()
                 .into_iter()
-                .map(|folder| {
+                .map(|(folder, removable)| {
                     let current = folder == self.folder;
-                    choice(self.shown(&folder), folder, current)
+                    Choice {
+                        removable,
+                        ..choice(self.shown(&folder), folder, current)
+                    }
                 })
                 .collect(),
             Item::Host => hosts(fleet, self, true),
-            Item::Continue => self.continue_choices(fleet),
             Item::Name | Item::Worktree => Vec::new(),
         }
     }
@@ -385,7 +376,6 @@ impl Setup {
             Item::Effort => view.changeable.effort,
             Item::Permission => view.changeable.permission || view.changeable.mode,
             Item::Mode => view.changeable.mode,
-            Item::Continue => self.continued.is_some() || !self.outside_here().is_empty(),
             Item::Name | Item::Kind | Item::Folder | Item::Host | Item::Worktree => true,
         }
     }
@@ -448,7 +438,6 @@ impl Setup {
                 if !value.is_empty() && value != self.agent {
                     self.agent = value.to_owned();
                     self.offered = None;
-                    self.continued = None;
                     self.start_from_defaults();
                 }
             }
@@ -491,28 +480,9 @@ impl Setup {
                     self.host = host;
                     self.folder.clear();
                     self.offered = None;
-                    self.continued = None;
                 }
             }
             Item::Worktree => self.worktree = !self.worktree,
-            // A chat brings its agent and its folder; picking "a new chat"
-            // keeps them.
-            Item::Continue => {
-                let chat = self
-                    .outside_here()
-                    .iter()
-                    .find(|chat| chat.session == value)
-                    .cloned();
-                if let Some(chat) = &chat {
-                    if chat.provider != self.agent {
-                        self.agent = chat.provider.clone();
-                        self.offered = None;
-                        self.start_from_defaults();
-                    }
-                    self.folder = chat.folder.clone();
-                }
-                self.continued = chat;
-            }
         }
     }
 
@@ -520,7 +490,7 @@ impl Setup {
     /// has said.
     pub fn fill_folder(&mut self) {
         if self.folder.is_empty()
-            && let Some(folder) = self.folder_choices().into_iter().next()
+            && let Some((folder, _)) = self.folder_choices().into_iter().next()
         {
             self.folder = folder;
         }
@@ -528,96 +498,36 @@ impl Setup {
 
     /// What the chosen host offers as folders: its repositories, then where its
     /// agents ran lately, with the folder chosen now first when it is
-    /// neither.
-    pub fn folder_choices(&self) -> Vec<String> {
-        let offered: &[String] = match &self.folders {
+    /// neither; each the host offers with whether it is a repository.
+    pub fn folder_choices(&self) -> Vec<(String, Option<bool>)> {
+        let offered: &[OfferedFolder] = match &self.folders {
             Some((host, offered)) if *host == self.host => offered,
             _ => &[],
         };
         let mut folders = Vec::new();
-        if !self.folder.is_empty() && !offered.contains(&self.folder) {
-            folders.push(self.folder.clone());
+        if !self.folder.is_empty() && !offered.iter().any(|offer| offer.path == self.folder) {
+            folders.push((self.folder.clone(), None));
         }
-        folders.extend(offered.iter().cloned());
+        folders.extend(
+            offered
+                .iter()
+                .map(|offer| (offer.path.clone(), Some(offer.pinned))),
+        );
         folders
     }
 
     /// The host's folders, when they are for the chosen host, in its
     /// order: its repositories, its recent folders, then where Claude Code
     /// and Codex ran.
-    pub fn take_folders(&mut self, host: &[u8], folders: &[String]) {
+    pub fn take_folders(&mut self, host: &[u8], folders: &[OfferedFolder]) {
         self.folders = Some((host.to_vec(), folders.to_vec()));
         if host == self.host {
             self.fill_folder();
         }
     }
 
-    /// The chats outside amux `host` has, newest first.
-    pub fn take_outside(&mut self, host: &[u8], chats: Vec<wire::OutsideChat>) {
-        self.outside = Some((host.to_vec(), chats));
-    }
-
-    /// Whether the setup has asked the chosen host for its outside chats.
-    pub fn holds_outside(&self) -> bool {
-        self.outside
-            .as_ref()
-            .is_some_and(|(held, _)| *held == self.host)
-    }
-
-    fn outside_here(&self) -> &[wire::OutsideChat] {
-        match &self.outside {
-            Some((host, chats)) if *host == self.host => chats,
-            _ => &[],
-        }
-    }
-
-    /// "Continue a chat…": a new chat first, then each outside chat with
-    /// its agent, folder and how long ago it was last active.
-    fn continue_choices(&self, fleet: &FleetState) -> Vec<Choice> {
-        let now = i64::try_from(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis(),
-        )
-        .unwrap_or(i64::MAX);
-        let mut choices = vec![Choice {
-            label: "A new chat".to_owned(),
-            detail: String::new(),
-            value: String::new(),
-            current: self.continued.is_none(),
-            disabled: false,
-            typed: false,
-            caution: false,
-        }];
-        choices.extend(self.outside_here().iter().map(|chat| {
-            let when = text::age(now, i64::try_from(chat.last_active_ms).unwrap_or(0));
-            let when = match when.as_str() {
-                "now" | "" => when,
-                _ => format!("{when} ago"),
-            };
-            Choice {
-                label: text::ellipsize(&chat.title, 48),
-                detail: format!(
-                    "{} · {} · {when}",
-                    agent_name(fleet, &self.host, &chat.provider),
-                    self.shown(&chat.folder)
-                ),
-                value: chat.session.clone(),
-                current: self
-                    .continued
-                    .as_ref()
-                    .is_some_and(|continued| continued.session == chat.session),
-                disabled: false,
-                typed: false,
-                caution: false,
-            }
-        }));
-        choices
-    }
-
     /// Whether the setup holds `folders` as `host`'s already.
-    pub fn holds_folders(&self, host: &[u8], folders: &[String]) -> bool {
+    pub fn holds_folders(&self, host: &[u8], folders: &[OfferedFolder]) -> bool {
         self.folders
             .as_ref()
             .is_some_and(|(held, offered)| held == host && offered == folders)
@@ -639,13 +549,6 @@ impl Setup {
             folder: self.folder.clone(),
             initial_prompt: prompt,
             new_workspace: self.worktree,
-            continue_from: self.continued.as_ref().map(|chat| wire::ContinueFrom {
-                session: chat.session.clone(),
-                folder: chat.folder.clone(),
-                when_written_to: false,
-                last_active_ms: chat.last_active_ms,
-                title: chat.title.clone(),
-            }),
             // What a chat's sibling merely copied is not the person's pick.
             remember_model: self.model.is_some() && self.model != self.copied.0,
             remember_effort: self.effort.is_some() && self.effort != self.copied.1,
@@ -711,6 +614,7 @@ fn hosts(fleet: &FleetState, setup: &Setup, chosen_first: bool) -> Vec<Choice> {
                 disabled: away && host.host_id() != chosen,
                 typed: false,
                 caution: false,
+                removable: None,
             }
         })
         .collect()
@@ -747,24 +651,38 @@ pub struct Choice {
     pub typed: bool,
     /// The detail is a warning, not a description.
     pub caution: bool,
+    /// A folder the host offers, which can be taken off its list, by whether
+    /// it keeps it among its repositories.
+    pub removable: Option<bool>,
 }
 
 /// A running or new agent's models as a flyover lists them, each with the
 /// provider's own line on it, which also says what an alias such as
-/// Default stands for.
+/// Default stands for. The newest of each line come first, the provider's
+/// default said; the older ones follow, said as older, below the fold of a
+/// long list and found by typing.
 pub(crate) fn model_choices(view: &SettingsView) -> Vec<Choice> {
-    view.models
-        .iter()
-        .map(|model| Choice {
-            label: model.display_name.clone(),
-            detail: model.description.clone(),
-            value: model.value.clone(),
-            current: model.current,
-            disabled: false,
-            typed: false,
-            caution: false,
-        })
-        .collect()
+    let choice = |model: &ui_view::ModelChoice| Choice {
+        label: model.display_name.clone(),
+        detail: [
+            model.default.then_some("default"),
+            model.older.then_some("older"),
+            Some(model.description.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · "),
+        value: model.value.clone(),
+        current: model.current,
+        disabled: false,
+        typed: false,
+        caution: false,
+        removable: None,
+    };
+    let (older, newest): (Vec<_>, Vec<_>) = view.models.iter().partition(|model| model.older);
+    newest.into_iter().chain(older).map(choice).collect()
 }
 
 /// The current model's efforts.
@@ -779,6 +697,7 @@ pub(crate) fn effort_choices(view: &SettingsView) -> Vec<Choice> {
             disabled: false,
             typed: false,
             caution: false,
+            removable: None,
         })
         .collect()
 }
@@ -802,6 +721,7 @@ pub(crate) fn permission_choices(view: &SettingsView) -> Vec<Choice> {
             disabled: !permission.settable,
             typed: false,
             caution: permission.never_asks,
+            removable: None,
         })
         .collect()
 }
@@ -820,6 +740,7 @@ pub(crate) fn mode_choices(view: &SettingsView) -> Vec<Choice> {
             disabled: mode.unlisted,
             typed: false,
             caution: false,
+            removable: None,
         })
         .collect()
 }
@@ -866,6 +787,12 @@ pub enum Pick {
     Close,
     /// The value picked, or typed text (a name, a folder's path).
     Value(String),
+    /// The folder to take off the host's recent ones, or let go of where it
+    /// keeps it among its repositories.
+    Remove {
+        folder: String,
+        pinned: bool,
+    },
 }
 
 /// What a flyover holds: a list to pick from, which long lists filter as
@@ -1033,6 +960,7 @@ impl Picker {
                 disabled: false,
                 typed: true,
                 caution: false,
+                removable: None,
             });
         }
         shown
@@ -1116,6 +1044,16 @@ impl Picker {
                 }
             }
             KeyCode::Enter => return self.reach(&shown, selected),
+            KeyCode::Char('x') if ctrl => {
+                if let Some(choice) = shown.get(selected)
+                    && let Some(pinned) = choice.removable
+                {
+                    return Pick::Remove {
+                        folder: choice.value.clone(),
+                        pinned,
+                    };
+                }
+            }
             _ if self.filtering() && !ctrl => {
                 self.field.key(key);
                 self.selected = 0;
@@ -1287,12 +1225,16 @@ impl Picker {
         match self.shape {
             Shape::Text if self.name_problem().is_some() => vec![("esc", "back")],
             Shape::Text => vec![("enter", "save"), ("esc", "back")],
-            Shape::Typed => vec![
-                ("enter", "pick"),
-                ("tab", "fill"),
-                ("↑↓", "move"),
-                ("esc", "back"),
-            ],
+            Shape::Typed => {
+                let shown = self.shown();
+                let selected = self.selected.min(shown.len().saturating_sub(1));
+                let removable = shown.get(selected).and_then(|choice| choice.removable);
+                [("enter", "pick"), ("tab", "fill"), ("↑↓", "move")]
+                    .into_iter()
+                    .chain(removable.map(|_| ("ctrl+x", "remove")))
+                    .chain([("esc", "back")])
+                    .collect()
+            }
             Shape::List => vec![("enter", "pick"), ("↑↓", "move"), ("esc", "back")],
         }
     }

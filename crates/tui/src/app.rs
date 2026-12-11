@@ -15,7 +15,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use tokio::sync::mpsc;
 use ui_runtime::review::{Comparison, Followed, Review, ReviewError, RowMark, Unavailable};
-use ui_runtime::{FirstMessage, FirstTrouble, Fleet, InputError, Session, Window, inputs};
+use ui_runtime::{FirstMessage, Fleet, InputError, NotMade, Session, Window, inputs};
 use ui_state::{AgentKey, Composer, PhaseView};
 use ui_view::family_header;
 use wire::{Agent, AgentRef, Attachment};
@@ -28,6 +28,7 @@ use crate::chat::layout::CAP;
 use crate::chat::{ChatEffect, ChatView};
 use crate::clipboard::read_clipboard;
 use crate::home::{FleetEffect, Home, Place};
+use crate::setup::OfferedFolder;
 use crate::text::{self, push};
 use crate::theme::Theme;
 use crate::{open, tool_servers};
@@ -318,14 +319,18 @@ pub enum AppEvent {
         name: String,
         why: String,
     },
-    /// An agent created with its first prompt: its chat opens, or home
-    /// stays and says it started.
+    /// An agent created with its first prompt; home says so when its chat
+    /// did not open at the press.
     Started {
         agent: Box<Agent>,
         open: bool,
     },
-    /// Creating an agent from home's draft failed; the draft is kept.
-    StartFailed(String),
+    /// The host did not make the agent home's draft started: its chat
+    /// closes, and the draft, kept, says why.
+    StartFailed {
+        agent: AgentKey,
+        why: Box<NotMade>,
+    },
     /// The agent's review answered an open: the first, which decides
     /// which page shows, or one made from the page.
     ReviewOpened {
@@ -384,7 +389,7 @@ pub enum AppEvent {
         link: ui_view::FileLink,
         read: Result<ui_view::FilePage, String>,
     },
-    /// The uncommitted changes, for the chat's overview.
+    /// The files the agent has changed, for the chat's overview.
     Changes {
         agent_id: Vec<u8>,
         changes: wire::GetChangesResponse,
@@ -406,11 +411,6 @@ pub enum AppEvent {
         provider: String,
         hash: Vec<u8>,
         catalogue: wire::Catalogue,
-    },
-    /// The chats a host has from outside amux, for a new agent there.
-    OutsideChats {
-        host: Vec<u8>,
-        chats: Vec<wire::OutsideChat>,
     },
 }
 
@@ -524,27 +524,6 @@ fn agent_ref(key: &AgentKey) -> AgentRef {
     }
 }
 
-/// What to say of a first message that did not plainly reach its agent,
-/// for the words waiting in its composer. A reply lost on the way may mean
-/// it arrived, so that says to look before sending it again.
-fn first_message_trouble(trouble: &FirstTrouble) -> String {
-    match trouble {
-        FirstTrouble::NotStored { name, why } => {
-            format!("could not attach {name}: {why}; your message is in its composer")
-        }
-        FirstTrouble::NotConfirmed => "your first message may have reached the agent: check \
-                                       before sending it again. It is in the composer"
-            .to_owned(),
-        FirstTrouble::Rejected(refusal) => format!(
-            "your first message was not sent: {}; it is in the composer",
-            crate::chat::refusal_words(refusal)
-        ),
-        FirstTrouble::Failed(why) => {
-            format!("your first message was not sent: {why}; it is in the composer")
-        }
-    }
-}
-
 /// The draft as kept for the agent: without the chips of files still being
 /// stored, which no later run of this client could finish.
 fn composer_draft(editor: &crate::editor::Editor) -> wire::Draft {
@@ -555,6 +534,24 @@ fn composer_draft(editor: &crate::editor::Editor) -> wire::Draft {
     wire::Draft {
         text: editor.text().to_owned(),
         attachments: editor.attachments().to_vec(),
+    }
+}
+
+/// Opens `agent`'s chat with a full tail, and the draft kept for it.
+async fn opened(fleet: &Fleet, agent: AgentKey) -> AppEvent {
+    let window = Window {
+        tail: ui_runtime::OPEN_TAIL_ENTRIES,
+        cap: CAP,
+    };
+    let result = fleet
+        .open(&agent, window)
+        .await
+        .map_err(|error| error.to_string());
+    let kept = fleet.kept_draft(&agent).await;
+    AppEvent::Opened {
+        agent,
+        result,
+        kept,
     }
 }
 
@@ -1068,22 +1065,33 @@ impl App {
                 }
                 self.host_offers.insert(hash, catalogue);
             }
-            AppEvent::OutsideChats { host, chats } => self.home.take_outside(&host, chats),
             AppEvent::Started { agent, open } => {
                 self.home.started();
-                let key = ui_state::agent_key(&agent);
-                self.home.select(key.clone());
-                if open {
-                    // The inventory may not list it yet; the chat opens
-                    // once it does.
-                    self.config.initial_chat = Some(agent.agent_id.clone());
-                    self.fleet_changed();
-                } else {
+                if !open {
+                    self.home.select(ui_state::agent_key(&agent));
                     self.notice(format!("started {}", agent.name), Tone::Info);
                 }
             }
-            AppEvent::StartFailed(error) => {
-                if !self.home.start_failed(error.clone()) {
+            AppEvent::StartFailed { agent, why } => {
+                if self.opening.as_ref() == Some(&agent) {
+                    self.opening = None;
+                }
+                let error = why.error.to_string();
+                // Back to the draft it was started from, which says why and
+                // takes what was written in the chat since. Its composer as
+                // it stands is newer than what was last kept of it.
+                let mut unsent = why.unsent;
+                if self.chat.as_ref().is_some_and(|chat| chat.agent == agent)
+                    && let Some(chat) = self.chat.take()
+                {
+                    unsent = Some(composer_draft(&chat.view.editor));
+                    self.fleet.close(&agent);
+                } else if let Some(at) = self.warm.iter().position(|chat| chat.agent == agent) {
+                    self.warm.remove(at);
+                    self.fleet.unpark(&agent);
+                }
+                let later = why.sent.into_iter().chain(unsent);
+                if !self.home.start_failed(error.clone(), later) {
                     self.notice(format!("could not start the agent: {error}"), Tone::Warn);
                 }
             }
@@ -1092,7 +1100,8 @@ impl App {
     }
 
     fn open(&mut self, agent: AgentKey) {
-        if self.fleet.state().agent(&agent).is_none() {
+        // A new agent's chat opens before the fleet lists it.
+        if self.fleet.state().agent(&agent).is_none() && self.fleet.session(&agent).is_none() {
             return;
         }
         if self.chat.as_ref().is_some_and(|chat| chat.agent == agent) {
@@ -1144,22 +1153,7 @@ impl App {
         }
         self.opening = Some(agent.clone());
         let fleet = self.fleet.clone();
-        self.spawn(async move {
-            let window = Window {
-                tail: ui_runtime::OPEN_TAIL_ENTRIES,
-                cap: CAP,
-            };
-            let result = fleet
-                .open(&agent, window)
-                .await
-                .map_err(|error| error.to_string());
-            let kept = fleet.kept_draft(&agent).await;
-            Some(AppEvent::Opened {
-                agent,
-                result,
-                kept,
-            })
-        });
+        self.spawn(async move { Some(opened(&fleet, agent).await) });
     }
 
     /// Parks a closed chat in the LRU warm pool, evicting the oldest entry
@@ -1804,28 +1798,34 @@ impl App {
                 files,
                 open,
             } => {
+                let first = FirstMessage {
+                    input_id: inputs::input_id(),
+                    text,
+                    attachments,
+                    files,
+                };
+                let request = setup.request(inputs::input_id(), None);
+                let start = self.fleet.start(&setup.host, request, first);
+                let agent = start.key.clone();
+                // The chat opens at the press, the first message drawn as
+                // sent while the host makes the agent. The answer is asked
+                // for once it has: a refusal closes the chat, so one that
+                // came first would leave nothing to close.
+                if open {
+                    self.opening = Some(agent.clone());
+                }
                 let fleet = self.fleet.clone();
                 let events = self.events.clone();
                 self.spawn(async move {
-                    let first = FirstMessage {
-                        text,
-                        attachments,
-                        files,
-                    };
-                    let request = setup.request(inputs::input_id(), None);
-                    let started = match fleet.start(&setup.host, request, first).await {
-                        Ok(started) => started,
-                        Err(error) => return Some(AppEvent::StartFailed(error.to_string())),
-                    };
-                    // The agent runs either way: what could not be sent
-                    // waits in its composer, and says why.
-                    if let Some(trouble) = &started.trouble {
-                        let why = first_message_trouble(trouble);
-                        let _ = events.send(AppEvent::Notice(why, Tone::Warn));
+                    if open {
+                        let _ = events.send(opened(&fleet, agent.clone()).await);
                     }
-                    Some(AppEvent::Started {
-                        agent: Box::new(started.agent),
-                        open,
+                    Some(match start.answered().await {
+                        Ok(made) => AppEvent::Started {
+                            agent: Box::new(made),
+                            open,
+                        },
+                        Err(why) => AppEvent::StartFailed { agent, why },
                     })
                 });
             }
@@ -1850,6 +1850,21 @@ impl App {
                     }
                 })
             }
+            FleetEffect::RemoveFolder {
+                host,
+                folder,
+                pinned,
+            } => self.spawn(async move {
+                let host = client.host(&host);
+                let changed = if pinned {
+                    host.pin_folder(&folder, false).await
+                } else {
+                    host.remove_folder(&folder).await
+                };
+                changed.err().map(|error| {
+                    AppEvent::Notice(format!("could not remove the folder: {error}"), Tone::Warn)
+                })
+            }),
             FleetEffect::Pin(agent) => self.file(agent, wire::Filing::Pinned, "pin"),
             FleetEffect::Unpin(agent) => self.file(agent, wire::Filing::Open, "unpin"),
             FleetEffect::PreviewDelete(agent) => self.spawn(async move {
@@ -2202,6 +2217,11 @@ impl App {
     fn chat_gone(&self) -> Option<ChatGone> {
         let chat = self.chat.as_ref()?;
         let fleet = self.fleet.state();
+        // A new agent's chat waits for its start's answer, which closes it
+        // if the host refused.
+        if !chat.session.agent_exists() {
+            return None;
+        }
         let ended = chat.session.ended();
         let listed = fleet.agent(&chat.agent).is_some();
         // An agent the fleet stopped listing, once the fleet is current.
@@ -2250,7 +2270,6 @@ impl App {
         }
         self.ask_host_offers();
         self.ask_folders();
-        self.ask_outside_chats();
         let Some(chat) = &mut self.chat else {
             return;
         };
@@ -2274,8 +2293,7 @@ impl App {
             let session = chat.session.clone();
             let agent_id = chat.view.agent_id.clone();
             self.spawn(async move {
-                let base = ui_view::Comparison::Uncommitted.base();
-                let changes = session.changes(base).await.ok()?;
+                let changes = session.changes().await.ok()?;
                 Some(AppEvent::Changes { agent_id, changes })
             });
         }
@@ -2290,7 +2308,7 @@ impl App {
             return;
         };
         let host = setup.host.clone();
-        let folders: Vec<String> = self
+        let folders: Vec<OfferedFolder> = self
             .fleet
             .state()
             .host(&host)
@@ -2298,33 +2316,16 @@ impl App {
                 entry
                     .folders
                     .iter()
-                    .map(|folder| folder.path.clone())
+                    .map(|folder| OfferedFolder {
+                        path: folder.path.clone(),
+                        pinned: folder.kind() == wire::FolderKind::Pinned,
+                    })
                     .collect()
             })
             .unwrap_or_default();
         if !setup.holds_folders(&host, &folders) {
             self.home.take_folders(&host, &folders);
         }
-    }
-
-    /// While a new agent is being set up: the chats its host has from
-    /// outside amux, for "Continue a chat…", asked once each time the
-    /// screen opens on a host. Held as none meanwhile; a host that cannot
-    /// say leaves the choice off.
-    fn ask_outside_chats(&mut self) {
-        let Some(setup) = self.home.open_setup() else {
-            return;
-        };
-        if setup.holds_outside() {
-            return;
-        }
-        let host = setup.host.clone();
-        setup.take_outside(&host, Vec::new());
-        let desk = self.client.host(&host);
-        self.spawn(async move {
-            let chats = desk.outside_chats("", 0).await.ok()?;
-            Some(AppEvent::OutsideChats { host, chats })
-        });
     }
 
     /// While a new agent is being set up: what its host offers for each
@@ -2636,8 +2637,6 @@ fn sibling_setup(
         worktree: false,
         copied: (None, None),
         folders: None,
-        outside: None,
-        continued: None,
     }
 }
 

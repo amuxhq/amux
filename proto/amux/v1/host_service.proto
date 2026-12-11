@@ -37,12 +37,11 @@ service HostService {
   // person's act, refused to an agent. Refused with FAILED_PRECONDITION when
   // the host's provider is no longer signed in to the account.
   rpc RedeemReset(RedeemResetRequest) returns (RedeemResetResponse);
-  // Chats a person had outside amux on this host, in Claude Code or Codex,
-  // newest first: what "Continue a chat…" lists. Read from the providers'
-  // own session files, never written; leaves out chats amux's own agents
-  // have, subagent logs and a program's one-prompt runs. A person's ask,
-  // refused to an agent.
-  rpc ListOutsideChats(ListOutsideChatsRequest) returns (ListOutsideChatsResponse);
+  // Takes a folder off the recent ones this host offers, and off those
+  // Claude Code and Codex ran in, until an agent starts there again. A
+  // pinned folder stays pinned. A person's act, refused to an agent. The
+  // host's own entry says the change.
+  rpc RemoveFolder(RemoveFolderRequest) returns (RemoveFolderResponse);
 }
 
 message GetCatalogueRequest {
@@ -111,30 +110,9 @@ enum RedeemOutcome {
   REDEEM_OUTCOME_NO_CREDIT = 3;
 }
 
-message ListOutsideChatsRequest {
-  // Only chats in this folder or under it, as PinFolderRequest.path takes
-  // a folder; empty lists every folder.
-  string folder = 1;
-  // At most this many; the host caps it, and 0 asks for its cap.
-  uint32 limit = 2;
+message RemoveFolderRequest {
+  // The folder's path, as the host's entry offers it.
+  string path = 1;
 }
 
-message ListOutsideChatsResponse {
-  repeated OutsideChat chats = 1;
-}
-
-// One chat started outside amux. CreateAgentRequest.continue_from takes its
-// session to continue a copy of it.
-message OutsideChat {
-  // "claude" or "codex", as ProviderOnHost.provider names it.
-  string provider = 1;
-  // The provider's own id for the chat.
-  string session = 2;
-  // The folder the chat ran in, on the host.
-  string folder = 3;
-  // The provider's title for it, else its first prompt's first line.
-  string title = 4;
-  uint64 last_active_ms = 5;
-  // How many prompts the person wrote in it.
-  uint32 prompts = 6;
-}
+message RemoveFolderResponse {}

@@ -626,7 +626,6 @@ impl App {
         let request = wire::AnswerOnboardingRequest {
             profile_id: desk.config.profile.id.clone(),
             answer: Some(answer),
-            bring_in_recent_chats: false,
         };
         // The steps come back on their stream.
         tokio::spawn(async move {
@@ -723,7 +722,6 @@ impl App {
                         let answer = wire::AnswerOnboardingRequest {
                             profile_id,
                             answer: Some(Answer::Done(step.id() as i32)),
-                            bring_in_recent_chats: false,
                         };
                         if let Err(error) = installation.answer_onboarding(answer).await {
                             return send(DeskEvent::ConfirmFailed(error.to_string()));
@@ -817,9 +815,9 @@ impl App {
             }
             SetupEffect::Pin {
                 paths,
-                step,
                 bring_in_recent_chats,
             } => {
+                let step = SetupStep::Repositories;
                 let host = self.client.host(&self.config.local_host);
                 let confirm = desk
                     .steps
@@ -834,8 +832,9 @@ impl App {
                     if confirm {
                         let answer = wire::AnswerOnboardingRequest {
                             profile_id,
-                            answer: Some(Answer::Done(step.id() as i32)),
-                            bring_in_recent_chats,
+                            answer: Some(Answer::RepositoriesKept(wire::RepositoriesKept {
+                                bring_in_recent_chats,
+                            })),
                         };
                         if let Err(error) = installation.answer_onboarding(answer).await {
                             return send(DeskEvent::ConfirmFailed(error.to_string()));

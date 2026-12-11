@@ -34,19 +34,17 @@ in four sections:
   and agents that have stopped but you haven't settled yet.
 - **Settled**: agents you're done with. This section starts folded.
 
-Each row shows the agent's name, its branch, which agent it is (Claude or
-Codex), its folder and, when it isn't this device, its device. The line under
-the name says what's going on: the question it's asking, the step it's
-running (a command by what Claude says it's for, when it says), what it last
-said, or why it can't carry on. A stopped or settled
-agent keeps the last thing it said there, unless it failed, when the line
-says why. A filled `●` means it's
+Each row shows the agent's name, which agent it is (Claude or Codex), its
+repository and, when it isn't this device, its device. The line under the
+name is the agent's own words: the question it's asking, the last step
+it took (a command by what Claude says it's for, when it says), why it
+failed, or otherwise the last thing it said. A filled `●` means it's
 working, and a blue `●` means it needs you. Agents are ordered by when they
 last changed state, so a row doesn't jump around while its agent works.
 
-An agent that started subagents of its own is shown with them indented beneath
-it ([Agents working together](agents-working-together.md)). Press `→`, `←` or
-Space to show or hide them.
+Subagents aren't listed on home; open the agent that started them to see
+them ([Agents working together](agents-working-together.md)). When one of
+them needs you, its agent's row says so, with the question underneath.
 
 On home:
 
@@ -79,14 +77,15 @@ letter to change one:
 | `a` | The agent: Claude, Codex, or another agent set up on that device, such as OpenCode |
 | `m`, `e` | The model and the reasoning effort |
 | `p` | The permission and the mode, such as plan, in one list with a section for each the agent has |
-| `d` | The folder. Your repositories come first, then folders your agents used lately, or type a path. |
+| `d` | The folder. Your repositories come first, then folders your agents used lately, or type a path. `ctrl+x` takes a folder off the list until an agent next starts there. |
 | `h` | The device, to start the agent on another of your devices |
 | `w` | A new worktree of the folder's repository, so the agent works without touching your checkout |
 | `n` | The name, which is optional. Leave it and the agent goes by the title the agent gives the conversation. |
-| `c` | A Claude Code or Codex chat you had outside amux, to carry on with a copy of it; see [continue a chat](continue-a-chat.md) |
 
 The models and permissions on offer are whatever that agent offers on the device
-you picked. If an agent isn't signed in there, the picker says so, with what to
+you picked. The newest version of each model comes first, with the agent's own
+default marked "default"; the older versions it still offers follow, marked
+"older", and typing finds any of them. If an agent isn't signed in there, the picker says so, with what to
 do about it. Another agent starts in its own mode unless you pick one with
 Shift+Tab. See [other agents](other-agents.md) to add one.
 
@@ -219,15 +218,16 @@ Subagents started together share one line, such as
 to list each one.
 
 Click a subagent's line to open its chat. There you can read everything it did and
-answer its questions, which show up there and under **Needs you** on home.
+answer its questions, which show up there and, on home, on the row of the
+agent that started it, under **Needs you**.
 You can't message a subagent: Claude or Codex talks to it for you, and the
 box where you'd type says so. To stop it, press **Ctrl+X**, then Enter to
 confirm. The agent that started it carries on without it. Claude's own
 terminal app doesn't let amux stop a single subagent, so there it isn't
 offered.
 
-On home, subagents are listed under the agent that started them, by what they
-were asked to do. They go with that agent: settling it settles them.
+Home lists only the agent that started them, and they go with that agent:
+settling it settles them.
 
 Your unsent message belongs to the chat, not to the terminal. Close the
 terminal, or pick the chat up on your phone, and it's still there.
@@ -310,8 +310,8 @@ to see that round again
 ([Look back at a round](reviews.md#look-back-at-a-round)); Enter on a file
 folds it, and `q` goes back to the chat.
 
-The header counts your uncommitted changes. The count is of the agent's whole folder, so agents sharing one checkout count
-the same changes: it updates when any of them finishes a turn.
+The header counts what the review shows: everything since the agent's branch left its base, such as `main`, committed or
+not. The count is of the agent's whole folder, so agents sharing one checkout count the same changes: it updates when any of them finishes a turn.
 
 ## Settings
 
@@ -420,6 +420,8 @@ Everything the app does is also a command. Name an agent by its name, by
 | `amux pair [target]` | Pair with another device, or open this one for pairing ([Add another device](../get-started/add-another-computer.md)) |
 | `amux devices` | List what you've paired, and devices you could pair |
 | `amux unpair <device>` | Unpair a device or phone |
+| `amux forward <device> <port>` | Reach a port on a paired device's `localhost` from this one; `--socks` runs a proxy for a browser instead ([Previews](previews.md#from-the-terminal)) |
+| `amux tunnel <device> <port>` | Join this terminal to a port on a paired device's `localhost`, for ssh's `ProxyCommand` |
 | `amux login`, `amux logout` | Sign this device in or out of your amux account |
 | `amux status` | Whether amux is running, its version, and each account |
 | `amux update` | Install the latest release now ([Updates and channels](updates.md)) |

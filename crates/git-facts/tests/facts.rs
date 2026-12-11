@@ -88,6 +88,19 @@ async fn on_the_base_branch_its_uncommitted_work_is_what_is_on_the_branch() {
     assert_eq!(found.on_branch, found.uncommitted);
 }
 
+/// An agent in a subfolder changes files outside it too, and its changes
+/// list them, so the count takes them in.
+#[tokio::test]
+async fn a_subfolder_counts_the_whole_working_tree() {
+    let repo = repository();
+    let dir = repo.path();
+    std::fs::create_dir_all(dir.join("apps/web")).unwrap();
+    write(dir, "untracked.txt", 2);
+
+    let found = facts(&dir.join("apps/web"), None).await.unwrap().unwrap();
+    assert_eq!(found.uncommitted, totals(1, 2, 0));
+}
+
 #[tokio::test]
 async fn a_branch_counts_its_commits_and_its_working_tree_from_where_it_left_its_base() {
     let repo = repository();

@@ -158,7 +158,6 @@ final class ChatPerf: XCTestCase {
 
     private func start(_ provider: String, saying prompt: String, in model: AppModel) async throws -> AgentKey {
         let folder = try XCTUnwrap(daemon).home.appending(path: "src/amux")
-        let stores = try XCTUnwrap(model.stores)
         model.newAgent()
         let starting = try XCTUnwrap(model.starting)
         try await until("New Agent lists \(provider)") { starting.agents.contains { $0.provider == provider } }
@@ -166,12 +165,10 @@ final class ChatPerf: XCTestCase {
         starting.choose(directory: folder.path)
         try await until("what \(provider) offers") { starting.offer == .offered }
         starting.message = Draft(words: prompt, attachments: [])
-        let before = stores.newAgent.created
-        XCTAssertTrue(stores.startAgent(first: starting.message, files: starting.files))
-        try await until("\(provider) started") { stores.newAgent.created.map { $0 != before } ?? false }
-        let agent = try XCTUnwrap(stores.newAgent.created)
-        model.started(agent)
-        try await until("its chat") { model.chat?.frame?.agent == agent }
+        starting.start()
+        let agent = try XCTUnwrap(model.place.agent, "its chat opens at the press")
+        try await until("\(provider) started") { model.row(agent) != nil }
+        XCTAssertEqual(model.chat?.frame?.agent, agent)
         return agent
     }
 

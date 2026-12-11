@@ -60,6 +60,14 @@ impl GitBackend {
         git_facts::add_worktree(repository, &self.destination(&main, agent_name), agent_name).await
     }
 
+    /// Whether `path` (canonical) is under the folder these worktrees are
+    /// made in: so made by amux, marked or not, since nothing else puts a
+    /// checkout there.
+    pub fn holds(&self, path: &Path) -> bool {
+        path.starts_with(&self.root)
+            || crate::plain_paths::canonical(&self.root).is_ok_and(|root| path.starts_with(root))
+    }
+
     /// Where the worktree named `name` of the repository whose main working
     /// tree is `main` lives.
     fn destination(&self, main: &Path, name: &str) -> PathBuf {

@@ -17,6 +17,12 @@ extension Bridge {
         AmuxCore.agentNameProblem(name: name)
     }
 
+    /// How many recent chats setup would bring in with these repositories
+    /// kept.
+    public static func recentChats(in kept: [String], setup: OnboardingState) -> UInt32 {
+        AmuxCore.recentChatsIn(onboarding: setup, kept: kept)
+    }
+
     public static func newAgentSettings(catalogue: Catalogue, chosen: NewAgentChoices) -> SettingsView {
         AmuxCore.newAgentSettings(catalogue: catalogue, chosen: chosen)
     }

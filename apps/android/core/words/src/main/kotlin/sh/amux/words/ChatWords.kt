@@ -15,7 +15,7 @@ import sh.amux.uiview.CallPhase
 import sh.amux.uiview.Choice
 import sh.amux.uiview.ChoiceOutcome
 import sh.amux.uiview.CommandView
-import sh.amux.uiview.Comparison
+import sh.amux.uiview.Changes
 import sh.amux.uistate.Composer
 import sh.amux.uiview.ContextView
 import sh.amux.uiview.ControlsSummary
@@ -453,15 +453,9 @@ object ChatWords {
             BoundaryKind.RESTARTED -> "Restarted"
             BoundaryKind.EXITED -> "Ended"
             BoundaryKind.DAEMON_LOST -> "amux stopped"
-            // "Continued from Claude Code": the chat came from outside amux.
-            BoundaryKind.CONTINUED -> "Continued from"
             BoundaryKind.UNSPECIFIED -> "Session"
         }
-        return when {
-            cause.isEmpty() -> word
-            kind == BoundaryKind.CONTINUED -> "$word $cause"
-            else -> "$word · $cause"
-        }
+        return if (cause.isEmpty()) word else "$word · $cause"
     }
 
     /**
@@ -854,9 +848,11 @@ object ChatWords {
     /** What the view shown compares against: `"Since main"`, `"Uncommitted"`, `"Since your last review"`. */
     fun reviewAgainst(header: ReviewHeader): String = when {
         header.view == ReviewView.SINCE_LAST -> "Since your last review"
-        header.baseBranch.isEmpty() -> "Uncommitted"
-        else -> "Since ${header.baseBranch}"
+        else -> against(header.baseBranch)
     }
+
+    /** What an agent's changes are counted against: `"Since main"`, or `"Uncommitted"` with no base branch. */
+    private fun against(base: String): String = if (base.isEmpty()) "Uncommitted" else "Since $base"
 
     /** `"3 files · +12 −4 · 2 drafts · 1 sent"`: the view's counts and the review's comments. */
     fun reviewCounts(header: ReviewHeader): String {
@@ -1247,11 +1243,9 @@ object ChatWords {
 
     // The overview
 
-    /** What the changes are counted against: `"Uncommitted"`, `"vs main"`. */
-    fun comparison(comparison: Comparison, base: String?): String = when (comparison) {
-        Comparison.UNCOMMITTED -> "Uncommitted"
-        Comparison.ON_BRANCH -> base?.let { "vs $it" } ?: "On branch"
-    }
+    /** What the changed files are counted against and how many there are: `"Since main · 6 files"`. */
+    fun changes(changes: Changes): String =
+        "${against(changes.base.orEmpty())} · ${files(changes.totals.files.toInt())}"
 
     /** A file's counts with a zero side left out: `"+20"`, `"−12"`, `"+25 −8"`. */
     fun counts(added: Int, removed: Int): String =

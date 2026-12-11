@@ -274,11 +274,11 @@ impl HostService for Fleet {
         Err(Status::unimplemented("pin"))
     }
 
-    async fn list_outside_chats(
+    async fn remove_folder(
         &self,
-        _: Request<wire::ListOutsideChatsRequest>,
-    ) -> Result<Response<wire::ListOutsideChatsResponse>, Status> {
-        Err(Status::unimplemented("outside chats"))
+        _: Request<wire::RemoveFolderRequest>,
+    ) -> Result<Response<wire::RemoveFolderResponse>, Status> {
+        Err(Status::unimplemented("remove"))
     }
 }
 

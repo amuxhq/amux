@@ -14,8 +14,8 @@ use tonic::{Request, Response, Status};
 use wire::host_service_server::HostService;
 use wire::{
     ErrorCode, GetActivityRequest, GetActivityResponse, GetCatalogueRequest, GetCatalogueResponse,
-    ListOutsideChatsRequest, ListOutsideChatsResponse, PinFolderRequest, PinFolderResponse,
-    RedeemResetRequest, RedeemResetResponse, RefreshLimitsRequest, RefreshLimitsResponse,
+    PinFolderRequest, PinFolderResponse, RedeemResetRequest, RedeemResetResponse,
+    RefreshLimitsRequest, RefreshLimitsResponse, RemoveFolderRequest, RemoveFolderResponse,
 };
 
 use crate::api::Entry;
@@ -116,24 +116,18 @@ impl HostService for Offers {
         }))
     }
 
-    async fn list_outside_chats(
+    async fn remove_folder(
         &self,
-        request: Request<ListOutsideChatsRequest>,
-    ) -> Result<Response<ListOutsideChatsResponse>, Status> {
+        request: Request<RemoveFolderRequest>,
+    ) -> Result<Response<RemoveFolderResponse>, Status> {
         if let Caller::Agent { .. } = Caller::of(&request)? {
             return Err(status(wire_error(
                 ErrorCode::PermissionDenied,
-                "only a person lists the chats they had outside amux",
+                "only a person takes a folder off the list",
             )));
         }
         let runtime = upgrade(&self.runtime)?;
-        let request = request.into_inner();
-        let chats = runtime
-            .outside_chats(&request.folder, request.limit as usize)
-            .await
-            .map_err(|error| status(error.to_wire()))?;
-        Ok(Response::new(ListOutsideChatsResponse {
-            chats: chats.into_iter().map(Into::into).collect(),
-        }))
+        runtime.remove_folder(request.into_inner().path).await;
+        Ok(Response::new(RemoveFolderResponse {}))
     }
 }

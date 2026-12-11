@@ -21,7 +21,6 @@ import sh.amux.wire.BackgroundKind
 import sh.amux.wire.ChangeTotals
 import sh.amux.uiview.ChangedFile
 import sh.amux.uiview.Changes
-import sh.amux.uiview.Comparison
 import sh.amux.uiview.ContextView
 import sh.amux.uiview.FileStatus
 import sh.amux.uiview.Folder
@@ -48,7 +47,6 @@ class AgentPageTest {
             host = "studio",
             directory = "/Users/ada/source/amux",
             branch = "android",
-            address = "studio/refactor-auth",
         ),
         overview = Overview(
             tasks = TasksView(
@@ -102,9 +100,6 @@ class AgentPageTest {
             percent = 84uL,
             windowTokens = 200_000uL,
         ),
-        comparisons = listOf(Comparison.UNCOMMITTED, Comparison.ON_BRANCH),
-        comparison = Comparison.UNCOMMITTED,
-        baseBranch = "main",
         nowMs = nowMs,
     )
 
@@ -149,18 +144,18 @@ class AgentPageTest {
     }
 
     @Test
-    fun mismatchedComparisonHidesStaleFilesAndErrorOffersRetry() {
+    fun changedFilesReadAsListingUntilTheyArrive() {
         val actions = mutableListOf<ChatOverviewAction>()
-        val mismatched = sampleState().copy(
-            comparison = Comparison.ON_BRANCH,
-            changesComparison = Comparison.UNCOMMITTED,
+        val sample = sampleState()
+        val listing = sample.copy(
+            overview = sample.overview?.copy(changes = null),
             changesLoading = true,
         )
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 AgentPageContent(
-                    state = mismatched,
+                    state = listing,
                     onAction = { actions += it },
                 )
             }
@@ -174,8 +169,6 @@ class AgentPageTest {
     fun failedFileListingShowsErrorAndEmitsRetry() {
         val actions = mutableListOf<ChatOverviewAction>()
         val failed = sampleState().copy(
-            comparison = Comparison.ON_BRANCH,
-            changesComparison = Comparison.UNCOMMITTED,
             changesLoading = false,
             changesError = "host away",
         )

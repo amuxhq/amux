@@ -101,7 +101,7 @@ change.
 //!
 //! cargo run -p ui-runtime --example fleet
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use client::{Installation, Surface, SystemClock};
@@ -169,8 +169,7 @@ fn view(fleet: &Fleet, local_host: &[u8]) -> FleetView {
         })
         .collect();
     let state = fleet.state();
-    let expanded = HashSet::new();
-    ui_view::fleet_view(&state, local_host, &lines, &expanded, &|_| true)
+    ui_view::fleet_view(&state, local_host, &lines, &|_| true)
 }
 
 fn print(view: &FleetView) {
@@ -178,10 +177,9 @@ fn print(view: &FleetView) {
     for section in &view.sections {
         println!("{:?}", section.kind);
         for row in &section.rows {
-            let indent = 2 + 2 * row.depth as usize;
             let card = &row.card;
             let line = second_line(&row.second_line);
-            println!("{:indent$}{} on {}: {line}", "", card.name, card.host);
+            println!("  {} on {}: {line}", card.name, card.host);
         }
     }
 }
@@ -189,7 +187,7 @@ fn print(view: &FleetView) {
 fn second_line(line: &SecondLine) -> String {
     match line {
         SecondLine::Said(said) => format!("says {said:?}"),
-        SecondLine::Step(step) => step.step.clone().unwrap_or_else(|| "working".into()),
+        SecondLine::Step(step) => step.words.clone(),
         SecondLine::LastSaid(said) => said.clone(),
         SecondLine::Exited(cause) => format!("exited: {cause:?}"),
         SecondLine::HostRevoked => "its host no longer trusts this machine".into(),
@@ -513,19 +511,19 @@ order, then the ones its agents started in, newest first, then the ones
 Claude Code and Codex ran in lately outside amux. Search that list in the
 client. `HostService.PinFolder`, addressed to the machine, is the only way
 to pin or unpin one, for a person on that machine or a paired one (an agent
-is refused), and the machine's entry then says the change. The pins are
+is refused), and the machine's entry then says the change.
+`HostService.RemoveFolder` takes one of the others off the list, until an
+agent starts there again. The pins are
 kept in the `repositories` key of the machine's config, and `GetSettings`
 lists them as `Settings.repositories`, as written there: a folder that is
 gone stays listed, so a settings screen can unpin it, while the entry
 offers only folders that are there.
 
-To offer "Continue a chat…", ask the machine with
-`HostService.ListOutsideChats` for the Claude Code and Codex chats a person
-had there outside amux, optionally in one folder, and create the agent with
-`continue_from` naming the chat's `session` and `folder`. The agent starts
-on a copy; the chat itself is never changed. Its chat opens with a
-`continued` boundary naming where it came from. A provider that can't copy
-a chat, or a chat one of the machine's agents already has, is refused.
+To start an agent on a copy of a chat the person had on that machine outside
+amux, create it with `continue_from`: `session` names the chat by its
+provider's own id, and `newest_session` takes the newest Claude Code or Codex
+chat in the agent's folder. The chat itself is never changed. A provider that
+can't copy a chat is refused.
 
 Onboarding is one list of steps the daemon keeps for each profile, the
 same for every client. `SubscribeOnboarding` sends them now and again on
@@ -551,22 +549,25 @@ can't. The subscription also carries `paired_phone`, the trusted phone's
 name; `first_agent`, the first agent a paired device started here and which
 device did; `trial_offer`, whether home offers the trial (signed in on the
 free plan, an agent here has finished a turn, and the person hasn't
-dismissed it); and `outside_chat_agents`, the agents recent chats started
-outside amux were found in, for the **Bring in your recent chats** line.
+dismissed it); and `recent_chats`, how many Claude Code and Codex chats from
+the last two weeks each repository has. To offer to bring them in, add up the
+repositories the person has ticked, stopping at ten; they arrive once a step
+has been `shown`.
 
 `AnswerOnboarding` takes one answer and returns the steps after it:
-`done` for a step the person confirms (`welcome`, `keep_reachable`,
-`repositories` and `first_agent`: the others are done when they happen),
+`done` for a step the person confirms (`welcome`, `keep_reachable` and
+`first_agent`: the others are done when they happen), `repositories_kept` for
+`repositories`, once the folders to keep are pinned,
 `skip` for "Later",
 `dismiss` when the person dismisses an offer to finish setting up, which
 skips every needed step, `dismiss_trial_offer` for home's trial card,
 `shown` when the client shows a step,
 `sign_in_offer_shown` when it puts a one-tap sign-in in front of the
 person (`offerer` for "Also sign in" on the signed-in side, `receiver` for
-the offer on the signed-out side). `done` of `repositories` with
-`bring_in_recent_chats` set brings in the ten most recent chats started
-outside amux in the pinned folders, none older than two weeks, as stopped
-agents that continue a copy once written to. Name the client in the `amux-surface`
+the offer on the signed-out side). `repositories_kept` with
+`bring_in_recent_chats` set brings in the ten most recent of the chats
+`recent_chats` counts, from the pinned repositories, as stopped agents that
+each show the chat so far and continue a copy once written to. Name the client in the `amux-surface`
 request header so the answer is counted for it; with none it counts as
 `other`. After a dismissal the steps
 carry `dismissed`: every step skipped now was skipped when the person

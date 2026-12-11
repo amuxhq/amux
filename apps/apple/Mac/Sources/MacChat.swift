@@ -122,10 +122,6 @@ final class MacChat: ChatSurface {
     // MARK: Changes
 
     var changes: ChangeTotals? { model.changes }
-    var base: String? { model.base }
-    var comparison: Comparison { model.comparison }
-    var comparisons: [Comparison] { model.comparisons }
-    func compare(_ comparison: Comparison) { model.compare(comparison) }
 
     // MARK: A file the agent named
 

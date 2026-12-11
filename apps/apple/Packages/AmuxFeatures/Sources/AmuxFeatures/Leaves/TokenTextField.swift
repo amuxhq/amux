@@ -364,6 +364,16 @@ final class DraftTextView: UITextView, UITextViewDelegate {
 
     private var lastHeight: CGFloat = 0
 
+    /// The caret stands as tall as a line of the words, not their line and
+    /// the spacing under it, which the text system counts in on a line
+    /// nothing is written on yet.
+    override func caretRect(for position: UITextPosition) -> CGRect {
+        var caret = super.caretRect(for: position)
+        let font = (typingAttributes[.font] as? UIFont) ?? font
+        if let font { caret.size.height = min(caret.height, ceil(font.lineHeight)) }
+        return caret
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         placeholderLabel.frame = CGRect(

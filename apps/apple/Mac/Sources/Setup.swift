@@ -142,7 +142,15 @@ final class Setup {
                 lockedOut: pairing.lockedOut),
             paired: paired, also: also, offering: offering ? account : nil, offer: offers.first,
             account: app.current?.account == nil ? nil : account,
-            repositoriesLoaded: repositoriesLoaded, outsideAgents: state?.outsideChatAgents ?? [])
+            repositoriesLoaded: repositoriesLoaded, recentChats: recentChats)
+    }
+
+    /// The recent chats there are to bring in from the repositories ticked
+    /// and those pinned already.
+    private var recentChats: Int {
+        guard let state else { return 0 }
+        let ticked = choices.repositories.filter(\.ticked).map(\.path)
+        return Int(Bridge.recentChats(in: ticked + pinned, setup: state))
     }
 
     /// The account this Mac is signed in to, as people know it; empty when
@@ -634,9 +642,12 @@ final class Setup {
         }
     }
 
-    /// A folder the person picked, ticked.
+    /// A folder the person picked, ticked. Its path is the canonical one,
+    /// which the daemon counts recent chats under.
     func add(_ folder: URL) {
-        let path = folder.standardizedFileURL.path
+        let resolved = realpath(folder.path, nil)
+        defer { free(resolved) }
+        let path = resolved.map { String(cString: $0) } ?? folder.standardizedFileURL.path
         if let at = choices.repositories.firstIndex(where: { $0.path == path }) {
             choices.repositories[at].ticked = true
         } else {
@@ -652,7 +663,7 @@ final class Setup {
         error = nil
         let confirming = open(step)
         let paths = choices.repositories.filter { $0.ticked && !pinned.contains($0.path) }.map(\.path)
-        let bringIn = choices.bringIn && !(state?.outsideChatAgents.isEmpty ?? true)
+        let bringIn = choices.bringIn && recentChats > 0
         Task {
             for path in paths {
                 if let failed = await app.pin(path, pinned: true) {

@@ -931,7 +931,6 @@ class ChatWordsTest {
     fun miscRowAndOverviewHelpersFormatCleanly() {
         assertEquals("Cleared · user", ChatWords.boundary(BoundaryKind.CLEARED, "user"))
         assertEquals("amux stopped", ChatWords.boundary(BoundaryKind.DAEMON_LOST, ""))
-        assertEquals("Continued from Claude Code", ChatWords.boundary(BoundaryKind.CONTINUED, "Claude Code"))
         assertEquals("Auto-approved", ChatWords.autoReview(ReviewStatus.APPROVED, ""))
         assertEquals("Auto-reviewed custom", ChatWords.autoReview(ReviewStatus.UNSPECIFIED, "custom"))
         assertEquals("Searched the web", ChatWords.explore(ExploreVerb.WEB_SEARCH))
@@ -974,7 +973,8 @@ class ChatWordsTest {
             phaseSinceMs = 0L,
             host = "desk",
             hostReach = Reach.Away,
-            children = 0u,
+            place = "src",
+            placeAndDevice = "src",
             familyAttention = Attention.WORKING,
             members = 1u,
             descendants = 0u,

@@ -16,6 +16,8 @@ struct SettingsCard: View {
     let change: (SettingChange) -> Void
     let close: () -> Void
     @State private var height: CGFloat = 0
+    /// The older versions a provider still serves, listed once asked for.
+    @State private var showOlder = false
     private static let tallest: CGFloat = 470
 
     var body: some View {
@@ -69,14 +71,19 @@ struct SettingsCard: View {
         VStack(alignment: .leading, spacing: 4) {
             heading(String(localized: "MODEL"))
             if picksModel {
-                ForEach(Array(view.models.enumerated()), id: \.element.value) { index, choice in
+                ForEach(Array(newest.enumerated()), id: \.element.value) { index, choice in
                     if index > 0 { rule }
-                    radio(
-                        id: "chat.settings.model.\(choice.value)",
-                        title: choice.displayName,
-                        detail: choice.unlisted ? String(localized: "Reported by the agent") : choice.description,
-                        current: choice.current, warn: false
-                    ) { change(.model(choice.value)) }
+                    modelRow(choice)
+                }
+                if !older.isEmpty {
+                    rule
+                    olderToggle
+                    if showOlder {
+                        ForEach(older, id: \.value) { choice in
+                            rule
+                            modelRow(choice)
+                        }
+                    }
                 }
             } else {
                 if let current = view.models.first(where: { $0.current }) {
@@ -84,6 +91,42 @@ struct SettingsCard: View {
                 }
             }
         }
+    }
+
+    /// The newest model of each line, and the current one, up front.
+    private var newest: [ModelChoice] { view.models.filter { !$0.older } }
+    /// The older versions, under "Older models".
+    private var older: [ModelChoice] { view.models.filter(\.older) }
+
+    private func modelRow(_ choice: ModelChoice) -> some View {
+        radio(
+            id: "chat.settings.model.\(choice.value)",
+            title: choice.displayName,
+            badge: choice.default ? String(localized: "Default") : nil,
+            detail: choice.unlisted ? String(localized: "Reported by the agent") : choice.description,
+            current: choice.current, warn: false
+        ) { change(.model(choice.value)) }
+    }
+
+    private var olderToggle: some View {
+        Button {
+            showOlder.toggle()
+        } label: {
+            HStack(spacing: 10) {
+                Icon(showOlder ? .chevronDown : .chevronRight, size: 15)
+                    .foregroundStyle(design.inkMuted.color)
+                    .frame(width: 20)
+                Text("Older models")
+                    .designFont(.body, design)
+                    .foregroundStyle(design.inkMuted.color)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 9)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.amuxControl)
+        .identified("chat.settings.older-models", label: "Older models", value: showOlder ? "shown" : nil)
     }
 
     // MARK: - Effort
@@ -196,7 +239,7 @@ struct SettingsCard: View {
     /// One choice as a list row: the current one's radio filled; the one
     /// that stops asking in red.
     private func radio(
-        id: String, title: String, detail: String, current: Bool, warn: Bool,
+        id: String, title: String, badge: String? = nil, detail: String, current: Bool, warn: Bool,
         pick: @escaping () -> Void
     ) -> some View {
         Button {
@@ -206,9 +249,16 @@ struct SettingsCard: View {
                 Radio(chosen: current)
                     .frame(width: 20)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .designFont(.body, design)
-                        .foregroundStyle(warn ? design.removed.color : design.ink.color)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(title)
+                            .designFont(.body, design)
+                            .foregroundStyle(warn ? design.removed.color : design.ink.color)
+                        if let badge {
+                            Text(badge)
+                                .designFont(.caption, design)
+                                .foregroundStyle(design.inkFaint.color)
+                        }
+                    }
                     if !detail.isEmpty, detail != title {
                         Text(detail)
                             .designFont(.detail, design)

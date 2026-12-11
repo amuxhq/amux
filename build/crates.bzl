@@ -122,6 +122,7 @@ CRATES = {
             "//third-party/rust:serde_ignored",
             "//third-party/rust:serde_json",
             "//third-party/rust:tokio",
+            "//third-party/rust:tokio-util",
             "//third-party/rust:toml",
             "//third-party/rust:toml_edit",
             "//third-party/rust:tonic",
@@ -219,6 +220,7 @@ CRATES = {
             "//crates/analytics:analytics",
             "//crates/net-harness:net-harness",
             "//crates/provider-fakes:provider-fakes",
+            "//crates/settings:settings",
             "//third-party/rust:tempfile"
         ]
     },
@@ -264,14 +266,17 @@ CRATES = {
             "//crates/wire:wire",
             "//third-party/rust:jiff",
             "//third-party/rust:prost",
-            "//third-party/rust:tokio"
+            "//third-party/rust:tokio",
+            "//third-party/rust:tokio-util"
         ],
         "when": {},
         "optional": {},
         "dev": [
             "//crates/models:models",
             "//crates/net-harness:net-harness",
+            "//crates/node:node",
             "//crates/provider-fakes:provider-fakes",
+            "//crates/settings:settings",
             "//third-party/rust:serde_json",
             "//third-party/rust:sha2",
             "//third-party/rust:tonic"
@@ -348,6 +353,7 @@ CRATES = {
             "//third-party/rust:prost",
             "//third-party/rust:thiserror",
             "//third-party/rust:tokio",
+            "//third-party/rust:tokio-util",
             "//third-party/rust:tonic",
             "//third-party/rust:tower",
             "//third-party/rust:uuid"

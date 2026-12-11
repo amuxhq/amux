@@ -64,6 +64,9 @@ pub enum Call {
     ReviewOpen(ReviewOpenRequest, Reply<ReviewSummary>),
     ReviewFiles(ReviewGetFilesRequest, Reply<ReviewGetFilesResponse>),
     ReviewEdit(ReviewEditRequest, Reply<ReviewSummary>),
+    Create(wire::CreateAgentRequest, Reply<Agent>),
+    PutBlob(wire::PutBlobRequest, Reply<BlobRef>),
+    UpdateDraft(wire::UpdateDraftRequest, Reply<wire::Draft>),
 }
 
 impl std::fmt::Debug for Call {
@@ -82,6 +85,9 @@ impl std::fmt::Debug for Call {
             Call::ReviewOpen(request, _) => write!(f, "ReviewOpen({request:?})"),
             Call::ReviewFiles(request, _) => write!(f, "ReviewFiles({request:?})"),
             Call::ReviewEdit(request, _) => write!(f, "ReviewEdit({request:?})"),
+            Call::Create(request, _) => write!(f, "Create({request:?})"),
+            Call::PutBlob(request, _) => write!(f, "PutBlob({})", request.name),
+            Call::UpdateDraft(request, _) => write!(f, "UpdateDraft({request:?})"),
         }
     }
 }
@@ -290,9 +296,13 @@ impl SessionService for FakeRuntime {
 impl DraftService for FakeRuntime {
     async fn update_draft(
         &self,
-        _: Request<wire::UpdateDraftRequest>,
+        request: Request<wire::UpdateDraftRequest>,
     ) -> Result<Response<wire::UpdateDraftResponse>, Status> {
-        unimplemented!("update_draft")
+        let request = request.into_inner();
+        let draft = self.call(|reply| Call::UpdateDraft(request, reply)).await?;
+        Ok(Response::new(wire::UpdateDraftResponse {
+            draft: Some(draft),
+        }))
     }
 
     async fn get_draft(
@@ -307,9 +317,13 @@ impl DraftService for FakeRuntime {
 impl AgentService for FakeRuntime {
     async fn create_agent(
         &self,
-        _: Request<wire::CreateAgentRequest>,
+        request: Request<wire::CreateAgentRequest>,
     ) -> Result<Response<wire::CreateAgentResponse>, Status> {
-        unimplemented!("create_agent")
+        let request = request.into_inner();
+        let agent = self.call(|reply| Call::Create(request, reply)).await?;
+        Ok(Response::new(wire::CreateAgentResponse {
+            agent: Some(agent),
+        }))
     }
 
     async fn rename_agent(
@@ -367,9 +381,11 @@ impl AgentService for FakeRuntime {
 
     async fn put_blob(
         &self,
-        _: Request<wire::PutBlobRequest>,
+        request: Request<wire::PutBlobRequest>,
     ) -> Result<Response<wire::PutBlobResponse>, Status> {
-        unimplemented!("put_blob")
+        let request = request.into_inner();
+        let blob = self.call(|reply| Call::PutBlob(request, reply)).await?;
+        Ok(Response::new(wire::PutBlobResponse { blob: Some(blob) }))
     }
 }
 
@@ -592,6 +608,27 @@ impl Calls {
         match self.next().await {
             Call::SendInput(request, reply) => (request, reply),
             other => panic!("expected SendInput, got {other:?}"),
+        }
+    }
+
+    pub async fn create(&mut self) -> (wire::CreateAgentRequest, Reply<Agent>) {
+        match self.next().await {
+            Call::Create(request, reply) => (request, reply),
+            other => panic!("expected Create, got {other:?}"),
+        }
+    }
+
+    pub async fn put_blob(&mut self) -> (wire::PutBlobRequest, Reply<BlobRef>) {
+        match self.next().await {
+            Call::PutBlob(request, reply) => (request, reply),
+            other => panic!("expected PutBlob, got {other:?}"),
+        }
+    }
+
+    pub async fn update_draft(&mut self) -> (wire::UpdateDraftRequest, Reply<wire::Draft>) {
+        match self.next().await {
+            Call::UpdateDraft(request, reply) => (request, reply),
+            other => panic!("expected UpdateDraft, got {other:?}"),
         }
     }
 

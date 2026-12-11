@@ -89,11 +89,22 @@ def rot(d, deg, cx=12, cy=12):
 
 # The house: one chubby outline whose door is a notch in it, so filling it
 # leaves the door open.
-HOUSE = (
-    "M10 20.5H6.75A2.75 2.75 0 0 1 4 17.75V11.2A2.75 2.75 0 0 1 5.05 9.05L10.3 4.85"
-    "A2.75 2.75 0 0 1 13.7 4.85L18.95 9.05A2.75 2.75 0 0 1 20 11.2V17.75A2.75 2.75 0 0 1 17.25 20.5"
-    "H14V17A2 2 0 0 0 10 17Z"
-)
+def house(door, spring):
+    """The house, its door `door` wide and round-topped, its sides rising
+    to `spring` before the arch."""
+    left, right, r = 12 - door / 2, 12 + door / 2, door / 2
+    return (
+        f"M{left} 20.5H6.75A2.75 2.75 0 0 1 4 17.75V11.2A2.75 2.75 0 0 1 5.05 9.05L10.3 4.85"
+        "A2.75 2.75 0 0 1 13.7 4.85L18.95 9.05A2.75 2.75 0 0 1 20 11.2V17.75A2.75 2.75 0 0 1 17.25 20.5"
+        f"H{right}V{spring}A{r} {r} 0 0 0 {left} {spring}Z"
+    )
+
+
+HOUSE = house(4, 17)
+# Filled, the stroke closes on the door from both sides and leaves a slit:
+# the solid house's door is cut wider to read the same width as the
+# outline's.
+HOUSE_SOLID = house(5.75, 17.5)
 
 SCREEN = rrect(3, 4.5, 14.5, 10.5, 3)
 PHONE_SMALL = rot(rrect(14.75, 8.75, 6.5, 11.5, 2.25), 12, 18, 14.5)
@@ -123,7 +134,7 @@ ICONS = {
     # Where you are: the rail and the tab bar.
     "home": {
         "outline": [("s", HOUSE)],
-        "solid": [("sf", HOUSE)],
+        "solid": [("sf", HOUSE_SOLID)],
     },
     "devices": {
         "outline": [

@@ -14,7 +14,7 @@ use crate::{Channel, Fact};
 ///
 /// The interpreter opens Codex's thread and an ACP agent's session itself,
 /// after the `initialize` the agent process sends. Claude's session is
-/// named on its command line, so Claude is told nothing this way.
+/// named on its command line, so Claude's is told only `earlier_turns`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Launch {
     /// The provider's id for the conversation, as the last incarnation
@@ -30,10 +30,10 @@ pub struct Launch {
     /// None without an install path to run it from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_server: Option<(String, Vec<String>)>,
-    /// A chat from outside amux that this first incarnation continues as a
-    /// copy: what its chat opens with.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub continued: Option<crate::continued::Continued>,
+    /// The turns of the chat from outside amux that this first incarnation
+    /// continues as a copy, oldest first: what its chat opens with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier_turns: Vec<crate::PastTurn>,
 }
 
 #[derive(Serialize, Deserialize)]

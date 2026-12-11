@@ -8,28 +8,34 @@ import java.time.Instant
 
 /**
  * A fleet card's three lines, as every client draws them: where the agent
- * works (its repository, a pin when pinned) with its status or else its age
- * at the right; its name; then what it is doing or asking while it is live,
- * else its branch and device, with its provider's mark at the right.
+ * works (its repository, its device too when the list holds agents from more
+ * than one, a pin when pinned) with its status or else its age at the right;
+ * its name; then the agent's own words for where it stands, with its
+ * provider's mark at the right.
  *
  * The same face the Apple clients draw (`FleetCardFace.swift`), in the same
- * words and order, so an agent reads alike wherever it is listed.
+ * words and order, so an agent reads alike wherever it is listed. Which words
+ * the third line takes is the runtime's choice (`FleetRow.secondLine`); this
+ * only words it.
  */
 data class FleetCardFace(
-    /** The repository's name, else the folder's, else the device's. */
-    val repository: String,
+    /**
+     * The first line's words: where the agent works, "amux", or "amux ·
+     * build-box" when the list names devices (`FleetCard.placeAndDevice`).
+     */
+    val place: String,
     val pinned: Boolean,
     /** The status the age gives way to; null for an agent at rest. */
     val status: Status?,
     val name: String,
     /** An agent at rest reads quieter than one at work or waiting. */
     val dimmed: Boolean,
-    /** What the agent is doing or asking, in place of where it works. */
-    val doing: Words?,
-    /** "fix-scroll · build-box": its branch and device, or its folder. */
-    val place: String,
-    /** What it last said or is doing, whichever the card shows: for a reader who hears the card. */
-    val said: String,
+    /**
+     * The agent's own words: what it asks (or a subagent of its asks), the
+     * step it is on, why it failed, else what it last said. Null when it has
+     * said nothing yet, and the card goes without the line.
+     */
+    val words: Words?,
     /** Its provider's id and name, for the mark: none for a provider's subagent, which its parent names. */
     val provider: Pair<String, String>?,
 ) {
@@ -52,36 +58,22 @@ data class FleetCardFace(
     data class Words(val text: String, val tone: Tone)
 
     companion object {
-        /** [hostShown] leaves the device out of the place where it goes without saying. */
-        fun of(row: FleetRow, now: Instant, hostShown: Boolean = false): FleetCardFace {
+        fun of(row: FleetRow, now: Instant): FleetCardFace {
             val card = row.card
             val state = row.card.state
-            val parts = buildList {
-                card.branch?.takeIf { it.isNotEmpty() }?.let(::add)
-                if (!hostShown) add(PlaceNames.host(row.hostName))
-                if (isEmpty()) add(PlaceNames.path(row.workingDirectory))
-            }
             return FleetCardFace(
-                repository = card.repository?.name?.takeIf { it.isNotEmpty() } ?: folder(row),
+                place = card.placeAndDevice,
                 pinned = row.pinned,
                 status = status(row),
                 name = row.name,
-                dimmed = !row.speaksForAMember && when (state) {
+                dimmed = when (state) {
                     RowState.Settled, RowState.Idle -> true
                     is RowState.Exited -> state.v1 == ExitCause.Ended || state.v1 == ExitCause.Finished
                     else -> false
                 },
-                doing = doing(row, now),
-                place = parts.joinToString(" · "),
-                said = said(row, now),
+                words = words(row, now),
                 provider = if (row.native) null else card.provider to card.providerName,
             )
-        }
-
-        /** The folder's own name, which is how a person knows a repository; the device's when there is none. */
-        fun folder(row: FleetRow): String {
-            val folder = row.workingDirectory.trimEnd('/').substringAfterLast('/')
-            return folder.ifEmpty { row.hostName }
         }
 
         /** How long since [ms], in the card's short form: "21s", "4m", "1h". */
@@ -96,7 +88,7 @@ data class FleetCardFace(
 
         private fun status(row: FleetRow): Status? {
             val state = row.card.state
-            if (row.speaksForAMember || state == RowState.NeedsYou) {
+            if (state == RowState.NeedsYou) {
                 return Status(Mark.NeedsYou, "Needs you", Tone.You, null)
             }
             return when (state) {
@@ -110,57 +102,32 @@ data class FleetCardFace(
             }
         }
 
-        /**
-         * The words the third line takes in place of the place, if any: a
-         * close held until the device is back, an ask (its own or a
-         * member's), why it stopped, the step at work, or that its device is
-         * out of reach.
-         */
-        private fun doing(row: FleetRow, now: Instant): Words? {
+        /** The third line: a close held until the device is back, else the runtime's second line in words. */
+        private fun words(row: FleetRow, now: Instant): Words? {
             if (row.card.closeHeld) {
                 return Words("Settle held · sends when ${row.hostName} is back", Tone.Caution)
             }
-            val loud = row.loud
-            if (loud != null) {
-                val line = FleetWords.secondLine(loud.secondLine, row.card.providerName, now)
-                if (line != null && line.ink == FleetWords.Ink.Ask) {
-                    return Words("${loud.name}: ${line.text}", Tone.Quiet)
-                }
+            FleetWords.secondLine(row.secondLine, row.card.providerName, now)?.let {
+                return Words(it, Tone.Quiet)
             }
-            return when (val state = row.card.state) {
-                RowState.NeedsYou, RowState.Working, RowState.Starting,
-                RowState.HostOffline, RowState.HostAway, RowState.Unsupported,
-                -> Words(said(row, now), Tone.Quiet)
-                is RowState.Exited -> if (state.v1 is ExitCause.Failed) Words(said(row, now), Tone.Quiet) else null
-                else -> null
+            // A kind this build cannot read says so; the status says the rest.
+            if (row.card.state == RowState.Unsupported) {
+                return Words(row.card.state.word(PlaceNames.host(row.hostName)), Tone.Quiet)
             }
-        }
-
-        private fun said(row: FleetRow, now: Instant): String {
-            val loud = row.loud
-            if (loud != null) {
-                FleetWords.secondLine(loud.secondLine, row.card.providerName, now)?.let {
-                    return "${loud.name}: ${it.text}"
-                }
-            }
-            FleetWords.secondLine(
-                row.secondLine, row.card.providerName, now, row.card.backgroundJobs.toInt(),
-            )?.let { return it.text }
-            val host = PlaceNames.host(row.hostName)
-            val word = row.card.state.word(host)
-            return if (row.card.state.namesTheHost) word else "$word · $host"
+            return null
         }
     }
 }
 
 /**
- * A family's head at work, which is not news until it stops: a list leaves
- * it out unless the person shows the agents at work. Never a pinned head,
- * which stays where the person put it, nor one speaking for a member waiting
- * on the person. The same rule as the Apple clients' `FleetRow.atWork`.
+ * An agent at work, which is not news until it stops: a list leaves it out
+ * unless the person shows the agents at work. Never a pinned one, which stays
+ * where the person put it. One speaking for a subagent waiting on the person
+ * reads as needing them, not at work. The same rule as the Apple clients'
+ * `FleetRow.atWork`.
  */
 val FleetRow.atWork: Boolean
-    get() = depth == 0u && !pinned && !speaksForAMember &&
+    get() = !pinned &&
         (card.state == RowState.Working || card.state == RowState.Starting)
 
 /**

@@ -89,10 +89,12 @@ def swiftc(arguments: argparse.Namespace, rest: list[str]) -> None:
         "xcrun", "--sdk", arguments.sdk, "swiftc",
         "-sdk", sdk_path(arguments.sdk),
         "-module-cache-path", MODULE_CACHE,
-        # Debug information names paths relative to the root the sources
-        # were compiled in, not the worker's directory for this action.
+        # Debug information names our sources relative to the root they were
+        # compiled in, not the worker's directory for this action. Not with
+        # -debug-prefix-map: Clang makes the map part of each module's key,
+        # and this directory is new for every action, so every compile would
+        # build its own copy of the SDK's modules into the cache and keep it.
         "-file-compilation-dir", ".",
-        "-debug-prefix-map", f"{os.getcwd()}=.",
         *(xctest_flags(arguments.sdk) if arguments.xctest else []),
         *rest,
         *sources,

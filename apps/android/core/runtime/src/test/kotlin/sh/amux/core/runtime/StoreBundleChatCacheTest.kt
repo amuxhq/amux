@@ -5,6 +5,7 @@ import sh.amux.wire.ByteKey
 
 import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -22,7 +23,6 @@ import sh.amux.appvalues.ChatDelta
 import sh.amux.appvalues.ChatFrame
 import sh.amux.appvalues.Capabilities
 import sh.amux.appvalues.ProviderLabel
-import sh.amux.uiview.Comparison
 import sh.amux.uistate.Composer
 import sh.amux.uiview.ComposerView
 import sh.amux.uistate.Connection
@@ -93,7 +93,7 @@ class StoreBundleChatCacheTest {
         override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<sh.amux.wire.BlobRef> =
             Result.failure(RuntimeFailure("unused"))
         override fun blob(hash: ByteKey): ByteArray? = null
-        override suspend fun openOverview(comparison: Comparison): Result<Overview> =
+        override suspend fun openOverview(): Result<Overview> =
             Result.success(Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, limitReached = null))
         override suspend fun readFile(link: FileLink): Result<FilePage> =
             Result.failure(RuntimeFailure("no files"))
@@ -318,4 +318,39 @@ class StoreBundleChatCacheTest {
             bundle.attach(null)
             assertEquals(versionBefore + 1, bundle.profileVersion.value)
         }
+
+    /**
+     * Two agents started before either host answered: the refused one takes
+     * its own chat with it, and the other's stays open.
+     */
+    @Test
+    fun twoStartsUnderWayAreAnsweredEachForItself() = runTest(StandardTestDispatcher()) {
+        val opened = mutableListOf<FakeOpenChat>()
+        val bundle = StoreBundle(
+            account = AccountId("ada"),
+            scope = this,
+            opener = { key -> FakeOpenChat(id = opened.size.toULong() + 1uL, agent = key).also { opened.add(it) } },
+        )
+        val first = AgentKey(host, UUID.randomUUID())
+        val second = AgentKey(host, UUID.randomUUID())
+        val made = mapOf(first to CompletableDeferred<Boolean>(), second to CompletableDeferred())
+        val refused = mutableListOf<AgentKey>()
+        for (agent in listOf(first, second)) {
+            bundle.awaitStart(agent, made = { made.getValue(it).await() }) { refused.add(agent) }
+            bundle.acquireChat(agent)
+        }
+        runCurrent()
+        assertTrue(refused.isEmpty())
+
+        made.getValue(second).complete(true)
+        made.getValue(first).complete(false)
+        runCurrent()
+
+        assertEquals(listOf(first), refused)
+        assertEquals(null, bundle.leaseCached(first))
+        assertTrue(opened[0].closed)
+        assertFalse(opened[1].closed)
+        assertSame(opened[1], bundle.leaseCached(second)?.model?.source)
+        bundle.closeChats()
+    }
 }

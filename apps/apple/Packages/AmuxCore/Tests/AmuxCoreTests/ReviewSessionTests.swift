@@ -101,7 +101,7 @@ private final class ReviewChat: ChatSource, @unchecked Sendable {
     }
     func blob(_ hash: [UInt8]) -> Data? { nil }
     func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(RuntimeFailure("no")) }
-    func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> {
+    func openOverview() async -> Result<Overview, RuntimeFailure> {
         .failure(RuntimeFailure("no overview"))
     }
 }
@@ -523,7 +523,7 @@ private final class ReviewChatClosing: ChatSource, @unchecked Sendable {
     }
     func blob(_ hash: [UInt8]) -> Data? { nil }
     func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(RuntimeFailure("no")) }
-    func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> {
+    func openOverview() async -> Result<Overview, RuntimeFailure> {
         .failure(RuntimeFailure("closed"))
     }
 }

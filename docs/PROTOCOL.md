@@ -671,7 +671,7 @@ peer and route, dialling one through the forwarder when the route is a
 forwarder's and none is up, opens a stream, and gives it to tonic as one
 HTTP/2 channel. A channel's calls name the peer's id as their authority, as a
 call carried there for a client does, so a capture reads the same at both
-ends; nothing on a link routes on it. It has two channel classes:
+ends; nothing on a link routes on it. It has three channel classes:
 
 - `Calls`: one cached channel per peer and route. `FollowAgents`, the peer
   service's one-shot calls (`FetchItems`, `FetchBlob`, `DeliverReport`) and
@@ -680,6 +680,19 @@ ends; nothing on a link routes on it. It has two channel classes:
 - `Session`: one cached channel per peer and route for the replica agents'
   `FollowSession` streams, so they neither wait behind nor hold up the host's
   calls, and a host with many agents costs one stream, not one per agent.
+- `Tunnels`: one cached channel per peer and route for the tunnels
+  experiment's calls, one call per TCP connection a person opens to the
+  peer's loopback ([tunnels](TUNNELS.md)), opened on the first and shared by
+  every one after it. Its stream's QUIC send priority is below the others',
+  so bulk bytes give way to calls and chat when the link is busy: the opener
+  lowers it as it opens the stream, and the acceptor, which cannot tell
+  classes apart, when the tunnels service answers a call on it (the link
+  dispatcher hands every link connection a `LowerPriority` handle in its
+  connect info). Its HTTP/2 windows are 1 GiB for the connection and 1 MiB
+  per stream, so a connection whose reader stopped holds back only itself
+  rather than filling the window every connection on the channel shares. A
+  link's server cannot tell classes apart either and serves every link
+  stream with those windows, which costs the other classes nothing.
 
 Separate streams give separate flow control, so a long subscription does not
 queue behind calls at the amux layer. Channel payloads are bounded by
@@ -688,22 +701,24 @@ queue behind calls at the amux layer. Channel payloads are bounded by
 around it.
 
 A link allows 64 bidirectional streams (`quic_transport_base` in
-`crates/link-layer/src/identity.rs`), and the two classes use two. A call that
+`crates/link-layer/src/identity.rs`), and the three classes use three. A call that
 finds no channel to a host within 10 s (`REACH_PATIENCE` in
 `crates/node/src/reach.rs`) closes the host's links it had to use and
 redials: on a link that looks up but has gone silent, as one does just after
 a laptop sleeps or a phone wakes, that is noticed in 10 s rather than at the
 idle timeout (40 s on a desktop, 80 s on the phone). It is right only because
 opening a stream on a live link never waits. A class that opens a channel per
-call, as a tunnel giving each connection a stream of its own would, must keep
+call, as tunnels would if each connection had a stream of its own, must keep
 its streams within a budget below the link's limit and refuse a call past it
 as too busy; a wait for a free stream counted against `REACH_PATIENCE` would
 read a busy host as gone and close every link to it, ending every call on
-them.
+them. Tunnels share one stream for that reason: under 2% loss and 50 ms of
+delay, a small request beside a bulk transfer on the shared channel took
+229 ms against 212 ms alone, so a stream each would buy nothing.
 
 ### Compression
 
-Every channel to a paired host is compressed, in both classes, on every
+Every channel to a paired host is compressed, in every class, on every
 route: one streaming zstd compressor each way, between HTTP/2 and the stream,
 inside the link's encryption, so a forwarder carries it without knowing it is
 there (`crates/link-layer/src/transport/compress.rs`). The opener wraps its end in
@@ -964,13 +979,18 @@ unread over the link, unary calls and streams alike, and passes back what the
 owner answered untouched (`crates/node/src/carry.rs`). The router in front of
 a client's entry (the profile socket, an agent's tools socket, the phone's
 entry) makes that choice on the authority alone: another host's id goes to
-the carrier, and anything else is answered here. The carrier knows no
-service, so a call this build has never heard of is carried too. The only
+the carrier, and anything else is answered here. The carrier knows one
+service by its path, and only to choose a channel: a call to the tunnels
+experiment's `Tunnels1` rides the `Tunnels` class, every other call `Calls`
+([channel authority and classes](#channel-authority-and-classes)), so a
+call this build has never heard of is carried too. The only
 thing the carrying node adds is who the call is for, in the `amux-caller-bin`
 header, from the caller its entry settled; a client cannot say who it is.
 Each carried call writes one line to the link log when it ends (the host,
 the method, how it ended, its status and how long it took), since it passes
-through no state machine and is seen nowhere else. A carried call fails in
+through no state machine and is seen nowhere else. A tunnel's line is
+written at `debug`, since a page opens a connection, and a call, for each of
+dozens of requests. A carried call fails in
 one of two ways, and they are kept apart because only the second may have
 reached the owner:
 
@@ -1107,7 +1127,8 @@ What a paired host may reach follows from that, with no list of refusals:
 - Names, drafts and other hosts are local services, not served on a link: a
   peer resolves names itself, and a draft stays on the machine it was typed
   on.
-- `PinFolder` answers for this host only, and only for a person.
+- `PinFolder` and `RemoveFolder` answer for this host only, and only for a
+  person.
 
 ### Filing
 
@@ -1251,7 +1272,7 @@ for an agent here and for one of a paired host.
   refused with `PERMISSION_DENIED` otherwise, and the node lets an
   agent read only its own children's conversations, files and drafts. `SetFiling`
   for an agent only closes: pinning and filing open are the person's, and so
-  is `PinFolder`. An agent reaches any other agent by messaging it.
+  are `PinFolder` and `RemoveFolder`. An agent reaches any other agent by messaging it.
 - The reviews experiment's `Reviews1` refuses an agent with
   `PERMISSION_DENIED`, even for its own children: a review is a person's, and an agent reads what it is sent. It is never mounted on an
   agent's tools socket, so there it answers `UNIMPLEMENTED`.

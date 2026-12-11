@@ -1372,9 +1372,15 @@ pub(crate) fn permissions(
 
 /// The models an initialize answer lists, as Claude answers it.
 /// Claude's "default" entry is left out: it only repeats a model listed
-/// under its own name, and reads as a choice that is not one.
+/// under its own name, and reads as a choice that is not one. The first
+/// model it resolves to (its alias before a pinned version) is marked as
+/// the default instead.
 pub(crate) fn offered_models(models: &[ModelInfo]) -> Vec<OfferedModel> {
-    models
+    let default = models
+        .iter()
+        .find(|model| model.value == "default")
+        .and_then(|model| model.resolved_model.as_deref());
+    let mut offered: Vec<OfferedModel> = models
         .iter()
         .filter(|model| model.value != "default")
         .map(|model| OfferedModel {
@@ -1385,8 +1391,17 @@ pub(crate) fn offered_models(models: &[ModelInfo]) -> Vec<OfferedModel> {
             // Claude names no default effort per model.
             default_effort: None,
             resolved_model: model.resolved_model.clone().unwrap_or_default(),
+            default: false,
         })
-        .collect()
+        .collect();
+    if let Some(default) = default
+        && let Some(model) = offered
+            .iter_mut()
+            .find(|model| model.resolved_model == default || model.value == default)
+    {
+        model.default = true;
+    }
+    offered
 }
 
 /// The commands an initialize answer lists. A plugin's command is named
@@ -1446,7 +1461,6 @@ pub(crate) fn boundary_item(key: String, kind: BoundaryKind, exit: IncarnationEn
         body: item_body(claude_item::Kind::Boundary(Boundary {
             kind: kind as i32,
             exit: (kind == BoundaryKind::Exited).then_some(exit),
-            continued_from: String::new(),
         })),
         complete: true,
         ..Default::default()

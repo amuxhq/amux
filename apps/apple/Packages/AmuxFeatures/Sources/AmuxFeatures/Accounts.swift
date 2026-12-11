@@ -472,8 +472,8 @@ public struct YouScreen: View {
     private var shareUsageRow: some View {
         switchRow(
             String(localized: "Share Usage"),
-            caption: String(localized: "Counts and choices, never what you type"),
-            spoken: String(localized: "Share Usage, Counts and choices, never what you type"),
+            caption: String(localized: "Counts and choices. Never your chats, code, or file names."),
+            spoken: String(localized: "Share Usage, Counts and choices. Never your chats, code, or file names."),
             isOn: Binding(get: { shareUsage }, set: { actions(.shareUsage($0)) }),
             id: "you.shareUsage")
     }

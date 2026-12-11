@@ -37,7 +37,7 @@
 
     <!-- Settings: Privacy & Diagnostics -->
     <string name="settings_share_usage_title">Share Usage</string>
-    <string name="settings_share_usage_detail">Counts and choices, never what you type</string>
+    <string name="settings_share_usage_detail">Counts and choices. Never your chats, code, or file names.</string>
     <string name="settings_auto_reports_title">Send Automatic Reports</string>
     <string name="settings_auto_reports_detail">When amux catches its own bug. Never your chats, code, or file names.</string>
     <string name="settings_report_problem">Report a Problem</string>

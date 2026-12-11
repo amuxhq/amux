@@ -215,7 +215,7 @@ fn the_chat_header_names_the_agent_and_offers_the_diff_and_home() {
     // feed while nothing is wrong.
     assert!(first.trim_start().starts_with("worker"), "{screen}");
     assert!(
-        first.contains("[Diff +42 −7]") && first.contains("[Home]"),
+        first.contains("[Diff +120 −30]") && first.contains("[Home]"),
         "{screen}"
     );
     assert!(!first.contains("idle"), "{screen}");
@@ -269,13 +269,14 @@ pub(super) fn chat_in_git(items: Vec<Item>, base: Option<&str>) -> SessionState 
     state
 }
 
-/// The header counts the uncommitted changes, from the agent's row.
+/// The header counts what its review would show, from the agent's row:
+/// everything since the branch left its base.
 #[test]
-fn the_header_counts_the_uncommitted_changes() {
+fn the_header_counts_the_changes_since_the_base() {
     let state = chat_in_git(replies(1, 2), Some("main"));
     let mut view = ChatView::new(b"agent".to_vec(), 0);
     let header = feed(&mut view, &state).0.lines().nth(1).unwrap().to_owned();
-    assert!(header.contains("[Diff +42 −7]"), "{header}");
+    assert!(header.contains("[Diff +120 −30]"), "{header}");
 }
 
 /// The overview fetches the changed files, without a patch, only while it
@@ -293,7 +294,7 @@ fn the_overview_fetches_its_changed_files_once_per_totals() {
     // A turn end moves the totals: the list is asked for again.
     let mut agent = state.agent().clone();
     if let Some(git) = agent.status_mut().git.as_mut() {
-        git.uncommitted = Some(wire::ChangeTotals {
+        git.on_branch = Some(wire::ChangeTotals {
             files: 6,
             added: 130,
             removed: 30,
@@ -338,6 +339,7 @@ fn the_overview_lists_jobs_and_files_by_folder() {
                 ..file("src/c.rs")
             },
         ],
+        base_branch: "main".into(),
         ..Default::default()
     });
     let (buffer, _) = draw(&mut view, &state, 5 * 60_000, 140, 40, theme());
@@ -353,6 +355,10 @@ fn the_overview_lists_jobs_and_files_by_folder() {
             .unwrap_or_else(|| panic!("{words:?} not in the pane:\n{screen}"))
     };
     assert!(pane[at("npm run dev")].ends_with("5m"), "{screen}");
+    assert!(
+        pane[at("▾ Changes")].starts_with("▾ Changes 4 since main ─"),
+        "{screen}"
+    );
     // Root files first, then each folder with its files by name.
     assert!(at("README.md") < at("src/"));
     assert!(at("src/") < at("a.rs") && at("a.rs") < at("b.rs"));

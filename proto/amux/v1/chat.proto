@@ -276,10 +276,6 @@ message Boundary {
   BoundaryKind kind = 1;
   // For EXITED: why, and the cause's own words.
   optional IncarnationEnd exit = 2;
-  // For CONTINUED: the provider the chat came from, by its display name
-  // ("Claude Code", "Codex"). The chat's earlier turns follow the
-  // boundary, the new ones after them.
-  string continued_from = 3;
 }
 
 enum BoundaryKind {
@@ -292,8 +288,6 @@ enum BoundaryKind {
   BOUNDARY_KIND_RESTARTED = 6;
   BOUNDARY_KIND_EXITED = 7;
   BOUNDARY_KIND_DAEMON_LOST = 8;
-  // The first row of a chat continued from one had outside amux.
-  BOUNDARY_KIND_CONTINUED = 9;
 }
 
 // A message between agents; the text is in the envelope.
@@ -468,6 +462,10 @@ message OfferedModel {
   // The model id an alias stands for, as the agent reports its model;
   // empty when the provider does not say.
   string resolved_model = 6;
+  // The provider's own default model: what it runs when none is chosen,
+  // as it marks one (Codex's list, Claude's "default" entry, an ACP
+  // agent's starting model). At most one per list.
+  bool default = 7;
 }
 
 // A command or skill the provider offers this session, typed as a prompt

@@ -217,7 +217,10 @@ impl TunnelDispatcher {
                             return;
                         }
                     };
-                    let Some(arrival) = dispatcher.arrive(connecting, addr, permit).await else {
+                    // Held as long as the permit: to the end of the handshake.
+                    let handshake = socket.hold_handshake(connecting.remote_address());
+                    let held = (permit, handshake);
+                    let Some(arrival) = dispatcher.arrive(connecting, addr, held).await else {
                         return;
                     };
                     // One taken as the app was suspending or the host
@@ -265,8 +268,15 @@ impl TunnelDispatcher {
             )));
         }
         // Compressed as the opener's end is (`ChannelPool::channel_over`).
+        // Whether the stream carries tunnels the acceptor learns only from
+        // the calls on it, so the service answering them lowers it.
+        let lower = stream.lower_priority();
         self.trusted_tx
-            .send(BoxedGrpcIo::trusted(Compressed::new(stream), adjacent_peer))
+            .send(BoxedGrpcIo::trusted_on_link(
+                Compressed::new(stream),
+                adjacent_peer,
+                lower,
+            ))
             .await
             .map_err(|_| DispatchError::ChannelClosed)
     }

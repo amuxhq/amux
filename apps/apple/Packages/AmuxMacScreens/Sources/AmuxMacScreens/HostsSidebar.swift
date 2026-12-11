@@ -42,14 +42,14 @@ struct HostsSidebar: View {
                 } else if content.thisMac != nil {
                     // Nothing paired yet: setup's picture of this Mac with
                     // a phone's place beside it, still.
-                    VStack(alignment: .leading, spacing: 10) {
-                        SetupDrawing(scene: .welcome, still: true).frame(maxWidth: 220)
+                    VStack(spacing: 10) {
+                        SetupDrawing(scene: .welcome, at: SetupDrawing.held).frame(maxWidth: 220)
                         Text("Devices you pair show up here.")
                             .font(.ui(.meta))
                             .foregroundStyle(Palette.textTertiary)
                     }
-                    .padding(.leading, 10)
-                    .padding(.trailing, 8)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 9)
                     .padding(.top, 22)
                 }
             }

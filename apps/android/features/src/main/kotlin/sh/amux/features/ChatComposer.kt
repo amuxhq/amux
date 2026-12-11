@@ -208,6 +208,8 @@ data class ChatComposerState(
     val phase: PhaseView = PhaseView.Idle,
     /** The agent's program as its host names it ("Claude", "OpenCode"); null when not known. */
     val provider: String? = null,
+    /** The agent's program by its provider id ("claude"), for its mark; null when not known. */
+    val providerId: String? = null,
     val settled: Boolean = false,
     val canSend: Boolean = true,
     val canResume: Boolean = true,
@@ -824,6 +826,8 @@ private fun StandardComposerCard(
                 ModelChip(
                     chip = controlsChip,
                     warnsPermission = warnsPermission,
+                    provider = state.providerId,
+                    providerName = state.provider.orEmpty(),
                     enabled = state.settingsAvailable,
                     wraps = true,
                     onClick = callbacks.onOpenSettings,
@@ -910,6 +914,8 @@ private fun StandardComposerCard(
                         ModelChip(
                             chip = controlsChip,
                             warnsPermission = warnsPermission,
+                            provider = state.providerId,
+                            providerName = state.provider.orEmpty(),
                             enabled = state.settingsAvailable,
                             wraps = false,
                             onClick = callbacks.onOpenSettings,
@@ -958,8 +964,8 @@ private fun StandardComposerCard(
 }
 
 /**
- * The model and its effort, then a permission or mode other than the normal
- * one, as one borderless capsule. A permission that stops asking reads in
+ * The provider's mark, the model and its effort, then a permission or mode
+ * other than the normal one, as one borderless capsule. A permission that stops asking reads in
  * the failure red. A tap opens the agent's settings.
  *
  * Beside the buttons the words stay on one line and shorten at their end;
@@ -970,6 +976,8 @@ private fun StandardComposerCard(
 private fun ModelChip(
     chip: ChatWords.ControlsChip,
     warnsPermission: Boolean,
+    provider: String?,
+    providerName: String,
     enabled: Boolean,
     wraps: Boolean,
     onClick: () -> Unit,
@@ -983,13 +991,15 @@ private fun ModelChip(
         val joint = if (wraps) "\u00A0· " else " · "
         buildAnnotatedString {
             var led = false
+            // The model in ink and its effort quieter after a space, as the
+            // Mac says them ("Opus 5.5 high").
             if (chip.model.isNotEmpty()) {
-                withStyle(SpanStyle(color = colors.inkMuted)) { append(chip.model) }
+                withStyle(SpanStyle(color = colors.ink)) { append(chip.model) }
                 led = true
             }
             if (chip.detail.isNotEmpty()) {
                 withStyle(SpanStyle(color = colors.inkMuted)) {
-                    if (led) append(joint)
+                    if (led) append(if (wraps) "\u00A0" else " ")
                     append(chip.detail)
                 }
                 led = true
@@ -1026,6 +1036,11 @@ private fun ModelChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
+            // The provider's mark leads, as on the Mac: what the agent is,
+            // before what it runs.
+            if (provider != null && ProviderMarks.shapes(provider) != null) {
+                ProviderMark(provider = provider, name = providerName, size = 13.dp)
+            }
             Text(
                 text = annotated,
                 style = typography.caption,

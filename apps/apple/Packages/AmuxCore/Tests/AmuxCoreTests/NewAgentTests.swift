@@ -96,6 +96,22 @@ final class NewAgentTests: XCTestCase {
         XCTAssertEqual(store.found.count, 0, "nothing is searched")
         store.query = "NOT"
         XCTAssertEqual(store.found.map(\.path), ["/src/notes"])
+
+        store.removed(notes)
+        XCTAssertFalse(store.recent.contains(notes))
+        XCTAssertEqual(store.found, [], "a search does not find it either")
+    }
+
+    /// A host whose person took every recent folder off says so with none:
+    /// the folders the fleet's agents work in do not come back in their place.
+    func testAHostThatListsNoRecentFoldersHasNone() {
+        let store = NewAgentStore()
+        store.open(on: Cards.desk)
+        store.remember([Cards.row(1, "web")])
+        store.listed(
+            .success(Directories(recent: [], repositories: [], history: [])), asked: store.asking())
+        XCTAssertEqual(store.recent, [])
+        XCTAssertEqual(store.directory, "")
     }
 
     func testAHostThatCannotListOffersWhereItsAgentsWork() {
@@ -215,20 +231,63 @@ final class NewAgentTests: XCTestCase {
         XCTAssertEqual(store.provider, "claude", "with no agents, the host's first")
     }
 
-    func testANameIsOptionalAndARefusalIsSaid() {
+    func testANameIsOptionalAndARefusalIsSaid() throws {
         let store = opened()
         store.choose(directory: "/src/x")
         store.choose(name: "  ")
         XCTAssertTrue(store.ready, "nobody has to name an agent")
         XCTAssertEqual(store.request?.name, "", "the host names it")
         store.choose(name: "x")
-        store.starts()
-        XCTAssertFalse(store.ready)
-        store.started(.failure(RuntimeFailure("the host is busy")))
+        let asked = try XCTUnwrap(store.request)
+        store.starts(Cards.key(9))
+        XCTAssertFalse(store.ready, "a second press starts nothing")
+        store.refuse(RefusedStart(agent: Cards.key(9), reason: "the host is busy", asked: asked))
         XCTAssertEqual(store.failure, "the host is busy")
-        store.started(.success(StartedAgent(agent: Cards.key(9), trouble: .notConfirmed)))
-        XCTAssertEqual(store.created, Cards.key(9))
-        XCTAssertEqual(store.trouble, .notConfirmed, "what kept its first message from going")
+        XCTAssertEqual(store.refused?.agent, Cards.key(9))
+        XCTAssertTrue(store.ready, "the same start can be tried again")
+        store.open(on: Cards.desk)
+        XCTAssertNil(store.failure)
+        XCTAssertNil(store.refused, "a page opened afresh has nothing to bring back")
+        store.notStarted("nothing is running")
+        XCTAssertEqual(store.failure, "nothing is running")
+    }
+
+    /// The page has moved on since a start it sent was refused: it comes
+    /// back as that start asked for it, with why.
+    func testARefusedStartBringsThePageBackAsItWasSent() throws {
+        let store = opened()
+        let asked = NewAgent(
+            hostId: Cards.desk.bytes, provider: "codex", folder: "/src/x", name: "fixer",
+            model: "gpt-6-astra", effort: "high", permission: nil, mode: "plan", newWorktree: true)
+        store.open(on: Cards.desk)
+        store.choose(directory: "/src/other")
+        store.choose(provider: "claude")
+        store.bringBack(RefusedStart(agent: Cards.key(9), reason: "the host is busy", asked: asked))
+        XCTAssertEqual(store.request, asked)
+        XCTAssertEqual(store.failure, "the host is busy")
+    }
+
+    /// A second agent started before the host answers the first: a refusal
+    /// names the agent it refused, so the other's start and chat stay.
+    func testTwoStartsUnderWayAreAnsweredEachForItself() throws {
+        let store = opened()
+        store.choose(directory: "/src/x")
+        let first = try XCTUnwrap(store.request)
+        store.starts(Cards.key(1))
+        store.open(on: Cards.desk)
+        store.machineOffers(offered)
+        store.choose(directory: "/src/y")
+        XCTAssertFalse(store.starting, "a fresh page starts nothing until its press")
+        let second = try XCTUnwrap(store.request)
+        store.starts(Cards.key(2))
+        store.refuse(RefusedStart(agent: Cards.key(1), reason: "the host is busy", asked: first))
+        XCTAssertEqual(store.refused?.agent, Cards.key(1))
+        XCTAssertEqual(store.refused?.asked.folder, "/src/x", "what the first asked for")
+        XCTAssertTrue(store.starting, "the second is still on its way")
+        store.refuse(RefusedStart(agent: Cards.key(2), reason: "no such folder", asked: second))
+        XCTAssertEqual(store.refused?.agent, Cards.key(2))
+        XCTAssertEqual(store.refused?.asked.folder, "/src/y")
+        XCTAssertFalse(store.starting)
     }
 
     func testSearchingFiltersHereAndAsksTheHostOnlyWhenItsListWasCut() {
@@ -242,8 +301,8 @@ final class NewAgentTests: XCTestCase {
 
     private let codex = Catalogue(
         models: [
-            OfferedModel(value: "gpt-6-astra", displayName: "GPT-6-Astra", description: "", efforts: ["low", "high"], defaultEffort: "low", resolvedModel: ""),
-            OfferedModel(value: "gpt-6-sol", displayName: "GPT-6-Sol", description: "", efforts: ["low"], defaultEffort: "low", resolvedModel: ""),
+            OfferedModel(value: "gpt-6-astra", displayName: "GPT-6-Astra", description: "", efforts: ["low", "high"], defaultEffort: "low", resolvedModel: "", default: false),
+            OfferedModel(value: "gpt-6-sol", displayName: "GPT-6-Sol", description: "", efforts: ["low"], defaultEffort: "low", resolvedModel: "", default: false),
         ],
         commands: [],
         permissions: [
@@ -364,33 +423,5 @@ final class NewAgentTests: XCTestCase {
         XCTAssertEqual(store.listing, .ready)
         XCTAssertEqual(store.directory, "/src/amux")
         XCTAssertEqual(store.unasked, ["grok"])
-    }
-
-    /// Continuing a chat from outside amux takes its agent and folder and
-    /// names it in the request; another agent starts a new chat again, and a
-    /// listing for an earlier ask is dropped.
-    func testContinuingAnOutsideChatTakesItsAgentAndFolder() {
-        let store = opened()
-        let chat = OutsideChat(
-            provider: "codex", session: "x-1", folder: "/src/relay", title: "Flaky relay reconnect test",
-            lastActiveMs: 0, prompts: 3)
-        let stale = store.askingOutside()
-        let asked = store.askingOutside()
-        store.outsideListed(.success([chat, chat]), asked: stale)
-        XCTAssertTrue(store.outside.isEmpty, "an earlier ask's listing is dropped")
-        store.outsideListed(.success([chat]), asked: asked)
-        XCTAssertEqual(store.outside, [chat])
-
-        store.continueChat(chat)
-        XCTAssertEqual(store.provider, "codex")
-        XCTAssertEqual(store.directory, "/src/relay")
-        XCTAssertEqual(store.request?.continues, chat)
-
-        store.choose(provider: "claude")
-        XCTAssertNil(store.continuing)
-        XCTAssertNil(store.request?.continues)
-
-        store.point(at: HostId(UUID()))
-        XCTAssertTrue(store.outside.isEmpty, "another host lists its own")
     }
 }

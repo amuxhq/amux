@@ -92,6 +92,12 @@
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
+      "name": "onboarding.welcome-over-ssh",
+      "shows": "Welcome over SSH, saying why the account comes before the phone.",
+      "clients": ["terminal"],
+      "why": "Only the terminal runs over SSH; the Mac app is on the machine it sets up."
+    },
+    {
       "name": "onboarding.sign-in-over-ssh",
       "shows": "Signing in over SSH, where no browser opens: the code to check and a QR code of the link.",
       "clients": ["terminal"],
@@ -374,18 +380,8 @@
       "why": "The phones and the terminal draw a draft's attachments as composer examples: one piece of a screen, not a screen."
     },
     {
-      "name": "new-agent.continue-offered",
-      "shows": "Starting an agent where chats started outside amux can be continued: the chats offered, newest first.",
-      "clients": ["phone", "terminal", "mac"]
-    },
-    {
-      "name": "new-agent.continuing",
-      "shows": "A new agent that continues a chat started outside amux: the chat named, its agent and folder chosen.",
-      "clients": ["phone", "terminal", "mac"]
-    },
-    {
       "name": "new-agent.picker",
-      "shows": "The agent picker open: the providers, the chosen one's models with what each is for, and its efforts.",
+      "shows": "The agent picker open: the providers, the chosen one's newest models with what each is for and its default marked, its older models folded under one row, and its efforts.",
       "clients": ["mac"],
       "why": "Only the Mac picks the agent, model and effort in one panel; the phone and the terminal use their own menus."
     },
@@ -473,6 +469,12 @@
       "name": "chat.asking",
       "shows": "A chat whose agent is asking: the ask stands in the composer's place.",
       "clients": ["phone", "terminal", "mac"]
+    },
+    {
+      "name": "chat.question",
+      "shows": "A chat whose agent asks the person a question with a long body and described options, in the composer's place.",
+      "clients": ["mac"],
+      "why": "The Mac's question card is where long questions crowded; the phone and terminal draw questions in their own sheets."
     },
     {
       "name": "chat.subagents",
@@ -714,6 +716,90 @@
       "shows": "A file the agent named, open beside its chat on the line it named.",
       "clients": ["mac"],
       "why": "The terminal and the phone draw the page alone, as component examples."
+    },
+    {
+      "name": "browser.page",
+      "shows": "A page of the agent's workspace in a browser tab beside its chat, where localhost means the agent's device: the address as localhost reads it, the workspace beside it, and the page.",
+      "clients": ["mac"],
+      "why": "The terminal has no web view: its people use amux forward. The phone's browser is a screen of its own, drawn as component examples."
+    },
+    {
+      "name": "browser.file",
+      "shows": "An .html file the agent named, opened from its chat as a page, with the files beside it it links to.",
+      "clients": ["mac"],
+      "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
+    },
+    {
+      "name": "browser.notice",
+      "shows": "A page calling a literal loopback address, which would reach this Mac rather than the agent's device: the notice above the page, with a way to learn why.",
+      "clients": ["mac"],
+      "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
+    },
+    {
+      "name": "browser.nothing-listening",
+      "shows": "A page that did not load because nothing on the agent's device listens on its port, in the tab's own words in place of the browser's error page, with a way to try again.",
+      "clients": ["mac"],
+      "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
+    },
+    {
+      "name": "browser.unreachable",
+      "shows": "A page that did not load because the agent's device can't be reached now.",
+      "clients": ["mac"],
+      "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
+    },
+    {
+      "name": "browser.plan-lapsed",
+      "shows": "A page that did not load because only the relay reaches the device and the plan that pays for it lapsed.",
+      "clients": ["mac"],
+      "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
+    },
+    {
+      "name": "browser.tunnels-off",
+      "shows": "A page that did not load because the device has previews switched off, saying what to switch on.",
+      "clients": ["mac"],
+      "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
+    },
+    {
+      "name": "browser.not-the-device",
+      "shows": "A page that asked for a name that is not the agent's device, which a preview never reaches.",
+      "clients": ["mac"],
+      "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
+    },
+    {
+      "name": "browser.failed",
+      "shows": "A page that did not load for any other reason, in the device's or the transport's own words.",
+      "clients": ["mac"],
+      "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
+    },
+    {
+      "name": "browser.blank",
+      "shows": "A blank browser tab beside the chat, waiting for a port or an address.",
+      "clients": ["mac"],
+      "why": "Only the Mac has a tool window of tabs beside the chat."
+    },
+    {
+      "name": "tools.page",
+      "shows": "The tool window with no tabs: the agent's tools, each to open in a tab.",
+      "clients": ["mac"],
+      "why": "Only the Mac has a tool window of tabs beside the chat."
+    },
+    {
+      "name": "tools.page-no-browser",
+      "shows": "The tools where the agent's device can't be previewed: Browser says what it needs.",
+      "clients": ["mac"],
+      "why": "Only the Mac has a tool window of tabs beside the chat."
+    },
+    {
+      "name": "tools.new-tab",
+      "shows": "A new tab beside the review's, listing the tools.",
+      "clients": ["mac"],
+      "why": "Only the Mac has a tool window of tabs beside the chat."
+    },
+    {
+      "name": "tools.tabs-crowded",
+      "shows": "More tabs than fit: the strip scrolls and + stays in view.",
+      "clients": ["mac"],
+      "why": "Only the Mac has a tool window of tabs beside the chat."
     },
     {
       "name": "settings.signed-in",

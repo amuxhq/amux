@@ -425,10 +425,15 @@ internal fun ReviewCodeLineRow(
             },
             modifier = Modifier.width(scaled(MarkColumn)),
         )
+        // One line each, cut where the screen ends: the phone's review is
+        // for glancing through, and wrapped code read as new lines.
         Text(
             text = words,
             style = AmuxTheme.typography.monoSmall,
             color = colors.ink,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
     }

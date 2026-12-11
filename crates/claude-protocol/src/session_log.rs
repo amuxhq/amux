@@ -23,29 +23,17 @@ pub struct LoggedTurn {
     pub at_ms: u64,
 }
 
-/// What a scan needs from a log without keeping its turns.
+/// What a chat's log says by its first prompt.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LogFacts {
-    /// The session's id as its rows name it.
-    pub session: String,
+pub struct Opening {
     /// The directory the session ran in.
     pub folder: String,
-    /// The newest row's time; 0 when no row carried one.
-    pub last_active_ms: u64,
-    /// Prompts the person wrote.
-    pub prompts: u32,
-    /// Whether the log is a subagent's.
-    pub sidechain: bool,
-    /// Whether a person drove the session from an app or the terminal, as
-    /// opposed to a program through the SDK. The SDK's own entry point is
-    /// `sdk-…`; amux's agents use it too, and are told apart by session id.
+    /// Whether a person drove the session, from the terminal or an app: a
+    /// program drives one through the SDK, whose entry point is `sdk-…`, as
+    /// amux's own agents are driven.
     pub interactive: bool,
-    /// Claude's own title for the chat, else the first prompt's first line.
-    pub title: String,
+    pub first_prompt: String,
 }
-
-/// The longest title kept, in characters.
-const TITLE_CHARS: usize = 80;
 
 /// Prompts and reply text, in order. A line that is not JSON, or a row this
 /// reader does not know, is skipped.
@@ -96,81 +84,41 @@ pub fn turns(log: impl BufRead) -> Vec<LoggedTurn> {
     turns
 }
 
-/// The facts of a log, or `None` when it holds no row this reader knows as
-/// a session's, which keeps it out of every list.
-pub fn facts(log: impl BufRead) -> Option<LogFacts> {
-    let mut session: Option<String> = None;
+/// How a chat opened, reading no further than its first prompt; `None` for a
+/// log without one, which is no chat to carry on with.
+pub fn opening(log: impl BufRead) -> Option<Opening> {
     let mut folder: Option<String> = None;
-    let mut last_active_ms = 0;
-    let mut prompts = 0;
-    let mut sidechain = false;
     let mut entrypoint: Option<String> = None;
-    let mut ai_title: Option<String> = None;
-    let mut first_prompt: Option<String> = None;
     for row in rows(log) {
-        if let Some(at) = row.timestamp.as_deref().and_then(parse_ms) {
-            last_active_ms = last_active_ms.max(at);
+        if row.sidechain == Some(true) {
+            continue;
         }
-        match row.kind.as_deref() {
-            Some("ai-title") => {
-                if let Some(title) = row.ai_title.filter(|title| !title.trim().is_empty()) {
-                    ai_title = Some(title);
-                }
-            }
-            Some("user" | "assistant") => {
-                if session.is_none() {
-                    session.clone_from(&row.session_id);
-                }
-                if folder.is_none() {
-                    folder.clone_from(&row.cwd);
-                }
-                if entrypoint.is_none() {
-                    entrypoint.clone_from(&row.entrypoint);
-                }
-                sidechain |= row.sidechain == Some(true);
-                if row.kind.as_deref() == Some("user")
-                    && row.sidechain != Some(true)
-                    && let Some(prompt) = row.prompt()
-                {
-                    prompts += 1;
-                    if first_prompt.is_none() {
-                        first_prompt = Some(prompt);
-                    }
-                }
-            }
-            _ => {}
+        let prompt = match row.kind.as_deref() {
+            Some("user") => row.prompt(),
+            Some("assistant") => None,
+            _ => continue,
+        };
+        folder = folder.or(row.cwd);
+        entrypoint = entrypoint.or(row.entrypoint);
+        if let Some(first_prompt) = prompt {
+            return Some(Opening {
+                folder: folder?,
+                interactive: entrypoint.is_some_and(|entry| !entry.starts_with("sdk")),
+                first_prompt,
+            });
         }
     }
-    let session = session?;
-    let folder = folder?;
-    let title = ai_title
-        .or(first_prompt)
-        .map(|title| first_line(&title))
-        .unwrap_or_default();
-    Some(LogFacts {
-        session,
-        folder,
-        last_active_ms,
-        prompts,
-        sidechain,
-        interactive: entrypoint
-            .as_deref()
-            .is_some_and(|entry| !entry.starts_with("sdk")),
-        title,
-    })
+    None
 }
 
-/// The first non-empty line of `text`, at most [`TITLE_CHARS`] characters.
-fn first_line(text: &str) -> String {
-    let line = text
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or_default();
-    match line.char_indices().nth(TITLE_CHARS) {
-        Some((cut, _)) => format!("{}…", line[..cut].trim_end()),
-        None => line.to_owned(),
-    }
+/// Claude's own title for the chat, the last it gave; reads the whole log.
+pub fn title(log: impl BufRead) -> Option<String> {
+    log.lines()
+        .map_while(Result::ok)
+        .filter(|line| line.contains("\"aiTitle\""))
+        .filter_map(|line| serde_json::from_str::<Row>(&line).ok()?.ai_title)
+        .filter(|title| !title.trim().is_empty())
+        .last()
 }
 
 fn rows(log: impl BufRead) -> impl Iterator<Item = Row> {
@@ -183,8 +131,6 @@ fn rows(log: impl BufRead) -> impl Iterator<Item = Row> {
 struct Row {
     #[serde(rename = "type")]
     kind: Option<String>,
-    #[serde(rename = "sessionId")]
-    session_id: Option<String>,
     cwd: Option<String>,
     entrypoint: Option<String>,
     timestamp: Option<String>,

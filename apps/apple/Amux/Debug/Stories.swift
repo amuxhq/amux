@@ -46,7 +46,8 @@ extension ComponentCatalog {
                 section.families = UInt32(section.rows.count)
                 return section.rows.isEmpty ? nil : section
             }
-            stores.view = FleetView(sections: sections, needYou: stores.view.needYou, working: stores.view.working)
+            stores.view = FleetView(
+                sections: sections, needYou: stores.view.needYou, working: stores.view.working)
             stores.fleet.show(stores.view, hosts: stores.hostViews)
             return stores
         },
@@ -124,8 +125,8 @@ enum StoryFleet {
 
     /// - Parameter nearby: whether a machine this phone has not paired is
     ///   on its network, offering itself above the list.
-    /// - Parameter subagents: lists the migration's subagents under it, as
-    ///   a person who opened its family sees them.
+    /// - Parameter subagents: one of the migration's subagents waits on
+    ///   the person, and the migration's card speaks for it.
     static func busy(
         away: Bool = false, accounts: Int = 1, picture: Bool = false,
         nearby: Bool = true, subagents: Bool = false
@@ -135,7 +136,15 @@ enum StoryFleet {
             row(10, "nightly-triage", on: desk, .idle, minutes: 95, filing: .pinned,
                 .lastSaid("Nothing new failed overnight.")),
         ]
-        let needs = [
+        // Waiting on its two subagents, it says what it last said; once one
+        // of them asks, its card says what that one asks, among those that
+        // need the person.
+        let migration = row(
+            4, "migration", on: desk, .working, minutes: 3, children: 2, memberAsks: subagents,
+            subagents
+                ? .said(.ask(key: "", wants: .run(command: "sqlite3 fleet.db .schema"), why: "", more: 0))
+                : .lastSaid("Splitting the port between two subagents."))
+        let needs = (subagents ? [migration] : []) + [
             row(1, "release-notes", on: desk, .needsYou, minutes: 2,
                 .said(.ask(key: "", wants: .question(text: "Which changes should the release notes keep?"), why: "", more: 0))),
             row(2, "auth-refactor", on: studio, .needsYou, minutes: 6, reach: studioReach,
@@ -144,21 +153,11 @@ enum StoryFleet {
         ]
         let live: [FleetRow] = [
             row(3, "flaky-e2e", on: desk, .working, minutes: 1,
-                .step(ActivityLine(activity: activity(.running(key: "t1")), step: "cargo test -p e2e reconnect", subagents: nil))),
-            row(4, "migration", on: desk, .working, minutes: 3, children: 2, expanded: subagents,
-                .step(ActivityLine(activity: activity(.subagents(count: 2)), step: nil, subagents: nil))),
-        ] + (subagents ? [
-            // Claude's subagents, by the titles Claude gave them; each its
-            // own agent with no folder, listed under the parent that runs it.
-            row(12, "Port the schema to the new store", on: desk, .working, minutes: 3, handle: "sub-3f9a01c2",
-                native: true, .step(ActivityLine(activity: activity(.running(key: "t2")), step: "cargo test -p store", subagents: nil))),
-            row(13, "Check the old migrations still apply", on: desk, .needsYou, minutes: 1, handle: "sub-81c4d2e7",
-                native: true,
-                .said(.ask(key: "", wants: .run(command: "sqlite3 fleet.db .schema"), why: "", more: 0))),
-        ] : []) + [
+                .step(LastStep(words: "cargo test -p e2e reconnect", code: true))),
+        ] + (subagents ? [] : [migration]) + [
             row(5, "docs-pass", on: studio, .working, minutes: 4, kind: .codex, reach: studioReach,
                 state: away ? .hostAway : .working,
-                .step(ActivityLine(activity: activity(.thinking), step: nil, subagents: nil))),
+                .step(LastStep(words: "Update the guide's install page", code: false))),
             row(6, "licensing", on: desk, .idle, minutes: 18,
                 .lastSaid("Drafted the licensing page; it's ready for you to read.")),
             row(7, "sensor-logger", on: pi, .idle, minutes: 52, kind: .codex,
@@ -178,8 +177,8 @@ enum StoryFleet {
         ]
         let sections = [
             FleetSection(kind: .pinned, families: 1, foldedByDefault: false, rows: pinned),
-            FleetSection(kind: .needsYou, families: 2, foldedByDefault: false, rows: needs),
-            FleetSection(kind: .live, families: 5, foldedByDefault: false, rows: live),
+            FleetSection(kind: .needsYou, families: UInt32(needs.count), foldedByDefault: false, rows: needs),
+            FleetSection(kind: .live, families: UInt32(live.count), foldedByDefault: false, rows: live),
             FleetSection(kind: .closed, families: 3, foldedByDefault: true, rows: stopped),
         ]
         let view = FleetView(sections: sections, needYou: 2, working: 3)
@@ -278,10 +277,6 @@ enum StoryFleet {
         }
     }
 
-    private static func activity(_ kind: ActivityKind) -> Activity {
-        Activity(kind: kind, sinceMs: ms(minutesAgo: 1), turnSinceMs: ms(minutesAgo: 1))
-    }
-
     private static func ms(minutesAgo: Double) -> Int64 {
         Int64(now.addingTimeInterval(-60 * minutesAgo).timeIntervalSince1970 * 1_000)
     }
@@ -289,7 +284,7 @@ enum StoryFleet {
     private static func row(
         _ index: UInt8, _ name: String, on host: HostView, _ attention: Attention, minutes: Double,
         kind: Kind = .claude, reach: Reach = .online(.direct), state: RowState? = nil, children: UInt32 = 0,
-        branch: String? = nil, exit: ExitCause? = nil, filing: Filing = .open, expanded: Bool = false,
+        branch: String? = nil, exit: ExitCause? = nil, filing: Filing = .open, memberAsks: Bool = false,
         handle: String? = nil, native: Bool = false, _ second: SecondLine
     ) -> FleetRow {
         FleetRow(
@@ -301,7 +296,9 @@ enum StoryFleet {
                 provider: kind == .codex ? "codex" : "claude",
                 providerName: kind == .codex ? "Codex" : "Claude",
                 attention: attention,
-                state: state ?? live(attention),
+                // The runtime reads a head speaking for an asking member as
+                // needing the person.
+                state: state ?? (memberAsks ? .needsYou : live(attention)),
                 exitCause: exit,
                 branch: branch,
                 folder: native ? "" : "/Users/ada/src/\(name)",
@@ -309,7 +306,10 @@ enum StoryFleet {
                 phaseSinceMs: ms(minutesAgo: minutes),
                 host: host.name,
                 hostReach: reach,
-                children: children,
+                // The home stories list agents on two devices, so every
+                // card names its device.
+                place: native ? PlaceNames.host(host.name) : name,
+                placeAndDevice: native ? PlaceNames.host(host.name) : "\(name) · \(PlaceNames.host(host.name))",
                 familyAttention: attention,
                 members: children + 1,
                 descendants: children,
@@ -318,7 +318,7 @@ enum StoryFleet {
                 filing: filing,
                 topLevel: !native,
                 native: native),
-            depth: native ? 1 : 0, expanded: expanded, secondLine: second, loud: nil)
+            secondLine: second, memberAsks: memberAsks)
     }
 }
 
@@ -367,7 +367,7 @@ struct StoryApp: View {
             opener: { _ in
                 let chat = ScriptedChat(
                     rows: CatalogFixtures.conversation, frame: ScriptedChat.frame(phase: chatPhase),
-                    strip: ScriptedChat.strip(model: "opus 4.6", git: CatalogFixtures.git))
+                    strip: ScriptedChat.strip(model: "opus 4.6", totals: CatalogFixtures.changes.totals))
                 chat.reviewOnOpening = ReviewStory.page()
                 chat.roundOnOpening = ReviewStory.round()
                 return chat

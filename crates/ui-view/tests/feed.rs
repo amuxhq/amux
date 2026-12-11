@@ -888,8 +888,8 @@ fn the_fleet_row_names_a_running_command_by_its_description() {
     chat.put(command("Run the store's tests", "", ToolState::Running));
     let line = ui_view::session_line(&chat.state);
     assert_eq!(
-        line.step.and_then(|step| step.step).as_deref(),
-        Some("Run the store's tests")
+        line.step.map(|step| (step.words, step.code)),
+        Some(("Run the store's tests".to_owned(), false))
     );
 }
 
@@ -1179,6 +1179,35 @@ fn a_run_the_earlier_work_cuts_is_not_counted() {
     assert!(!gap_below(&whole, "k303"));
 }
 
+/// A thought is timed from the item before it, so the first one under the
+/// earlier work has no time while that item is not held, rather than the time
+/// since the turn's prompt; it has one once that work is read in.
+#[test]
+fn a_thought_under_the_earlier_work_is_not_timed_from_the_prompt() {
+    let mut chat = opened_mid_turn_on(false, || It::Think);
+    let took = |feed: &Feed, key: &str| match row(feed, key).kind {
+        RowKind::Thinking { duration_ms, .. } => duration_ms,
+        ref other => panic!("not a thought: {other:?}"),
+    };
+    let folded = chat.feed(&FoldState::default());
+    assert_eq!(took(&folded, "k277"), None);
+    assert_eq!(took(&folded, "k278"), Some(1_000));
+
+    let epoch = chat.state.epoch();
+    chat.state.update(Msg::TurnItems {
+        turn: 2,
+        items: (5..=276)
+            .map(|order| at(order, 2, It::Say("earlier")))
+            .collect(),
+        done: true,
+        epoch,
+    });
+    let whole = chat.feed(&opening(&[2]));
+    assert_eq!(took(&whole, "k277"), Some(1_000));
+    let changes = feed_changes(&folded, &whole);
+    assert!(changes.changed.contains(&"k277".to_owned()), "{changes:?}");
+}
+
 /// A failed sign-in fails the turn it cut short with the provider's words:
 /// the turn's closing words keep them, as the chat's history, and the notice says
 /// only what to do. Words no turn said stay on the notice.
@@ -1461,25 +1490,31 @@ fn an_unreachable_turn_stays_folded_and_says_so() {
 }
 
 #[test]
-fn waiting_on_background_work_reads_as_the_jobs() {
-    let mut chat = Chat::with_snapshot(wire::Snapshot {
-        jobs: Some(wire::BackgroundJobs {
-            known: true,
-            jobs: vec![
-                wire::BackgroundJob::default(),
-                wire::BackgroundJob::default(),
-            ],
-        }),
-        ..wire::Snapshot::default()
-    });
+fn the_fleet_row_holds_the_newest_step_until_the_agent_speaks() {
+    let mut chat = Chat::new();
     chat.open();
     chat.add(It::Prompt("start them"));
+    chat.add(It::Say("Starting the jobs."));
+    assert_eq!(ui_view::session_line(&chat.state).step, None);
+    // A finished step stays on the line while the agent thinks after it.
     chat.add(It::Run("sleep 1", 0));
-    let line = ui_view::session_line(&chat.state);
+    chat.add(It::Think);
     assert_eq!(
-        line.step.map(|step| step.activity.kind),
-        Some(ui_state::ActivityKind::Background { jobs: 2 })
+        ui_view::session_line(&chat.state)
+            .step
+            .map(|step| (step.words, step.code)),
+        Some(("sleep 1".to_owned(), true))
     );
+    // Its subagents are not its steps.
+    chat.add(It::Subagent("Review the store"));
+    assert_eq!(
+        ui_view::session_line(&chat.state)
+            .step
+            .map(|step| step.words),
+        Some("sleep 1".to_owned())
+    );
+    chat.add(It::Say("Both are running."));
+    assert_eq!(ui_view::session_line(&chat.state).step, None);
 }
 
 /// Folded turns' rows are reused from one build of the feed to the next

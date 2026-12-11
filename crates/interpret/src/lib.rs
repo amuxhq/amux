@@ -37,7 +37,7 @@ pub mod usage;
 pub mod testkind;
 
 pub use claude::items::{FileStep, NOTEBOOK_OLD_SOURCE, file_step, tool_input};
-pub use continued::{Continued, PastTurn};
+pub use continued::{PastTurn, history};
 #[cfg(any(test, feature = "golden"))]
 pub use golden::{
     Committer, EndRules, FixtureInput, FixtureScript, GoldenReport, Replayed, TurnCoverage,

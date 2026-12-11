@@ -50,6 +50,7 @@ installer = { workspace = true }
 analytics = { workspace = true }
 net-harness = { workspace = true }
 provider-fakes = { workspace = true }
+settings = { workspace = true }
 tempfile = { workspace = true }
 
 [[test]]

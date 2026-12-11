@@ -127,6 +127,9 @@ struct MacProse: NSViewRepresentable {
         let prose = MacProseBlockListView()
         var openFile: @MainActor (FileLink) -> Void = { _ in }
         func open(file: FileLink) { openFile(file) }
+        func open(web url: URL) { NSWorkspace.shared.open(url) }
+        var previewDevice: String? { nil }
+        func openAsPreview(_ url: URL) {}
         override var isFlipped: Bool { true }
 
         override init(frame: NSRect) {
@@ -190,7 +193,7 @@ final class FileTextView: NSScrollView {
         container.lineFragmentPadding = 0
         numbered.addTextContainer(container)
         held.addLayoutManager(numbered)
-        words = NSTextView(frame: .zero, textContainer: container)
+        words = PreviewlessTextView(frame: .zero, textContainer: container)
         super.init(frame: .zero)
         words.isEditable = false
         words.isRichText = true

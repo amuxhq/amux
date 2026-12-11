@@ -141,17 +141,17 @@ fn hosts_drafts_and_directories(
     }
     // A path is its own key, so the redacted rows replace the originals;
     // two paths that redact alike keep the more recent use.
-    let mut read = tx.prepare("SELECT path, last_used_ms FROM recent_directories")?;
+    let mut read = tx.prepare("SELECT path, last_used_ms, removed FROM recent_directories")?;
     let directories = read
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<Result<Vec<(String, i64)>, _>>()?;
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<Vec<(String, i64, bool)>, _>>()?;
     tx.execute("DELETE FROM recent_directories", [])?;
-    for (path, used) in directories {
+    for (path, used, removed) in directories {
         tx.execute(
-            "INSERT INTO recent_directories (path, last_used_ms) VALUES (?1, ?2) \
+            "INSERT INTO recent_directories (path, last_used_ms, removed) VALUES (?1, ?2, ?3) \
              ON CONFLICT (path) DO UPDATE SET \
              last_used_ms = max(last_used_ms, excluded.last_used_ms)",
-            params![redactor.text("", "path", &path), used],
+            params![redactor.text("", "path", &path), used, removed],
         )?;
     }
     Ok(())

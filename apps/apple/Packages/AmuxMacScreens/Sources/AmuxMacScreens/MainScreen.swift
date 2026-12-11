@@ -12,7 +12,9 @@ public struct FleetContent: Sendable {
     /// The clock ages are read against.
     public var now: Date
 
-    public init(sections: [FleetSection] = [], loaded: Bool = true, now: Date = Date()) {
+    public init(
+        sections: [FleetSection] = [], loaded: Bool = true, now: Date = Date()
+    ) {
         self.sections = sections
         self.loaded = loaded
         self.now = now
@@ -263,7 +265,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
         // only opening or shutting it slides.
         .transaction(value: place.agent) { $0.animation = nil }
         .animation(.snappy(duration: 0.2), value: place.sidebar)
-        .animation(.snappy(duration: 0.2), value: place.changes)
+        .animation(.snappy(duration: 0.2), value: place.toolsOpen)
         .alert("Rename agent", isPresented: isRenaming, presenting: renaming) { row in
             TextField("Name", text: $newName)
             Button("Rename") { actions.act(.rename(newName), row.card.agent) }
@@ -341,7 +343,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             toggleSidebar: { binding.wrappedValue.toggleSidebar(shown: shown) })
     }
 
-    private var inspecting: Bool { content.showsTools(place) }
+    private var inspecting: Bool { place.showsTools }
 
     private func exists(_ agent: AgentKey) -> Bool { content.row(agent) != nil }
 
@@ -387,11 +389,9 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                     Rectangle().fill(Palette.line).frame(height: 16)
                 } content: {
                     ToolStrip(
-                        tabs: toolTabs, selected: toolTabs.firstIndex { $0.tool == shownTool } ?? 0,
-                        select: { if $0 == .review { place.showReview() } else { place.tool = $0 } }
-                    ) {
-                        toolToggle
-                    }
+                        tabs: toolTabs, selected: place.tab, select: { place.select($0) },
+                        newTab: { place.show(.newTab) }
+                    ) { toolToggle }
                     .padding(.trailing, Self.toggleInset)
                 }
             } else {
@@ -408,54 +408,49 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// the window's buttons are from its left.
     private static var toggleInset: CGFloat { 4 }
 
-    private var shownTool: Tool {
-        place.shownTool(native: ownAgent == nil, file: content.opened?.file != nil)
-    }
-
-    /// The tools the open agent has: its review, unless it has no folder to
-    /// review, and the file opened from its chat. While both stand, the
-    /// review's tab has no close of its own: the tools toggle shuts both.
     private var toolTabs: [ToolTabItem] {
-        let file = content.opened?.file
-        var tabs: [ToolTabItem] = []
-        if ownAgent != nil {
-            let close: @MainActor () -> Void = { place.changes = false }
-            tabs.append(ToolTabItem(
-                tool: .review, symbol: .review, title: "Review", counts: nil, close: file == nil ? close : nil))
+        place.tabs.map { tab in
+            switch tab {
+            case .review:
+                ToolTabItem(id: tab, symbol: .review, title: "Review") { place.close(tab) }
+            case .file:
+                ToolTabItem(id: tab, symbol: .fileText, title: content.opened?.file ?? "File") {
+                    content.opened?.actions.closeFile()
+                }
+            case .browser(let id):
+                ToolTabItem(id: tab, symbol: .globe, title: content.opened?.browserTitles[id] ?? "Page") {
+                    content.opened?.actions.closeBrowser(id)
+                }
+            case .newTab:
+                ToolTabItem(id: tab, symbol: nil, title: "New Tab") { place.close(tab) }
+            }
         }
-        if let file {
-            tabs.append(ToolTabItem(
-                tool: .file, symbol: .fileText, title: file, counts: nil,
-                close: { content.opened?.actions.closeFile() }))
-        }
-        return tabs
     }
 
     /// The room the window's buttons, the sidebar toggle and history take.
     private static var leftCluster: CGFloat { Metrics.windowButtons + 3 * 28 + 2 * 6 + 8 }
 
-    /// Shows or hides the tool window; while it is hidden, the open agent's
-    /// change counts ride on it, so what the window would show is in view.
+    /// Shows or hides the tool window. While it is hidden the open agent's
+    /// change counts stand beside it, and open its review.
     @ViewBuilder private var toolToggle: some View {
-        if ownAgent != nil || content.opened?.file != nil {
-            Button {
-                place.changes.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    if !inspecting, let changes = content.opened?.changes, changes.files > 0 {
-                        ChangeCounts(changes: changes).font(.ui(.meta)).offset(y: 1)
+        if place.offersTools(native: ownAgent == nil, previews: content.opened?.previewDevice != nil) {
+            HStack(spacing: 2) {
+                if !inspecting, ownAgent != nil, let changes = content.opened?.changes, changes.files > 0 {
+                    Button { place.show(.review) } label: {
+                        ChangeCounts(changes: changes)
+                            .font(.ui(.meta))
+                            .padding(.horizontal, 8)
+                            .frame(height: 26)
+                            .contentShape(Rectangle())
                     }
-                    Icon(.panelRight, size: 16, optical: false)
-                        .foregroundStyle(inspecting ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.textSecondary))
+                    .buttonStyle(HoverButtonStyle())
+                    .help("Review changes")
+                    .accessibilityLabel("Review changes, \(changes.added) added, \(changes.removed) removed")
                 }
-                .padding(.horizontal, 6)
-                .frame(minWidth: 28)
-                .frame(height: 26)
-                .contentShape(Rectangle())
+                BarButton(
+                    symbol: .panelRight, help: inspecting ? "Hide tools (⌥⌘I)" : "Show tools (⌥⌘I)", active: inspecting
+                ) { place.toolsOpen.toggle() }
             }
-            .buttonStyle(HoverButtonStyle(active: inspecting))
-            .help(inspecting ? "Hide tools (⌥⌘I)" : "Show tools (⌥⌘I)")
-            .accessibilityLabel(inspecting ? "Hide tools" : "Show tools")
         }
     }
 
@@ -521,26 +516,27 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
 
     /// The open agent as a path: its repository's tile and name, the agent
     /// that started it when it has a parent, and its own name, a menu of
-    /// what can be done to it and its relatives; then its branch, and its
-    /// host when that is not this Mac. Else what the centre shows. What it
-    /// can leave out goes as the room runs out — the repository's name,
-    /// then the host, then the branch — each only once the whole name
-    /// would otherwise be cut, and the agent's name truncates last.
+    /// what can be done to it and its relatives; then its host when that is
+    /// not this Mac. Else what the centre shows. What it can leave out goes
+    /// as the room runs out — the repository's name, then the host — each
+    /// only once the whole name would otherwise be cut, and the agent's
+    /// name truncates last.
     @ViewBuilder private func chatToolbar() -> some View {
         if place.surface == .agents, let agent = place.agent, let row = content.row(agent) {
             HStack(spacing: 6) {
                 ViewThatFits(in: .horizontal) {
-                    agentPath(row, repository: true, host: true, branch: true)
-                    agentPath(row, repository: false, host: true, branch: true)
-                    agentPath(row, repository: false, host: false, branch: true)
-                    agentPath(row, repository: false, host: false, branch: false)
-                    agentPath(row, repository: false, host: false, branch: false, truncating: true)
+                    agentPath(row, repository: true, host: true)
+                    agentPath(row, repository: false, host: true)
+                    agentPath(row, repository: false, host: false)
+                    agentPath(row, repository: false, host: false, truncating: true)
                 }
                 Spacer(minLength: 8)
             }
             .font(.ui(.row))
             .help("\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))")
-        } else if place.surface == .agents, place.agent == nil {
+        } else if place.surface == .agents {
+            // Also an agent still being made, which the fleet does not
+            // list yet: its chat opened as it was sent for.
             Text("New Agent").font(.ui(.row, weight: .medium))
         } else if place.surface == .hosts, let id = place.host,
             let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
@@ -554,12 +550,12 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// One variant of the open agent's path, for the toolbar to pick the
     /// fullest that fits; the last truncates the agent's name.
     private func agentPath(
-        _ row: FleetRow, repository: Bool, host: Bool, branch: Bool, truncating: Bool = false
+        _ row: FleetRow, repository: Bool, host: Bool, truncating: Bool = false
     ) -> some View {
         HStack(spacing: 6) {
             RepositoryTile(repository: row.card.repository, size: 16, native: row.native)
             if repository {
-                Text(row.card.repository?.name ?? FleetCardFace.folder(row))
+                Text(row.card.place)
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
                     .fixedSize()
@@ -593,18 +589,6 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             .fixedSize(horizontal: !truncating, vertical: false)
             .layoutPriority(1)
             .padding(.leading, -6)
-            if branch, let name = content.opened?.branch ?? row.branch, !name.isEmpty {
-                HStack(spacing: 4) {
-                    Icon(.gitBranch, size: 12)
-                    Text(name).font(.mono(.small)).lineLimit(1).fixedSize()
-                }
-                .foregroundStyle(Palette.textTertiary)
-                .padding(.leading, 4)
-                // The smaller monospaced line, centred, sits above the
-                // title's baseline; this puts them on one.
-                .offset(y: 1)
-                .help("Branch \(name)")
-            }
             if host, row.card.agent.host != content.thisMac?.hostId {
                 Text(PlaceNames.host(row.hostName))
                     .font(.ui(.caption, weight: .medium))
@@ -827,19 +811,4 @@ public struct AgentCommandItems: View {
                 .disabled(true)
         }
     }
-}
-
-extension MainContent {
-    /// Whether the window shows the tools at `place`: the changes in the
-    /// open agent's own folder, which a provider subagent does not have, or
-    /// a file opened from its chat.
-    @MainActor public func showsTools(_ place: Place) -> Bool {
-        place.showsTools(native: native(place), file: opened?.file != nil)
-    }
-
-    @MainActor public func shownTool(_ place: Place) -> Tool {
-        place.shownTool(native: native(place), file: opened?.file != nil)
-    }
-
-    @MainActor private func native(_ place: Place) -> Bool { place.agent.flatMap { row($0) }?.native == true }
 }

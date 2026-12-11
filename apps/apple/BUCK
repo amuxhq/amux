@@ -290,6 +290,7 @@ amux_files(
 # what `just mac release` signs with Developer ID.
 _MAC_PACKAGES = [
     _PACKAGES + "AmuxCore:AmuxCore",
+    _PACKAGES + "AmuxCore:AmuxPreview",
     _PACKAGES + "AmuxCore:AmuxValues",
     _PACKAGES + "AmuxCore:AmuxWords",
     _PACKAGES + "AmuxMacScreens:AmuxMacScreens",
@@ -365,6 +366,17 @@ apple_bundle(
         "CFBundleShortVersionString": "1.0",
         "CFBundleVersion": "1",
         "NSPrincipalClass": "NSApplication",
+        # The app's own exception for previews' plain-HTTP localhost
+        # pages (Mac/Info.plist), so the browser stories load theirs.
+        "NSAppTransportSecurity": {
+            "NSAllowsLocalNetworking": True,
+            "NSExceptionDomains": {
+                "localhost": {
+                    "NSExceptionAllowsInsecureHTTPLoads": True,
+                    "NSIncludesSubdomains": True,
+                },
+            },
+        },
     },
     # The app's icon, so the screens that draw it show it here too.
     resources = copied("Mac", "Assets.xcassets"),

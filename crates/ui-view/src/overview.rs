@@ -6,7 +6,7 @@
 use serde::Serialize;
 pub use ui_state::JobStop;
 use ui_state::{Key, SessionState};
-use wire::{BackgroundKind, GetChangesResponse, Said, TaskListStatus, get_changes_request};
+use wire::{BackgroundKind, GetChangesResponse, Said, TaskListStatus};
 
 /// Everything the overview lists; each part is empty or None when there is
 /// nothing to show.
@@ -81,13 +81,13 @@ pub struct LimitReached {
     pub resets_at_ms: Option<i64>,
 }
 
-/// The changed files of one comparison, by folder.
+/// The files the agent has changed since its branch left its base, by folder.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct Changes {
     /// The branch the agent's host compared against, as it reported it:
-    /// none for the uncommitted work alone, or when it found no base
-    /// branch. It can differ from the base the agent's row names, as when
-    /// an agent works on its base branch and the host counts from its
+    /// none when it found no base branch, and these are the uncommitted
+    /// work alone. It can differ from the base the agent's row names, as
+    /// when an agent works on its base branch and the host counts from its
     /// upstream.
     #[uniffi(default = None)]
     pub base: Option<String>,
@@ -137,42 +137,16 @@ pub enum FileStatus {
     Renamed,
 }
 
-/// What the changed files are counted against.
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize, uniffi::Enum,
-)]
-pub enum Comparison {
-    /// The working tree against its last commit.
-    #[default]
-    Uncommitted,
-    /// Everything since the branch left its base, uncommitted work included.
-    OnBranch,
-}
-
-impl Comparison {
-    /// What the agent's host is asked to compare with: HEAD for the
-    /// uncommitted work alone; nothing on the branch, so the host's own
-    /// rule picks the base. Only the host has the repository, so only it
-    /// knows the branch's upstream, and a review on the same host uses the
-    /// same rule, so the two never disagree about what an agent changed.
-    pub fn base(self) -> Option<get_changes_request::Base> {
-        match self {
-            Comparison::Uncommitted => Some(get_changes_request::Base::Head(wire::Empty {})),
-            Comparison::OnBranch => None,
-        }
-    }
-
-    /// Whether a chat offers this comparison: everything on the branch only
-    /// once the agent's row names a base branch to count it against.
-    pub fn offered(self, state: &SessionState) -> bool {
-        match self {
-            Comparison::Uncommitted => true,
-            Comparison::OnBranch => state
-                .agent()
-                .git()
-                .is_some_and(|git| git.base_branch.is_some()),
-        }
-    }
+/// What the agent has changed, from its row as of its last turn end, for the
+/// way to the review beside its name: everything since its branch left its
+/// base, committed or not, which is what the review and the overview's list
+/// count. With no base to count from that is the uncommitted work, as it is
+/// there. None when nothing has changed.
+pub fn change_totals(state: &SessionState) -> Option<ChangeTotals> {
+    let git = state.agent().git()?;
+    git.on_branch
+        .or(git.uncommitted)
+        .filter(|totals| totals.files > 0)
 }
 
 /// Whether a chat's overview lists changed files: not for a provider

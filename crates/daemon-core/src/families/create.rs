@@ -327,6 +327,21 @@ impl Daemon {
         }
     }
 
+    /// Takes a folder off the recent ones, as a person asked. Answered at
+    /// once, like a draft's save: a write the store refuses is logged, and
+    /// the host's entry goes on offering the folder.
+    pub(crate) fn remove_folder(&mut self, call: CallId, path: &str, out: &mut Vec<Output>) {
+        let at_ms = self.timers.now_ms as i64;
+        match self.store.remove_recent_directory(path, at_ms) {
+            Ok(()) => out.push(Output::Shell(ShellWork::RecentDirectory)),
+            Err(error) => tracing::warn!(%error, "cannot take a folder off the recent ones"),
+        }
+        out.push(Output::EndCall {
+            call,
+            status: Status::Ok,
+        });
+    }
+
     pub(super) fn new_row(&self, create: &Create, name: &str, folder: &str) -> AgentRow {
         let mut row = AgentRow::new(self.own_key(create.agent), create.spec.kind(), folder);
         row.name = name.to_owned();
@@ -340,6 +355,12 @@ impl Daemon {
         row.created_at_ms = create.spec.created_at_ms;
         row.incarnation = 1;
         row.parent_incarnation = create.parent_incarnation;
+        // Until the agent reads its own git facts, what the host read as it
+        // made the agent, so the row names its repository from the start.
+        row.status.git = super::checkout_of(create, folder).map(|checkout| wire::Git {
+            checkout: Some(Box::new(checkout)),
+            ..Default::default()
+        });
         row
     }
 

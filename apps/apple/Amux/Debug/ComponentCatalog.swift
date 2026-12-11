@@ -811,17 +811,11 @@ enum ComponentCatalog {
             chat("family", chat: {
                 ScriptedChat(rows: F.conversation, frame: ScriptedChat.frame(phase: .working))
             }, family: F.family),
-            chat("changes", readiness: ("chat.changes", "Uncommitted"), chat: {
-                let source = ScriptedChat(
-                    rows: F.conversation, frame: ScriptedChat.frame(phase: .idle),
-                    strip: ScriptedChat.strip(git: F.git))
-                return source
-            }),
-            chat("changes-on-branch", readiness: ("chat.changes", "OnBranch"), chat: {
+            chat("changes", chat: {
                 ScriptedChat(
                     rows: F.conversation, frame: ScriptedChat.frame(phase: .idle),
-                    strip: ScriptedChat.strip(git: F.git))
-            }) { model, _ in model.compare(.onBranch) },
+                    strip: ScriptedChat.strip(totals: F.changes.totals))
+            }),
             chat("plan", chat: {
                 ScriptedChat(
                     rows: F.planned, frame: ScriptedChat.frame(kind: .codex, phase: .needsYou),
@@ -904,12 +898,12 @@ extension ComponentCatalog {
 
     /// `confirming` opens the stop question on that background job.
     private static func overview(
-        _ id: String, comparison: Comparison = .uncommitted, confirming: Int? = nil, family: FamilyHeader? = nil,
+        _ id: String, confirming: Int? = nil, family: FamilyHeader? = nil,
         strip: @escaping @MainActor () -> ScriptedChat.Surroundings
     ) -> ComponentExample {
         ComponentExample(
             id: "chat.\(id)", family: .chat, canvas: CGSize(width: 390, height: 844),
-            readinessIdentifier: "chat.overview.comparison", readinessValue: comparison.rawValue
+            readinessIdentifier: strip().changes == nil ? nil : "chat.overview.review", readinessValue: ""
         ) {
             CatalogChat(source: ScriptedChat(
                 rows: CatalogFixtures.conversation, frame: ScriptedChat.frame(phase: .working),
@@ -920,7 +914,6 @@ extension ComponentCatalog {
                     model: model, subject: CatalogFixtures.subject, now: CatalogFixtures.now,
                     family: family, confirming: job
                 ) {}
-                    .onAppear { model.compare(comparison) }
             }
         }
     }
@@ -1471,34 +1464,14 @@ enum CatalogFixtures {
     /// The catalogue's clock, where a view reads ages and resets against it.
     static let now = Date(timeIntervalSince1970: 1_790_000_000)
 
-    /// Chats started on desk outside amux, newest first. Dated from the wall
-    /// clock, as the picker ages them.
-    static var outsideChats: [OutsideChat] {
-        let now = UInt64(Date().timeIntervalSince1970 * 1000)
-        return [
-            OutsideChat(
-                provider: "claude", session: "c-1", folder: "/Users/ada/src/amux",
-                title: "Retry the relay handshake on timeout", lastActiveMs: now - 2 * 3_600_000, prompts: 6),
-            OutsideChat(
-                provider: "codex", session: "x-1", folder: "/Users/ada/src/website",
-                title: "Tidy the pricing page copy", lastActiveMs: now - 26 * 3_600_000, prompts: 3),
-        ]
-    }
-
     /// An activity `ms` into what it names, by the catalogue's clock.
     static func activity(_ kind: ActivityKind, for ms: Int64) -> Activity {
         let since = Int64(now.timeIntervalSince1970 * 1_000) - ms
         return Activity(kind: kind, sinceMs: since, turnSinceMs: since)
     }
 
-    static let git = Git(
-        branch: "refactor-auth", baseBranch: "main",
-        uncommitted: ChangeTotals(files: 5, added: 56, removed: 20),
-        onBranch: ChangeTotals(files: 6, added: 120, removed: 30),
-        checkout: nil)
-
     static let changes = Changes(
-        base: nil,
+        base: "main",
         totals: ChangeTotals(files: 5, added: 56, removed: 20),
         folders: [
             Folder(path: "", files: [
@@ -1520,7 +1493,7 @@ enum CatalogFixtures {
         let ms = Int64(now.timeIntervalSince1970 * 1_000)
         var strip = ScriptedChat.strip(
             failedServers: [ServerView(name: "github", error: "The token expired.", needsAuth: true)],
-            git: git, changes: changes)
+            totals: changes.totals, changes: changes)
         strip.overview.jobs = [
             JobRow(step: nil, command: "npm run dev -- --port 5173", startedAtMs: ms - 14 * 60_000, kind: .shell, stop: .offered(key: "b1")),
             JobRow(step: nil, command: "cargo watch -x 'test -p amux-ui'", startedAtMs: ms - 40_000, kind: .shell, stop: .stopping),
@@ -1862,7 +1835,7 @@ enum CatalogFixtures {
         phaseSinceMs: 0,
         host: "Studio",
         hostReach: .online(.direct),
-        children: 0,
+        place: "Studio", placeAndDevice: "Studio",
         familyAttention: .exited,
         members: 1,
         descendants: 0,
@@ -1891,7 +1864,7 @@ enum CatalogFixtures {
                       phaseSinceMs: 0,
                       host: "Laptop",
                       hostReach: .online(.direct),
-                      children: 0,
+                      place: "Laptop", placeAndDevice: "Laptop",
                       familyAttention: .needsYou,
                       members: 1,
                       descendants: 0,
@@ -1916,7 +1889,7 @@ enum CatalogFixtures {
                       phaseSinceMs: 0,
                       host: "Studio",
                       hostReach: .online(.direct),
-                      children: 0,
+                      place: "Studio", placeAndDevice: "Studio",
                       familyAttention: .working,
                       members: 1,
                       descendants: 0,
@@ -2012,15 +1985,7 @@ extension ComponentCatalog {
         newAgent("signed-out", provider: "claude", signedIn: false),
         newAgent("large-text", provider: "claude", signedIn: true, size: .accessibility3, height: 2400),
         newAgent("refused", provider: "claude", signedIn: true) { store in
-            store.starts()
-            store.started(.failure(RuntimeFailure("desk refused: ~/src/amux is not a git repository")))
-        },
-        newAgent("continue-offered", provider: "claude", signedIn: true) { store in
-            store.outsideListed(.success(CatalogFixtures.outsideChats), asked: store.askingOutside())
-        },
-        newAgent("continuing", provider: "claude", signedIn: true) { store in
-            store.outsideListed(.success(CatalogFixtures.outsideChats), asked: store.askingOutside())
-            store.continueChat(CatalogFixtures.outsideChats[0])
+            store.notStarted("desk refused: ~/src/amux is not a git repository")
         },
         newAgent("no-repositories", provider: "claude", signedIn: true, browsing: true) { store in
             store.listed(.success(Directories(recent: [], repositories: [], history: [])), asked: store.asking())
@@ -2199,8 +2164,8 @@ extension CatalogFixtures {
 
     static let acpCatalogue = Catalogue(
         models: [
-            OfferedModel(value: "anthropic/claude-sonnet-5", displayName: "Anthropic/Claude Sonnet 5", description: "", efforts: [], defaultEffort: nil, resolvedModel: ""),
-            OfferedModel(value: "openai/gpt-6", displayName: "OpenAI/GPT-6", description: "", efforts: [], defaultEffort: nil, resolvedModel: ""),
+            OfferedModel(value: "anthropic/claude-sonnet-5", displayName: "Anthropic/Claude Sonnet 5", description: "", efforts: [], defaultEffort: nil, resolvedModel: "", default: false),
+            OfferedModel(value: "openai/gpt-6", displayName: "OpenAI/GPT-6", description: "", efforts: [], defaultEffort: nil, resolvedModel: "", default: false),
         ],
         commands: [], permissions: [],
         modes: [
@@ -2211,8 +2176,8 @@ extension CatalogFixtures {
 
     static let codexCatalogue = Catalogue(
         models: [
-            OfferedModel(value: "gpt-6-astra", displayName: "GPT-6-Astra", description: "Frontier agentic coding model.", efforts: ["low", "medium", "high"], defaultEffort: "medium", resolvedModel: ""),
-            OfferedModel(value: "gpt-6-sol", displayName: "GPT-6-Sol", description: "Smaller, faster and cheaper.", efforts: ["low", "medium"], defaultEffort: "low", resolvedModel: ""),
+            OfferedModel(value: "gpt-6-astra", displayName: "GPT-6-Astra", description: "Frontier agentic coding model.", efforts: ["low", "medium", "high"], defaultEffort: "medium", resolvedModel: "", default: false),
+            OfferedModel(value: "gpt-6-sol", displayName: "GPT-6-Sol", description: "Smaller, faster and cheaper.", efforts: ["low", "medium"], defaultEffort: "low", resolvedModel: "", default: false),
         ],
         commands: [],
         permissions: [
@@ -2228,8 +2193,8 @@ extension CatalogFixtures {
 
     static let claudeCatalogue = Catalogue(
         models: [
-            OfferedModel(value: "default", displayName: "Default (recommended)", description: "Opus 5.5 · Most capable for complex work", efforts: ["low", "medium", "high"], defaultEffort: "high", resolvedModel: ""),
-            OfferedModel(value: "sonnet", displayName: "Sonnet", description: "Sonnet 5 · Best for everyday tasks", efforts: ["low", "medium", "high"], defaultEffort: "high", resolvedModel: ""),
+            OfferedModel(value: "default", displayName: "Default (recommended)", description: "Opus 5.5 · Most capable for complex work", efforts: ["low", "medium", "high"], defaultEffort: "high", resolvedModel: "", default: false),
+            OfferedModel(value: "sonnet", displayName: "Sonnet", description: "Sonnet 5 · Best for everyday tasks", efforts: ["low", "medium", "high"], defaultEffort: "high", resolvedModel: "", default: false),
         ],
         commands: [],
         permissions: [
@@ -2850,7 +2815,7 @@ extension CatalogFixtures {
             phaseSinceMs: 0,
             host: "Studio",
             hostReach: .online(.direct),
-            children: 4,
+            place: "amux", placeAndDevice: "amux",
             familyAttention: .needsYou,
             members: 5,
             descendants: 4,

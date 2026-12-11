@@ -18,7 +18,6 @@ import org.junit.Test
 import sh.amux.appvalues.ActOutcome
 import sh.amux.wire.BlobRef
 import sh.amux.appvalues.ChatDelta
-import sh.amux.uiview.Comparison
 import sh.amux.appvalues.Draft
 import sh.amux.uiview.FileLink
 import sh.amux.uiview.FilePage
@@ -137,7 +136,7 @@ internal class ReviewChat : ChatSource {
     override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef> =
         Result.failure(RuntimeFailure("no blobs"))
     override fun blob(hash: ByteKey): ByteArray? = null
-    override suspend fun openOverview(comparison: Comparison): Result<Overview> =
+    override suspend fun openOverview(): Result<Overview> =
         Result.failure(RuntimeFailure("no overview"))
     /** What reading a file answers; held back while it is not complete. */
     var file: CompletableDeferred<Result<FilePage>> = CompletableDeferred(Result.failure(RuntimeFailure("no files")))

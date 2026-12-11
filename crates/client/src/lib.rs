@@ -36,6 +36,7 @@ mod local;
 mod reviews;
 mod status;
 mod transport;
+pub mod tunnels;
 
 use std::path::Path;
 use std::pin::Pin;
@@ -188,6 +189,14 @@ impl Client {
     /// filled from the same value.
     pub fn agent(&self, agent: &impl AgentAddress) -> Agent {
         Agent::new(self.addressed(agent.host_id()), agent.agent_id().to_vec())
+    }
+
+    /// Tunnels to the device `host_id`, on a channel of their own.
+    pub fn tunnels(&self, host_id: &[u8]) -> Result<tunnels::Tunnels, RpcError> {
+        let host = host_id_of(host_id)?;
+        Ok(tunnels::Tunnels::new(
+            self.transport.tunnel_conn(host, self.surface),
+        ))
     }
 
     fn conn(&self, address: Address) -> Conn {

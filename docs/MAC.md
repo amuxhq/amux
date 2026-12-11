@@ -61,8 +61,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   that is not this Mac. As the window narrows the repository's name goes
   first, then the host, then the branch, and the agent's name truncates
   last. Restart to Update shows as a blue pill when an update is ready. At
-  the far right is the tool window's toggle (⌥⌘I), which carries the open
-  agent's change counts while the tool window is closed. Each chat has its own
+  the far right is the tool window's toggle (⌥⌘I); while the tool window is
+  closed the open agent's change counts stand beside it, and open its
+  review. Each chat has its own
   tool window: shut until it is opened there, and as it was left when the
   person comes back. The window drags
   from the row's empty parts and the frame's, and a double-click there does
@@ -72,12 +73,21 @@ panel, repository tiles, rows, tabs, chips, cards).
   Agent menu. It shows the agent's folder in Finder (⌥⌘R) when the folder
   is on this Mac, then pins, settles, renames and deletes it. Rename and Delete ask in the window,
   whichever menu they came from.
-- **The tool window's tabs** stand on the title row over the tool column
-  while it is open: Review, and the file last opened from the chat, under
-  its name, with room for terminals and browsers as tabs later. The open tab
-  is lifted on a faint fill with a hairline ring. Review's × closes the tool
-  window; the file's closes the file, and the tool window with it when there
-  is nothing else to show.
+- **The tool window** opens on the tools the agent has (`ToolsPage`), each
+  with what it shows: Review, with the change counts, and Browser, which
+  says what it needs where the agent's device can't be previewed. Nothing
+  opens until it is picked. Each tool opens in a tab, and every tab closes,
+  Review's included; the file last opened from the chat and each page have
+  one too.
+- **Its tabs** stand on the title row over the tool column, in the order
+  they opened (`Place.tabs`), each as wide as its title. The + comes
+  straight after the last, as in a browser, and the toggle keeps the far
+  right, since it belongs to the whole column. The + opens a new tab that
+  lists the tools again and gives way to the one picked from it. The tab
+  showing is raised as the sidebar's open row is, and every × stays in view,
+  so no title moves under the pointer. Tabs that no longer fit narrow
+  together, then scroll with the + in view. Closing the tab showing goes to
+  the one after it, else the one before; closing the last shuts the window.
 - **The rail** down the frame's left edge switches between surfaces:
   Agents and Devices today, with room for more. Its buttons are 36-point
   rounded squares; the open surface's sits on the hover fill. Its foot
@@ -159,15 +169,19 @@ panel, repository tiles, rows, tabs, chips, cards).
   host's repositories, its recent folders, then where Claude Code and
   Codex ran, read from the host's entry and searched as typed; a pin on
   each row under the pointer keeps it among the host's repositories or
-  lets it go; Add Repository… on this Mac; and a typed path), New workspace as a switch of its own (a git worktree on a new branch today), and at the far end the
+  lets it go, and a cross beside it takes a folder that is not one off the
+  list; Add Repository… on this Mac; and a typed path), New workspace as a switch of its own (a git worktree on a new branch today), and at the far end the
   permission. Folders that are repositories carry their tile. As the
   window narrows the chips give way to their icons, the folder last. The
-  recent folders sit under the strip as one line of chips. Return starts
+  recent folders sit under the strip as one line of chips, each with the
+  same removal on a right-click. Return starts
   the agent on the host the placeholder names with the message as its
-  first prompt, and opens its chat; with no
+  first prompt, and opens its chat at once ([Starting an
+  agent](CLIENT.md#starting-an-agent)); with no
   folder chosen yet it opens the folder popover instead. A folder dragged
   from Finder onto the page is the folder, when the agent runs on this
-  Mac. A refusal is said under the composer in the host's words. Files
+  Mac. A refusal brings the page back as it was sent and is said under the
+  composer in the host's words. Files
   attach here as they do in a chat. There is no agent yet for them to
   belong to, so the page holds their bytes in memory and the app stores
   them with the agent as it starts, then sends the message, even if the
@@ -264,7 +278,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   each is for, searchable once there are many; and the chosen model's
   efforts and the agent's modes on the right. A pick applies at once and
   the panel stays, so a model and its effort are chosen in one visit.
-- **Review**, the tool window's first tool, draws the shared review page
+- **Review**, one of the tool window's tools, draws the shared review page
   (`ReviewPagePane`, [reviews](REVIEWS.md)): one snapshot of the agent's working tree, taken on its
   host, with the person's comments placed on their lines. Its bar switches
   between All changes and Since your last review once a round has been sent
@@ -283,7 +297,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   Shift with them takes in more, and Return opens a comment on what is
   picked. Comments are saved on the agent's host as they are written, and
   the composer shows a review chip while drafts wait: the next send carries
-  them, the chip opens the tool window, and its ✕ discards them after
+  them, the chip opens the review, and its ✕ discards them after
   asking. A review sent into the chat is a chip that opens that round as a
   sheet: its whole diff, from the round's base to its snapshot, every file
   open (a lockfile or generated file too), with the comments it sent on
@@ -440,9 +454,14 @@ and Escape or Not Now skips it. The window is 960 by 580 while it shows: the
 step's words and choices on the left, with Not Now, four dots for where the
 run is and the step's own action along the foot, and on the right one line
 drawing (`SetupDrawing`) that builds across the steps: the Mac with an agent
-typing on it, the phone arriving and linking, the relay when signing in, the
-folders fanning in. Only live motion moves on its own, and it holds still
-under Reduce Motion. Setting up ends on the agent list; the first agent is
+at work, the phone arriving and linking, the relay when signing in, the
+folders fanning in. The Mac's screen runs as a chat does: a prompt, steps
+landing under a dot that is always on the newest, a short reply, and the next
+prompt. Once a phone is linked, a step now and then waits on the person: the
+question travels to the phone, through the relay's padlock where that is the
+way, a tap answers it, and the agent carries on. Every frame is read from the
+time alone (`AgentAtWork`), so any moment of it can be drawn, and it holds
+still under Reduce Motion. Setting up ends on the agent list; the first agent is
 home's business, not a step.
 
 | Screen | What it does |
@@ -451,8 +470,8 @@ home's business, not a step.
 | Connect your phone | A QR code the app draws for the window's link, which carries the Mac's name, beside "Scan with your phone’s camera." and "Or open amux on your phone and enter" with the PIN (large, monospaced and selectable); then "Waiting for your phone…", "Your phone is pairing…" as a phone joins, and a lockout with New Code after wrong PINs. After half a minute with no phone, "Phone can’t find this Mac?" opens help: the same Wi-Fi, guest and office networks, a VPN, and Pair Through My Account. The window is renewed before it ends unless a phone is joining, and closed when the screen leaves or the app quits. |
 | Pair through your account | Signing in first, when needed, then the PIN the phone enters once it is signed in to the same account and finds the Mac under Devices; when the Mac shares a Tailscale network with the phone, a QR code that dials it directly beside the PIN. Signing in first makes this the order: Welcome, sign in, then the phone. |
 | Keep <Mac> ready | "Paired with <phone>" once a phone paired, then start at login and keep awake, both ticked, applied on Continue. |
-| Reach it from anywhere | Sign In… runs `WebSignIn`; the browser's approval page only confirms the sign-in. "Sign in <phone> too" is ticked when the phone just paired is signed out, and after the sign-in the Mac offers it the account. When a paired machine offers its account instead, the screen offers Continue as <email>, with Use Another Account for the browser sign-in. On a Mac already signed in, the step shows only after pairing a phone that is signed out, as "Sign in <phone> too". |
-| Where should agents work? | The repositories Claude Code and Codex ran in lately, each with a checkbox, and a drop zone for folders, with Choose… for the open panel. Under them, when chats started outside amux were found, "Bring in your recent chats", ticked: the ten most recent from the last two weeks in these repositories come in as stopped agents, each continuing a copy when written to. |
+| Reach it from anywhere | Sign In… runs `WebSignIn`; the browser's approval page only confirms the sign-in. "Sign in <phone> too" is ticked when the phone just paired is signed out, and after the sign-in the Mac offers it the account. When a paired machine offers its account instead, the screen shows that account, with Continue to use it and Use Another Account for the browser sign-in. On a Mac already signed in, the step shows only after pairing a phone that is signed out, as "Sign in <phone> too". |
+| Where should agents work? | The repositories Claude Code and Codex ran in lately, each with a checkbox, and a drop zone for folders, with Choose… for the open panel. Under them, when chats started outside amux were found, "Bring in 7 recent chats", ticked: those from the last two weeks in the repositories ticked, the ten newest at most, counted again as repositories are ticked and unticked. They come in as stopped agents, each continuing a copy when written to. |
 
 Steps left skipped show as "Finish Setting Up (n)" above the agent list,
 which walks them again or, dismissed, stops offering them. New Agent offers
@@ -461,12 +480,6 @@ agent has been started from the phone, and "Try Pro free" once an agent has
 finished a turn on a Free account, whose See the Trial… opens the account
 service's offer page. Each card's × puts it away for good. The first agent a
 phone starts here opens with "Started from <phone>".
-
-When the host found chats started outside amux, New Agent's settings row
-ends in "Continue a Chat…", a menu of them, newest first, with their agent,
-repository and age. Picking one takes its agent and folder, and the row
-reads "Continues “<title>” from <agent>", × to start a new chat again; the
-agent starts as a copy of that chat and the original is left as it was.
 
 ## Settings
 

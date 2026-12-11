@@ -50,7 +50,8 @@ const PHONE_WAIT_MS: i64 = 3_000;
 const REPORTS_LINE: &str = "Never your chats, code, or file names.";
 /// The one line that says usage counts are sent: they are on unless turned
 /// off in Settings, and nothing waits for this line.
-const USAGE_NOTICE: &str = "amux sends usage counts to help improve it, never your code or chats. You can turn this off in Settings.";
+const USAGE_NOTICE: &str =
+    "amux sends usage counts, never your chats, code, or file names. Turn them off in Settings.";
 
 /// What the app does for the onboarding screen.
 #[derive(Clone, Debug, PartialEq)]
@@ -64,10 +65,9 @@ pub enum SetupEffect {
         step: Option<SetupStep>,
     },
     /// Pin these folders among this machine's repositories, then confirm
-    /// the step, bringing in the recent outside chats when asked.
+    /// Repositories, bringing in the recent outside chats when asked.
     Pin {
         paths: Vec<String>,
-        step: SetupStep,
         bring_in_recent_chats: bool,
     },
     /// Rename this machine.
@@ -146,8 +146,8 @@ struct Repositories {
     adding: Option<Editor>,
     /// The folders already pinned, which are not asked about again.
     pinned: Vec<String>,
-    /// "Bring in your recent chats", ticked until unticked; shown while the
-    /// daemon names agents it found recent chats in.
+    /// "Bring in 7 recent chats", ticked until unticked; shown while the
+    /// repositories kept have some.
     bring_in: bool,
 }
 
@@ -263,7 +263,7 @@ fn readiness(fleet: &FleetState, host: &[u8]) -> Vec<Readiness> {
                 (format!("Not installed · {}", provider.install_url), false)
             } else {
                 match provider.signed_in {
-                    Some(true) => ("✓ Signed in".to_owned(), true),
+                    Some(true) => ("Signed in".to_owned(), true),
                     Some(false) => {
                         let hint = provider
                             .descriptor
@@ -812,18 +812,25 @@ impl Onboarding {
                 usize::from(self.sign_in.also.is_some())
             }
             SetupStep::Repositories => {
-                self.repositories.rows.len() + 1 + usize::from(self.offers_recent_chats())
+                self.repositories.rows.len() + 1 + usize::from(self.recent_chats() > 0)
             }
             _ => 0,
         }
     }
 
-    /// Repositories offers to bring in recent chats: the daemon found some.
-    fn offers_recent_chats(&self) -> bool {
-        !self.steps.outside_chat_agents.is_empty()
+    /// How many recent chats there are to bring in from the repositories
+    /// ticked and those pinned already.
+    fn recent_chats(&self) -> u32 {
+        let ticked = self.repositories.rows.iter().filter(|(.., ticked)| *ticked);
+        let kept: Vec<String> = ticked
+            .map(|(path, ..)| path)
+            .chain(&self.repositories.pinned)
+            .cloned()
+            .collect();
+        ui_view::recent_chats_in(&self.steps, &kept)
     }
 
-    /// The row of "Bring in your recent chats", below "Add a repository".
+    /// The row of "Bring in 7 recent chats", below "Add a repository".
     fn bring_in_row(&self) -> usize {
         self.repositories.rows.len() + 1
     }
@@ -862,14 +869,22 @@ impl Onboarding {
             match key.code {
                 KeyCode::Esc => self.repositories.adding = None,
                 KeyCode::Enter => {
-                    let path = editor.text().trim().to_owned();
+                    let typed = editor.text().trim().to_owned();
                     self.repositories.adding = None;
-                    if !path.is_empty()
-                        && !self.repositories.rows.iter().any(|(at, ..)| *at == path)
-                    {
-                        let shown = text::tilde(&path);
-                        self.repositories.rows.push((path, shown, true));
-                        self.focus = self.repositories.rows.len() - 1;
+                    if !typed.is_empty() {
+                        let path = typed_folder(&typed);
+                        let rows = &mut self.repositories.rows;
+                        self.focus = match rows.iter().position(|(at, ..)| *at == path) {
+                            Some(at) => {
+                                rows[at].2 = true;
+                                at
+                            }
+                            None => {
+                                let shown = text::tilde(&path);
+                                rows.push((path, shown, true));
+                                rows.len() - 1
+                            }
+                        };
                     }
                 }
                 _ => {
@@ -1000,7 +1015,7 @@ impl Onboarding {
                     self.repositories.adding = Some(Editor::default());
                     return Vec::new();
                 }
-                if self.focus == self.bring_in_row() && self.offers_recent_chats() {
+                if self.focus == self.bring_in_row() && self.recent_chats() > 0 {
                     self.toggle(self.focus);
                     return Vec::new();
                 }
@@ -1015,8 +1030,7 @@ impl Onboarding {
                 self.error = None;
                 vec![SetupEffect::Pin {
                     paths,
-                    step: self.step,
-                    bring_in_recent_chats: self.offers_recent_chats() && self.repositories.bring_in,
+                    bring_in_recent_chats: self.recent_chats() > 0 && self.repositories.bring_in,
                 }]
             }
             SetupStep::FirstAgent => self.advance(fleet),
@@ -1099,7 +1113,7 @@ impl Onboarding {
             }
             SetupStep::SignIn => vec![("enter", "sign in", key(KeyCode::Enter)), later],
             SetupStep::Repositories
-                if self.focus == self.bring_in_row() && self.offers_recent_chats() =>
+                if self.focus == self.bring_in_row() && self.recent_chats() > 0 =>
             {
                 vec![("enter", "change", key(KeyCode::Enter)), later]
             }
@@ -1133,13 +1147,10 @@ impl Onboarding {
         // A blank, the title, a blank.
         screen.blank();
         let mut top = Line::from(Span::raw(" ".repeat(MARGIN)));
-        let paired = self.step == SetupStep::KeepReachable && self.paired.is_some();
-        let title = if self.step == SetupStep::SignIn && self.sign_in.offering {
-            "Sign in your phone too"
-        } else if paired {
-            "Paired"
-        } else {
-            title(self.step)
+        let title = match self.step {
+            SetupStep::SignIn if self.sign_in.offering => "Sign in your phone too".to_owned(),
+            SetupStep::KeepReachable => format!("Keep {} ready", self.settings.host_name),
+            step => title(step).to_owned(),
         };
         push(&mut top, title, theme.emphasis(), width);
         if let Some(part) = ui_view::setup_part(self.step, self.order) {
@@ -1238,16 +1249,22 @@ impl Onboarding {
         if self.through_account() {
             // The phone finds this machine through the account: sign in to
             // the same one there, pick it, and enter the PIN.
-            screen.words(
-                &format!(
-                    "On your phone, open amux and sign in with the same account. {} appears \
-                     under Devices: tap it and enter:",
+            let account = match self.account.as_str() {
+                "" => "with the same account".to_owned(),
+                account => format!("as {account}"),
+            };
+            for step in [
+                format!("1. Open amux on your phone, signed in {account}."),
+                format!(
+                    "2. {} appears under Devices. Tap it.",
                     self.settings.host_name
                 ),
-                theme.text(),
-            );
+                "3. Enter".to_owned(),
+            ] {
+                screen.words(&step, theme.text());
+            }
             screen.blank();
-            let mut line = Line::from(Span::raw(" ".repeat(MARGIN + 2)));
+            let mut line = Line::from(Span::raw(" ".repeat(MARGIN + 3)));
             match &pin {
                 Some(pin) => push(&mut line, spaced(pin), theme.emphasis(), width),
                 None => push(&mut line, "…", theme.faint(), width),
@@ -1326,45 +1343,13 @@ impl Onboarding {
             steps
         };
 
-        let dark_ground = crate::theme::luminance(theme.tokens.background.rgb) < 0.18;
-        let ink = theme.text();
         let room = width - 2 * MARGIN;
         let codes = self.pairing.codes.as_ref();
         let candidates = codes.into_iter().flat_map(|(whole, page)| {
             std::iter::once((whole, true)).chain(page.as_ref().map(|page| (page, false)))
         });
         for (code, scan_pairs) in candidates {
-            let steps = steps(scan_pairs);
-            let (columns, height) = code.cells();
-            // Beside the steps, the text wrapped to what is left.
-            if room >= TEXT_LEAST + GAP + columns && rows >= height {
-                let text_room = room - GAP - columns;
-                let left = rewrap(&steps, text_room);
-                // The code sits by the steps it belongs to, not across the
-                // screen from them.
-                let widest = left.iter().map(text::line_width).max().unwrap_or(0);
-                let at_column = MARGIN + widest.min(text_room) + GAP;
-                let qr = code.lines(dark_ground, ink);
-                for at in 0..height.max(left.len()) {
-                    let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
-                    if let Some(words) = left.get(at) {
-                        line.spans.extend(words.spans.iter().cloned());
-                    }
-                    text::pad_to(&mut line, at_column);
-                    if let Some(code) = qr.get(at) {
-                        line.spans.extend(code.spans.iter().cloned());
-                    }
-                    screen.line(line);
-                }
-                return cursor;
-            }
-            // Below them, when the window is tall rather than wide.
-            let left = rewrap(&steps, room);
-            if room >= columns && rows > height + left.len() {
-                let qr = code.lines(dark_ground, ink);
-                screen.indented(left);
-                screen.blank();
-                screen.indented(qr);
+            if screen.with_code(&steps(scan_pairs), code, rows) {
                 return cursor;
             }
         }
@@ -1407,41 +1392,47 @@ impl Onboarding {
         let theme = screen.theme;
         let width = screen.width;
         let mut cursor = None;
+        let host = &self.settings.host_name;
+        screen.words(
+            &format!("Agents run on {host}. Follow, answer and start them from your phone."),
+            theme.text(),
+        );
+        screen.blank();
+        // What is ready, in a column of checks: amux itself, then each
+        // agent.
+        const AMUX: &str = "amux";
+        const SEEN_AS: &str = "Your phone will see it as ";
+        let names = self.readiness.iter().map(|agent| agent.name.as_str());
+        let widest = names.chain([AMUX]).map(text::str_width).max().unwrap_or(0);
+        let check = |name: &str, ready: bool| {
+            let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
+            let (mark, ink) = if ready {
+                ("✓ ", theme.ok())
+            } else {
+                ("· ", theme.faint())
+            };
+            push(&mut line, mark, ink, width);
+            push(&mut line, name, theme.bright(), width);
+            text::pad_to(&mut line, MARGIN + 2 + widest + 3);
+            line
+        };
+        let mut line = check(AMUX, true);
         match &self.rename {
             Some(editor) => {
-                let (line, at) = Self::field(editor, "This device is called ", width, theme);
-                cursor = Some((at, screen.lines.len()));
-                screen.line(line);
+                let label = text::line_width(&line) - MARGIN;
+                let (field, at) = Self::field(editor, SEEN_AS, width, theme);
+                cursor = Some((label + at, screen.lines.len()));
+                line.spans.extend(field.spans.into_iter().skip(1));
             }
             None => {
-                let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
-                push(&mut line, "This device is called ", theme.text(), width);
-                push(&mut line, &self.settings.host_name, theme.bright(), width);
-                push(
-                    &mut line,
-                    ". Your phone will show this name.",
-                    theme.text(),
-                    width,
-                );
-                screen.line(line);
+                push(&mut line, SEEN_AS, theme.muted(), width);
+                push(&mut line, host, theme.bright(), width);
             }
         }
-        screen.blank();
-        screen.words("Agents on this device:", theme.text());
+        screen.line(line);
         for agent in &self.readiness {
-            let mut line = Line::from(Span::raw(" ".repeat(MARGIN + 2)));
-            push(&mut line, &agent.name, theme.bright(), width);
-            push(&mut line, " · ", theme.faint(), width);
-            push(
-                &mut line,
-                &agent.state,
-                if agent.ready {
-                    theme.ok()
-                } else {
-                    theme.muted()
-                },
-                width,
-            );
+            let mut line = check(&agent.name, agent.ready);
+            push(&mut line, &agent.state, theme.muted(), width - MARGIN);
             screen.line(line);
         }
         // Only once every check is in: an agent still being checked may be
@@ -1455,6 +1446,23 @@ impl Onboarding {
             screen.words(
                 "Install and sign in to one of them, then come back; this list updates by itself.",
                 theme.muted(),
+            );
+        }
+        // The account comes first here, and this says why.
+        if let ui_view::SetupOrder::AccountFirst { .. } = self.order {
+            let why = if self.over_ssh {
+                format!(
+                    "You're connected to {host} over SSH, so your phone probably isn't on its network."
+                )
+            } else {
+                format!("{host} isn't on a local network your phone could share.")
+            };
+            screen.blank();
+            screen.words(
+                &format!(
+                    "{why} You'll sign in first, and your phone finds {host} through your account."
+                ),
+                theme.text(),
             );
         }
         screen.blank();
@@ -1509,19 +1517,19 @@ impl Onboarding {
         let theme = screen.theme;
         if let Some(peer) = &self.paired {
             let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
+            push(&mut line, "✓ ", theme.ok(), screen.width);
             push(
                 &mut line,
-                format!("Paired with {} ", peer.name),
-                theme.text(),
+                format!("Paired with {}", peer.name),
+                theme.bright(),
                 screen.width,
             );
-            push(&mut line, "✓", theme.ok(), screen.width);
             screen.line(line);
             screen.blank();
         }
         screen.words(
             &format!(
-                "So your phone reaches {} whenever you need it:",
+                "So your phone can reach {} whenever you need it.",
                 self.settings.host_name
             ),
             theme.text(),
@@ -1611,6 +1619,9 @@ impl Onboarding {
         }
         if self.sign_in.waiting {
             match &self.sign_in.code {
+                Some(code) if self.over_ssh || self.sign_in.unopened => {
+                    self.elsewhere_body(screen, code, rows);
+                }
                 Some(code) => {
                     let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
                     push(
@@ -1622,31 +1633,50 @@ impl Onboarding {
                     push(&mut line, &code.user_code, theme.emphasis(), screen.width);
                     push(&mut line, ".", theme.text(), screen.width);
                     screen.line(line);
-                    if self.over_ssh || self.sign_in.unopened {
-                        screen.blank();
-                        let lead = if self.over_ssh {
-                            "No browser opens over SSH: scan this with your phone, or open the link:"
-                        } else {
-                            "The browser did not open: scan this with your phone, or open the link:"
-                        };
-                        screen.words(lead, theme.muted());
-                        screen.words(&code.verification_uri_complete, theme.code());
-                        if let Some(qr) = Code::encode(&code.verification_uri_complete) {
-                            let (columns, height) = qr.cells();
-                            let room = screen.width.saturating_sub(2 * MARGIN);
-                            if columns <= room && rows > screen.lines.len() + height + 2 {
-                                screen.blank();
-                                let dark_ground =
-                                    crate::theme::luminance(theme.tokens.background.rgb) < 0.18;
-                                screen.indented(qr.lines(dark_ground, theme.text()));
-                            }
-                        }
-                    }
                     screen.blank();
                     screen.words("Waiting for you to sign in…", theme.faint());
                 }
                 None => screen.words("Starting sign-in…", theme.faint()),
             }
+        }
+    }
+
+    /// Signing in on another device, since no browser opened here: where to
+    /// go and the code to enter, beside a QR code that does both. Without
+    /// room for the QR code, the address and the code alone.
+    fn elsewhere_body(&self, screen: &mut Screen, code: &wire::SignInCode, rows: usize) {
+        let theme = screen.theme;
+        let words = |text: &str, style| Line::from(Span::styled(text.to_owned(), style));
+        let steps = |scan: bool| {
+            let lead = if self.over_ssh {
+                "No browser opens over SSH, so sign in on another device."
+            } else {
+                "The browser did not open, so sign in on another device."
+            };
+            let mut steps = vec![words(lead, theme.text()), Line::default()];
+            let go = if scan {
+                "Scan the code with your phone's camera, or go to"
+            } else {
+                "On your phone or laptop, go to"
+            };
+            steps.extend([
+                words(go, theme.text()),
+                words(&code.verification_uri, theme.code()),
+                words("and enter", theme.text()),
+                Line::default(),
+                words(&format!("   {}", code.user_code), theme.emphasis()),
+                Line::default(),
+                words("Waiting for you to sign in…", theme.faint()),
+            ]);
+            steps
+        };
+        let room = screen.width - 2 * MARGIN;
+        // What the title and the lines above leave of the body.
+        let rows = rows.saturating_sub(screen.lines.len().saturating_sub(3));
+        let drawn = Code::encode(&code.verification_uri_complete)
+            .is_some_and(|qr| screen.with_code(&steps(true), &qr, rows));
+        if !drawn {
+            screen.indented(rewrap(&steps(false), room));
         }
     }
 
@@ -1702,36 +1732,28 @@ impl Onboarding {
                 screen.row(line, add);
             }
         }
-        if self.offers_recent_chats() {
+        let recent = self.recent_chats();
+        if recent > 0 {
             screen.blank();
             self.check_row(
                 screen,
                 self.bring_in_row(),
                 self.repositories.bring_in,
-                "Bring in your recent chats",
+                &match recent {
+                    1 => "Bring in 1 recent chat".to_owned(),
+                    many => format!("Bring in {many} recent chats"),
+                },
             );
             let indent = MARGIN + 6;
-            let found = format!(
-                "The ten most recent from {}, from these repositories. They stay as they \
-                 are; writing to one continues a copy.",
-                and_list(&self.steps.outside_chat_agents)
-            );
-            for part in text::wrap(&found, screen.width.saturating_sub(indent + MARGIN)) {
+            let found = "From Claude Code and Codex in these repositories, over the last two \
+                         weeks. The originals stay as they are; writing to one continues a copy.";
+            for part in text::wrap(found, screen.width.saturating_sub(indent + MARGIN)) {
                 let mut line = Line::from(Span::raw(" ".repeat(indent)));
                 push(&mut line, part, theme.muted(), screen.width);
                 screen.line(line);
             }
         }
         cursor
-    }
-}
-
-/// Names joined as people list them: "A", "A and B", "A, B and C".
-fn and_list(names: &[String]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }
 
@@ -1803,6 +1825,45 @@ impl Screen {
         }
     }
 
+    /// `words` with a QR code beside them, or below them when the window is
+    /// tall rather than wide; false, with nothing drawn, when `rows` and the
+    /// width have room for neither.
+    fn with_code(&mut self, words: &[Line<'static>], code: &Code, rows: usize) -> bool {
+        let dark_ground = crate::theme::luminance(self.theme.tokens.background.rgb) < 0.18;
+        let ink = self.theme.text();
+        let room = self.width - 2 * MARGIN;
+        let (columns, height) = code.cells();
+        if room >= TEXT_LEAST + GAP + columns && rows >= height {
+            let text_room = room - GAP - columns;
+            let left = rewrap(words, text_room);
+            // The code sits by the words it belongs to, not across the
+            // screen from them.
+            let widest = left.iter().map(text::line_width).max().unwrap_or(0);
+            let at_column = MARGIN + widest.min(text_room) + GAP;
+            let qr = code.lines(dark_ground, ink);
+            for at in 0..height.max(left.len()) {
+                let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
+                if let Some(words) = left.get(at) {
+                    line.spans.extend(words.spans.iter().cloned());
+                }
+                text::pad_to(&mut line, at_column);
+                if let Some(code) = qr.get(at) {
+                    line.spans.extend(code.spans.iter().cloned());
+                }
+                self.line(line);
+            }
+            return true;
+        }
+        let left = rewrap(words, room);
+        if room >= columns && rows > height + left.len() {
+            self.indented(left);
+            self.blank();
+            self.indented(code.lines(dark_ground, ink));
+            return true;
+        }
+        false
+    }
+
     fn indented(&mut self, lines: Vec<Line<'static>>) {
         for line in lines {
             let mut indented = Line::from(Span::raw(" ".repeat(MARGIN)));
@@ -1810,4 +1871,20 @@ impl Screen {
             self.lines.push(indented);
         }
     }
+}
+
+/// The folder a person typed, as the daemon names it when it counts recent
+/// chats: `~` is their home, and a folder that exists is in its canonical
+/// form, whatever links or trailing slash it was typed with.
+fn typed_folder(typed: &str) -> String {
+    let path = match (typed.strip_prefix('~'), os::paths::home_dir()) {
+        (Some(rest), Some(home))
+            if rest.is_empty() || rest.starts_with(std::path::is_separator) =>
+        {
+            home.join(rest.trim_start_matches(std::path::is_separator))
+        }
+        _ => typed.into(),
+    };
+    let path = os::fs::canonical(&path).unwrap_or(path);
+    path.to_string_lossy().into_owned()
 }

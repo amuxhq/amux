@@ -464,15 +464,15 @@ fn fleet_row(host: &str, id: &str, phase: Phase, parent: Option<&str>, since: i6
     listed(fleet_entry(host, id, phase, parent, since))
 }
 
-/// Home as names, depths and sections, in order.
-fn home(view: &FleetView) -> Vec<(SectionKind, String, u32)> {
+/// Home as names and sections, in order.
+fn home(view: &FleetView) -> Vec<(SectionKind, String)> {
     view.sections
         .iter()
         .flat_map(|section| {
             section
                 .rows
                 .iter()
-                .map(|row| (section.kind, row.card.name.clone(), row.depth))
+                .map(|row| (section.kind, row.card.name.clone()))
         })
         .collect()
 }
@@ -482,7 +482,7 @@ fn no_sessions() -> HashMap<AgentKey, SessionLine> {
 }
 
 #[test]
-fn a_settled_child_is_not_listed_under_its_family_nor_counted_there() {
+fn a_settled_child_is_not_counted_in_its_family() {
     let mut fleet = FleetState::new();
     for msg in [
         fleet_row("a", "parent", Phase::Working, None, 100),
@@ -497,20 +497,14 @@ fn a_settled_child_is_not_listed_under_its_family_nor_counted_there() {
     stopped.filing = wire::Filing::Closed as i32;
     fleet.update(listed(stopped));
     let all = |_: &wire::Agent| true;
-    let expand: HashSet<Vec<u8>> = [b"parent".to_vec()].into();
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &expand, &all);
-    assert_eq!(
-        home(&view),
-        vec![
-            (SectionKind::Live, "parent".into(), 0),
-            (SectionKind::Live, "working".into(), 1),
-        ]
-    );
+    let view = fleet_view(&fleet, b"a", &no_sessions(), &all);
+    // Only the head is listed: its subagents are its own business.
+    assert_eq!(home(&view), vec![(SectionKind::Live, "parent".into())]);
     let parent = &view.sections[0].rows[0].card;
-    assert_eq!((parent.children, parent.members), (1, 2));
+    assert_eq!(parent.members, 2);
     // A search does not find it through its family either.
     let only_stopped = |agent: &wire::Agent| agent.name == "stopped";
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &expand, &only_stopped);
+    let view = fleet_view(&fleet, b"a", &no_sessions(), &only_stopped);
     assert!(view.sections.is_empty());
     // Nor does the chat's family header name it.
     let header = family_header(&fleet, b"a", b"parent").unwrap();
@@ -550,19 +544,19 @@ fn the_fleet_places_families_by_filing_then_by_their_loudest_member_newest_first
     fleet.update(listed(kept));
     use SectionKind::*;
     let all = |_: &wire::Agent| true;
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &HashSet::new(), &all);
+    let view = fleet_view(&fleet, b"a", &no_sessions(), &all);
     // The parent's family needs you through its child, and is ordered by
     // when the child began to: after the asker, which began later.
     assert_eq!(
         home(&view),
         vec![
-            (Pinned, "kept".into(), 0),
-            (NeedsYou, "parent".into(), 0),
-            (NeedsYou, "asker".into(), 0),
-            (Live, "gone".into(), 0),
-            (Live, "quiet".into(), 0),
-            (Live, "busy".into(), 0),
-            (Closed, "done".into(), 0),
+            (Pinned, "kept".into()),
+            (NeedsYou, "parent".into()),
+            (NeedsYou, "asker".into()),
+            (Live, "gone".into()),
+            (Live, "quiet".into()),
+            (Live, "busy".into()),
+            (Closed, "done".into()),
         ]
     );
     assert_eq!(
@@ -583,37 +577,24 @@ fn the_fleet_places_families_by_filing_then_by_their_loudest_member_newest_first
     // The counts are of agents, folded or not: the child and the asker
     // need the person, and one agent works.
     assert_eq!((view.need_you, view.working), (2, 1));
-    // Folded, the parent speaks for the child that needs you.
+    // The parent speaks for the child that needs you, which is not listed.
     let parent = &view.sections[1].rows[0];
-    let loud = parent.loud.as_ref().unwrap();
-    assert_eq!(loud.name, "child");
-    assert_eq!(
-        (&parent.second_line, &loud.second_line),
-        (&SecondLine::Blank, &SecondLine::Blank)
-    );
-    let expand: HashSet<Vec<u8>> = [b"parent".to_vec()].into();
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &expand, &all);
-    assert_eq!(
-        home(&view)[1..4],
-        [
-            (NeedsYou, "parent".into(), 0),
-            (NeedsYou, "child".into(), 1),
-            (NeedsYou, "asker".into(), 0),
-        ]
-    );
-    assert!(view.sections[1].rows[0].loud.is_none());
-    // A filter keeps a family when any member matches, folded or not.
+    assert!(parent.member_asks);
+    assert_eq!(parent.card.state, RowState::NeedsYou);
+    assert_eq!(parent.second_line, SecondLine::Blank);
+    assert!(!view.sections[1].rows[1].member_asks);
+    // A filter keeps a family when any member matches.
     let only_child = |agent: &wire::Agent| agent.name == "child";
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &HashSet::new(), &only_child);
-    assert_eq!(home(&view), vec![(NeedsYou, "parent".into(), 0)]);
+    let view = fleet_view(&fleet, b"a", &no_sessions(), &only_child);
+    assert_eq!(home(&view), vec![(NeedsYou, "parent".into())]);
     // A filter leaves the counts whole.
     assert_eq!((view.need_you, view.working), (2, 1));
     let card = fleet_card(&fleet, b"a", b"parent").unwrap();
     assert_eq!(
-        (card.attention, card.family_attention, card.children),
-        (Attention::Idle, Attention::NeedsYou, 1)
+        (card.attention, card.family_attention),
+        (Attention::Idle, Attention::NeedsYou)
     );
-    // Folded, the family still counts its two members.
+    // The family still counts its two members.
     assert_eq!(card.members, 2);
     let alone = fleet_card(&fleet, b"a", b"busy").unwrap();
     assert_eq!(alone.members, 1);
@@ -653,12 +634,12 @@ fn a_fleet_filter_keeps_what_a_row_says_narrowed_to_a_state_or_a_host() {
     fleet.update(fleet_row("a", "flaky-e2e", Phase::Working, None, 20));
     fleet.update(fleet_row("b", "sensor-logger", Phase::Idle, None, 10));
     let names = |filter: FleetFilter| {
-        let view = fleet_view(&fleet, b"a", &no_sessions(), &HashSet::new(), &|agent| {
+        let view = fleet_view(&fleet, b"a", &no_sessions(), &|agent| {
             filter.keeps(&fleet, b"a", agent)
         });
         home(&view)
             .into_iter()
-            .map(|(_, name, _)| name)
+            .map(|(_, name)| name)
             .collect::<Vec<_>>()
     };
     let words = |words: &str| FleetFilter {
@@ -827,6 +808,8 @@ fn queued(id: &[u8], steer: bool, from_agent: Option<&str>) -> wire::QueuedInput
 fn authored(kind: Kind) -> String {
     let mut out = String::new();
     let mut state = SessionState::new(agent(kind, Phase::Working), CAP);
+    // A chat's session is subscribed before anything streams to it.
+    state.update(Msg::Connection(ui_state::Connection::Live));
     // An ask whose body this build cannot read: one a newer protocol added.
     let unknown = wire::ClaudeAsk {
         key: "menu-1".into(),
@@ -1346,6 +1329,7 @@ fn offered(value: &str, efforts: &[&str], default: Option<&str>) -> wire::Offere
         efforts: efforts.iter().map(|effort| (*effort).into()).collect(),
         default_effort: default.map(Into::into),
         resolved_model: format!("id-{value}"),
+        default: false,
     }
 }
 
@@ -2267,6 +2251,27 @@ fn said(order: u64, revision: u64, text: &str, complete: bool) -> Item {
     )
 }
 
+/// A subagent its provider runs for the agent, still at work.
+fn delegating(order: u64, revision: u64, description: &str) -> Item {
+    claude_item(
+        order,
+        revision,
+        wire::claude_item::Kind::Tool(wire::ClaudeToolCall {
+            name: "Agent".into(),
+            state: ToolState::Running as i32,
+            class: ToolClass::Consequential as i32,
+            input: Some(interpret::tool_input(
+                "Agent",
+                "",
+                &serde_json::json!({ "description": description, "prompt": "go" }),
+                "",
+            )),
+            ..Default::default()
+        }),
+        "",
+    )
+}
+
 fn running(order: u64, revision: u64, command: &str) -> Item {
     claude_item(
         order,
@@ -2477,6 +2482,15 @@ fn each_row_says_what_its_state_calls_for() {
             ],
         ),
         (
+            entry("delegator", Phase::Working),
+            None,
+            vec![
+                said(1, 1, "Splitting the review in two.", true),
+                delegating(2, 2, "Review the store"),
+                delegating(3, 3, "Review the wire"),
+            ],
+        ),
+        (
             branched,
             None,
             vec![said(
@@ -2573,7 +2587,7 @@ fn each_row_says_what_its_state_calls_for() {
         ..fleet_entry("b", "far-done", Phase::Idle, None, 1)
     }));
 
-    let view = fleet_view(&fleet, b"a", &lines, &HashSet::new(), &|_| true);
+    let view = fleet_view(&fleet, b"a", &lines, &|_| true);
     let said = second_lines(&view);
     assert_eq!(
         said["asker"],
@@ -2589,10 +2603,12 @@ fn each_row_says_what_its_state_calls_for() {
     let SecondLine::Step(step) = &said["worker"] else {
         panic!("a working agent shows its step: {:?}", said["worker"]);
     };
-    assert_eq!(step.step.as_deref(), Some("cargo test"));
+    assert_eq!(step.words, "cargo test");
+    // Waiting on its subagents, an agent's row says what it last said, not
+    // how its subagents stand: they are the chat's business.
     assert_eq!(
-        step.activity.kind,
-        ui_state::ActivityKind::Running { key: "k2".into() }
+        said["delegator"],
+        SecondLine::LastSaid("Splitting the review in two.".into())
     );
     assert_eq!(
         said["idle"],
@@ -2671,7 +2687,7 @@ fn rows_hold_their_order_while_an_agent_streams() {
     let mut state = session_on(&streamer, wire::ClaudeSnapshot::default(), vec![]);
     let view = |fleet: &FleetState, state: &SessionState| {
         let lines = HashMap::from([(key.clone(), session_line(state))]);
-        fleet_view(fleet, b"a", &lines, &HashSet::new(), &|_| true)
+        fleet_view(fleet, b"a", &lines, &|_| true)
     };
     let before = home(&view(&fleet, &state));
     let mut steps = HashSet::new();
@@ -2788,33 +2804,36 @@ fn the_overview_holds_the_changes_it_is_given() {
         Some(Changes::default()),
         "a fetched clean tree is no changes, not unknown"
     );
-    assert!(
-        !Comparison::OnBranch.offered(&state),
-        "no base branch, nothing to compare the branch with"
-    );
-    assert!(Comparison::Uncommitted.offered(&state));
 }
 
-/// The overview asks the agent's host for HEAD when it counts the
-/// uncommitted work, and for nothing on the branch, so the base is the
-/// host's to pick.
+/// What the agent has changed is everything since its branch left its base,
+/// so it still counts once it is committed; with no base to count from it is
+/// the uncommitted work, and nothing changed is nothing to say.
 #[test]
-fn the_overview_leaves_the_branchs_base_to_the_host() {
-    use wire::get_changes_request::Base;
-    assert!(matches!(
-        Comparison::Uncommitted.base(),
-        Some(Base::Head(_))
-    ));
-    assert_eq!(Comparison::OnBranch.base(), None);
-
-    let mut row = agent(Kind::Codex, Phase::Working);
-    row.status_mut().git = Some(wire::Git {
-        branch: Some("main".into()),
-        base_branch: Some("main".into()),
-        ..Default::default()
-    });
-    let state = SessionState::new(row, CAP);
-    assert!(Comparison::OnBranch.offered(&state));
+fn the_changes_are_counted_since_the_branch_left_its_base() {
+    let totals = |files, added, removed| wire::ChangeTotals {
+        files,
+        added,
+        removed,
+    };
+    let counted = |uncommitted, on_branch| {
+        let mut row = agent(Kind::Codex, Phase::Working);
+        row.status_mut().git = Some(wire::Git {
+            uncommitted,
+            on_branch,
+            ..Default::default()
+        });
+        change_totals(&SessionState::new(row, CAP))
+    };
+    let (none, some) = (Some(totals(0, 0, 0)), Some(totals(6, 120, 30)));
+    assert_eq!(counted(Some(totals(2, 9, 1)), some), some);
+    assert_eq!(counted(none, some), some, "all of it committed");
+    assert_eq!(counted(some, None), some, "no base branch");
+    assert_eq!(counted(none, none), None);
+    // A mode changed, or a binary file: no line of it counts.
+    assert_eq!(counted(none, Some(totals(1, 0, 0))), Some(totals(1, 0, 0)));
+    let outside_git = SessionState::new(agent(Kind::Codex, Phase::Working), CAP);
+    assert_eq!(change_totals(&outside_git), None);
 }
 
 /// A prompt on its way stays where it was first drawn: at the feed's end
@@ -3647,7 +3666,7 @@ fn header_counts_leave_out_agents_whose_host_is_out_of_reach() {
     fleet.update(fleet_row("desk", "here", Phase::Working, None, 1));
     fleet.update(fleet_row("laptop", "far-working", Phase::Working, None, 2));
     fleet.update(fleet_row("laptop", "far-asking", Phase::NeedsYou, None, 3));
-    let view = fleet_view(&fleet, b"desk", &no_sessions(), &HashSet::new(), &|_| true);
+    let view = fleet_view(&fleet, b"desk", &no_sessions(), &|_| true);
     assert_eq!(
         (view.working, view.need_you),
         (1, 0),
@@ -3668,9 +3687,54 @@ fn header_counts_leave_out_agents_whose_host_is_out_of_reach() {
     );
 }
 
-/// A folded family whose head's host is out of reach still speaks for a
-/// reachable member that needs the person: the head's last word, an ask
-/// of its own, is only as it last said, and must not hide the child's.
+/// Every client's first line of a card, and its chat's header, read one
+/// place: the repository's name, else the folder's, else the device's,
+/// with the device after it once the list spans two devices, and unsaid
+/// while it holds one device's agents. A Mac's
+/// ".local" is left off, and a folder at the root names no folder.
+#[test]
+fn a_card_names_its_place_and_its_device_only_when_the_list_spans_two() {
+    let mut fleet = FleetState::new();
+    fleet.update(host_entry("desk.local", None));
+    fleet.update(host_entry("laptop", None));
+    let mut here = fleet_entry("desk.local", "here", Phase::Idle, None, 1);
+    here.folder = "/Users/ada/source/amux/".into();
+    fleet.update(listed(here));
+    let places = |fleet: &FleetState, keep: &dyn Fn(&wire::Agent) -> bool| {
+        fleet_view(fleet, b"desk.local", &no_sessions(), keep)
+            .sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .map(|row| (row.card.place.clone(), row.card.place_and_device.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        places(&fleet, &|_| true),
+        [("amux".to_owned(), "amux".to_owned())]
+    );
+    let mut root = fleet_entry("laptop", "root", Phase::Idle, None, 2);
+    root.folder = "/".into();
+    fleet.update(listed(root));
+    assert_eq!(
+        places(&fleet, &|_| true),
+        [
+            ("laptop".to_owned(), "laptop".to_owned()),
+            ("amux".to_owned(), "amux · desk".to_owned()),
+        ]
+    );
+    // Filtered to one device, the list leaves the device unsaid; a card
+    // read on its own goes by the whole fleet.
+    assert_eq!(
+        places(&fleet, &|agent| agent.name == "here"),
+        [("amux".to_owned(), "amux".to_owned())]
+    );
+    let card = fleet_card(&fleet, b"desk.local", b"here").unwrap();
+    assert_eq!(card.place_and_device, "amux · desk");
+}
+
+/// A family whose head's host is out of reach still speaks for a reachable
+/// member that needs the person: the head's last word, an ask of its own,
+/// is only as it last said, and must not hide the child's.
 #[test]
 fn a_reachable_childs_ask_shows_on_a_head_whose_host_is_out_of_reach() {
     let mut fleet = FleetState::new();
@@ -3686,17 +3750,21 @@ fn a_reachable_childs_ask_shows_on_a_head_whose_host_is_out_of_reach() {
         agent_id: b"head".to_vec(),
     });
     fleet.update(listed(child));
-    let view = fleet_view(&fleet, b"desk", &no_sessions(), &HashSet::new(), &|_| true);
+    let view = fleet_view(&fleet, b"desk", &no_sessions(), &|_| true);
     let head = view
         .sections
         .iter()
         .flat_map(|section| &section.rows)
         .find(|row| row.card.name == "head")
         .expect("the head's row");
+    assert!(
+        head.member_asks,
+        "the head speaks for its reachable child's ask"
+    );
     assert_eq!(
-        head.loud.as_ref().map(|loud| loud.name.as_str()),
-        Some("child"),
-        "the folded head speaks for its reachable child's ask"
+        head.card.state,
+        RowState::NeedsYou,
+        "the row needs the person, though the head's own host is away"
     );
     assert_eq!(view.need_you, 1, "the child is counted, the head is not");
 }
@@ -3716,7 +3784,7 @@ fn header_counts_leave_out_an_agent_settled_while_it_exits() {
     let mut asking = fleet_entry("a", "asking", Phase::NeedsYou, None, 3);
     asking.filing = wire::Filing::Closed as i32;
     fleet.update(listed(asking));
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &HashSet::new(), &|_| true);
+    let view = fleet_view(&fleet, b"a", &no_sessions(), &|_| true);
     assert_eq!(
         (view.working, view.need_you),
         (1, 0),
@@ -3992,7 +4060,7 @@ fn direction_controls_in_names_are_not_drawn_as_direction_changes() {
         name: "build\u{202E}gol".into(),
         ..fleet_entry("a", "named", Phase::Idle, None, 1)
     }));
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &HashSet::new(), &|_| true);
+    let view = fleet_view(&fleet, b"a", &no_sessions(), &|_| true);
     let names: Vec<String> = view
         .sections
         .iter()
@@ -4033,7 +4101,7 @@ fn a_working_codex_row_names_its_command_past_a_reasoning_item() {
     let step = session_line(&state).step;
     assert!(
         step.as_ref()
-            .and_then(|line| line.step.as_deref())
+            .map(|line| line.words.as_str())
             .is_some_and(|said| said.contains("cargo watch")),
         "the row does not name the running command: {step:?}"
     );
@@ -4057,7 +4125,7 @@ fn agents_on_a_host_that_no_longer_trusts_this_machine_do_not_read_away() {
         );
     });
     fleet.update(fleet_row("laptop", "far", Phase::Working, None, 1));
-    let view = fleet_view(&fleet, b"desk", &no_sessions(), &HashSet::new(), &|_| true);
+    let view = fleet_view(&fleet, b"desk", &no_sessions(), &|_| true);
     let said = second_lines(&view);
     assert_eq!(
         said["far"],
@@ -4765,4 +4833,200 @@ fn a_job_offers_its_own_stop_by_its_key() {
     ];
     assert_eq!(stops(Kind::Claude), offered);
     assert_eq!(stops(Kind::Codex), offered);
+}
+
+/// A catalogue of models by (value, display name), with `default` marked
+/// as the provider's own.
+fn models_listed(models: &[(&str, &str)], default: &str) -> wire::Catalogue {
+    wire::Catalogue {
+        models: models
+            .iter()
+            .map(|(value, name)| wire::OfferedModel {
+                value: (*value).into(),
+                display_name: (*name).into(),
+                default: *value == default,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
+/// The models a new agent offers up front: neither older nor current-only.
+fn up_front(view: &SettingsView) -> Vec<&str> {
+    view.models
+        .iter()
+        .filter(|model| !model.older)
+        .map(|model| model.display_name.as_str())
+        .collect()
+}
+
+/// Each provider lists every version it still serves; only the newest of
+/// each line is offered up front, the others marked older, read from the
+/// lists the providers really give.
+#[test]
+fn only_the_newest_model_of_each_line_is_offered_up_front() {
+    let claude = models_listed(
+        &[
+            ("opus", "Opus 5.5"),
+            ("fable", "Fable 5.2"),
+            ("sonnet", "Sonnet 5.5"),
+            ("haiku", "Haiku 5.5"),
+            ("claude-fable-5-1", "Fable 5.1"),
+            ("claude-haiku-4-5-20251001", "Haiku 4.5"),
+            ("claude-sonnet-5", "Sonnet 5"),
+            ("claude-opus-5", "Opus 5"),
+            ("claude-fable-5", "Fable 5"),
+            ("claude-opus-4-8", "Opus 4.8"),
+            ("claude-opus-4-7", "Opus 4.7"),
+            ("claude-opus-4-6", "Opus 4.6"),
+            ("claude-sonnet-4-6", "Sonnet 4.6"),
+        ],
+        "fable",
+    );
+    let view = new_agent_settings(&claude, &NewAgentChoices::default());
+    assert_eq!(
+        up_front(&view),
+        ["Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5"]
+    );
+    let defaults: Vec<&str> = view
+        .models
+        .iter()
+        .filter(|model| model.default)
+        .map(|model| model.value.as_str())
+        .collect();
+    assert_eq!(defaults, ["fable"]);
+
+    let codex = models_listed(
+        &[
+            ("gpt-6.2-sol", "GPT-6.2-Sol"),
+            ("gpt-6.2-astra", "GPT-6.2-Astra"),
+            ("gpt-6.1-terra", "GPT-6.1 Terra"),
+            ("gpt-6.1-sol", "GPT-6.1-Sol"),
+            ("gpt-6-astra", "GPT-6-Astra"),
+            ("gpt-6-sol", "GPT-6-Sol"),
+            ("gpt-6-luna", "GPT-6-Luna"),
+            ("gpt-5.6-luna", "GPT-5.6-Luna"),
+        ],
+        "gpt-6.2-sol",
+    );
+    assert_eq!(
+        up_front(&new_agent_settings(&codex, &NewAgentChoices::default())),
+        [
+            "GPT-6.2-Sol",
+            "GPT-6.2-Astra",
+            "GPT-6.1 Terra",
+            "GPT-6-Luna"
+        ]
+    );
+
+    let grok = models_listed(
+        &[
+            ("grok-4.7", "grok-4.7"),
+            ("grok-4.7-build-fast", "grok-4.7-build-fast"),
+            ("grok-4.6", "grok-4.6"),
+            ("grok-4.5", "grok-4.5"),
+        ],
+        "grok-4.7",
+    );
+    assert_eq!(
+        up_front(&new_agent_settings(&grok, &NewAgentChoices::default())),
+        ["grok-4.7", "grok-4.7-build-fast"]
+    );
+
+    // Antigravity's listing, its effort variants already one model each:
+    // models of different names, and the orchestrators' bracketed names
+    // are models, not versions, so nothing is older.
+    let antigravity = models_listed(
+        &[
+            ("gemini-4-neon", "Gemini 4 Neon"),
+            ("gemini-4-carbon", "Gemini 4 Carbon"),
+            ("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+            ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"),
+            ("gemini-pro-orchestrator-argon", "Orchestrator (Argon)"),
+            ("gemini-3.8-flash", "Gemini 3.8 Flash"),
+            ("claude-opus-5-5", "Claude Opus 5.5"),
+            ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+        ],
+        "gemini-4-neon",
+    );
+    let view = new_agent_settings(&antigravity, &NewAgentChoices::default());
+    assert!(view.models.iter().all(|model| !model.older));
+
+    // OpenCode names nothing; its ids are read as names. A date stamp is
+    // not a version part: Sonnet 4.5 of September is newer than Sonnet 4 of
+    // May, though 20250514 is a bigger number than 5.
+    let opencode = models_listed(
+        &[
+            ("opencode/big-pickle", ""),
+            ("opencode/deepseek-v4.1-flash-free", ""),
+            ("opencode/deepseek-v4-flash-free", ""),
+            ("opencode/nemotron-3.5-lightning-free", ""),
+            ("anthropic/claude-sonnet-4-20250514", ""),
+            ("anthropic/claude-sonnet-4-5-20250929", ""),
+        ],
+        "",
+    );
+    assert_eq!(
+        up_front(&new_agent_settings(&opencode, &NewAgentChoices::default())),
+        [
+            "opencode/big-pickle",
+            "opencode/deepseek-v4.1-flash-free",
+            "opencode/nemotron-3.5-lightning-free",
+            "anthropic/claude-sonnet-4-5-20250929"
+        ]
+    );
+}
+
+/// The provider's default model is always offered up front, even when a
+/// newer one of its line is listed: a person starting an agent without
+/// choosing gets it, so it must not hide under "Older models".
+#[test]
+fn the_default_model_is_never_older() {
+    let claude = models_listed(
+        &[
+            ("opus", "Opus 5.5"),
+            ("claude-opus-4-8", "Opus 4.8"),
+            ("claude-opus-4-7", "Opus 4.7"),
+        ],
+        "claude-opus-4-8",
+    );
+    assert_eq!(
+        up_front(&new_agent_settings(&claude, &NewAgentChoices::default())),
+        ["Opus 5.5", "Opus 4.8"]
+    );
+}
+
+/// An older model in use is never tucked away: the current one is always
+/// shown, and the newer one of its line stays offered beside it.
+#[test]
+fn the_current_model_is_never_older() {
+    let claude = models_listed(
+        &[
+            ("opus", "Opus 5.5"),
+            ("claude-opus-4-8", "Opus 4.8"),
+            ("claude-opus-4-7", "Opus 4.7"),
+        ],
+        "opus",
+    );
+    let view = new_agent_settings(
+        &claude,
+        &NewAgentChoices {
+            model: Some("claude-opus-4-8".into()),
+            ..Default::default()
+        },
+    );
+    let marks: Vec<(&str, bool, bool)> = view
+        .models
+        .iter()
+        .map(|model| (model.value.as_str(), model.current, model.older))
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            ("opus", false, false),
+            ("claude-opus-4-8", true, false),
+            ("claude-opus-4-7", false, true),
+        ]
+    );
 }

@@ -275,10 +275,6 @@ final class StillChat: ChatSurface {
         }
         return askTransition(for: card)
     }
-    var base: String? { "main" }
-    var comparison: Comparison = .uncommitted
-    var comparisons: [Comparison] { [.uncommitted, .onBranch] }
-    func compare(_ comparison: Comparison) { self.comparison = comparison }
 
     /// The agent's review page a story shows, and the chip its drafts put
     /// in the composer.

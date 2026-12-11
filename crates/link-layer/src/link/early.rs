@@ -410,6 +410,12 @@ impl EarlySend {
         self.replay = None;
         let _ = self.send.reset(code);
     }
+
+    /// Sets the stream's send priority: higher goes first when the link
+    /// is busy.
+    pub(crate) fn set_priority(&self, priority: i32) {
+        let _ = self.send.set_priority(priority);
+    }
 }
 
 impl AsyncWrite for EarlySend {

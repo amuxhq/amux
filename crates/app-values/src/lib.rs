@@ -259,10 +259,10 @@ pub struct ChatFrame {
     /// The model, effort in force, and a permission or mode other than the
     /// normal one, as the composer says them.
     pub controls: ControlsSummary,
-    /// The agent's branch and change totals as of its last turn end; None
-    /// outside a repository.
+    /// What the agent has changed, as of its last turn end, counted as its
+    /// review counts it; None when nothing has.
     #[uniffi(default = None)]
-    pub git: Option<wire::Git>,
+    pub changes: Option<wire::ChangeTotals>,
     #[uniffi(default = None)]
     pub context: Option<ContextView>,
     /// Only a problem; a notice above the composer, which still sends.
@@ -695,39 +695,6 @@ pub struct NewAgent {
     #[serde(default)]
     #[uniffi(default = [])]
     pub files: Vec<HeldFile>,
-    /// A chat started outside amux that the agent continues a copy of;
-    /// its provider and folder are the chat's own.
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub continues: Option<OutsideChat>,
-}
-
-/// A chat a person had outside amux on a host, in Claude Code, Codex or
-/// an ACP agent that can fork: what "Continue a chat…" lists.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct OutsideChat {
-    /// The provider's id, as the host's entry lists it.
-    pub provider: String,
-    /// The provider's own id for the chat.
-    pub session: String,
-    pub folder: String,
-    pub title: String,
-    pub last_active_ms: u64,
-    /// How many prompts the person wrote in it.
-    pub prompts: u32,
-}
-
-impl From<wire::OutsideChat> for OutsideChat {
-    fn from(chat: wire::OutsideChat) -> Self {
-        OutsideChat {
-            provider: chat.provider,
-            session: chat.session,
-            folder: chat.folder,
-            title: chat.title,
-            last_active_ms: chat.last_active_ms,
-            prompts: chat.prompts,
-        }
-    }
 }
 
 /// A photo or file in a new agent's first message, by the hash its
@@ -738,28 +705,23 @@ pub struct HeldFile {
     pub bytes: Vec<u8>,
 }
 
-/// An agent started, and what kept its first message from going, if
-/// anything did. The agent runs either way; what was not sent is its
-/// draft, which its chat opens with.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct StartedAgent {
-    pub agent: AgentKey,
-    #[uniffi(default = None)]
-    pub trouble: Option<FirstTrouble>,
-}
-
-/// Why a new agent's first message did not plainly reach it.
+/// What the host answered a start. A made agent's first message is its
+/// chat's from the press: one that did not go comes back to its composer as
+/// any refused prompt does. Two starts under way are answered each for
+/// itself, by the key each chat opened on.
+// One is made per start, so its size costs nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum FirstTrouble {
-    /// A photo or file could not be stored with the agent, so the message
-    /// waits without it.
-    NotStored { name: String, why: String },
-    /// The agent or its host refused the message.
-    Rejected(Refusal),
-    /// The reply was lost: the message may have reached the agent.
-    NotConfirmed,
-    /// The message did not reach the agent.
-    Failed(String),
+pub enum StartOutcome {
+    /// The host made the agent.
+    Started { agent: AgentKey },
+    /// The host did not make it, and why. Its chat is ended; the new-agent
+    /// screen comes back with `asked`, the message and choices as sent.
+    Refused {
+        agent: AgentKey,
+        reason: String,
+        asked: NewAgent,
+    },
 }
 
 /// A directory a host offers to start an agent in.
@@ -1081,13 +1043,20 @@ pub struct OnboardingState {
     pub first_agent: Option<FirstAgentStarted>,
     /// Home's cards, in order.
     pub cards: Vec<ui_view::HomeCard>,
-    /// The agents recent chats outside amux were found in, for setup's
-    /// "Bring in your recent chats" line; empty hides it.
-    pub outside_chat_agents: Vec<String>,
+    /// How many recent chats started outside amux each repository has, for
+    /// `recent_chats_in` to count in the ones kept.
+    pub recent_chats: Vec<RecentChats>,
     /// Which comes first for an app on the machine, the phone or the
     /// account: an app is never over SSH, so only the machine's addresses
     /// decide.
     pub order: ui_view::SetupOrder,
+}
+
+/// A repository's recent Claude Code and Codex chats started outside amux.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct RecentChats {
+    pub folder: String,
+    pub chats: u32,
 }
 
 /// The first agent a paired device started on this machine.
@@ -1143,7 +1112,14 @@ impl From<&wire::Onboarding> for OnboardingState {
                     device_name: first.device_name.clone(),
                 }),
             cards: ui_view::home_cards(onboarding),
-            outside_chat_agents: onboarding.outside_chat_agents.clone(),
+            recent_chats: onboarding
+                .recent_chats
+                .iter()
+                .map(|recent| RecentChats {
+                    folder: recent.folder.clone(),
+                    chats: recent.chats,
+                })
+                .collect(),
             order: ui_view::setup_order(onboarding.reach.as_ref(), false),
         }
     }
@@ -1179,7 +1155,14 @@ impl From<&OnboardingState> for wire::Onboarding {
                 device_name: first.device_name.clone(),
             }),
             trial_offer: state.cards.contains(&ui_view::HomeCard::Trial),
-            outside_chat_agents: state.outside_chat_agents.clone(),
+            recent_chats: state
+                .recent_chats
+                .iter()
+                .map(|recent| wire::RecentChats {
+                    folder: recent.folder.clone(),
+                    chats: recent.chats,
+                })
+                .collect(),
         }
     }
 }
@@ -1190,7 +1173,7 @@ pub enum OnboardingAnswer {
     /// The step is on screen: counted, nothing kept.
     Shown(SetupStep),
     /// The person confirmed a step only they can confirm: welcome,
-    /// keeping it reachable, the repositories, home's first-agent card.
+    /// keeping it reachable, home's first-agent card.
     Done(SetupStep),
     /// Repositories confirmed, bringing in the recent chats started
     /// outside amux when `bring_in_recent_chats`.
@@ -1208,16 +1191,9 @@ pub enum OnboardingAnswer {
 impl OnboardingAnswer {
     /// The request that carries the answer for `profile_id`.
     pub fn request(self, profile_id: Vec<u8>) -> wire::AnswerOnboardingRequest {
-        let bring_in_recent_chats = matches!(
-            self,
-            OnboardingAnswer::RepositoriesKept {
-                bring_in_recent_chats: true
-            }
-        );
         wire::AnswerOnboardingRequest {
             profile_id,
             answer: Some(self.into()),
-            bring_in_recent_chats,
         }
     }
 }
@@ -1228,9 +1204,11 @@ impl From<OnboardingAnswer> for wire::answer_onboarding_request::Answer {
         match answer {
             OnboardingAnswer::Shown(step) => Answer::Shown(step.id() as i32),
             OnboardingAnswer::Done(step) => Answer::Done(step.id() as i32),
-            OnboardingAnswer::RepositoriesKept { .. } => {
-                Answer::Done(SetupStep::Repositories.id() as i32)
-            }
+            OnboardingAnswer::RepositoriesKept {
+                bring_in_recent_chats,
+            } => Answer::RepositoriesKept(wire::RepositoriesKept {
+                bring_in_recent_chats,
+            }),
             OnboardingAnswer::DismissTrialOffer => Answer::DismissTrialOffer(wire::Empty {}),
             OnboardingAnswer::Skip(step) => Answer::Skip(step.id() as i32),
             OnboardingAnswer::Dismiss => Answer::Dismiss(wire::Empty {}),
@@ -1727,6 +1705,58 @@ pub struct SignInCodeView {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct Bearer {
     pub bearer: String,
+}
+
+/// A preview's proxy, open: the SOCKS5 listener on this device's loopback
+/// a web view's data store sends names under `.localhost` through, to the
+/// workspace's device.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PreviewProxy {
+    /// Which preview, for closing it and asking after it.
+    pub preview: u64,
+    /// The port on `127.0.0.1`, kept for as long as the preview is open.
+    pub port: u16,
+}
+
+/// A file a page opened from the chat asked for, as the app serves it.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PageFile {
+    /// The type it is served as, by its name.
+    pub mime: String,
+    /// Its bytes, or their start when it is longer than a read carries.
+    pub bytes: Vec<u8>,
+}
+
+/// What a preview's last connection that failed ran into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum PreviewProblemKind {
+    /// Nothing on the device listens on the port: the dev server is not
+    /// running, the commonest case.
+    NothingListening,
+    /// The device cannot be reached now.
+    Unreachable,
+    /// Only the relay reaches the device, and the plan lapsed.
+    PlanLapsed,
+    /// The device does not answer tunnels: the experiment is off there.
+    TunnelsOff,
+    /// The page asked for a name that is not the device.
+    NotTheDevice,
+    /// Anything else, as the device or transport said it.
+    Failed,
+}
+
+/// Why a preview's page did not load, in words its pane shows in place of
+/// the web view's own error page.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PreviewProblem {
+    pub kind: PreviewProblemKind,
+    /// The host and port the failed connection asked for.
+    pub host: String,
+    pub port: u16,
+    /// One line: what happened.
+    pub title: String,
+    /// What to do about it.
+    pub detail: String,
 }
 
 #[cfg(test)]

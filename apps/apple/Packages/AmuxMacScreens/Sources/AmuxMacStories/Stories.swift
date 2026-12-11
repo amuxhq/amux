@@ -1,5 +1,6 @@
 import AppKit
 import AmuxMacScreens
+import AmuxPreview
 import AmuxFixtures
 import AmuxValues
 import AmuxWords
@@ -191,8 +192,7 @@ public enum Stories {
         Story("onboarding.repositories", window: .setup) {
             SetupStory(
                 SetupContent(
-                    step: .repositories, machineName: machine,
-                    outsideAgents: ["Claude Code", "Codex", "Antigravity"]),
+                    step: .repositories, machineName: machine, recentChats: 7),
                 choices: repositories)
         },
         Story("onboarding.home-cards") {
@@ -225,7 +225,10 @@ public enum Stories {
         branch: String = "main", reach: Reach = .online(.direct), state: RowState? = nil,
         agent: HostProvider = agents[0]
     ) -> FleetCard {
-        FleetCard(
+        let place = repository(folder)?.name ?? host
+        // The stories' fleets span this Mac and the build box, so every card
+        // names its device, as the runtime's do.
+        return FleetCard(
             agent: AgentKey(host: host == machine ? Array(repeating: 1, count: 16) : elsewhere, agent: Array(repeating: number, count: 16)),
             name: name,
             handle: name,
@@ -241,7 +244,8 @@ public enum Stories {
             phaseSinceMs: Int64(Date.now.timeIntervalSince1970 * 1000) - ago * 1000,
             host: host,
             hostReach: reach,
-            children: children,
+            place: place,
+            placeAndDevice: place == host ? place : "\(place) · \(host)",
             familyAttention: attention,
             members: children + 1,
             descendants: children,
@@ -283,17 +287,12 @@ public enum Stories {
             mark: letters.count == 1 ? String(first) : "\(first)\(last)", tint: tint, colour: colours[Int(tint)])
     }
 
-    private static func row(
-        _ card: FleetCard, _ line: SecondLine, depth: UInt32 = 0, expanded: Bool = false
-    ) -> FleetRow {
-        FleetRow(card: card, depth: depth, expanded: expanded, secondLine: line, loud: nil)
+    private static func row(_ card: FleetCard, _ line: SecondLine, memberAsks: Bool = false) -> FleetRow {
+        FleetRow(card: card, secondLine: line, memberAsks: memberAsks)
     }
 
     private static func step(_ text: String) -> SecondLine {
-        .step(
-            ActivityLine(
-                activity: Activity(kind: .running(key: "s"), sinceMs: 0, turnSinceMs: 0),
-                step: text, subagents: nil))
+        .step(LastStep(words: text, code: true))
     }
 
     private static let pinned = FleetSection(
@@ -508,19 +507,6 @@ public enum Stories {
         ])
     }
 
-    /// Chats this Mac had outside amux, as "Continue a Chat…" lists them.
-    static var outsideChats: [OutsideChat] {
-        let now = UInt64(Date().timeIntervalSince1970 * 1000)
-        return [
-            OutsideChat(
-                provider: "claude", session: "c-1", folder: home("/src/website"),
-                title: "Annual toggle overlaps the pricing cards", lastActiveMs: now - 3_600_000, prompts: 14),
-            OutsideChat(
-                provider: "codex", session: "x-1", folder: home("/src/amux"),
-                title: "Flaky relay reconnect test", lastActiveMs: now - 26 * 3_600_000, prompts: 22),
-        ]
-    }
-
     /// What a Claude agent offers to change, as a chat's settings hold it.
     @MainActor static var claude: SettingsView { starting().settings! }
 
@@ -534,16 +520,6 @@ public enum Stories {
             page.message = attachedDraft
             return MainStory(
                 MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac), starting: page)
-        },
-        Story("new-agent.continue-offered") {
-            MainStory(
-                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
-                starting: starting().with(outside: outsideChats))
-        },
-        Story("new-agent.continuing") {
-            MainStory(
-                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
-                starting: starting().with(outside: outsideChats, continuing: true))
         },
         Story("new-agent.picker", window: .sheet) {
             AgentPicker(surface: starting())
@@ -649,11 +625,7 @@ public enum Stories {
                     return Activity(kind: $0, sinceMs: now - 4_000, turnSinceMs: card.phaseSinceMs)
                 }),
             controls: ControlsSummary(model: "Opus 5.5", effort: "High", permission: nil, mode: nil),
-            git: Git(
-                branch: card.branch ?? "main", baseBranch: "main",
-                uncommitted: ChangeTotals(files: 2, added: 30, removed: 4),
-                onBranch: ChangeTotals(files: 3, added: 48, removed: 12),
-                checkout: Checkout(root: card.folder, main: nil, remote: "github.com/amuxhq/amux")),
+            changes: ChangeTotals(files: 3, added: 48, removed: 12),
             context: nil,
             signIn: nil,
             connection: .live,
@@ -802,11 +774,15 @@ public enum Stories {
     // MARK: - Subagents
 
     /// An agent that handed its audit to four of Claude's subagents.
-    /// One of them waits on the person, which the head's row says.
+    /// One of them waits on the person, which the head's row says, in that
+    /// subagent's words and without naming it.
     private static var auditor: FleetRow {
         var head = card(12, "Audit the pairing code", on: machine, .working, children: 4, ago: 50, branch: "pairing-audit")
         head.familyAttention = .needsYou
-        return row(head, .said(.ask(key: "a", wants: .run(command: "cargo check --target x86_64-pc-windows-msvc"), why: "", more: 0)))
+        head.state = .needsYou
+        return row(
+            head, .said(.ask(key: "a", wants: .run(command: "cargo check --target x86_64-pc-windows-msvc"), why: "", more: 0)),
+            memberAsks: true)
     }
 
     /// Its subagents, by the titles Claude gave them: each its own agent,
@@ -830,14 +806,14 @@ public enum Stories {
             case .exited: .lastSaid("Three readers, all on the same string.")
             default: step("Reading crates/relay-core/src/dial.rs")
             }
-            return row(member, line, depth: 1)
+            return row(member, line)
         }
     }
 
     private static var delegatingFleet: FleetContent {
         FleetContent(sections: [
-            needsYou,
-            FleetSection(kind: .live, families: 2, foldedByDefault: false, rows: [auditor, live.rows[0]]),
+            FleetSection(kind: .needsYou, families: 2, foldedByDefault: false, rows: [auditor] + needsYou.rows),
+            FleetSection(kind: .live, families: 1, foldedByDefault: false, rows: [live.rows[0]]),
         ])
     }
 
@@ -1006,6 +982,40 @@ public enum Stories {
                     state: .open),
                 changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
         },
+        chatStory("chat.question", flaky) {
+            StillChat(
+                rows: askRows, frame: frame(flaky.card, .needsYou),
+                ask: AskCard(
+                    kind: .claude, key: "q", itemKey: "r7", position: 1, count: 1,
+                    body: .question([
+                        QuestionView(
+                            header: "Watchman",
+                            question: "Watchman, which every worktree's Buck2 shares, has run out of file handles: it "
+                                + "holds about 39,000 open files, roughly 5,000 per tree. Buck2 in this tree can't start "
+                                + "until that's fixed. May I restart Watchman? Each tree's Buck2 reconnects and "
+                                + "re-crawls once, and a build running right now in another tree could fail.",
+                            headerRuns: [], questionRuns: [], multiSelect: false,
+                            options: [
+                                OptionView(
+                                    label: "Restart it",
+                                    description: "I run `watchman shutdown-server` now and carry on building.",
+                                    preview: "", recommended: true, labelRuns: [],
+                                    descriptionRuns: [
+                                        InlineRun(text: "I run ", strong: false, emphasis: false, strikethrough: false, code: false),
+                                        InlineRun(text: "watchman shutdown-server", strong: false, emphasis: false, strikethrough: false, code: true),
+                                        InlineRun(text: " now and carry on building.", strong: false, emphasis: false, strikethrough: false, code: false),
+                                    ]),
+                                OptionView(
+                                    label: "I'll handle it",
+                                    description: "I wait. You restart Watchman, or close some trees, and tell me when it's done.",
+                                    preview: "", recommended: false, labelRuns: [], descriptionRuns: []),
+                            ],
+                            allowOther: true, secret: false)
+                    ]),
+                    choices: [], replyInstead: true, stopsTurn: false, defaultToNo: false,
+                    state: .open),
+                changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
+        },
         Story("chat.subagents") {
             MainStory(
                 delegating,
@@ -1023,7 +1033,7 @@ public enum Stories {
                     var native = frame(
                         subagents[0].card, .working, activity: .running(key: "u7"),
                         mode: .native(stop: .offered(key: "toolu_02")))
-                    native.git = nil
+                    native.changes = nil
                     native.controls = ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil)
                     return StillChat(rows: subagentRows, frame: native)
                 }(),
@@ -1032,7 +1042,7 @@ public enum Stories {
         Story("chat.overview") {
             MainStory(
                 MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
-                place: Place(agent: flaky.card.agent, changes: true),
+                place: Place(agent: flaky.card.agent, tool: .review),
                 chat: {
                     let chat = StillChat(
                         rows: conversationRows, frame: frame(flaky.card, .idle),
@@ -1321,7 +1331,7 @@ public enum Stories {
         Story(name) {
             MainStory(
                 MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
-                place: Place(agent: flaky.card.agent, changes: true),
+                place: Place(agent: flaky.card.agent, tool: .review),
                 chat: {
                     let chat = StillChat(
                         rows: rows, frame: frame(flaky.card, .idle, chip: chip),
@@ -1737,6 +1747,46 @@ public enum Stories {
         return chat
     }
 
+    // MARK: - Browser tabs
+
+    /// The chat with a browser tab open beside it on `page`.
+    private static func browserStory(_ name: String, page: @escaping @MainActor @Sendable () -> PreviewPage) -> Story {
+        Story(name) {
+            let id = UUID(uuidString: "00000000-0000-0000-0000-00000000b0b0")!
+            return MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                place: Place(agent: flaky.card.agent, tool: .browser(id)), chat: browsing(), pages: [id: page()], previewDevice: StillPreviews.device)
+        }
+    }
+
+    /// The chat with the tool window open on `tabs`, the last showing.
+    private static func toolsStory(
+        _ name: String, tabs: [Tool], pages: [UUID] = [], previews: Bool = true
+    ) -> Story {
+        Story(name) {
+            MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                place: {
+                    var place = Place(agent: flaky.card.agent)
+                    place.toolsOpen = true
+                    for tab in tabs { place.show(tab) }
+                    return place
+                }(), chat: browsing(),
+                pages: Dictionary(uniqueKeysWithValues: pages.map { ($0, StillPreviews.page("/")) }),
+                previewDevice: previews ? StillPreviews.device : nil)
+        }
+    }
+
+    /// More browser tabs than the strip has room for.
+    private static let crowd = (1...9).map { UUID(uuidString: "00000000-0000-0000-0000-00000000000\($0)")! }
+
+    /// The conversation a browser tab opens beside.
+    @MainActor private static func browsing() -> StillChat {
+        StillChat(
+            rows: conversationRows, work: [1: conversationWork], openTurns: [1], frame: frame(flaky.card, .idle),
+            changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
+    }
+
     // MARK: - Settings
 
     private static let pinnedFolders = [home("/src/amux"), home("/src/website")]
@@ -1791,12 +1841,22 @@ public enum Stories {
         Story("file.page") {
             MainStory(
                 MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
-                place: {
-                    var place = Place(agent: flaky.card.agent)
-                    place.showFile()
-                    return place
-                }(), chat: readingAFile())
+                place: Place(agent: flaky.card.agent, tool: .file), chat: readingAFile())
         },
+        browserStory("browser.page") { StillPreviews.page("/") },
+        browserStory("browser.file") { StillPreviews.file() },
+        browserStory("browser.notice") { StillPreviews.page("/orders") },
+        browserStory("browser.nothing-listening") { StillPreviews.page("/", problem: StillPreviews.problem(.nothingListening)) },
+        browserStory("browser.unreachable") { StillPreviews.page("/", problem: StillPreviews.problem(.unreachable)) },
+        browserStory("browser.plan-lapsed") { StillPreviews.page("/", problem: StillPreviews.problem(.planLapsed)) },
+        browserStory("browser.tunnels-off") { StillPreviews.page("/", problem: StillPreviews.problem(.tunnelsOff)) },
+        browserStory("browser.not-the-device") { StillPreviews.page("/", problem: StillPreviews.problem(.notTheDevice)) },
+        browserStory("browser.failed") { StillPreviews.page("/", problem: StillPreviews.problem(.failed)) },
+        browserStory("browser.blank") { StillPreviews.blank() },
+        toolsStory("tools.page", tabs: []),
+        toolsStory("tools.page-no-browser", tabs: [], previews: false),
+        toolsStory("tools.new-tab", tabs: [.review, .newTab]),
+        toolsStory("tools.tabs-crowded", tabs: [.review] + crowd.map { .browser($0) }, pages: crowd),
         Story("settings.machine", window: .settings) {
             SettingsScreen(
                 state: .ready(machineSettings), account: SettingsAccount(profile: signedIn),
@@ -1832,13 +1892,14 @@ private struct SetupStory: View {
 /// The main window with its first profile open, somewhere the storybook
 /// can move around, and a still chat for the agent it opens.
 private struct MainStory: View {
-    /// The content, with the open agent's branch, changes and relatives
-    /// for the bars, as the app reads them off its chat.
+    /// The content, with the open agent's changes and relatives for the
+    /// bars, as the app reads them off its chat.
     private var opened: MainContent {
         var opened = content
         if place.surface == .agents, place.agent != nil {
             opened.opened = OpenAgentBar(
-                branch: chat?.frame?.git?.branch, changes: chat?.changes, family: family, file: chat?.file?.name,
+                changes: chat?.changes, family: family, file: chat?.file?.name,
+                previewDevice: previewDevice, browserTitles: pages.mapValues { $0.blank ? "Browser" : $0.title.isEmpty ? $0.label : $0.title },
                 actions: actions)
         }
         return opened
@@ -1846,33 +1907,41 @@ private struct MainStory: View {
 
     private var actions: AgentActions {
         AgentActions(
-            openChanges: { place.showReview() },
+            openChanges: { place.show(.review) },
             openFile: { link in
                 chat?.open(file: link)
-                place.showFile()
+                place.show(.file)
             },
             closeFile: {
                 chat?.closeFile()
-                place.closedFile()
-            })
+                place.close(.file)
+            },
+            closeBrowser: { id in place.close(.browser(id)) },
+            previewDevice: { previewDevice })
     }
 
     let content: MainContent
     let chat: StillChat?
     let family: FamilyHeader?
+    /// The browser tabs open beside the chat.
+    let pages: [UUID: PreviewPage]
+    let previewDevice: String?
     @State private var place: Place
     @State private var starting: StillNewAgent
     @State private var cards: [HomeCard]
 
     init(
         _ content: MainContent, place: Place = Place(), chat: StillChat? = nil, family: FamilyHeader? = nil,
-        starting: StillNewAgent? = nil, cards: [HomeCard] = []
+        starting: StillNewAgent? = nil, cards: [HomeCard] = [], pages: [UUID: PreviewPage] = [:],
+        previewDevice: String? = nil
     ) {
         _starting = State(initialValue: starting ?? Stories.starting())
         _cards = State(initialValue: cards)
         self.content = content
         self.chat = chat
         self.family = family
+        self.pages = pages
+        self.previewDevice = previewDevice
         _place = State(initialValue: place)
     }
 
@@ -1885,10 +1954,7 @@ private struct MainStory: View {
             } else if place.surface == .hosts, let id = place.host,
                 let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
             {
-                HostPage(
-                    host: host,
-                    agents: content.fleet.sections.flatMap(\.rows).filter { $0.card.agent.host == id },
-                    now: content.fleet.now)
+                HostPage(host: host)
             } else if place.surface == .usage {
                 UsagePane(
                     page: content.usage, account: place.account,
@@ -1897,11 +1963,20 @@ private struct MainStory: View {
                 EmptyCentre(surface: place.surface)
             }
         } inspector: {
-            if let chat, opened.showsTools(place) {
-                if opened.shownTool(place) == .file, let file = chat.file {
-                    FilePane(file: file, open: actions.openFile, here: .init(edit: { _ in }, reveal: { _ in }))
-                } else {
+            if let chat, place.showsTools {
+                switch place.tab {
+                case .review:
                     ChangesPane(chat: chat)
+                case .file:
+                    if let file = chat.file {
+                        FilePane(file: file, open: actions.openFile, here: .init(edit: { _ in }, reveal: { _ in }))
+                    }
+                case .browser(let id):
+                    if let page = pages[id] { PreviewPane(page: page).id(id) }
+                case .newTab, nil:
+                    ToolsPage(
+                        reviews: true, changes: chat.changes, device: previewDevice,
+                        openReview: { place.show(.review) }, openBrowser: {})
                 }
             }
         }

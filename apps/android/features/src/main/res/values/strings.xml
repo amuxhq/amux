@@ -35,8 +35,6 @@
     <string name="home_row_spoken_ago">%1$s ago</string>
     <string name="home_settled_row">Settled, %1$d</string>
     <string name="home_row_settle_held">Settle held · sends when %1$s is back</string>
-    <string name="home_family_show">Show %1$d started by %2$s</string>
-    <string name="home_family_hide">Hide %1$d started by %2$s</string>
     <string name="home_no_matches_title">No agents match</string>
     <string name="home_no_matches_detail">Try other words, or another scope.</string>
     <string name="home_settled_empty_title">Nothing settled</string>

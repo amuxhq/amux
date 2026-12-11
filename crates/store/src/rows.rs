@@ -17,8 +17,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::experiments::SUSPENSION_1_RUNS;
 use crate::{
-    AgentKey, AgentRow, Delivery, Item, Notification, Snapshot, StoreError, TrustedHost, Turn,
-    decode_attachments, decode_keys, encode_attachments, encode_keys,
+    AgentKey, AgentRow, Delivery, Item, Notification, RecentDirectories, Snapshot, StoreError,
+    TrustedHost, Turn, decode_attachments, decode_keys, encode_attachments, encode_keys,
 };
 
 macro_rules! agent_columns {
@@ -1604,9 +1604,24 @@ impl Rows<'_> {
             .prepare_cached(
                 "INSERT INTO recent_directories (path, last_used_ms) VALUES (?1, ?2) \
                  ON CONFLICT (path) DO UPDATE SET \
-                 last_used_ms = max(last_used_ms, excluded.last_used_ms)",
+                 last_used_ms = max(last_used_ms, excluded.last_used_ms), removed = 0",
             )?
             .execute(params![path, at_ms])?;
+        self.trim_recent_directories()
+    }
+
+    pub(crate) fn remove_recent_directory(&self, path: &str, at_ms: i64) -> Result<(), StoreError> {
+        self.conn
+            .prepare_cached(
+                "INSERT INTO recent_directories (path, last_used_ms, removed) VALUES (?1, ?2, 1) \
+                 ON CONFLICT (path) DO UPDATE SET \
+                 last_used_ms = max(last_used_ms, excluded.last_used_ms), removed = 1",
+            )?
+            .execute(params![path, at_ms])?;
+        self.trim_recent_directories()
+    }
+
+    fn trim_recent_directories(&self) -> Result<(), StoreError> {
         self.conn
             .prepare_cached(
                 "DELETE FROM recent_directories WHERE path NOT IN \
@@ -1616,14 +1631,21 @@ impl Rows<'_> {
         Ok(())
     }
 
-    pub(crate) fn recent_directories(&self) -> Result<Vec<(String, i64)>, StoreError> {
+    pub(crate) fn recent_directories(&self) -> Result<RecentDirectories, StoreError> {
         let mut read = self.conn.prepare_cached(
-            "SELECT path, last_used_ms FROM recent_directories \
+            "SELECT path, last_used_ms, removed FROM recent_directories \
              ORDER BY last_used_ms DESC, path",
         )?;
-        let directories = read
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<Result<_, _>>()?;
+        let mut directories = RecentDirectories::default();
+        let mut rows = read.query([])?;
+        while let Some(row) = rows.next()? {
+            let path = row.get(0)?;
+            if row.get(2)? {
+                directories.removed.insert(path);
+            } else {
+                directories.used.push((path, row.get(1)?));
+            }
+        }
         Ok(directories)
     }
 

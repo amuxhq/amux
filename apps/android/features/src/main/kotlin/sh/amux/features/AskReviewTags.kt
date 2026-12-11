@@ -74,7 +74,6 @@ object AskReviewTags {
     fun overviewJob(index: Int): String = "chat.overview.job.$index"
     fun overviewJobStop(index: Int): String = "chat.overview.job.$index.stop"
     fun overviewServer(name: String): String = "chat.overview.server.$name"
-    fun overviewComparison(name: String): String = "chat.overview.comparison.$name"
     fun overviewFile(path: String): String = "chat.overview.file.$path"
 
     // Chat settings
@@ -83,6 +82,7 @@ object AskReviewTags {
     const val CHAT_SETTINGS_CONTEXT: String = "chat.settings.context"
 
     fun chatSettingsModel(value: String): String = "chat.settings.model.$value"
+    const val CHAT_SETTINGS_OLDER_MODELS: String = "chat.settings.older-models"
     fun chatSettingsEffort(value: String): String = "chat.settings.effort.$value"
     fun chatSettingsPermission(value: String): String = "chat.settings.mode.$value"
     fun chatSettingsMode(value: String): String = "chat.settings.workmode.$value"

@@ -85,10 +85,17 @@ unit *ARGS:
 
 # The app driven the way a person drives it, against a real relay and real
 # daemons started from a committed topology. No arguments runs every journey
-# journeys/manifest.json declares.
+# journeys/manifest.json declares. `--device` tells them on the phone
+# plugged into this Mac instead, over its USB link: the debug app is built
+# for the phone and signed with the local signing file's Team ID, and no
+# simulator is leased.
 # Drive the app like a person against real daemons and a real relay.
-journey *ARGS: build tools
-    if [ "${1-}" = -- ]; then shift; fi; scripts/with iphone -- {{bounded}} 2400 target/debug/testnet journey phone "$@"
+journey *ARGS: tools
+    if [ "${1-}" = -- ]; then shift; fi; \
+    device=; for argument in "$@"; do [ "$argument" = --device ] && device=--device; done; \
+    {{bounded}} 3600 {{python}} -B apps/apple/Tools/ios-build.py $device && \
+    if [ -n "$device" ]; then {{bounded}} 2400 target/debug/testnet journey phone "$@"; \
+    else scripts/with iphone -- {{bounded}} 2400 target/debug/testnet journey phone "$@"; fi
 
 # Sweep every state this build draws and require each control on it to have a
 # name VoiceOver can read and at least 44 pt to hit. A UI test, because that is

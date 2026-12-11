@@ -43,7 +43,6 @@ import sh.amux.uiview.Folder
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormFieldKind
 import sh.amux.uiview.FormValue
-import sh.amux.wire.Git
 import sh.amux.uiview.GroupState
 import sh.amux.uiview.HostGroup
 import sh.amux.appvalues.HostProvider
@@ -136,14 +135,8 @@ internal object CatalogFixtures {
         reach = Reach.Away,
     )
 
-    val git = Git(
-        baseBranch = "main",
-        branch = "refactor-auth",
-        onBranch = ChangeTotals(files = 6u, added = 120u, removed = 30u),
-        uncommitted = ChangeTotals(files = 5u, added = 56u, removed = 20u),
-    )
-
     val changes = Changes(
+        base = "main",
         totals = ChangeTotals(files = 5u, added = 56u, removed = 20u),
         folders = listOf(
             Folder(
@@ -175,7 +168,7 @@ internal object CatalogFixtures {
      */
     val surroundings: ScriptedChat.Surroundings = ScriptedChat.strip(
         failedServers = listOf(ServerView(name = "github", error = "The token expired.", needsAuth = true)),
-        git = git,
+        totals = changes.totals,
         changes = changes,
     ).let { strip ->
         strip.copy(
@@ -553,7 +546,8 @@ internal object CatalogFixtures {
             phaseSinceMs = 0L,
             host = "Studio",
             hostReach = Reach.Online(RouteKind.DIRECT),
-            children = 4u,
+            place = "amux",
+            placeAndDevice = "amux",
             familyAttention = Attention.NEEDS_YOU,
             members = 5u,
             descendants = 4u,
@@ -602,7 +596,8 @@ internal object CatalogFixtures {
         phaseSinceMs = 0L,
         host = host,
         hostReach = Reach.Online(RouteKind.DIRECT),
-        children = 0u,
+        place = host,
+        placeAndDevice = host,
         familyAttention = attention,
         members = 1u,
         descendants = 0u,

@@ -53,26 +53,6 @@ impl Host {
         Ok(wire::Catalogue::decode(answer.bytes.as_slice()).ok())
     }
 
-    /// Chats a person had outside amux on this host, newest first, in
-    /// `folder` or under it (any folder when empty), at most `limit` (the
-    /// host's cap when 0).
-    pub async fn outside_chats(
-        &self,
-        folder: &str,
-        limit: u32,
-    ) -> Result<Vec<wire::OutsideChat>, RpcError> {
-        let request = wire::ListOutsideChatsRequest {
-            folder: folder.to_owned(),
-            limit,
-        };
-        Ok(self
-            .stub()?
-            .list_outside_chats(request)
-            .await?
-            .into_inner()
-            .chats)
-    }
-
     /// Pins `path` at the end of this host's repositories, or unpins it.
     /// The folders themselves are read from the host's entry in the
     /// inventory, which says the change once the host has made it.
@@ -112,6 +92,16 @@ impl Host {
     ) -> Result<wire::RedeemOutcome, RpcError> {
         let answer = self.stub()?.redeem_reset(request).await?.into_inner();
         Ok(answer.outcome())
+    }
+
+    /// Takes `path` off the recent folders this host offers, until an agent
+    /// starts there again. The host's entry says the change.
+    pub async fn remove_folder(&self, path: &str) -> Result<(), RpcError> {
+        let request = wire::RemoveFolderRequest {
+            path: path.to_owned(),
+        };
+        self.stub()?.remove_folder(request).await?;
+        Ok(())
     }
 }
 

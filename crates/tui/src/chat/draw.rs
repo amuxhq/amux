@@ -240,7 +240,11 @@ impl ChatView {
             full
         };
         self.read_feed(state);
-        let name = ui_state::shown_name(state.agent()).to_owned();
+        // An agent is named once its host makes it; until then it is new.
+        let name = Some(ui_state::shown_name(state.agent()))
+            .filter(|name| !name.is_empty())
+            .unwrap_or("new agent")
+            .to_owned();
         self.host = state.host().map(|host| host.name().to_owned());
         let host = self.host.clone().unwrap_or_else(|| "its device".into());
 
@@ -696,7 +700,9 @@ impl ChatView {
         self.pin_spot = None;
         self.jump_spot = None;
         self.panel_spots.clear();
-        if state.transcript().is_empty() {
+        // A prompt on its way is the feed's first row before the transcript
+        // holds any, as a new agent's first message is.
+        if state.transcript().is_empty() && !landing {
             lines.extend(empty_feed(
                 state,
                 self.reach,
@@ -1441,13 +1447,8 @@ impl ChatView {
     }
 }
 
-/// The totals of the agent's uncommitted changes, as of the last turn end.
-pub(super) fn change_totals(state: &SessionState) -> Option<wire::ChangeTotals> {
-    state.agent().git()?.uncommitted
-}
-
-/// The header's way to the review page, with the totals of the uncommitted
-/// changes: "[Diff +42 −7]", or a bare "[Diff]" with nothing to count. Each
+/// The header's way to the review page, with the totals of what the agent has
+/// changed: "[Diff +42 −7]", or a bare "[Diff]" with nothing to count. Each
 /// count wears what it counts, unless hovered, when the whole control lights
 /// as one.
 fn diff_spans(state: &SessionState, hovered: bool, theme: Theme) -> Vec<Span<'static>> {
@@ -1458,9 +1459,7 @@ fn diff_spans(state: &SessionState, hovered: bool, theme: Theme) -> Vec<Span<'st
     };
     let mut spans = Vec::new();
     let mut words = "[Diff".to_owned();
-    if let Some(totals) =
-        change_totals(state).filter(|totals| totals.added + totals.removed > 0 || totals.files > 0)
-    {
+    if let Some(totals) = ui_view::change_totals(state) {
         let count = |words: String, changed: u64, ink: ratatui::style::Style| {
             let ink = if hovered {
                 control

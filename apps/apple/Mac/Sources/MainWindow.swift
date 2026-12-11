@@ -1,6 +1,7 @@
 import AppKit
 import AmuxCore
 import AmuxMacScreens
+import AmuxPreview
 import AmuxValues
 import AmuxWords
 import SwiftUI
@@ -27,8 +28,10 @@ struct AppWindow: View {
                 } inspector: {
                     tools
                 }
-                .onChange(of: model.stores?.newAgent.created) { _, created in
-                    if let created, model.starting != nil { model.started(created) }
+                // A chat opens as the person sends its first message; a
+                // refusal brings them back to the page, which says why.
+                .onChange(of: model.stores?.newAgent.refused) { _, refused in
+                    if let refused { model.startFailed(refused) }
                 }
                 .alert(
                     settlingTitle, isPresented: settling, presenting: model.settling
@@ -103,23 +106,33 @@ struct AppWindow: View {
     private func hostPage(_ host: HostView, id: [UInt8]) -> some View {
         HostPage(
             host: host,
-            agents: model.stores?.fleet.rows.filter { $0.card.agent.host == id } ?? [],
-            now: model.stores?.fleet.orderedAt ?? Date(),
-            openAgent: { model.openChat($0) },
             revoke: { model.revoke($0) }
         )
         .id(id)
     }
 
     @ViewBuilder private var tools: some View {
-        if let chat = model.chat, let agent = model.place.agent, model.toolsShown {
-            if model.shownTool == .file, let file = chat.file {
-                FilePane(
-                    file: file, open: agentActions(agent).openFile,
-                    here: model.isLocal(agent)
-                        ? .init(edit: { model.openInEditor($0) }, reveal: { model.reveal($0) }) : nil)
-            } else {
+        if let chat = model.chat, let agent = model.place.agent, model.place.showsTools {
+            switch model.place.tab {
+            case .review:
                 ChangesPane(chat: chat)
+            case .file:
+                if let file = chat.file {
+                    FilePane(
+                        file: file, open: agentActions(agent).openFile,
+                        here: model.isLocal(agent)
+                            ? .init(edit: { model.openInEditor($0) }, reveal: { model.reveal($0) }) : nil)
+                }
+            case .browser(let id):
+                if let page = model.pages[id] {
+                    // Each tab keeps its own web view as the tabs switch.
+                    PreviewPane(page: page).id(id)
+                }
+            case .newTab, nil:
+                ToolsPage(
+                    reviews: model.row(agent)?.native != true, changes: model.chat?.changes,
+                    device: model.previewDevice(agent), openReview: { model.place.show(.review) },
+                    openBrowser: { model.openBrowser(for: agent) })
             }
         }
     }
@@ -130,16 +143,24 @@ struct AppWindow: View {
         // A provider subagent has no folder, so no changes pane to open:
         // the choice would only carry over to the next agent opened.
         return AgentActions(
-            openChanges: { if model.row(agent)?.native != true { model.place.showReview() } },
+            openChanges: { if model.row(agent)?.native != true { model.place.show(.review) } },
             openAgent: { model.openChat($0) },
             openFile: { link in
+                if opensAsPage(link: link) {
+                    Task { await model.openPage(link, from: agent) }
+                    return
+                }
                 model.chat?.open(file: link)
-                model.place.showFile()
+                model.place.show(.file)
             },
             closeFile: {
                 model.chat?.closeFile()
-                model.place.closedFile()
-            })
+                model.place.close(.file)
+            },
+            openWeb: { model.openWeb($0, from: agent) },
+            openAsPreview: { model.openAsPreview($0, from: agent) },
+            closeBrowser: { model.closeBrowser($0) },
+            previewDevice: { model.previewDevice(agent) })
     }
 
     /// A host on the hosts surface, this Mac among them.
@@ -169,13 +190,14 @@ struct AppWindow: View {
             opened: opened)
     }
 
-    /// The open agent's branch, changes, relatives and actions, for the
-    /// bars around its chat.
+    /// The open agent's changes, relatives and actions, for the bars
+    /// around its chat.
     private var opened: OpenAgentBar? {
         guard model.place.surface == .agents, let agent = model.place.agent else { return nil }
         return OpenAgentBar(
-            branch: model.chat?.frame?.git?.branch, changes: model.chat?.changes, family: model.family(agent),
-            file: model.chat?.file?.name, actions: agentActions(agent))
+            changes: model.chat?.changes, family: model.family(agent),
+            file: model.chat?.file?.name, previewDevice: model.previewDevice(agent),
+            browserTitles: model.browserTitles, actions: agentActions(agent))
     }
 
     private var actions: MainActions {

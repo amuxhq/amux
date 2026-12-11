@@ -29,15 +29,19 @@ class Phone:
     address: str
 
 
-def connected() -> Phone:
-    """The one phone plugged in, paired and ready to be driven, or an error
-    that says which of those it is not."""
+def listed() -> list:
     with tempfile.TemporaryDirectory() as scratch:
         listing = Path(scratch) / "devices.json"
         subprocess.run(
             ["xcrun", "devicectl", "list", "devices", "--quiet", "--json-output", str(listing)],
             check=True, capture_output=True, timeout=60)
-        devices = json.loads(listing.read_text())["result"]["devices"]
+        return json.loads(listing.read_text())["result"]["devices"]
+
+
+def connected(retried: bool = False) -> Phone:
+    """The one phone plugged in, paired and ready to be driven, or an error
+    that says which of those it is not."""
+    devices = listed()
     phones = [
         device for device in devices
         if device["hardwareProperties"].get("reality") == "physical"
@@ -58,6 +62,13 @@ def connected() -> Phone:
             f"{properties['name']} does not have Developer Mode on: "
             "Settings > Privacy & Security > Developer Mode, then restart it")
     if connection.get("tunnelState") != "connected" or not connection.get("tunnelIPAddress"):
+        # devicectl brings the link up on the first request that needs it,
+        # not when the phone is plugged in; a listing alone never does.
+        if not retried:
+            subprocess.run(
+                ["xcrun", "devicectl", "device", "info", "details", "--device", phone["identifier"],
+                 "--quiet"], capture_output=True, timeout=90)
+            return connected(retried=True)
         raise SystemExit(f"{properties['name']} has no USB link up yet: unlock it and try again")
     return Phone(
         name=properties["name"],

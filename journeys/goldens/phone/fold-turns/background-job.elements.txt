@@ -28,7 +28,7 @@ chat.model | claude-fake-1 · medium |  | 72,779,179,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
 chat.overview |  |  | 0,116,402,724
-chat.place | tour/desk |  | 24,140,348,131
+chat.place | tour |  | 24,140,348,131
 chat.overview.job.0 | <volatile>
 chat.overview.job.0.age.volatile | <volatile>
 chat.overview.changes.none |  |  | 24,391,118,20

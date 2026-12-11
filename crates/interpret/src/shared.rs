@@ -1096,7 +1096,12 @@ impl<A: OpenAsk> Shared<A> {
             submitted: Vec::new(),
             open_items: BTreeMap::new(),
             last_snapshot: None,
-            git: None,
+            // What the host read as it made the agent, until the agent
+            // reads its own.
+            git: spec.checkout.clone().map(|checkout| wire::Git {
+                checkout: Some(Box::new(checkout)),
+                ..Default::default()
+            }),
             jobs: None,
             catalogue: None,
             stopping: false,

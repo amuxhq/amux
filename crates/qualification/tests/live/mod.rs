@@ -842,7 +842,6 @@ impl Install {
             answer: Some(wire::answer_onboarding_request::Answer::Dismiss(
                 wire::Empty {},
             )),
-            ..Default::default()
         })
         .await
         .map_err(|status| status.to_string())?;

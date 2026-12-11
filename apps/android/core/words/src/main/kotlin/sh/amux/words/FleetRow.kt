@@ -17,9 +17,6 @@ val FleetRow.name: String
 val FleetRow.attention: Attention
     get() = card.attention
 
-val FleetRow.children: Int
-    get() = card.children.toInt()
-
 val FleetRow.hostName: String
     get() = card.host
 
@@ -29,10 +26,6 @@ val FleetRow.hostReach: Reach
 
 val FleetRow.workingDirectory: String
     get() = card.folder
-
-/** The branch its folder is on, when it is on one. */
-val FleetRow.branch: String?
-    get() = card.branch
 
 /** When the agent's state last changed. */
 val FleetRow.lastActivity: Instant
@@ -70,10 +63,6 @@ val FleetRow.native: Boolean
 /** Settled, and not a provider subagent, which goes with its parent. */
 val FleetRow.deletable: Boolean
     get() = closed && !card.native
-
-/** A folded family's head speaking for a member that needs the person. */
-val FleetRow.speaksForAMember: Boolean
-    get() = loud != null
 
 fun FleetRow.age(at: Instant): String =
     Elapsed.spelled(maxOf(0L, at.toEpochMilli() - card.phaseSinceMs) / 1_000.0)

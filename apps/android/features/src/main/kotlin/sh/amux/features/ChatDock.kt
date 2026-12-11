@@ -116,6 +116,7 @@ internal fun ChatBottomDock(
                 connecting = state.subject.connecting,
                 phase = frame?.phase ?: PhaseView.Idle,
                 provider = frame?.provider?.name,
+                providerId = frame?.provider?.provider,
                 settled = state.subject.filing == Filing.CLOSED,
                 canSend = state.canSend,
                 canResume = state.canResume,

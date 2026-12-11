@@ -155,6 +155,42 @@ fn a_relist_after_reconnect_drops_what_was_not_listed_again() {
     assert!(fleet.host(b"b").is_none());
 }
 
+#[test]
+fn a_stand_in_outlives_a_relisting_only_until_its_host_made_it() {
+    let relist = |fleet: &mut FleetState| {
+        fleet.update(FleetMsg::Connection(Connection::Reconnecting));
+        fleet.update(host("a"));
+        fleet.update(agent(row("a", "parent", Phase::Idle, None)));
+        fleet.update(caught_up());
+    };
+    let mut fleet = family();
+    fleet.update(FleetMsg::StandIn(Box::new(row(
+        "a",
+        "new",
+        Phase::Starting,
+        None,
+    ))));
+    assert!(fleet.agent(&at("a", "new")).is_some());
+    assert!(fleet.listed(&at("a", "new")).is_none());
+    relist(&mut fleet);
+    assert!(fleet.agent(&at("a", "new")).is_some(), "not yet made");
+    fleet.update(FleetMsg::StandInMade(at("a", "new")));
+    relist(&mut fleet);
+    assert!(fleet.agent(&at("a", "new")).is_none(), "made, then gone");
+
+    let mut fleet = family();
+    fleet.update(FleetMsg::StandIn(Box::new(row(
+        "a",
+        "new",
+        Phase::Starting,
+        None,
+    ))));
+    fleet.update(agent(row("a", "new", Phase::Idle, None)));
+    assert!(fleet.listed(&at("a", "new")).is_some());
+    fleet.update(FleetMsg::DropStandIn(at("a", "new")));
+    assert!(fleet.agent(&at("a", "new")).is_some(), "a listed row stays");
+}
+
 fn online(id: &str) -> FleetMsg {
     ev(inventory_event::Of::Host(HostEntry::trusted_host(
         id.as_bytes().to_vec(),

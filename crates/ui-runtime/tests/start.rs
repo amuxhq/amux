@@ -137,7 +137,12 @@ async fn a_new_agents_chat_opens_at_once_and_streams_once_it_is_made_and_then_li
     inventory.send(inventory_agent(named(b"new")));
     let (agent, tail) = streams.answer(&mut calls).await;
     assert_eq!((agent.as_slice(), tail), (&b"new"[..], CHAT.tail));
-    assert!(fleet.state().listed(&key(b"new")).is_some());
+    {
+        let state = fleet.state();
+        assert!(state.listed(&key(b"new")).is_some());
+        // The stand-in went through the fleet's trace, which replays to it.
+        assert_eq!(state.trace().replay(), *state);
+    }
     // Subscribed, and its first snapshot not here yet: the message still
     // reads as sending and the composer as sending, not catching up.
     until(chat.changed(), || {

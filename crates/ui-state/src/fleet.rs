@@ -175,6 +175,14 @@ pub enum FleetMsg {
     },
     /// The person cancelled a held close, or it went.
     DropClose(AgentKey),
+    /// This client is starting the agent: its row as it was asked for,
+    /// listed until the inventory lists it.
+    StandIn(Box<Agent>),
+    /// The agent's host made it: its stand-in is no longer kept through a
+    /// relisting that does not name it, which says it is gone already.
+    StandInMade(AgentKey),
+    /// The agent's host did not make it: its stand-in goes.
+    DropStandIn(AgentKey),
 }
 
 /// Parent edges, derived from the agent rows.
@@ -235,8 +243,9 @@ pub struct FleetState {
     /// Rows of agents this client is starting, drawn from what it asked
     /// for until the inventory lists them: the new agent's row is in the
     /// list from the press, and its listing changes the row's values, not
-    /// what is listed.
-    stand_ins: BTreeSet<AgentKey>,
+    /// what is listed. Each says whether its host made the agent: until
+    /// then a relisting that does not name it keeps it.
+    stand_ins: BTreeMap<AgentKey, bool>,
 }
 
 impl FleetState {
@@ -272,32 +281,7 @@ impl FleetState {
     pub fn listed(&self, agent: &AgentKey) -> Option<&Agent> {
         self.agents
             .get(agent)
-            .filter(|_| !self.stand_ins.contains(agent))
-    }
-
-    /// Lists `agent`, which this client is starting, as it asked for it,
-    /// until the inventory lists it; nothing when the inventory already
-    /// does. Answers the rows changed.
-    pub fn stand_in(&mut self, agent: Agent) -> Vec<AgentKey> {
-        let at = agent_key(&agent);
-        if self.agents.contains_key(&at) {
-            return Vec::new();
-        }
-        let mut changed = BTreeSet::new();
-        self.put(at.clone(), Some(agent), &mut changed);
-        self.stand_ins.insert(at);
-        changed.into_iter().collect()
-    }
-
-    /// Takes a stand-in off the list: its agent was not made. Answers the
-    /// rows changed; none when the inventory lists the agent.
-    pub fn drop_stand_in(&mut self, agent: &AgentKey) -> Vec<AgentKey> {
-        if !self.stand_ins.remove(agent) {
-            return Vec::new();
-        }
-        let mut changed = BTreeSet::new();
-        self.put(agent.clone(), None, &mut changed);
-        changed.into_iter().collect()
+            .filter(|_| !self.stand_ins.contains_key(agent))
     }
 
     /// An agent by id alone, on whichever host holds it.
@@ -447,6 +431,23 @@ impl FleetState {
                     changed.insert(agent);
                 }
             }
+            FleetMsg::StandIn(agent) => {
+                let at = agent_key(&agent);
+                if !self.agents.contains_key(&at) {
+                    self.put(at.clone(), Some(*agent), &mut changed);
+                    self.stand_ins.insert(at, false);
+                }
+            }
+            FleetMsg::StandInMade(agent) => {
+                if let Some(made) = self.stand_ins.get_mut(&agent) {
+                    *made = true;
+                }
+            }
+            FleetMsg::DropStandIn(agent) => {
+                if self.stand_ins.remove(&agent).is_some() {
+                    self.put(agent, None, &mut changed);
+                }
+            }
             FleetMsg::Connection(connection) => {
                 self.connection = connection;
                 if connection == Connection::Reconnecting {
@@ -521,11 +522,13 @@ impl FleetState {
                                 .agents
                                 .keys()
                                 .filter(|agent| {
-                                    !agents.contains(agent) && !self.stand_ins.contains(agent)
+                                    !agents.contains(agent)
+                                        && self.stand_ins.get(agent) != Some(&false)
                                 })
                                 .cloned()
                                 .collect();
                             for at in gone {
+                                self.stand_ins.remove(&at);
                                 self.put(at, None, &mut changed);
                             }
                         }

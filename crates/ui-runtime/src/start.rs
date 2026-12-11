@@ -234,7 +234,10 @@ impl Starting {
             .create(request)
             .await;
         let agent = match made {
-            Ok(agent) => agent,
+            Ok(agent) => {
+                self.fleet.made_start(&self.key);
+                agent
+            }
             Err(error) => {
                 let unsent = self.fleet.drafts().failed(&self.key, error.uncertain());
                 let (sent, files) = self.session.refuse(error.clone(), &first.input_id);

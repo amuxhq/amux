@@ -101,7 +101,9 @@ internal fun NewAgentRoute(
     fun start() {
         val agent = store.start() ?: return
         val chat = Route.Conversation(agent)
+        var refused = false
         stores.awaitStart(agent, made = store::started) {
+            refused = true
             hold.keep(source, store)
             val shown = router.close(chat)
             if (shown || router.snapshot.topRoute == null) router.push(Route.NewAgent)
@@ -114,8 +116,9 @@ internal fun NewAgentRoute(
             } catch (_: RuntimeFailure) {
                 null
             }
-            router.pop()
-            router.push(chat)
+            // A refusal that came first already brought the person back
+            // here, and one who went elsewhere meanwhile stays there.
+            if (!refused && router.close(Route.NewAgent)) router.push(chat)
             lease?.release()
         }
     }

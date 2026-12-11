@@ -1,5 +1,6 @@
 import AmuxDesign
 import AmuxWords
+import ImageIO
 import QuickLook
 import SwiftUI
 import UIKit
@@ -51,6 +52,12 @@ private struct AttachmentPresenter: UIViewControllerRepresentable {
             break
         }
     }
+
+    /// The view that held the binding went, so nothing can put the viewer
+    /// away any more: it goes with it.
+    static func dismantleUIViewController(_ host: UIViewController, coordinator: ()) {
+        host.presentedViewController?.dismiss(animated: false)
+    }
 }
 
 /// One file over the whole screen: its name, share and close on a bar, and
@@ -71,7 +78,7 @@ private final class AttachmentViewer: UIViewController, UIGestureRecognizerDeleg
         self.url = url
         self.design = design
         self.size = size
-        picture = UIImage(contentsOfFile: url.path)
+        picture = Self.still(at: url)
         super.init(nibName: nil, bundle: nil)
         // Over the screen rather than full screen, so the chat shows through
         // as the page is pulled away.
@@ -80,6 +87,22 @@ private final class AttachmentViewer: UIViewController, UIGestureRecognizerDeleg
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    /// The file as one picture, at most 4096 pixels on its longer side: sharp
+    /// zoomed in, without holding a large photo at its full size. None
+    /// for an animated picture, which the system's preview plays, or for a
+    /// file that is not a picture.
+    private static func still(at url: URL) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            CGImageSourceGetCount(source) == 1
+        else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 4096,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map(UIImage.init(cgImage:))
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()

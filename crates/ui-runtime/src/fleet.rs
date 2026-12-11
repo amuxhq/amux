@@ -360,18 +360,14 @@ impl Inner {
         let slot = Slot::new();
         let _ = slot.session.set(session);
         self.sessions().insert(key, slot);
-        let keys = self.model().state.stand_in(agent);
-        self.moved(keys);
+        self.apply(FleetMsg::StandIn(Box::new(agent)));
     }
 
-    /// Marks `keys` changed for the views and feeds their sessions.
-    fn moved(&self, keys: Vec<AgentKey>) {
-        if keys.is_empty() {
-            return;
-        }
-        self.model().changed.extend(keys.iter().cloned());
-        self.tend(&keys);
-        self.changed.send_replace(());
+    /// The host made a starting agent: its stand-in stays until the
+    /// inventory lists the agent, but a relisting that leaves it out now
+    /// says it is gone.
+    pub(crate) fn made_start(&self, key: &AgentKey) {
+        self.apply(FleetMsg::StandInMade(key.clone()));
     }
 
     /// Whether a chat has `session` on `key`, on screen or parked: a parked
@@ -402,8 +398,7 @@ impl Inner {
     /// and a chat still showing it reads it as ended.
     pub(crate) fn forget_start(&self, key: &AgentKey) {
         self.sessions().remove(key);
-        let keys = self.model().state.drop_stand_in(key);
-        self.moved(keys);
+        self.apply(FleetMsg::DropStandIn(key.clone()));
     }
 
     /// Each agent's composer draft, a new agent's held until its start is

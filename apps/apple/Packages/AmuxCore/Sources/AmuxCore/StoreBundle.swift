@@ -254,15 +254,15 @@ public final class StoreBundle {
         chat.close()
     }
 
-    /// The chat a page shows, opened the first time it is asked for and kept
-    /// while a page shows it: a child's chat pushed on top keeps the
-    /// parent's draft and place.
     /// The chat these stores already hold for `agent`, as a new agent's is
     /// from the press: a page draws it from its first frame.
     public func heldChat(_ agent: AgentKey) -> ChatModel? {
         models[agent]?.model
     }
 
+    /// The chat a page shows, opened the first time it is asked for and kept
+    /// while a page shows it: a child's chat pushed on top keeps the
+    /// parent's draft and place.
     public func chat(_ agent: AgentKey) throws(RuntimeFailure) -> ChatModel {
         shown.insert(agent)
         return try model(agent)

@@ -2523,13 +2523,6 @@ pub(crate) fn opener_first(watch: &mut Watch, turn: &OpenTurn) {
     }
 }
 
-/// Text an agent or its provider wrote, as a wire field carries it: without
-/// the colour, cursor and link codes a terminal program writes (CSI and OSC
-/// sequences, in their escaped and their one-character C1 forms, and the
-/// other escapes) or any other control character but a newline and a tab.
-/// Clients print these fields as they are, `amux ls` straight to a
-/// terminal, so every field made of a provider's or an agent's words goes
-/// through this one cleaner.
 /// What a person's prompt says the conversation is about, for its provider
 /// to title: the prompt, or a command's arguments (`/goal` and the plan it
 /// is given), or nothing for a bare command such as `/clear`.
@@ -2550,6 +2543,13 @@ fn shown_title(title: &str) -> Option<String> {
     (!title.is_empty()).then(|| title.to_owned())
 }
 
+/// Text an agent or its provider wrote, as a wire field carries it: without
+/// the colour, cursor and link codes a terminal program writes (CSI and OSC
+/// sequences, in their escaped and their one-character C1 forms, and the
+/// other escapes) or any other control character but a newline and a tab.
+/// Clients print these fields as they are, `amux ls` straight to a
+/// terminal, so every field made of a provider's or an agent's words goes
+/// through this one cleaner.
 pub fn without_terminal_codes(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();

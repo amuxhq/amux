@@ -167,7 +167,7 @@ test *ARGS:
 checks:
     "{{just_executable()}}" test //: //js: //apps/apple/Tools: //apps/android/tools:
 
-# Fast inner-loop verification: Buck2 unit tests + Clippy only for changed crates (scripts/fast.py).
+# Fast inner-loop verification: Buck2 unit tests + Clippy only for changed crates (and script tests for changed `scripts/`; pass `--integration` for integration suites).
 fast *ARGS:
     {{bounded}} 1200 scripts/py -B scripts/fast.py "$@"
 

@@ -273,6 +273,8 @@ compile of the build in that mode, changing every compile's cache key, for what 
 a doc comment is marked `text` (or with the language it is in), and what an example should prove is a unit test.
 
 ```sh
+just fast                                  # inner loop: unit tests + clippy on changed crates (and changed scripts/)
+just fast --integration                    # the same, including integration targets of changed crates
 just test                                  # every workspace test whose inputs changed
 just test //crates/node:integration        # one test target
 just checks                                # the repository's and the browser extension's checks

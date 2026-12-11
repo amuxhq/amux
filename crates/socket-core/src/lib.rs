@@ -492,6 +492,18 @@ pub struct Peers<K> {
     /// How many of this host's own dialled connections are at each
     /// stand-in, while they last.
     dialled: HashMap<SocketAddr, usize>,
+    /// The stand-ins connections dialled to this host are shaking hands
+    /// at, while they do.
+    handshaking: HashMap<SocketAddr, Handshaking>,
+}
+
+/// The connections shaking hands at one stand-in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+struct Handshaking {
+    connections: usize,
+    /// The path they came on, once the stand-in was named for a host kept
+    /// at another: what arrives on it is still heard at this one.
+    path: Option<Path>,
 }
 
 impl<K> Default for Peers<K> {
@@ -511,6 +523,7 @@ impl<K> Default for Peers<K> {
             reporting: false,
             reported: HashMap::new(),
             dialled: HashMap::new(),
+            handshaking: HashMap::new(),
         }
     }
 }
@@ -542,6 +555,7 @@ impl<K: Hash> Hash for Peers<K> {
         self.reporting.hash(state);
         sorted(self.reported.iter()).hash(state);
         sorted(self.dialled.iter()).hash(state);
+        sorted(self.handshaking.iter()).hash(state);
     }
 }
 
@@ -681,7 +695,8 @@ impl<K: Forwarding> Peers<K> {
         // While this host's own dial is at the host's stand-in, the host
         // keeps it: a dialled connection drops packets from any other
         // address, while the accepted one being named follows its peer
-        // there, as quinn lets a server.
+        // there, as quinn lets a server once its handshake is over (see
+        // [`Peers::handshake_held`]).
         let dialled = self
             .peers
             .get(&Peer::Host(host))
@@ -689,6 +704,8 @@ impl<K: Forwarding> Peers<K> {
         let held = self.mint(Peer::Host(host), now_ms, Expiry::Kept);
         if !dialled {
             held.stand_in = stand_in;
+        } else if let Some(handshaking) = self.handshaking.get_mut(&stand_in) {
+            handshaking.path = Some(path);
         }
         self.by_stand_in.insert(stand_in, Peer::Host(host));
         if addressed(path) {
@@ -747,6 +764,27 @@ impl<K: Forwarding> Peers<K> {
             *count -= 1;
             if *count == 0 {
                 self.dialled.remove(&stand_in);
+            }
+        }
+    }
+
+    /// A connection dialled to this host is shaking hands at `stand_in`
+    /// until [`Peers::handshake_ended`]. One resuming a session is named
+    /// before its handshake ends, and until then quinn drops what arrives
+    /// for it from any other address: where this host's own dial keeps the
+    /// host at another stand-in, the path the connection came on is heard
+    /// at this one meanwhile. The dial misses what the host sends it there,
+    /// which the host sends again.
+    pub fn handshake_held(&mut self, stand_in: SocketAddr) {
+        self.handshaking.entry(stand_in).or_default().connections += 1;
+    }
+
+    /// One of the connections shaking hands at `stand_in` is done.
+    pub fn handshake_ended(&mut self, stand_in: SocketAddr) {
+        if let Some(handshaking) = self.handshaking.get_mut(&stand_in) {
+            handshaking.connections -= 1;
+            if handshaking.connections == 0 {
+                self.handshaking.remove(&stand_in);
             }
         }
     }
@@ -1308,7 +1346,15 @@ impl<K: Forwarding> Peers<K> {
             Peer::Unnamed(Path::Framed(_)) => Expiry::Kept,
             _ => Expiry::Unnamed { first_ms: now_ms },
         };
-        self.heard(peer, now_ms, minted)
+        let stand_in = self.heard(peer, now_ms, minted);
+        let path = match arrival {
+            Arrival::Udp(addr) => Path::Direct(addr),
+            Arrival::Framed(id) => Path::Framed(id),
+        };
+        self.handshaking
+            .iter()
+            .find(|(at, held)| held.path == Some(path) && self.by_stand_in.get(at) == Some(&peer))
+            .map_or(stand_in, |(at, _)| *at)
     }
 
     /// Lets go of the peers past their time, at most once a sweep

@@ -1547,6 +1547,17 @@ async fn resume_after_host_restart_still_resumes() {
         "the desk restarted; the laptop's launch resumed and caught up {:?} ms after the first packet",
         caught_up.first_packet_to_catch_up_ms
     );
+    // The desk, dialling the laptop since its own launch, hears it over the
+    // resumed link all the same. One that did not would answer nothing until
+    // it gave the link's handshake up, ten seconds in.
+    let (desk, worker) = (host_id(&net, "desk"), net.agent("worker").unwrap().id);
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        open_session(&edge(&net, "laptop"), desk, worker),
+    )
+    .await
+    .expect("the desk hears the laptop on the resumed link")
+    .expect("the desk answers the laptop's call");
     streams_live(&net, &["laptop"], "worker", "said after the launch").await;
     net.shutdown().await.unwrap();
 }

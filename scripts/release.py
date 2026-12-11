@@ -273,13 +273,13 @@ def installed_profiles() -> list[dict]:
 
 
 def ci_covered() -> tuple[bool, str]:
-    """Whether CI's iPhone app job judged this commit: CI runs the phone's
-    suites only for changes that reach what only they test, so a release
-    asks that its last pass on main covers HEAD (scripts/ci_jobs.py)."""
+    """Whether CI's iPhone app job passed this commit: CI runs the phone's
+    suites only in its full run, so a release asks for a run at HEAD in
+    which that job passed (scripts/ci_green.py)."""
     here = Path(__file__).resolve().parent
-    out = subprocess.run([str(here / "py"), str(here / "ci_jobs.py"), "--covered", "iphone", "HEAD"],
+    out = subprocess.run([str(here / "py"), str(here / "ci_green.py"), "covered", "HEAD", "iphone"],
                          capture_output=True, text=True, timeout=600)
-    said = (out.stdout + out.stderr).strip().removeprefix("ci_jobs: ")
+    said = (out.stdout + out.stderr).strip().removeprefix("ci_green: ")
     return out.returncode == 0, said
 
 

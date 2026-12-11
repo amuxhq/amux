@@ -187,7 +187,10 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
             )
             .into());
         }
-        ci_covered(&root, &["macos-tests", "macos-journeys", "windows-tests"])?;
+        ci_covered(
+            &root,
+            &["linux", "windows", "macos-tests", "macos-journeys", "mac-app"],
+        )?;
         if !credentials::configured() {
             return Err(
                 "this machine has no credential command to hold the release key, so the release \
@@ -864,30 +867,26 @@ pub(crate) fn gh(args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-/// Refuse unless CI's last pass of each gated job on main covers HEAD.
+/// Refuses unless one CI run at HEAD passed every job in `jobs`: the full
+/// run's, since a push runs only the Linux gate (scripts/ci_green.py). A
+/// skipped or cancelled job passed nothing.
 pub(crate) fn ci_covered(root: &Path, jobs: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
-    let mut refused = Vec::new();
-    for job in jobs {
-        let output = Command::new(root.join("scripts/py"))
-            .arg(root.join("scripts/ci_jobs.py"))
-            .args(["--covered", job, "HEAD"])
-            .current_dir(root)
-            .output()?;
-        let said = format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        if output.status.success() {
-            print!("{said}");
-        } else {
-            refused.push(said.trim().to_owned());
-        }
-    }
-    if refused.is_empty() {
+    let output = Command::new(root.join("scripts/py"))
+        .arg(root.join("scripts/ci_green.py"))
+        .args(["covered", "HEAD"])
+        .args(jobs)
+        .current_dir(root)
+        .output()?;
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    if output.status.success() {
+        print!("{said}");
         Ok(())
     } else {
-        Err(refused.join("\n").into())
+        Err(said.trim().to_owned().into())
     }
 }
 

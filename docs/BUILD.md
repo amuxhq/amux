@@ -645,7 +645,7 @@ each run in the checkout with its output kept and printed when it fails:
 
 | Check | Why it isn't a Buck2 test |
 | --- | --- |
-| `parity`, `shipping-check`, `ci-jobs-check` | Queries of Buck2's own graph (`uquery`, `cquery`), which no action of that graph can make; `parity` reads Cargo's side from `//:cargo-metadata` |
+| `parity`, `shipping-check` | Queries of Buck2's own graph (`uquery`, `cquery`), which no action of that graph can make; `parity` reads Cargo's side from `//:cargo-metadata` |
 | `lint` | Clippy is Buck2 actions, cached like the tests, but a build of each target's clippy output, which `buck2 test` doesn't build, so it is a `buck2 build` beside the test run |
 | `lint-linux` | On Windows only: `just lint` for Linux's build, on a Linux worker. Windows' own lint leaves out every `cfg(unix)` item, so a warning only Linux's build has would otherwise reach the land; with no Linux worker in reach it is skipped and named |
 | `check-windows-types` | Every Windows library, binary and test target's `[check]` (`.rmeta`) action on a Linux worker, cached like the tests and using Buck2's default `deferred` mode so it runs beside `just test` without a daemon state-sync barrier; full Windows linking runs in CI (`just check-windows`). With no Linux worker in reach it is skipped and named |

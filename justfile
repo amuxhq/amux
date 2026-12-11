@@ -515,14 +515,6 @@ premerge_android := "//apps/android/..."
 premerge: no-update-flags
     JUST="{{just_executable()}}" scripts/py -B build/checks/premerge.py {{premerge_tests}} {{premerge_android}}
 
-# That build/ci-jobs.toml, which decides which of CI's macOS and Windows
-# jobs a change runs, names every file only the Apple apps' graphs read
-# (scripts/ci_jobs.py graph-check): a query of the configured graph, so
-# premerge runs it beside the tests.
-# Check CI's job table against the Apple apps' build graphs.
-ci-jobs-check:
-    {{bounded}} 300 scripts/py scripts/ci_jobs.py graph-check {{premerge_tests}} -- {{premerge_android}}
-
 # `just land "What the branch does"` merges this tree's HEAD onto a fresh
 # origin/main, runs `just premerge` on the merge and pushes it. With `git
 # config amux.landInbox` set it goes through the landing host's queue, one

@@ -1,26 +1,45 @@
 name: CI
 
+# A push or pull request runs the Linux gate alone, which every landing has
+# passed already. The full run, every job on Linux, Windows and macOS, runs
+# every six hours on main's newest commit and when started by hand
+# (docs/CI.md, "The full run"); releases ask for one that passed
+# (scripts/ci_green.py).
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: "0 */6 * * *"
   workflow_dispatch:
     inputs:
+      jobs:
+        description: "The full run's jobs to run: all, or some of linux, windows, macos-tests, macos-journeys, mac-app, iphone, comma-separated"
+        type: string
+        default: all
       cold:
         description: "Start the macOS jobs with none of the results earlier runs kept, to time them cold"
         type: boolean
         default: false
+      publish_nightly:
+        description: "Publish a nightly once every job it needs has passed"
+        type: boolean
+        default: false
+      version:
+        description: "The nightly's version; empty is the patch after the newest release, stable or nightly"
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 # A newer push to a pull request's branch stops the run of the one before
 # it, which the newer one supersedes. On main a job that has started runs to
-# the end, and a newer push takes the place of a job still waiting (each
+# the end, and a newer run takes the place of a job still waiting (each
 # job's own concurrency): CI on main judges the newest commit, which holds
-# every change of the ones it skipped. A run started by hand is apart from
-# both.
+# every change of the ones it skipped. A full run whose job was replaced so
+# didn't pass every job, so the next scheduled run judges its commit again.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
@@ -34,38 +53,44 @@ env:
   BUILD_HOST: ${{ vars.BUILD_HOST }}
 
 jobs:
-  # Which of the gated jobs below this change runs (scripts/ci_jobs.py,
-  # build/ci-jobs.toml; docs/CI.md, "Which jobs a change runs"). The macOS
-  # and Windows jobs run only when the change touches what they alone test;
-  # each judges everything changed since its last successful run on main, so
-  # a commit a newer push took the place of is still judged. A run started by
-  # hand runs every job, and so does a decision that failed: each gated job
-  # runs unless this job said `false`. The reasons are in the run's summary.
-  changes:
-    name: Which jobs this change runs
+  # What a full run does (scripts/ci_green.py plan): a scheduled one runs
+  # every job unless a full run passed this commit already, and publishes a
+  # nightly; one started by hand runs the jobs it names. Its reasons are in
+  # the run's summary. A push or pull request skips it, and runs the Linux
+  # gate alone.
+  plan:
+    name: What this full run does
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       actions: read
     outputs:
-      iphone: ${{ steps.decide.outputs.iphone }}
-      mac_app: ${{ steps.decide.outputs.mac_app }}
-      macos_tests: ${{ steps.decide.outputs.macos_tests }}
-      macos_journeys: ${{ steps.decide.outputs.macos_journeys }}
-      windows_tests: ${{ steps.decide.outputs.windows_tests }}
+      linux: ${{ steps.plan.outputs.linux }}
+      windows: ${{ steps.plan.outputs.windows }}
+      macos_tests: ${{ steps.plan.outputs.macos_tests }}
+      macos_journeys: ${{ steps.plan.outputs.macos_journeys }}
+      mac_app: ${{ steps.plan.outputs.mac_app }}
+      iphone: ${{ steps.plan.outputs.iphone }}
+      publish: ${{ steps.plan.outputs.publish }}
+      version: ${{ steps.plan.outputs.version }}
     steps:
-      # The history back to each job's last pass, without the files of every
-      # commit: the decision reads only the files the change touched.
+      # The release tags, for the nightly's version, without the files of
+      # every commit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           filter: blob:none
-      - name: Decide
-        id: decide
+      - name: Plan
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/py scripts/ci_jobs.py decide
+          INPUT_JOBS: ${{ inputs.jobs }}
+          INPUT_PUBLISH_NIGHTLY: ${{ inputs.publish_nightly }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: scripts/py scripts/ci_green.py plan
 
   linux:
     name: Linux gate
@@ -75,6 +100,9 @@ jobs:
       group: linux-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    # Every push and pull request; in a full run, when it is among the jobs.
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result == 'skipped' || needs.plan.outputs.linux == 'true') }}
     # A landed commit is the time to set up Nix and premerge's cache hits; a
     # pull request's commit nobody has tested yet builds and tests on the
     # build host, which a deep change keeps busy for a while.
@@ -84,6 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           # The protocol and store checks read the latest release tag's
           # schemas, so the history must reach that tag; without the files
           # of every commit, which git fetches when a check reads one. A
@@ -145,8 +174,7 @@ jobs:
   # check-windows`), so that step is cache hits; then a NativeLink on this
   # runner, in front of the build host's cache, runs the tests on a Windows
   # worker of its own, so the runner compiles nothing and a test whose
-  # inputs haven't changed is a cache hit. It runs only when the change
-  # reaches what only Windows tests (the `changes` job).
+  # inputs haven't changed is a cache hit. It runs in the full run.
   windows:
     name: Windows
     # One running and one waiting per job on main: a newer push takes the
@@ -156,13 +184,15 @@ jobs:
       cancel-in-progress: false
     runs-on: windows-latest
     timeout-minutes: 60
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.windows_tests != 'false' }}
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
       - name: Refuse fixture update flags
         run: scripts/no-update-flags.sh
       # Defender scans every test binary NativeLink fetches and every binary
@@ -273,11 +303,10 @@ jobs:
   # for the simulator, the Mac app's bridge for the Mac, the workspace's
   # tests for this Mac, and the part of them the terminal journeys start.
   #
-  # Each runs only when the change reaches what it alone tests (the
-  # `changes` job, build/ci-jobs.toml), so they are four jobs rather than a
-  # matrix, whose entries a job's `if` cannot see; they share their steps
-  # through the YAML anchor `macos-steps`, and each sets what the matrix
-  # did as JOB_* variables.
+  # Each runs in the full run when it is among the jobs (the `plan` job), so
+  # they are four jobs rather than a matrix, whose entries a job's `if`
+  # cannot see; they share their steps through the YAML anchor
+  # `macos-steps`, and each sets what the matrix did as JOB_* variables.
   #
   # Both app jobs build in `dev`, the bridge unoptimised (apps/apple/defs.bzl's
   # bridge()): its Rust then shares the development workspace's third-party
@@ -299,8 +328,8 @@ jobs:
     name: iPhone app
     runs-on: xcode-27
     timeout-minutes: 100
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.iphone != 'false' }}
+    needs: plan
+    if: needs.plan.outputs.iphone == 'true'
     # One running and one waiting, as every job here: the organisation has
     # five macOS runners and a run takes four, so a burst of landings had
     # queued nine macOS jobs, each behind the last. A running job finishes
@@ -331,6 +360,8 @@ jobs:
         --exclude mac
     steps: &macos-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
       - name: Refuse fixture update flags
         run: scripts/no-update-flags.sh
       # What the runner does every ten seconds, kept with Buck2's logs.
@@ -533,8 +564,8 @@ jobs:
     name: Mac app
     runs-on: xcode-27
     timeout-minutes: 100
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.mac_app != 'false' }}
+    needs: plan
+    if: needs.plan.outputs.mac_app == 'true'
     # One running and one waiting, as every job here: the organisation has
     # five macOS runners and a run takes four, so a burst of landings had
     # queued nine macOS jobs, each behind the last. A running job finishes
@@ -566,8 +597,8 @@ jobs:
     name: macOS tests
     runs-on: xcode-27
     timeout-minutes: 100
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.macos_tests != 'false' }}
+    needs: plan
+    if: needs.plan.outputs.macos_tests == 'true'
     # One running and one waiting, as every job here: the organisation has
     # five macOS runners and a run takes four, so a burst of landings had
     # queued nine macOS jobs, each behind the last. A running job finishes
@@ -603,8 +634,8 @@ jobs:
     name: macOS journeys
     runs-on: xcode-27
     timeout-minutes: 100
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.macos_journeys != 'false' }}
+    needs: plan
+    if: needs.plan.outputs.macos_journeys == 'true'
     # One running and one waiting, as every job here: the organisation has
     # five macOS runners and a run takes four, so a burst of landings had
     # queued nine macOS jobs, each behind the last. A running job finishes

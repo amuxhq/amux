@@ -590,7 +590,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                 separator
             }
             if let parent = content.opened?.family?.parent {
-                Button(parent.name.isEmpty ? "agent" : parent.name) { place.agent = parent.agent }
+                Button(parent.name.isEmpty ? String(localized: "New agent") : parent.name) { place.agent = parent.agent }
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)

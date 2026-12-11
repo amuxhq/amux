@@ -5,7 +5,9 @@ import Foundation
 /// third line says.
 extension FleetRow: @retroactive Identifiable {
     public var id: AgentKey { card.agent }
-    public var name: String { card.name.isEmpty ? "agent" : card.name }
+    /// Its title, else its name; a new agent the person did not name has
+    /// neither until its host has made it.
+    public var name: String { card.name.isEmpty ? String(localized: "New agent") : card.name }
     public var attention: Attention { card.attention }
     /// What the row says about the agent, as the runtime decided it.
     public var state: RowState { card.state }

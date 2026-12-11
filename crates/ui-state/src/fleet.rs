@@ -232,6 +232,11 @@ pub struct FleetState {
     links: BTreeMap<HostId, u64>,
     /// Held closes whose host is back, for the driver to send again.
     released_closes: Vec<AgentKey>,
+    /// Rows of agents this client is starting, drawn from what it asked
+    /// for until the inventory lists them: the new agent's row is in the
+    /// list from the press, and its listing changes the row's values, not
+    /// what is listed.
+    stand_ins: BTreeSet<AgentKey>,
 }
 
 impl FleetState {
@@ -261,6 +266,38 @@ impl FleetState {
 
     pub fn agent(&self, agent: &AgentKey) -> Option<&Agent> {
         self.agents.get(agent)
+    }
+
+    /// An agent's row as the inventory listed it: none for a stand-in.
+    pub fn listed(&self, agent: &AgentKey) -> Option<&Agent> {
+        self.agents
+            .get(agent)
+            .filter(|_| !self.stand_ins.contains(agent))
+    }
+
+    /// Lists `agent`, which this client is starting, as it asked for it,
+    /// until the inventory lists it; nothing when the inventory already
+    /// does. Answers the rows changed.
+    pub fn stand_in(&mut self, agent: Agent) -> Vec<AgentKey> {
+        let at = agent_key(&agent);
+        if self.agents.contains_key(&at) {
+            return Vec::new();
+        }
+        let mut changed = BTreeSet::new();
+        self.put(at.clone(), Some(agent), &mut changed);
+        self.stand_ins.insert(at);
+        changed.into_iter().collect()
+    }
+
+    /// Takes a stand-in off the list: its agent was not made. Answers the
+    /// rows changed; none when the inventory lists the agent.
+    pub fn drop_stand_in(&mut self, agent: &AgentKey) -> Vec<AgentKey> {
+        if !self.stand_ins.remove(agent) {
+            return Vec::new();
+        }
+        let mut changed = BTreeSet::new();
+        self.put(agent.clone(), None, &mut changed);
+        changed.into_iter().collect()
     }
 
     /// An agent by id alone, on whichever host holds it.
@@ -458,6 +495,7 @@ impl FleetState {
                         if let Some((_, agents)) = &mut self.relisted {
                             agents.insert(at.clone());
                         }
+                        self.stand_ins.remove(&at);
                         self.put(at, Some(agent), &mut changed);
                     }
                     inventory_event::Of::AgentRemoved(removed) => {
@@ -465,6 +503,7 @@ impl FleetState {
                             host: removed.host_id,
                             agent: removed.agent_id,
                         };
+                        self.stand_ins.remove(&at);
                         self.put(at, None, &mut changed);
                     }
                     inventory_event::Of::Lagged(_) => {
@@ -481,7 +520,9 @@ impl FleetState {
                             let gone: Vec<AgentKey> = self
                                 .agents
                                 .keys()
-                                .filter(|agent| !agents.contains(agent))
+                                .filter(|agent| {
+                                    !agents.contains(agent) && !self.stand_ins.contains(agent)
+                                })
                                 .cloned()
                                 .collect();
                             for at in gone {

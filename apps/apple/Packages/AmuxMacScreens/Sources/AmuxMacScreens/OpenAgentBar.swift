@@ -105,7 +105,7 @@ struct LineageItems: View {
         }
     }
 
-    private func name(_ card: FleetCard) -> String { card.name.isEmpty ? "agent" : card.name }
+    private func name(_ card: FleetCard) -> String { card.name.isEmpty ? String(localized: "New agent") : card.name }
 }
 
 /// "+6 −3", or "No changes".

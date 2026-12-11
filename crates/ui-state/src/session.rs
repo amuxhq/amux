@@ -525,9 +525,11 @@ impl SessionState {
 
     /// Nothing has streamed here yet, as in the chat of a new agent its
     /// host is still making: there is nothing to catch up on, and no link
-    /// to wait for.
+    /// to wait for. That holds from the stream opening until its first
+    /// snapshot too, which is one round trip later: a chat that read as
+    /// catching up between them flickered from sending to waiting and back.
     pub fn never_streamed(&self) -> bool {
-        self.connection == Connection::Connecting && !self.has_snapshot()
+        self.connection != Connection::Reconnecting && !self.has_snapshot()
     }
 
     /// A subagent its parent's provider runs: no process, folder, terminal,

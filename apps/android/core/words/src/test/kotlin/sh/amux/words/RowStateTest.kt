@@ -137,7 +137,7 @@ class RowStateTest {
         assertFalse(nativeLive.pinnable)
 
         val nameless = row(Attention.IDLE, RowState.Idle, name = "", phaseSinceMs = 1_000L)
-        assertEquals("agent", nameless.name)
+        assertEquals("New agent", nameless.name)
         assertEquals("5m", nameless.age(Instant.ofEpochMilli(1_000L + 5L * 60_000L)))
         assertEquals("0s", nameless.age(Instant.ofEpochMilli(500L)))
     }

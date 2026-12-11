@@ -12,7 +12,9 @@ val FleetRow.id: AgentKey
     get() = card.agent
 
 val FleetRow.name: String
-    get() = card.name.ifEmpty { "agent" }
+    // Its title, else its name; a new agent the person did not name has
+    // neither until its host has made it.
+    get() = card.name.ifEmpty { "New agent" }
 
 val FleetRow.attention: Attention
     get() = card.attention

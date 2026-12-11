@@ -573,6 +573,10 @@ def main() -> int:
     no_retry = os.environ.get(NO_RETRY_ENV) == "1"
     probe = os.environ.get(PROBE_ENV) == "1"
     os.environ.setdefault("AMUX_SOURCE_ROOT", os.getcwd())
+    # A terminal opens the person's shell, and CI's Macs run as an account
+    # whose shell is the bash 3.2 macOS carries, which marks no commands.
+    if sys.platform == "darwin":
+        os.environ["SHELL"] = "/bin/zsh"
     # Buck names the artifacts a test is given (TESTNET_BINARIES,
     # CARGO_BIN_EXE_<name>) relative to the checkout, the runner's working
     # directory; a process a test starts elsewhere inherits them, so they

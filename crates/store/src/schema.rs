@@ -137,13 +137,10 @@ CREATE TABLE drafts (
 ) STRICT;
 
 -- The directories agents were started in, newest first, outliving the
--- agents that used them. One its person took off the list is kept, marked,
--- until an agent starts there again: the Claude Code and Codex sessions the
--- host also offers folders from would otherwise bring it back.
+-- agents that used them.
 CREATE TABLE recent_directories (
   path                TEXT    PRIMARY KEY,
-  last_used_ms        INTEGER NOT NULL,  -- or when it was taken off
-  removed             INTEGER NOT NULL DEFAULT 0
+  last_used_ms        INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX recent_directories_by_use ON recent_directories (last_used_ms);
 
@@ -297,9 +294,16 @@ CREATE TRIGGER turn_pools_delete AFTER DELETE ON turns BEGIN
   ) WHERE origin_host = OLD.origin_host;
 END;
 "#,
-    // 2: provider accounts, what the agents used on them, and what each
-    // paired host last said its providers offer.
+    // 2: folders taken off the recent ones, provider accounts, what the
+    // agents used on them, and what each paired host last said its providers
+    // offer.
     r#"
+-- A folder its person took off the recent ones is kept, marked, until an
+-- agent starts there again: the Claude Code and Codex sessions the host also
+-- offers folders from would otherwise bring it back. `last_used_ms` is then
+-- when it was taken off.
+ALTER TABLE recent_directories ADD COLUMN removed INTEGER NOT NULL DEFAULT 0;
+
 -- The provider accounts this host knows: what its providers are signed in
 -- to, and what its agents ran on.
 CREATE TABLE accounts (

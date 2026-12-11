@@ -705,8 +705,8 @@ async fn a_terminal_opens_from_a_paired_host() {
         "Laptop",
     )
     .await;
-    view.type_text("echo fr''om afar\r").await;
-    view.until("echo, through the link", |v| v.shows("from afar"))
+    view.type_text("echo fr''om-afar\r").await;
+    view.until("echo, through the link", |v| v.shows("from-afar"))
         .await;
     assert_eq!(
         view.last.as_ref().unwrap().size,

@@ -73,7 +73,7 @@ message ClaudeSnapshot {
   repeated ClaudeAsk asks = 1;
   TaskList tasks = 2;
   // The subagents and tasks Claude reports running.
-  repeated ClaudeTask active_tasks = 3;
+  repeated ClaudeTask active_tasks = 4;
 }
 
 // ---------------------------------------------------------------------------

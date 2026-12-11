@@ -18045,7 +18045,7 @@ pub struct ClaudeSnapshot {
     #[prost(message, optional, tag = "2")]
     pub tasks: ::core::option::Option<TaskList>,
     /// The subagents and tasks Claude reports running.
-    #[prost(message, repeated, tag = "3")]
+    #[prost(message, repeated, tag = "4")]
     pub active_tasks: ::prost::alloc::vec::Vec<ClaudeTask>,
 }
 impl ::prost::Name for ClaudeSnapshot {
@@ -18605,7 +18605,7 @@ pub struct CodexSnapshot {
     #[prost(string, optional, tag = "2")]
     pub approval_policy: ::core::option::Option<::prost::alloc::string::String>,
     /// Plan steps with status.
-    #[prost(message, optional, tag = "3")]
+    #[prost(message, optional, tag = "4")]
     pub plan: ::core::option::Option<TaskList>,
 }
 impl ::prost::Name for CodexSnapshot {

@@ -180,7 +180,7 @@ message CodexSnapshot {
   // permission, a client reads the settings as custom.
   optional string approval_policy = 2;
   // Plan steps with status.
-  TaskList plan = 3;
+  TaskList plan = 4;
 }
 
 message CodexAsk {

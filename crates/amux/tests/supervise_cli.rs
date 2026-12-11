@@ -1066,10 +1066,10 @@ fn config_set_changes_the_channel_and_keeps_the_rest() {
     assert_eq!(config.channel, settings::Channel::Stable);
 
     let refused = install
-        .command(&["config", "set", "channel", "nightly"])
+        .command(&["config", "set", "channel", "preview"])
         .output()
         .unwrap();
-    assert!(!refused.status.success());
+    assert!(!refused.status.success(), "no channel is called preview");
 }
 
 #[tokio::test(flavor = "multi_thread")]

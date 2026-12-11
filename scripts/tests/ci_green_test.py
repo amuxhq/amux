@@ -65,6 +65,13 @@ class Green(unittest.TestCase):
             self.assertIn(name, named)
 
 
+class Vouching(unittest.TestCase):
+    def test_only_a_version_bump_is_vouched_for(self):
+        self.assertTrue(ci_green.only_versions([]))
+        self.assertTrue(ci_green.only_versions(["apps/apple/version.bzl", "apps/android/app/version.bzl"]))
+        self.assertFalse(ci_green.only_versions(["apps/apple/version.bzl", "crates/node/src/lib.rs"]))
+
+
 class Plan(unittest.TestCase):
     def test_a_scheduled_run_of_a_judged_commit_runs_nothing(self):
         outputs, why = ci_green.plan("schedule", {}, True, ["v0.10.7"])
@@ -92,7 +99,8 @@ class Plan(unittest.TestCase):
         with self.assertRaises(SystemExit):
             ci_green.plan("workflow_dispatch", {"jobs": "linux,windows", "publish_nightly": "true"}, False, [])
         with self.assertRaises(SystemExit):
-            ci_green.plan("workflow_dispatch", {"version": "0.11"}, False, [])
+            ci_green.plan("workflow_dispatch", {"version": "0.11", "publish_nightly": "true"}, False, [])
+        ci_green.plan("workflow_dispatch", {"version": "0.11"}, False, [])
 
     def test_a_push_has_no_full_run(self):
         with self.assertRaises(SystemExit):

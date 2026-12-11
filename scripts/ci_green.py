@@ -42,6 +42,12 @@ PUBLISH_NEEDS = ["linux", "windows", "macos-tests", "macos-journeys", "mac-app"]
 # The runs a scheduled run counts as having judged its commit already.
 FULL_EVENTS = {"schedule", "workflow_dispatch"}
 TAG_PATTERNS = ["v[0-9]*", "nightly-v[0-9]*"]
+# What the phone apps' releases commit, their version numbers alone: a run
+# that passed the commit before such a commit vouches for it too, so cutting
+# one app doesn't hold up the next release.
+VERSION_FILES = {"apps/apple/version.bzl", "apps/android/app/version.bzl"}
+# How far back a release looks for that run.
+ANCESTORS = 20
 
 
 def git(*args: str) -> str:
@@ -89,6 +95,23 @@ def shortfall(runs: list[tuple[str, dict[str, str]]], wanted: list[str]) -> str:
     return "its nearest run did not pass " + ", ".join(missing)
 
 
+def only_versions(changed: list[str]) -> bool:
+    return set(changed) <= VERSION_FILES
+
+
+def vouching(sha: str) -> list[str]:
+    """`sha` and the commits behind it, first parents first, for as long as
+    every change since is a version number."""
+    commits = git("rev-list", "--first-parent", f"--max-count={ANCESTORS}", sha).split()
+    vouching = []
+    for commit in commits:
+        changed = git("diff", "--name-only", commit, sha).split()
+        if not only_versions(changed):
+            break
+        vouching.append(commit)
+    return vouching
+
+
 def covered(rev: str, wanted: list[str]) -> int:
     unknown = [key for key in wanted if key not in JOBS]
     if unknown or not wanted:
@@ -97,14 +120,19 @@ def covered(rev: str, wanted: list[str]) -> int:
     sha = git("rev-parse", f"{rev}^{{commit}}").strip()
     names = ", ".join(JOBS[key] for key in wanted)
     how = "Run CI's full run on main (`gh workflow run ci.yml --ref main`), wait for it to pass, and try again."
-    try:
-        runs = runs_at(sha)
-    except (subprocess.CalledProcessError, OSError, ValueError) as error:
-        print(f"ci_green: could not ask GitHub about CI's runs at {sha[:12]} ({error}). {how}", file=sys.stderr)
-        return 1
-    if green(runs, wanted):
-        print(f"ci_green: one CI run at {sha[:12]} passed {names}")
-        return 0
+    runs: list[tuple[str, dict[str, str]]] = []
+    for commit in vouching(sha):
+        try:
+            at = runs_at(commit)
+        except (subprocess.CalledProcessError, OSError, ValueError) as error:
+            print(f"ci_green: could not ask GitHub about CI's runs at {commit[:12]} ({error}). {how}", file=sys.stderr)
+            return 1
+        if green(at, wanted):
+            since = "" if commit == sha else f", and only version numbers changed since, up to {sha[:12]}"
+            print(f"ci_green: one CI run at {commit[:12]} passed {names}{since}")
+            return 0
+        if commit == sha:
+            runs = at
     print(f"ci_green: no CI run at {sha[:12]} passed every one of {names}: {shortfall(runs, wanted)}. {how}", file=sys.stderr)
     return 1
 
@@ -145,7 +173,7 @@ def plan(event: str, inputs: dict[str, str], already_green: bool, tags: list[str
     else:
         raise SystemExit(f"ci_green plan: the full run is the schedule's or a dispatch's, not {event!r}'s")
     version = inputs.get("version", "").strip().removeprefix("v") or next_version(tags)
-    if not version_of(f"v{version}"):
+    if publish and not version_of(f"v{version}"):
         raise SystemExit(f"ci_green plan: {version!r} is not a plain version (MAJOR.MINOR.PATCH)")
     outputs = {key: "true" if key in run else "false" for key in JOBS}
     outputs["publish"] = "true" if publish else "false"

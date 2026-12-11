@@ -1567,6 +1567,9 @@ impl Rows<'_> {
         self.conn
             .prepare_cached("DELETE FROM hosts WHERE host_id = ?1")?
             .execute(params![host])?;
+        self.conn
+            .prepare_cached("DELETE FROM host_providers WHERE host_id = ?1")?
+            .execute(params![host])?;
         Ok(())
     }
 

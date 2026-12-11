@@ -38,6 +38,7 @@ snapshot WORKING queue=[] working_on=- at=2563 conversation=ses_e059cbffeffemYAW
 item message:1 message final at=2558 text="one" turn=1
 snapshot said "one"
 snapshot IDLE queue=[] working_on=- at=2563 conversation=ses_e059cbffeffemYAWJBXwlZylHW model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12897/200000 plan=?
+usage at=2563 account=? spent opencode/deepseek-v4.1-flash-free in=11105 read=1792 write=0 out=3 thought=0 worked=1562ms
 turn 1 ended completed at=2563 started=1001 opened_by=[prompt:70312d32] steers=[] answer=[message:1]
 report 1
 ## 18 recorded 17: provider_exit Some(0)

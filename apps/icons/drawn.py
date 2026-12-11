@@ -127,6 +127,9 @@ CLOUD = (
 
 PAGE = rrect(5, 3, 14, 18, 3.5)
 
+# Three bars of no particular trend: rising ones read as signal strength.
+BARS = rrect(3.5, 12.25, 3.5, 7.75, 1.75) + rrect(10.25, 4, 3.5, 16, 1.75) + rrect(17, 8.75, 3.5, 11.25, 1.75)
+
 ICONS = {
     # Where you are: the rail and the tab bar.
     "home": {
@@ -148,6 +151,10 @@ ICONS = {
             ("k", PHONE_SMALL, GAP),
             ("sf", PHONE_SMALL),
         ],
+    },
+    "usage": {
+        "outline": [("s", BARS)],
+        "solid": [("sf", BARS)],
     },
     "settings": {
         "outline": [

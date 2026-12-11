@@ -8,7 +8,7 @@
      2 prompt:fd78ac00a1c3482c90eb15aa80559e15 Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3329), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })
      3 msg_032e8c461e12f0ef016b113814259c87d2bb1820bcfb3c36e9 Prose { text: [Text("pong")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 17447, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings
   model* gpt-6.2-sol "GPT-6.2-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low

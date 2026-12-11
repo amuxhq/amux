@@ -64,19 +64,7 @@ final class FleetWordsTests: XCTestCase {
         XCTAssertEqual(said(.lastSaid("Done: the tests pass.")), "Done: the tests pass.")
     }
 
-    func testTheOverviewWordsUsageAndChanges() {
-        let near = UsageWindowView(
-            label: .weekly(model: "Fable"),
-            usedPercent: 83.6,
-            resetsAtMs: nowMs + 4 * 86_400_000,
-            state: .nearLimit)
-        XCTAssertEqual(ChatWords.usageLabel(near.label), "Fable weekly limit")
-        XCTAssertEqual(ChatWords.used(near), "84% used")
-        XCTAssertEqual(
-            ChatWords.usageDetail(near, now: now),
-            "near · resets \(now.addingTimeInterval(4 * 86_400).formatted(.dateTime.weekday(.abbreviated)))")
-        let unknown = UsageWindowView(label: .fiveHour, usedPercent: 10, resetsAtMs: nil, state: .unspecified)
-        XCTAssertNil(ChatWords.usageDetail(unknown, now: now))
+    func testTheOverviewWordsChanges() {
         var changes = Changes(base: "main", totals: ChangeTotals(files: 6, added: 120, removed: 30), folders: [])
         XCTAssertEqual(ChatWords.changes(changes), "Since main · 6 files")
         changes.base = nil

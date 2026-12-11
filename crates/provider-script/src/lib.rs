@@ -117,6 +117,9 @@ pub struct Script {
     /// initialize answer names no account, Codex's `account/read` none.
     #[serde(default)]
     pub signed_out: bool,
+    /// The account the provider is signed in to, and what it says of it.
+    #[serde(default)]
+    pub account: Account,
     /// Codex asked to finish (the end of its input, or SIGTERM) takes this
     /// many milliseconds to exit once its running turn has ended, still
     /// holding its thread, as a real server can take seconds. None by
@@ -319,7 +322,8 @@ pub enum Step {
     /// Exit the provider process with this code, mid-turn or not.
     Exit { code: i32 },
     /// The account's usage limits as the provider reports them
-    /// (Claude, Codex).
+    /// (Claude, Codex). One reached fails the turn where its steps end, as
+    /// Claude's does.
     Usage(Usage),
     /// The provider's credential is refused, and the turn fails on it:
     /// Claude says so in an error message, without retrying, and
@@ -658,6 +662,52 @@ impl QuestionOption {
             QuestionOption::Label(_) => None,
         }
     }
+}
+
+/// A provider's account: what it says when asked with no turn running, and
+/// what each completed turn spends of it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Account {
+    /// The fake's own when unset.
+    pub email: Option<String>,
+    /// Every window, as the provider lists them when asked; none, and the
+    /// account has no limits to list.
+    pub limits: Vec<ListedWindow>,
+    /// The ids of the resets it was given (Codex). Redeeming one empties
+    /// every window; what was redeemed is kept beside the script, for the
+    /// fakes started with it since.
+    pub resets: Vec<String>,
+    /// What each completed turn spends; unset, next to nothing.
+    pub tokens: Option<TurnTokens>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListedWindow {
+    /// `five_hour` or `seven_day`.
+    pub name: String,
+    /// The model or group of models it counts; every one when unset.
+    #[serde(default)]
+    pub scope: Option<String>,
+    pub used_percent: f64,
+    /// When it resets, in seconds from now; unset, it has not started.
+    #[serde(default)]
+    pub resets_in_s: Option<i64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TurnTokens {
+    /// Neither read from the cache nor written to it.
+    pub input: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    /// Thinking included.
+    pub output: u64,
+    pub thinking: u64,
+    /// What the provider says it cost, in dollars (Claude).
+    pub cost: f64,
 }
 
 /// Usage limits, as both providers report them.

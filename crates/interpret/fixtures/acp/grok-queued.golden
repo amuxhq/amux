@@ -48,6 +48,7 @@ snapshot WORKING queue=[] working_on=- at=2275 conversation=01a1fa62-7550-7093-9
 item message:1 message final at=2253 text="one" turn=1
 snapshot said "one"
 snapshot IDLE queue=[] working_on=- at=2348 conversation=01a1fa62-7550-7093-9d32-6aa80fa08d46 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20858/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
+usage at=2348 account=? worked=1995ms
 turn 1 ended completed at=2348 started=353 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 report 1
 ## 86 recorded 85: input p1-4
@@ -62,6 +63,7 @@ item message:2 message open at=4188 text="two" turn=2
 item message:2 message final at=4188 text="two" turn=2
 snapshot said "two"
 snapshot IDLE queue=[] working_on=- at=4264 conversation=01a1fa62-7550-7093-9d32-6aa80fa08d46 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21043/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
+usage at=4264 account=? worked=1911ms
 turn 2 ended completed at=4264 started=2353 opened_by=[prompt:70312d34] steers=[] answer=[message:2]
 report 2
 ## 122 recorded 121: provider_exit Some(0)

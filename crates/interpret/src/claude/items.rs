@@ -14,11 +14,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wire::{
     AskClosed, Attachment, BackgroundJob, Boundary, BoundaryKind, ClaudeAsk, ClaudeGrant,
-    ClaudeItem, ClaudeToolCall, ClaudeToolInput, ClaudeUsage, ContextMeter, DecisionOutcome,
-    EditInput, Envelope, IncarnationEnd, Limit, NotebookCell, NotebookEditMode, OfferedCommand,
-    OfferedModel, OfferedPermission, PatchHunk, Question, QuestionAsk, QuestionOption, Replacement,
+    ClaudeItem, ClaudeToolCall, ClaudeToolInput, ContextMeter, DecisionOutcome, EditInput,
+    Envelope, IncarnationEnd, NotebookCell, NotebookEditMode, OfferedCommand, OfferedModel,
+    OfferedPermission, PatchHunk, Question, QuestionAsk, QuestionOption, Replacement,
     ScopeDestination, ShellInput, TaskList, TaskListEntry, TaskListStatus, ToolClass, ToolDecision,
-    ToolServer, ToolServerStatus, ToolState, UsageState, claude_item, claude_tool_input,
+    ToolServer, ToolServerStatus, ToolState, claude_item, claude_tool_input,
 };
 
 use crate::ask_item::AnswerNote;
@@ -490,38 +490,6 @@ fn describe_input(input: &ClaudeToolInput) -> String {
 pub(crate) struct BackgroundInput {
     #[serde(default)]
     pub run_in_background: bool,
-}
-
-/// Which limit a usage window Claude names is: five-hour, weekly, or weekly
-/// for one model, named as Claude's own labels name it. None for a window
-/// amux does not recognise.
-pub(crate) fn claude_limit(name: &str) -> Option<(Limit, Option<&'static str>)> {
-    Some(match name {
-        "five_hour" => (Limit::FiveHour, None),
-        "seven_day" => (Limit::Weekly, None),
-        "seven_day_opus" => (Limit::Weekly, Some("Opus")),
-        "seven_day_sonnet" => (Limit::Weekly, Some("Sonnet")),
-        "seven_day_overage_included" => (Limit::Weekly, Some("Fable")),
-        _ => return None,
-    })
-}
-
-/// Claude's usage as goldens print it: the overall state, then each window
-/// as its limit (Claude's own name when unrecognised), use and state.
-pub(crate) fn describe_claude_usage(usage: &ClaudeUsage) -> String {
-    if usage.state() == UsageState::Unspecified && usage.windows.is_empty() {
-        return "?".into();
-    }
-    let mut text = crate::shared::describe_usage_state(usage.state).to_owned();
-    for window in &usage.windows {
-        text.push_str(&crate::shared::describe_usage_window(
-            window.limit(),
-            window.model.as_deref(),
-            || format!("{}?", window.provider_name),
-            window.meter,
-        ));
-    }
-    text
 }
 
 /// What a call that started a background job ran: Bash's command, or the
@@ -1454,28 +1422,6 @@ pub(crate) fn offered_commands(commands: &[SlashCommand]) -> Vec<OfferedCommand>
         .collect()
 }
 
-/// A Claude model id read as a name when no offered model names it:
-/// "claude-opus-4-1-20250805" reads "Opus 4.1" and "claude-opus-5[1m]"
-/// reads "Opus 5": the family prefix, a trailing date and a bracketed
-/// variant go. An id of no recognisable shape stays as it is.
-pub(crate) fn tidy_model(id: &str) -> String {
-    let base = match id.split_once('[') {
-        Some((base, _)) if id.ends_with(']') && !base.is_empty() => base,
-        _ => id,
-    };
-    let mut parts: Vec<&str> = base.split('-').filter(|part| !part.is_empty()).collect();
-    if parts
-        .last()
-        .is_some_and(|last| last.len() == 8 && last.chars().all(|c| c.is_ascii_digit()))
-    {
-        parts.pop();
-    }
-    if parts.first() == Some(&"claude") {
-        parts.remove(0);
-    }
-    crate::shared::tidy_model_parts(id, Vec::new(), &parts)
-}
-
 /// Tool-server health with amux's own server listed as off: where an
 /// organization manages Claude's MCP servers, Claude takes none added on
 /// its command line, so the agent launched it without amux's, and the
@@ -1893,7 +1839,6 @@ pub(crate) fn describe_item(body: &[u8]) -> ItemView {
 pub(crate) fn describe_snapshot(envelope: &wire::Snapshot) -> SnapshotView {
     let snapshot = wire::ClaudeSnapshot::decode(envelope.body.as_slice()).unwrap_or_default();
     let context = envelope.context.unwrap_or_default();
-    let usage = snapshot.usage.unwrap_or_default();
     let servers = &envelope.tool_servers;
     SnapshotView {
         asks: snapshot
@@ -1902,7 +1847,7 @@ pub(crate) fn describe_snapshot(envelope: &wire::Snapshot) -> SnapshotView {
             .map(|ask| (ask.key.clone(), ask.item_key.clone()))
             .collect(),
         text: format!(
-            "asks=[{}] context={} tasks={} active=[{}] usage={} servers={}",
+            "asks=[{}] context={} tasks={} active=[{}] servers={}",
             describe_asks(&snapshot.asks),
             if context.known {
                 format!(
@@ -1922,7 +1867,6 @@ pub(crate) fn describe_snapshot(envelope: &wire::Snapshot) -> SnapshotView {
                 .map(|task| task.task_id.clone())
                 .collect::<Vec<_>>()
                 .join(","),
-            describe_claude_usage(&usage),
             crate::shared::describe_servers(servers),
         ),
     }
@@ -1931,15 +1875,6 @@ pub(crate) fn describe_snapshot(envelope: &wire::Snapshot) -> SnapshotView {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn claude_ids_tidy_into_names() {
-        let claude = tidy_model;
-        assert_eq!(claude("claude-opus-4-1-20250805"), "Opus 4.1");
-        assert_eq!(claude("claude-opus-5[1m]"), "Opus 5");
-        assert_eq!(claude("claude-haiku-4-5-20251001"), "Haiku 4.5");
-        assert_eq!(claude("opus"), "Opus");
-    }
 
     /// Claude's command line takes the last of a repeated flag, and amux
     /// appends the effective model after any the person passed: the model

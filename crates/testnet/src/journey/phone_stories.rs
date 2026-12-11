@@ -1229,14 +1229,14 @@ fn send_while_away<D: Driver>(journey: &mut D) -> Proved {
     ])
 }
 
-const LIMIT: &str = "5-hour limit reached · resets ";
+const LIMIT: &str = "Usage limit reached · resets ";
 const SIGN_IN: &str = "Run claude and sign in with /login on desk.";
 const RETRY: &str = "Signed in elsewhere? Send a message to try again.";
 
 fn composer_limits<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     pair_by_code(journey, "desk")?;
-    // At a usage limit the composer names the window and when it resets
+    // Stopped at a usage limit, the composer says so and when it resets
     // where the next message is typed, and sending still works. The reset
     // is a time of day, so the field is masked and its words checked here.
     let limit_named = |drawn: &Drawn| drawn.label("chat.field").starts_with(LIMIT);
@@ -1295,7 +1295,7 @@ fn composer_limits<D: Driver>(journey: &mut D) -> Proved {
     )?;
     reflected_once(&retried, "Try them again.")?;
     Ok(vec![
-        "at its usage limit the strip over the composer named the 5-hour window and when it resets".to_owned(),
+        "stopped at its usage limit the chat's composer said so and when it resets".to_owned(),
         "a prompt still went past the limit and was answered; the desk holds it once".to_owned(),
         control,
         "refused its credential, Claude's chat put a sign-in notice over a composer that still sends, naming desk to sign in on".to_owned(),

@@ -285,7 +285,6 @@ data class ChatScreenState(
             return hasTasks ||
                 ov.jobs.isNotEmpty() ||
                 ov.failedServers.isNotEmpty() ||
-                ov.usageNearLimit != null ||
                 (ov.changes?.totals?.files ?: 0u) > 0u
         }
 }

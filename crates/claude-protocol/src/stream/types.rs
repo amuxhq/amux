@@ -408,6 +408,24 @@ pub struct CacheCreation {
 #[serde(rename_all = "camelCase")]
 pub struct ModelUsage {
     pub context_window: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<u64>,
+    /// The model's thinking included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read_input_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_creation_input_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_tokens: Option<u64>,
+    /// What the tokens cost at API prices.
+    #[serde(rename = "costUSD", default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    /// Anthropic's id for the model, whatever name the backend it ran on
+    /// has for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canonical_model: Option<String>,
     #[serde(flatten)]
     pub extensions: Extensions,
 }

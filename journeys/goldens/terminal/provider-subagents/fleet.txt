@@ -1,5 +1,5 @@
 
-  amux                                                                               2 working · 1 needs you
+  amux                                                                       usage · 2 working · 1 needs you
 
   + New Agent
 

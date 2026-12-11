@@ -44,6 +44,7 @@ item message:1 message open at=3350 text="pong" turn=1
 item message:1 message final at=3350 text="pong" turn=1
 snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=3372 conversation=76093fea-1d2c-4773-99cc-be04c1b92a15 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8934/1048576 plan=?
+usage at=3372 account=? spent gemini-3.8-flash in=8933 read=0 write=0 out=1 thought=0 worked=2118ms
 turn 1 ended completed at=3372 started=1254 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 report 1
 ## 32 recorded 31: provider_exit Some(0)

@@ -10,4 +10,5 @@ mod goldens;
 mod reviews;
 mod runs;
 mod subagents;
+mod usage;
 mod views;

@@ -44,6 +44,7 @@ snapshot WORKING queue=[] working_on=- at=2627 conversation=ses_e059de0ebffejHqM
 ## 19 recorded 18: fact Rpc "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
 item thought:1 thought final at=2608 text="The user asks for a 500-word story about a lighthouse" turn=1
 snapshot IDLE queue=[] working_on=- at=2627 conversation=ses_e059de0ebffejHqMn8Dm4S8VzA model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=0/200000 plan=?
+usage at=2627 account=? worked=1557ms
 turn 1 ended interrupted at=2627 started=1070 opened_by=[prompt:70312d32] steers=[] answer=[]
 report 1
 ## 21 recorded 20: input p1-4
@@ -133,6 +134,7 @@ snapshot WORKING queue=[] working_on=- at=6290 conversation=ses_e059de0ebffejHqM
 item message:3 message final at=6252 text="after" turn=2
 snapshot said "after"
 snapshot IDLE queue=[] working_on=- at=6290 conversation=ses_e059de0ebffejHqMn8Dm4S8VzA model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12914/200000 plan=?
+usage at=6290 account=? spent opencode/deepseek-v4.1-flash-free in=12914 read=0 write=0 out=141 thought=138 worked=1660ms
 turn 2 ended completed at=6290 started=4630 opened_by=[prompt:70312d34] steers=[] answer=[message:3]
 report 2
 ## 92 recorded 91: provider_exit Some(0)

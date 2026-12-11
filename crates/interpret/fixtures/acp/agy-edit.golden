@@ -73,6 +73,7 @@ append message:1 " with \"goodbye\"."
 item message:1 message final at=8589 text="I have updated [greeting.txt](file://<MACHINE_PATH>dwxmhx0jlclw1xh3hr7zsw0000gn/T/acp-live-agy-edit-Pj94Ck/project/greeting.txt#L1), replacing the word \"hello\" with \"goodbye\"." turn=1
 snapshot said "I have updated greeting.txt, replacing the word \"hello\" with \"goodbye\"."
 snapshot IDLE queue=[] working_on=- at=9104 conversation=133c530a-fa15-4e94-9eae-990d725a70d6 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9538/1048576 plan=?
+usage at=9104 account=? spent gemini-3.8-flash in=13533 read=13987 write=0 out=229 thought=0 worked=7797ms
 turn 1 ended completed at=9104 started=1307 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 report 1
 ## 59 recorded 58: provider_exit Some(0)

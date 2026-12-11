@@ -12,7 +12,7 @@
      2 a2aa07cb-349f-4b1b-8c05-60b020327e48 Prompt { text: [Text("Count from 1 to 1000, one number per line, in plain text.")], steered: false }
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1125), outcome: Stopped, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 msg_011CgZmkagb7rZ4MepkBHZSx:0 Thinking { text: "", open: false, duration_ms: Some(1089) }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 20368, window_tokens: None, percent: None, near_full: false }) sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]

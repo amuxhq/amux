@@ -1,27 +1,28 @@
 ## 0 initial
 snapshot capabilities stops_job resumable sends_now images passes_unknown_commands forks
-snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 2 recorded 1: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
 effect catalogue 91498aca models=[opus{low/medium/high/xhigh/max},*fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto] modes=[default,plan{plans holds after=acceptEdits else=default}]
 snapshot catalogue 91498aca
-snapshot IDLE queue=[] working_on=- at=1793423387987 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1793423387987 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
+usage at=1793423387987 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>"
 ## 4 recorded 3: input 0xae1326f84a0640d5b7eea1b1051b94cc
 effect reply 0xae1326f84a0640d5b7eea1b1051b94cc accepted
 effect user ae1326f8-4a06-40d5-b7ee-a1b1051b94cc "Remember the word ALBATROSS. Reply with exactly REMEMBERED."
 item boundary:1 boundary final at=1793423388033 text="" BOUNDARY_KIND_STARTED
 item ae1326f8-4a06-40d5-b7ee-a1b1051b94cc prompt final input=0xae1326f84a0640d5b7eea1b1051b94cc at=1793423388033 text="Remember the word ALBATROSS. Reply with exactly REMEMBERED." turn=1
-snapshot WORKING queue=[] working_on=- at=1793423388033 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot WORKING queue=[] working_on=- at=1793423388033 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 turn 1 open at=1793423388033 opened_by=[ae1326f8-4a06-40d5-b7ee-a1b1051b94cc]
 ## 6 recorded 5: fact Stream type=control_response
 snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
-snapshot WORKING queue=[] working_on=- at=1793423388185 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot WORKING queue=[] working_on=- at=1793423388185 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=ceccff72-bb05-4391-91c6-ef98dca77ee8
 item boundary:1 boundary final at=1793423388237 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
-snapshot WORKING queue=[] working_on=- at=1793423388237 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793423388237 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 17 recorded 16: fact Stream type=stream_event uuid=125beb22-542f-4135-9b70-37418ec8a0bd
-snapshot WORKING queue=[] working_on=- at=1793423389066 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20377/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793423389066 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20377/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 18 recorded 17: fact Stream type=stream_event uuid=4f6f1ad4-6149-42cc-bafc-85e6fd24350f
 item msg_011CgZjmtwyXKTe3vuhhfGkb:0 message open at=1793423389066 text="" turn=1
 ## 19 recorded 18: fact Stream type=stream_event uuid=301d9824-397f-4ad4-86e9-837487e926f4
@@ -30,18 +31,17 @@ append msg_011CgZjmtwyXKTe3vuhhfGkb:0 "RE"
 append msg_011CgZjmtwyXKTe3vuhhfGkb:0 "MEMBERED"
 ## 23 recorded 22: fact Stream type=assistant uuid=2d04f612-6ae2-4596-a448-ce03f16d4548
 item msg_011CgZjmtwyXKTe3vuhhfGkb:0 message final at=1793423389066 text="REMEMBERED" turn=1
-## 29 recorded 28: fact Stream type=rate_limit_event uuid=364ac5d8-7d94-42f0-89d7-c2ccc06a1f66
-snapshot WORKING queue=[] working_on=- at=1793423389315 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20377/? tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 31 recorded 30: fact Stream type=result subtype=success uuid=a20e241b-8e66-489b-a946-01156ca523c2
 snapshot said "REMEMBERED"
-snapshot IDLE queue=[] working_on=- at=1793423389319 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20377/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1793423389319 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20377/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+usage at=1793423389319 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=2 read=12932 write=7443 out=9 thought=0 cost=1623u$ worked=1097ms
 turn 1 ended completed at=1793423389319 started=1793423388033 opened_by=[ae1326f8-4a06-40d5-b7ee-a1b1051b94cc] steers=[] answer=[msg_011CgZjmtwyXKTe3vuhhfGkb:0] measured=1097
 report 1
 ## 35 recorded 34: input 0x97894390abd44c99aa9435d3d48b5eb4
 effect reply 0x97894390abd44c99aa9435d3d48b5eb4 accepted
 effect user 97894390-abd4-4c99-aa94-35d3d48b5eb4 "What word did I ask you to remember? Reply with just that word."
 item 97894390-abd4-4c99-aa94-35d3d48b5eb4 prompt final input=0x97894390abd44c99aa9435d3d48b5eb4 at=1793423389377 text="What word did I ask you to remember? Reply with just that word." turn=2
-snapshot WORKING queue=[] working_on=- at=1793423389377 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20377/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793423389377 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20377/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1793423389377 opened_by=[97894390-abd4-4c99-aa94-35d3d48b5eb4]
 ## 46 recorded 45: fact Stream type=stream_event uuid=0bfbebdd-4d06-4ce8-a633-69bf322657a1
 item msg_011CgZjmyquamX6y33Nh1GsU:0 message open at=1793423390212 text="" turn=2
@@ -51,6 +51,7 @@ append msg_011CgZjmyquamX6y33Nh1GsU:0 "ALBATROSS"
 item msg_011CgZjmyquamX6y33Nh1GsU:0 message final at=1793423390212 text="ALBATROSS" turn=2
 ## 56 recorded 55: fact Stream type=result subtype=success uuid=e75d30cc-5885-4f95-9552-ed156b05b277
 snapshot said "ALBATROSS"
-snapshot IDLE queue=[] working_on=- at=1793423390430 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20431/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1793423390430 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20431/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+usage at=1793423390430 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=2 read=15994 write=4435 out=9 thought=0 cost=1052u$ worked=1050ms
 turn 2 ended completed at=1793423390430 started=1793423389377 opened_by=[97894390-abd4-4c99-aa94-35d3d48b5eb4] steers=[] answer=[msg_011CgZjmyquamX6y33Nh1GsU:0] measured=1050
 report 2

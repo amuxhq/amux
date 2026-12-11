@@ -1,6 +1,6 @@
 ## 0 initial
 snapshot capabilities stops_job resumable sends_now images forks
-snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? usage=? servers=[]
+snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? servers=[]
 ## 1 fact {"channel":"rpc","json":{"id":"agent-thread","result":{"approvalPolicy":"on-request","model":"gpt-6-astra","reasoningEffort":"medium","sandbox":{"type":"workspaceWrite"},"thread":{"cliVersion":"0.160.0","id":"t1","turns":[]}}}}
 effect session "t1"
 effect write "{\"id\":\"amux-name-1\",\"method\":\"thread/name/set\",\"params\":{\"name\":\"quiet-otter\",\"threadId\":\"t1\"}}"
@@ -8,7 +8,7 @@ effect write "{\"id\":\"amux-models-1\",\"method\":\"model/list\",\"params\":{}}
 effect write "{\"id\":\"amux-skills\",\"method\":\"skills/list\",\"params\":{}}"
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=gpt-6-astra effort=medium permission=default mode=?
-snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-6 Astra" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-6 Astra" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[]
 ## 2 fact {"channel":"rpc","json":{"id":"amux-name-1","result":{}}}
 ## 3 fact {"channel":"rpc","json":{"method":"thread/name/updated","params":{"threadId":"t1","threadName":"quiet-otter"}}}
 ## 4 rename {"name":"loud-heron"}

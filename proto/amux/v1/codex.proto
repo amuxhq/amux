@@ -179,24 +179,8 @@ message CodexSnapshot {
   // Codex's own approval policy, absent until Codex says. With no named
   // permission, a client reads the settings as custom.
   optional string approval_policy = 2;
-  CodexUsage usage = 3;
   // Plan steps with status.
-  TaskList plan = 4;
-}
-
-// Codex's usage limits.
-message CodexUsage {
-  UsageState state = 1;
-  repeated CodexUsageWindow windows = 2;
-  optional string credits = 3;
-}
-
-message CodexUsageWindow {
-  // Named from the window's length.
-  Limit limit = 1;
-  // The only description Codex gives of a window.
-  uint32 window_minutes = 2;
-  UsageMeter meter = 3;
+  TaskList plan = 3;
 }
 
 message CodexAsk {

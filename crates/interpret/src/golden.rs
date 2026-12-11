@@ -2182,6 +2182,9 @@ fn render_frame<'a, I: Interpreter>(
                 .join(",")
         );
     }
+    if let Some(usage) = &step.usage {
+        let _ = writeln!(out, "{}", crate::usage::describe(usage));
+    }
     for turn in &step.turns {
         let _ = writeln!(out, "{}", render_turn(turn));
     }

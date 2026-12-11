@@ -19,13 +19,13 @@
 
 
 
-
     Rewrite the pricing page's FAQ.                                                                  hh:mm
 
 
-    Worked for <t>
+    Failed after <t> ›
 
     The FAQ is rewritten.
+    You've hit your session limit
 
   Report a problem · 1 mark ────────────────────────────────────────────────────────────────────────────────
 

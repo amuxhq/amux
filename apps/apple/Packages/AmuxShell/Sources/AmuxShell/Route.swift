@@ -46,6 +46,9 @@ public enum Route: Hashable, Sendable {
     /// The agents the person has closed, behind the row at the foot of
     /// the list.
     case closed
+    /// What is left of the provider accounts and what the agents used; of
+    /// one account, by its key, or of them all.
+    case usage([UInt8]?)
     /// Subscribing, pushed onto whichever stack asked for it. The Agents list
     /// and the settings sheet both offer it, so where it was opened from is a
     /// fact about the push rather than about the screen — and it is what the
@@ -62,7 +65,7 @@ public enum Route: Hashable, Sendable {
     /// its tab with it, so the tab bar always agrees with what is on screen.
     public var tab: Tab {
         switch self {
-        case .conversation, .changes, .file, .browser, .closed: .agents
+        case .conversation, .changes, .file, .browser, .closed, .usage: .agents
         case .host: .hosts
         case .paywall(let from): from
         }
@@ -78,6 +81,7 @@ public enum Route: Hashable, Sendable {
         case .browser: "browser"
         case .host: "host"
         case .closed: "settled"
+        case .usage: "usage"
         case .paywall: "paywall"
         }
     }

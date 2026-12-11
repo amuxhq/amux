@@ -5,6 +5,7 @@ import sh.amux.appvalues.AccountRequest
 import sh.amux.appvalues.ActOutcome
 import sh.amux.appvalues.ActResult
 import sh.amux.wire.AgentNameProblem
+import sh.amux.uiview.ActivityView
 import sh.amux.uiview.AskDraft
 import sh.amux.uiview.AskEvent
 import sh.amux.uiview.AskSpec
@@ -37,6 +38,7 @@ import sh.amux.appvalues.PreviewProxy
 import sh.amux.appvalues.ProfileView
 import sh.amux.appvalues.PurchaseSource
 import sh.amux.appvalues.ReportSent
+import sh.amux.uiview.ResetRedeemed
 import sh.amux.appvalues.ReviewOutcome
 import sh.amux.uiview.ReviewPage
 import sh.amux.appvalues.Roster
@@ -245,6 +247,18 @@ object Bridge {
 
     internal fun expectPairingWindow(result: ActResult): Result<PairingWindowView> = when (result) {
         is ActResult.PairingWindow -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectActivity(result: ActResult): Result<ActivityView> = when (result) {
+        is ActResult.Activity -> Result.success(result.v1)
+        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
+        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
+    }
+
+    internal fun expectResetRedeemed(result: ActResult): Result<ResetRedeemed> = when (result) {
+        is ActResult.ResetRedeemed -> Result.success(result.v1)
         is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }

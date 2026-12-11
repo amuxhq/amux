@@ -15,6 +15,7 @@ pub mod review;
 mod session;
 mod start;
 pub mod trace;
+mod usage;
 
 use std::io;
 use std::path::Path;

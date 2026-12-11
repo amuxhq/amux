@@ -21,6 +21,7 @@ use ui_view::family_header;
 use wire::{Agent, AgentRef, Attachment};
 
 mod desk;
+mod usage;
 pub use desk::DeskConfig;
 
 use crate::chat::layout::CAP;
@@ -402,6 +403,8 @@ pub enum AppEvent {
     },
     /// Onboarding's and the settings screen's calls came back.
     Desk(desk::DeskEvent),
+    /// The Usage screen's questions came back.
+    Usage(usage::UsageEvent),
     /// What a host offers for a provider, for a new agent there.
     HostOffer {
         host: Vec<u8>,
@@ -495,6 +498,8 @@ pub struct App {
     home_held: Option<i64>,
     /// Onboarding and settings, when the installation is served.
     desk: Option<desk::Desk>,
+    /// The Usage screen, while it is open over home.
+    usage: Option<usage::UsagePage>,
     /// When the person last pressed, clicked, scrolled or pasted, which an
     /// update waits on: see [`App::restart_at`].
     last_input: Instant,
@@ -601,6 +606,7 @@ impl App {
             offers_asked: HashSet::new(),
             servers_told: tool_servers::Told::default(),
             desk: None,
+            usage: None,
             last_input: Instant::now(),
             not_an_update: None,
             events,
@@ -703,6 +709,9 @@ impl App {
         }
         if let Some(renew) = self.desk_next_tick() {
             at(renew);
+        }
+        if let Some(read) = self.usage_next_tick() {
+            at(read);
         }
         // Code drawn before it was coloured as far as it will be (a grammar
         // still building, a streaming block's lines not yet passed over) is
@@ -859,6 +868,7 @@ impl App {
                     .delete_previewed(&agent, preview.as_ref().map(Option::as_ref));
             }
             AppEvent::Desk(event) => self.desk_event(event),
+            AppEvent::Usage(event) => self.usage_event(event),
             AppEvent::Restore {
                 agent_id,
                 text,
@@ -1248,6 +1258,9 @@ impl App {
         if self.desk_open() {
             return self.desk_field_text().unwrap_or(false);
         }
+        if self.usage.is_some() {
+            return false;
+        }
         match &self.chat {
             Some(chat) => {
                 let state = chat.session.state();
@@ -1284,6 +1297,9 @@ impl App {
                     self.desk_paste(&text);
                     return Flow::Continue;
                 }
+                if self.usage.is_some() {
+                    return Flow::Continue;
+                }
                 match &mut self.chat {
                     Some(chat) => {
                         let state = chat.session.state();
@@ -1308,6 +1324,10 @@ impl App {
                 }
                 if self.desk_open() {
                     self.desk_mouse(mouse);
+                    return Flow::Continue;
+                }
+                if self.usage.is_some() {
+                    self.usage_mouse(mouse);
                     return Flow::Continue;
                 }
                 let theme = self.theme();
@@ -1379,11 +1399,16 @@ impl App {
             return Flow::Continue;
         }
         self.quit_armed = None;
-        // Onboarding and settings have every other key: they are whole
-        // screens of their own, with no chat under them.
+        // Onboarding, settings and usage have every other key: they are
+        // whole screens of their own, with no chat under them.
         if self.desk_open() {
             self.leader_pending = false;
             self.desk_key(key);
+            return Flow::Continue;
+        }
+        if self.usage.is_some() {
+            self.leader_pending = false;
+            self.usage_key(key);
             return Flow::Continue;
         }
         if key.code == KeyCode::Char(self.config.leader) && ctrl {
@@ -1424,6 +1449,10 @@ impl App {
             KeyCode::Char(crate::home::SETTINGS_KEY) => {
                 drop(state);
                 self.open_settings();
+            }
+            KeyCode::Char(crate::usage_screen::USAGE_KEY) => {
+                drop(state);
+                self.open_usage();
             }
             KeyCode::Char('d') => return Flow::Quit,
             KeyCode::Char('o') if ctrl_held(&key) => chat.view.pane_toggle_key(),
@@ -1750,6 +1779,7 @@ impl App {
             FleetEffect::Quit => return Some(Flow::Quit),
             FleetEffect::Help => self.help = true,
             FleetEffect::Settings => self.open_settings(),
+            FleetEffect::Usage => self.open_usage(),
             FleetEffect::FinishSetup => self.finish_setup(),
             FleetEffect::DismissSetup => self.dismiss_setup(),
             FleetEffect::DismissCard(card) => self.dismiss_card(card),
@@ -2413,6 +2443,14 @@ impl App {
             self.draw_desk(paint, area, footer);
             return;
         }
+        if self.usage.is_some() || self.chat.is_none() {
+            self.read_usage();
+        }
+        if !self.help && self.usage.is_some() {
+            let footer = self.footer(width);
+            self.draw_usage(paint, area, footer);
+            return;
+        }
         if self.help {
             let lines = help_lines(self.config.leader, width, theme);
             self.help_scroll = self
@@ -2637,6 +2675,7 @@ pub(crate) fn panel_entries() -> Vec<crate::chat::PanelEntry> {
         entry("amux", "s", "home", 's'),
         entry("amux", "n", "new agent", 'n'),
         entry("amux", "h", "devices", 'h'),
+        entry("amux", "u", "usage", 'u'),
         entry("amux", ",", "settings", ','),
         entry("amux", "d", "quit", 'd'),
         entry("amux", "b", "bug report", 'b'),
@@ -2714,10 +2753,11 @@ pub(crate) fn help_lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'
         ("Leader", String::new()),
     ]);
     // The leader's chords, by their whole keys.
-    let chords: [(&str, &str); 9] = [
+    let chords: [(&str, &str); 10] = [
         ("s", "home"),
         ("n", "new agent, starting from this chat's settings"),
         ("h", "devices"),
+        ("u", "usage"),
         (",", "settings"),
         ("d", "quit to the shell; agents keep running"),
         ("b", "report a problem: mark the screen, write a note"),

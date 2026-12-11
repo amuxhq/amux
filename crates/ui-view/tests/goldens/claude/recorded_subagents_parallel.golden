@@ -53,7 +53,7 @@
      4 toolu_016TnZ9tUY4YP6EzRwAhZv5Q [opens=sub-d04df506 group[toolu_01AXqJ5VmMhYkEH9KTp4Zm8D x3 open]] Subagent { description: "Run sleep then echo GREEN", continued: false, background: false, state: Succeeded, answer: "The command printed exactly: `GREEN`", duration_ms: Some(8073) }
      5 toolu_01X8WTkZ9fKYbN6Ltm9mtS2s [opens=sub-9d12cfeb group[toolu_01AXqJ5VmMhYkEH9KTp4Zm8D x3 open]] Subagent { description: "Run sleep then echo BLUE", continued: false, background: false, state: Succeeded, answer: "The command printed `BLUE`.", duration_ms: Some(8956) }
      6 msg_011Ch5dUrhz4Z49tuK3yNtZk:0 Prose { text: [Text("RED GREEN BLUE")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 22162, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
@@ -138,7 +138,7 @@
      2 toolu_01LRXiRo8Z8mpd78NXS7pw5h Command { command: "sleep 4; echo RED", description: "Sleep 4 seconds then echo RED", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["RED"], output_lines: 1, duration_ms: Some(4203) } run[..toolu_01LRXiRo8Z8mpd78NXS7pw5h x1 recent=0]
      3 msg_011Ch5dUdPnAH6wCG9fRY8BW:0 Thinking { text: "", open: false, duration_ms: Some(5539) }
      4 msg_011Ch5dUdPnAH6wCG9fRY8BW:1 Prose { text: [Text("The command `sleep 4; echo RED` printed exactly:\n\n```\nRED\n```")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0
 == agent sub-d04df506 "Run sleep then echo GREEN"
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
@@ -148,7 +148,7 @@
      2 toolu_016tcFQa7Gh1VckUtM8VKaZP Command { command: "sleep 4; echo GREEN", description: "Sleep 4 seconds then print GREEN", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["GREEN"], output_lines: 1, duration_ms: Some(4043) } run[..toolu_016tcFQa7Gh1VckUtM8VKaZP x1 recent=0]
      3 msg_011Ch5dUeGcnjt4iehTM4Sph:0 Thinking { text: "", open: false, duration_ms: Some(5648) }
      4 msg_011Ch5dUeGcnjt4iehTM4Sph:1 Prose { text: [Text("The command printed exactly: `GREEN`")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0
 == agent sub-9d12cfeb "Run sleep then echo BLUE"
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
@@ -158,5 +158,5 @@
      2 toolu_01Ty52rWv2foWUYRgZZpLT66 Command { command: "sleep 4; echo BLUE", description: "Sleep 4 seconds then echo BLUE", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["BLUE"], output_lines: 1, duration_ms: Some(4034) } run[..toolu_01Ty52rWv2foWUYRgZZpLT66 x1 recent=0]
      3 msg_011Ch5dUjCHaa5pELVFfVTru:0 Thinking { text: "", open: false, duration_ms: Some(5799) }
      4 msg_011Ch5dUjCHaa5pELVFfVTru:1 Prose { text: [Text("The command printed `BLUE`.")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0

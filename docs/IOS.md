@@ -62,7 +62,9 @@ swiped left settles (or, once settled, un-settles, beside Delete), swiped
 right pins, and held offers the same with Rename. The settled agents sit
 behind one row at the list's foot, on a page of their own; a search finds
 them under the rest, and the narrowings (needs you, working, a host) are the
-search field's scopes. Pushed pages keep the system's back button, chevron
+search field's scopes. The usage glyph is a button at the bar's leading end, and
+pushes `UsageScreen`: what is left of each provider account, then what the
+agents used, with an account's own page pushed from its row. Pushed pages keep the system's back button, chevron
 only, so its edge swipe follows the finger and can be changed mid-way.
 
 `Composition` builds one `RuntimeCoordinator` per process. The coordinator

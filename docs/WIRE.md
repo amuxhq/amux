@@ -240,6 +240,9 @@ it and answers from its copy, so the caller's call is never passed on.
 | --- | --- | --- |
 | `GetCatalogue` | a catalogue and its hash | What a provider on the host offers with no agent running: the encoded `Catalogue` and its hash. An agent's catalogue is a blob, read with `GetBlob` |
 | `PinFolder` | nothing | Pins a folder among the host's repositories, or unpins it: a person's act, refused to an agent. The folders themselves replicate on the host's entry |
+| `GetActivity` | rows and the agents they name | What the host's own agents used, deleted ones included, between the edges the caller names: n + 1 times, each on a quarter of an hour, which is what activity is kept by, so a caller asks for its person's own hours and days. A row is one agent's use of one model on one account in one stretch: tokens, time worked, and the cost where the model has a price ([usage](#usage)) |
+| `RefreshLimits` | nothing | Reads the limits of every account the host's providers are signed in to again. Answered as soon as the reads are asked for; what they find shows on the host's entry |
+| `RedeemReset` | what came of it | Spends a reset the provider granted the account, which cannot be undone: a person's act, refused to an agent, and refused `FAILED_PRECONDITION` when the host's provider is no longer signed in to that account. One idempotency key goes with every try of one redemption, so a try whose answer was lost spends nothing twice |
 | `RemoveFolder` | nothing | Takes a folder off the recent ones the host offers, and off those Claude Code and Codex ran in, until an agent starts there again: a person's act, refused to an agent. A pinned folder stays pinned |
 
 `service ReviewService` in [`review_service.proto`](../proto/amux/v1/review_service.proto):
@@ -531,8 +534,8 @@ message Item {
 
 `Snapshot` carries the same split. What every kind says the same way is in
 the envelope, once (the context meter and the tool servers among it); the
-per-kind `body` holds only what is that kind's own (its asks, usage limits,
-plan and the like):
+per-kind `body` holds only what is that kind's own (its asks, plan and the
+like):
 
 ```proto
 message Snapshot {
@@ -1116,6 +1119,12 @@ takes a folder off the rest, and the host's entry says either.
 The host works the list out again when its pins change, when an agent starts
 somewhere, when a folder is removed, and every ten minutes.
 
+A host's entry also says which accounts each of its providers works on, as
+`providers[].accounts`: the one it is signed in to, the ones its agents run
+on and the ones activity it still keeps is filed under, each with its limits
+as last read and the tokens its agents used on it in the last seven days
+([usage](#usage)).
+
 A `CreateAgentRequest` with `continue_from` starts the agent on a copy of a
 chat its person had outside amux (Claude's `--fork-session`, Codex's
 `thread/fork`, an ACP agent's `session/fork`): the one named by its provider's
@@ -1273,6 +1282,44 @@ the stop as an exit it could resume.
 An inventory stream that falls behind sends `Lagged` and closes; the client
 subscribes again at once for a fresh current set. `amux ls`-style one-shot listings read to `CaughtUp`
 and close.
+
+### Usage
+
+What is left of a person's provider accounts, and what their agents used on
+them, is in [`usage.proto`](../proto/amux/v1/usage.proto). The two travel
+differently, because one is small and always wanted and the other is neither.
+
+**Limits are on the host's entry.** An account is told apart by
+`AccountOnHost.key`, which a host works out from the provider, the email and
+the provider's own id for the workspace, so one account signed in on three
+hosts has one key and a client shows it once, window by window from whichever
+host read it last. An account with no email (an API key, a cloud platform's
+credentials) is its host's own, so two hosts' are never taken for one. The
+entry is sent again at once when a provider answers its host's own reading and
+when a person would act on what an agent said (a window reaches its limit or
+resets, a reset is granted, another sign-in), and otherwise at most once a
+minute, so a busy agent does not stream its limits
+to every phone.
+
+**Activity is asked for.** The host that ran an agent holds what it used and
+answers `GetActivity` with it; a client asks every host it can reach and adds
+the answers up, saying which did not answer. It asks while a page shows the
+answer and again when a host's entry says its totals moved.
+
+Costs are what the same work would cost bought by the token: the provider's
+own word where it gives one (Claude), else the price compiled into the
+answering host. A model neither knows has no cost at all, rather than
+nothing.
+
+Two things were turned down. **Replicating activity** as sessions are would
+put ninety days of rows on every phone for a page opened now and then, with a
+feed, cursors and retention of its own; asking costs one call per host, and
+only a host out of reach is missed, which the page says. **Reading what the
+providers leave on disk** (Claude's credentials to call its private usage
+endpoint, either program's history files) would count work done outside amux,
+but it borrows a person's sign-in for calls they never made, and follows
+formats nobody promised; every figure here is one a provider's program said
+to amux when asked.
 
 ## Compatibility
 

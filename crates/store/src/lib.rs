@@ -32,6 +32,7 @@ mod explore;
 pub mod redact;
 mod retention;
 pub mod reviews;
+pub mod usage;
 
 pub use blobs::BlobLru;
 #[cfg(feature = "explore")]
@@ -422,6 +423,8 @@ pub struct Committed {
     /// status or title than before the commit: the ones an inventory has
     /// something new to hear of. Most snapshots change neither.
     pub listed: Vec<AgentKey>,
+    /// The frames said something of the agent's account, or what it used.
+    pub usage: bool,
 }
 
 /// A record that broke a rule a turn keeps: a finished turn never changes,

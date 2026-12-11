@@ -36,5 +36,6 @@ mod subagents;
 mod supervisor;
 mod suspension;
 mod upgrade;
+mod usage;
 mod workspaces;
 mod worktree;

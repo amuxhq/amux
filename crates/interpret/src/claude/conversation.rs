@@ -806,7 +806,7 @@ impl Conversation {
                 ..Default::default()
             })),
             notice,
-            model_name: self.model.as_deref().map(super::items::tidy_model),
+            model_name: self.model.as_deref().map(wire::agents::model_name),
             jobs: Some(wire::BackgroundJobs { known: true, jobs }),
             capabilities: Some(Box::new(crate::shared::subagent_capabilities(stops_job))),
             ..Default::default()

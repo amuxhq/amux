@@ -259,7 +259,11 @@ pub struct ThreadSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadTokenUsage {
+    /// The thread's newest request.
     pub last: TokenUsageBreakdown,
+    /// Every request of the thread's life, which a resume says again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<TokenUsageBreakdown>,
     #[serde(default)]
     pub model_context_window: Option<i64>,
     #[serde(flatten)]
@@ -270,6 +274,18 @@ pub struct ThreadTokenUsage {
 #[serde(rename_all = "camelCase")]
 pub struct TokenUsageBreakdown {
     pub total_tokens: i64,
+    /// What the cache gave and what went into it included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_input_tokens: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_input_tokens: Option<i64>,
+    /// Reasoning included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_output_tokens: Option<i64>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -279,6 +295,9 @@ pub struct TokenUsageBreakdown {
 pub struct RateLimitSnapshot {
     #[serde(default)]
     pub limit_id: Option<String>,
+    /// What the limit counts, when it does not count every model.
+    #[serde(default)]
+    pub limit_name: Option<String>,
     #[serde(default)]
     pub primary: Option<RateLimitWindow>,
     #[serde(default)]

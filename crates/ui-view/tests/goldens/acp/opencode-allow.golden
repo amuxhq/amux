@@ -26,7 +26,7 @@
      3 tool:call_634b8ae97fc14e2eb500b2c9 Command { command: "./amux-make-file.sh amux-shell-allowed.txt", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: ["(no output)"], output_lines: 1, duration_ms: Some(330) } run[..tool:call_634b8ae97fc14e2eb500b2c9 x1 recent=0] decision=Decision { outcome: Allowed, granted: None, note: None }
      4 thought:1 Thinking { text: "Command ran, no output. Reply \"done\".", open: false, duration_ms: Some(1886) }
      5 message:2 Prose { text: [Text("done")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 13010, window_tokens: Some(200000), percent: Some(6), near_full: false }) sign-in None
 == settings
   model  opencode/beam-free "OpenCode/Beam Free" efforts=[low,high,max,default]

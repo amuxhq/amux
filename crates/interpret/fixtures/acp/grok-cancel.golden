@@ -68,6 +68,7 @@ append message:2 " light"
 item message:2 message final at=2348 text="Mara kept the light" turn=1
 snapshot said "Mara kept the light"
 snapshot IDLE queue=[] working_on=- at=2349 conversation=01a1fa62-4f96-7cb1-934f-e89eb12d95ad model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1430/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
+usage at=2349 account=? worked=2009ms
 turn 1 ended interrupted at=2349 started=340 opened_by=[prompt:70312d33] steers=[] answer=[message:2]
 report 1
 ## 95 recorded 94: input p1-5
@@ -89,6 +90,7 @@ snapshot WORKING queue=[] working_on=- at=6442 conversation=01a1fa62-4f96-7cb1-9
 item message:4 message final at=6396 text="after" turn=2
 snapshot said "after"
 snapshot IDLE queue=[] working_on=- at=6524 conversation=01a1fa62-4f96-7cb1-934f-e89eb12d95ad model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21219/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
+usage at=6524 account=? worked=2169ms
 turn 2 ended completed at=6524 started=4355 opened_by=[prompt:70312d35] steers=[] answer=[message:4]
 report 2
 ## 125 recorded 124: provider_exit Some(0)

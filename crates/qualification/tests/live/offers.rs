@@ -1,5 +1,5 @@
-//! What the provider offers and allows: its usage windows, the catalogue
-//! an agent offers and the one the host offers with no agent, and, for
+//! What the provider offers and allows: its account's limits and what a
+//! turn used of them, the catalogue an agent offers and the one the host offers with no agent, and, for
 //! Codex, a permission and a mode changed from amux.
 //!
 //! Judged as the asks are: against the scenario's own traffic, recorded
@@ -9,7 +9,7 @@ use prost::Message as _;
 use wire::{AgentSettings, CodexInput, Kind, codex_input, inventory_event};
 
 use super::asks::settled;
-use super::{Install, Log, READY, SETTLE, Scenario, Verdict, expect_outcome, judge};
+use super::{Install, READY, SETTLE, Scenario, Verdict, expect_outcome, judge};
 
 /// What a catalogue lists, by value, for comparing two of them.
 #[derive(Debug, PartialEq)]
@@ -35,33 +35,6 @@ impl Offered {
     }
 }
 
-/// The windows a session's usage names, in order.
-fn windows(kind: Kind, log: &Log) -> Vec<String> {
-    match log.state(kind).usage {
-        ui_state::Usage::Claude(usage) => usage
-            .windows
-            .iter()
-            .map(|window| match window.limit() {
-                wire::Limit::Unspecified => window.provider_name.clone(),
-                limit => limit.as_str_name().to_owned(),
-            })
-            .collect(),
-        ui_state::Usage::Codex(usage) => usage
-            .windows
-            .iter()
-            .map(|window| {
-                format!(
-                    "{} {}m",
-                    window.limit().as_str_name(),
-                    window.window_minutes
-                )
-            })
-            .collect(),
-        // An ACP agent names no limit windows.
-        ui_state::Usage::Unknown => Vec::new(),
-    }
-}
-
 impl Install {
     /// Creates the scenario's agent and waits until it takes input, signed
     /// in; None with the reason when it is not.
@@ -82,10 +55,12 @@ impl Install {
         Ok(Ok((agent, follow)))
     }
 
-    /// One turn, then the provider's usage windows are read and the
-    /// interpreter's replay reads the same ones.
+    /// One turn, then the host names the account with every window the
+    /// interpreter's replay heard of, and has filed under the agent every
+    /// token the replay counts.
     pub(super) async fn usage(&self) -> Result<Verdict, String> {
-        let (_agent, follow) = match self.ready_agent(Scenario::Usage, None).await? {
+        const HOUR: i64 = 3_600_000;
+        let (agent, follow) = match self.ready_agent(Scenario::Usage, None).await? {
             Ok(ready) => ready,
             Err(verdict) => return Ok(verdict),
         };
@@ -96,22 +71,67 @@ impl Install {
         .await?;
         expect_outcome(follow.turn_end(1).await?, wire::TurnOutcome::Completed)?;
         self.note_model(&follow);
-        let kind = self.kind;
-        follow
-            .until(SETTLE * 4, "the usage windows", |log| {
-                !windows(kind, log).is_empty()
-            })
-            .await?;
-        let live = follow.snapshot();
+        // Codex says what the account has left a moment after the turn.
+        tokio::time::sleep(SETTLE).await;
         let captured = self.captured(Scenario::Usage)?;
-        if windows(kind, &captured) != windows(kind, &live) {
+        if captured.tokens == 0 {
+            return Err("the replay counts no tokens".into());
+        }
+
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_millis() as i64;
+        let this_hour = now - now % HOUR;
+        let activity = self
+            .client
+            .host(&self.host_id)
+            .activity(vec![this_hour - HOUR, this_hour + HOUR])
+            .await
+            .map_err(|error| format!("the host's activity: {error}"))?;
+        let filed: u64 = activity
+            .rows
+            .iter()
+            .filter(|row| activity.agents[row.agent as usize].agent_id == agent)
+            .map(|row| {
+                row.input_tokens
+                    + row.cache_read_tokens
+                    + row.cache_write_tokens
+                    + row.output_tokens
+            })
+            .sum();
+        if filed != captured.tokens {
             return Err(format!(
-                "the replay reads windows {:?}, the session {:?}",
-                windows(kind, &captured),
-                windows(kind, &live)
+                "the host filed {filed} tokens, the replay counts {}",
+                captured.tokens
             ));
         }
-        judge(&captured.shape(kind), &live.shape(kind))?;
+
+        let provider = match self.kind {
+            Kind::Codex => wire::agents::CODEX,
+            _ => wire::agents::CLAUDE,
+        };
+        let host = self.host_entry().await?;
+        let account = host
+            .provider(provider)
+            .and_then(|offered| offered.accounts.iter().find(|account| account.current))
+            .ok_or("the host names no account")?;
+        let windows = account
+            .limits
+            .iter()
+            .flat_map(|limits| &limits.windows)
+            .map(|window| (window.minutes, window.scope.clone()))
+            .collect();
+        if !captured.windows.is_subset(&windows) {
+            return Err(format!(
+                "the replay heard of {:?}, the host names {windows:?}",
+                captured.windows
+            ));
+        }
+        judge(
+            &captured.shape(self.kind),
+            &follow.snapshot().shape(self.kind),
+        )?;
         Ok(Verdict::Pass)
     }
 

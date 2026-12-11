@@ -7,6 +7,7 @@ import Foundation
 public enum Surface: String, CaseIterable, Identifiable, Sendable {
     case agents
     case hosts
+    case usage
 
     public var id: String { rawValue }
 
@@ -14,6 +15,7 @@ public enum Surface: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .agents: "Agents"
         case .hosts: "Devices"
+        case .usage: "Usage"
         }
     }
 
@@ -21,6 +23,7 @@ public enum Surface: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .agents: .home
         case .hosts: .devices
+        case .usage: .usage
         }
     }
 }
@@ -57,6 +60,11 @@ public struct Place: Equatable, Sendable {
     public var working: Bool
     /// The host open on the hosts surface, by its id's bytes.
     public var host: [UInt8]?
+    /// The provider account open on the usage surface, by its key; none is
+    /// the overview.
+    public var account: [UInt8]?
+    /// The usage glyph's popover shows, beside it.
+    public var glancing: Bool
     public var sidebar: Bool
     /// The right-hand tool window is open. Each chat has its own, shut
     /// until it is opened there, and as it was left when the chat is opened
@@ -99,13 +107,16 @@ public struct Place: Equatable, Sendable {
 
     public init(
         surface: Surface = .agents, agent: AgentKey? = nil, settled: Bool = false, working: Bool = false,
-        host: [UInt8]? = nil, sidebar: Bool = true, tool: Tool? = nil
+        host: [UInt8]? = nil, account: [UInt8]? = nil, glancing: Bool = false, sidebar: Bool = true,
+        tool: Tool? = nil
     ) {
         self.surface = surface
         self.agent = agent
         self.settled = settled
         self.working = working
         self.host = host
+        self.account = account
+        self.glancing = glancing
         self.sidebar = sidebar
         if let tool { show(tool) }
     }

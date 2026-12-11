@@ -6,26 +6,25 @@ use claude_protocol::stream::control::{CanUseToolRequest, ControlOutcome};
 use claude_protocol::stream::init::SlashCommand;
 use claude_protocol::stream::{
     self, AssistantMessage, CompactTrigger, ContentBlock, ControlRequest, ControlRequestBody,
-    ControlResponse, InitializationResult, Message, ModelUsage, Output, RateLimitInfo,
-    ResultCommon, ResultError, ResultMessage, SessionTitleResult, SettingsResult, StreamDelta,
-    StreamEvent, SystemInitMessage, Usage, UserMessageOutput,
+    ControlResponse, InitializationResult, Message, ModelUsage, Output, ResultCommon, ResultError,
+    ResultMessage, SessionTitleResult, SettingsResult, StreamDelta, StreamEvent, SystemInitMessage,
+    Usage, UserMessageOutput,
 };
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wire::claude_item::Kind;
 use wire::{
-    BoundaryKind, ClaudePermissionAsk, ClaudeUsage, ClaudeUsageWindow, DecisionOutcome, FormAsk,
-    Limit, LinkAsk, SignIn, SignInState, TaskState as WireTaskState, ToolServer, ToolServerStatus,
-    TurnOutcome, UsageMeter, UsageState,
+    BoundaryKind, ClaudePermissionAsk, DecisionOutcome, FormAsk, LinkAsk, SignIn, SignInState,
+    TaskState as WireTaskState, ToolServer, ToolServerStatus, TurnOutcome,
 };
 
 use super::answers::{AnswerShape, Decided, ToolDecisionState};
 use super::conversation::{Thread as _, ran_subagents, results};
 use super::items::{
-    JobInput, PLAN_TOOL, QUESTION_TOOL, SHELL_TOOL, auto_models, blocks_text, claude_limit,
-    item_body, job_kind, message_text, offered_commands, offered_models, old_source,
-    permission_scopes, plan_ask, question_ask, split_tool_name, tool_input,
+    JobInput, PLAN_TOOL, QUESTION_TOOL, SHELL_TOOL, auto_models, blocks_text, item_body, job_kind,
+    message_text, offered_commands, offered_models, old_source, permission_scopes, plan_ask,
+    question_ask, split_tool_name, tool_input,
 };
 use super::{AskMeta, Request, State, StreamingCall, TaskState, streamed};
 use crate::shared::{json_as_written, without_terminal_codes};
@@ -216,7 +215,11 @@ impl State {
                     self.taken(&lifecycle.command_uuid);
                 }
             }
-            Message::RateLimit(event) => self.rate_limit(&event.rate_limit_info),
+            Message::RateLimit(event) => {
+                let now = self.shared.now_ms();
+                let read = super::usage::event_limits(&event.rate_limit_info, now);
+                self.shared.usage().limits(&read);
+            }
             Message::CommandsChanged(changed) => self.commands_changed(emit, &changed.commands),
             Message::AuthStatus(status) => {
                 self.sign_in = Some(match written_opt(status.error.as_deref()) {
@@ -727,50 +730,6 @@ impl State {
         }
     }
 
-    /// Claude reports one window's status at a time, with every window's
-    /// use: the named window takes the status, and every other keeps the
-    /// last status stated for it until it resets. A window whose reported
-    /// reset is later than the one held has reset, so the status stated for
-    /// it is dropped (back to unknown) before the report is applied: a
-    /// window stated near or reached reads so only until it resets. The
-    /// overall state is the report's own.
-    fn rate_limit(&mut self, info: &RateLimitInfo) {
-        let state = match info.status.as_str() {
-            "allowed" => UsageState::Ok,
-            "allowed_warning" => UsageState::NearLimit,
-            "rejected" => UsageState::Blocked,
-            _ => UsageState::Unspecified,
-        };
-        let usage = self.usage.get_or_insert_with(crate::unknown::claude_usage);
-        usage.state = state as i32;
-        for (name, window) in info.unified_windows.iter().flatten() {
-            report_window(
-                claude_window(usage, name),
-                window.utilization,
-                window.resets_at.map(|at| at * 1000),
-            );
-        }
-        if let Some(name) = info
-            .rate_limit_type
-            .as_deref()
-            .filter(|name| !name.is_empty())
-        {
-            let listed = info
-                .unified_windows
-                .as_ref()
-                .is_some_and(|windows| windows.contains_key(name));
-            let meter = claude_window(usage, name);
-            if !listed {
-                report_window(
-                    meter,
-                    info.utilization,
-                    info.resets_at.map(|at| at as i64 * 1000),
-                );
-            }
-            meter.state = state as i32;
-        }
-    }
-
     /// What Claude reports of a task that is not a subagent: progress goes
     /// to the active tasks and the background list only. A call the task
     /// went on from in the background finished with its own result, final
@@ -1048,18 +1007,6 @@ impl State {
 
     /// Claude rejected the credential: the sign-in problem the strip
     /// shows until Claude reports an account again.
-    /// When the spent usage windows reset.
-    fn spent_until(&self) -> Option<i64> {
-        self.usage.as_ref().and_then(|usage| {
-            crate::notice::spent_until(
-                usage
-                    .windows
-                    .iter()
-                    .filter_map(|window| window.meter.as_ref()),
-            )
-        })
-    }
-
     fn sign_in_failed(&mut self, message: &str) {
         let account = self
             .sign_in
@@ -1095,8 +1042,11 @@ impl State {
             if error == AUTHENTICATION_FAILED {
                 self.sign_in_failed(&text);
             }
-            self.shared
-                .stopped_by(super::items::blocked_by(&error, &text, self.spent_until()));
+            self.shared.stopped_by(super::items::blocked_by(
+                &error,
+                &text,
+                self.shared.blocked_until(),
+            ));
             self.main_thread(emit).failed(&assistant.uuid, error, text);
             return;
         }
@@ -1237,6 +1187,14 @@ impl State {
             .and_then(|models| context_window(models, self.model.as_deref().unwrap_or_default()))
         {
             self.context_window = Some(window);
+        }
+        // Whoever's work the result ends, its tokens were the agent's.
+        for (model, used) in common
+            .and_then(|common| common.model_usage_since_last_result.as_ref())
+            .into_iter()
+            .flatten()
+        {
+            self.shared.usage().spent(super::usage::spent(model, used));
         }
         if let Some(common) = common
             && self.idle_compaction_over(common)
@@ -1648,6 +1606,7 @@ impl State {
             self.auto_models = Some(auto_models(&initialized.models));
             self.commands_listed(emit, ok, &initialized.commands);
             let account = &initialized.account;
+            self.shared.usage().account(super::usage::account(account));
             self.sign_in = Some(SignIn {
                 state: SignInState::SignedIn as i32,
                 account: written_opt(account.email.as_deref())
@@ -1754,48 +1713,4 @@ fn server_health<'a>(
             error: error.to_owned(),
         })
         .collect()
-}
-
-/// One window's use and reset as reported; a reset later than the one held
-/// means the window has reset, which ends the status stated for it. A use
-/// or reset the report leaves out keeps the one held.
-fn report_window(meter: &mut UsageMeter, utilization: Option<f64>, resets_at_ms: Option<i64>) {
-    if let (Some(held), Some(reported)) = (meter.resets_at_ms, resets_at_ms)
-        && reported > held
-    {
-        meter.state = UsageState::Unspecified as i32;
-    }
-    if let Some(utilization) = utilization {
-        meter.used_percent = utilization * 100.0;
-        meter.used_unknown = false;
-    }
-    if resets_at_ms.is_some() {
-        meter.resets_at_ms = resets_at_ms;
-    }
-}
-
-/// The meter of the window Claude calls `name`, added the first time it
-/// is named, its use unknown until a report gives it.
-fn claude_window<'a>(usage: &'a mut ClaudeUsage, name: &str) -> &'a mut UsageMeter {
-    let at = match usage
-        .windows
-        .iter()
-        .position(|window| window.provider_name == name)
-    {
-        Some(at) => at,
-        None => {
-            let (limit, model) = claude_limit(name).unwrap_or((Limit::Unspecified, None));
-            usage.windows.push(ClaudeUsageWindow {
-                limit: limit as i32,
-                model: model.map(str::to_owned),
-                provider_name: name.to_owned(),
-                meter: Some(UsageMeter {
-                    used_unknown: true,
-                    ..Default::default()
-                }),
-            });
-            usage.windows.len() - 1
-        }
-    };
-    usage.windows[at].meter.get_or_insert_default()
 }

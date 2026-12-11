@@ -416,43 +416,15 @@ final class ChatWordsTests: XCTestCase {
     func testAReachedLimitIsNamedWithItsResetInAComposerThatStillSends() {
         let now = Date(milliseconds: 1_800_000_000_000)
         let nowMs: Int64 = 1_800_000_000_000
-        let usage = UsageView(
-            blocked: true,
-            windows: [
-                UsageWindowView(label: .fiveHour, usedPercent: 100, resetsAtMs: nowMs + 7_200_000, state: .blocked),
-                UsageWindowView(label: .weekly(model: nil), usedPercent: 64, resetsAtMs: nowMs + 259_200_000, state: .ok),
-            ],
-            credits: nil,
-            limitNotice: LimitNotice(label: .fiveHour, resetsAtMs: nowMs + 7_200_000))
-        let reached = ChatWords.limitReached(usage, now: now)
-        XCTAssertTrue(reached.hasPrefix("5-hour limit reached · resets "), reached)
+        let reached = ChatWords.limitReached(LimitReached(resetsAtMs: nowMs + 7_200_000), now: now)
+        XCTAssertTrue(reached.hasPrefix("Usage limit reached · resets "), reached)
         XCTAssertEqual(
             ChatWords.placeholder(
                 .send, host: "Studio", reach: .online(.direct), working: false, limit: reached),
             reached, "the limit is said where the next message is typed")
-        var past = usage
-        past.windows[0].resetsAtMs = nowMs - 1
-        past.limitNotice = LimitNotice(label: .fiveHour, resetsAtMs: nowMs - 1)
-        XCTAssertEqual(ChatWords.limitReached(past, now: now), "5-hour limit reached", "a reset already past is not promised")
         XCTAssertEqual(
-            ChatWords.limitReached(
-                UsageView(blocked: true, windows: [], credits: nil, limitNotice: LimitNotice(label: nil, resetsAtMs: nil)),
-                now: now),
-            "Usage limit reached")
-    }
-
-    func testAWindowOfUnknownUseReadsADashAndIsNeverTheFullest() {
-        let now = Date(milliseconds: 1_800_000_000_000)
-        let known = UsageWindowView(label: .fiveHour, usedPercent: 60, resetsAtMs: nil, state: .nearLimit)
-        let unknown = UsageWindowView(label: .named("overage"), usedPercent: nil, resetsAtMs: nil, state: .unspecified)
-        XCTAssertEqual(ChatWords.used(unknown), "—")
-        XCTAssertEqual(
-            ChatWords.limitReached(
-                UsageView(
-                    blocked: true, windows: [unknown, known], credits: nil,
-                    limitNotice: LimitNotice(label: .fiveHour, resetsAtMs: nil)),
-                now: now),
-            "5-hour limit reached")
+            ChatWords.limitReached(LimitReached(resetsAtMs: nowMs - 1), now: now),
+            "Usage limit reached", "a reset already past is not promised")
     }
 
     func testSigningInIsAskedForOnTheAgentsHostInItsOwnWords() {

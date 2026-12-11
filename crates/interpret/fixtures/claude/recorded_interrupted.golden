@@ -1,27 +1,28 @@
 ## 0 initial
 snapshot capabilities stops_job resumable sends_now images passes_unknown_commands forks
-snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 2 recorded 1: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
 effect catalogue 91498aca models=[opus{low/medium/high/xhigh/max},*fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto] modes=[default,plan{plans holds after=acceptEdits else=default}]
 snapshot catalogue 91498aca
-snapshot IDLE queue=[] working_on=- at=1793424943669 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1793424943669 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
+usage at=1793424943669 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>"
 ## 4 recorded 3: fact Stream type=control_response
 snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
-snapshot IDLE queue=[] working_on=- at=1793424943681 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1793424943681 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 6 recorded 5: input 0xa2aa07cb349f4b1b8c0560b020327e48
 effect reply 0xa2aa07cb349f4b1b8c0560b020327e48 accepted
 effect user a2aa07cb-349f-4b1b-8c05-60b020327e48 "Count from 1 to 1000, one number per line, in plain text."
 item boundary:1 boundary final at=1793424943749 text="" BOUNDARY_KIND_STARTED
 item a2aa07cb-349f-4b1b-8c05-60b020327e48 prompt final input=0xa2aa07cb349f4b1b8c0560b020327e48 at=1793424943749 text="Count from 1 to 1000, one number per line, in plain text." turn=1
-snapshot WORKING queue=[] working_on=- at=1793424943749 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+snapshot WORKING queue=[] working_on=- at=1793424943749 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
 turn 1 open at=1793424943749 opened_by=[a2aa07cb-349f-4b1b-8c05-60b020327e48]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=3f47e2cb-0318-4057-aec0-a251dfb5400b
 item boundary:1 boundary final at=1793424943774 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
-snapshot WORKING queue=[] working_on=- at=1793424943774 conversation=49e8a3ea-97db-40a6-82cc-43040746fd33 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793424943774 conversation=49e8a3ea-97db-40a6-82cc-43040746fd33 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 17 recorded 16: fact Stream type=stream_event uuid=473073c9-1124-44fd-ba86-8dad859e1110
-snapshot WORKING queue=[] working_on=- at=1793424944838 conversation=49e8a3ea-97db-40a6-82cc-43040746fd33 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20368/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793424944838 conversation=49e8a3ea-97db-40a6-82cc-43040746fd33 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20368/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 18 recorded 17: fact Stream type=stream_event uuid=33a3ecff-3b91-4793-bf76-8fa2a235c3ec
 item msg_011CgZmkagb7rZ4MepkBHZSx:0 thinking open at=1793424944838 text="" turn=1
 ## 20 recorded 19: input stdin-4
@@ -30,6 +31,7 @@ effect reply stdin-4 accepted
 ## 25 recorded 24: fact Stream type=stream_event uuid=ab72889e-a1fe-461d-843a-e9fc053bbd0d
 item msg_011CgZmkagb7rZ4MepkBHZSx:0 thinking final at=1793424944838 text="" turn=1
 ## 29 recorded 28: fact Stream type=result subtype=error_during_execution uuid=47eb7df5-c7a8-4be7-9a9a-f2e036ce735d
-snapshot IDLE queue=[] working_on=- at=1793424944885 conversation=49e8a3ea-97db-40a6-82cc-43040746fd33 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20368/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1793424944885 conversation=49e8a3ea-97db-40a6-82cc-43040746fd33 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20368/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+usage at=1793424944885 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" worked=1125ms
 turn 1 ended interrupted at=1793424944885 started=1793424943749 opened_by=[a2aa07cb-349f-4b1b-8c05-60b020327e48] steers=[] answer=[] measured=1125
 report 1

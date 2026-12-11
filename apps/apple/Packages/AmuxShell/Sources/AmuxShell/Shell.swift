@@ -426,6 +426,8 @@ public struct Shell: View {
             AgentsTab(
                 router: router, accounts: accounts, stores: stores, offerNotifications: false,
                 signingIn: false, scope: .closed, actions: actions)
+        case .usage(let account):
+            UsagePageHost(account: account, router: router, stores: stores)
         case .host(let host):
             HostPage(model: stores.hosts, host: host) { action in
                 switch action {
@@ -793,6 +795,7 @@ private struct AgentsTab: View {
         AgentsHome(
             model: stores.fleet, accounts: accounts, hosts: stores.hosts,
             offerNotifications: offerNotifications, dismissed: dismissed, signingIn: signingIn, scope: scope,
+            usage: stores.usage.usage,
             deleteWarning: { [stores] in await stores.deleteWarning($0) },
             settleWarning: { [stores] in stores.settleWarning($0) }
         ) { action in
@@ -808,6 +811,7 @@ private struct AgentsTab: View {
             case .open(let agent):
                 router.open(.conversation(agent))
             case .newAgent: router.composing = true
+            case .openUsage: router.open(.usage(nil))
             case .openExceptions: router.select(.hosts)
             case .switchAccount(let id): actions(.selectAccount(id))
             case .addAccount: actions(.addAccount)
@@ -825,6 +829,54 @@ private struct AgentsTab: View {
             case .refresh: stores.fleet.refreshOrder(now: stores.now())
             case .filter(let filter): stores.filterFleet(filter)
             case .lookOnNetwork: actions(.lookOnNetwork)
+            }
+        }
+        // A limit resets with the clock alone, whatever the devices say.
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                stores.usage.read()
+            }
+        }
+    }
+}
+
+/// The Usage screen over the stores: what was used is asked of the devices
+/// only while one is on screen.
+private struct UsagePageHost: View {
+    let account: [UInt8]?
+    let router: Router
+    let stores: StoreBundle
+
+    var body: some View {
+        let usage = stores.usage
+        UsageScreen(
+            page: UsagePage(
+                usage: usage.usage, range: usage.range, activity: usage.activity, asking: usage.asking,
+                now: stores.fleet.orderedAt),
+            account: account,
+            opens: { stores.fleet.row($0) != nil },
+            redeem: { reset, account in
+                switch await usage.redeem(reset, of: account) {
+                case .success(let outcome): UsageWords.redeemed(outcome)
+                case .failure(let failure): failure.description
+                }
+            }
+        ) { action in
+            switch action {
+            case .range(let range): usage.range = range
+            case .openAccount(let key): router.open(.usage(key))
+            case .openAgent(let agent): router.open(.conversation(agent))
+            }
+        }
+        .onAppear { usage.opened() }
+        .onDisappear { usage.closed() }
+        // A window resets with the clock alone, and its pace moves with it.
+        .task {
+            while !Task.isCancelled {
+                stores.fleet.refreshOrder(now: stores.now())
+                usage.read()
+                try? await Task.sleep(for: .seconds(30))
             }
         }
     }

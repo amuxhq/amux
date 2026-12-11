@@ -25,6 +25,7 @@ application channels on separate native streams.
 | `pairing_service.proto` | `PairingService`: two hosts coming to trust each other |
 | `inventory.proto` | Hosts, the agent programs each runs, and agent rows |
 | `records.proto` | The kind-neutral session records, and what an agent can do (`AgentCapabilities`) |
+| `usage.proto` | A provider account, its limits, and what agents spent on it |
 | `chat.proto` | What the kinds share inside a body |
 | `claude.proto`, `codex.proto`, `acp.proto` | The per-kind bodies: Claude, Codex, and every agent that speaks the Agent Client Protocol |
 | `agent_process.proto` | The agent process's spec, its `ctl.sock` frames, and what its tool server asks it on `private/agent.sock` |

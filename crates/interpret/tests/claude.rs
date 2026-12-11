@@ -2758,50 +2758,43 @@ fn a_plan_approval_switches_to_never_ask_where_claude_offers_it() {
     assert_eq!(plan.switch_permission, "bypassPermissions");
 }
 
-/// Claude can name a window without saying how much of it is used. A window
-/// seen before keeps the use and reset it was last given; a window first
-/// named that way reads unknown rather than empty.
+/// A limit event says how full the account's windows are, and which of them
+/// refuses work; the same said again is no news.
 #[test]
-fn a_window_reported_without_its_use_keeps_what_was_held_or_reads_unknown() {
+fn a_limit_event_reports_the_windows_that_moved() {
     let mut state = idle_on_root();
-    let report = |info: Value| {
-        stream(
+    let mut reported = |info: Value| {
+        let event = stream(
             json!({"type": "rate_limit_event", "uuid": "rl", "session_id": "s", "rate_limit_info": info}),
-        )
+        );
+        let usage = Claude::step(&mut state, event).step.usage;
+        usage.map(|usage| usage.limits.expect("limits").windows)
     };
-    Claude::step(
-        &mut state,
-        report(
-            json!({"status": "allowed", "rateLimitType": "seven_day_opus",
-            "utilization": 0.9, "resetsAt": 1_800_000_000}),
-        ),
-    );
-    Claude::step(
-        &mut state,
-        report(json!({"status": "allowed_warning", "rateLimitType": "seven_day_opus"})),
-    );
-    let stepped = Claude::step(
-        &mut state,
-        report(json!({"status": "rejected", "rateLimitType": "overage"})),
-    );
-    let (_, snapshot) = claude_snapshot(&stepped).expect("a snapshot");
-    let usage = snapshot.usage.expect("usage");
-    let meter = |name: &str| {
-        usage
-            .windows
-            .iter()
-            .find(|window| window.provider_name == name)
-            .and_then(|window| window.meter)
-            .unwrap_or_else(|| panic!("no {name} window in {usage:?}"))
+    let windows = |five_hour: f64| {
+        json!({
+            "five_hour": {"utilization": five_hour, "resetsAt": 1_800_000_000},
+            "seven_day": {"utilization": 0.25, "resetsAt": 1_800_000_000},
+        })
     };
-    let held = meter("seven_day_opus");
-    assert_eq!(held.used_percent, 90.0);
-    assert!(!held.used_unknown);
-    assert_eq!(held.resets_at_ms, Some(1_800_000_000_000));
-    assert_eq!(held.state(), wire::UsageState::NearLimit);
-    let new = meter("overage");
-    assert!(new.used_unknown, "{new:?}");
-    assert_eq!(new.state(), wire::UsageState::Blocked);
+    let half = json!({"status": "allowed", "rateLimitType": "five_hour",
+        "unifiedWindows": windows(0.5)});
+    let read = reported(half.clone()).expect("news");
+    let said: Vec<_> = read
+        .iter()
+        .map(|w| (w.minutes, w.used_percent, w.blocked))
+        .collect();
+    assert_eq!(said, [(300, 50.0, false), (10_080, 25.0, false)]);
+    assert_eq!(reported(half), None);
+    let full = reported(json!({"status": "rejected", "rateLimitType": "five_hour",
+        "unifiedWindows": windows(1.0)}));
+    let full = full.expect("news");
+    assert!(full[0].blocked && !full[1].blocked);
+    assert_eq!(full[0].resets_at_ms, Some(1_800_000_000_000));
+    // A window amux doesn't know says nothing it can show.
+    assert_eq!(
+        reported(json!({"status": "allowed", "rateLimitType": "someday"})),
+        None
+    );
 }
 
 /// A person stops one background job: amux asks Claude to stop that task,

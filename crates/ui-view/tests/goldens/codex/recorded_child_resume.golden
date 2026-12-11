@@ -44,7 +44,7 @@
      7 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(8488), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      8 call_143c126db12847ee8bce95540e5efcb9 [opens=sub-8bbf8e46] Subagent { description: "", continued: true, background: false, state: Succeeded, answer: "", duration_ms: None }
     10 msg_0153d73b4ee272bc016afa4b1abc3087d2b44221f7d6894266 Prose { text: [Text("SECOND_ANSWER")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 15715, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
@@ -96,5 +96,5 @@
      1 msg_09d20231b504d44b016afa4b0f7d1487d2a4f8463ed3552877 Prose { text: [Text("FIRST_ANSWER")], streaming: false, working_note: false }
      2 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(0), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })
      2 msg_087a71a94f6a7ebf016afa4b1953c487d29210f094e4decbbd Prose { text: [Text("SECOND_ANSWER")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0

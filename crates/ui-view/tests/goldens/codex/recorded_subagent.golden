@@ -23,7 +23,7 @@
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(8044), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 call_9d6187c73a944ce5a77bfe0b3bbf065a [opens=sub-8130de30] Subagent { description: "", continued: false, background: false, state: Succeeded, answer: "", duration_ms: None }
      5 msg_0c6b658a6a75b4bf016ae5d785e6c08191987eb5541bc27c1f Prose { text: [Text("CHILD_DONE")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 15475, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
@@ -72,5 +72,5 @@
 == chat
      1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(97), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })
      1 msg_03ffb5685cc6a742016ae5d784756481919339504e824a8dab Prose { text: [Text("CHILD_DONE")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0

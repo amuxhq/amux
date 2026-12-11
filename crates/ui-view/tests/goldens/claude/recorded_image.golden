@@ -23,7 +23,7 @@
      4 toolu_01769GXLhBn1Z2xSkGxo4MUg Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[..toolu_01769GXLhBn1Z2xSkGxo4MUg x1 recent=0]
      5 msg_011CgZjjPi27jp1BPSTybCcZ:0 Thinking { text: "", open: false, duration_ms: Some(659) }
      6 msg_011CgZjjPi27jp1BPSTybCcZ:1 Prose { text: [Text("I can't name the color of the attached image because no image came through with your message. If you re-attach it, I'll name its color.\n\n`square.png` is a small solid red square. Since I can't see the attachment, I can't say whether it's the same image.")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 20617, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]

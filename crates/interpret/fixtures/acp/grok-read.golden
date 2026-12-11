@@ -60,6 +60,7 @@ append message:1 "ighthouse"
 item message:1 message final at=3638 text="lighthouse" turn=1
 snapshot said "lighthouse"
 snapshot IDLE queue=[] working_on=- at=3736 conversation=01a1fa61-8e52-7281-9678-9facb99bdf27 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21102/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
+usage at=3736 account=? worked=3375ms
 turn 1 ended completed at=3736 started=361 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 report 1
 ## 112 recorded 111: provider_exit Some(0)

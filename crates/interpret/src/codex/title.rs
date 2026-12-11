@@ -140,7 +140,7 @@ impl State {
     }
 
     /// Whether the account can use the small model.
-    fn title_model(&self) -> Option<String> {
+    pub(super) fn title_model(&self) -> Option<String> {
         if self.models.iter().any(|model| model.value == TITLE_MODEL) {
             Some(TITLE_MODEL.to_owned())
         } else {
@@ -206,6 +206,11 @@ impl State {
 
     pub(super) fn title_turn_refused(&mut self, emit: &mut Emit) {
         self.end_title(emit, None);
+    }
+
+    /// Whether `thread` is the hidden one that titles the agent.
+    pub(super) fn title_thread(&self, thread: &str) -> bool {
+        matches!(&self.titling, Titling::Running { thread: titling, .. } if titling == thread)
     }
 
     /// A notification about the hidden thread, which is nothing to anything

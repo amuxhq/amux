@@ -217,15 +217,6 @@ pub(crate) fn failed(message: &str) -> BlockedNotice {
     }
 }
 
-/// When the spent windows reset: the latest of them, since the agent can't
-/// go on until the last one has.
-pub(crate) fn spent_until<'a>(meters: impl Iterator<Item = &'a wire::UsageMeter>) -> Option<i64> {
-    meters
-        .filter(|meter| meter.state() == wire::UsageState::Blocked)
-        .filter_map(|meter| meter.resets_at_ms)
-        .max()
-}
-
 /// A notice on one line, for the goldens.
 #[cfg(any(test, feature = "golden"))]
 pub(crate) fn describe(notice: &Notice) -> String {
@@ -291,20 +282,5 @@ mod tests {
         assert_eq!(plan_title("# Plan: Update it\n- step"), "Update it");
         assert_eq!(plan_title("\n## Plan\n- step"), "");
         assert_eq!(plan_title("- step\n- step"), "");
-    }
-
-    #[test]
-    fn the_spent_windows_reset_when_the_last_of_them_does() {
-        let meter = |state: wire::UsageState, resets_at_ms| wire::UsageMeter {
-            state: state as i32,
-            resets_at_ms,
-            ..Default::default()
-        };
-        let meters = [
-            meter(wire::UsageState::Blocked, Some(10)),
-            meter(wire::UsageState::Blocked, Some(30)),
-            meter(wire::UsageState::Ok, Some(99)),
-        ];
-        assert_eq!(spent_until(meters.iter()), Some(30));
     }
 }

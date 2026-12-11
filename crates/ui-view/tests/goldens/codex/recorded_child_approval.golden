@@ -37,7 +37,7 @@
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(12777), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 call_0d73954306cf494c8f6dcd69b77f29e7 [opens=sub-78f6028b] Subagent { description: "", continued: false, background: false, state: Succeeded, answer: "", duration_ms: None }
      5 msg_0ab550f6b410ca5b016afa4966001087d29ec9c362d477f275 Prose { text: [Text("done")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 15627, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
@@ -88,5 +88,5 @@
      1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2794), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      1 exec-d903ed33-a7c6-4875-b6a7-ffb07f9597c0 Command { command: "touch child_decided.txt", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[..exec-d903ed33-a7c6-4875-b6a7-ffb07f9597c0 x1 recent=0] decision=Decision { outcome: Allowed, granted: None, note: None }
      2 msg_09e255d9f5fbbc75016afa4963fcc487d28434b72384fd4869 Prose { text: [Text("done")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0

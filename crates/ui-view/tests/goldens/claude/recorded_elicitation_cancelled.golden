@@ -32,7 +32,7 @@
      5 toolu_01KChhBgByhEp2pZzAdMjbqu ToolCall { server: "external", tool: "ask_the_operator", fact: "ALBATROSS", state: Succeeded, result: "elicitation cancel" } run[..toolu_01KChhBgByhEp2pZzAdMjbqu x2 recent=0]
      6 ask:d9bc81a6-e4b4-40e0-adaa-19048a9e143f Ask(Form { server: "external", message: "Confirm the word ALBATROSS.", fields: [], resolution: Cancelled })
      7 msg_011CgZkRCgMWJfD129z5SB63:0 Prose { text: [Text("elicitation cancel")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 20811, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]

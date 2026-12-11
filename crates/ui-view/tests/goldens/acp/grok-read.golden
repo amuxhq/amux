@@ -13,7 +13,7 @@
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3375), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 tool:call-f0058f5f-8b40-465d-aa3d-f41255294fba-0 Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[..tool:call-f0058f5f-8b40-465d-aa3d-f41255294fba-0 x1 recent=0]
      4 message:1 Prose { text: [Text("lighthouse")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 21102, window_tokens: Some(256000), percent: Some(8), near_full: false }) sign-in None
 == settings
   model  grok-4.7 "Grok 4.7" efforts=[xhigh,high,medium,low]

@@ -263,6 +263,7 @@ pub mod permissions;
 #[cfg(test)]
 mod pinned;
 mod said;
+mod usage;
 pub use amux::v1::*;
 pub use authority::{authority, host_of_authority};
 pub use caller_header::CallerHeaderError;

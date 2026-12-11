@@ -11,8 +11,8 @@
 //! is present with its own unknown state.
 
 use wire::{
-    AcpSnapshot, BackgroundJobs, ClaudeSnapshot, ClaudeUsage, CodexSnapshot, CodexUsage,
-    ContextMeter, SignIn, SignInState, TaskList, UsageState,
+    AcpSnapshot, BackgroundJobs, ClaudeSnapshot, CodexSnapshot, ContextMeter, SignIn, SignInState,
+    TaskList,
 };
 
 pub fn task_list() -> TaskList {
@@ -27,21 +27,6 @@ pub fn context_meter() -> ContextMeter {
         known: false,
         used_tokens: 0,
         window_tokens: None,
-    }
-}
-
-pub fn claude_usage() -> ClaudeUsage {
-    ClaudeUsage {
-        state: UsageState::Unspecified as i32,
-        windows: Vec::new(),
-    }
-}
-
-pub fn codex_usage() -> CodexUsage {
-    CodexUsage {
-        state: UsageState::Unspecified as i32,
-        windows: Vec::new(),
-        credits: None,
     }
 }
 
@@ -66,7 +51,6 @@ pub fn claude() -> ClaudeSnapshot {
     ClaudeSnapshot {
         asks: Vec::new(),
         tasks: Some(task_list()),
-        usage: Some(claude_usage()),
         active_tasks: Vec::new(),
     }
 }
@@ -75,7 +59,6 @@ pub fn codex() -> CodexSnapshot {
     CodexSnapshot {
         asks: Vec::new(),
         approval_policy: None,
-        usage: Some(codex_usage()),
         plan: Some(task_list()),
     }
 }

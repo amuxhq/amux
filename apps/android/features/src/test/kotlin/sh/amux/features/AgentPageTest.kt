@@ -31,10 +31,6 @@ import sh.amux.uiview.ServerView
 import sh.amux.uiview.TaskLine
 import sh.amux.uiview.TaskMark
 import sh.amux.uiview.TasksView
-import sh.amux.uiview.UsageLabel
-import sh.amux.wire.UsageState
-import sh.amux.uiview.UsageView
-import sh.amux.uiview.UsageWindowView
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -80,18 +76,6 @@ class AgentPageTest {
             failedServers = listOf(
                 ServerView(name = "github", error = "token expired", needsAuth = true),
             ),
-            usageNearLimit = UsageView(
-                blocked = false,
-                windows = listOf(
-                    UsageWindowView(
-                        label = UsageLabel.FiveHour,
-                        state = UsageState.NEAR_LIMIT,
-                        resetsAtMs = nowMs + 3_600_000L,
-                        usedPercent = 88.0,
-                    ),
-                ),
-                credits = "$4.20 left",
-            ),
             changes = Changes(
                 totals = ChangeTotals(files = 2u, added = 25u, removed = 8u),
                 folders = listOf(
@@ -120,7 +104,7 @@ class AgentPageTest {
     )
 
     @Test
-    fun overviewRendersJobsStopConfirmationServersUsageAndChangedFiles() {
+    fun overviewRendersJobsStopConfirmationServersAndChangedFiles() {
         val actions = mutableListOf<ChatOverviewAction>()
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
@@ -146,10 +130,6 @@ class AgentPageTest {
         // Failed tool server
         composeRule.onNodeWithTag(AskReviewTags.overviewServer("github")).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("github needs sign-in").assertIsDisplayed()
-
-        // Usage warning
-        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_USAGE).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("88% used").assertIsDisplayed()
 
         // Context
         composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_CONTEXT).performScrollTo().assertIsDisplayed()

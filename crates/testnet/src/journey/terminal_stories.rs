@@ -1670,7 +1670,7 @@ fn composer_limits(journey: &mut TerminalJourney) -> Proved {
     let pane = journey.launch("terminal", "laptop", &[])?;
     // At a usage limit the composer says so, and sending still works.
     journey.open_chat(&pane, "limited")?;
-    journey.wait_terms(&pane, &["5-hour limit reached · resets"])?;
+    journey.wait_terms(&pane, &["Usage limit reached · resets"])?;
     journey.frame(&pane, "limit")?;
     journey.type_text(&pane, "Try again.")?;
     journey.keys(&pane, &["Enter"])?;
@@ -1723,7 +1723,7 @@ fn composer_limits(journey: &mut TerminalJourney) -> Proved {
     journey.frame(&pane, "signed-in-again")?;
     journey.quit_client(&pane)?;
     Ok(lines(&[
-        "at its usage limit the composer named the window and when it resets, and a prompt still went and was answered",
+        "stopped at its usage limit the chat's composer said so and when it resets, and a prompt still went and was answered",
         "refused its credential, Claude's chat put a sign-in notice over a composer that still sends, naming the host to sign in on",
         "signed in again, a message sent from that composer was answered and the answer took the notice away",
         "the desk holds each prompt once",
@@ -2525,6 +2525,9 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
         &[
             "▸ 4 subagents · 1 running · 1 waiting on you · 2 done",
             "rotates it at 64 MB",
+            // The line over the composer says how long from its first
+            // second on.
+            "  2 subagents · 1 running · 1 waiting on you · ",
         ],
     )?;
     journey.frame(&pane, "grouped")?;

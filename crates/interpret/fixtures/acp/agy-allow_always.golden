@@ -61,6 +61,7 @@ item message:1 message open at=5429 text="done" turn=1
 item message:1 message final at=5429 text="done" turn=1
 snapshot said "done"
 snapshot IDLE queue=[] working_on=- at=5537 conversation=45829441-1fea-44bb-b959-cc8aec4e43b6 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9129/1048576 plan=?
+usage at=5537 account=? spent gemini-3.8-flash in=11169 read=6934 write=0 out=67 thought=0 worked=4177ms
 turn 1 ended completed at=5537 started=1360 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 report 1
 ## 46 recorded 45: input p1-5
@@ -91,6 +92,7 @@ item message:2 message open at=9574 text="done" turn=2
 ## 65 recorded 64: fact Rpc "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:2 message final at=9574 text="done" turn=2
 snapshot IDLE queue=[] working_on=- at=9593 conversation=45829441-1fea-44bb-b959-cc8aec4e43b6 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9389/1048576 plan=?
+usage at=9593 account=? spent gemini-3.8-flash in=4328 read=14294 write=0 out=68 thought=0 worked=4055ms
 turn 2 ended completed at=9593 started=5538 opened_by=[prompt:70312d35] steers=[] answer=[message:2]
 report 2
 ## 68 recorded 67: provider_exit Some(0)

@@ -106,7 +106,7 @@ package_library(
     package = "AmuxCore",
     srcs = glob(["Sources/AmuxFixtures/**/*.swift"]),
     resources = copied("Sources/AmuxFixtures", "Fixtures"),
-    deps = [":AmuxValues"],
+    deps = [":AmuxValues", ":AmuxWords"],
 )
 
 package_library(
@@ -159,5 +159,11 @@ amux_files(
 export_file(
     name = "MarkdownFixtures.swift",
     src = "Sources/AmuxFixtures/MarkdownFixtures.swift",
+    visibility = ["PUBLIC"],
+)
+
+export_file(
+    name = "UsageFixtures.swift",
+    src = "Sources/AmuxFixtures/UsageFixtures.swift",
     visibility = ["PUBLIC"],
 )

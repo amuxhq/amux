@@ -3,6 +3,7 @@ import AmuxCore
 import AmuxMacScreens
 import AmuxPreview
 import AmuxValues
+import AmuxWords
 import SwiftUI
 
 /// The app's window: amux installing or attaching, then setting up while
@@ -68,9 +69,28 @@ struct AppWindow: View {
             newAgentPage
         } else if model.place.surface == .hosts, let id = model.place.host, let host = host(id) {
             hostPage(host, id: id)
+        } else if model.place.surface == .usage {
+            UsagePane(page: model.usage, account: model.place.account, actions: usageActions)
         } else {
             EmptyCentre(surface: model.place.surface) { model.newAgent() }
         }
+    }
+
+    private var usageActions: UsageActions {
+        let usage = model.stores?.usage
+        return UsageActions(
+            range: { usage?.range = $0 },
+            shown: { if $0 { usage?.opened() } else { usage?.closed() } },
+            openAccount: { model.place.account = $0 },
+            opens: { model.row($0) != nil },
+            openAgent: { model.openChat($0) },
+            redeem: { reset, account in
+                switch await usage?.redeem(reset, of: account) {
+                case .success(let outcome): UsageWords.redeemed(outcome)
+                case .failure(let failure): failure.description
+                case nil: ""
+                }
+            })
     }
 
     @ViewBuilder private var newAgentPage: some View {
@@ -163,7 +183,7 @@ struct AppWindow: View {
                 sections: stores?.fleet.sections ?? [], loaded: stores?.fleet.loaded ?? false,
                 now: stores?.fleet.orderedAt ?? Date()),
             hosts: stores?.hosts.hosts ?? [], thisMac: stores?.hosts.local,
-            toFinish: model.setup?.toFinish ?? 0, problem: model.problem, note: model.note,
+            toFinish: model.setup?.toFinish ?? 0, usage: model.usage, problem: model.problem, note: model.note,
             signingIn: model.signingIn, signInCode: model.signInCode?.userCode,
             updateReady: model.update != nil,
             member: { model.member($0) }, head: { model.head(of: $0) },

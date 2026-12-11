@@ -295,7 +295,7 @@ class ChatScreenTest {
                 failedServers = emptyList(),
                 changes = null,
                 tasks = TasksView(1u, 2u, "Verify", listOf(TaskLine("Verify", TaskMark.CURRENT))),
-                usageNearLimit = null,
+                limitReached = null,
             ),
             settings = sampleSettings(),
         )

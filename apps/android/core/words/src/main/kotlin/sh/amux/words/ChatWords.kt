@@ -29,7 +29,8 @@ import sh.amux.uiview.FileRow
 import sh.amux.uiview.FleetCard
 import sh.amux.uiview.GroupState
 import sh.amux.uiview.JobRow
-import sh.amux.uiview.LimitNotice
+import sh.amux.uiview.LimitReached
+import sh.amux.push.Said
 import sh.amux.uiview.LineKind
 import sh.amux.uiview.ModeChoice
 import sh.amux.uiview.Offline
@@ -74,16 +75,11 @@ import sh.amux.uiview.SignInView
 import sh.amux.uiview.TaskMark
 import sh.amux.uiview.TasksView
 import sh.amux.uiview.Underway
-import sh.amux.uiview.UsageLabel
-import sh.amux.wire.UsageState
-import sh.amux.uiview.UsageView
-import sh.amux.uiview.UsageWindowView
 import sh.amux.uistate.Waiting
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * How the phone words the chat's typed facts. The rows, the card and the
@@ -1024,30 +1020,15 @@ object ChatWords {
     fun inBackground(count: Int): String = "$count in background"
 
     /**
-     * `"5-hour limit reached · resets 11:24 PM"`: driven by Rust's
-     * pre-selected `UsageView.limitNotice` when present, falling back to
-     * selecting the blocked or fullest window for hand-built test fixtures.
+     * `"Usage limit reached · resets 11:24 PM"`: why the last turn stopped,
+     * as the agent's row on the fleet says it.
      */
     fun limitReached(
-        usage: UsageView,
+        limit: LimitReached,
         now: Instant = Instant.now(),
         zone: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault(),
-    ): String {
-        val notice = usage.limitNotice ?: run {
-            val window = usage.windows.firstOrNull { it.state == UsageState.BLOCKED }
-                ?: usage.windows
-                    .mapNotNull { w -> w.usedPercent?.let { w to it } }
-                    .maxByOrNull { it.second }
-                    ?.first
-            LimitNotice(label = window?.label, resetsAtMs = window?.resetsAtMs)
-        }
-        val label = notice.label ?: return "Usage limit reached"
-        val reached = "${usageLabel(label)} reached"
-        val at = notice.resetsAtMs ?: return reached
-        if (!Instant.ofEpochMilli(at).isAfter(now)) return reached
-        return "$reached · resets ${resets(at, now = now, zone = zone, locale = locale)}"
-    }
+    ): String = PushWords.body(Said.UsageLimit(limit.resetsAtMs), now = now, zone = zone, locale = locale)
 
     // The dock
 
@@ -1248,47 +1229,6 @@ object ChatWords {
     }
 
     // Settings
-
-    /** A usage window by which limit it is. */
-    fun usageLabel(label: UsageLabel): String = when (label) {
-        UsageLabel.FiveHour -> "5-hour limit"
-        is UsageLabel.Weekly ->
-            label.model?.let { "$it weekly limit" } ?: "Weekly limit"
-        is UsageLabel.Minutes -> "${label.v1}-minute limit"
-        is UsageLabel.Named -> "${label.v1} limit"
-    }
-
-    /**
-     * How full a usage window is: `"91% used"`, or `"—"` when the provider
-     * has not said.
-     */
-    fun used(window: UsageWindowView): String {
-        val used = window.usedPercent ?: return "\u2014"
-        return "${used.roundToInt()}% used"
-    }
-
-    /**
-     * A usage window's state and when it resets: `"near · resets 16:07"`.
-     * Null when there is neither.
-     */
-    fun usageDetail(
-        window: UsageWindowView,
-        now: Instant = Instant.now(),
-        zone: ZoneId = ZoneId.systemDefault(),
-        locale: Locale = Locale.getDefault(),
-    ): String? {
-        val state = when (window.state) {
-            UsageState.BLOCKED -> "reached"
-            UsageState.NEAR_LIMIT -> "near"
-            UsageState.OK -> "fine"
-            UsageState.UNSPECIFIED -> null
-        }
-        val resets = window.resetsAtMs
-            ?.takeIf { Instant.ofEpochMilli(it).isAfter(now) }
-            ?.let { "resets ${resets(it, now = now, zone = zone, locale = locale)}" }
-        val words = listOfNotNull(state, resets)
-        return if (words.isEmpty()) null else words.joinToString(" · ")
-    }
 
     /**
      * When a limit resets: the time of day when it is within the day, else

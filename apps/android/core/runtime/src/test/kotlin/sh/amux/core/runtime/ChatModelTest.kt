@@ -444,7 +444,7 @@ class ChatModelTest {
             listings += 1
             overviewGate?.await()
             overviewFailure?.let { return Result.failure(it) }
-            val updated = (facts ?: Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, usageNearLimit = null)).copy(changes = files)
+            val updated = (facts ?: Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, limitReached = null)).copy(changes = files)
             facts = updated
             return Result.success(updated)
         }

@@ -48,6 +48,7 @@ item message:1 message open at=4542 text="lighthouse" turn=1
 item message:1 message final at=4542 text="lighthouse" turn=1
 snapshot said "lighthouse"
 snapshot IDLE queue=[] working_on=- at=4547 conversation=6652ff21-c5ee-4e17-a9ab-f4c33350173a model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9107/1048576 plan=?
+usage at=4547 account=? spent gemini-3.8-flash in=11147 read=6907 write=0 out=68 thought=0 worked=3288ms
 turn 1 ended completed at=4547 started=1259 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 report 1
 ## 37 recorded 36: provider_exit Some(0)

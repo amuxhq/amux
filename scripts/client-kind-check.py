@@ -21,13 +21,15 @@ is a per-kind message, and building an input in the kind's own arm. Those
 are the decode boundary. Others still decide by kind or name today and are
 listed so the list can only shrink. Each entry names the file, the function,
 the code it allows and why. An entry that matches nothing fails the check
-too, so the list cannot outlive the code it describes. Test modules, items and
-files are not searched.
+too, so the list cannot outlive the code it describes. Sample data decides
+nothing and has to name somebody, so tests and the files that hold only
+sample data are not searched: the terminal's `*_scenes.rs` here, and the
+apps' `AmuxFixtures` below.
 
 The Apple apps' Swift is searched the same way: a `Kind` case written as
 `.claude`, `.codex` or `.acp`, and a provider id written out
-as a string. Their tests, stories and debug catalogue are not searched: they
-build fixtures of every kind. (The generated values are a build output, never
+as a string. Their tests, fixtures, stories and debug catalogue are not
+searched: they build agents of every kind. (The generated values are a build output, never
 in the tree.)
 """
 
@@ -54,7 +56,7 @@ SWIFT = "apps/apple"
 # What of the apps' Swift is not searched: what builds fixtures of every kind
 # for tests, stories and the debug catalogue.
 SWIFT_SKIPPED_DIRS = {
-    "Tests", "AmuxAppTests", "AmuxUITests", "AmuxTestSupport", "AmuxMacStories",
+    "Tests", "AmuxAppTests", "AmuxUITests", "AmuxTestSupport", "AmuxFixtures", "AmuxMacStories",
     "Storybook", "Debug", ".build",
 }
 
@@ -141,9 +143,6 @@ ALLOWED: list[Allowed] = [
                 "can do, as a daemon describes them")
         for function in ("agent", "offered", "offered_providers")
     ),
-    Allowed("crates/tui/src/setup_scenes.rs", "desk_entry", f"{KIND}|{ID}",
-            "storybook fixtures: the machine being set up offers Claude, signed in, and Codex, "
-            "not installed, as a daemon describes them"),
     # The storybook, which draws each kind's vocabulary from fixtures of it.
     *(
         Allowed("crates/tui/src/vocabulary.rs", function, f"{KIND}|{ID}",
@@ -184,6 +183,8 @@ def sources(root: Path) -> list[Path]:
             parts = path.relative_to(src).parts
             # Test files and directories, which build fixtures of every kind.
             if path in tests or any(part in ("tests", "tests.rs") for part in parts):
+                continue
+            if path.name.endswith("_scenes.rs"):
                 continue
             if any(parent in tests for parent in path.parents):
                 continue

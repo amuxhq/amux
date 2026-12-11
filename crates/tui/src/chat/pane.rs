@@ -1,8 +1,7 @@
 //! The overview pane: the row above the composer, unfolded. The chat's
 //! task list in full, each background job still running, the changed
-//! files of the comparison the person chose, the tool servers that failed
-//! and the usage limits when one is near, each section folding under its
-//! heading. Drawn as a fixed title over a body that
+//! files of the comparison the person chose and the tool servers that
+//! failed, each section folding under its heading. Drawn as a fixed title over a body that
 //! scrolls; the chat places it beside itself, or over its feed on a narrow
 //! terminal.
 
@@ -11,7 +10,7 @@ use std::collections::HashSet;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ui_view::{JobRow, JobStop, Overview, TaskMark};
-use wire::{BackgroundKind, UsageState};
+use wire::BackgroundKind;
 
 use crate::text::{self, pad_to, push};
 use crate::theme::Theme;
@@ -27,7 +26,6 @@ pub enum Section {
     Background,
     Changes,
     Servers,
-    Usage,
 }
 
 impl Section {
@@ -37,7 +35,6 @@ impl Section {
             Section::Background => "Background",
             Section::Changes => "Changes",
             Section::Servers => "Tool servers",
-            Section::Usage => "Usage",
         }
     }
 
@@ -48,7 +45,6 @@ impl Section {
             Section::Background => "background",
             Section::Changes => "changes",
             Section::Servers => "servers",
-            Section::Usage => "usage",
         }
     }
 
@@ -58,7 +54,6 @@ impl Section {
             Section::Background,
             Section::Changes,
             Section::Servers,
-            Section::Usage,
         ]
         .into_iter()
         .find(|section| section.key() == key)
@@ -136,9 +131,6 @@ impl Contents<'_> {
         if !self.overview.failed_servers.is_empty() {
             sections.push(Section::Servers);
         }
-        if self.overview.usage_near_limit.is_some() {
-            sections.push(Section::Usage);
-        }
         sections
     }
 
@@ -165,7 +157,7 @@ impl Contents<'_> {
                         .flat_map(super::changes::ordered)
                         .map(PaneItem::File),
                 ),
-                Section::Tasks | Section::Servers | Section::Usage => {}
+                Section::Tasks | Section::Servers => {}
             }
         }
         items
@@ -268,10 +260,6 @@ pub fn pane_lines(
                 .map(|changes| changes.totals.files.to_string())
                 .unwrap_or_default(),
             Section::Servers => contents.overview.failed_servers.len().to_string(),
-            Section::Usage => match &contents.overview.usage_near_limit {
-                Some(usage) if usage.blocked => "limit reached".to_owned(),
-                _ => "near a limit".to_owned(),
-            },
         };
         // Like home's headings: a fold marker, the words, the count and a
         // hairline to the edge. A control: lit, its marker and words
@@ -441,74 +429,6 @@ pub fn pane_lines(
                         );
                         push_line(&mut out, line, Some(entry), None);
                     }
-                    entry += 1;
-                }
-            }
-            Section::Usage => {
-                let Some(usage) = &contents.overview.usage_near_limit else {
-                    continue;
-                };
-                for window in &usage.windows {
-                    // Each window on two lines: its name and how full it
-                    // is, then its state and when it resets, in the ink
-                    // of its state.
-                    let (state, ink, figure) = match window.state {
-                        UsageState::Blocked => (Some("reached"), theme.warning(), theme.warning()),
-                        UsageState::NearLimit => (Some("near"), theme.text(), theme.warning()),
-                        UsageState::Ok => (Some("fine"), theme.muted(), theme.muted()),
-                        UsageState::Unspecified => (None, theme.muted(), theme.muted()),
-                    };
-                    // How full it is and what that means carry the warning;
-                    // a window that is fine says so quietly.
-                    let state_ink =
-                        if matches!(window.state, UsageState::Blocked | UsageState::NearLimit) {
-                            theme.warning()
-                        } else {
-                            theme.faint()
-                        };
-                    let used = window
-                        .used_percent
-                        .map_or("—".to_owned(), |used| format!("{used:.0}% used"));
-                    let mut line = Line::default();
-                    let room = inner.saturating_sub(text::str_width(&used) + 2);
-                    push(
-                        &mut line,
-                        text::ellipsize(&super::composer::limit_name(&window.label), room),
-                        ink,
-                        inner,
-                    );
-                    pad_to(&mut line, inner.saturating_sub(text::str_width(&used)));
-                    push(&mut line, used, figure, inner);
-                    push_line(&mut out, line, Some(entry), None);
-                    let resets = window
-                        .resets_at_ms
-                        .filter(|at| *at > now_ms)
-                        .map(|at| format!("resets {}", super::composer::resets(at, now_ms)));
-                    if state.is_some() || resets.is_some() {
-                        let mut line = Line::default();
-                        pad_to(&mut line, 2);
-                        if let Some(state) = state {
-                            push(&mut line, state, state_ink, inner);
-                            if resets.is_some() {
-                                push(&mut line, " · ", theme.faint(), inner);
-                            }
-                        }
-                        if let Some(resets) = resets {
-                            push(&mut line, resets, theme.faint(), inner);
-                        }
-                        push_line(&mut out, line, Some(entry), None);
-                    }
-                    entry += 1;
-                }
-                if let Some(credits) = &usage.credits {
-                    let mut line = Line::default();
-                    push(
-                        &mut line,
-                        format!("credits {credits}"),
-                        theme.faint(),
-                        inner,
-                    );
-                    push_line(&mut out, line, Some(entry), None);
                     entry += 1;
                 }
             }

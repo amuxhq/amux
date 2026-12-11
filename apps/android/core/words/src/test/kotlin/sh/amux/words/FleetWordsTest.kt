@@ -12,9 +12,6 @@ import sh.amux.uistate.ExitCause
 import sh.amux.wire.ChangeTotals
 import sh.amux.wire.Kind
 import sh.amux.uiview.SecondLine
-import sh.amux.uiview.UsageLabel
-import sh.amux.wire.UsageState
-import sh.amux.uiview.UsageWindowView
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -76,20 +73,7 @@ class FleetWordsTest {
     }
 
     @Test
-    fun theOverviewWordsUsageAndChanges() {
-        val resetInstant = now.plusSeconds(4L * 86_400L)
-        val near = UsageWindowView(
-            label = UsageLabel.Weekly(model = "Fable"),
-            state = UsageState.NEAR_LIMIT,
-            resetsAtMs = resetInstant.toEpochMilli(),
-            usedPercent = 83.6,
-        )
-        assertEquals("Fable weekly limit", ChatWords.usageLabel(near.label))
-        assertEquals("84% used", ChatWords.used(near))
-        val weekday = DateTimeFormatter.ofPattern("EEE", locale).format(resetInstant.atZone(zone))
-        assertEquals("near · resets $weekday", ChatWords.usageDetail(near, now = now, zone = zone, locale = locale))
-        val unknown = UsageWindowView(label = UsageLabel.FiveHour, state = UsageState.UNSPECIFIED, resetsAtMs = null, usedPercent = 10.0)
-        assertNull(ChatWords.usageDetail(unknown, now = now))
+    fun theOverviewWordsChanges() {
         val changes = Changes(base = "main", totals = ChangeTotals(6u, 120u, 30u), folders = emptyList())
         assertEquals("Since main · 6 files", ChatWords.changes(changes))
         assertEquals("Uncommitted · 6 files", ChatWords.changes(changes.copy(base = null)))

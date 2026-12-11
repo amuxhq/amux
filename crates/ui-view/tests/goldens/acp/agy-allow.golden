@@ -21,7 +21,7 @@
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3930), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 tool:call_10957873202281386090 Command { command: "./amux-make-file.sh amux-shell-allowed.txt", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: ["Created At: 2026-11-20T20:26:50+01:00", "Completed At: 2026-11-20T20:26:50+01:00", "Command exited with code 0.", "", "No output from the command."], output_lines: 5, duration_ms: Some(28) } run[..tool:call…
      4 message:1 Prose { text: [Text("done")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 9134, window_tokens: Some(1048576), percent: Some(0), near_full: false }) sign-in None
 == settings
   model  gemini-4-neon "Gemini 4 Neon" efforts=[low,medium,high]

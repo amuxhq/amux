@@ -6,7 +6,7 @@
 //! Each target runs one provider entry point through its scenarios:
 //! initialization and capabilities, one response, one native decision,
 //! interrupt and resume; a plan decided, questions skipped and replied to
-//! instead (asks.rs); usage windows read, and what the agent and the host
+//! instead (asks.rs); the account's limits and what a turn used read, and what the agent and the host
 //! offer (offers.rs). Codex adds a permission change and a mode change.
 //! Each kind's corpus scenarios follow (corpus.rs for Claude,
 //! codex_corpus.rs for Codex). A scenario asserts protocol structure
@@ -1106,6 +1106,12 @@ impl Install {
             for turn in frame.step.turns {
                 log.turn(turn);
             }
+            if let Some(usage) = frame.step.usage {
+                let windows = usage.limits.into_iter().flat_map(|limits| limits.windows);
+                log.windows
+                    .extend(windows.map(|window| (window.minutes, window.scope)));
+                log.tokens += usage.spent.iter().map(wire::Spent::tokens).sum::<u64>();
+            }
             if let Some(snapshot) = frame.step.snapshot {
                 let ready = snapshot.phase() == Phase::Idle;
                 log.snapshots.push(snapshot);
@@ -1590,6 +1596,10 @@ struct Log {
     snapshots: Vec<Snapshot>,
     /// The last catalogue a replay wrote.
     catalogue: Option<wire::Catalogue>,
+    /// The account's windows a replay heard of, each as its length in
+    /// minutes and what it counts, and every token it counted.
+    windows: BTreeSet<(u32, String)>,
+    tokens: u64,
 }
 
 impl Log {
@@ -1663,7 +1673,7 @@ impl Log {
             items,
             turns,
             snapshots: self.snapshots[before.snapshots.len().min(self.snapshots.len())..].to_vec(),
-            catalogue: None,
+            ..Log::default()
         }
     }
 
@@ -1914,10 +1924,6 @@ fn known(state: &AgentState) -> BTreeSet<&'static str> {
         ("approval_policy", state.approval_policy.is_some()),
         ("session", state.provider_session.is_some()),
         ("context", state.context.known),
-        (
-            "usage",
-            state.usage.state() != wire::UsageState::Unspecified,
-        ),
         ("servers", !state.servers.is_empty()),
         ("sign_in", state.sign_in.state != 0),
     ]

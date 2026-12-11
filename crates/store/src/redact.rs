@@ -42,8 +42,9 @@ fn redacted<M: prost::Message + prost::Name + Default>(redactor: &dyn Redactor, 
 /// Redacts the store file at `path`, which nothing else has open: the
 /// rows' names, directories, texts, details, snapshots, git states, item
 /// bodies and attachments, turn bodies, the owed reports' and notifications' texts, the
-/// paired hosts' names and SSH destinations, the drafts and the recent
-/// directories. Experiments' tables are dropped and the rows' experimental
+/// paired hosts' names and SSH destinations, the drafts, the recent
+/// directories, the provider accounts and the agents activity is filed
+/// under. Experiments' tables are dropped and the rows' experimental
 /// entries cleared.
 /// The file is left in rollback mode, with no WAL beside it. Returns each
 /// row's agent with its ingest cursor, the journal offset its commits
@@ -92,6 +93,7 @@ pub fn redact_file(
         }
     }
     hosts_drafts_and_directories(&tx, redactor)?;
+    usage(&tx, redactor)?;
     // No experiment says how its rows redact, and none is promised to
     // survive, so a dump carries none.
     crate::experiments::drop_tables(&tx, &[])?;
@@ -150,6 +152,46 @@ fn hosts_drafts_and_directories(
              ON CONFLICT (path) DO UPDATE SET \
              last_used_ms = max(last_used_ms, excluded.last_used_ms)",
             params![redactor.text("", "path", &path), used, removed],
+        )?;
+    }
+    Ok(())
+}
+
+/// Who the accounts are, what the agents that used them were called, and
+/// what the paired hosts said of theirs. An account's key is a hash.
+fn usage(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(), StoreError> {
+    for (table, column, id, message) in [
+        ("accounts", "account", "key", "amux.v1.ProviderAccount"),
+        (
+            "host_providers",
+            "providers",
+            "host_id",
+            "amux.v1.HostEntry",
+        ),
+    ] {
+        let mut read = tx.prepare(&format!("SELECT {id}, {column} FROM {table}"))?;
+        let rows = read
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<Vec<(Vec<u8>, Vec<u8>)>, _>>()?;
+        for (key, bytes) in rows {
+            tx.execute(
+                &format!("UPDATE {table} SET {column} = ?2 WHERE {id} = ?1"),
+                params![key, redactor.message(message, &bytes)],
+            )?;
+        }
+    }
+    let mut read = tx.prepare("SELECT agent_id, name, repository FROM activity_agents")?;
+    let agents = read
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<Vec<(Vec<u8>, String, String)>, _>>()?;
+    for (agent, name, repository) in agents {
+        tx.execute(
+            "UPDATE activity_agents SET name = ?2, repository = ?3 WHERE agent_id = ?1",
+            params![
+                agent,
+                redactor.text("", "name", &name),
+                redactor.text("", "path", &repository)
+            ],
         )?;
     }
     Ok(())

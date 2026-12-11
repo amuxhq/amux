@@ -37,7 +37,7 @@
      3 msg_011Ch5eTsFZobVqdJyWqK2hT:0 Thinking { text: "", open: false, duration_ms: Some(1599) }
      4 toolu_01EKmQfxqunLiRPgSGSEXuRh [opens=sub-615de637] Subagent { description: "Call ask_the_operator with ALBATROSS", continued: false, background: false, state: Succeeded, answer: "ALBATROSS", duration_ms: Some(6226) }
      5 msg_011Ch5eUVQvfzwzUtAaoRTBG:0 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 21342, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
@@ -124,5 +124,5 @@
      4 toolu_01U3HJ9aUUrsQqqJGjQ8HuUy ToolCall { server: "external", tool: "ask_the_operator", fact: "ALBATROSS", state: Succeeded, result: "ALBATROSS" } run[..toolu_01U3HJ9aUUrsQqqJGjQ8HuUy x2 recent=0]
      5 ask:789f51d0-2b0b-430b-8b5a-8e446b95b159 Ask(Form { server: "external", message: "Confirm the word ALBATROSS.", fields: [], resolution: Dismissed })
      6 msg_011Ch5eUQchVY5Gvj5mspNqw:0 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
   changes: none commands=0

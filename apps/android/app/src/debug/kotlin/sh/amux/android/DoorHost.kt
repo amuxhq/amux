@@ -1282,6 +1282,7 @@ internal object DoorHost {
             is Route.Host -> "host"
             Route.Settled -> "settled"
             Route.Settings -> "settings"
+            is Route.Usage -> "usage"
             Route.NewAgent -> "new-agent"
             is Route.Paywall -> "paywall"
         }

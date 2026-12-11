@@ -111,6 +111,13 @@ class ClientKindCheckTest(unittest.TestCase):
         code, out = self.check()
         self.assertEqual(code, 0, out)
 
+    def test_sample_data_is_not_searched(self):
+        self.plant("crates/tui/src/usage_scenes.rs", 'let _ = "codex";')
+        self.plant_swift(
+            "apps/apple/Packages/AmuxCore/Sources/AmuxFixtures/UsageFixtures.swift", 'let codex = "codex"')
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+
     def test_an_entry_that_matches_nothing_fails(self):
         source = self.root / "crates/tui/src/vocabulary.rs"
         source.write_text(

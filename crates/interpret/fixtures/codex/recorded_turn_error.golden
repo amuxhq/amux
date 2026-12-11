@@ -1,6 +1,6 @@
 ## 0 initial
 snapshot capabilities stops_job resumable sends_now images forks
-snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? usage=? servers=[]
+snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? servers=[]
 ## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"result\":{\"codexHome\":\"<MACHINE_PATH>\",\"pla…
 effect write "{\"method\":\"initialized\"}"
 effect write "{\"id\":\"agent-thread\",\"method\":\"thread/start\",\"params\":{}}"
@@ -10,44 +10,45 @@ effect write "{\"id\":\"amux-models-1\",\"method\":\"model/list\",\"params\":{}}
 effect write "{\"id\":\"amux-skills\",\"method\":\"skills/list\",\"params\":{}}"
 item boundary:1 boundary final at=1793447796911 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=gpt-6.1-sol effort=? permission=read-only mode=?
-snapshot IDLE queue=[] working_on=- at=1793447796911 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
+snapshot IDLE queue=[] working_on=- at=1793447796911 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[]
 ## 8 recorded 7: fact Rpc method=mcpServer/startupStatus/updated
-snapshot IDLE queue=[] working_on=- at=1793447796912 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING]
+snapshot IDLE queue=[] working_on=- at=1793447796912 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING]
 ## 9 recorded 8: fact Rpc method=mcpServer/startupStatus/updated
-snapshot IDLE queue=[] working_on=- at=1793447796912 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_STARTING]
+snapshot IDLE queue=[] working_on=- at=1793447796912 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_STARTING]
 ## 11 recorded 10: fact Rpc "{\"id\":\"amux-models-1\",\"result\":{\"data\":[{\"additionalSpeedTiers\":[\"fa…
 effect catalogue 0efddc01 models=[*gpt-6.1-sol{low*/medium/high/xhigh/max/ultra},gpt-6-astra{low/medium*/high/xhigh/max/ultra},gpt-6.1-terra{low*/medium/high/xhigh/max/ultra},gpt-6-sol{low/medium*/high/xhigh/max/ultra},gpt-6-luna{low/medium*/high/xhigh/max},gpt-5.6-sol{low*/medium/high/xhigh/max/ultra},gpt-5.6-terra{low/medium*/high/xhigh/max/ultra},gpt-5.6-luna{low/medium*/high/xhigh/max}] commands=5 permissions=[read-only,default,auto,full-access] modes=[default,plan{plans else=default}]
 snapshot catalogue 0efddc01
-snapshot IDLE queue=[] working_on=- at=1793447796914 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_STARTING]
+snapshot IDLE queue=[] working_on=- at=1793447796914 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_STARTING]
 ## 13 recorded 12: fact Rpc "{\"id\":\"amux-skills\",\"result\":{\"data\":[{\"cwd\":\"<MACHINE_PATH>\",\"err…
 effect catalogue 94dba4f4 models=[*gpt-6.1-sol{low*/medium/high/xhigh/max/ultra},gpt-6-astra{low/medium*/high/xhigh/max/ultra},gpt-6.1-terra{low*/medium/high/xhigh/max/ultra},gpt-6-sol{low/medium*/high/xhigh/max/ultra},gpt-6-luna{low/medium*/high/xhigh/max},gpt-5.6-sol{low*/medium/high/xhigh/max/ultra},gpt-5.6-terra{low/medium*/high/xhigh/max/ultra},gpt-5.6-luna{low/medium*/high/xhigh/max}] commands=5 skills=11 permissions=[read-only,default,auto,full-access] modes=[default,plan{plans else=default}]
 snapshot catalogue 94dba4f4
-snapshot IDLE queue=[] working_on=- at=1793447796915 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_STARTING]
+snapshot IDLE queue=[] working_on=- at=1793447796915 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_STARTING]
 ## 17 recorded 16: fact Rpc method=mcpServer/startupStatus/updated
-snapshot IDLE queue=[] working_on=- at=1793447796917 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1793447796917 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 ## 19 recorded 18: input stdin-7-model
 effect reply stdin-7-model accepted
 snapshot settings model=amux-live-no-such-model effort=? permission=read-only mode=?
-snapshot IDLE queue=[] working_on=- at=1793447796954 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="Amux Live No Such Model" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1793447796954 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="Amux Live No Such Model" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 ## 20 recorded 19: input 0xd98b66cba80349fda2db2fe70921e474
 effect reply 0xd98b66cba80349fda2db2fe70921e474 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"d98b66cba80349fda2db2fe70921e474\",\"input\":[{\"text\":\"Reply with exactly UNREACHABLE.\",\"text_elements\":[],\"type\":\"text\"}],\"model\":\"amux-live-no-such-model\",\"threadId\":\"01a191d1-a0a0-76c3-98b8-8c5f0762c878\"}}"
 item prompt:d98b66cba80349fda2db2fe70921e474 prompt final input=0xd98b66cba80349fda2db2fe70921e474 at=1793447796954 text="Reply with exactly UNREACHABLE." turn=1
-snapshot WORKING queue=[] working_on=- at=1793447796954 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="Amux Live No Such Model" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793447796954 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="Amux Live No Such Model" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 turn 1 open at=1793447796954 opened_by=[prompt:d98b66cba80349fda2db2fe70921e474]
 ## 22 recorded 21: fact Rpc method=thread/settings/updated
 snapshot settings model=amux-live-no-such-model effort=? permission=read-only mode=default
-snapshot WORKING queue=[] working_on=- at=1793447796958 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="Amux Live No Such Model" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793447796958 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="Amux Live No Such Model" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 ## 23 recorded 22: fact Rpc method=warning
 item warning:2 error final at=1793447796958 text="Model metadata for `amux-live-no-such-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues." warning "Model metadata for `amux-live-no-such-model` not found. Defaulting to fallback m…" retry=false 0/0 turn=1
 ## 29 recorded 28: fact Rpc method=account/updated
-snapshot WORKING queue=[] working_on=- at=1793447797138 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="Amux Live No Such Model" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793447797138 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="Amux Live No Such Model" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 ## 35 recorded 34: fact Rpc method=mcpServer/startupStatus/updated
-snapshot WORKING queue=[] working_on=- at=1793447798093 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="Amux Live No Such Model" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+snapshot WORKING queue=[] working_on=- at=1793447798093 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="Amux Live No Such Model" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 40 recorded 39: fact Rpc method=error
 item error:01a191d1-a0dc-7373-869d-d445e306eb0a error final at=1793447798392 text="" modelNotFound "The 'amux-live-no-such-model' model is not supported when using Codex with a Cha…" retry=false 0/0 turn=1
 ## 42 recorded 41: fact Rpc method=turn/completed
-snapshot IDLE queue=[] working_on=- at=1793447798398 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="Amux Live No Such Model" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+snapshot IDLE queue=[] working_on=- at=1793447798398 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="Amux Live No Such Model" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 notice blocked failed "The 'amux-live-no-such-model' model is not supported when using Codex with a ChatGPT account."
+usage at=1793447798398 account=? worked=1434ms
 turn 1 ended failed at=1793447798398 started=1793447796954 opened_by=[prompt:d98b66cba80349fda2db2fe70921e474] steers=[] answer=[] measured=1434 detail="The 'amux-live-no-such-model' model is not supported when using Codex with a ChatGPT account."
 report 1

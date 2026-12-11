@@ -47,6 +47,7 @@ pub mod serve;
 pub mod sources;
 pub mod subagents;
 pub mod trust;
+pub mod usage;
 pub mod workspaces;
 
 pub use blobs::Blobs;
@@ -76,6 +77,7 @@ pub use redact::Redactor;
 pub use retention::{Retain, Retained};
 pub use serve::Answers;
 pub use sources::{Sources, Standing, from_wire};
+pub use usage::AccountRead;
 
 /// The daemon's whole state: the store owned outright, one machine per
 /// concern, open calls by id, armed timers and jobs awaiting their result.
@@ -314,7 +316,11 @@ impl Daemon {
             Input::ChannelClosed { channel } => self.channel_closed(channel),
             Input::PlanChanged => self.plan_changed(out),
 
-            Input::Started => self.trust_started(out),
+            Input::Started => {
+                self.trust_started(out);
+                self.load_providers();
+                self.say_accounts(out);
+            }
             Input::ChangeTrust(change) => self.change_trust(change, None, out),
             Input::Policy(policy) => self.set_policy(policy, out),
             Input::HostForgotten { host } => {
@@ -367,6 +373,10 @@ impl Daemon {
             Input::PeerRevoked { host } => self.peer_revoked(host),
             Input::ChannelAnswered { channel } => self.channel_answered(channel, out),
             Input::OwnHost(entry) => self.own_host_said(*entry),
+            Input::AccountRead(read) => self.account_read(&read, out),
+            Input::Timer {
+                id: TimerId::Accounts,
+            } => self.accounts_due(out),
             Input::Candidates { found } => self.candidates_found(found, out),
         }
     }

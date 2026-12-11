@@ -8,7 +8,7 @@
      2 agent-message:737464696e2d37 AgentMessage { from: "", kind: Message, text: [Text("Reply with exactly INJECTED_IDLE and nothing else.")], to: "", sent: Unspecified, rejection: "" }
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2521), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })
      3 msg_0877a9e222db66c3016ae5d7304b988191b704b255b80682f6 Prose { text: [Text("INJECTED_IDLE")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 17492, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low

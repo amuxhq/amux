@@ -13,7 +13,7 @@
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2098), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 thought:1 Thinking { text: "I need to identify the main color of the attached image and reply with one word.", open: false, duration_ms: Some(1841) }
      4 message:2 Prose { text: [Text("Red.")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 21129, window_tokens: Some(256000), percent: Some(8), near_full: false }) sign-in None
 == settings
   model  grok-4.7 "Grok 4.7" efforts=[xhigh,high,medium,low]

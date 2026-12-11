@@ -264,6 +264,7 @@ CRATES = {
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
+            "//third-party/rust:jiff",
             "//third-party/rust:prost",
             "//third-party/rust:tokio",
             "//third-party/rust:tokio-util"
@@ -1255,6 +1256,7 @@ CRATES = {
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
             "//third-party/rust:futures-util",
+            "//third-party/rust:jiff",
             "//third-party/rust:prost",
             "//third-party/rust:sha2",
             "//third-party/rust:thiserror",
@@ -1295,6 +1297,7 @@ CRATES = {
             "//crates/preview:preview",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
+            "//third-party/rust:jiff",
             "//third-party/rust:pulldown-cmark",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
@@ -1327,6 +1330,7 @@ CRATES = {
             "//third-party/rust:prost",
             "//third-party/rust:prost-types",
             "//third-party/rust:serde",
+            "//third-party/rust:sha2",
             "//third-party/rust:tracing",
             "//third-party/rust:uniffi",
             "//third-party/rust:uuid"

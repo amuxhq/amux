@@ -87,7 +87,7 @@ extension ComponentCatalog {
             let home = AgentsHome(
                 model: stores.fleet, accounts: stores.accounts, hosts: stores.hosts,
                 offerNotifications: offerNotifications, scope: scope,
-                defaults: defaults
+                usage: UsageFixtures(now: CatalogFixtures.now).nearlyOut, defaults: defaults
             ) { _ in }
             // In a navigation stack, as the app shows it, so the title and
             // the buttons beside it are the system bar's. The Closed page

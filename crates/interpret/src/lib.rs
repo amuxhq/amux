@@ -31,6 +31,7 @@ mod shared;
 pub mod skeleton;
 mod subagent;
 pub mod unknown;
+pub mod usage;
 
 #[cfg(any(test, feature = "testkind"))]
 pub mod testkind;

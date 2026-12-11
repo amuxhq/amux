@@ -167,6 +167,10 @@ struct Engine {
     schema: Option<crate::script::Schema>,
     /// `account/read` answers no account.
     signed_out: bool,
+    account: crate::script::Account,
+    redeemed: crate::Redeemed,
+    /// Turns completed on each thread, which its total counts.
+    spent: BTreeMap<String, i64>,
     /// How long a server asked to finish, by the end of its input or by
     /// SIGTERM, lingers before it exits.
     exit_ms: u64,
@@ -242,6 +246,9 @@ impl Engine {
             chunk_ms: script.chunk_ms,
             schema: None,
             signed_out: script.signed_out,
+            account: script.account,
+            redeemed: crate::Redeemed::of_script(),
+            spent: BTreeMap::new(),
             exit_ms: script.exit_ms,
             writer: None,
             terminals: Vec::new(),
@@ -623,13 +630,37 @@ impl Engine {
                 let account = if self.signed_out {
                     Value::Null
                 } else {
-                    json!({ "type": "chatgpt", "planType": "pro" })
+                    json!({
+                        "type": "chatgpt",
+                        "planType": "pro",
+                        "email": self.account.email,
+                    })
                 };
                 self.respond(
                     &id,
                     json!({ "account": account, "requiresOpenaiAuth": true }),
                 )
                 .await
+            }
+            "account/rateLimits/read" => {
+                let limits = self.listed_limits();
+                self.respond(&id, limits).await
+            }
+            "account/rateLimitResetCredit/consume" => {
+                let key = params["idempotencyKey"].as_str().unwrap_or_default();
+                let credit = params["creditId"].as_str().unwrap_or_default();
+                let redeemed = self.redeemed.read();
+                let outcome = if redeemed.iter().any(|(_, by)| by == key) {
+                    "alreadyRedeemed"
+                } else if redeemed.iter().any(|(gone, _)| gone == credit)
+                    || !self.account.resets.iter().any(|held| held == credit)
+                {
+                    "noCredit"
+                } else {
+                    self.redeemed.add(credit, key);
+                    "reset"
+                };
+                self.respond(&id, json!({ "outcome": outcome })).await
             }
             other => {
                 self.refuse(&id, -32601, &format!("method not found: {other}"))
@@ -978,7 +1009,7 @@ impl Engine {
             }
             "interrupted"
         } else {
-            let usage = token_usage();
+            let usage = self.token_usage(&thread);
             self.notify(
                 "thread/tokenUsage/updated",
                 json!({ "threadId": thread, "turnId": turn, "tokenUsage": usage }),
@@ -1282,6 +1313,94 @@ impl Engine {
         self.notify("item/reasoning/summaryTextDelta", delta).await;
         item["summary"] = json!([text]);
         self.item(turn, "item/completed", &item).await;
+    }
+
+    /// What the turn that just completed on `thread` spent, and the thread
+    /// with it.
+    fn token_usage(&mut self, thread: &str) -> Value {
+        let turns = self.spent.entry(thread.to_owned()).or_default();
+        *turns += 1;
+        let spent = self.account.tokens.unwrap_or(crate::script::TurnTokens {
+            input: 1,
+            output: 1,
+            ..Default::default()
+        });
+        let tally = |turns: i64| {
+            let of = |tokens: u64| tokens as i64 * turns;
+            let input = of(spent.input + spent.cache_read + spent.cache_write);
+            json!({
+                "cachedInputTokens": of(spent.cache_read),
+                "cacheWriteInputTokens": of(spent.cache_write),
+                "inputTokens": input,
+                "outputTokens": of(spent.output),
+                "reasoningOutputTokens": of(spent.thinking),
+                "totalTokens": input + of(spent.output),
+            })
+        };
+        json!({ "last": tally(1), "total": tally(*turns), "modelContextWindow": 258400 })
+    }
+
+    /// Every window and the resets left, as Codex lists them when asked; a
+    /// redeemed reset emptied the windows.
+    fn listed_limits(&self) -> Value {
+        let now = now_ms() / 1000;
+        let redeemed = self.redeemed.read();
+        let window = |name: &str| {
+            let listed = self
+                .account
+                .limits
+                .iter()
+                .find(|window| window.name == name);
+            listed.map_or(Value::Null, |window| {
+                let minutes = if name == "five_hour" { 300 } else { 10080 };
+                let used = match redeemed.is_empty() {
+                    true => window.used_percent.round() as i64,
+                    false => 0,
+                };
+                json!({
+                    "resetsAt": now + window.resets_in_s.unwrap_or(minutes * 60),
+                    "usedPercent": used,
+                    "windowDurationMins": minutes,
+                })
+            })
+        };
+        let limits = json!({
+            "credits": { "balance": "0", "hasCredits": false, "unlimited": false },
+            "individualLimit": null,
+            "limitId": "codex",
+            "limitName": null,
+            "normalModelSlug": null,
+            "planType": "pro",
+            "primary": window("five_hour"),
+            "rateLimitReachedType": null,
+            "secondary": window("seven_day"),
+            "spendControlReached": false,
+        });
+        let left: Vec<Value> = self
+            .account
+            .resets
+            .iter()
+            .filter(|id| !redeemed.iter().any(|(gone, _)| gone == *id))
+            .map(|id| {
+                json!({
+                    "id": id,
+                    "resetType": "codexRateLimits",
+                    "status": "available",
+                    "grantedAt": now,
+                    "expiresAt": now + 30 * 86400,
+                    "title": "Full reset (Weekly + 5 hr)",
+                    "description": "A free reset.",
+                })
+            })
+            .collect();
+        json!({
+            "ordinaryUsageAllowed": true,
+            "rateLimits": limits,
+            "rateLimitsByLimitId": { "codex": limits },
+            "rateLimitResetCredits": { "availableCount": left.len(), "credits": left },
+            "accountId": null,
+            "rateLimitUpsell": null,
+        })
     }
 
     /// The account's usage limits, as Codex reports them between items:
@@ -1867,17 +1986,6 @@ fn question(index: usize, question: &Question) -> Value {
 }
 
 /// The thread's token tally.
-fn token_usage() -> Value {
-    let tally = json!({
-        "cachedInputTokens": 0,
-        "inputTokens": 1,
-        "outputTokens": 1,
-        "reasoningOutputTokens": 0,
-        "totalTokens": 2,
-    });
-    json!({ "last": tally, "total": tally, "modelContextWindow": 258400 })
-}
-
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

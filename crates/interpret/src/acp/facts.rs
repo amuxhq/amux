@@ -1630,6 +1630,17 @@ impl State {
         result: Result<Value, RpcError>,
     ) {
         self.prompts.retain(|prompt| prompt != id);
+        if let Ok(answer) = &result
+            && let Ok(PromptResponse {
+                usage: Some(Some(used)),
+                ..
+            }) = PromptResponse::deserialize(answer)
+        {
+            let model = self.current(Category::Model).unwrap_or_default();
+            self.shared
+                .usage()
+                .spent(super::usage::spent(&model, &used));
+        }
         if message {
             self.shared.message_consumed(&input_id);
         }

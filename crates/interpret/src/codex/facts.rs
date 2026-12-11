@@ -12,13 +12,13 @@ use codex_protocol::items::{
     SubAgentActivityKind, ThreadItem, UserInput, WebSearchAction, WebSearchItem,
 };
 use codex_protocol::server::{
-    AccountReadResponse, AutoApprovalReview, BackgroundTerminalTerminateResponse,
-    BackgroundTerminalsResponse, CommandApprovalParams, CommandDecision, Decision as Offered,
-    DeprecationNotice, ElicitationParams, ErrorNotification, McpServerStatusUpdated, Model,
-    ModelListResponse, SkillsListResponse, ThreadResponse, TurnStartResponse,
+    AutoApprovalReview, BackgroundTerminalTerminateResponse, BackgroundTerminalsResponse,
+    CommandApprovalParams, CommandDecision, Decision as Offered, DeprecationNotice,
+    ElicitationParams, ErrorNotification, McpServerStatusUpdated, Model, ModelListResponse,
+    SkillsListResponse, ThreadResponse, TurnStartResponse,
 };
 use codex_protocol::thread::{
-    AskForApproval, CodexErrorInfo, RateLimitSnapshot, ReasoningEffort, SandboxPolicy, TurnError,
+    AskForApproval, CodexErrorInfo, ReasoningEffort, SandboxPolicy, TurnError,
 };
 use codex_protocol::{
     ClientRequest, ClientResponse, RequestId, RpcError, ServerMessage, ServerNotification,
@@ -26,14 +26,15 @@ use codex_protocol::{
 };
 use serde_json::Value;
 use wire::{
-    AccessGrant, ApiError, BackgroundJob, CodexAsk, CodexDecision, CodexUsage, CodexUsageWindow,
-    CommandApproval, DecisionOutcome, FileChangeApproval, FormAsk, Limit, LinkAsk, McpToolApproval,
-    OfferedModel, Question, QuestionAsk, QuestionOption, ReviewerVerdict, SignIn, SignInState,
-    TaskListStatus, ToolClass, ToolDecision, ToolServer, ToolServerStatus, ToolState, TurnOutcome,
-    UsageMeter, UsageState, Work, codex_ask, codex_item, work,
+    AccessGrant, ApiError, BackgroundJob, CodexAsk, CodexDecision, CommandApproval,
+    DecisionOutcome, FileChangeApproval, FormAsk, LinkAsk, McpToolApproval, OfferedModel, Question,
+    QuestionAsk, QuestionOption, ReviewerVerdict, SignIn, SignInState, TaskListStatus, ToolClass,
+    ToolDecision, ToolServer, ToolServerStatus, ToolState, TurnOutcome, Work, codex_ask,
+    codex_item, work,
 };
 
 use super::children::STOP_NOTE_PREFIX;
+use super::usage::Total;
 use super::{
     AskMeta, DROPPED_NOTIFICATIONS, FRESH_THREAD_REQUEST, INITIALIZE_REQUEST, IdleCompaction,
     ListedSkill, Proposed, RESUME_REQUEST, Request, State, Streamed, THREAD_REQUEST, WorkState,
@@ -405,24 +406,12 @@ impl State {
         );
     }
 
-    /// When the spent usage windows reset.
-    fn spent_until(&self) -> Option<i64> {
-        self.usage.as_ref().and_then(|usage| {
-            crate::notice::spent_until(
-                usage
-                    .windows
-                    .iter()
-                    .filter_map(|window| window.meter.as_ref()),
-            )
-        })
-    }
-
     /// How an error the turn can't go past stops the agent.
     fn blocked_by(&self, error: &TurnError) -> wire::BlockedNotice {
         if unauthorized(error) {
             crate::notice::signed_out()
         } else if error_kind(error) == USAGE_LIMIT_EXCEEDED {
-            crate::notice::usage_spent(self.spent_until())
+            crate::notice::usage_spent(self.shared.blocked_until())
         } else {
             crate::notice::failed(&error_message(error))
         }
@@ -456,35 +445,38 @@ impl State {
 
     // --- responses -------------------------------------------------------
 
-    /// The account the handshake's `account/read` names.
-    fn account_answered(&mut self, result: &Value) {
-        if let Ok(response) = codex_protocol::result::<AccountReadResponse>(result) {
-            self.sign_in = Some(match response.account {
-                None => SignIn {
-                    state: SignInState::SignedOut as i32,
-                    ..Default::default()
-                },
-                Some(account) => SignIn {
-                    state: SignInState::SignedIn as i32,
-                    account: match &account {
-                        codex_protocol::server::Account::Chatgpt(chatgpt) => {
-                            some_of(chatgpt.email.as_deref())
-                        }
-                        _ => None,
-                    }
-                    .unwrap_or_else(|| account.kind().to_owned()),
-                    message: String::new(),
-                },
-            });
-        }
+    /// What a thread on the agent's server spent since Codex last totalled
+    /// it: the agent's own, a child's, or the one that titles it. The first
+    /// total heard of a thread counts only the request it ended, as what came
+    /// before, history resumed or forked, was counted where it was spent;
+    /// said with no turn running, it is only a resume repeating it.
+    fn thread_spent(&mut self, thread: &str, usage: &codex_protocol::thread::ThreadTokenUsage) {
+        let own = self.thread_id.as_deref() == Some(thread);
+        let model = self
+            .children
+            .get(thread)
+            .and_then(|child| child.model.clone())
+            .or_else(|| self.title_thread(thread).then(|| self.title_model())?)
+            .or_else(|| self.model.clone())
+            .unwrap_or_default();
+        let Some(total) = usage.total.as_ref().map(Total::of) else {
+            return;
+        };
+        let spent = match self.totals.insert(thread.to_owned(), total) {
+            Some(before) => total.since(before, &model),
+            None if !own || self.shared.turn().is_some() => {
+                Total::of(&usage.last).since(Total::default(), &model)
+            }
+            None => return,
+        };
+        self.shared.usage().spent(spent);
     }
 
     /// A thread answer: the handshake's, the resume after an unarchive, or
-    /// the new thread started in place of one with no history. False when
-    /// the answer names no thread.
-    fn thread_answered(&mut self, emit: &mut Emit, result: &Value, fresh: bool) -> bool {
+    /// the new thread started in place of one with no history.
+    fn thread_answered(&mut self, emit: &mut Emit, result: &Value, fresh: bool) {
         let Ok(response) = codex_protocol::result::<ThreadResponse>(result) else {
-            return false;
+            return;
         };
         if fresh {
             self.thread_id = None;
@@ -494,7 +486,6 @@ impl State {
             self.name_thread(emit);
         }
         self.list_offers(emit);
-        true
     }
 
     /// Codex refused the resume of the agent's thread. An archived thread
@@ -586,9 +577,7 @@ impl State {
                 Err(error) if is_agent_request(id) => return self.refused_to_start(emit, &error),
                 Err(_) => return,
             };
-            if !self.thread_answered(emit, &result, false) {
-                self.account_answered(&result);
-            }
+            self.thread_answered(emit, &result, false);
             return;
         };
         match request {
@@ -1655,6 +1644,9 @@ impl State {
         if let ServerNotification::ServerRequestResolved(resolved) = &notification {
             return self.ask_resolved(emit, &ask_key(&resolved.request_id));
         }
+        if let ServerNotification::ThreadTokenUsageUpdated(updated) = &notification {
+            self.thread_spent(&updated.thread_id, &updated.token_usage);
+        }
         if self.title_notified(emit, &notification) {
             return;
         }
@@ -1746,19 +1738,11 @@ impl State {
                     self.context_window = Some(window as u64);
                 }
             }
-            // Codex reports each of its limits under its own id; the meter
-            // is the `codex` limit's, as in Codex's own app, and an update
-            // without an id is that one.
-            ServerNotification::AccountRateLimitsUpdated(updated)
-                if updated
-                    .rate_limits
-                    .limit_id
-                    .as_deref()
-                    .is_none_or(|id| id == "codex") =>
-            {
-                self.usage = Some(codex_usage(&updated.rate_limits));
+            ServerNotification::AccountRateLimitsUpdated(updated) => {
+                let now = self.shared.now_ms();
+                let read = super::usage::updated_limits(&updated.rate_limits, now);
+                self.shared.usage().limits(&read);
             }
-            ServerNotification::AccountRateLimitsUpdated(_) => {}
             ServerNotification::AccountUpdated(updated) => {
                 self.sign_in = Some(
                     match some_of(updated.auth_mode.as_ref().map(|m| m.as_str())) {
@@ -1780,6 +1764,8 @@ impl State {
                     sign_in.state == SignInState::SignedIn as i32
                 }) {
                     self.shared.signed_in();
+                } else {
+                    self.shared.usage().account(None);
                 }
             }
             ServerNotification::AccountLoginCompleted(completed) => {
@@ -3058,68 +3044,6 @@ impl State {
         self.active_turn = None;
         self.interrupt_pending = false;
         self.boundary(emit, wire::BoundaryKind::Exited, exit);
-    }
-}
-
-/// Codex's limits as it reports them: each window named from its length,
-/// the only description Codex gives, and blocked when fully used. Codex
-/// says a limit was reached without saying which, so that alone blocks
-/// the whole.
-fn codex_usage(limits: &RateLimitSnapshot) -> CodexUsage {
-    let windows: Vec<CodexUsageWindow> = [&limits.primary, &limits.secondary]
-        .into_iter()
-        .flatten()
-        .map(|window| {
-            let minutes = window.window_duration_mins.unwrap_or(0).max(0) as u32;
-            let used = window.used_percent as f64;
-            CodexUsageWindow {
-                limit: match minutes {
-                    300 => Limit::FiveHour,
-                    10_080 => Limit::Weekly,
-                    _ => Limit::Unspecified,
-                } as i32,
-                window_minutes: minutes,
-                meter: Some(UsageMeter {
-                    used_percent: used,
-                    resets_at_ms: window.resets_at.map(|at| at * 1000),
-                    state: window_state(used) as i32,
-                    used_unknown: false,
-                }),
-            }
-        })
-        .collect();
-    let worst = windows
-        .iter()
-        .filter_map(|window| window.meter.as_ref())
-        .map(|meter| meter.state())
-        .max_by_key(|state| *state as i32)
-        .unwrap_or(UsageState::Ok);
-    let state = if limits.rate_limit_reached_type.is_some() {
-        UsageState::Blocked
-    } else {
-        worst
-    };
-    CodexUsage {
-        state: state as i32,
-        windows,
-        credits: limits.credits.as_ref().and_then(|credits| {
-            if credits.unlimited {
-                Some("unlimited".to_owned())
-            } else {
-                some_of(credits.balance.as_deref())
-            }
-        }),
-    }
-}
-
-/// A window's state from its use alone: blocked when full, near from 80%.
-fn window_state(used_percent: f64) -> UsageState {
-    if used_percent >= 100.0 {
-        UsageState::Blocked
-    } else if used_percent >= 80.0 {
-        UsageState::NearLimit
-    } else {
-        UsageState::Ok
     }
 }
 

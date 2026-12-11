@@ -309,6 +309,7 @@ version = "0.2.0"
 dependencies = [
  "app-values",
  "client",
+ "jiff",
  "models",
  "net-harness",
  "node",
@@ -5285,6 +5286,7 @@ dependencies = [
  "client",
  "futures-util",
  "installer",
+ "jiff",
  "net-harness",
  "prost",
  "provider-fakes",
@@ -5319,6 +5321,7 @@ version = "0.1.0"
 dependencies = [
  "attachments",
  "interpret",
+ "jiff",
  "preview",
  "proptest",
  "prost",
@@ -6000,6 +6003,7 @@ dependencies = [
  "prost",
  "prost-types",
  "serde",
+ "sha2",
  "tonic",
  "tonic-prost",
  "tracing",

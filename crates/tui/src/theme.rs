@@ -549,6 +549,14 @@ impl Theme {
         Style::default().fg(self.color(self.tokens.warning))
     }
 
+    /// A provider's part of a chart: its own colour on every client and in
+    /// every palette, so a chart reads the same wherever it is drawn. It is
+    /// a fill, never words.
+    pub(crate) fn provider(self, colour: u32) -> Style {
+        let [_, red, green, blue] = colour.to_be_bytes();
+        Style::default().fg(self.color(computed((red, green, blue))))
+    }
+
     /// Failure accents (`✗`, API errors, failed sends).
     pub(crate) fn error(self) -> Style {
         Style::default().fg(self.color(self.tokens.error))

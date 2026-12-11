@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What is left of each subscription, and what the agents used -->
+    <string name="usage_title">Usage</string>
+    <string name="usage_limits">Limits</string>
+    <string name="usage_resets">Resets to redeem</string>
+    <string name="usage_redeem">Redeem…</string>
+    <string name="usage_redeem_title">Redeem this reset?</string>
+    <string name="usage_redeem_confirm">Redeem</string>
+    <string name="usage_redeem_unreachable">No device signed in to this account is in reach.</string>
+    <string name="usage_activity">Activity</string>
+    <string name="usage_asking">Asking your devices…</string>
+    <string name="usage_tokens">Tokens</string>
+    <string name="usage_working">Time working</string>
+    <string name="usage_value">Value at API prices</string>
+    <string name="usage_by_model">By model</string>
+    <string name="usage_by_repository">By repository</string>
+    <string name="usage_agents">Agents</string>
+    <string name="usage_show_all">Show all %1$d</string>
+</resources>

@@ -22,7 +22,7 @@
      3 msg_01a63f92e9d504d1016ae5e58ab5308191aeb3ba23b1005948 Prose { text: [Text("I’ll use one `Update File` patch to move the file and change its line.")], streaming: false, working_note: true }
      4 exec-1e3f28fd-b1f5-4724-9cd6-347b69ad0eed FileChange { files: [FileRow { path: "<MACHINE_PATH>", change: Moved { to: "<MACHINE_PATH>" }, added: 1, removed: 1, line: Some(1) }], state: Succeeded } run[..exec-1e3f28fd-b1f5-4724-9cd6-347b69ad0eed x1 recent=0] decision=Decision { outcome: Allowed, granted: None, note: None }
      5 msg_01a63f92e9d504d1016ae5e58e5c7c8191b7ddcdeba979cb36 Prose { text: [Text("DONE")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
 == context Some(ContextView { used_tokens: 15498, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low

@@ -8,6 +8,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import sh.amux.appvalues.PreviewProblem
+import sh.amux.appvalues.PreviewProblemKind
 import sh.amux.core.runtime.Bridge
 import sh.amux.uiview.FileLink
 import sh.amux.uiview.PreviewTarget
@@ -99,8 +101,24 @@ class PreviewRulesTest {
     @Test
     fun anHtmlFileOpensAsAPageAndAnyOtherAsAFile() {
         val report = FileLink(path = "report.html")
-        assertEquals(BrowserOpening.Page(report), PreviewEntry.forFile(report, Bridge::isPage))
-        assertNull(PreviewEntry.forFile(FileLink(path = "src/main.rs"), Bridge::isPage))
+        assertEquals(BrowserOpening.Page(report), PreviewEntry.forFile(report, Bridge::opensAsPage))
+        assertNull(PreviewEntry.forFile(report.copy(line = 12u), Bridge::opensAsPage))
+        assertNull(PreviewEntry.forFile(FileLink(path = "src/main.rs"), Bridge::opensAsPage))
+    }
+
+    @Test
+    fun aFailedConnectionIsThePagesOnlyWhenItAskedForThePagesAddress() {
+        val problem = PreviewProblem(
+            kind = PreviewProblemKind.NOTHING_LISTENING,
+            host = "site-7c2e.localhost",
+            port = 80u,
+            title = "",
+            detail = "",
+        )
+        assertTrue(problem.isAbout("http", "Site-7c2e.localhost", -1))
+        assertFalse(problem.isAbout("https", "site-7c2e.localhost", -1))
+        assertFalse(problem.isAbout("http", "site-7c2e.localhost", 5173))
+        assertFalse(problem.isAbout("http", "api.localhost", 80))
     }
 
     @Test
@@ -115,6 +133,7 @@ class PreviewRulesTest {
         assertEquals("localhost:41873", Bridge.shownAddress("http://site-7c2e.localhost:41873/", target.name))
         assertEquals(TypedAddress.Preview("http://site-7c2e.localhost:5173/"), Bridge.typedAddress("5173", target.name))
         assertEquals(TypedAddress.Elsewhere("http://example.com"), Bridge.typedAddress("example.com", target.name))
+        assertNull(Bridge.typedAddress(" ", target.name))
     }
 
     /** Names in memory, as the preferences keep them. */

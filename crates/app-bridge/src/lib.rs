@@ -530,24 +530,13 @@ pub fn highlight_patch(path: String, hunks: Vec<ui_view::PatchHunk>) -> ui_view:
     ui_code::highlight_patch(ui_code::Highlighter::shared(), &path, &hunks)
 }
 
-/// How long a suspending app keeps its links while a preview still has
-/// connections open: within the background time the system grants (about
-/// 30 s), so a trip to the password manager mid-form keeps the page's
-/// connections, and a longer absence closes them as any suspension does.
-const PREVIEW_GRACE: std::time::Duration = std::time::Duration::from_secs(25);
-
-/// Waits, up to [`PREVIEW_GRACE`], until no preview has a connection open.
-async fn hold_for_previews() {
-    let until = tokio::time::Instant::now() + PREVIEW_GRACE;
-    while app_runtime::previews_live() && tokio::time::Instant::now() < until {
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-    }
-}
-
-/// The workspace's name under `.localhost`, for a preview.
+/// Whether any preview has a connection open, which a phone put away waits
+/// on for a while before it suspends the runtime. The app does the waiting:
+/// a [`Lifecycle`] input holds the runtime's one queue until it is carried
+/// out, and a person back within the wait needs that queue.
 #[uniffi::export]
-pub fn preview_name(root: String, workspace_id: String) -> String {
-    ui_view::preview_name(&root, &workspace_id)
+pub fn previews_live() -> bool {
+    app_runtime::previews_live()
 }
 
 /// The address a chat link opens at in the preview named `name`, when it
@@ -570,15 +559,17 @@ pub fn page_path(url_path: String) -> Option<String> {
     ui_view::page_path(&url_path)
 }
 
-/// Whether a chat's file link opens as a page: an `.html` file.
+/// Whether a file link opens as a page rather than as source: an `.html`
+/// file with no line named.
 #[uniffi::export]
-pub fn is_page(path: String) -> bool {
-    ui_view::is_page(&path)
+pub fn opens_as_page(link: ui_view::FileLink) -> bool {
+    ui_view::opens_as_page(&link)
 }
 
-/// What a person typed into a preview's address field.
+/// What a person typed into a preview's address field; none when it was
+/// nothing.
 #[uniffi::export]
-pub fn typed_address(typed: String, name: String) -> ui_view::TypedAddress {
+pub fn typed_address(typed: String, name: String) -> Option<ui_view::TypedAddress> {
     ui_view::typed_address(&typed, &name)
 }
 
@@ -1036,20 +1027,11 @@ impl AmuxRuntime {
             return Ok(());
         };
         match input {
-            Lifecycle::Foreground => {
-                {
+            Lifecycle::Foreground | Lifecycle::Woken => {
+                if input == Lifecycle::Foreground {
                     let _entered = shared.handle().enter();
                     embedded.client_opened();
                 }
-                shared
-                    .phone
-                    .wait(async move {
-                        embedded.resume().await;
-                        app_runtime::previews_resume();
-                    })
-                    .ok_or_else(|| BridgeError::from(STOPPED))?;
-            }
-            Lifecycle::Woken => {
                 shared
                     .phone
                     .wait(async move {
@@ -1068,7 +1050,6 @@ impl AmuxRuntime {
                 shared
                     .phone
                     .wait(async move {
-                        hold_for_previews().await;
                         app_runtime::previews_suspend();
                         embedded.suspend().await;
                         embedded.flush_analytics().await;

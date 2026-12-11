@@ -655,12 +655,6 @@ final class DoorHost {
         return .error("\(identifier) did not activate (aimed at \(aimed.map { "\(Int($0.x)),\(Int($0.y))" } ?? "nowhere"), which reaches \(hit ?? "nothing")\(scrolled))")
     }
 
-    /// The system bar's back button: drawn by the bar, not the page, under
-    /// the system's own identifier, and deaf to an accessibility activation
-    /// from inside the process (it reports success and does nothing). So the
-    /// button is required on screen and the stack it belongs to goes back as
-    /// its press makes it. It is found by the system's identifier, not by
-    /// what it says: an ask card has a Back of its own, between questions.
     /// Evaluates `script` in the web view on screen, as JSON.
     private func web(_ script: String) async -> DoorReply {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
@@ -680,6 +674,12 @@ final class DoorHost {
         }
     }
 
+    /// The system bar's back button: drawn by the bar, not the page, under
+    /// the system's own identifier, and deaf to an accessibility activation
+    /// from inside the process (it reports success and does nothing). So the
+    /// button is required on screen and the stack it belongs to goes back as
+    /// its press makes it. It is found by the system's identifier, not by
+    /// what it says: an ask card has a Back of its own, between questions.
     private func back() -> DoorReply {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
         guard let button = VisibleTree.find("BackButton", in: window) else {

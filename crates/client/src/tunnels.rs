@@ -17,6 +17,7 @@ use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 use wire::ErrorCode;
 use wire::experimental::tunnel_connect_request::Of as Asked;
 use wire::experimental::tunnel_connect_response::Of as Answered;
@@ -125,9 +126,10 @@ impl Connection {
     /// Carries bytes both ways between `local` and the device's connection
     /// until both sides have finished, each side's end passed on as the
     /// other's: a local EOF ends the request stream, the device's
-    /// `finished` shuts `local` down for writing. Either side failing
-    /// resets the other: the call is dropped, which the device reads as a
-    /// reset, and `local` is dropped.
+    /// `finished` shuts `local` down for writing. Either side failing is an
+    /// error: the call is dropped, which the device reads as a reset, and a
+    /// caller whose `local` can be reset resets it, so what arrived is
+    /// never taken for the whole ([`Connection::pump_tcp`]).
     pub async fn pump<S>(self, local: S) -> Result<(), PumpError>
     where
         S: AsyncRead + AsyncWrite + Send,
@@ -153,13 +155,13 @@ impl Connection {
                     of: Some(Asked::Data(buffer[..read].to_vec())),
                 };
                 if sending.send(data).await.is_err() {
-                    return Err(PumpError::Device(RpcError::Transport(
-                        "the tunnel closed".into(),
-                    )));
+                    // The call is over; its answers say how it ended.
+                    return Ok(());
                 }
             }
         };
         let download = async move {
+            let mut whole = false;
             loop {
                 match answers.message().await {
                     Ok(Some(TunnelConnectResponse {
@@ -173,11 +175,17 @@ impl Connection {
                     Ok(Some(TunnelConnectResponse {
                         of: Some(Answered::Finished(_)),
                     })) => {
+                        whole = true;
                         let _ = writing.shutdown().await;
                     }
                     Ok(Some(_)) => {}
                     // The call ends once both sides have finished.
-                    Ok(None) => return Ok(()),
+                    Ok(None) if whole => return Ok(()),
+                    Ok(None) => {
+                        return Err(PumpError::Device(RpcError::Transport(
+                            "the tunnel closed before the device's side finished".into(),
+                        )));
+                    }
                     Err(status) => return Err(PumpError::Device(RpcError::from(status))),
                 }
             }
@@ -188,6 +196,19 @@ impl Connection {
             futures_util::future::Either::Left((Err(error), _)) => Err(error),
             // The device ended the call: it had this side's FIN, or reset.
             futures_util::future::Either::Right((ended, _)) => ended,
+        }
+    }
+
+    /// [`Connection::pump`] over an accepted TCP connection, until `ends`.
+    /// A connection that did not end in order is reset, not closed: a
+    /// browser takes a body that ends with its connection for a whole one.
+    async fn pump_tcp(self, mut accepted: TcpStream, ends: &CancellationToken) {
+        let in_order = tokio::select! {
+            pumped = self.pump(&mut accepted) => pumped.is_ok(),
+            () = ends.cancelled() => false,
+        };
+        if !in_order {
+            let _ = accepted.set_zero_linger();
         }
     }
 }
@@ -206,8 +227,8 @@ pub struct Opened {
 /// Told of every connection a listener opens, as it opens.
 pub type Observer = Arc<dyn Fn(Opened) + Send + Sync>;
 
-/// What a listener tells of the connections it carries: each as it opens,
-/// and how many are open now.
+/// What a listener tells of the connections it carries, each as it opens
+/// and how many are open now, and what ends them.
 #[derive(Clone)]
 pub struct Watch {
     pub observe: Observer,
@@ -215,14 +236,19 @@ pub struct Watch {
     /// ones included: the listener's own count, and any a caller adds
     /// across listeners.
     pub live: Vec<Arc<std::sync::atomic::AtomicUsize>>,
+    /// Ends every connection when cancelled. The listener stopping does
+    /// not: a suspended app closes its listeners, and what is open then
+    /// lasts as long as the links do.
+    pub ends: CancellationToken,
 }
 
 impl Watch {
-    /// A watch that tells `observe` and counts on its own.
+    /// A watch that only tells `observe`.
     pub fn new(observe: Observer) -> Self {
         Self {
             observe,
-            live: vec![Arc::default()],
+            live: Vec::new(),
+            ends: CancellationToken::new(),
         }
     }
 
@@ -258,6 +284,29 @@ fn passing(error: &std::io::Error) -> bool {
     )
 }
 
+/// Carries every connection `listener` accepts with `carry`, until the
+/// listening socket fails, which it answers.
+async fn accepting<C, F>(listener: TcpListener, watch: Watch, carry: C) -> std::io::Error
+where
+    C: Fn(TcpStream, Watch) -> F,
+    F: Future<Output = ()> + Send + 'static,
+{
+    loop {
+        let accepted = match listener.accept().await {
+            Ok((accepted, _)) => accepted,
+            Err(error) if passing(&error) => continue,
+            Err(error) => return error,
+        };
+        let _ = accepted.set_nodelay(true);
+        let live = watch.carrying();
+        let carried = carry(accepted, watch.clone());
+        tokio::spawn(async move {
+            let _live = live;
+            carried.await;
+        });
+    }
+}
+
 /// Forwards every connection `listener` accepts to `port` at `host` on
 /// the device, until the listening socket fails, which it answers.
 pub async fn forward(
@@ -267,52 +316,40 @@ pub async fn forward(
     port: u16,
     watch: Watch,
 ) -> std::io::Error {
-    loop {
-        let accepted = match listener.accept().await {
-            Ok((accepted, _)) => accepted,
-            Err(error) if passing(&error) => continue,
-            Err(error) => return error,
-        };
-        let _ = accepted.set_nodelay(true);
-        let (tunnels, host, watch) = (tunnels.clone(), host.clone(), watch.clone());
-        tokio::spawn(async move {
-            let _live = watch.carrying();
-            match tunnels.connect(&host, port).await {
-                Ok(connection) => {
-                    (watch.observe)(Opened {
-                        host,
-                        port,
-                        outcome: Ok(()),
-                    });
-                    let _ = connection.pump(accepted).await;
+    accepting(listener, watch, |accepted, watch| {
+        let (tunnels, host) = (tunnels.clone(), host.clone());
+        async move {
+            let (outcome, connection) = match tunnels.connect(&host, port).await {
+                Ok(connection) => (Ok(()), Some(connection)),
+                Err(error) => (Err(error), None),
+            };
+            (watch.observe)(Opened {
+                host,
+                port,
+                outcome,
+            });
+            match connection {
+                Some(connection) => connection.pump_tcp(accepted, &watch.ends).await,
+                None => {
+                    let _ = accepted.set_zero_linger();
                 }
-                Err(error) => (watch.observe)(Opened {
-                    host,
-                    port,
-                    outcome: Err(error),
-                }),
             }
-        });
-    }
+        }
+    })
+    .await
 }
 
 /// Answers SOCKS5 on every connection `listener` accepts, opening each on
 /// the device at the host and port it names, unchanged, until the
 /// listening socket fails, which it answers.
 pub async fn socks(listener: TcpListener, tunnels: Tunnels, watch: Watch) -> std::io::Error {
-    loop {
-        let accepted = match listener.accept().await {
-            Ok((accepted, _)) => accepted,
-            Err(error) if passing(&error) => continue,
-            Err(error) => return error,
-        };
-        let _ = accepted.set_nodelay(true);
-        let (tunnels, watch) = (tunnels.clone(), watch.clone());
-        tokio::spawn(async move {
-            let _live = watch.carrying();
-            let _ = socks_one(accepted, &tunnels, &watch.observe).await;
-        });
-    }
+    accepting(listener, watch, |accepted, watch| {
+        let tunnels = tunnels.clone();
+        async move {
+            let _ = socks_one(accepted, &tunnels, &watch).await;
+        }
+    })
+    .await
 }
 
 /// SOCKS5's replies, by what the device said (RFC 1928, section 6).
@@ -338,7 +375,7 @@ fn reply_for(error: &RpcError) -> u8 {
 async fn socks_one(
     mut accepted: TcpStream,
     tunnels: &Tunnels,
-    observe: &Observer,
+    watch: &Watch,
 ) -> std::io::Result<()> {
     // The greeting: version 5 and the methods offered. Only "no
     // authentication" is answered; the listener is on loopback.
@@ -387,18 +424,18 @@ async fn socks_one(
     }
     match tunnels.connect(&host, port).await {
         Ok(connection) => {
-            observe(Opened {
+            (watch.observe)(Opened {
                 host,
                 port,
                 outcome: Ok(()),
             });
             answer(&mut accepted, reply::SUCCEEDED).await?;
-            let _ = connection.pump(accepted).await;
+            connection.pump_tcp(accepted, &watch.ends).await;
             Ok(())
         }
         Err(error) => {
             let code = reply_for(&error);
-            observe(Opened {
+            (watch.observe)(Opened {
                 host,
                 port,
                 outcome: Err(error),

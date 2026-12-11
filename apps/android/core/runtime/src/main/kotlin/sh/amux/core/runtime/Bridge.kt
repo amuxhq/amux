@@ -147,8 +147,8 @@ object Bridge {
     fun previewLink(url: String, name: String): String? =
         sh.amux.bridge.previewLink(url = url, name = name)
 
-    /** What a person typed into a preview's address field: open it there, or in the system's browser. */
-    fun typedAddress(typed: String, name: String): TypedAddress =
+    /** What a person typed into a preview's address field: open it there, or in the system's browser; null for nothing. */
+    fun typedAddress(typed: String, name: String): TypedAddress? =
         sh.amux.bridge.typedAddress(typed = typed, name = name)
 
     /** A preview's address as its address field shows it: the workspace's name read as `localhost`. */
@@ -163,9 +163,12 @@ object Bridge {
     fun pagePath(urlPath: String): String? =
         sh.amux.bridge.pagePath(urlPath = urlPath)
 
-    /** Whether a chat's file link opens as a page: an `.html` file. */
-    fun isPage(path: String): Boolean =
-        sh.amux.bridge.isPage(path = path)
+    /** Whether any preview has a connection open. */
+    fun previewsLive(): Boolean = sh.amux.bridge.previewsLive()
+
+    /** Whether a file link opens as a page rather than as source: an `.html` file with no line named. */
+    fun opensAsPage(link: sh.amux.uiview.FileLink): Boolean =
+        sh.amux.bridge.opensAsPage(link = link)
 
     /** [path], as an agent started in [folder] wrote it, as its device reads it. */
     fun filePath(folder: String, path: String): String =

@@ -472,7 +472,7 @@ private struct FilePageHost: View {
     var body: some View {
         Group {
             if let file {
-                FileScreen(file: file) { router.open(.file(agent, $0)) }
+                FileScreen(file: file) { router.open(Route.opening($0, of: agent)) }
             } else {
                 PagePlaceholder(.waiting(String(localized: "Reading the file")), identifier: "file")
             }
@@ -518,7 +518,15 @@ private struct BrowserPageHost: View {
         .task {
             guard page == nil, unreadable == nil else { return }
             page = await opened()
-            page?.openElsewhere = { openURL($0) }
+            page?.openElsewhere = { url in
+                // A link in a file can mean the agent's machine, as one in
+                // its chat can.
+                if stores.previews?.means(agent, url) == true {
+                    router.open(.browser(agent, .link(url)))
+                } else {
+                    openURL(url)
+                }
+            }
             unavailable = page == nil && unreadable == nil
         }
         // The page's connections close with it; coming back opens it again.
@@ -541,7 +549,7 @@ private struct BrowserPageHost: View {
                 return nil
             }
             let device = PlaceNames.host(stores.fleet.rows.first { $0.card.agent == agent }?.hostName ?? "")
-            return previews.page(file: read.path, name: read.name, device: device, chat: chat.source)
+            return previews.page(file: read.path, name: read.name, agent: agent, device: device) { chat.source }
         }
     }
 }
@@ -706,14 +714,9 @@ private struct ChatPage: View {
             }
         case .copyAddress: copy(subject.address)
         case .open(let other): router.open(.conversation(other))
-        // An `.html` file opens as a page, the files beside it with it.
-        case .openFile(let link) where isPage(path: link.path):
-            router.open(.browser(agent, .file(link)))
-        case .openFile(let link): router.open(.file(agent, link))
+        case .openFile(let link): router.open(Route.opening(link, of: agent))
         case .openWeb(let url):
-            if let target = stores.previews?.target(agent),
-                previewLink(url: url.absoluteString, name: target.name) != nil
-            {
+            if stores.previews?.means(agent, url) == true {
                 router.open(.browser(agent, .link(url)))
             } else {
                 openURL(url)

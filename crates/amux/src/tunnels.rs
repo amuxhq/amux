@@ -7,10 +7,13 @@
 //! listener that opens whatever it is asked for there. The device decides
 //! what means itself; nothing here checks a name.
 
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 
 use anyhow::{Context as _, Result, anyhow};
 use client::tunnels::{Observer, Opened, Tunnels, Watch};
+use tokio::io::{AsyncWrite, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 
 /// Tunnels to the device named `device`, as this profile knows it.
@@ -52,11 +55,72 @@ pub async fn tunnel(client: &client::Client, device: &str, port: u16) -> Result<
         .connect("localhost", port)
         .await
         .map_err(|error| anyhow!(refusal(&error, &name)))?;
-    let stdio = tokio::io::join(tokio::io::stdin(), tokio::io::stdout());
-    connection
-        .pump(stdio)
-        .await
-        .map_err(|error| anyhow!("the connection to {name} ended: {error}"))
+    let ended = tokio_util::sync::CancellationToken::new();
+    let stdio = tokio::io::join(
+        stdin(),
+        Stdout {
+            out: tokio::io::stdout(),
+            ended: ended.clone(),
+        },
+    );
+    tokio::select! {
+        biased;
+        pumped = connection.pump(stdio) => {
+            pumped.map_err(|error| anyhow!("the connection to {name} ended: {error}"))
+        }
+        () = ended.cancelled() => Ok(()),
+    }
+}
+
+/// This process's stdin, read on a thread of its own. Tokio's is read by
+/// the runtime, which waits for a read under way before it goes, so a
+/// connection that ended would hold the command until the next keystroke.
+fn stdin() -> tokio::io::DuplexStream {
+    let (mut writing, reading) = tokio::io::duplex(64 * 1024);
+    let runtime = tokio::runtime::Handle::current();
+    std::thread::spawn(move || {
+        let mut stdin = std::io::stdin().lock();
+        let mut buffer = vec![0; 64 * 1024];
+        while let Ok(read @ 1..) = std::io::Read::read(&mut stdin, &mut buffer) {
+            if runtime
+                .block_on(writing.write_all(&buffer[..read]))
+                .is_err()
+            {
+                return;
+            }
+        }
+    });
+    reading
+}
+
+/// This process's stdout, which says when the device's side has finished.
+/// Nothing but the process ending closes a stdout, and the program reading
+/// it (`ssh`) waits for that, so the command ends there.
+struct Stdout {
+    out: tokio::io::Stdout,
+    ended: tokio_util::sync::CancellationToken,
+}
+
+impl AsyncWrite for Stdout {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.out).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.out).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        let flushed = Pin::new(&mut self.out).poll_flush(cx);
+        if flushed.is_ready() {
+            self.ended.cancel();
+        }
+        flushed
+    }
 }
 
 /// Prints each connection a listener opens on stderr: what it asked for,

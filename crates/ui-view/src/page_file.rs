@@ -8,6 +8,8 @@
 //! root-relative URL (`/assets/x.png`, as build output writes) resolves
 //! against the device's root instead and is not found; the guide says so.
 
+use crate::FileLink;
+
 /// The address `path`, an absolute path on the agent's device, opens at
 /// under `base`: the app's own scheme and host, `amux-page://file` on
 /// Apple, a reserved `https` host on Android, with no trailing slash.
@@ -98,11 +100,11 @@ pub fn page_mime(path: &str) -> String {
     .to_owned()
 }
 
-/// Whether a chat's file link names a page to open as one rather than as
-/// text: an `.html` or `.htm` file.
-pub fn is_page(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    lower.ends_with(".html") || lower.ends_with(".htm")
+/// Whether a file link opens as a page rather than as source: an `.html`
+/// or `.htm` file with no line named, as a line is a place in the source.
+pub fn opens_as_page(link: &FileLink) -> bool {
+    let lower = link.path.to_ascii_lowercase();
+    link.line.is_none() && (lower.ends_with(".html") || lower.ends_with(".htm"))
 }
 
 #[cfg(test)]
@@ -138,7 +140,16 @@ mod tests {
         assert_eq!(page_mime("/a/app.mjs"), "text/javascript; charset=utf-8");
         assert_eq!(page_mime("C:\\a\\logo.svg"), "image/svg+xml");
         assert_eq!(page_mime("/a/Makefile"), "application/octet-stream");
-        assert!(is_page("/a/report.HTM"));
-        assert!(!is_page("/a/report.html.txt"));
+    }
+
+    #[test]
+    fn an_html_file_opens_as_a_page_unless_a_line_of_it_is_named() {
+        let report = FileLink::whole("/a/report.HTM");
+        assert!(opens_as_page(&report));
+        assert!(!opens_as_page(&FileLink {
+            line: Some(12),
+            ..report
+        }));
+        assert!(!opens_as_page(&FileLink::whole("/a/report.html.txt")));
     }
 }

@@ -291,13 +291,13 @@ public final class Profile: @unchecked Sendable {
         call(()) { $0.closePreview(preview: preview) }
     }
 
-    /// Why the preview's last connection failed, while no later one opened.
     /// Whether a suspension cut the preview's open connections since this
     /// was last asked.
     public func previewCut(_ preview: UInt64) -> Bool {
         call(false) { $0.previewCut(preview: preview) }
     }
 
+    /// Why the preview's last connection failed, while no later one opened.
     public func previewProblem(_ preview: UInt64) -> PreviewProblem? {
         call(nil) { $0.previewProblem(preview: preview) }
     }

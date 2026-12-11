@@ -33,7 +33,8 @@ public struct PreviewPane: View {
             }
             .frame(height: 2, alignment: .top)
             if let address = page.notice {
-                PreviewNotice(address: address, device: page.device, dismiss: page.dismissNotice)
+                PreviewNotice(
+                    address: address, device: page.device, loopback: page.loopback, dismiss: page.dismissNotice)
             }
             ZStack {
                 PreviewWebView(page: page)
@@ -118,17 +119,18 @@ public struct PreviewPane: View {
     }
 }
 
-/// Said when a page calls a literal loopback address, which reaches this
-/// Mac rather than the workspace's device.
+/// Said when a page calls a literal loopback address, which means this Mac
+/// rather than the workspace's device.
 struct PreviewNotice: View {
     let address: String
     let device: String
+    let loopback: PreviewPage.Loopback
     let dismiss: @MainActor () -> Void
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Icon(.triangleAlert, size: 13).foregroundStyle(Palette.caution)
-            (Text(previewNotice(address: address, device: device, thisDevice: "Mac")) + Text(" ")
+            (Text(previewNotice(address: address, device: device, thisDevice: "Mac", loopback: loopback)) + Text(" ")
                 + Text("[Learn more](\(previewGuide.absoluteString))"))
                 .font(.ui(.meta))
                 .foregroundStyle(Palette.text)

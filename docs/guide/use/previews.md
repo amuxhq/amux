@@ -70,6 +70,8 @@ generated, and it opens as a page rather than as source. The page loads
 its images, stylesheets and scripts from the files beside it on the
 agent's device, so `<img src="chart.png">` and
 `<link href="styles/report.css">` work as they do on the agent's device.
+A link that names a line, such as `report.html:12`, opens the source at
+that line instead.
 
 These pages don't need a server or the `tunnels` experiment. Two limits:
 
@@ -142,7 +144,8 @@ stop the script.
 
 On the Mac, a preview of another device blocks the page's literal
 `localhost` calls instead of letting them reach your Mac, where your own
-copy of the server may be running and would answer for the agent's.
+copy of the server may be running and would answer for the agent's. When
+the agent runs on the Mac itself, those calls work and no notice shows.
 
 ## Why a page didn't load
 

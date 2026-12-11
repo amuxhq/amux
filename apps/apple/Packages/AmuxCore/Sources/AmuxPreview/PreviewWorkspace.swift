@@ -11,8 +11,8 @@ public struct PreviewRules: Sendable {
     /// A link re-pointed into the preview named `name`, when it means the
     /// agent's machine.
     public var link: @Sendable (_ url: String, _ name: String) -> String?
-    /// What a person typed into the address field.
-    public var typed: @Sendable (_ typed: String, _ name: String) -> TypedAddress
+    /// What a person typed into the address field; nil for nothing.
+    public var typed: @Sendable (_ typed: String, _ name: String) -> TypedAddress?
     /// The address as the address field shows it.
     public var shown: @Sendable (_ url: String, _ name: String) -> String
     /// An `.html` file's address under the app's page scheme.
@@ -22,7 +22,7 @@ public struct PreviewRules: Sendable {
 
     public init(
         link: @escaping @Sendable (String, String) -> String?,
-        typed: @escaping @Sendable (String, String) -> TypedAddress,
+        typed: @escaping @Sendable (String, String) -> TypedAddress?,
         shown: @escaping @Sendable (String, String) -> String,
         pageURL: @escaping @Sendable (String, String) -> String,
         pagePath: @escaping @Sendable (String) -> String?
@@ -70,10 +70,6 @@ public struct PreviewFailure: Error, Equatable, Sendable {
 /// proxy, opened with the first tab and closed with the last.
 @MainActor public final class PreviewWorkspace {
     public let target: PreviewTarget
-    /// Whether a literal loopback request from a page is blocked rather
-    /// than left to reach this device: on a Mac previewing another device,
-    /// where the developer's own copy of the server may be listening.
-    public let blocksThisDevice: Bool
     let store: WKWebsiteDataStore
     private let device: PreviewDevice
     private var proxy: PreviewProxy?
@@ -85,25 +81,31 @@ public struct PreviewFailure: Error, Equatable, Sendable {
 
     /// `account` is whose previews these are: each account keeps its own
     /// web data for a workspace.
-    public init(target: PreviewTarget, account: String, device: PreviewDevice, blocksThisDevice: Bool) {
+    public init(target: PreviewTarget, account: String, device: PreviewDevice) {
         self.target = target
         self.device = device
-        self.blocksThisDevice = blocksThisDevice
         store = WKWebsiteDataStore(forIdentifier: PreviewStores.made(account: account, workspace: target.workspaceId))
     }
 
     /// The proxy, opened once for every tab.
     func ready() async -> Result<PreviewProxy, PreviewFailure> {
         if let proxy { return .success(proxy) }
-        let task = opening ?? Task { await device.openProxy(hostId: target.hostId) }
-        opening = task
-        let opened = await task.value
-        opening = nil
-        if case .success(let proxy) = opened, self.proxy == nil {
-            self.proxy = proxy
-            configure()
+        let task = opening ?? Task {
+            let opened = await device.openProxy(hostId: target.hostId)
+            opening = nil
+            if case .success(let proxy) = opened {
+                if tabs > 0 {
+                    self.proxy = proxy
+                    configure()
+                } else {
+                    // Its last tab closed while it opened.
+                    device.closeProxy(proxy.preview)
+                }
+            }
+            return opened
         }
-        return opened
+        opening = task
+        return await task.value
     }
 
     /// Sends `host`, a name of the developer's own, through the proxy too.
@@ -188,9 +190,14 @@ public struct PreviewFailure: Error, Equatable, Sendable {
         // WebKit must be running on the main thread before a store is
         // removed: touching the stores first crashes on some systems.
         _ = WKWebsiteDataStore.default()
-        for id in gone.compactMap(UUID.init(uuidString:)) {
-            try? await WKWebsiteDataStore.remove(forIdentifier: id)
+        var removed: Set<String> = []
+        for name in gone {
+            guard let id = UUID(uuidString: name) else { continue }
+            // One a web view still holds stays recorded, for a later prune.
+            if (try? await WKWebsiteDataStore.remove(forIdentifier: id)) != nil { removed.insert(name) }
         }
-        UserDefaults.standard.set(recorded.filter { keep.contains($0) }, forKey: key(account))
+        // Read again: a store can have been made meanwhile.
+        let now = UserDefaults.standard.stringArray(forKey: key(account)) ?? []
+        UserDefaults.standard.set(now.filter { !removed.contains($0) }, forKey: key(account))
     }
 }

@@ -94,7 +94,7 @@ fn folder_of(root: &str) -> &str {
 /// letters, digits and hyphens, then a hyphen and the first four
 /// characters of its id, the whole at most 63 characters. A folder with
 /// nothing usable in it is `workspace`.
-pub fn preview_name(root: &str, workspace_id: &str) -> String {
+fn preview_name(root: &str, workspace_id: &str) -> String {
     let suffix: String = workspace_id
         .chars()
         .filter(char::is_ascii_alphanumeric)
@@ -181,6 +181,13 @@ fn under_localhost(host: &str) -> bool {
         .ends_with(".localhost")
 }
 
+/// Whether a URL names the machine it is opened on, whatever its scheme: a
+/// sign-in that runs on the agent's machine sends its browser to
+/// `localhost`, which any other device reads as itself.
+pub(crate) fn names_the_agents_machine(url: &str) -> bool {
+    parts(url).is_some_and(|parts| literal_loopback(parts.host) || under_localhost(parts.host))
+}
+
 /// The address a chat link opens at in the preview named `name`, when the
 /// link means the agent's machine: the literal loopback names re-pointed to
 /// the workspace's name, a name under `.localhost` as written. Any other
@@ -215,23 +222,28 @@ pub enum TypedAddress {
 /// Reads what a person typed into a preview's address field: a port alone
 /// (`5173`), or an address with or without its scheme. The names that mean
 /// the device open in the preview, re-pointed as a chat link is; anything
-/// else opens in the system's browser.
-pub fn typed_address(typed: &str, name: &str) -> TypedAddress {
+/// else opens in the system's browser. None when nothing was typed.
+pub fn typed_address(typed: &str, name: &str) -> Option<TypedAddress> {
     let typed = typed.trim();
-    if !typed.is_empty() && typed.chars().all(|c| c.is_ascii_digit()) {
-        return TypedAddress::Preview {
-            url: format!("http://{name}:{typed}/"),
-        };
+    if typed.is_empty() {
+        return None;
     }
-    let url = if typed.contains("://") {
+    if typed.chars().all(|c| c.is_ascii_digit()) {
+        return Some(TypedAddress::Preview {
+            url: format!("http://{name}:{typed}/"),
+        });
+    }
+    // Only a scheme at the front is one: an address can carry another in
+    // its query (`localhost:3000/?next=http://example.com`).
+    let url = if parts(typed).is_some() {
         typed.to_owned()
     } else {
         format!("http://{typed}")
     };
-    match preview_link(&url, name) {
+    Some(match preview_link(&url, name) {
         Some(url) => TypedAddress::Preview { url },
         None => TypedAddress::Elsewhere { url },
-    }
+    })
 }
 
 /// A preview's address as its address bar shows it: the workspace's name
@@ -329,8 +341,10 @@ mod tests {
     #[test]
     fn typed_ports_and_device_names_open_in_the_preview_and_others_elsewhere() {
         let name = "site-7c2e.localhost";
-        let preview = |url: &str| TypedAddress::Preview {
-            url: url.to_owned(),
+        let preview = |url: &str| {
+            Some(TypedAddress::Preview {
+                url: url.to_owned(),
+            })
         };
         assert_eq!(
             typed_address("5173", name),
@@ -349,11 +363,16 @@ mod tests {
             preview("http://api.localhost:3000")
         );
         assert_eq!(
-            typed_address("example.com", name),
-            TypedAddress::Elsewhere {
-                url: "http://example.com".to_owned()
-            }
+            typed_address("localhost:3000/in?next=http://example.com/", name),
+            preview("http://site-7c2e.localhost:3000/in?next=http://example.com/")
         );
+        assert_eq!(
+            typed_address("example.com", name),
+            Some(TypedAddress::Elsewhere {
+                url: "http://example.com".to_owned()
+            })
+        );
+        assert_eq!(typed_address("  ", name), None);
     }
 
     #[test]

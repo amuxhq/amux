@@ -19,9 +19,8 @@ import sh.amux.features.BrowserProblem
 import sh.amux.features.BrowserScreenState
 
 /**
- * The preview the storybook draws: the journey's site on the desk, at
- * `site-7c2e.localhost:41873`, with the words the runtime gives each way a
- * preview's connection fails.
+ * The preview the storybook draws: a site on the desk, and each way a
+ * preview's connection fails, in words like the runtime's.
  */
 internal object BrowserStory {
     private const val DEVICE = "desk"
@@ -29,7 +28,7 @@ internal object BrowserStory {
 
     val state = BrowserScreenState(address = "localhost:$PORT", label = "site")
 
-    /** The proxy's words for a connection that ran into [kind], as the runtime words them. */
+    /** A page whose connection ran into [kind]. */
     fun problem(kind: PreviewProblemKind): BrowserScreenState = state.copy(
         problem = when (kind) {
             PreviewProblemKind.NOTHING_LISTENING -> BrowserProblem(

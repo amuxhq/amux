@@ -32,8 +32,8 @@ pub(super) fn serve(
         // reads holds back only itself (`ChannelClass::Tunnels`), and the
         // other classes lose nothing by the larger shared window.
         let served = tonic::transport::Server::builder()
-            .initial_connection_window_size(link_layer::link::TUNNEL_CONNECTION_WINDOW)
-            .initial_stream_window_size(link_layer::link::TUNNEL_STREAM_WINDOW)
+            .initial_connection_window_size(wire::experimental::TUNNEL_CONNECTION_WINDOW)
+            .initial_stream_window_size(wire::experimental::TUNNEL_STREAM_WINDOW)
             .layer(crate::api::layer(&runtime, crate::api::Entry::Link))
             .add_routes(routes.routes())
             .serve_with_incoming_shutdown(incoming, super::wait_for(shutdown))

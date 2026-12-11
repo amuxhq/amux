@@ -65,8 +65,6 @@ pub(crate) enum Transport {
 }
 
 impl Transport {
-    /// The service a call to `address` rides, naming the client as
-    /// `surface` on every request.
     /// The service a tunnel to `host` rides, naming the client as
     /// `surface`: on a socket, a channel of its own for that host's
     /// tunnels.
@@ -82,6 +80,8 @@ impl Transport {
         }
     }
 
+    /// The service a call to `address` rides, naming the client as
+    /// `surface` on every request.
     pub(crate) fn conn(&self, address: Address, surface: Surface) -> Conn {
         let via = match (self, address) {
             (Transport::Socket(socket), Address::Node) => Via::Channel(socket.node()),

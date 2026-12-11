@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -18,8 +19,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -127,10 +131,12 @@ internal fun BrowserRoute(
             }
         },
     ) {
-        AndroidView(
-            factory = { session.webView },
-            modifier = Modifier.fillMaxSize(),
-        )
+        key(session.webView) {
+            AndroidView(
+                factory = { session.webView },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 
@@ -183,6 +189,9 @@ internal class PreviewSession(
     private var proxied = false
     private var proxyOpening = false
 
+    /** The process's proxy setting was asked for, whether or not it holds yet. */
+    private var overridden = false
+
     /** The address to load once the proxy is set. */
     private var owed: String? = null
     private var begun = false
@@ -208,7 +217,14 @@ internal class PreviewSession(
     private val profileRecord = PreviewProfiles.Preferences(context)
     private val profileName: String? = target?.workspaceId?.let { PreviewProfiles.name(stores.account.value, it) }
 
-    val webView: WebView = WebView(context).also { view ->
+    /** The address the page is at, to load again in a new web view. */
+    private var at: String? = null
+
+    /** The web view the page is in: a new one once the old one's process is gone. */
+    var webView: WebView by mutableStateOf(made())
+        private set
+
+    private fun made(): WebView = WebView(context).also { view ->
         // A profile per account and workspace keeps each one's cookies and
         // storage apart; it has to be set before the view is used for
         // anything. It is recorded before it is made, so no profile is made
@@ -264,7 +280,7 @@ internal class PreviewSession(
      */
     private fun go(url: String) {
         if (closed) return
-        retry?.cancel()
+        retry.cancel()
         _state.update { it.copy(reloadedFrom = null) }
         if (Uri.parse(url).host == PAGE_HOST || proxied) {
             webView.loadUrl(url)
@@ -299,6 +315,7 @@ internal class PreviewSession(
                 also = also,
                 reverseSupported = WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS),
             )
+            overridden = true
             ProxyController.getInstance().setProxyOverride(PreviewProxyRules.config(rules), main) {
                 if (closed) return@setProxyOverride
                 proxied = true
@@ -333,6 +350,7 @@ internal class PreviewSession(
 
     /** An address typed into the field: the device's names open here, anything else in the system's browser. */
     fun typed(typed: String) {
+        if (typed.isBlank()) return
         val name = target?.name
         if (name == null) {
             ShellPlatform.openExternalUrl(context, if (typed.contains("://")) typed else "http://$typed")
@@ -341,16 +359,14 @@ internal class PreviewSession(
         when (val address = Bridge.typedAddress(typed, name)) {
             is TypedAddress.Preview -> go(address.url)
             is TypedAddress.Elsewhere -> ShellPlatform.openExternalUrl(context, address.url)
+            null -> Unit
         }
     }
 
     fun reload() {
         _state.update { it.copy(problem = null) }
-        if (owed != null && !proxied) {
-            owed?.let(::go)
-        } else {
-            webView.reload()
-        }
+        val unloaded = if (proxied) at.takeIf { webView.url == null } else owed
+        if (unloaded != null) go(unloaded) else webView.reload()
     }
 
     fun dismissNotice() {
@@ -391,6 +407,7 @@ internal class PreviewSession(
     }
 
     private fun history(url: String?) {
+        if (url != null) at = url
         _state.update {
             it.copy(
                 address = url?.let(::shown) ?: it.address,
@@ -422,7 +439,9 @@ internal class PreviewSession(
         }
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            if (request.url.host != PAGE_HOST) return null
+            // Only a preview opened on a file reads files: a workspace's page
+            // asking for the reserved host finds nothing there, as anywhere.
+            if (opening !is BrowserOpening.Page || request.url.host != PAGE_HOST) return null
             val path = request.url.encodedPath?.let(Bridge::pagePath) ?: return notFound()
             // The web view asks on a thread of its own, which waits here for
             // the file to arrive from the agent's device.
@@ -463,11 +482,33 @@ internal class PreviewSession(
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
             val recorded = preview?.let(stores::previewProblem)
+                ?.takeIf { it.isAbout(request.url.scheme, request.url.host, request.url.port) }
             problem(
                 recorded?.let { BrowserProblem(title = it.title, detail = it.detail) }
                     ?: BrowserProblem(title = null, detail = error.description.toString()),
             )
             if (recorded?.kind == PreviewProblemKind.UNREACHABLE && !closed) retry.unreachable()
+        }
+
+        /**
+         * The page's process crashed, or the system took it for memory. A
+         * view whose process is gone only blocks, and leaving it unhandled
+         * ends the app: a new one takes its place, and Reload loads the
+         * page there.
+         */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            if (!closed && view === webView) {
+                webView = made()
+                problem(
+                    BrowserProblem(
+                        title = context.getString(R.string.shell_browser_stopped),
+                        detail = context.getString(R.string.shell_browser_stopped_detail),
+                    ),
+                )
+                _state.update { it.copy(canGoBack = false, canGoForward = false) }
+            }
+            if (!closed) view.destroy()
+            return true
         }
 
         override fun onReceivedHttpError(
@@ -508,7 +549,7 @@ internal class PreviewSession(
         if (closed) return
         closed = true
         retry.cancel()
-        if (proxied && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+        if (overridden) {
             ProxyController.getInstance().clearProxyOverride(main) {}
         }
         preview?.let(stores::closePreview)

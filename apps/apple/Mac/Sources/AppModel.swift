@@ -77,6 +77,8 @@ final class AppModel {
     /// The browser tabs open for any agent, by id: the place names them,
     /// the model holds their pages.
     private(set) var pages: [UUID: PreviewPage] = [:]
+    /// Whose chat each was opened from.
+    private var pageAgents: [UUID: AgentKey] = [:]
     /// The open profile's previews: each workspace's web data and proxy.
     private var previews: Previews? { stores?.previews }
 
@@ -172,6 +174,7 @@ final class AppModel {
         recent = []
         for page in pages.values { page.close() }
         pages = [:]
+        pageAgents = [:]
         stores?.closeChats()
         stores?.attach(nil)
         stores = nil
@@ -222,7 +225,10 @@ final class AppModel {
     private func moved(_ moved: Moved, in id: String) {
         guard selected == id else { return }
         switch moved {
-        case .fleet, .chat:
+        case .fleet:
+            stores?.moved(moved)
+            closeGonePages()
+        case .chat:
             stores?.moved(moved)
         case .signInOffers(let offers):
             stores?.moved(moved)
@@ -351,25 +357,29 @@ final class AppModel {
             NSWorkspace.shared.open(url)
             return
         }
-        show(page)
+        show(page, from: agent)
     }
 
     /// Opens a link as written in a browser tab, its host sent to the
     /// agent's device.
     func openAsPreview(_ url: URL, from agent: AgentKey) {
-        if let page = previews?.page(for: agent, asWritten: url) { show(page) }
+        if let page = previews?.page(for: agent, asWritten: url) { show(page, from: agent) }
     }
 
     /// Opens a blank browser tab, to type a port or an address into.
     func openBrowser(for agent: AgentKey) {
-        if let page = previews?.blankPage(for: agent) { show(page) }
+        if let page = previews?.blankPage(for: agent) { show(page, from: agent) }
     }
 
     /// Opens an `.html` file the agent named as a page read from its
     /// device, the files beside it loading with it.
     func openPage(_ link: FileLink, from agent: AgentKey) async {
         guard let chat, let row = row(agent) else { return }
-        guard case .success(let read) = await chat.model.source.readFile(link) else {
+        let read = await chat.model.source.readFile(link)
+        // Another chat was opened while the file was read: its tab would
+        // open there.
+        guard place.agent == agent, self.chat === chat else { return }
+        guard case .success(let read) = read else {
             // Unreadable: the File tab says why.
             chat.open(file: link)
             place.show(.file)
@@ -377,12 +387,30 @@ final class AppModel {
         }
         let device = PlaceNames.host(row.hostName)
         guard let previews else { return }
-        show(previews.page(file: read.path, name: read.name, device: device, chat: chat.model.source))
+        let held = chat.model.source
+        let page = previews.page(file: read.path, name: read.name, agent: agent, device: device) { [weak self] in
+            // The chat open now, since the session this one began on closes
+            // some time after the person leaves it.
+            guard let self, self.place.agent == agent, let chat = self.chat else { return held }
+            return chat.model.source
+        }
+        show(page, from: agent)
     }
 
     func closeBrowser(_ id: UUID) {
-        pages.removeValue(forKey: id)?.close()
+        drop(id)
         place.close(.browser(id))
+    }
+
+    private func drop(_ id: UUID) {
+        pages.removeValue(forKey: id)?.close()
+        pageAgents[id] = nil
+    }
+
+    /// Closes the pages of agents deleted since: no chat shows their tabs.
+    private func closeGonePages() {
+        guard stores?.fleet.loaded == true else { return }
+        for (id, agent) in pageAgents where row(agent) == nil { drop(id) }
     }
 
     /// What each of the open agent's browser tabs is called.
@@ -396,10 +424,11 @@ final class AppModel {
         return titles
     }
 
-    private func show(_ page: PreviewPage) {
+    private func show(_ page: PreviewPage, from agent: AgentKey) {
         let id = UUID()
-        page.openElsewhere = { NSWorkspace.shared.open($0) }
+        page.openElsewhere = { [weak self] in self?.openWeb($0, from: agent) }
         pages[id] = page
+        pageAgents[id] = agent
         place.show(.browser(id))
     }
 

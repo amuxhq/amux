@@ -356,7 +356,6 @@ impl Chat {
         let read = self.session.page_file(path).await?;
         Ok(crate::values::PageFile {
             mime: ui_view::page_mime(&read.path),
-            cut: read.size > read.bytes.len() as u64,
             bytes: read.bytes,
         })
     }

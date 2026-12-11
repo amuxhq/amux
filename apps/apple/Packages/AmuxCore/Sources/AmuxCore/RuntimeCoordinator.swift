@@ -1,3 +1,4 @@
+import AmuxPreview
 import AmuxValues
 import Foundation
 import Observation
@@ -439,6 +440,8 @@ public final class RuntimeCoordinator {
         }
         registry.leave(account)
         _ = await runtime.deleteProfile(entry.profile)
+        // The sign-ins its previews kept go with it.
+        await PreviewStores.prune(keeping: [], account: account.value)
     }
 
     /// Stops the installation, closing the fleet and every chat on it first.
@@ -481,10 +484,26 @@ public final class RuntimeCoordinator {
     /// The app is about to be suspended: what analytics is waiting is sent,
     /// and every profile's store is made whole on the drive before this
     /// returns, should the system end the app while it is suspended.
+    ///
+    /// A preview with a connection open is waited for first, so a trip to
+    /// the password manager mid-form keeps the page's connections: within
+    /// the background time the system grants (about 30 s). Somebody back
+    /// within the wait finds everything as it was, and nothing is suspended.
     public func suspending() async {
+        let until = ContinuousClock.now + Self.previewGrace
+        while previewsOpen(), ContinuousClock.now < until {
+            try? await Task.sleep(for: .milliseconds(250))
+            if active { return }
+        }
         guard let runtime else { return }
         await feed(runtime, .suspending).value
     }
+
+    /// How long a phone put away keeps its links while a preview has a
+    /// connection open.
+    private static let previewGrace = Duration.seconds(25)
+    /// Whether any preview has a connection open; a test says so itself.
+    @ObservationIgnored var previewsOpen: @MainActor () -> Bool = { previewsLive() }
 
     /// A push's handler is done, and the system suspends an app it woke in
     /// the background once that returns: the runtime is suspended with it,

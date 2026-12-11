@@ -14,5 +14,7 @@
     <string name="shell_channel_general_description">Status updates from amux.</string>
     <string name="shell_browser_no_preview">This agent’s workspace can’t be previewed: its device doesn’t carry previews.</string>
     <string name="shell_browser_no_proxy">This phone’s web view can’t carry a preview. Update Android System WebView and try again.</string>
+    <string name="shell_browser_stopped">This page stopped</string>
+    <string name="shell_browser_stopped_detail">It crashed, or the phone ran short of memory. Reload to open it again.</string>
     <string name="shell_browser_page_unread">The file couldn’t be read from %1$s.</string>
 </resources>

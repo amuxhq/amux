@@ -201,8 +201,12 @@ async fn a_preview_opens_pages_on_its_device_and_keeps_its_port_across_suspensio
     let mut resumed = until_opens(proxy.port, echo).await;
     round_trip(&mut resumed, b"same port after resuming\n").await;
 
-    // Closing the preview frees its port.
+    // Closing the preview ends what is open and frees its port.
     runtime.close_preview(proxy.preview);
+    let ended = tokio::time::timeout(PATIENCE, resumed.read(&mut [0u8; 1]))
+        .await
+        .expect("an open connection ended with the preview");
+    assert!(!matches!(ended, Ok(1..)), "{ended:?}");
     tokio::time::timeout(PATIENCE, async {
         while TcpStream::connect(("127.0.0.1", proxy.port)).await.is_ok() {
             tokio::time::sleep(Duration::from_millis(20)).await;

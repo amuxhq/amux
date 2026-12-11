@@ -173,7 +173,10 @@ public struct BrowserScreen: View {
     private func notice(_ called: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
             Icon(.triangleAlert, size: 15, fixed: true).foregroundStyle(design.inkMuted.color)
-            (Text(previewNotice(address: called, device: page.device, thisDevice: "iPhone")) + Text(" ")
+            (Text(
+                previewNotice(
+                    address: called, device: page.device, thisDevice: "iPhone", loopback: page.loopback))
+                + Text(" ")
                 + Text("[Learn more](\(previewGuide.absoluteString))"))
                 .designFont(.caption, design)
                 .foregroundStyle(design.ink.color)

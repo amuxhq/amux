@@ -124,7 +124,7 @@ struct AppWindow: View {
             openChanges: { if model.row(agent)?.native != true { model.place.show(.review) } },
             openAgent: { model.openChat($0) },
             openFile: { link in
-                if isPage(path: link.path) {
+                if opensAsPage(link: link) {
                     Task { await model.openPage(link, from: agent) }
                     return
                 }

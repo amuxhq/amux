@@ -17,6 +17,17 @@ import WebKit
         case file(path: String, read: @Sendable (String) async -> Result<PageFile, PreviewFailure>)
     }
 
+    /// Where a page's request for a literal loopback address ends up.
+    public enum Loopback: Sendable {
+        /// At the agent's device, as the page means: this is that device.
+        case agentsDevice
+        /// At this device.
+        case thisDevice
+        /// Nowhere: a Mac showing another device's pages blocks them, as
+        /// the developer's own copy of the server may be listening here.
+        case blocked
+    }
+
     /// The address as the address field shows it.
     public private(set) var address = ""
     public private(set) var title = ""
@@ -30,7 +41,7 @@ import WebKit
         didSet { if failure?.kind == .unreachable { retryWhenBack() } }
     }
     /// The first literal loopback address the page has called since it
-    /// loaded, which reached this device rather than the workspace's.
+    /// loaded, which did not reach the workspace's device.
     public private(set) var notice: String?
     /// Said once the page was loaded again because the app was away long
     /// enough for its connections to close.
@@ -43,6 +54,7 @@ import WebKit
     /// The workspace as an address field labels it: its folder; for a
     /// file, the file's name.
     public let label: String
+    public let loopback: Loopback
     /// Opens an address that is not the workspace's in the system's
     /// browser.
     public var openElsewhere: @MainActor (URL) -> Void = { _ in }
@@ -52,8 +64,10 @@ import WebKit
     private var delegate: Delegate?
     private var watching: [NSKeyValueObservation] = []
     private var closed = false
-    /// The last address asked for, to try again.
+    /// The last address asked for, or that failed, to try again.
     private var requested: String?
+    /// When the page's process last went away under it.
+    private var stoppedAt: ContinuousClock.Instant?
     /// The next quiet try of a page the device could not be reached for.
     private var retry: Task<Void, Never>?
     /// How long the next try waits: it doubles while the device stays out
@@ -63,12 +77,14 @@ import WebKit
     private var retrying = false
     private static let firstRetry = Duration.milliseconds(500)
     private static let longestRetry = Duration.seconds(8)
+    private static let stopsAgain = Duration.seconds(10)
 
-    public init(source: Source, rules: PreviewRules, device: String, label: String) {
+    public init(source: Source, rules: PreviewRules, device: String, label: String, loopback: Loopback) {
         self.source = source
         self.rules = rules
         self.device = device
         self.label = label
+        self.loopback = loopback
         if case .workspace(let workspace) = source { workspace.opened() }
     }
 
@@ -108,6 +124,7 @@ import WebKit
         switch rules.typed(typed, name) {
         case .preview(let url): open(url)
         case .elsewhere(let url): if let url = URL(string: url) { openElsewhere(url) }
+        case nil: break
         }
     }
 
@@ -119,10 +136,10 @@ import WebKit
         open(url.absoluteString)
     }
 
-    /// Loads the page again, or tries again the address that never loaded.
+    /// Loads the page again, or tries again the address that did not load:
+    /// the web view still holds the page before it.
     public func reload() {
-        failure = nil
-        if let webView, webView.url != nil {
+        if failure == nil, let webView, webView.url != nil {
             webView.reload()
         } else if let requested {
             open(requested)
@@ -139,7 +156,8 @@ import WebKit
     /// The app runs again: a page whose connections the suspension cut
     /// loads again, saying why, rather than sitting half-loaded.
     public func resumed() {
-        guard case .workspace(let workspace) = source, workspace.wasCut(), webView?.url != nil else { return }
+        guard case .workspace(let workspace) = source, workspace.wasCut(), failure == nil, webView?.url != nil
+        else { return }
         reloaded = previewReloaded(device: device)
         webView?.reload()
     }
@@ -162,7 +180,7 @@ import WebKit
         if !retrying { failure = nil }
         reloaded = nil
         if webView == nil {
-            guard let made = await makeWebView() else { return }
+            guard let made = await makeWebView(), !closed else { return }
             webView = made
         }
         webView?.load(URLRequest(url: url))
@@ -184,13 +202,13 @@ import WebKit
                 return nil
             }
             configuration.websiteDataStore = workspace.store
-            if workspace.blocksThisDevice, let rules = await PreviewScripts.blockingRules() {
-                content.add(rules)
-            }
         case .file(_, let read):
             configuration.websiteDataStore = .nonPersistent()
             configuration.setURLSchemeHandler(
                 PageFiles(read: read, pagePath: rules.pagePath), forURLScheme: PageFiles.scheme)
+        }
+        if loopback == .blocked, let rules = await PreviewScripts.blockingRules() {
+            content.add(rules)
         }
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = delegate
@@ -235,28 +253,34 @@ import WebKit
     // MARK: - What the web view reports
 
     /// A top-level navigation to a literal loopback address goes to the
-    /// workspace's name instead; anything not a web address leaves the app.
+    /// workspace's name instead, or from a file, which has no workspace, out
+    /// to whoever opens the chat's links. Mail links leave the app too; a
+    /// page gets no say in opening any other app.
     fileprivate func decide(_ action: WKNavigationAction) -> WKNavigationActionPolicy {
-        guard let url = action.request.url else { return .allow }
-        let scheme = url.scheme?.lowercased() ?? ""
-        if scheme == PageFiles.scheme { return .allow }
-        guard scheme == "http" || scheme == "https" else {
-            if action.targetFrame?.isMainFrame ?? true, scheme != "about", scheme != "blob", scheme != "data" {
-                openElsewhere(url)
-                return .cancel
-            }
+        guard let url = action.request.url, action.targetFrame?.isMainFrame ?? true else { return .allow }
+        switch url.scheme?.lowercased() {
+        case PageFiles.scheme, "about", "blob", "data": return .allow
+        case "http", "https": break
+        case "mailto":
+            openElsewhere(url)
+            return .cancel
+        default: return .cancel
+        }
+        guard let repointed = rules.link(url.absoluteString, name ?? "page.localhost") else { return .allow }
+        if name == nil {
+            openElsewhere(url)
+        } else if repointed != url.absoluteString {
+            open(repointed)
+        } else {
             return .allow
         }
-        guard action.targetFrame?.isMainFrame ?? true, let name,
-            let repointed = rules.link(url.absoluteString, name), repointed != url.absoluteString
-        else { return .allow }
-        open(repointed)
         return .cancel
     }
 
     fileprivate func started() {
         if !retrying { failure = nil }
         notice = nil
+        moved(to: webView?.url)
     }
 
     fileprivate func finished() {
@@ -279,11 +303,7 @@ import WebKit
             retry = nil
             guard !closed, failure?.kind == .unreachable else { return }
             retrying = true
-            if let webView, webView.url != nil {
-                webView.reload()
-            } else if let requested {
-                await start(requested)
-            }
+            if let requested { await start(requested) }
         }
     }
 
@@ -300,16 +320,41 @@ import WebKit
         if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
         if error.domain == "WebKitErrorDomain", error.code == 102 { return }
         retrying = false
-        if case .workspace(let workspace) = source, let problem = workspace.problem() {
+        let failing = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL
+        if let failing { requested = failing.absoluteString }
+        if case .workspace(let workspace) = source, let problem = workspace.problem(),
+            failing.map({ problem.about($0) }) ?? true
+        {
             failure = PreviewFailure(problem)
         } else {
             failure = PreviewFailure(
                 kind: .failed, title: "This page didn’t load", detail: error.localizedDescription)
         }
+        // The web view goes back to the address before; the field says
+        // what did not load.
+        if let failing { address = shown(failing) }
     }
 
     fileprivate func called(_ address: String) {
-        if notice == nil { notice = address }
+        if notice == nil, loopback != .agentsDevice { notice = address }
+    }
+
+    /// The page's process went away, as the system does to free memory, and
+    /// left the view blank: the page loads again, unless that has just
+    /// happened.
+    fileprivate func stopped() {
+        guard !closed else { return }
+        let now = ContinuousClock.now
+        let again = stoppedAt.map { now - $0 < Self.stopsAgain } ?? false
+        stoppedAt = now
+        if again {
+            requested = webView?.url?.absoluteString ?? requested
+            failure = PreviewFailure(
+                kind: .failed, title: "This page stopped",
+                detail: "It crashed or ran out of memory twice in a row. Reload to try it again.")
+        } else {
+            webView?.reload()
+        }
     }
 
     /// The web view's delegates, apart from the page so the page need not
@@ -344,6 +389,10 @@ import WebKit
             page?.finished()
         }
 
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            page?.stopped()
+        }
+
         /// A link that opens a new window opens in this tab.
         func webView(
             _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
@@ -358,12 +407,57 @@ import WebKit
         ) {
             if let address = message.body as? String { page?.called(address) }
         }
+
+        // A page's own dialogs, which a web view draws nothing for itself.
+
+        func webView(
+            _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+            initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void
+        ) {
+            PageDialog.show(message, cancels: false, over: webView) { _ in completionHandler() }
+        }
+
+        func webView(
+            _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+            initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void
+        ) {
+            PageDialog.show(message, cancels: true, over: webView) { completionHandler($0 != nil) }
+        }
+
+        func webView(
+            _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+            initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (String?) -> Void
+        ) {
+            PageDialog.show(prompt, cancels: true, text: defaultText ?? "", over: webView, done: completionHandler)
+        }
+
+        #if os(macOS)
+            func webView(
+                _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void
+            ) {
+                PageDialog.chooseFiles(parameters, over: webView, done: completionHandler)
+            }
+        #endif
+    }
+}
+
+extension PreviewProblem {
+    /// Whether the failed connection was one for `url`, not for something
+    /// else a page asked for.
+    fileprivate func about(_ url: URL) -> Bool {
+        let secure = url.scheme?.lowercased() == "https"
+        return url.host()?.lowercased() == host.lowercased() && url.port ?? (secure ? 443 : 80) == Int(port)
     }
 }
 
 /// The notice's words, the same on the Mac and the phone.
-public func previewNotice(address: String, device: String, thisDevice: String) -> String {
-    "This page is calling \(address) directly, which reaches this \(thisDevice), not \(device)."
+public func previewNotice(
+    address: String, device: String, thisDevice: String, loopback: PreviewPage.Loopback
+) -> String {
+    loopback == .blocked
+        ? "This page is calling \(address) directly, which means this \(thisDevice), not \(device), so amux blocked it."
+        : "This page is calling \(address) directly, which reaches this \(thisDevice), not \(device)."
 }
 
 /// Said when a page was loaded again after the app was away, the same on

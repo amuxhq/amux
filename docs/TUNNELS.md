@@ -96,7 +96,10 @@ the device's id, as every host-service call is addressed
   order, and each side may keep sending after the other has finished.
 - **Resets.** Cancelling the call resets the connection: the device sets
   zero linger and drops it, since what the opener sent last may not all
-  have arrived. A reset by the target ends the call `ABORTED`. A request
+  have arrived. A reset by the target ends the call `ABORTED`, unless the
+  target had finished: then what it wrote is whole. A target that only
+  stops reading, as a server that answers early does, still has its answer
+  carried. A request
   stream cannot fail in tonic, so the client signals a connection dropped
   any other way than in order by sending one message past its own encoding
   limit: the encoding fails, which resets the HTTP/2 stream, which the
@@ -213,13 +216,17 @@ proxy are the same thing: accept a connection, open a tunnel, pump bytes.
   opens one connection and answers once the device has made it.
 - `Connection::pump` carries bytes both ways until both sides have
   finished, each side's end passed on as the other's, and either side
-  failing resets the other. It flushes after each write: stdout is
+  failing resets the other: a listener's TCP connection gets a reset too,
+  since a browser takes a body that ends with its connection for a whole
+  one. `amux tunnel` ends with the device's side, as nothing but a process
+  ending closes its stdout, and `ssh` waits for that. It flushes after each write: stdout is
   line-buffered, and SSH's binary key exchange would wait there forever.
 - `forward` accepts on a listener and opens each connection at one host
   and port; `socks` answers SOCKS5 on each connection and opens whatever it
   names. Both keep serving when one connection fails and stop only when the
   listening socket does. A `Watch` is told of every connection as it opens
-  or is refused, and counts those still open.
+  or is refused, counts those still open, and ends them when its owner is
+  done (a preview closed).
 
 The SOCKS5 server is the subset a browser needs: no authentication (the
 listener is on loopback), `CONNECT` only (anything else is "command not
@@ -270,9 +277,11 @@ would not reach a web view holding this one. A listening socket that fails
 any other way is bound again on the same port too. The phone closes every
 link when it is backgrounded; while any preview in the process has a
 connection open (`previews_live`), it holds them first for up to 25 s
-(`PREVIEW_GRACE` in `crates/app-bridge/src/lib.rs`), within the roughly 30 s
+(`suspending()` in each app's `RuntimeCoordinator`), within the roughly 30 s
 of background time iOS grants, so a trip to the password manager mid-form
-keeps the page's connections. A longer absence closes them as any suspension
+keeps the page's connections. The app waits, not the runtime, whose one
+queue the app needs the moment it is back; somebody back within the wait
+finds nothing suspended. A longer absence closes them as any suspension
 does, and the page's next requests open new ones.
 
 ## Naming
@@ -335,7 +344,8 @@ One implementation serves both (`AmuxPreview`):
   proxy setting, which belongs to the store, is opened with the first tab
   and closed with the last. Stores are removed only once the fleet has
   loaded and no row carries their id (settled rows count), so an empty
-  fleet at launch never wipes sign-ins; WebKit is touched on the main thread
+  fleet at launch never wipes sign-ins, and all an account's go when the
+  account is removed from the phone; WebKit is touched on the main thread
   before the stores are listed, which crashes otherwise on some systems.
 - **The proxy setting.** SOCKS5 at `127.0.0.1` and the runtime's port, with
   failover off, so a page that cannot reach the device fails rather than
@@ -343,15 +353,18 @@ One implementation serves both (`AmuxPreview`):
   covers every name under it, and any name of the developer's own a tab
   opened as written.
 - **Navigation.** A top-level navigation to a literal loopback address is
-  cancelled and re-opened at the workspace's name; a link to a scheme that
-  is not the web's leaves the app.
+  cancelled and re-opened at the workspace's name, or, in an `.html` file,
+  which has no workspace, opened as the same link in the chat would be. A
+  mail link leaves the app; a page cannot open any other app.
 - **The observer.** A script runs in every frame before the page's own and
   reports requests to literal loopback addresses: `fetch`,
   `XMLHttpRequest`, `WebSocket`, `EventSource`, and scripts, images and
   stylesheets that failed to load. It only watches. The first one a page
   makes shows the notice "This page is calling localhost:3000 directly,
   which reaches this iPhone, not desk.", with a link to the guide's section
-  on the developer's fix.
+  on the developer's fix; on a Mac, which blocks the call, it says so. A Mac
+  that is the agent's own device says nothing, since the call reaches the
+  server it means.
 - **The Mac's content rule.** When the workspace is on another device, a
   content rule blocks requests to `localhost`, `127.x.x.x`, `[::1]` and
   `0.0.0.0`, so a hard-coded `localhost:3000` fails cleanly, with the
@@ -359,8 +372,14 @@ One implementation serves both (`AmuxPreview`):
   server on the Mac. A workspace on the Mac itself goes through the same
   proxy and tunnel as any other, to its own daemon: one path. The phone
   needs no rule, since nothing of the developer's listens there.
-- **Failures.** A failed load shows the proxy's last problem, else the web
-  view's own error in a sentence.
+- **Failures.** A failed load shows the proxy's last problem when that was
+  about the page's own host and port, else the web view's own error in a
+  sentence. Reload and the quiet retries load the address that failed: the
+  web view still holds the page before it. A page whose process the system
+  took away loads again, unless it has only just done so.
+- **Dialogs.** `alert`, `confirm` and `prompt` draw as the system's own over
+  the page, and on the Mac a file field opens the system's file picker; a
+  web view draws none of these for itself there.
 - **App Transport Security.** Both apps' `Info.plist` allow insecure HTTP
   for `localhost` and its subdomains (`NSExceptionDomains`), with
   `NSAllowsLocalNetworking`. `http://myapp.test` therefore needs HTTPS on
@@ -387,6 +406,8 @@ time.
   proxy.
 - **A profile per workspace** (`androidx.webkit` multi-profile), named by
   the workspace id and deleted once no fleet row carries it.
+- **A page whose process is gone** leaves a web view that can do nothing
+  more, so a new one takes its place and Reload loads the page there.
 - **Cleartext.** Release builds block plain HTTP; a network security
   config allows it for `localhost` and its subdomains alone, the counterpart
   of Apple's exception. Debug builds allow it everywhere.
@@ -406,7 +427,8 @@ notice exists so the developer sees which request it was.
 ## `.html` files from the chat
 
 An `.html` file an agent names opens as a page the app serves itself, with
-no tunnel. Every request the page makes, relative images, styles and
+no tunnel (`opens_as_page`); a link that names a line of it opens the source
+there, as any other file's does. Every request the page makes, relative images, styles and
 scripts included, is answered with `FileService.ReadFile` against the
 agent's device, with the person's full read access as that call already
 gives; files are cut at its 8 MiB. The page's address carries the file's

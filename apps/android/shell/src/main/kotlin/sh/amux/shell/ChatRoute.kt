@@ -393,7 +393,7 @@ internal fun ChatRoute(
                 PreviewEntry.asPreview(link)?.let { router.push(Route.Browser(agent, it)) }
             },
             onOpenFile = { link ->
-                val page = PreviewEntry.forFile(link, Bridge::isPage)
+                val page = PreviewEntry.forFile(link, Bridge::opensAsPage)
                 router.push(if (page != null) Route.Browser(agent, page) else Route.File(agent, link))
             },
             onCopyCode = { code -> ShellPlatform.copyToClipboard(context, code) },

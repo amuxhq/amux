@@ -193,6 +193,56 @@ async fn a_reset_on_either_side_resets_the_other() {
     net.shutdown().await.unwrap();
 }
 
+/// What a forwarded TCP client reads when its server's connection ends: the
+/// bytes it had, and whether the end was in order. A browser takes a body
+/// that ends with its connection for a whole one, so one cut short must
+/// reach it as a reset.
+async fn read_through_a_forward(cut_short: bool) -> (Vec<u8>, bool) {
+    let net = start().await;
+    let tunnels = tunnels(&net, "laptop", "desk").await;
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    let (read, has_read) = tokio::sync::oneshot::channel::<()>();
+    let serving = tokio::spawn(async move {
+        let (mut accepted, _) = server.accept().await.unwrap();
+        accepted.write_all(b"half a body").await.unwrap();
+        has_read.await.unwrap();
+        if cut_short {
+            accepted.set_zero_linger().unwrap();
+        }
+    });
+    let local = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = local.local_addr().unwrap();
+    let forwarding = tokio::spawn(client::tunnels::forward(
+        local,
+        tunnels,
+        "localhost".to_owned(),
+        port,
+        client::tunnels::Watch::new(Arc::new(|_| {})),
+    ));
+    let mut browser = tokio::net::TcpStream::connect(at).await.unwrap();
+    let mut body = vec![0u8; b"half a body".len()];
+    browser.read_exact(&mut body).await.unwrap();
+    read.send(()).unwrap();
+    let ended = browser.read(&mut [0u8; 1]).await;
+    serving.await.unwrap();
+    forwarding.abort();
+    net.shutdown().await.unwrap();
+    (body, matches!(ended, Ok(0)))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_body_cut_short_reaches_the_reader_as_a_reset_not_an_end() {
+    assert_eq!(
+        read_through_a_forward(true).await,
+        (b"half a body".to_vec(), false)
+    );
+    assert_eq!(
+        read_through_a_forward(false).await,
+        (b"half a body".to_vec(), true)
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_desk_refuses_what_is_not_itself_and_says_when_nothing_listens() {
     let net = start().await;
@@ -888,6 +938,45 @@ async fn amux_tunnel_joins_stdin_and_stdout_to_a_port_on_the_device() {
         .expect("it ends once both sides have")
         .unwrap();
     assert!(status.success(), "{status:?}");
+    net.shutdown().await.unwrap();
+}
+
+/// The program `amux tunnel` serves, `ssh` say, waits for its output to
+/// close: a server gone must end the command though nothing more comes
+/// from its stdin, which that program holds open.
+#[tokio::test(flavor = "multi_thread")]
+async fn amux_tunnel_ends_with_the_device_s_side_while_stdin_is_open() {
+    let net = start().await;
+    for reset in [false, true] {
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = server.local_addr().unwrap().port();
+        let mut child = amux_on(&net, "laptop")
+            .args(["tunnel", "desk", &port.to_string()])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let (mut accepted, _) = server.accept().await.unwrap();
+        accepted.write_all(b"bye").await.unwrap();
+        let mut said = [0u8; 3];
+        child
+            .stdout
+            .as_mut()
+            .unwrap()
+            .read_exact(&mut said)
+            .await
+            .unwrap();
+        if reset {
+            accepted.set_zero_linger().unwrap();
+        }
+        drop(accepted);
+        let status = tokio::time::timeout(net_harness::PATIENCE, child.wait())
+            .await
+            .expect("it ends with the device's side")
+            .unwrap();
+        assert_eq!(status.success(), !reset, "{status:?}");
+        drop(stdin);
+    }
     net.shutdown().await.unwrap();
 }
 

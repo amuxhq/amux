@@ -38,15 +38,16 @@ import WebKit
                 return open.apply(this, arguments);
               };
               const wrap = (name) => {
-                const Original = window[name];
-                if (!Original) return;
-                const Wrapped = function (url, more) {
-                  tell(String(url));
-                  return more === undefined ? new Original(url) : new Original(url, more);
-                };
-                Wrapped.prototype = Original.prototype;
-                for (const key of Object.keys(Original)) Wrapped[key] = Original[key];
-                window[name] = Wrapped;
+                if (!window[name]) return;
+                // A proxy, so everything but the call it reports (constants,
+                // subclasses, the wrong number of arguments) is the page's
+                // own business with the original.
+                window[name] = new Proxy(window[name], {
+                  construct(target, args, made) {
+                    tell(String(args[0]));
+                    return Reflect.construct(target, args, made);
+                  },
+                });
               };
               wrap('WebSocket');
               wrap('EventSource');
@@ -114,7 +115,7 @@ import WebKit
             } else {
                 .failure(PreviewFailure(kind: .failed, title: "Not found", detail: ""))
             }
-            guard !self.stopped.contains(id), let url else { return }
+            guard self.stopped.remove(id) == nil, let url else { return }
             switch read {
             case .success(let file):
                 let response = HTTPURLResponse(
@@ -122,6 +123,13 @@ import WebKit
                     headerFields: ["Content-Type": file.mime, "Content-Length": String(file.bytes.count)])
                 task.didReceive(response!)
                 task.didReceive(Data(file.bytes))
+            case .failure(let failure) where task.request.mainDocumentURL == url:
+                // The page itself: the pane says why in place of it.
+                task.didFailWithError(
+                    NSError(
+                        domain: NSURLErrorDomain, code: NSURLErrorResourceUnavailable,
+                        userInfo: [NSLocalizedDescriptionKey: failure.detail, NSURLErrorFailingURLErrorKey: url]))
+                return
             case .failure:
                 let response = HTTPURLResponse(
                     url: url, statusCode: 404, httpVersion: "HTTP/1.1",

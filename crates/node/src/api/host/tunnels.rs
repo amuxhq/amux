@@ -236,11 +236,18 @@ enum Side {
     Finished,
     /// The opener reset or let go of the call, or wrote what a tunnel
     /// never carries: the target's connection is reset.
-    OpenerFailed,
+    OpenerGone,
     /// The target reset the connection: the call ends with this.
     TargetReset(Status),
-    /// Nobody reads the answers any more: the call was let go of.
-    Gone,
+}
+
+impl Side {
+    fn reset(error: &std::io::Error) -> Self {
+        Self::TargetReset(status(wire_error(
+            ErrorCode::Aborted,
+            format!("the connection was reset: {error}"),
+        )))
+    }
 }
 
 /// Carries bytes both ways between the call and the target until both
@@ -268,13 +275,20 @@ async fn pump(
                     Ok(Some(TunnelConnectRequest {
                         of: Some(Asked::Data(data)),
                     })) => {
-                        if to_target.write_all(&data).await.is_err() {
-                            return Side::OpenerFailed;
+                        match to_target.write_all(&data).await {
+                            Ok(()) => {}
+                            Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {
+                                return Side::reset(&error);
+                            }
+                            // The target closed and reads no more, as a
+                            // server that answered early does: what it
+                            // wrote before is still on its way.
+                            Err(_) => return Side::Finished,
                         }
                     }
                     // A second open, or an empty message: the connection
                     // is no longer whole.
-                    Ok(Some(_)) | Err(_) => return Side::OpenerFailed,
+                    Ok(Some(_)) | Err(_) => return Side::OpenerGone,
                     Ok(None) => {
                         let _ = to_target.shutdown().await;
                         return Side::Finished;
@@ -294,21 +308,16 @@ async fn pump(
                             .await
                         {
                             Ok(()) => Side::Finished,
-                            Err(_) => Side::Gone,
+                            Err(_) => Side::OpenerGone,
                         };
                     }
                     Ok(read) => {
                         let data = buffer[..read].to_vec();
                         if answers.send(answer(Answered::Data(data))).await.is_err() {
-                            return Side::Gone;
+                            return Side::OpenerGone;
                         }
                     }
-                    Err(error) => {
-                        return Side::TargetReset(status(wire_error(
-                            ErrorCode::Aborted,
-                            format!("the connection was reset: {error}"),
-                        )));
-                    }
+                    Err(error) => return Side::reset(&error),
                 }
             }
         };
@@ -318,15 +327,21 @@ async fn pump(
                 // The opener finished first: the target may still send.
                 futures_util::future::Either::Left((Side::Finished, outbound)) => outbound.await,
                 futures_util::future::Either::Left((side, _)) => side,
-                // The target finished first: the opener may still send.
-                futures_util::future::Either::Right((Side::Finished, inbound)) => inbound.await,
+                // The target finished first: the opener may still send. A
+                // reset after that takes nothing from what it wrote.
+                futures_util::future::Either::Right((Side::Finished, inbound)) => {
+                    match inbound.await {
+                        Side::TargetReset(_) => Side::Finished,
+                        side => side,
+                    }
+                }
                 futures_util::future::Either::Right((side, _)) => side,
             }
         };
         // A call let go of drops its answers, whichever side is waiting.
         tokio::select! {
             side = both => side,
-            () = answers.closed() => Side::Gone,
+            () = answers.closed() => Side::OpenerGone,
         }
     };
     match ended {
@@ -334,7 +349,7 @@ async fn pump(
         Side::TargetReset(reset) => {
             let _ = answers.send(Err(reset)).await;
         }
-        Side::OpenerFailed | Side::Gone => {
+        Side::OpenerGone => {
             if let Ok(stream) = from_target.reunite(to_target) {
                 // Reset rather than closed in order: what the opener sent
                 // last may not all have arrived.

@@ -32,7 +32,8 @@ import Network
     /// A page of the workspace on `build-box`, opened at `path`.
     static func page(_ path: String, problem: PreviewProblem? = nil) -> PreviewPage {
         let page = PreviewPage(
-            source: .workspace(workspace(problem: problem)), rules: rules, device: device, label: folder)
+            source: .workspace(workspace(problem: problem)), rules: rules, device: device, label: folder,
+            loopback: .blocked)
         page.open("http://\(name):5173\(path)")
         return page
     }
@@ -42,12 +43,14 @@ import Network
             hostId: [2], device: device, workspaceId: "6f1d2c4e-8a3b-5c7d-9e0f-1a2b3c4d5e6f", name: name,
             label: folder)
         return PreviewWorkspace(
-            target: target, account: "story", device: StillDevice(problem: problem), blocksThisDevice: true)
+            target: target, account: "story", device: StillDevice(problem: problem))
     }
 
     /// A browser tab with no address typed yet.
     static func blank() -> PreviewPage {
-        PreviewPage(source: .workspace(workspace(problem: nil)), rules: rules, device: device, label: folder)
+        PreviewPage(
+            source: .workspace(workspace(problem: nil)), rules: rules, device: device, label: folder,
+            loopback: .blocked)
     }
 
     /// The report an agent wrote, opened from its chat.
@@ -59,8 +62,8 @@ import Network
                     return .failure(
                         PreviewFailure(kind: .failed, title: "No such file", detail: path))
                 }
-                return .success(PageFile(mime: mime, bytes: Data(body.utf8), cut: false))
-            }), rules: rules, device: device, label: "report.html")
+                return .success(PageFile(mime: mime, bytes: Data(body.utf8)))
+            }), rules: rules, device: device, label: "report.html", loopback: .blocked)
         page.openFile()
         return page
     }

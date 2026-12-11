@@ -25,6 +25,7 @@ use client::{Client, RpcError};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 use values::{PreviewProblem, PreviewProblemKind, PreviewProxy};
 use wire::{ErrorCode, ErrorReason};
 
@@ -68,6 +69,8 @@ pub(crate) struct Previews {
 
 struct Open {
     task: JoinHandle<()>,
+    /// Ends the connections it carries.
+    ends: CancellationToken,
     problem: Arc<Mutex<Option<PreviewProblem>>>,
     /// The app was suspended while connections were open, past the grace
     /// the links are held for: they ended, and the page needs loading again.
@@ -77,6 +80,7 @@ struct Open {
 impl Drop for Open {
     fn drop(&mut self) {
         self.task.abort();
+        self.ends.cancel();
     }
 }
 
@@ -109,14 +113,21 @@ impl Previews {
         let watch = Watch {
             observe,
             live: vec![live.clone(), LIVE.clone()],
+            ends: CancellationToken::new(),
         };
+        let ends = watch.ends.clone();
         let cut = Arc::<AtomicBool>::default();
         let task = tokio::spawn(serve(listener, port, tunnels, watch, live, cut.clone()));
         let preview = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        self.open
-            .lock()
-            .unwrap()
-            .insert(preview, Open { task, problem, cut });
+        self.open.lock().unwrap().insert(
+            preview,
+            Open {
+                task,
+                ends,
+                problem,
+                cut,
+            },
+        );
         Ok(PreviewProxy { preview, port })
     }
 

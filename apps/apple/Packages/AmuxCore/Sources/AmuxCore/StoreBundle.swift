@@ -116,15 +116,12 @@ public final class StoreBundle {
         self.profile = profile
         pruned = false
         previews = profile.map { profile in
-            Previews(profile: profile, account: account.value) { [weak self] target in
+            Previews(profile: profile, account: account.value) { [weak self] host in
                 #if os(macOS)
-                    // A workspace on another device blocks its pages' calls
-                    // to this Mac's own localhost, where the developer's own
-                    // copy of the server may be listening.
-                    self?.hosts.local?.hostId != target.hostId
+                    self?.hosts.local?.hostId == host ? .agentsDevice : .blocked
                 #else
                     // Nothing of the developer's listens on a phone.
-                    false
+                    .thisDevice
                 #endif
             }
         }

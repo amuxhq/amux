@@ -52,6 +52,12 @@ public enum Route: Hashable, Sendable {
     /// back button is allowed to name.
     case paywall(Tab)
 
+    /// Where a file the agent named opens: an `.html` file as a page, the
+    /// files beside it with it, and any other as a file.
+    static func opening(_ link: FileLink, of agent: AgentKey) -> Route {
+        opensAsPage(link: link) ? .browser(agent, .file(link)) : .file(agent, link)
+    }
+
     /// Which tab this page belongs under. A route opened from elsewhere takes
     /// its tab with it, so the tab bar always agrees with what is on screen.
     public var tab: Tab {

@@ -1,10 +1,12 @@
 package sh.amux.shell
 
 import android.content.Context
+import androidx.webkit.ProfileStore
 import androidx.webkit.ProxyConfig
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.UUID
+import sh.amux.appvalues.PreviewProblem
 import sh.amux.uiview.FileLink
 import sh.amux.uiview.PreviewTarget
 import sh.amux.words.OpenableLink
@@ -59,9 +61,18 @@ internal object PreviewEntry {
     }
 
     /** A file link that names a page, which opens in the browser rather than as text. */
-    fun forFile(link: FileLink, isPage: (String) -> Boolean): BrowserOpening.Page? =
-        if (isPage(link.path)) BrowserOpening.Page(link) else null
+    fun forFile(link: FileLink, opensAsPage: (FileLink) -> Boolean): BrowserOpening.Page? =
+        if (opensAsPage(link)) BrowserOpening.Page(link) else null
 }
+
+/**
+ * Whether the preview's failed connection was one for the page at this
+ * address, not for something else a page asked for. [port] is -1 for the
+ * scheme's own, as a URI reads it.
+ */
+internal fun PreviewProblem.isAbout(scheme: String?, host: String?, port: Int): Boolean =
+    host.equals(this.host, ignoreCase = true) &&
+        (if (port != -1) port else if (scheme.equals("https", ignoreCase = true)) 443 else 80) == this.port.toInt()
 
 /**
  * The web view's proxy settings for a preview whose SOCKS5 listener is on
@@ -139,7 +150,7 @@ internal object PreviewObserver {
             try {
               var url = new URL(String(raw), location.href);
               var host = url.hostname.toLowerCase();
-              if (host === 'localhost' || host === '[::1]' || host === '::1' || /^127\./.test(host)) {
+              if (host === 'localhost' || host === '[::1]' || host === '::1' || host === '0.0.0.0' || /^127\./.test(host)) {
                 return url.host;
               }
             } catch (e) {}
@@ -162,18 +173,17 @@ internal object PreviewObserver {
             try { tell(url); } catch (e) {}
             return opened.apply(this, arguments);
           };
+          // A proxy, so everything but the call it reports (constants,
+          // subclasses, the wrong number of arguments) is the page's own
+          // business with the original.
           function watched(Original) {
             if (!Original) return Original;
-            var Watched = function (url, more) {
-              try { tell(url); } catch (e) {}
-              return arguments.length > 1 ? new Original(url, more) : new Original(url);
-            };
-            Watched.prototype = Original.prototype;
-            for (var key in Original) { try { Watched[key] = Original[key]; } catch (e) {} }
-            ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'].forEach(function (name) {
-              if (name in Original) { try { Object.defineProperty(Watched, name, { value: Original[name] }); } catch (e) {} }
+            return new Proxy(Original, {
+              construct: function (target, args, made) {
+                try { tell(args[0]); } catch (e) {}
+                return Reflect.construct(target, args, made);
+              }
             });
-            return Watched;
           }
           window.WebSocket = watched(window.WebSocket);
           window.EventSource = watched(window.EventSource);
@@ -193,12 +203,12 @@ internal object PreviewObserver {
  * and pruning removes only what the account pruning recorded: a profile
  * no account recorded, or another account did, is never touched.
  */
-internal object PreviewProfiles {
+object PreviewProfiles {
     /**
      * The profile [account] keeps for [workspace]: a UUID from the SHA-256
      * of both, stable across launches and valid as a profile's name.
      */
-    fun name(account: String, workspace: String): String {
+    internal fun name(account: String, workspace: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest("amux-preview\u0000$account\u0000$workspace".toByteArray(Charsets.UTF_8))
         // Version 8 (a custom UUID) in the variant RFC 9562 defines.
@@ -209,7 +219,7 @@ internal object PreviewProfiles {
     }
 
     /** Where each account's made profile names are kept. */
-    interface Record {
+    internal interface Record {
         fun recorded(account: String): Set<String>
         fun record(account: String, name: String)
         fun forget(account: String, names: Set<String>)
@@ -221,7 +231,7 @@ internal object PreviewProfiles {
      * [delete] answers whether the profile is gone (or never was); one
      * WebView still holds stays recorded for a later prune.
      */
-    fun prune(
+    internal fun prune(
         account: String,
         workspaces: Set<String>,
         inUse: String?,
@@ -235,8 +245,17 @@ internal object PreviewProfiles {
         if (gone.isNotEmpty()) record.forget(account, gone)
     }
 
+    /** Removes every profile [account] recorded, with the account itself. */
+    fun forgetAccount(context: Context, account: String) {
+        val record = Preferences(context)
+        if (record.recorded(account).isEmpty()) return
+        prune(account = account, workspaces = emptySet(), inUse = null, record = record) { name ->
+            runCatching { ProfileStore.getInstance().deleteProfile(name) }.isSuccess
+        }
+    }
+
     /** Each account's names in the app's preferences, one string set per account. */
-    class Preferences(context: Context) : Record {
+    internal class Preferences(context: Context) : Record {
         private val prefs = context.getSharedPreferences("preview-profiles", Context.MODE_PRIVATE)
 
         override fun recorded(account: String): Set<String> = prefs.getStringSet(account, null).orEmpty().toSet()

@@ -364,7 +364,6 @@ private fun BrowserProgress(progress: Float?) {
     }
 }
 
-/** The page called the phone's own loopback, which is not the workspace's device. */
 /** Said when the page loaded again because the app was away long enough for its connections to close. */
 @Composable
 private fun BrowserReloadedLine(device: String, onAction: (BrowserAction) -> Unit) {
@@ -409,6 +408,7 @@ private fun BrowserReloadedLine(device: String, onAction: (BrowserAction) -> Uni
     }
 }
 
+/** The page called the phone's own loopback, which is not the workspace's device. */
 @Composable
 private fun BrowserNoticeBanner(notice: BrowserNotice, onAction: (BrowserAction) -> Unit) {
     val colors = AmuxTheme.colors

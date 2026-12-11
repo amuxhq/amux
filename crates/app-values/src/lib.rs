@@ -1621,10 +1621,8 @@ pub struct PreviewProxy {
 pub struct PageFile {
     /// The type it is served as, by its name.
     pub mime: String,
-    /// Its bytes, or their start when `cut`.
+    /// Its bytes, or their start when it is longer than a read carries.
     pub bytes: Vec<u8>,
-    /// The file is longer than the read could carry.
-    pub cut: bool,
 }
 
 /// What a preview's last connection that failed ran into.

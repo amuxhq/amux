@@ -38,8 +38,6 @@ pub enum ChannelClass {
     Tunnels,
 }
 
-pub use wire::experimental::{TUNNEL_CONNECTION_WINDOW, TUNNEL_STREAM_WINDOW};
-
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub struct ChannelKey {
     pub peer: HostId,
@@ -934,8 +932,8 @@ fn channel_on(
     let mut endpoint = Endpoint::from_shared(origin).expect("a host id is a valid authority");
     if class == ChannelClass::Tunnels {
         endpoint = endpoint
-            .initial_connection_window_size(TUNNEL_CONNECTION_WINDOW)
-            .initial_stream_window_size(TUNNEL_STREAM_WINDOW);
+            .initial_connection_window_size(wire::experimental::TUNNEL_CONNECTION_WINDOW)
+            .initial_stream_window_size(wire::experimental::TUNNEL_STREAM_WINDOW);
     }
     channel_from_single_io(endpoint, "native link channel", io)
 }

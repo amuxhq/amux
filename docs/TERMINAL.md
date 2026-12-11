@@ -105,8 +105,8 @@ home: the first agent is home's business, not a step. The steps, in order:
   them, then come back; this list updates by itself.` Where the account comes before the phone, it says why: `You're
   connected to desk over SSH, so your phone probably isn't on its network. You'll sign in first, and your phone finds
   desk through your account.` Then `Send a report automatically when something goes wrong`, unticked, with `Never your
-  chats, code, or file names.` under it, and one line: `amux sends usage counts to help improve it, never your
-  code or chats. You can turn this off in Settings.`
+  chats, code, or file names.` under it, and one line: `amux sends usage counts, never your chats,
+  code, or file names. Turn them off in Settings.`
 - **Connect your phone.** `Scan with your phone's camera to pair. No amux yet? It opens the App Store or Google
   Play.` and `Or enter 418 207 in the amux app.` beside a QR code, then `Waiting for your phone…`. The code holds
   the pairing link, the device's name in it: scanned by a phone without amux it opens the store, with amux it pairs

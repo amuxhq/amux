@@ -229,7 +229,7 @@ fn welcome_shows_readiness_and_asks_about_reports() {
         "{drawn}"
     );
     assert!(
-        drawn.contains("amux sends usage counts to help improve it, never your code or chats."),
+        drawn.contains("amux sends usage counts, never your chats, code, or file names. Turn them off in Settings."),
         "{drawn}"
     );
     press(&mut scene, KeyCode::Char(' '));

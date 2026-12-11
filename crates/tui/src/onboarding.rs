@@ -50,7 +50,8 @@ const PHONE_WAIT_MS: i64 = 3_000;
 const REPORTS_LINE: &str = "Never your chats, code, or file names.";
 /// The one line that says usage counts are sent: they are on unless turned
 /// off in Settings, and nothing waits for this line.
-const USAGE_NOTICE: &str = "amux sends usage counts to help improve it, never your chats, code, or file names. You can turn this off in Settings.";
+const USAGE_NOTICE: &str =
+    "amux sends usage counts, never your chats, code, or file names. Turn them off in Settings.";
 
 /// What the app does for the onboarding screen.
 #[derive(Clone, Debug, PartialEq)]

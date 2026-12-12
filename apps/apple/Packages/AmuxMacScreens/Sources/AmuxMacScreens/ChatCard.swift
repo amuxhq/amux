@@ -89,7 +89,8 @@ public struct ChatCard: Equatable {
     let changes: ChangeTotals?
     let parent: FleetCard?
     let tasks: TasksView?
-    /// Tool servers that failed, over the jobs running.
+    /// Tool servers the agent is without, over the jobs running: those that
+    /// failed, then those only waiting to be signed in to.
     let servers: [ServerView]
     let jobs: [JobRow]
     /// Those waiting on the person first.
@@ -110,7 +111,8 @@ public struct ChatCard: Equatable {
         self.changes = changes
         parent = family?.parent
         tasks = overview?.tasks
-        servers = overview?.failedServers ?? []
+        let without = overview?.failedServers ?? []
+        servers = without.filter { !$0.needsAuth } + without.filter(\.needsAuth)
         // The provider's own subagents are agents, listed among them.
         jobs = (overview?.jobs ?? []).filter { $0.kind != .subagent }
         let going = (family?.children ?? []).compactMap(Subagent.init)
@@ -143,7 +145,9 @@ public struct ChatCard: Equatable {
     func count(_ section: Section) -> String {
         switch section {
         case .tasks: tasks.map { "\($0.done) of \($0.total)" } ?? ""
-        case .background: "\(jobs.count)"
+        // The servers are no part of the count, and a 0 over one would read
+        // as an empty list.
+        case .background: jobs.isEmpty ? "" : "\(jobs.count)"
         case .subagents: "\(subagents.count)"
         case .tools: "\(terminals.count + previews.count)"
         }
@@ -156,7 +160,7 @@ public struct ChatCard: Equatable {
     func urgent(_ section: Section) -> Urgent? {
         switch section {
         case .tasks, .tools: nil
-        case .background: servers.isEmpty ? nil : .server
+        case .background: servers.contains { !$0.needsAuth } ? .server : nil
         case .subagents:
             subagents.contains { $0.mark == .waiting } ? .waiting
                 : subagents.contains { $0.mark == .failed } ? .failed : nil

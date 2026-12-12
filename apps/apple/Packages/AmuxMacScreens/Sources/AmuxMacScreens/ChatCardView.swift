@@ -251,7 +251,7 @@ private struct SectionHead: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(HoverButtonStyle())
-        .accessibilityLabel("\(title), \(count)")
+        .accessibilityLabel(count.isEmpty ? title : "\(title), \(count)")
         .accessibilityHint(folded ? "Shows them" : "Folds them away")
     }
 
@@ -371,8 +371,10 @@ private struct BackgroundRow: View {
     }
 }
 
-/// A tool server that failed: the card's one alarm, red for as long as it
-/// lasts, opening what the provider said.
+/// A tool server the agent is without, opening what the provider said. One
+/// that failed is the card's one alarm, red for as long as it lasts. One that
+/// needs signing in to is not broken, and can stay that way in every chat, so
+/// it reads as any other row.
 private struct ServerRow: View {
     let server: ServerView
     @State private var showing = false
@@ -380,12 +382,16 @@ private struct ServerRow: View {
     var body: some View {
         Button { showing = true } label: {
             HStack(spacing: 8) {
-                Icon(.triangleAlert, size: 14, optical: false).frame(width: 14)
+                if server.needsAuth {
+                    CardIcon(.lock)
+                } else {
+                    Icon(.triangleAlert, size: 14, optical: false).frame(width: 14)
+                }
                 Text(ChatWords.failed(server)).lineLimit(1)
                 Spacer(minLength: 4)
                 if !server.error.isEmpty { Text("Details").foregroundStyle(Palette.textTertiary).fixedSize() }
             }
-            .foregroundStyle(Palette.failure)
+            .foregroundStyle(server.needsAuth ? Palette.text : Palette.failure)
             .padding(.horizontal, 8)
             .frame(height: CardRow<EmptyView>.height)
             .contentShape(Rectangle())

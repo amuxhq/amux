@@ -1225,7 +1225,10 @@ public enum Stories {
                         job("just test //crates/ui-view:", minutes: 4, stop: .stopping),
                         job("cargo build --release", minutes: 1),
                     ],
-                    failedServers: [ServerView(name: "linear-server", error: "connection refused", needsAuth: false)]),
+                    failedServers: [
+                        ServerView(name: "claude.ai Google Drive", error: "", needsAuth: true),
+                        ServerView(name: "linear-server", error: "connection refused", needsAuth: false),
+                    ]),
                 children: [
                     helper(53, "payment-tests", .exited, agent: agents[1], exit: .failed("the build failed")),
                     helper(54, "Check Windows build", .working, reach: .away, state: .hostAway),

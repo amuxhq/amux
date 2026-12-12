@@ -451,7 +451,11 @@ impl Registry {
     }
 
     fn onboarding_of(installation: &Installation, runtime: &ProfileRuntime) -> wire::Onboarding {
-        let cloud = runtime.edge().map(|edge| edge.cloud());
+        let edge = runtime.edge();
+        let cloud = edge.as_ref().map(|edge| edge.cloud());
+        let trial_days = edge
+            .and_then(|edge| edge.account().record())
+            .and_then(|record| record.trial_days);
         let paired_phone = runtime.trusted_phone_name();
         let facts = Facts {
             supervised: installation.settings.supervised(),
@@ -475,7 +479,9 @@ impl Registry {
             reach: Some(reach(runtime)),
             paired_phone: paired_phone.unwrap_or_default(),
             first_agent,
-            trial_offer: facts.signed_in && free_plan && turn_finished,
+            trial_days: trial_days
+                .filter(|_| facts.signed_in && free_plan && turn_finished)
+                .unwrap_or(0),
             recent_chats: found,
         }
     }

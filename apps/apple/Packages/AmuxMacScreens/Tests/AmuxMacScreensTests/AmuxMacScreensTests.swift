@@ -193,19 +193,32 @@ final class AmuxMacScreensTests: XCTestCase {
         let defaultOrder = SidebarOrder(fleet: fleet, place: Place(), searching: false, selected: nil)
         XCTAssertEqual(defaultOrder.rows.map(\.card.name), ["pinned", "idle"])
         XCTAssertEqual(defaultOrder.working.map(\.card.name), ["worker"])
-        XCTAssertEqual(defaultOrder.step(1), pinnedWorking.card.agent)
-        XCTAssertEqual(defaultOrder.step(-1), idle.card.agent)
+        XCTAssertEqual(defaultOrder.step(1), .agent(pinnedWorking.card.agent), "down from New Agent, the first")
+        XCTAssertEqual(defaultOrder.step(-1), .newAgent, "which nothing is above")
+        let first = SidebarOrder(
+            fleet: fleet, place: Place(agent: pinnedWorking.card.agent), searching: false,
+            selected: pinnedWorking.card.agent)
+        XCTAssertEqual(first.step(-1), .newAgent, "up from the first, New Agent")
 
         // Selected working agent stays visible so arrow keys still work.
         let selectedWorking = SidebarOrder(
-            fleet: fleet, place: Place(), searching: false, selected: working.card.agent)
+            fleet: fleet, place: Place(agent: working.card.agent), searching: false, selected: working.card.agent)
         XCTAssertEqual(selectedWorking.rows.map(\.card.name), ["pinned", "worker", "idle"])
-        XCTAssertEqual(selectedWorking.step(1), idle.card.agent)
+        XCTAssertEqual(selectedWorking.step(1), .agent(idle.card.agent))
 
         // Settled tab lists only settled heads.
         let settledOrder = SidebarOrder(
             fleet: fleet, place: Place(settled: true), searching: false, selected: nil)
         XCTAssertEqual(settledOrder.rows.map(\.card.name), ["done"])
+        XCTAssertEqual(settledOrder.step(-1), .agent(settled.card.agent), "with no way to New Agent among them")
+    }
+
+    func testTheNewAgentRowSaysWhatWaitsOnOneLine() {
+        XCTAssertNil(NewAgentRow.line(Draft(parts: [.text(" \n")])), "spaces are nothing written")
+        let log = BlobRef(hash: [1], name: "run.log", mime: "text/plain", size: 3)
+        XCTAssertEqual(
+            NewAgentRow.line(Draft(parts: [.text("Read "), .attachment(.file(log)), .text("\nand say why")])),
+            "Read run.log and say why")
     }
 
     func testFleetRowSinceFormatsSecondsMinutesAndHours() {

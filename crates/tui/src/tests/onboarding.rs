@@ -1345,7 +1345,7 @@ fn home_cards_try_it_from_the_phone_and_offer_the_trial() {
         ui_view::HomeCard::TryFromPhone {
             phone: "Ada's iPhone".into(),
         },
-        ui_view::HomeCard::Trial,
+        ui_view::HomeCard::Trial { days: 7 },
     ];
     let mut terminal = Terminal::new(TestBackend::new(90, 24)).unwrap();
     let mut drawn = |home: &mut crate::home::Home| {
@@ -1366,10 +1366,10 @@ fn home_cards_try_it_from_the_phone_and_offer_the_trial() {
     };
     let text = drawn(&mut home);
     assert!(
-        text.contains("Try it from Ada's iPhone: tap + and pick a repository"),
+        text.contains("Start one from Ada's iPhone: open amux there and tap +"),
         "{text}"
     );
-    assert!(text.contains("Try Pro free"), "{text}");
+    assert!(text.contains("Try Pro free for 7 days"), "{text}");
     // The phone card has nothing to open; it only goes away.
     home.key(&fleet, key(KeyCode::Down));
     assert_eq!(home.key(&fleet, key(KeyCode::Enter)), []);
@@ -1380,9 +1380,9 @@ fn home_cards_try_it_from_the_phone_and_offer_the_trial() {
     );
     assert_eq!(
         home.key(&fleet, key(KeyCode::Char('x'))),
-        [FleetEffect::DismissCard(ui_view::HomeCard::Trial)]
+        [FleetEffect::DismissCard(ui_view::HomeCard::Trial { days: 7 })]
     );
     let text = drawn(&mut home);
-    assert!(!text.contains("Try Pro free"), "{text}");
-    assert!(text.contains("Try it from Ada's iPhone"), "{text}");
+    assert!(!text.contains("Try Pro free for 7 days"), "{text}");
+    assert!(text.contains("Start one from Ada's iPhone"), "{text}");
 }

@@ -698,7 +698,7 @@ impl Home {
             Target::New => self.open_draft(),
             Target::Finish => return vec![FleetEffect::FinishSetup],
             Target::Card(at) => {
-                if self.cards.get(at) == Some(&ui_view::HomeCard::Trial) {
+                if matches!(self.cards.get(at), Some(ui_view::HomeCard::Trial { .. })) {
                     return vec![FleetEffect::OpenTrial];
                 }
             }
@@ -1721,10 +1721,10 @@ impl Home {
                     };
                     let said = match self.cards.get(*at) {
                         Some(ui_view::HomeCard::TryFromPhone { phone }) => {
-                            format!("Try it from {phone}: tap + and pick a repository")
+                            format!("Start one from {phone}: open amux there and tap +")
                         }
-                        Some(ui_view::HomeCard::Trial) => {
-                            "Try Pro free: reach your agents from any network".to_owned()
+                        Some(ui_view::HomeCard::Trial { days }) => {
+                            format!("Try Pro free for {days} days: your agents on your phone, on any network")
                         }
                         None => String::new(),
                     };
@@ -2103,7 +2103,7 @@ impl Home {
                         ("x", "dismiss", key(KeyCode::Char('x'))),
                     ],
                     Some(Target::Card(at))
-                        if self.cards.get(*at) == Some(&ui_view::HomeCard::Trial) =>
+                        if matches!(self.cards.get(*at), Some(ui_view::HomeCard::Trial { .. })) =>
                     {
                         vec![
                             ("enter", "see the trial", key(KeyCode::Enter)),

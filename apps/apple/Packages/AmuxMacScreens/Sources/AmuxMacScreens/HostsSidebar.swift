@@ -164,6 +164,21 @@ enum HostWords {
         }
     }
 
+    /// Why no agent can be started there now; nil while one can.
+    static func unstartable(_ host: HostView) -> String? {
+        if online(host) { return nil }
+        let name = host.local ? "This Mac" : PlaceNames.host(host.name)
+        switch host.group {
+        case .connecting: return "Connecting to \(name)…"
+        case .away: return "\(name) needs Pro to be reached from here."
+        default:
+            switch host.reach {
+            case .offline(.revoked): return "\(name) is unpaired. Pair it again to start agents there."
+            case .offline(.signedOut): return "\(name) is offline. Sign in to reach it."
+            default: return "\(name) is offline. You can start agents there once it’s back."
+            }
+        }
+    }
 
     /// The host's kind as one of the app's icons.
     static func symbol(_ host: HostView) -> AmuxIcon {

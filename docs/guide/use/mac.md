@@ -1,6 +1,6 @@
 ---
 title: The Mac app
-description: See what an agent on your Mac is working through beside its chat, open its folder in your editor, and give a review or a terminal the whole window.
+description: Start an agent on any of your devices, see what it is working through beside its chat, open its folder in your editor, and give a review or a terminal the whole window.
 sidebar:
   order: 2
 ---
@@ -8,6 +8,24 @@ sidebar:
 The Mac app shows your agents on every device: the list on the left, the open
 chat beside it, and the tools for reviews, terminals and pages on the right
 when you want them.
+
+## Start an agent
+
+Click **New agent** at the top of the list, or press ⌘N. Write the first
+message and press **Return**: the page becomes the agent's chat.
+
+The chip above the message says which folder the agent works in, and on which
+device. Click it to choose another. It opens on the folders you've started
+agents in lately, on every device; pick a device on the left to see all of
+its folders. You can also search, or type a path that isn't listed. Dragging a
+folder from Finder onto the page works too.
+
+Turn on **New workspace** to give the agent its own copy of the repository on a
+new branch, so your checkout stays as it is.
+
+You can leave the page at any time. Your message waits in the list, marked
+**Draft**, and is still there if you quit the app. Click it to carry on. If the
+agent can't be started, the message comes back with the reason.
 
 ## The chat's card
 

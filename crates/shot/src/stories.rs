@@ -211,7 +211,7 @@ pub fn all() -> Vec<Story> {
                 ui_view::HomeCard::TryFromPhone {
                     phone: "Ada’s iPhone".into(),
                 },
-                ui_view::HomeCard::Trial,
+                ui_view::HomeCard::Trial { days: 7 },
             ];
             Scene::Home(Box::new(home))
         }),

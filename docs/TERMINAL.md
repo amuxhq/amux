@@ -155,9 +155,9 @@ the machine's own network, and where to get Pro. On Tailscale the QR code shows 
 the same Tailscale network, where there is room. With the account put off, the ordinary pairing screen shows, saying
 that the phone has to be on the machine's network, and `a` goes back to signing in.
 
-Home then offers what is left as cards under `+ New Agent`, each marked `◇`: `Try it from Jordan's iPhone: tap +
-and pick a repository` until an agent has been started from the phone, and, once an agent has finished a turn on a
-Free account, `Try Pro free: reach your agents from any network`, where Enter opens the browser at the account
+Home then offers what is left as cards under `+ New Agent`, each marked `◇`: `Start one from Jordan's iPhone: open
+amux there and tap +` until an agent has been started from the phone, and, once an agent has finished a turn on a
+Free account that has never subscribed, `Try Pro free for 7 days: your agents on your phone, on any network`, where Enter opens the browser at the account
 service's offer page. `x` on a card puts it away for good. The first agent a phone starts here is selected on home
 with `Started from Jordan's iPhone`.
 

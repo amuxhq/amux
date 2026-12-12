@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -166,6 +167,7 @@ import sh.amux.appvalues.SignInOfferOutcome
 import sh.amux.appvalues.SignInOfferView
 import sh.amux.appvalues.ReviewOutcome
 import sh.amux.words.EMPTY_GROUP_STATE
+import sh.amux.words.words
 import sh.amux.uiview.ProsePart
 import sh.amux.testsupport.plainMarkdown
 import sh.amux.testsupport.FixtureProviders
@@ -1056,9 +1058,19 @@ class ShellTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(NewAgentTags.SCREEN).assertIsDisplayed()
 
+        // A message begun and left is there the next time.
+        composeRule.onNodeWithTag(NewAgentTags.MESSAGE_FIELD).performTextInput("Fix the relay")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(NewAgentTags.BACK).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(TestTags.HOME_NEW_AGENT).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Fix the relay").assertExists()
+
         composeRule.onNodeWithTag(NewAgentTags.START_BUTTON).performClick()
         composeRule.waitForIdle()
 
+        assertEquals("Fix the relay", createdRequests.single().first?.words)
         assertEquals(1, createdRequests.size)
         assertEquals("/Users/ada/source/amux", createdRequests.single().folder)
         assertEquals(Route.Conversation(createdKey), router.snapshot.topRoute)

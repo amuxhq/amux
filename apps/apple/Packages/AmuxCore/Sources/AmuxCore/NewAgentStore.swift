@@ -33,15 +33,30 @@ public final class NewAgentStore {
     /// this long may have more, so a search asks the host again.
     public static let limit: UInt32 = 200
 
+    /// The folders a host offers to start an agent in.
+    public struct Folders: Equatable, Sendable {
+        public fileprivate(set) var listing = Listing.none
+        /// The folders the host's person chose as repositories, in their order.
+        public fileprivate(set) var repositories: [Directory] = []
+        /// Where agents on the host worked lately, newest first.
+        public fileprivate(set) var recent: [Directory] = []
+        /// Where Claude Code and Codex ran on the host lately, outside amux.
+        public fileprivate(set) var history: [Directory] = []
+        fileprivate var capped = false
+
+        public init() {}
+    }
+
     public private(set) var machine: HostId?
-    public private(set) var listing = Listing.none
-    /// The folders the host's person chose as repositories, in their order.
-    public private(set) var repositories: [Directory] = []
-    /// Where agents on the host worked lately, newest first.
-    public private(set) var recent: [Directory] = []
-    /// Where Claude Code and Codex ran on the host lately, outside amux.
-    public private(set) var history: [Directory] = []
-    public private(set) var capped = false
+    /// What each host asked so far offers: the chosen one, and the others
+    /// where one screen lists the folders of all of them.
+    public private(set) var folders: [HostId: Folders] = [:]
+    private var here: Folders { machine.flatMap { folders[$0] } ?? Folders() }
+    public var listing: Listing { here.listing }
+    public var repositories: [Directory] { here.repositories }
+    public var recent: [Directory] { here.recent }
+    public var history: [Directory] { here.history }
+    public var capped: Bool { here.capped }
     /// The agents the chosen host offers, in its order; empty until it has
     /// said.
     public private(set) var agents: [HostProvider] = []
@@ -76,7 +91,10 @@ public final class NewAgentStore {
     /// Where the fleet's agents on each host work, newest first: what the
     /// chooser offers when the host lists nothing of its own.
     @ObservationIgnored private var worked: [HostId: [Directory]] = [:]
-    @ObservationIgnored private var asked = 0
+    /// The last ask for each host's folders, by its number: an answer to an
+    /// earlier one is dropped.
+    @ObservationIgnored private var asked: [Int: HostId] = [:]
+    @ObservationIgnored private var asks = 0
     /// Catalogue asks are numbered apart from directory listings, so asking
     /// both providers after a listing leaves the listing's answer current.
     @ObservationIgnored private var offerAsks = 0
@@ -90,8 +108,10 @@ public final class NewAgentStore {
     /// Whether the person has picked the agent since the screen opened, so
     /// the fleet arriving does not change it under them.
     @ObservationIgnored private var providerPicked = false
-    /// The agent most recently at work in the fleet: the one to start with
-    /// wherever the host offers it.
+    /// The agent most recently at work in the fleet as the screen opened:
+    /// the one to start with wherever the host offers it. It stands while
+    /// the screen does, so another agent getting to work does not change
+    /// what the person is about to start.
     @ObservationIgnored private var usual: String?
 
     public init() {}
@@ -107,11 +127,7 @@ public final class NewAgentStore {
     public func open(on host: HostId?) {
         machine = host
         machineOnline = nil
-        listing = .none
-        recent = []
-        repositories = []
-        history = []
-        capped = false
+        folders = [:]
         agents = []
         directory = ""
         query = ""
@@ -128,25 +144,33 @@ public final class NewAgentStore {
         sent = nil
         failure = nil
         refused = nil
-        asked += 1
+        asked = [:]
     }
 
-    /// Chooses a host. Everything learned about the last one goes.
+    /// The same screen for the next agent, once this one is on its way: it
+    /// stays on the host and folder with the agent chosen there, and the
+    /// model, effort, permission and mode go back to the host's own.
+    public func next() {
+        sent = nil
+        failure = nil
+        typedName = nil
+        query = ""
+        typed = ""
+        usual = provider
+        startAfresh()
+    }
+
+    /// Chooses a host. What the last one offers to run goes; the folders
+    /// each host listed stay.
     public func point(at host: HostId) {
         guard machine != host else { return }
         machine = host
         machineOnline = nil
-        listing = .none
-        recent = []
-        repositories = []
-        history = []
-        capped = false
         agents = []
         if !providerPicked { provider = nil }
-        directory = ""
+        directory = likely.first?.path ?? ""
         query = ""
         failure = nil
-        asked += 1
         offers = [:]
         offerAsked = [:]
         startAfresh()
@@ -156,9 +180,11 @@ public final class NewAgentStore {
     /// since a host lists each agent once it has asked it. Until the person
     /// picks one, the agent is the one most recently at work, where the
     /// host offers it, else the host's first; a pick the host stops
-    /// offering gives way the same way.
+    /// offering gives way the same way. A host that lists none has not said
+    /// yet, so what is chosen stands.
     public func machineOffers(_ offered: [HostProvider]) {
         agents = offered
+        guard !offered.isEmpty else { return }
         let ids = offered.map(\.provider)
         let offering = { (id: String?) in id.flatMap { ids.contains($0) ? $0 : nil } }
         let wanted = providerPicked
@@ -173,7 +199,7 @@ public final class NewAgentStore {
     /// agent to start with: the one most recently at work, since with
     /// several to choose from that is the one most often wanted again.
     public func remember(_ rows: [FleetRow]) {
-        if let latest = rows.filter(\.readable).max(by: { $0.lastActivity < $1.lastActivity }) {
+        if usual == nil, let latest = rows.filter(\.readable).max(by: { $0.lastActivity < $1.lastActivity }) {
             usual = latest.card.provider
             if !providerPicked, agents.contains(where: { $0.provider == latest.card.provider }),
                 provider != latest.card.provider
@@ -194,44 +220,42 @@ public final class NewAgentStore {
         worked = places
     }
 
-    /// Numbers a listing that keeps what is shown until it answers.
-    public func askingQuietly() -> Int {
-        asked += 1
-        return asked
-    }
-
-    /// Marks a listing under way and answers its number.
-    public func asking() -> Int {
-        asked += 1
-        listing = .asking
-        return asked
+    /// Marks a listing of the chosen host's folders, or `host`'s, under way
+    /// and answers its number. `quietly` keeps what is shown until it
+    /// answers.
+    public func asking(_ host: HostId? = nil, quietly: Bool = false) -> Int {
+        asks += 1
+        guard let host = host ?? machine else { return asks }
+        asked = asked.filter { $0.value != host }
+        asked[asks] = host
+        if !quietly { folders[host, default: Folders()].listing = .asking }
+        return asks
     }
 
     public func listed(_ result: Result<Directories, RuntimeFailure>, asked number: Int) {
-        guard number == asked else { return }
+        guard let host = asked[number] else { return }
+        var folders = Folders()
         switch result {
         case .success(let directories):
-            repositories = directories.repositories
+            folders.repositories = directories.repositories
             // As the host says it, though it be none: its person can have
             // taken every folder off, where the fleet's agents still are.
             let lately = directories.recent
             // A folder that is a repository is listed once, among the repositories.
-            let chosen = Set(repositories.map(\.path))
-            recent = lately.filter { !chosen.contains($0.path) }
-            let shown = chosen.union(recent.map(\.path))
-            history = directories.history.filter { !shown.contains($0.path) }
-            capped = UInt32(
+            let chosen = Set(directories.repositories.map(\.path))
+            folders.recent = lately.filter { !chosen.contains($0.path) }
+            let shown = chosen.union(folders.recent.map(\.path))
+            folders.history = directories.history.filter { !shown.contains($0.path) }
+            folders.capped = UInt32(
                 directories.recent.count + directories.repositories.count
                     + directories.history.count) >= Self.limit
-            listing = .ready
+            folders.listing = .ready
         case .failure:
-            recent = machine.flatMap { worked[$0] } ?? []
-            repositories = []
-            history = []
-            capped = false
-            listing = .unavailable
+            folders.recent = worked[host] ?? []
+            folders.listing = .unavailable
         }
-        if directory.isEmpty, let first = likely.first {
+        self.folders[host] = folders
+        if host == machine, directory.isEmpty, let first = likely.first {
             directory = first.path
         }
     }
@@ -241,25 +265,35 @@ public final class NewAgentStore {
         repositories.contains { $0.path == path }
     }
 
-    /// Moves a folder in or out of the repositories at once, ahead of the
-    /// host's entry saying so, which then lists it where the host puts it.
-    public func pinned(_ directory: Directory, _ on: Bool) {
-        let path = directory.path
-        if on {
-            recent.removeAll { $0.path == path }
-            history.removeAll { $0.path == path }
-            if !isPinned(path) { repositories.append(directory) }
-        } else {
-            repositories.removeAll { $0.path == path }
-            if !recent.contains(where: { $0.path == path }) { recent.insert(directory, at: 0) }
+    /// Moves a folder in or out of the repositories at once, the chosen
+    /// host's or `host`'s, ahead of the host's entry saying so, which then
+    /// lists it where the host puts it.
+    public func pinned(_ directory: Directory, _ on: Bool, at host: HostId? = nil) {
+        edit(host) { folders in
+            let path = directory.path
+            if on {
+                folders.recent.removeAll { $0.path == path }
+                folders.history.removeAll { $0.path == path }
+                if !folders.repositories.contains(where: { $0.path == path }) { folders.repositories.append(directory) }
+            } else {
+                folders.repositories.removeAll { $0.path == path }
+                if !folders.recent.contains(where: { $0.path == path }) { folders.recent.insert(directory, at: 0) }
+            }
         }
     }
 
     /// Takes a folder off the recent ones at once, ahead of the host's entry
     /// saying so.
-    public func removed(_ directory: Directory) {
-        recent.removeAll { $0.path == directory.path }
-        history.removeAll { $0.path == directory.path }
+    public func removed(_ directory: Directory, at host: HostId? = nil) {
+        edit(host) { folders in
+            folders.recent.removeAll { $0.path == directory.path }
+            folders.history.removeAll { $0.path == directory.path }
+        }
+    }
+
+    private func edit(_ host: HostId?, _ change: (inout Folders) -> Void) {
+        guard let host = host ?? machine else { return }
+        change(&folders[host, default: Folders()])
     }
 
     /// The host refused a change to its folders: says why, until the next
@@ -295,10 +329,12 @@ public final class NewAgentStore {
     // MARK: - What the host offers
 
     /// Marks a provider's catalogue as asked for on the chosen host and
-    /// answers the ask's number.
+    /// answers the ask's number. What the host offered before stands until
+    /// it answers again.
     public func askingOffer(for provider: String) -> Int {
         offerAsks += 1
         offerAsked[provider] = offerAsks
+        if case .offered? = offers[provider] { return offerAsks }
         offers[provider] = .asking
         return offerAsks
     }
@@ -309,7 +345,9 @@ public final class NewAgentStore {
         guard offerAsked[provider] == number else { return }
         switch result {
         case .success(let catalogue): offers[provider] = .offered(catalogue)
-        case .failure: offers[provider] = .unavailable
+        case .failure:
+            if case .offered? = offers[provider] { return }
+            offers[provider] = .unavailable
         }
     }
 
@@ -402,16 +440,20 @@ public final class NewAgentStore {
     public var chosenName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     public var ready: Bool {
-        machine != nil && provider != nil && !directory.isEmpty && !starting
+        machine != nil && chosenAgent != nil && !directory.isEmpty && !starting
     }
 
     /// What starting asks the host for.
-    public var request: NewAgent? {
-        guard ready, let machine, let provider else { return nil }
+    public var request: NewAgent? { ready ? written : nil }
+
+    /// The screen as it stands, whether or not it could start yet; nil
+    /// before a host is chosen.
+    public var written: NewAgent? {
+        guard let machine else { return nil }
         // Only what the person picked from what the agent offers: anything
         // else is the host's remembered pick or the agent's own default.
         return NewAgent(
-            hostId: machine.bytes, provider: provider, folder: directory,
+            hostId: machine.bytes, provider: provider ?? "", folder: directory,
             name: chosenName,
             model: model, effort: effort, permission: permission, mode: mode,
             newWorktree: newWorktree)
@@ -421,6 +463,10 @@ public final class NewAgentStore {
         sent = agent
         failure = nil
     }
+
+    /// Why a start was refused has been said elsewhere: the screen is on
+    /// another agent by now, which nothing refused.
+    public func refusalSaid() { failure = nil }
 
     /// Nothing was started: says why, until the next change.
     public func notStarted(_ why: String) {
@@ -438,7 +484,12 @@ public final class NewAgentStore {
     /// why it was refused. The host's remembered picks stand where it made
     /// none of its own.
     public func bringBack(_ start: RefusedStart) {
-        let asked = start.asked
+        restore(start.asked)
+        failure = start.reason
+    }
+
+    /// The page as `asked` describes it, on the host it is on.
+    public func restore(_ asked: NewAgent) {
         sent = nil
         provider = asked.provider
         providerPicked = true
@@ -447,7 +498,6 @@ public final class NewAgentStore {
         chosen = NewAgentChoices(
             model: asked.model, effort: asked.effort, permission: asked.permission, mode: asked.mode)
         newWorktree = asked.newWorktree
-        failure = start.reason
     }
 }
 

@@ -11826,10 +11826,11 @@ pub struct Onboarding {
     /// The first agent a paired device started here, once one has.
     #[prost(message, optional, tag = "6")]
     pub first_agent: ::core::option::Option<FirstAgent>,
-    /// Home offers the trial: signed in on the free plan, an agent here has
-    /// finished a turn, and the person has not dismissed the offer.
-    #[prost(bool, tag = "7")]
-    pub trial_offer: bool,
+    /// How many days of Pro home offers to try free: signed in on the free
+    /// plan to an account that can start a trial, an agent here has finished a
+    /// turn, and the person has not dismissed the offer. 0: no offer.
+    #[prost(uint32, tag = "7")]
+    pub trial_days: u32,
     /// How many Claude Code and Codex chats from the last fourteen days each
     /// repository has, for Repositories' "Bring in 7 recent chats" line: the
     /// client adds up the repositories ticked. Found once a step is shown;

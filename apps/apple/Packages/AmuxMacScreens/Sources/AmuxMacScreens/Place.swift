@@ -46,13 +46,13 @@ public enum Tool: Hashable, Sendable {
 /// app can remember it.
 public struct Place: Equatable, Sendable {
     public var surface: Surface
-    /// The agent open in the centre; none opens the new-agent page. Each
+    /// The agent open in the centre; none opens the New Agent page. Each
     /// change is remembered, so the window can go back and forward through
-    /// the agents opened, as a browser does through pages.
+    /// the agents opened and the page, as a browser does through its own.
     public var agent: AgentKey? {
         didSet {
             guard agent != oldValue, !travelling else { return }
-            if let oldValue { back = Array((back + [oldValue]).suffix(50)) }
+            back = Array((back + [oldValue]).suffix(50))
             forward = []
         }
     }
@@ -118,8 +118,10 @@ public struct Place: Equatable, Sendable {
     /// which view has focus settles some time after it is asked for.
     var browsing = false
 
-    private var back: [AgentKey] = []
-    private var forward: [AgentKey] = []
+    /// The places opened before and after this one; nil is the New Agent
+    /// page.
+    private var back: [AgentKey?] = []
+    private var forward: [AgentKey?] = []
     private var travelling = false
 
     public init(
@@ -207,11 +209,18 @@ public struct Place: Equatable, Sendable {
         }
     }
 
-    /// Whether Back would open anything: an agent opened before this one
-    /// that `exists` still finds, not one deleted since or another
-    /// profile's.
-    public func canGoBack(where exists: (AgentKey) -> Bool) -> Bool { back.contains(where: exists) }
-    public func canGoForward(where exists: (AgentKey) -> Bool) -> Bool { forward.contains(where: exists) }
+    /// Whether Back would open anything: the New Agent page, or an agent
+    /// opened before this one that `exists` still finds, not one deleted
+    /// since or another profile's.
+    public func canGoBack(where exists: (AgentKey) -> Bool) -> Bool { back.contains { opens($0, exists) } }
+    public func canGoForward(where exists: (AgentKey) -> Bool) -> Bool { forward.contains { opens($0, exists) } }
+
+    /// Whether going to `to` would show anything else than is on screen:
+    /// with the agents between them deleted, one place can stand twice in a
+    /// row.
+    private func opens(_ to: AgentKey?, _ exists: (AgentKey) -> Bool) -> Bool {
+        to != agent && to.map(exists) ?? true
+    }
 
     /// Forgets the agents opened and how each was left, as another
     /// profile's window starts with none to go back to.
@@ -221,12 +230,12 @@ public struct Place: Equatable, Sendable {
         forward = []
     }
 
-    /// Opens the agent opened before this one, passing over any that
+    /// Opens what was open before this, passing over any agent that
     /// `exists` no longer finds.
     public mutating func goBack(where exists: (AgentKey) -> Bool) {
         while let to = back.popLast() {
-            guard exists(to) else { continue }
-            if let agent { forward.append(agent) }
+            guard opens(to, exists) else { continue }
+            forward.append(agent)
             travel(to)
             return
         }
@@ -234,14 +243,14 @@ public struct Place: Equatable, Sendable {
 
     public mutating func goForward(where exists: (AgentKey) -> Bool) {
         while let to = forward.popLast() {
-            guard exists(to) else { continue }
-            if let agent { back.append(agent) }
+            guard opens(to, exists) else { continue }
+            back.append(agent)
             travel(to)
             return
         }
     }
 
-    private mutating func travel(_ to: AgentKey) {
+    private mutating func travel(_ to: AgentKey?) {
         travelling = true
         surface = .agents
         agent = to

@@ -537,11 +537,11 @@ fn code(line: &ReviewCodeLine) -> String {
     };
     let number = |n: Option<u32>| n.map_or("    ".into(), |n| format!("{n:>4}"));
     let mut text = String::new();
-    for run in &line.runs {
-        if run.changed {
-            write!(text, "[{}]", run.text).unwrap();
+    for (piece, _, changed) in line.run_slices() {
+        if changed {
+            write!(text, "[{piece}]").unwrap();
         } else {
-            text.push_str(&run.text);
+            text.push_str(piece);
         }
     }
     format!(
@@ -1102,11 +1102,7 @@ fn highlighting_runs_arrive_with_the_lines_and_split_at_changed_words() {
     let ReviewRowOf::Line(line) = &page.rows[at].of else {
         unreachable!()
     };
-    let runs: Vec<(&str, TokenKind, bool)> = line
-        .runs
-        .iter()
-        .map(|run| (run.text.as_str(), run.kind, run.changed))
-        .collect();
+    let runs = line.run_slices();
     assert_eq!(
         runs,
         [
@@ -1120,10 +1116,7 @@ fn highlighting_runs_arrive_with_the_lines_and_split_at_changed_words() {
         ]
     );
     assert_eq!(
-        line.runs
-            .iter()
-            .map(|run| run.text.as_str())
-            .collect::<String>(),
+        runs.iter().map(|(text, _, _)| *text).collect::<String>(),
         line.text,
         "the runs cover the text"
     );
@@ -1148,9 +1141,9 @@ fn runs_that_overrun_or_cut_a_character_are_cut_at_the_next_one() {
         unreachable!()
     };
     let runs: Vec<(&str, TokenKind)> = line
-        .runs
-        .iter()
-        .map(|run| (run.text.as_str(), run.kind))
+        .run_slices()
+        .into_iter()
+        .map(|(text, kind, _)| (text, kind))
         .collect();
     assert_eq!(
         runs,

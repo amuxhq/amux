@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::grammar::{Configured, GRAMMARS, GrammarId};
-use crate::{Highlighted, Language, Line, SpanLine, render};
+use crate::{Definitions, Highlighted, Language, Line, SpanLine, render};
 
 /// How often a block still streaming in is highlighted again. Each pass
 /// parses the block from the start, so passing on every line that arrives
@@ -334,6 +334,25 @@ impl Highlighter {
         };
         self.prepare(language);
         render::highlighted_spans(code, grammar, |grammar| {
+            self.inner.slots[grammar.index()].built.get()?.as_ref()
+        })
+    }
+
+    /// Highlights `code` as byte-range spans and extracts its [`Definitions`]
+    /// from a single tree-sitter parse.
+    pub fn highlight_and_definitions_now(
+        &self,
+        code: &str,
+        language: Option<Language>,
+    ) -> (Vec<SpanLine>, Definitions) {
+        let Some(language) = language else {
+            return (render::plain_spans(code), Definitions::default());
+        };
+        let Some(grammar) = GrammarId::of(language) else {
+            return (render::diff_spans(code), Definitions::default());
+        };
+        self.prepare(language);
+        render::highlighted_spans_and_definitions(code, grammar, |grammar| {
             self.inner.slots[grammar.index()].built.get()?.as_ref()
         })
     }

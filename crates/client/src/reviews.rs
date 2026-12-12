@@ -62,13 +62,14 @@ impl AgentReviews {
         Ok(self.stub()?.open(request).await?.into_inner())
     }
 
-    /// The bodies of the files `request` asks for of the comparison it
-    /// names, for this agent; the files that did not fit are absent from the
-    /// answer. With `list`, also every file the comparison changed.
+    /// Streams the bodies of the files `request` asks for of the comparison it
+    /// names, for this agent, in requested order as highlighting finishes.
+    /// With `list`, the first chunk also carries every file the comparison
+    /// changed. Dropping the stream cancels remaining work on the host.
     pub async fn get_files(
         &self,
         request: ReviewGetFilesRequest,
-    ) -> Result<ReviewGetFilesResponse, RpcError> {
+    ) -> Result<tonic::Streaming<ReviewGetFilesResponse>, RpcError> {
         let request = ReviewGetFilesRequest {
             agent_id: self.agent_id.clone(),
             ..request

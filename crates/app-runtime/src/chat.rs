@@ -401,7 +401,13 @@ impl Chat {
         let sent = sent.insert(Sent::default());
         self.changes.take();
         let mut opening = self.moved(sent, true, &[]);
-        opening.review = self.review_page().and_then(|review| review.hand_over(true));
+        if let Some(review) = self.review_page() {
+            match review.hand_over(true) {
+                ui_view::ReviewComposed::Whole(page) => opening.review = Some(page),
+                ui_view::ReviewComposed::Patch(patch) => opening.review_patch = Some(patch),
+                ui_view::ReviewComposed::Unchanged => {}
+            }
+        }
         opening.terminals = self
             .terminals_followed()
             .and_then(|list| list.hand_over(true));
@@ -419,9 +425,13 @@ impl Chat {
         let sent = sent.as_mut()?;
         let batch = self.changes.take();
         let mut delta = self.moved(sent, batch.reloaded, &batch.keys);
-        delta.review = self
-            .review_page()
-            .and_then(|review| review.hand_over(false));
+        if let Some(review) = self.review_page() {
+            match review.hand_over(false) {
+                ui_view::ReviewComposed::Whole(page) => delta.review = Some(page),
+                ui_view::ReviewComposed::Patch(patch) => delta.review_patch = Some(patch),
+                ui_view::ReviewComposed::Unchanged => {}
+            }
+        }
         delta.terminals = self
             .terminals_followed()
             .and_then(|list| list.hand_over(false));
@@ -437,6 +447,7 @@ impl Chat {
             || delta.settings.is_some()
             || delta.agents.is_some()
             || delta.review.is_some()
+            || delta.review_patch.is_some()
             || delta.kept_draft.is_some()
             || delta.terminals.is_some()
             || delta.terminal.is_some();
@@ -506,6 +517,7 @@ impl Chat {
             settings: sent.settings(ui_view::settings(state)),
             agents: sent.agents(views.agents),
             review: None,
+            review_patch: None,
             kept_draft: self.kept_draft_once(),
             terminals: None,
             terminal: None,

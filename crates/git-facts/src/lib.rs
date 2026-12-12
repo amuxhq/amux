@@ -15,8 +15,10 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
+use std::sync::{LazyLock, Mutex};
 
 use tokio::io::AsyncWriteExt;
 
@@ -717,7 +719,32 @@ async fn fork_point(cwd: &Path, base: &str) -> Result<Option<String>, GitError> 
 /// upstream would count `base`'s commits since it was pushed as the
 /// agent's.
 async fn branch_base(cwd: &Path, base: &str) -> Result<Option<UsedBase>, GitError> {
-    let Some(fork) = fork_point(cwd, base).await? else {
+    Ok(branch_base_with_head(cwd, base, None)
+        .await?
+        .map(|(used, _)| used))
+}
+
+/// [`branch_base`], also returning the symbolic ref checked out at `HEAD` so
+/// callers that need both do not spawn `symbolic-ref HEAD` twice. When
+/// `known_ref` is given, skips re-verifying the branch ref.
+async fn branch_base_with_head(
+    cwd: &Path,
+    base: &str,
+    known_ref: Option<&str>,
+) -> Result<Option<(UsedBase, Option<String>)>, GitError> {
+    let base_ref = match known_ref {
+        Some(r) => r.to_owned(),
+        None => match branch_ref(cwd, base).await? {
+            Some(r) => r,
+            None => return Ok(None),
+        },
+    };
+    let merge_args = ["merge-base", base_ref.as_str(), "HEAD"];
+    let (fork, checked_out) = tokio::try_join!(
+        answer(cwd, &merge_args),
+        answer(cwd, &["symbolic-ref", "--quiet", "HEAD"]),
+    )?;
+    let Some(fork) = fork else {
         return Ok(None);
     };
     let mut used = UsedBase {
@@ -725,9 +752,8 @@ async fn branch_base(cwd: &Path, base: &str) -> Result<Option<UsedBase>, GitErro
         upstream: None,
         commit: Some(fork),
     };
-    let checked_out = answer(cwd, &["symbolic-ref", "--quiet", "HEAD"]).await?;
     if checked_out.as_deref() != Some(format!("refs/heads/{base}").as_str()) {
-        return Ok(Some(used));
+        return Ok(Some((used, checked_out)));
     }
     // A branch with no upstream, or one that is gone, has none to ask.
     let upstream = answer(
@@ -752,7 +778,7 @@ async fn branch_base(cwd: &Path, base: &str) -> Result<Option<UsedBase>, GitErro
         used.upstream = Some(short);
         used.commit = Some(commit);
     }
-    Ok(Some(used))
+    Ok(Some((used, checked_out)))
 }
 
 /// The empty tree's id in this repository's hash.
@@ -901,12 +927,18 @@ impl<'a> Scratch<'a> {
 
     /// The copy of the person's index alone, nothing marked in it.
     async fn copied(cwd: &'a Path) -> Result<Self, GitError> {
-        let scratch = Self::empty(cwd)?;
         let own = text(&checked(cwd, None, &["rev-parse", "--absolute-git-dir"]).await?);
+        Self::copied_with_git_dir(cwd, Path::new(&own)).await
+    }
+
+    /// [`Self::copied`] when the repository's git directory is already known,
+    /// avoiding a redundant `rev-parse --absolute-git-dir` call.
+    async fn copied_with_git_dir(cwd: &'a Path, git_dir: &Path) -> Result<Self, GitError> {
+        let scratch = Self::empty(cwd)?;
         // Where git keeps the index of the working tree `cwd` is in, a
         // linked worktree's among its own files: `--git-path index` would
         // answer the index this crate's calls are given instead.
-        let own = Path::new(&own).join(INDEX).to_string_lossy().into_owned();
+        let own = git_dir.join(INDEX);
         // The bytes, not the file: a copy would carry the index's own
         // permissions with it. The modification time comes too: git reads
         // again any entry written in the same second as the index file, and
@@ -923,7 +955,7 @@ impl<'a> Scratch<'a> {
                     .map_err(GitError::Scratch)?;
                 to.set_modified(written).map_err(GitError::Scratch)?;
                 drop(to);
-                let shared = shared_indexes(Path::new(&own).parent().unwrap_or(cwd))?;
+                let shared = shared_indexes(git_dir)?;
                 if !shared.is_empty() {
                     scratch.unsplit(&shared, written).await?;
                 }
@@ -1151,6 +1183,28 @@ enum Later<'a> {
     Commit(&'a objects::ObjectStore, &'a str),
 }
 
+/// Bounded process-wide cache of whether a blob object id carries a
+/// `@generated` / `DO NOT EDIT` header. Blobs are content-addressed, so once
+/// sniffed a blob never needs to be streamed through `cat-file --batch` again.
+const GENERATED_CACHE_CAP: usize = 16_384;
+static GENERATED_CACHE: LazyLock<Mutex<HashMap<String, bool>>> = LazyLock::new(Default::default);
+
+fn cached_generated(id: &str) -> Option<bool> {
+    GENERATED_CACHE
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(id)
+        .copied()
+}
+
+fn remember_generated(id: String, generated: bool) {
+    let mut cache = GENERATED_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    if cache.len() >= GENERATED_CACHE_CAP {
+        cache.clear();
+    }
+    cache.insert(id, generated);
+}
+
 /// `files` with their flags, read from the repository's top folder: both
 /// sides commits, read from their objects in the repository and the store,
 /// or the later side the working tree.
@@ -1166,7 +1220,6 @@ async fn flagged(
         Later::Commit(store, _) => Some(store),
         Later::Tree(_) => None,
     };
-    let attributes = attributes(root, later, &files).await?;
     let regular = |mode: &str| mode.starts_with("100");
     let hashed =
         |id: &str| store.is_some() && !id.is_empty() && id.bytes().any(|byte| byte != b'0');
@@ -1183,10 +1236,11 @@ async fn flagged(
             old.into_iter().chain(new).map(String::as_str)
         })
         .collect();
-    let sizes = sizes(root, store, &sized).await?;
+    let (attributes, sizes) =
+        tokio::try_join!(attributes(root, later, &files), sizes(root, store, &sized),)?;
     let mut flagged = Vec::with_capacity(files.len());
     // The sides whose header is in an object rather than the working tree,
-    // read in one go.
+    // read in one go (excluding blob ids already sniffed before).
     let mut object_heads = Vec::new();
     for file in files {
         let (generated, vendored) = attributes.get(&file.path).copied().unwrap_or_default();
@@ -1208,15 +1262,27 @@ async fn flagged(
             None if !readable => false,
             None if file.status == Status::Deleted => {
                 if regular(&file.old_mode) {
-                    object_heads.push((flagged.len(), file.old_id.clone()));
+                    if let Some(known) = cached_generated(&file.old_id) {
+                        known
+                    } else {
+                        object_heads.push((flagged.len(), file.old_id.clone()));
+                        false
+                    }
+                } else {
+                    false
                 }
-                false
             }
             None if hashed(&file.new_id) => {
                 if regular(&file.new_mode) {
-                    object_heads.push((flagged.len(), file.new_id.clone()));
+                    if let Some(known) = cached_generated(&file.new_id) {
+                        known
+                    } else {
+                        object_heads.push((flagged.len(), file.new_id.clone()));
+                        false
+                    }
+                } else {
+                    false
                 }
-                false
             }
             None => regular(&file.new_mode) && generated_header(&read_head(&root.join(&file.path))),
         };
@@ -1238,8 +1304,12 @@ async fn flagged(
     if !object_heads.is_empty() {
         let ids: Vec<&str> = object_heads.iter().map(|(_, id)| id.as_str()).collect();
         let contents = objects(root, store, &ids).await?;
-        for ((at, _), content) in object_heads.iter().zip(contents) {
-            flagged[*at].flags.generated = generated_header(&content);
+        for ((at, id), content) in object_heads.into_iter().zip(contents) {
+            let is_gen = generated_header(&content);
+            flagged[at].flags.generated = is_gen;
+            if !content.is_empty() || sizes.get(&id).copied() == Some(0) {
+                remember_generated(id, is_gen);
+            }
         }
     }
     Ok(flagged)

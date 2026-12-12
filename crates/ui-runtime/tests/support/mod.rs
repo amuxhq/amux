@@ -401,14 +401,17 @@ impl Reviews1 for FakeRuntime {
         ))
     }
 
+    type GetFilesStream = Streamed<ReviewGetFilesResponse>;
+
     async fn get_files(
         &self,
         request: Request<ReviewGetFilesRequest>,
-    ) -> Result<Response<ReviewGetFilesResponse>, Status> {
+    ) -> Result<Response<Self::GetFilesStream>, Status> {
         let request = request.into_inner();
-        Ok(Response::new(
-            self.call(|reply| Call::ReviewFiles(request, reply)).await?,
-        ))
+        let response = self.call(|reply| Call::ReviewFiles(request, reply)).await?;
+        Ok(Response::new(Box::pin(futures_util::stream::once(
+            std::future::ready(Ok(response)),
+        ))))
     }
 
     async fn edit(

@@ -523,11 +523,55 @@ const NAMES: [(&str, TokenKind); 25] = [
     ("operator", TokenKind::Plain),
 ];
 
+/// What a capture in `HighlightConfiguration::query` does during single-parse
+/// highlighting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CaptureRole {
+    /// A syntax highlight capture; `Some(kind)` colours it, `None` is an
+    /// unrecognised capture (e.g. `@variable`, `@operator`) which leaves the
+    /// enclosing colour intact unless overriding a same-range capture.
+    Highlight(Option<TokenKind>),
+    LocalScope,
+    LocalDef,
+    LocalDefValue,
+    LocalRef,
+    InjectionContent,
+    InjectionLanguage,
+}
+
 /// A grammar's highlight configuration, and the kind each of its
 /// recognised names becomes.
 pub(crate) struct Configured {
     pub(crate) config: HighlightConfiguration,
     pub(crate) kinds: Vec<TokenKind>,
+    pub(crate) language: tree_sitter::Language,
+    pub(crate) has_locals: bool,
+    pub(crate) has_injections: bool,
+    pub(crate) roles: Vec<CaptureRole>,
+    pub(crate) non_local_patterns: Vec<bool>,
+    pub(crate) injection_languages: Vec<Option<Box<str>>>,
+    pub(crate) injection_include_children: Vec<bool>,
+}
+
+/// Resolves a tree-sitter highlight capture name (like `function.method.call`)
+/// to its [`TokenKind`] using the longest matching dotted prefix in [`NAMES`],
+/// overridden by `own_kinds`.
+fn resolve_token_kind(name: &str, own_kinds: &[(&str, TokenKind)]) -> Option<TokenKind> {
+    let mut best: Option<(usize, TokenKind)> = None;
+    for &(recognized, default_kind) in &NAMES {
+        let matches = name == recognized
+            || (name.len() > recognized.len()
+                && name.starts_with(recognized)
+                && name.as_bytes()[recognized.len()] == b'.');
+        if matches && best.is_none_or(|(len, _)| recognized.len() > len) {
+            let kind = own_kinds
+                .iter()
+                .find(|(own, _)| *own == recognized)
+                .map_or(default_kind, |(_, own)| *own);
+            best = Some((recognized.len(), kind));
+        }
+    }
+    best.map(|(_, kind)| kind)
 }
 
 impl Grammar {
@@ -537,8 +581,9 @@ impl Grammar {
     pub(crate) fn configure(&self) -> Result<Configured, tree_sitter::QueryError> {
         let highlights = without_editor_captures(&self.highlights.concat());
         let locals = self.locals.concat();
+        let language: tree_sitter::Language = self.language.into();
         let mut config = HighlightConfiguration::new(
-            self.language.into(),
+            language.clone(),
             self.name,
             &highlights,
             self.injections,
@@ -554,7 +599,60 @@ impl Grammar {
                     .map_or(*kind, |(_, own)| *own)
             })
             .collect();
-        Ok(Configured { config, kinds })
+        let roles = config
+            .query
+            .capture_names()
+            .iter()
+            .map(|name| match *name {
+                "local.scope" => CaptureRole::LocalScope,
+                "local.definition" => CaptureRole::LocalDef,
+                "local.definition-value" => CaptureRole::LocalDefValue,
+                "local.reference" => CaptureRole::LocalRef,
+                "injection.content" => CaptureRole::InjectionContent,
+                "injection.language" => CaptureRole::InjectionLanguage,
+                other => CaptureRole::Highlight(resolve_token_kind(other, self.kinds)),
+            })
+            .collect();
+        let pattern_count = config.query.pattern_count();
+        let non_local_patterns = (0..pattern_count)
+            .map(|pattern| {
+                config
+                    .query
+                    .property_predicates(pattern)
+                    .iter()
+                    .any(|(prop, positive)| !positive && &*prop.key == "local")
+            })
+            .collect();
+        let injection_languages = (0..pattern_count)
+            .map(|pattern| {
+                config
+                    .query
+                    .property_settings(pattern)
+                    .iter()
+                    .find(|prop| &*prop.key == "injection.language")
+                    .and_then(|prop| prop.value.clone())
+            })
+            .collect();
+        let injection_include_children = (0..pattern_count)
+            .map(|pattern| {
+                config
+                    .query
+                    .property_settings(pattern)
+                    .iter()
+                    .any(|prop| &*prop.key == "injection.include-children")
+            })
+            .collect();
+        Ok(Configured {
+            config,
+            kinds,
+            language,
+            has_locals: !self.locals.is_empty(),
+            has_injections: !self.injections.is_empty(),
+            roles,
+            non_local_patterns,
+            injection_languages,
+            injection_include_children,
+        })
     }
 }
 

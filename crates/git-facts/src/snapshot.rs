@@ -141,7 +141,7 @@ struct Repository {
 }
 
 impl Repository {
-    async fn of(cwd: &Path) -> Result<Self, GitError> {
+    async fn dirs(cwd: &Path) -> Result<(PathBuf, PathBuf, PathBuf), GitError> {
         let output = crate::run(
             cwd,
             None,
@@ -165,11 +165,15 @@ impl Repository {
         else {
             return Err(GitError::NotARepository);
         };
-        let head = crate::answer(
-            &root,
-            &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
-        )
-        .await?;
+        Ok((root, git_dir, objects))
+    }
+
+    async fn of(cwd: &Path) -> Result<Self, GitError> {
+        let (dirs, head) = tokio::try_join!(
+            Self::dirs(cwd),
+            crate::answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]),
+        )?;
+        let (root, git_dir, objects) = dirs;
         Ok(Self {
             root,
             git_dir,
@@ -202,24 +206,24 @@ async fn attempt(
     between: &mut (dyn FnMut() + Send),
 ) -> Result<Attempt, GitError> {
     let root = repository.root.as_path();
-    let scratch = Scratch::copied(root).await?;
+    let scratch = Scratch::copied_with_git_dir(root, &repository.git_dir).await?;
     let index = scratch.index();
     let git = |args: &[&str]| store.writing(root, Some(&index), args);
     // Entries whose file was only touched read as unchanged, so they are
     // neither counted nor stored again. Its status says whether any entry
     // still differs, which the listing below finds anyway.
     objects::finish(git(&["update-index", "-q", "--refresh"]), None).await?;
-    let changed =
-        listed(objects::checked("ls-files", git(&["ls-files", "-z", "--modified"]), None).await?);
-    let untracked = listed(
+    let (changed_raw, untracked_raw, unmerged) = tokio::try_join!(
+        objects::checked("ls-files", git(&["ls-files", "-z", "--modified"]), None),
         objects::checked(
             "ls-files",
             git(&["ls-files", "-z", "--others", "--exclude-standard"]),
             None,
-        )
-        .await?,
-    );
-    let unmerged = unmerged(&git).await?;
+        ),
+        unmerged(&git),
+    )?;
+    let changed = listed(changed_raw);
+    let untracked = listed(untracked_raw);
     let count = changed.len() + untracked.len();
     if count > limits.max_paths {
         return Err(GitError::TooManyPaths {
@@ -403,9 +407,9 @@ pub async fn moved(
     snapshot: &str,
     omitted: &[String],
 ) -> Result<bool, GitError> {
-    let repository = Repository::of(cwd).await?;
-    let root = repository.root.as_path();
-    let scratch = Scratch::copied(root).await?;
+    let (root, git_dir, repo_objects) = Repository::dirs(cwd).await?;
+    let root = root.as_path();
+    let scratch = Scratch::copied_with_git_dir(root, &git_dir).await?;
     let index = scratch.index();
     let throwaway = ObjectStore::at(scratch.dir.path().join("objects"));
     std::fs::create_dir_all(throwaway.dir()).map_err(GitError::Scratch)?;
@@ -456,7 +460,7 @@ pub async fn moved(
     let mut diff = objects::own_objects(root, Some(&index), &args);
     diff.env("GIT_OBJECT_DIRECTORY", throwaway.dir()).env(
         "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        objects::alternates(&[&repository.objects, store.dir()]),
+        objects::alternates(&[&repo_objects, store.dir()]),
     );
     let raw = objects::checked("diff", diff, None).await?;
     let omitted: HashSet<&str> = omitted.iter().map(String::as_str).collect();
@@ -569,14 +573,13 @@ pub async fn drop<S: AsRef<str>>(
     store: &ObjectStore,
     keep: impl IntoIterator<Item = S>,
 ) -> Result<usize, GitError> {
+    crate::compare::evict_store_cache(store.dir());
     if !store.dir().is_dir() {
         return Ok(0);
     }
-    let repository = Repository::of(cwd).await?;
-    let root = repository.root.as_path();
     // The store alone: what it holds is what is walked, and the history
     // beneath each snapshot, in the repository, is never read.
-    let git = |args: &[&str]| store.writing(root, None, args);
+    let git = |args: &[&str]| store.writing(cwd, None, args);
     let mut asked = String::new();
     for commit in keep {
         asked.push_str(commit.as_ref());

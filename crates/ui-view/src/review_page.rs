@@ -9,8 +9,10 @@
 //! here. A page is drawn as it comes: the rows are in reading order, and a
 //! selection of them becomes a comment's anchor through [`anchor`].
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use wire::experimental::{
@@ -114,6 +116,39 @@ pub enum ReviewNotice {
     /// The agent's host cannot be reached: the page reads what was loaded,
     /// and changes wait for the host.
     Unreachable,
+}
+
+/// One file section's complete rows (`File` head followed by its body rows),
+/// carried in an incremental [`ReviewPagePatch`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct ReviewFilePatch {
+    pub path: String,
+    pub rows: Vec<ReviewRow>,
+}
+
+/// Incremental update to an open [`ReviewPage`]: carries updated page metadata
+/// plus only the file sections whose rows changed since the last hand-over.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct ReviewPagePatch {
+    #[uniffi(default = None)]
+    pub header: Option<ReviewHeader>,
+    pub banners: Vec<ReviewBanner>,
+    #[uniffi(default = None)]
+    pub empty: Option<ReviewEmpty>,
+    pub to_fetch: Vec<String>,
+    pub opening: bool,
+    pub files: Vec<ReviewFilePatch>,
+}
+
+/// What a [`ReviewPageComposer`] hands over on each update.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReviewComposed {
+    /// Nothing moved since the last hand-over.
+    Unchanged,
+    /// Full replacement (opening, view switch, snapshot change, or file list change).
+    Whole(ReviewPage),
+    /// Incremental per-file patch (batch arrival, file fold, comment edit, or context load).
+    Patch(ReviewPagePatch),
 }
 
 /// The review page, in reading order.
@@ -376,11 +411,32 @@ pub struct ReviewCodeLine {
     pub extra: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ReviewRun {
-    pub text: String,
+    /// Byte length in UTF-8 of this run inside [`ReviewCodeLine::text`].
+    pub len: u32,
     pub kind: TokenKind,
     pub changed: bool,
+}
+
+impl ReviewCodeLine {
+    /// Iterates the line's runs as slices of [`Self::text`], clamping cleanly
+    /// to valid UTF-8 character boundaries.
+    pub fn run_slices(&self) -> Vec<(&str, TokenKind, bool)> {
+        let mut out = Vec::with_capacity(self.runs.len());
+        let mut at = 0usize;
+        for run in &self.runs {
+            let mut end = (at + run.len as usize).min(self.text.len());
+            while end < self.text.len() && !self.text.is_char_boundary(end) {
+                end += 1;
+            }
+            if end > at {
+                out.push((&self.text[at..end], run.kind, run.changed));
+                at = end;
+            }
+        }
+        out
+    }
 }
 
 /// Lines of the snapshot between what is shown, folded away.
@@ -508,6 +564,707 @@ pub fn review_chip(agent: &wire::Agent) -> Option<ReviewChip> {
     })
 }
 
+/// Stateful per-file review page composer that caches composed file rows across
+/// progressive batches, file folds, comment edits, and context loads, emitting
+/// incremental [`ReviewPagePatch`]es when the file order and snapshot stay
+/// unchanged.
+#[derive(Default)]
+pub struct ReviewPageComposer {
+    next_version: u64,
+    files: HashMap<String, CachedFile>,
+    /// Current composed page metadata and ordered file sections (used both for
+    /// [`Self::read`] and O(log F) [`Self::anchor`]).
+    header: Option<ReviewHeader>,
+    banners: Vec<ReviewBanner>,
+    empty: Option<ReviewEmpty>,
+    to_fetch: Vec<String>,
+    opening: bool,
+    sections: Vec<ComposedSection>,
+    /// Snapshot/view/file-order of the last hand-over, for deciding whether a
+    /// patch suffices or a whole page must be sent.
+    handed_basis: Option<HandedBasis>,
+    handed_versions: HashMap<String, u64>,
+    handed_meta: Option<PageMeta>,
+    /// The last handed-over header and per-file row slices, used exclusively by
+    /// [`Self::anchor`] so background `snapshot()` calls never perturb
+    /// selections indexed against the page currently displayed to the user.
+    handed_header: Option<ReviewHeader>,
+    handed_sections: Vec<(usize, Arc<[ReviewRow]>)>,
+}
+
+struct CachedFile {
+    fingerprint: u64,
+    /// Retains the diff `Arc` so pointer equality never suffers ABA reuse.
+    diff: Option<Arc<ReviewFileDiff>>,
+    version: u64,
+    rows: Arc<[ReviewRow]>,
+}
+
+struct ComposedSection {
+    path: String,
+    row_offset: usize,
+    version: u64,
+    rows: Arc<[ReviewRow]>,
+}
+
+#[derive(PartialEq, Eq)]
+struct HandedBasis {
+    snapshot: String,
+    view: ReviewView,
+    compared_with: String,
+    file_order: Vec<String>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct PageMeta {
+    header: Option<ReviewHeader>,
+    banners: Vec<ReviewBanner>,
+    empty: Option<ReviewEmpty>,
+    to_fetch: Vec<String>,
+    opening: bool,
+}
+
+impl ReviewPageComposer {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Composes the latest state into the cache and returns what changed since
+    /// the last hand-over (or a [`ReviewComposed::Whole`] when `whole` is true
+    /// or the snapshot/view/file-list changed).
+    pub fn hand_over(
+        &mut self,
+        summary: Option<&ReviewSummary>,
+        files: impl FnOnce(ReviewView) -> Vec<Arc<ReviewFileDiff>>,
+        context: &[(ReviewContextAsk, Vec<ReviewLine>)],
+        state: &ReviewPageState,
+        whole: bool,
+    ) -> ReviewComposed {
+        self.compose_into_state(summary, files, context, state);
+        let meta = PageMeta {
+            header: self.header.clone(),
+            banners: self.banners.clone(),
+            empty: self.empty,
+            to_fetch: self.to_fetch.clone(),
+            opening: self.opening,
+        };
+        let basis = self.header.as_ref().map(|h| HandedBasis {
+            snapshot: h.snapshot.clone(),
+            view: h.view,
+            compared_with: h.compared_with.clone(),
+            file_order: self.sections.iter().map(|s| s.path.clone()).collect(),
+        });
+
+        let can_patch =
+            !whole && basis.is_some() && self.handed_basis.is_some() && basis == self.handed_basis;
+
+        if can_patch {
+            let mut changed_files = Vec::new();
+            for section in &self.sections {
+                if self.handed_versions.get(&section.path).copied() != Some(section.version) {
+                    changed_files.push(ReviewFilePatch {
+                        path: section.path.clone(),
+                        rows: Self::rows_with_outline_offset(section),
+                    });
+                }
+            }
+            if changed_files.is_empty() && self.handed_meta.as_ref() == Some(&meta) {
+                return ReviewComposed::Unchanged;
+            }
+            self.record_handed(basis, meta.clone());
+            return ReviewComposed::Patch(ReviewPagePatch {
+                header: meta.header,
+                banners: meta.banners,
+                empty: meta.empty,
+                to_fetch: meta.to_fetch,
+                opening: meta.opening,
+                files: changed_files,
+            });
+        }
+
+        if !whole
+            && basis.is_none()
+            && self.handed_basis.is_none()
+            && self.handed_meta.as_ref() == Some(&meta)
+        {
+            return ReviewComposed::Unchanged;
+        }
+
+        let page = self.materialize();
+        self.record_handed(basis, meta);
+        ReviewComposed::Whole(page)
+    }
+
+    fn record_handed(&mut self, basis: Option<HandedBasis>, meta: PageMeta) {
+        self.handed_basis = basis;
+        self.handed_versions.clear();
+        self.handed_sections.clear();
+        self.handed_sections.reserve(self.sections.len());
+        for section in &self.sections {
+            self.handed_versions
+                .insert(section.path.clone(), section.version);
+            self.handed_sections
+                .push((section.row_offset, section.rows.clone()));
+        }
+        self.handed_header = self.header.clone();
+        self.handed_meta = Some(meta);
+    }
+
+    fn rows_with_outline_offset(section: &ComposedSection) -> Vec<ReviewRow> {
+        let mut rows = section.rows.to_vec();
+        if let Some(ReviewRow {
+            of: ReviewRowOf::File(head),
+            ..
+        }) = rows.first_mut()
+        {
+            let base = section.row_offset as u32;
+            for entry in &mut head.outline {
+                if let Some(rel) = entry.row {
+                    entry.row = Some(rel + base);
+                }
+            }
+        }
+        rows
+    }
+
+    /// Composes the current state and returns a full [`ReviewPage`], updating
+    /// the handed-over baseline so subsequent [`Self::hand_over`] calls can
+    /// send incremental patches.
+    pub fn read(
+        &mut self,
+        summary: Option<&ReviewSummary>,
+        files: impl FnOnce(ReviewView) -> Vec<Arc<ReviewFileDiff>>,
+        context: &[(ReviewContextAsk, Vec<ReviewLine>)],
+        state: &ReviewPageState,
+    ) -> ReviewPage {
+        match self.hand_over(summary, files, context, state, true) {
+            ReviewComposed::Whole(page) => page,
+            _ => unreachable!("whole=true always returns Whole"),
+        }
+    }
+
+    /// Composes the current state into a [`ReviewPage`] without advancing the
+    /// handed-over baseline (for callers that only inspect `page()`).
+    pub fn snapshot(
+        &mut self,
+        summary: Option<&ReviewSummary>,
+        files: impl FnOnce(ReviewView) -> Vec<Arc<ReviewFileDiff>>,
+        context: &[(ReviewContextAsk, Vec<ReviewLine>)],
+        state: &ReviewPageState,
+    ) -> ReviewPage {
+        self.compose_into_state(summary, files, context, state);
+        self.materialize()
+    }
+
+    /// Anchor for a selection of rows `[from..=to]` in the last handed-over
+    /// page, resolved directly over the cached per-file sections without
+    /// flattening.
+    pub fn anchor(&self, from: usize, to: usize) -> Option<ReviewAnchor> {
+        let header = self.handed_header.as_ref()?;
+        let (from, to) = (from.min(to), from.max(to));
+        let total = self
+            .handed_sections
+            .last()
+            .map_or(0, |(offset, rows)| offset + rows.len());
+        if to >= total {
+            return None;
+        }
+        let sec_from = self
+            .handed_sections
+            .partition_point(|(offset, rows)| offset + rows.len() <= from);
+        let sec_to = self
+            .handed_sections
+            .partition_point(|(offset, rows)| offset + rows.len() <= to);
+        // Selections across files never produce an anchor.
+        if sec_from != sec_to {
+            return None;
+        }
+        let (row_offset, rows) = self.handed_sections.get(sec_from)?;
+        let local_from = from - row_offset;
+        let local_to = to - row_offset;
+        anchor_in_rows(header, rows, local_from, local_to)
+    }
+
+    fn materialize(&self) -> ReviewPage {
+        let total = self
+            .sections
+            .last()
+            .map_or(0, |s| s.row_offset + s.rows.len());
+        let mut rows = Vec::with_capacity(total);
+        for section in &self.sections {
+            rows.extend(Self::rows_with_outline_offset(section));
+        }
+        ReviewPage {
+            header: self.header.clone(),
+            banners: self.banners.clone(),
+            rows,
+            empty: self.empty,
+            to_fetch: self.to_fetch.clone(),
+            opening: self.opening,
+        }
+    }
+
+    fn compose_into_state(
+        &mut self,
+        summary: Option<&ReviewSummary>,
+        files: impl FnOnce(ReviewView) -> Vec<Arc<ReviewFileDiff>>,
+        context: &[(ReviewContextAsk, Vec<ReviewLine>)],
+        state: &ReviewPageState,
+    ) {
+        self.banners.clear();
+        self.to_fetch.clear();
+        self.sections.clear();
+        self.empty = None;
+        self.header = None;
+        self.opening = false;
+
+        let noticed = |notice: &ReviewNotice| state.notices.contains(notice);
+        let failures = state.notices.iter().filter_map(|notice| {
+            Some(match notice {
+                ReviewNotice::Moved => return None,
+                ReviewNotice::NotOffered => ReviewBanner::NotOffered,
+                ReviewNotice::NotARepository => ReviewBanner::NotARepository,
+                ReviewNotice::RoundGone => ReviewBanner::RoundGone,
+                ReviewNotice::SnapshotFailed { message } => ReviewBanner::SnapshotFailed {
+                    message: message.clone(),
+                },
+                ReviewNotice::Unreachable => ReviewBanner::Unreachable,
+            })
+        });
+        let Some(summary) = summary else {
+            self.banners.extend(failures);
+            self.opening = self.banners.is_empty();
+            return;
+        };
+        let drafts = summary
+            .comments
+            .iter()
+            .filter(|comment| comment.round.is_none())
+            .count() as u32;
+        if summary.stale || noticed(&ReviewNotice::Moved) {
+            self.banners.push(if drafts > 0 {
+                ReviewBanner::ChangedSinceYouStarted
+            } else {
+                ReviewBanner::ChangedSince
+            });
+        }
+        if summary.moved_drafts > 0 {
+            self.banners.push(ReviewBanner::MovedDrafts {
+                count: summary.moved_drafts,
+            });
+        }
+        if summary.merge_in_progress {
+            self.banners.push(ReviewBanner::MergeUnderway);
+        }
+        self.banners.extend(failures);
+
+        let view = match state.view {
+            _ if summary.rounds.is_empty() => ReviewView::All,
+            Some(view) => view,
+            None => ReviewView::SinceLast,
+        };
+        let (compared_with, compared_base) = match view {
+            ReviewView::All => (summary.base_commit.clone(), String::new()),
+            ReviewView::SinceLast => summary
+                .rounds
+                .last()
+                .map(|round| (round.snapshot.clone(), round.base_commit.clone()))
+                .unwrap_or_default(),
+        };
+        let since: BTreeMap<&str, &wire::ChangedFile> = summary
+            .since_last
+            .iter()
+            .map(|file| (file.path.as_str(), file))
+            .collect();
+        let changed_since = |path: &str| since.contains_key(path);
+
+        let mut by_file: BTreeMap<String, Vec<&ReviewerComment>> = BTreeMap::new();
+        for comment in &summary.comments {
+            let path = comment
+                .placement
+                .as_ref()
+                .map(|placement| placement.path.as_str())
+                .filter(|path| !path.is_empty())
+                .or_else(|| comment.anchor.as_ref().map(|anchor| anchor.path.as_str()))
+                .unwrap_or_default();
+            by_file.entry(path.to_owned()).or_default().push(comment);
+        }
+
+        let listed: Vec<&wire::ChangedFile> =
+            match view {
+                ReviewView::All => summary.files.iter().collect(),
+                ReviewView::SinceLast => {
+                    let mut listed: Vec<&wire::ChangedFile> = summary.since_last.iter().collect();
+                    listed.extend(summary.files.iter().filter(|file| {
+                        !changed_since(&file.path) && by_file.contains_key(&file.path)
+                    }));
+                    listed.sort_by(|a, b| a.path.cmp(&b.path));
+                    listed
+                }
+            };
+        let outside: Vec<String> = by_file
+            .keys()
+            .filter(|path| !listed.iter().any(|file| file.path == **path))
+            .cloned()
+            .collect();
+
+        let fetched_list = files(view);
+        let fetched: HashMap<&str, &Arc<ReviewFileDiff>> = fetched_list
+            .iter()
+            .map(|file| (file.path.as_str(), file))
+            .collect();
+        let toggled: HashSet<&str> = state.toggled_files.iter().map(String::as_str).collect();
+        let opened: HashSet<&[u8]> = state.opened_comments.iter().map(Vec::as_slice).collect();
+        let snippets_only = view == ReviewView::SinceLast && noticed(&ReviewNotice::RoundGone);
+        let place = Place {
+            snapshot: &summary.snapshot,
+            compared: &compared_with,
+            context,
+            asked: &state.asked,
+            opened: &opened,
+        };
+
+        let mut kept_paths: HashSet<String> = HashSet::with_capacity(listed.len() + outside.len());
+        let (mut files_shown, mut added, mut removed) = (0u32, 0u32, 0u32);
+        let mut row_offset = 0usize;
+
+        for file in listed {
+            kept_paths.insert(file.path.clone());
+            let in_view = view == ReviewView::All || changed_since(&file.path);
+            let (file_added, file_removed) = match in_view {
+                true => (file.added, file.removed),
+                false => (0, 0),
+            };
+            if in_view {
+                files_shown += 1;
+                added += file_added;
+                removed += file_removed;
+            }
+            let flags: Vec<ReviewFileFlag> = file
+                .flags()
+                .filter_map(|flag| match flag {
+                    wire::FileFlag::Generated => Some(ReviewFileFlag::Generated),
+                    wire::FileFlag::Lockfile => Some(ReviewFileFlag::Lockfile),
+                    wire::FileFlag::Vendored => Some(ReviewFileFlag::Vendored),
+                    wire::FileFlag::Large => Some(ReviewFileFlag::Large),
+                    wire::FileFlag::Unspecified => None,
+                })
+                .collect();
+            let folded = !flags.is_empty() != toggled.contains(file.path.as_str());
+            let large = flags.contains(&ReviewFileFlag::Large);
+            let comments = by_file.get(&file.path).map_or(&[][..], Vec::as_slice);
+            let diff_arc = (!folded && in_view && !snippets_only && !file.binary && !large)
+                .then(|| fetched.get(file.path.as_str()).copied())
+                .flatten();
+            if !folded && in_view && !snippets_only && !file.binary && !large && diff_arc.is_none()
+            {
+                self.to_fetch.push(file.path.clone());
+            }
+            let fp = file_fingerprint(
+                &summary.snapshot,
+                &compared_with,
+                file,
+                file_added,
+                file_removed,
+                &flags,
+                folded,
+                in_view,
+                true,
+                changed_since(&file.path),
+                snippets_only,
+                diff_arc,
+                comments,
+                context,
+                &state.asked,
+                &opened,
+            );
+            let hit = self.files.get(&file.path).filter(|cached| {
+                cached.fingerprint == fp
+                    && match (&cached.diff, diff_arc) {
+                        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                        (None, None) => true,
+                        _ => false,
+                    }
+            });
+            let (version, rows) = if let Some(cached) = hit {
+                (cached.version, cached.rows.clone())
+            } else {
+                let mut file_rows = Vec::new();
+                let head = ReviewFileHead {
+                    path: file.path.clone(),
+                    old_path: file.old_path.clone(),
+                    status: match file.status() {
+                        wire::FileStatus::Changed | wire::FileStatus::Unspecified => {
+                            FileStatus::Modified
+                        }
+                        wire::FileStatus::Created => FileStatus::Added,
+                        wire::FileStatus::Deleted => FileStatus::Deleted,
+                        wire::FileStatus::Renamed => FileStatus::Renamed,
+                    },
+                    added: file_added,
+                    removed: file_removed,
+                    binary: file.binary,
+                    language: file.language.clone(),
+                    folded,
+                    changed_since_last: changed_since(&file.path),
+                    in_change: true,
+                    comments: comments.len() as u32,
+                    outline: Vec::new(),
+                    flags,
+                };
+                file_rows.push(row(format!("f/{}", file.path), ReviewRowOf::File(head)));
+                if !folded {
+                    let body = if !in_view || snippets_only {
+                        Body::CommentsOnly
+                    } else if file.binary {
+                        Body::NoLines(ReviewNoLines::Binary)
+                    } else if large {
+                        Body::NoLines(ReviewNoLines::TooLarge)
+                    } else {
+                        match diff_arc {
+                            Some(diff) => Body::Diff(diff),
+                            None => Body::Loading,
+                        }
+                    };
+                    let gaps = !matches!(
+                        file.status(),
+                        wire::FileStatus::Created | wire::FileStatus::Deleted
+                    );
+                    let outline = place.file(&mut file_rows, &file.path, comments, body, gaps);
+                    if let ReviewRowOf::File(head) = &mut file_rows[0].of {
+                        head.outline = outline;
+                    }
+                }
+                self.next_version += 1;
+                let version = self.next_version;
+                let rows: Arc<[ReviewRow]> = file_rows.into();
+                self.files.insert(
+                    file.path.clone(),
+                    CachedFile {
+                        fingerprint: fp,
+                        diff: diff_arc.cloned(),
+                        version,
+                        rows: rows.clone(),
+                    },
+                );
+                (version, rows)
+            };
+            let len = rows.len();
+            self.sections.push(ComposedSection {
+                path: file.path.clone(),
+                row_offset,
+                version,
+                rows,
+            });
+            row_offset += len;
+        }
+
+        for path in &outside {
+            kept_paths.insert(path.clone());
+            let comments = by_file.get(path).map_or(&[][..], Vec::as_slice);
+            let folded = toggled.contains(path.as_str());
+            let fp = outside_fingerprint(
+                &summary.snapshot,
+                &compared_with,
+                path,
+                folded,
+                comments,
+                &opened,
+            );
+            let hit = self
+                .files
+                .get(path)
+                .filter(|cached| cached.fingerprint == fp && cached.diff.is_none());
+            let (version, rows) = if let Some(cached) = hit {
+                (cached.version, cached.rows.clone())
+            } else {
+                let mut file_rows = Vec::new();
+                file_rows.push(row(
+                    format!("f/{path}"),
+                    ReviewRowOf::File(ReviewFileHead {
+                        path: path.clone(),
+                        old_path: None,
+                        status: FileStatus::Modified,
+                        added: 0,
+                        removed: 0,
+                        binary: false,
+                        language: String::new(),
+                        flags: Vec::new(),
+                        folded,
+                        changed_since_last: false,
+                        in_change: false,
+                        comments: comments.len() as u32,
+                        outline: Vec::new(),
+                    }),
+                ));
+                if !folded {
+                    place.file(&mut file_rows, path, comments, Body::CommentsOnly, false);
+                }
+                self.next_version += 1;
+                let version = self.next_version;
+                let rows: Arc<[ReviewRow]> = file_rows.into();
+                self.files.insert(
+                    path.clone(),
+                    CachedFile {
+                        fingerprint: fp,
+                        diff: None,
+                        version,
+                        rows: rows.clone(),
+                    },
+                );
+                (version, rows)
+            };
+            let len = rows.len();
+            self.sections.push(ComposedSection {
+                path: path.clone(),
+                row_offset,
+                version,
+                rows,
+            });
+            row_offset += len;
+        }
+        self.files.retain(|path, _| kept_paths.contains(path));
+
+        let mut views = vec![ReviewViewTab {
+            view: ReviewView::All,
+            files: summary.files.len() as u32,
+        }];
+        if !summary.rounds.is_empty() {
+            views.push(ReviewViewTab {
+                view: ReviewView::SinceLast,
+                files: summary.since_last.len() as u32,
+            });
+        }
+        let total_rows = row_offset;
+        self.empty = match view {
+            _ if summary.files.is_empty() && total_rows == 0 => Some(ReviewEmpty::Nothing),
+            ReviewView::SinceLast if files_shown == 0 => Some(ReviewEmpty::NothingSince),
+            _ => None,
+        };
+        self.header = Some(ReviewHeader {
+            base_branch: summary.base_branch.clone(),
+            base_commit: summary.base_commit.clone(),
+            snapshot: summary.snapshot.clone(),
+            view,
+            compared_with,
+            compared_base,
+            views,
+            rounds: summary.rounds.len() as u32,
+            files: files_shown,
+            added,
+            removed,
+            drafts,
+            sent: summary.comments.len() as u32 - drafts,
+            discard_drafts: drafts > 0,
+            start_over: true,
+        });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn file_fingerprint(
+    snapshot: &str,
+    compared: &str,
+    file: &wire::ChangedFile,
+    added: u32,
+    removed: u32,
+    flags: &[ReviewFileFlag],
+    folded: bool,
+    in_view: bool,
+    in_change: bool,
+    changed_since_last: bool,
+    snippets_only: bool,
+    diff: Option<&Arc<ReviewFileDiff>>,
+    comments: &[&ReviewerComment],
+    context: &[(ReviewContextAsk, Vec<ReviewLine>)],
+    asked: &[ReviewContextAsk],
+    opened: &HashSet<&[u8]>,
+) -> u64 {
+    let mut h = DefaultHasher::new();
+    snapshot.hash(&mut h);
+    compared.hash(&mut h);
+    file.path.hash(&mut h);
+    file.old_path.hash(&mut h);
+    file.status.hash(&mut h);
+    added.hash(&mut h);
+    removed.hash(&mut h);
+    file.binary.hash(&mut h);
+    file.language.hash(&mut h);
+    for flag in flags {
+        (*flag as u8).hash(&mut h);
+    }
+    folded.hash(&mut h);
+    in_view.hash(&mut h);
+    in_change.hash(&mut h);
+    changed_since_last.hash(&mut h);
+    snippets_only.hash(&mut h);
+    diff.map(|arc| Arc::as_ptr(arc) as usize).hash(&mut h);
+    hash_comments(&mut h, comments, opened);
+    for (ask, lines) in context {
+        if ask.path == file.path && ask.commit == snapshot {
+            ask.hash(&mut h);
+            lines.len().hash(&mut h);
+        }
+    }
+    for ask in asked {
+        if ask.path == file.path && ask.commit == snapshot {
+            ask.hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+fn outside_fingerprint(
+    snapshot: &str,
+    compared: &str,
+    path: &str,
+    folded: bool,
+    comments: &[&ReviewerComment],
+    opened: &HashSet<&[u8]>,
+) -> u64 {
+    let mut h = DefaultHasher::new();
+    1u8.hash(&mut h);
+    snapshot.hash(&mut h);
+    compared.hash(&mut h);
+    path.hash(&mut h);
+    folded.hash(&mut h);
+    hash_comments(&mut h, comments, opened);
+    h.finish()
+}
+
+fn hash_comments(h: &mut DefaultHasher, comments: &[&ReviewerComment], opened: &HashSet<&[u8]>) {
+    comments.len().hash(h);
+    for comment in comments {
+        comment.id.hash(h);
+        comment.revision.hash(h);
+        comment.round.hash(h);
+        comment.text.hash(h);
+        opened.contains(comment.id.as_slice()).hash(h);
+        if let Some(placement) = &comment.placement {
+            placement.path.hash(h);
+            placement.changed_near.hash(h);
+            match &placement.at {
+                Some(review_placement::At::Lines(r)) => {
+                    1u8.hash(h);
+                    r.start.hash(h);
+                    r.end.hash(h);
+                }
+                Some(review_placement::At::Outdated(_)) => 2u8.hash(h),
+                Some(review_placement::At::File(_)) => 3u8.hash(h),
+                Some(review_placement::At::Compared(c)) => {
+                    4u8.hash(h);
+                    c.commit.hash(h);
+                    if let Some(r) = &c.lines {
+                        r.start.hash(h);
+                        r.end.hash(h);
+                    }
+                }
+                None => 0u8.hash(h),
+            }
+        }
+    }
+}
+
 /// The page, from the review's summary (none until it opens, or where
 /// there is none), the bodies fetched for the view the page shows, the
 /// answers to asks for more context, and the person's choices.
@@ -535,260 +1292,7 @@ pub fn review_page_of(
     context: &[(ReviewContextAsk, Vec<ReviewLine>)],
     state: &ReviewPageState,
 ) -> ReviewPage {
-    let mut page = ReviewPage::default();
-    let noticed = |notice: &ReviewNotice| state.notices.contains(notice);
-    let failures = state.notices.iter().filter_map(|notice| {
-        Some(match notice {
-            ReviewNotice::Moved => return None,
-            ReviewNotice::NotOffered => ReviewBanner::NotOffered,
-            ReviewNotice::NotARepository => ReviewBanner::NotARepository,
-            ReviewNotice::RoundGone => ReviewBanner::RoundGone,
-            ReviewNotice::SnapshotFailed { message } => ReviewBanner::SnapshotFailed {
-                message: message.clone(),
-            },
-            ReviewNotice::Unreachable => ReviewBanner::Unreachable,
-        })
-    });
-    let Some(summary) = summary else {
-        page.banners.extend(failures);
-        page.opening = page.banners.is_empty();
-        return page;
-    };
-    let drafts = summary
-        .comments
-        .iter()
-        .filter(|comment| comment.round.is_none())
-        .count() as u32;
-    if summary.stale || noticed(&ReviewNotice::Moved) {
-        page.banners.push(if drafts > 0 {
-            ReviewBanner::ChangedSinceYouStarted
-        } else {
-            ReviewBanner::ChangedSince
-        });
-    }
-    if summary.moved_drafts > 0 {
-        page.banners.push(ReviewBanner::MovedDrafts {
-            count: summary.moved_drafts,
-        });
-    }
-    if summary.merge_in_progress {
-        page.banners.push(ReviewBanner::MergeUnderway);
-    }
-    page.banners.extend(failures);
-
-    let view = match state.view {
-        _ if summary.rounds.is_empty() => ReviewView::All,
-        Some(view) => view,
-        None => ReviewView::SinceLast,
-    };
-    let (compared_with, compared_base) = match view {
-        ReviewView::All => (summary.base_commit.clone(), String::new()),
-        ReviewView::SinceLast => summary
-            .rounds
-            .last()
-            .map(|round| (round.snapshot.clone(), round.base_commit.clone()))
-            .unwrap_or_default(),
-    };
-    // What changed since the last round, as that comparison lists it: a
-    // file the agent put back as it was is here, though all changes no
-    // longer lists it.
-    let since: BTreeMap<&str, &wire::ChangedFile> = summary
-        .since_last
-        .iter()
-        .map(|file| (file.path.as_str(), file))
-        .collect();
-    let changed_since = |path: &str| since.contains_key(path);
-
-    // Comments by the file they sit in, as the host placed them: for a file
-    // renamed since a comment was written, its new path. One whose commit
-    // can no longer be read has no place, and shows on the file it was
-    // written on.
-    let mut by_file: BTreeMap<String, Vec<&ReviewerComment>> = BTreeMap::new();
-    for comment in &summary.comments {
-        let path = comment
-            .placement
-            .as_ref()
-            .map(|placement| placement.path.as_str())
-            .filter(|path| !path.is_empty())
-            .or_else(|| comment.anchor.as_ref().map(|anchor| anchor.path.as_str()))
-            .unwrap_or_default();
-        by_file.entry(path.to_owned()).or_default().push(comment);
-    }
-
-    // The files the view lists, each as its own comparison has it: all
-    // changes; or since the last round, every file that comparison lists,
-    // and besides, for the comments on them, the files of all changes that
-    // did not change since.
-    let listed: Vec<&wire::ChangedFile> = match view {
-        ReviewView::All => summary.files.iter().collect(),
-        ReviewView::SinceLast => {
-            let mut listed: Vec<&wire::ChangedFile> = summary.since_last.iter().collect();
-            listed.extend(
-                summary
-                    .files
-                    .iter()
-                    .filter(|file| !changed_since(&file.path) && by_file.contains_key(&file.path)),
-            );
-            listed.sort_by(|a, b| a.path.cmp(&b.path));
-            listed
-        }
-    };
-    let outside: Vec<String> = by_file
-        .keys()
-        .filter(|path| !listed.iter().any(|file| file.path == **path))
-        .cloned()
-        .collect();
-    let files = files(view);
-    let fetched: BTreeMap<&str, &ReviewFileDiff> = files
-        .iter()
-        .map(|file| (file.path.as_str(), &**file))
-        .collect();
-    let toggled: HashSet<&str> = state.toggled_files.iter().map(String::as_str).collect();
-    let opened: HashSet<&[u8]> = state.opened_comments.iter().map(Vec::as_slice).collect();
-    let snippets_only = view == ReviewView::SinceLast && noticed(&ReviewNotice::RoundGone);
-    let place = Place {
-        snapshot: &summary.snapshot,
-        compared: &compared_with,
-        context,
-        asked: &state.asked,
-        opened: &opened,
-    };
-
-    let (mut files_shown, mut added, mut removed) = (0, 0, 0);
-    for file in listed {
-        let in_view = view == ReviewView::All || changed_since(&file.path);
-        let (file_added, file_removed) = match in_view {
-            true => (file.added, file.removed),
-            false => (0, 0),
-        };
-        if in_view {
-            files_shown += 1;
-            added += file_added;
-            removed += file_removed;
-        }
-        let flags: Vec<ReviewFileFlag> = file
-            .flags()
-            .filter_map(|flag| match flag {
-                wire::FileFlag::Generated => Some(ReviewFileFlag::Generated),
-                wire::FileFlag::Lockfile => Some(ReviewFileFlag::Lockfile),
-                wire::FileFlag::Vendored => Some(ReviewFileFlag::Vendored),
-                wire::FileFlag::Large => Some(ReviewFileFlag::Large),
-                wire::FileFlag::Unspecified => None,
-            })
-            .collect();
-        let folded = !flags.is_empty() != toggled.contains(file.path.as_str());
-        let comments = by_file.get(&file.path).map_or(&[][..], Vec::as_slice);
-        let head = ReviewFileHead {
-            path: file.path.clone(),
-            old_path: file.old_path.clone(),
-            status: match file.status() {
-                wire::FileStatus::Changed | wire::FileStatus::Unspecified => FileStatus::Modified,
-                wire::FileStatus::Created => FileStatus::Added,
-                wire::FileStatus::Deleted => FileStatus::Deleted,
-                wire::FileStatus::Renamed => FileStatus::Renamed,
-            },
-            added: file_added,
-            removed: file_removed,
-            binary: file.binary,
-            language: file.language.clone(),
-            folded,
-            changed_since_last: changed_since(&file.path),
-            in_change: true,
-            comments: comments.len() as u32,
-            outline: Vec::new(),
-            flags,
-        };
-        let large = head.flags.contains(&ReviewFileFlag::Large);
-        let head_at = page.rows.len();
-        page.rows
-            .push(row(format!("f/{}", file.path), ReviewRowOf::File(head)));
-        if folded {
-            continue;
-        }
-        let body = if !in_view || snippets_only {
-            Body::CommentsOnly
-        } else if file.binary {
-            Body::NoLines(ReviewNoLines::Binary)
-        } else if large {
-            Body::NoLines(ReviewNoLines::TooLarge)
-        } else {
-            match fetched.get(file.path.as_str()) {
-                Some(diff) => Body::Diff(diff),
-                None => {
-                    page.to_fetch.push(file.path.clone());
-                    Body::Loading
-                }
-            }
-        };
-        // A created or deleted file's one hunk is all of it.
-        let gaps = !matches!(
-            file.status(),
-            wire::FileStatus::Created | wire::FileStatus::Deleted
-        );
-        let outline = place.file(&mut page.rows, &file.path, comments, body, gaps);
-        if let ReviewRowOf::File(head) = &mut page.rows[head_at].of {
-            head.outline = outline;
-        }
-    }
-    for path in &outside {
-        let comments = by_file.get(path).map_or(&[][..], Vec::as_slice);
-        let folded = toggled.contains(path.as_str());
-        page.rows.push(row(
-            format!("f/{path}"),
-            ReviewRowOf::File(ReviewFileHead {
-                path: path.clone(),
-                old_path: None,
-                status: FileStatus::Modified,
-                added: 0,
-                removed: 0,
-                binary: false,
-                language: String::new(),
-                flags: Vec::new(),
-                folded,
-                changed_since_last: false,
-                in_change: false,
-                comments: comments.len() as u32,
-                outline: Vec::new(),
-            }),
-        ));
-        if !folded {
-            place.file(&mut page.rows, path, comments, Body::CommentsOnly, false);
-        }
-    }
-
-    let mut views = vec![ReviewViewTab {
-        view: ReviewView::All,
-        files: summary.files.len() as u32,
-    }];
-    if !summary.rounds.is_empty() {
-        views.push(ReviewViewTab {
-            view: ReviewView::SinceLast,
-            files: summary.since_last.len() as u32,
-        });
-    }
-    page.empty = match view {
-        _ if summary.files.is_empty() && page.rows.is_empty() => Some(ReviewEmpty::Nothing),
-        ReviewView::SinceLast if files_shown == 0 => Some(ReviewEmpty::NothingSince),
-        _ => None,
-    };
-    page.header = Some(ReviewHeader {
-        base_branch: summary.base_branch.clone(),
-        base_commit: summary.base_commit.clone(),
-        snapshot: summary.snapshot.clone(),
-        view,
-        compared_with,
-        compared_base,
-        views,
-        rounds: summary.rounds.len() as u32,
-        files: files_shown,
-        added,
-        removed,
-        drafts,
-        sent: summary.comments.len() as u32 - drafts,
-        discard_drafts: drafts > 0,
-        start_over: true,
-    });
-    page
+    ReviewPageComposer::new().snapshot(summary, files, context, state)
 }
 
 /// The commit and lines a selection of rows, from one row to another in
@@ -801,8 +1305,17 @@ pub fn review_page_of(
 /// line, or across files.
 pub fn anchor(page: &ReviewPage, from: usize, to: usize) -> Option<ReviewAnchor> {
     let header = page.header.as_ref()?;
+    anchor_in_rows(header, &page.rows, from, to)
+}
+
+fn anchor_in_rows(
+    header: &ReviewHeader,
+    all_rows: &[ReviewRow],
+    from: usize,
+    to: usize,
+) -> Option<ReviewAnchor> {
     let (from, to) = (from.min(to), from.max(to));
-    let rows = page.rows.get(from..=to)?;
+    let rows = all_rows.get(from..=to)?;
     if let [only] = rows
         && let ReviewRowOf::File(head) = &only.of
     {
@@ -820,23 +1333,17 @@ pub fn anchor(page: &ReviewPage, from: usize, to: usize) -> Option<ReviewAnchor>
     }
     // The commit removed lines belong to is their hunk's, from the head
     // above the first selected row.
-    let mut old_commit = page.rows[..from]
-        .iter()
-        .rev()
-        .find_map(|row| match &row.of {
-            ReviewRowOf::Hunk(hunk) => Some(&hunk.old_commit),
-            ReviewRowOf::File(_) => Some(&header.compared_with),
-            _ => None,
-        });
+    let mut old_commit = all_rows[..from].iter().rev().find_map(|row| match &row.of {
+        ReviewRowOf::Hunk(hunk) => Some(&hunk.old_commit),
+        ReviewRowOf::File(_) => Some(&header.compared_with),
+        _ => None,
+    });
     // What the compared commit names the file: its old path when the view
     // shows it renamed.
-    let mut old_path = page.rows[..from]
-        .iter()
-        .rev()
-        .find_map(|row| match &row.of {
-            ReviewRowOf::File(head) => Some(head.old_path.as_deref()),
-            _ => None,
-        });
+    let mut old_path = all_rows[..from].iter().rev().find_map(|row| match &row.of {
+        ReviewRowOf::File(head) => Some(head.old_path.as_deref()),
+        _ => None,
+    });
     let mut path: Option<&str> = None;
     // The first and last line selected on each side, both included.
     let mut new: Option<(u32, u32)> = None;
@@ -1476,6 +1983,9 @@ fn runs(
     given: &[wire::experimental::ReviewRun],
     spans: &[Range<usize>],
 ) -> Vec<ReviewRun> {
+    if text.is_empty() {
+        return Vec::new();
+    }
     let boundary = |at: usize| {
         let mut at = at.min(text.len());
         while !text.is_char_boundary(at) {
@@ -1483,7 +1993,42 @@ fn runs(
         }
         at
     };
-    let mut kinds: Vec<(usize, TokenKind)> = Vec::new();
+    // Fast path: no changed-word spans (context lines, pure added/deleted
+    // blocks — >90% of lines). Walks `given` once with zero intermediate Vecs.
+    if spans.is_empty() {
+        let mut out: Vec<ReviewRun> = Vec::with_capacity(given.len().max(1));
+        let mut at = 0usize;
+        for run in given {
+            let end = boundary(at + run.len as usize);
+            if end > at {
+                let kind = token_kind(run.kind());
+                let len = (end - at) as u32;
+                match out.last_mut() {
+                    Some(last) if last.kind == kind => last.len += len,
+                    _ => out.push(ReviewRun {
+                        len,
+                        kind,
+                        changed: false,
+                    }),
+                }
+                at = end;
+            }
+        }
+        if at < text.len() {
+            let len = (text.len() - at) as u32;
+            match out.last_mut() {
+                Some(last) if last.kind == TokenKind::Plain => last.len += len,
+                _ => out.push(ReviewRun {
+                    len,
+                    kind: TokenKind::Plain,
+                    changed: false,
+                }),
+            }
+        }
+        return out;
+    }
+
+    let mut kinds: Vec<(usize, TokenKind)> = Vec::with_capacity(given.len() + 1);
     let mut at = 0;
     for run in given {
         let end = boundary(at + run.len as usize);
@@ -1495,14 +2040,15 @@ fn runs(
     if at < text.len() {
         kinds.push((text.len(), TokenKind::Plain));
     }
-    let mut cuts: Vec<usize> = kinds.iter().map(|(end, _)| *end).collect();
+    let mut cuts: Vec<usize> = Vec::with_capacity(kinds.len() + spans.len() * 2);
+    cuts.extend(kinds.iter().map(|(end, _)| *end));
     for span in spans {
         cuts.push(boundary(span.start));
         cuts.push(boundary(span.end));
     }
     cuts.sort_unstable();
     cuts.dedup();
-    let mut out: Vec<ReviewRun> = Vec::new();
+    let mut out: Vec<ReviewRun> = Vec::with_capacity(cuts.len());
     let mut start = 0;
     for cut in cuts {
         if cut <= start {
@@ -1515,15 +2061,12 @@ fn runs(
         let changed = spans
             .iter()
             .any(|span| span.start <= start && start < span.end);
+        let len = (cut - start) as u32;
         match out.last_mut() {
             Some(last) if last.kind == kind && last.changed == changed => {
-                last.text.push_str(&text[start..cut]);
+                last.len += len;
             }
-            _ => out.push(ReviewRun {
-                text: text[start..cut].to_owned(),
-                kind,
-                changed,
-            }),
+            _ => out.push(ReviewRun { len, kind, changed }),
         }
         start = cut;
     }

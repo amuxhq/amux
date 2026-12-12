@@ -173,6 +173,10 @@ public final class Chat: ChatSource, @unchecked Sendable {
         call(()) { $0.chooseInReview(choice: choice) }
     }
 
+    public func prioritizeReviewFiles(_ paths: [String]) {
+        call(()) { $0.prioritizeReviewFiles(paths: paths) }
+    }
+
     public func reviewPage() -> ReviewPage? {
         call(nil) { $0.reviewPage() }
     }

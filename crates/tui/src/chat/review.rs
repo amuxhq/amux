@@ -1516,15 +1516,23 @@ impl Draw {
         let mut pieces: Vec<(String, ratatui::style::Style)> = if runs.is_empty() {
             vec![(text.to_owned(), base)]
         } else {
-            runs.iter()
-                .map(|run| {
+            let mut out = Vec::with_capacity(runs.len());
+            let mut at = 0usize;
+            for run in runs {
+                let mut end = (at + run.len as usize).min(text.len());
+                while end < text.len() && !text.is_char_boundary(end) {
+                    end += 1;
+                }
+                if end > at {
                     let mut style = theme.syntax_on_diff(base, run.kind);
                     if run.changed {
                         style = style.add_modifier(Modifier::BOLD);
                     }
-                    (run.text.clone(), style)
-                })
-                .collect()
+                    out.push((text[at..end].to_owned(), style));
+                    at = end;
+                }
+            }
+            out
         };
         // Tabs to the next stop, counted across runs.
         let mut column = 0;

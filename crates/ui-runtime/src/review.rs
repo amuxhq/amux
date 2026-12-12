@@ -320,14 +320,16 @@ impl Review {
         let (changed, _) = watch::channel(());
         let agent_id = agent.id().to_vec();
         let shown = cache.summary(&agent_id);
+        let mut state = State {
+            shown,
+            ..State::default()
+        };
+        hydrate_from_cache(&mut state, &cache);
         Review {
             reviews: agent.reviews(),
             agent_id,
             cache,
-            state: Mutex::new(State {
-                shown,
-                ..State::default()
-            }),
+            state: Mutex::new(state),
             calls: tokio::sync::Mutex::new(()),
             changed,
         }
@@ -488,23 +490,36 @@ impl Review {
                     ..ReviewFileRequest::default()
                 })
                 .collect();
-            let answer = self
+            let stream = self
                 .reviews
                 .get_files(comparison.request(requests, false))
                 .await;
-            let answer = self.answered(answer.map_err(ReviewError::of))?;
+            let mut stream = self.answered(stream.map_err(ReviewError::of))?;
             let mut landed = 0;
-            for file in answer.files {
-                let Some(path) = batch.iter().copied().find(|path| *path == file.path) else {
-                    continue;
-                };
-                if got.contains_key(path) {
-                    continue;
+            while let Some(chunk) = self.answered(
+                stream
+                    .message()
+                    .await
+                    .map_err(|status| ReviewError::of(RpcError::from(status))),
+            )? {
+                let mut chunk_landed = 0;
+                for file in chunk.files {
+                    let Some(path) = batch.iter().copied().find(|path| *path == file.path) else {
+                        continue;
+                    };
+                    if got.contains_key(path) {
+                        continue;
+                    }
+                    let file = Arc::new(file);
+                    self.keep_file(FileKey::new(comparison, path), file.clone());
+                    got.insert(path, file);
+                    landed += 1;
+                    chunk_landed += 1;
                 }
-                let file = Arc::new(file);
-                self.keep_file(FileKey::new(comparison, path), file.clone());
-                got.insert(path, file);
-                landed += 1;
+                if chunk_landed > 0 {
+                    self.notify();
+                    notified = true;
+                }
             }
             if landed == 0 {
                 return Err(ReviewError::Rpc(RpcError::Refused(wire::Error::new(
@@ -517,8 +532,6 @@ impl Review {
                     wanted.push_front(path);
                 }
             }
-            self.notify();
-            notified = true;
         }
         if !notified && !got.is_empty() {
             // Read from the process's cache into the page's own: the page
@@ -553,13 +566,34 @@ impl Review {
         if let Some(held) = self.state().lists.get(comparison) {
             return Ok(held.clone());
         }
-        let answer = self
+        let stream = self
             .reviews
             .get_files(comparison.request(Vec::new(), true))
             .await
             .map_err(ReviewError::of);
-        let listed: Arc<[wire::ChangedFile]> = match self.answered(answer) {
-            Ok(answer) => answer.changed.into(),
+        let listed: Arc<[wire::ChangedFile]> = match self.answered(stream) {
+            Ok(mut stream) => {
+                let mut changed = Vec::new();
+                while let Some(chunk) = match self.answered(
+                    stream
+                        .message()
+                        .await
+                        .map_err(|status| ReviewError::of(RpcError::from(status))),
+                ) {
+                    Ok(chunk) => chunk,
+                    Err(error) => {
+                        let held = unreachable(&error)
+                            .then(|| self.cache.list(comparison))
+                            .flatten();
+                        return held.ok_or(error);
+                    }
+                } {
+                    if !chunk.changed.is_empty() {
+                        changed = chunk.changed;
+                    }
+                }
+                changed.into()
+            }
             Err(error) => {
                 let held = unreachable(&error)
                     .then(|| self.cache.list(comparison))
@@ -605,12 +639,24 @@ impl Review {
             context: vec![lines],
             context_side: side as i32,
         };
-        let answer = self
+        let stream = self
             .reviews
             .get_files(comparison.request(vec![request], false))
             .await;
-        let answer = self.answered(answer.map_err(ReviewError::of))?;
-        let Some(file) = answer.files.into_iter().find(|file| file.path == path) else {
+        let mut stream = self.answered(stream.map_err(ReviewError::of))?;
+        let mut found = None;
+        while let Some(chunk) = self.answered(
+            stream
+                .message()
+                .await
+                .map_err(|status| ReviewError::of(RpcError::from(status))),
+        )? {
+            if let Some(file) = chunk.files.into_iter().find(|file| file.path == path) {
+                found = Some(file);
+                break;
+            }
+        }
+        let Some(file) = found else {
             return Err(ReviewError::Rpc(RpcError::Refused(wire::Error::new(
                 ErrorCode::ResourceExhausted,
                 "the agent's host answered without the file asked for",
@@ -785,11 +831,38 @@ impl Review {
             };
             state.shown = Some(next.clone());
             state.prune();
+            hydrate_from_cache(&mut state, &self.cache);
             self.cache.put_summary(&self.agent_id, next.clone());
             next
         };
         self.notify();
         shown
+    }
+}
+
+/// Populates `state.files` with any file bodies already held in `cache` for the
+/// summary's active comparisons, so reopening a review page paints cached files
+/// immediately without waiting for a redundant `GetFiles` round-trip.
+fn hydrate_from_cache(state: &mut State, cache: &ReviewCache) {
+    let Some(summary) = state.shown.clone() else {
+        return;
+    };
+    for (view, listed) in [
+        (ReviewView::All, &summary.files),
+        (ReviewView::SinceLast, &summary.since_last),
+    ] {
+        let Some(comparison) = Comparison::shown(&summary, view) else {
+            continue;
+        };
+        for file in listed {
+            let key = FileKey::new(&comparison, &file.path);
+            if state.files.contains_key(&key) {
+                continue;
+            }
+            if let Some(held) = cache.file(&key) {
+                state.files.insert(key, held);
+            }
+        }
     }
 }
 

@@ -1705,10 +1705,11 @@ public enum Stories {
         }
         var runs: [ReviewRun] = []
         for (index, char) in chars.enumerated() {
+            let byteLen = UInt32(char.utf8.count)
             if let last = runs.last, last.kind == kinds[index], last.changed == marked[index] {
-                runs[runs.count - 1].text.append(char)
+                runs[runs.count - 1].len += byteLen
             } else {
-                runs.append(ReviewRun(text: String(char), kind: kinds[index], changed: marked[index]))
+                runs.append(ReviewRun(len: byteLen, kind: kinds[index], changed: marked[index]))
             }
         }
         return runs

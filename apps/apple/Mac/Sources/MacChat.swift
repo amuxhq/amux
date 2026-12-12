@@ -163,12 +163,25 @@ final class MacChat: ChatSurface {
 @Observable
 final class MacReviewPage: ReviewPageSurface {
     @ObservationIgnored let session: ReviewSession
+    @ObservationIgnored private var cachedSectionsRevision: UInt64 = .max
+    @ObservationIgnored private var cachedSections: [ReviewSectionSnapshot] = []
     var writing = false
     var words = ""
 
     init(session: ReviewSession) { self.session = session }
 
     var page: ReviewPage { session.page }
+    var pageRevision: UInt64 { session.revision }
+    var sections: [ReviewSectionSnapshot] {
+        let rev = session.revision
+        if cachedSectionsRevision != rev {
+            cachedSections = session.fileSections.map {
+                ReviewSectionSnapshot(path: $0.path, rowOffset: $0.rowOffset, rows: $0.rows, revision: $0.revision)
+            }
+            cachedSectionsRevision = rev
+        }
+        return cachedSections
+    }
     var selected: ClosedRange<Int>? { session.selected }
     var anchor: ReviewAnchor? { session.anchor }
     var waiting: Int { session.waiting }
@@ -181,6 +194,7 @@ final class MacReviewPage: ReviewPageSurface {
     func toggleComment(_ id: [UInt8]) { session.toggleComment(id) }
     func select(_ row: Int) { session.select(row) }
     func extend(to row: Int) { session.extend(to: row) }
+    func prioritize(_ paths: [String]) { session.prioritize(paths) }
 
     func clearSelection() {
         session.clearSelection()

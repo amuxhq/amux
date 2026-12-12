@@ -443,13 +443,37 @@ internal fun ReviewCodeLineRow(
 private fun codeWords(line: ReviewCodeLine, colors: AmuxColors): AnnotatedString {
     if (line.runs.isEmpty()) return AnnotatedString(line.text.ifEmpty { " " })
     val side = if (line.kind == LineKind.REMOVED) colors.removed else colors.added
+    val text = line.text
+    val ascii = text.all { it.code < 0x80 }
     return buildAnnotatedString {
+        var charPos = 0
         for (run in line.runs) {
-            val style = SpanStyle(
-                color = colors.ink(run.kind),
-                background = if (run.changed) side.copy(alpha = 0.30f) else Color.Unspecified,
-            )
-            withStyle(style) { append(run.text) }
+            val byteLen = run.len.toInt()
+            if (byteLen <= 0 || charPos >= text.length) continue
+            val endPos = if (ascii) {
+                (charPos + byteLen).coerceAtMost(text.length)
+            } else {
+                var pos = charPos
+                var bytes = 0
+                while (pos < text.length && bytes < byteLen) {
+                    val c = text[pos]
+                    when {
+                        c.code < 0x80 -> { bytes += 1; pos += 1 }
+                        c.code < 0x800 -> { bytes += 2; pos += 1 }
+                        Character.isHighSurrogate(c) && pos + 1 < text.length -> { bytes += 4; pos += 2 }
+                        else -> { bytes += 3; pos += 1 }
+                    }
+                }
+                pos
+            }
+            if (endPos > charPos) {
+                val style = SpanStyle(
+                    color = colors.ink(run.kind),
+                    background = if (run.changed) side.copy(alpha = 0.30f) else Color.Unspecified,
+                )
+                withStyle(style) { append(text.substring(charPos, endPos)) }
+                charPos = endPos
+            }
         }
     }
 }

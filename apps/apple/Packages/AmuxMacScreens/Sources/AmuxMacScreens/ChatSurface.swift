@@ -181,6 +181,22 @@ public extension ChatSurface {
     func attachmentRevision(of id: String) -> Int { 0 }
 }
 
+/// One file's slice of a review page, carrying a per-file revision so the
+/// Mac scroll view updates only the file sections that actually changed.
+public struct ReviewSectionSnapshot: Sendable {
+    public let path: String
+    public let rowOffset: Int
+    public let rows: [ReviewRow]
+    public let revision: UInt64
+
+    public init(path: String, rowOffset: Int, rows: [ReviewRow], revision: UInt64) {
+        self.path = path
+        self.rowOffset = rowOffset
+        self.rows = rows
+        self.revision = revision
+    }
+}
+
 /// The agent's review page as the runtime composed it, and what the person
 /// does on it. Rows, banners and the header are drawn as handed; a
 /// selection is held by the rows' indices in `page`, and the runtime says
@@ -188,6 +204,10 @@ public extension ChatSurface {
 @MainActor
 public protocol ReviewPageSurface: AnyObject {
     var page: ReviewPage { get }
+    /// Per-file sections kept in sync with `page.rows` with monotonic revisions.
+    var sections: [ReviewSectionSnapshot] { get }
+    /// Monotonic revision bumped whenever `page` or `sections` changes.
+    var pageRevision: UInt64 { get }
     /// The rows selected, first to last.
     var selected: ClosedRange<Int>? { get }
     /// Where a comment on the selection goes: nil with nothing selected,
@@ -217,6 +237,45 @@ public protocol ReviewPageSurface: AnyObject {
     func delete(_ id: [UInt8])
     func discardDrafts()
     func startOver()
+    /// Prioritizes fetching the given unfetched file paths near the viewport.
+    func prioritize(_ paths: [String])
+}
+
+extension ReviewPageSurface {
+    public var sections: [ReviewSectionSnapshot] {
+        var result: [ReviewSectionSnapshot] = []
+        var currentPath = ""
+        var currentOffset = 0
+        var currentRows: [ReviewRow] = []
+        for (idx, row) in page.rows.enumerated() {
+            if case .file(let head) = row.of {
+                if !currentRows.isEmpty {
+                    result.append(
+                        ReviewSectionSnapshot(
+                            path: currentPath, rowOffset: currentOffset, rows: currentRows, revision: 0))
+                }
+                currentPath = head.path
+                currentOffset = idx
+                currentRows = [row]
+            } else {
+                if currentRows.isEmpty {
+                    currentPath = ""
+                    currentOffset = idx
+                }
+                currentRows.append(row)
+            }
+        }
+        if !currentRows.isEmpty {
+            result.append(
+                ReviewSectionSnapshot(
+                    path: currentPath, rowOffset: currentOffset, rows: currentRows, revision: 0))
+        }
+        return result
+    }
+
+    public var pageRevision: UInt64 { 0 }
+
+    public func prioritize(_ paths: [String]) {}
 }
 
 extension ChatSurface {

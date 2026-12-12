@@ -93,12 +93,12 @@ pub(crate) async fn open(
     let mut changes = Vec::new();
     let (chosen, began_at) = match &review {
         None => {
-            let head = tree.head().await?;
+            let (head, common_dir) = tokio::try_join!(tree.head(), tree.common_dir())?;
             changes.push(Change::Begin {
                 review: uuid::Uuid::new_v4().as_bytes().to_vec(),
                 base_branch: request.base_branch.clone().unwrap_or_default(),
                 began_at: head.clone().unwrap_or_default(),
-                common_dir: tree.common_dir().await?,
+                common_dir,
             });
             (request.base_branch.clone(), head)
         }
@@ -212,9 +212,14 @@ pub(crate) async fn open(
         )
     })?;
     if take {
-        tree.drop_unkept(&review).await;
+        let (_, summary) = tokio::join!(
+            tree.drop_unkept(&review),
+            summary(&tree, &review, moved && !take, moved_drafts),
+        );
+        summary
+    } else {
+        summary(&tree, &review, moved && !take, moved_drafts).await
     }
-    summary(&tree, &review, moved && !take, moved_drafts).await
 }
 
 /// A read-only Open: the review as it stands, changing nothing, and an
@@ -547,7 +552,19 @@ async fn summary(
     let snapshot = latest.commit.as_str();
     let (root, store) = (tree.root.as_path(), &tree.store);
 
-    let wire_files = listed(root, store, latest, &latest.base_commit).await?;
+    let (wire_files, index, maps) = tokio::join!(
+        listed(root, store, latest, &latest.base_commit),
+        tree.index_of(snapshot),
+        Maps::read(
+            root,
+            store,
+            snapshot,
+            review.comments.iter().map(|comment| &comment.anchor),
+        ),
+    );
+    let wire_files = wire_files?;
+    warm_grammars(&wire_files);
+    let maps = maps.map_err(compare_refused)?;
     let since_last = match last_shown(review) {
         Some(last) => {
             let now = Shown {
@@ -566,14 +583,6 @@ async fn summary(
     };
 
     let compared = compared(review, &latest.base_commit);
-    let maps = Maps::read(
-        root,
-        store,
-        snapshot,
-        review.comments.iter().map(|comment| &comment.anchor),
-    )
-    .await
-    .map_err(compare_refused)?;
     let views = Views {
         target: snapshot,
         compared: &compared,
@@ -624,8 +633,32 @@ async fn summary(
         objects: tree.store.dir().to_string_lossy().into_owned(),
         root: tree.root.to_string_lossy().into_owned(),
         moved_drafts,
-        index: tree.index_of(snapshot).await,
+        index,
     })
+}
+
+/// Pre-warms tree-sitter grammars for the languages present in `files` on
+/// background threads as soon as `Open` knows the file list, overlapping
+/// one-time grammar compilation with the summary round-trip and client setup.
+fn warm_grammars(files: &[ChangedFile]) {
+    let highlighter = highlight::Highlighter::shared();
+    let mut seen = Vec::new();
+    for file in files {
+        let Some(lang) = Language::from_path(&file.path) else {
+            continue;
+        };
+        if !seen.contains(&lang) && !highlighter.is_ready(lang) {
+            seen.push(lang);
+        }
+    }
+    if seen.is_empty() {
+        return;
+    }
+    for lang in seen {
+        tokio::task::spawn_blocking(move || {
+            highlight::Highlighter::shared().prepare(lang);
+        });
+    }
 }
 
 /// Every file that changed from `from` to the snapshot `taken`, as the

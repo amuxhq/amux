@@ -35,7 +35,7 @@ use highlight::{Definitions, Highlighter, Language, TokenKind};
 use prost::Message as _;
 use store::AgentRow;
 use store::reviews::{Review, Taken};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, mpsc};
 use tonic::Status;
 use wire::ErrorCode;
 use wire::experimental::{
@@ -86,23 +86,36 @@ const ELIDED: &str = "…";
 /// those of its earlier rounds.
 pub(crate) const CACHE_BYTES: usize = 64 << 20;
 
-/// Files highlighted at once. Each takes a core while it runs, and a
-/// grammar built for the first time takes up to half a second, so a large
-/// change keeps two cores busy and leaves the rest to the host's agents.
-const HIGHLIGHT_JOBS: usize = 2;
+/// Files highlighted at once. Leaves at least half the host's cores free for
+/// agents while keeping multi-core machines fast on large diffs.
+fn highlight_jobs() -> usize {
+    std::thread::available_parallelism()
+        .map(|cores| (cores.get() / 2).clamp(2, 6))
+        .unwrap_or(4)
+}
+
+/// Number of files flushed in the first streamed chunk so the client paints
+/// the viewport immediately instead of waiting for a full batch.
+const FIRST_CHUNK_FILES: usize = 2;
+
+/// Target number of files per subsequent streamed chunk (also bounded by
+/// [`MOST_BYTES`]).
+const STREAM_CHUNK_FILES: usize = 8;
 
 /// A git diff's unified context wide enough that a file's diff is one hunk
 /// holding every line of both sides: what a snippet is cut from.
 const WHOLE_FILE: u32 = 1 << 24;
 
-/// Reviews1.GetFiles: the files `caller` asks for of a comparison the
-/// review of `row`'s agent handed out.
+/// Reviews1.GetFiles: streams the files `caller` asks for of a comparison the
+/// review of `row`'s agent handed out, in requested order as highlighting
+/// completes. Validation and git diff errors return before the stream starts;
+/// dropping the receiver cancels any remaining highlight work.
 pub(crate) async fn get_files(
     runtime: &Arc<ProfileRuntime>,
     row: AgentRow,
     mut request: ReviewGetFilesRequest,
     _caller: &Caller,
-) -> Result<ReviewGetFilesResponse, Status> {
+) -> Result<mpsc::Receiver<Result<ReviewGetFilesResponse, Status>>, Status> {
     let asked: Vec<ReviewFileRequest> = std::mem::take(&mut request.files)
         .into_iter()
         .take(MOST_FILES)
@@ -125,32 +138,34 @@ pub(crate) async fn get_files(
     let snapshot = taken.commit.clone();
     let from = request.from.clone();
 
-    let mut answer = ReviewGetFilesResponse::default();
-    if request.list {
-        answer.changed = match since {
+    let changed = if request.list {
+        match since {
             Some((last, now)) => {
                 let all = super::listed(&repo.cwd, &repo.store, taken, now.base).await?;
                 super::listed_since(&repo.cwd, &repo.store, last, now, &taken.omitted, &all).await?
             }
             None => super::listed(&repo.cwd, &repo.store, taken, &from).await?,
-        };
-    }
+        }
+    } else {
+        Vec::new()
+    };
 
     // A file the snapshot left out for its size holds only what the index
     // had, so it is not shown at all.
-    let shown: Vec<&str> = asked
+    let shown: Vec<String> = asked
         .iter()
-        .map(|file| file.path.as_str())
+        .map(|file| file.path.clone())
         .filter(|path| !taken.omitted.iter().any(|omitted| omitted == path))
         .collect();
+    let shown_refs: Vec<&str> = shown.iter().map(String::as_str).collect();
     let diffed = match since {
-        _ if shown.is_empty() => Vec::new(),
+        _ if shown_refs.is_empty() => Vec::new(),
         Some((last, now)) => compare::since_last(
             &repo.cwd,
             &repo.store,
             last,
             now,
-            Some(&shown),
+            Some(&shown_refs),
             HUNK_CONTEXT,
         )
         .await
@@ -160,85 +175,271 @@ pub(crate) async fn get_files(
             &repo.store,
             &from,
             &snapshot,
-            &shown,
+            &shown_refs,
             HUNK_CONTEXT,
         )
         .await
         .map_err(super::compare_refused)?,
     };
-    let diffed: HashMap<&str, &FileHunks> = diffed
-        .iter()
-        .map(|file| (file.path.as_str(), file))
+    let diffed: HashMap<String, FileHunks> = diffed
+        .into_iter()
+        .map(|file| (file.path.clone(), file))
         .collect();
 
-    // Every whole file the answer colours from: both sides of each diff,
-    // and each file more context is read from.
-    let mut wanted = Vec::new();
-    for file in diffed.values().filter(|file| !file.binary) {
-        if let Some(blob) = &file.old_blob {
-            wanted.push((blob.clone(), old_path(file).to_owned()));
-        }
-        if let Some(blob) = &file.new_blob {
-            wanted.push((blob.clone(), file.path.clone()));
-        }
-    }
-    let mut context_blobs = HashMap::new();
+    // Every whole file the answer colours from, collected in requested file
+    // order so the first visible files are highlighted and streamed first.
+    let mut wanted: Vec<(String, String)> = Vec::new();
+    let mut context_blobs: HashMap<String, (String, Option<String>, String)> = HashMap::new();
     for file in &asked {
-        if file.context.is_empty() || !shown.contains(&file.path.as_str()) {
+        let is_shown = shown.iter().any(|path| path == &file.path);
+        if !is_shown {
             continue;
         }
-        let at = diffed.get(file.path.as_str()).copied();
-        // The side's commit, both checked above, and the file's path there.
-        let (commit, blob, path) = match file.context_side() {
-            ReviewSide::Compared => (
-                from.as_str(),
-                at.and_then(|file| file.old_blob.clone()),
-                at.map_or(file.path.as_str(), old_path).to_owned(),
-            ),
-            _ => (
-                snapshot.as_str(),
-                at.and_then(|file| file.new_blob.clone()),
-                file.path.clone(),
-            ),
-        };
-        let blob = match blob {
-            Some(blob) => Some(blob),
-            None => blob_at(&repo, commit, &path).await?,
-        };
-        if let Some(blob) = &blob {
-            wanted.push((blob.clone(), path.clone()));
+        if let Some(hunks) = diffed.get(&file.path)
+            && !hunks.binary
+        {
+            if let Some(blob) = &hunks.old_blob {
+                wanted.push((blob.clone(), old_path(hunks).to_owned()));
+            }
+            if let Some(blob) = &hunks.new_blob {
+                wanted.push((blob.clone(), hunks.path.clone()));
+            }
         }
-        context_blobs.insert(file.path.as_str(), (commit, blob, path));
+        if !file.context.is_empty() {
+            let at = diffed.get(&file.path);
+            let (commit, blob, path) = match file.context_side() {
+                ReviewSide::Compared => (
+                    from.clone(),
+                    at.and_then(|file| file.old_blob.clone()),
+                    at.map_or(file.path.as_str(), old_path).to_owned(),
+                ),
+                _ => (
+                    snapshot.clone(),
+                    at.and_then(|file| file.new_blob.clone()),
+                    file.path.clone(),
+                ),
+            };
+            let blob = match blob {
+                Some(blob) => Some(blob),
+                None => blob_at(&repo, &commit, &path).await?,
+            };
+            if let Some(blob) = &blob {
+                wanted.push((blob.clone(), path.clone()));
+            }
+            context_blobs.insert(file.path.clone(), (commit, blob, path));
+        }
     }
-    let bodies = bodies(&repo, wanted).await?;
 
-    let mut bytes = answer.encoded_len();
+    let (tx, rx) = mpsc::channel(8);
+    if asked.is_empty() {
+        let _ = tx
+            .send(Ok(ReviewGetFilesResponse {
+                files: Vec::new(),
+                changed,
+            }))
+            .await;
+        return Ok(rx);
+    }
+
+    tokio::spawn(async move {
+        stream_files(
+            tx,
+            repo,
+            from,
+            asked,
+            shown,
+            diffed,
+            context_blobs,
+            wanted,
+            changed,
+        )
+        .await;
+    });
+    Ok(rx)
+}
+
+/// Producer task for [`get_files`]: reads missing blobs in one batch,
+/// highlights them concurrently in file-priority order, and flushes chunks as
+/// files finish while respecting [`MOST_BYTES`] and client cancellation.
+#[allow(clippy::too_many_arguments)]
+async fn stream_files(
+    tx: mpsc::Sender<Result<ReviewGetFilesResponse, Status>>,
+    repo: Repo,
+    from: String,
+    asked: Vec<ReviewFileRequest>,
+    shown: Vec<String>,
+    diffed: HashMap<String, FileHunks>,
+    context_blobs: HashMap<String, (String, Option<String>, String)>,
+    wanted: Vec<(String, String)>,
+    changed: Vec<wire::ChangedFile>,
+) {
+    let mut found = Bodies::default();
+    let mut missing: Vec<(Key, String)> = Vec::new();
+    {
+        let mut cache = cache();
+        for (blob, path) in wanted {
+            let key = Key::of(&blob, &path);
+            if found.0.contains_key(&key) || missing.iter().any(|(kept, _)| *kept == key) {
+                continue;
+            }
+            match cache.get(&key) {
+                Some(body) => {
+                    found.0.insert(key, body);
+                }
+                None => missing.push((key, path)),
+            }
+        }
+    }
+
+    struct PendingHandles(HashMap<Key, tokio::task::JoinHandle<Result<Arc<Body>, Status>>>);
+    impl Drop for PendingHandles {
+        fn drop(&mut self) {
+            for (_, handle) in self.0.drain() {
+                handle.abort();
+            }
+        }
+    }
+
+    let mut pending = PendingHandles(HashMap::new());
+    if !missing.is_empty() {
+        let ids: Vec<&str> = missing.iter().map(|(key, _)| key.blob.as_str()).collect();
+        let read = tokio::select! {
+            biased;
+            () = tx.closed() => return,
+            res = compare::blobs(&repo.cwd, &repo.store, &ids) => match res {
+                Ok(read) => read,
+                Err(error) => {
+                    let _ = tx.send(Err(super::compare_refused(error))).await;
+                    return;
+                }
+            },
+        };
+        for ((key, path), bytes) in missing.into_iter().zip(read) {
+            let Some(bytes) = bytes else {
+                continue;
+            };
+            let handle = tokio::spawn(async move {
+                let body = on_pool(move || highlighted(&path, &bytes)).await?;
+                Ok::<_, Status>(Arc::new(body))
+            });
+            pending.0.insert(key, handle);
+        }
+    }
+
+    let mut chunk = ReviewGetFilesResponse {
+        files: Vec::new(),
+        changed,
+    };
+    let mut bytes = chunk.encoded_len();
+    let mut first_chunk = true;
+    let shown_set: std::collections::HashSet<&str> = shown.iter().map(String::as_str).collect();
+
     for file in &asked {
+        if tx.is_closed() {
+            return;
+        }
+        let mut needed_keys = Vec::new();
+        if shown_set.contains(file.path.as_str()) {
+            if let Some(hunks) = diffed.get(&file.path)
+                && !hunks.binary
+            {
+                if let Some(blob) = &hunks.old_blob {
+                    needed_keys.push(Key::of(blob, old_path(hunks)));
+                }
+                if let Some(blob) = &hunks.new_blob {
+                    needed_keys.push(Key::of(blob, &hunks.path));
+                }
+            }
+            if let Some((_, Some(blob), path)) = context_blobs.get(&file.path) {
+                needed_keys.push(Key::of(blob, path));
+            }
+        }
+        for key in needed_keys {
+            if let Some(handle) = pending.0.remove(&key) {
+                let abort_handle = handle.abort_handle();
+                let outcome = tokio::select! {
+                    biased;
+                    () = tx.closed() => {
+                        abort_handle.abort();
+                        return;
+                    }
+                    res = handle => res,
+                };
+                match outcome {
+                    Ok(Ok(body)) => {
+                        cache().put(key.clone(), body.clone());
+                        found.0.insert(key, body);
+                    }
+                    Ok(Err(status)) => {
+                        let _ = tx.send(Err(status)).await;
+                        return;
+                    }
+                    Err(error) => {
+                        let _ = tx
+                            .send(Err(refused(
+                                ErrorCode::Internal,
+                                format!("highlighting a file: {error}"),
+                            )))
+                            .await;
+                        return;
+                    }
+                }
+            }
+        }
+
         let mut diff = ReviewFileDiff {
             path: file.path.clone(),
             ..ReviewFileDiff::default()
         };
-        if shown.contains(&file.path.as_str()) {
-            if let Some(hunks) = diffed.get(file.path.as_str()) {
-                fill(&mut diff, &from, hunks, &bodies);
+        if shown_set.contains(file.path.as_str()) {
+            if let Some(hunks) = diffed.get(&file.path) {
+                fill(&mut diff, &from, hunks, &found);
             }
-            if let Some((commit, blob, path)) = context_blobs.get(file.path.as_str()) {
-                let body = blob.as_ref().and_then(|blob| bodies.get(blob, path));
-                diff.context = context(&repo, file, commit, path, body).await?;
+            if let Some((commit, blob, path)) = context_blobs.get(&file.path) {
+                let body = blob.as_ref().and_then(|blob| found.get(blob, path));
+                let res = tokio::select! {
+                    biased;
+                    () = tx.closed() => return,
+                    res = context(&repo, file, commit, path, body) => res,
+                };
+                match res {
+                    Ok(lines) => diff.context = lines,
+                    Err(status) => {
+                        let _ = tx.send(Err(status)).await;
+                        return;
+                    }
+                }
             }
         }
-        // The field's tag and length, besides the file itself. The first
-        // file is answered whatever its size, so asking again always gets
-        // further; files shown are under a megabyte a side, so one alone
-        // stays well inside what a channel carries.
+
         let size = diff.encoded_len() + 6;
-        if bytes + size > MOST_BYTES && (!answer.files.is_empty() || !answer.changed.is_empty()) {
-            break;
+        if bytes + size > MOST_BYTES && (!chunk.files.is_empty() || !chunk.changed.is_empty()) {
+            if tx.send(Ok(std::mem::take(&mut chunk))).await.is_err() {
+                return;
+            }
+            first_chunk = false;
+            bytes = 0;
         }
         bytes += size;
-        answer.files.push(diff);
+        chunk.files.push(diff);
+
+        let target = if first_chunk {
+            FIRST_CHUNK_FILES
+        } else {
+            STREAM_CHUNK_FILES
+        };
+        if chunk.files.len() >= target {
+            if tx.send(Ok(std::mem::take(&mut chunk))).await.is_err() {
+                return;
+            }
+            first_chunk = false;
+            bytes = 0;
+        }
     }
-    Ok(answer)
+
+    if !chunk.files.is_empty() || !chunk.changed.is_empty() {
+        let _ = tx.send(Ok(chunk)).await;
+    }
 }
 
 /// What changed since a round, as since-last compares it: the round's
@@ -1007,8 +1208,7 @@ fn highlighted(path: &str, bytes: &[u8]) -> Body {
     HIGHLIGHTED.fetch_add(1, Ordering::Relaxed);
     let text = String::from_utf8_lossy(bytes);
     let language = Language::from_file(path, &text);
-    let lines = Highlighter::shared().highlight_spans_now(&text, language);
-    let definitions = Definitions::of(&text, language);
+    let (lines, definitions) = Highlighter::shared().highlight_and_definitions_now(&text, language);
     Body::Code {
         lines: lines.into_iter().map(|line| runs(&line)).collect(),
         definitions,
@@ -1050,7 +1250,7 @@ async fn on_pool<T: Send + 'static>(
     // The place goes with the work, so it is held for as long as the work
     // runs, even when the call that asked for it is dropped meanwhile.
     let place = POOL
-        .get_or_init(|| Arc::new(Semaphore::new(HIGHLIGHT_JOBS)))
+        .get_or_init(|| Arc::new(Semaphore::new(highlight_jobs())))
         .clone()
         .acquire_owned()
         .await

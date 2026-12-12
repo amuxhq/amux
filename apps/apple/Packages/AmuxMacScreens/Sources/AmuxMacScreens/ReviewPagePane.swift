@@ -17,28 +17,24 @@ import SwiftUI
 /// the chat's next message under the composer's chip.
 struct ReviewPagePane: View {
     let review: any ReviewPageSurface
-    /// The row the arrow keys move from, by key, so a page that moves
-    /// under the reader keeps it.
-    @State private var head: String?
-    /// Where the lines are and where a drag picking them is; read on every
-    /// movement and scrolled frame, so it is not observed.
-    @State private var drawing = Drawing()
-    /// Moved while a drag runs the list under a pointer at an edge.
-    @State private var position = ScrollPosition()
     @State private var discarding = false
     @State private var startingOver = false
-    @FocusState private var focused: Bool
 
     var body: some View {
-        let page = review.page
+        let header = review.page.header
+        let banners = review.page.banners
+        let opening = review.page.opening
+        let empty = review.page.empty
+        let hasRows = !review.sections.isEmpty
         VStack(spacing: 0) {
-            WindowBar(leading: 8) { bar(page) }
-            if page.header != nil {
-                ForEach(Array(page.banners.enumerated()), id: \.offset) { _, banner in
+            WindowBar(leading: 8) { bar(header: header, banners: banners, opening: opening) }
+            if header != nil {
+                ForEach(Array(banners.enumerated()), id: \.offset) { _, banner in
                     BannerRow(banner: banner, act: { review.refresh() })
                 }
             }
-            content(page).frame(maxWidth: .infinity, maxHeight: .infinity)
+            content(header: header, banners: banners, opening: opening, empty: empty, hasRows: hasRows)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let notice = review.notice {
                 Text(notice)
                     .font(.ui(.meta))
@@ -50,7 +46,7 @@ struct ReviewPagePane: View {
             }
         }
         .confirmationDialog(
-            ChatWords.discardDrafts(page.header?.drafts ?? 0), isPresented: $discarding
+            ChatWords.discardDrafts(header?.drafts ?? 0), isPresented: $discarding
         ) {
             Button("Discard Drafts", role: .destructive) { review.discardDrafts() }
         } message: {
@@ -58,7 +54,6 @@ struct ReviewPagePane: View {
         }
         .confirmationDialog(ChatWords.startOverQuestion, isPresented: $startingOver) {
             Button("Start Over", role: .destructive) {
-                head = nil
                 review.startOver()
             }
         } message: {
@@ -68,20 +63,20 @@ struct ReviewPagePane: View {
 
     // MARK: - The bar
 
-    @ViewBuilder private func bar(_ page: ReviewPage) -> some View {
-        if let header = page.header {
+    @ViewBuilder private func bar(header: ReviewHeader?, banners: [ReviewBanner], opening: Bool) -> some View {
+        if let header {
             ViewSwitch(header: header, show: { review.show($0) })
             Spacer(minLength: 6)
             if review.waiting > 0 { ProgressView().controlSize(.mini) }
             if header.files > 0 { counts(header) }
             menu(header)
-        } else if page.opening {
+        } else if opening {
             // The tab above names the tool; nothing is open to say more.
             Spacer()
         } else {
             // Nothing could be opened: why, in a word, beside the way to
             // ask again. The note below says it in full.
-            Text(Self.unopened(page.banners))
+            Text(Self.unopened(banners))
                 .font(.ui(.meta))
                 .foregroundStyle(Palette.textSecondary)
                 .lineLimit(1)
@@ -140,9 +135,11 @@ struct ReviewPagePane: View {
 
     // MARK: - The page
 
-    @ViewBuilder private func content(_ page: ReviewPage) -> some View {
-        if page.header == nil {
-            if page.opening {
+    @ViewBuilder private func content(
+        header: ReviewHeader?, banners: [ReviewBanner], opening: Bool, empty: ReviewEmpty?, hasRows: Bool
+    ) -> some View {
+        if header == nil {
+            if opening {
                 VStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text(ChatWords.reviewOpening).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
@@ -150,7 +147,7 @@ struct ReviewPagePane: View {
             } else {
                 // Nothing could be opened: what the page says is all of it.
                 VStack(spacing: 14) {
-                    ForEach(Array(page.banners.enumerated()), id: \.offset) { _, banner in
+                    ForEach(Array(banners.enumerated()), id: \.offset) { _, banner in
                         CentreNote(
                             symbol: BannerRow.symbol(banner), text: ChatWords.reviewBanner(banner),
                             action: ChatWords.reviewBannerAction(banner), act: { review.refresh() })
@@ -158,259 +155,14 @@ struct ReviewPagePane: View {
                 }
                 .padding(24)
             }
-        } else if page.rows.isEmpty, let empty = page.empty {
+        } else if !hasRows, let empty {
             CentreNote(
                 symbol: empty == .nothing ? .circleCheck : .diff, text: ChatWords.reviewEmpty(empty),
                 action: empty == .nothingSince ? ChatWords.reviewView(.all) : nil, act: { review.show(.all) })
                 .padding(24)
         } else {
-            rows(page)
-        }
-    }
-
-    private func rows(_ page: ReviewPage) -> some View {
-        let sections = FileSection.of(page.rows)
-        return ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    if page.empty == .nothingSince {
-                        // Since your last review holds no change, only the
-                        // comments left from before.
-                        NothingSince { review.show(.all) }
-                    }
-                    ForEach(sections) { section in
-                        Section {
-                            if let at = section.head, writer(after: at) { writerRow(page) }
-                            ForEach(section.rows) { item in
-                                row(item, page.rows[item.index])
-                                if writer(after: item.index) { writerRow(page) }
-                            }
-                        } header: {
-                            if let at = section.head, case .file(let file) = page.rows[at].of {
-                                FileHeadRow(
-                                    file: file, view: page.header?.view, rounds: page.header?.rounds ?? 0,
-                                    selected: isSelected(at),
-                                    toggle: { review.toggleFile(file.path) },
-                                    commentOnFile: {
-                                        review.select(at)
-                                        head = page.rows[at].key
-                                        review.writing = true
-                                    })
-                                .id(page.rows[at].key)
-                            }
-                        }
-                    }
-                }
-                .padding(.bottom, 12)
-                .coordinateSpace(.named(Self.space))
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
-                        .onChanged(drag)
-                        .onEnded { _ in finishDrag() })
-            }
-            .scrollPosition($position)
-            .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, geometry in
-                drawing.scroll = geometry
-            }
-            .focusable()
-            .focused($focused)
-            .focusEffectDisabled()
-            // Return comments and Escape lets go here, not answering an ask
-            // in the chat beside the page.
-            .focusedValue(\.keepsAnswerKeys, true)
-            .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
-                move(by: press.key == .upArrow ? -1 : 1, extending: press.modifiers.contains(.shift))
-                if let head { proxy.scrollTo(head) }
-                return .handled
-            }
-            .onKeyPress(.return) {
-                guard review.anchor != nil else { return .ignored }
-                review.writing = true
-                return .handled
-            }
-            .onKeyPress(.escape) {
-                guard review.selected != nil else { return .ignored }
-                review.clearSelection()
-                return .handled
-            }
-            .onChange(of: review.writing) { _, writing in
-                // Back to the lines when the field closes, so the keys
-                // keep moving the selection.
-                if !writing { focused = true }
-            }
-        }
-    }
-
-    @ViewBuilder private func row(_ item: FileSection.Item, _ row: ReviewRow) -> some View {
-        switch row.of {
-        case .file:
-            EmptyView()
-        case .comment(let comment):
-            CommentCard(
-                comment: comment, toggle: { review.toggleComment(comment.id) },
-                reword: { review.reword(comment.id, as: $0) }, delete: { review.delete(comment.id) })
-        case .hunk(let hunk):
-            HunkHeadRow(hunk: hunk)
-        case .line(let line):
-            CodeLineRow(line: line, selected: isSelected(item.index))
-                .id(row.key)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { frame in
-                    drawing.frames[row.key] = frame
-                }
-        case .gap(let gap):
-            GapRow(gap: gap, more: { review.moreContext($0) })
-        case .loading:
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.mini)
-                Text("Loading…")
-            }
-            .font(.ui(.meta))
-            .foregroundStyle(Palette.textTertiary)
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-        case .noLines(_, let why):
-            Text(ChatWords.reviewNoLines(why))
-                .font(.ui(.meta))
-                .foregroundStyle(Palette.textTertiary)
-                .padding(.horizontal, 12)
-                .frame(height: 30)
-        }
-    }
-
-    // MARK: - Selecting
-
-    private func isSelected(_ row: Int) -> Bool {
-        review.selected?.contains(row) ?? false
-    }
-
-    /// The lines' coordinate space: the list's content, scrolled with it.
-    private static let space = "review.lines"
-
-    /// The pointer pressed or moved, from where it went down: a press on a
-    /// line picks it, or with Shift takes in the lines up to it; moving
-    /// then stretches the pick through the lines of that file.
-    private func drag(_ value: DragGesture.Value) {
-        let rows = review.page.rows
-        if drawing.file == nil {
-            guard !drawing.missed else { return }
-            drawing.places = Dictionary(
-                rows.enumerated().map { ($1.key, $0) }, uniquingKeysWith: { first, _ in first })
-            guard let index = drawing.line(at: value.startLocation.y, within: nil) else {
-                // Pressed on something else: a head, a gap, a comment.
-                drawing.missed = true
-                return
-            }
-            drawing.file = FileSection.range(of: index, in: rows)
-            drawing.reached = index
-            if NSEvent.modifierFlags.contains(.shift), review.selected != nil {
-                review.extend(to: index)
-            } else {
-                review.select(index)
-            }
-            head = rows[index].key
-        }
-        reach(value.location.y)
-        drawing.pointer = value.location.y - (drawing.scroll?.contentOffset.y ?? 0)
-        if drawing.running == nil, drawing.edgeSpeed() != 0 { runAtEdge() }
-    }
-
-    /// The pointer at a height in the list stretches the pick to the line
-    /// under it, holding at the file's first or last line.
-    private func reach(_ y: CGFloat) {
-        guard let file = drawing.file, let index = drawing.line(at: y, within: file), index != drawing.reached,
-            review.page.rows.indices.contains(index)
-        else { return }
-        drawing.reached = index
-        review.extend(to: index)
-        head = review.page.rows[index].key
-    }
-
-    /// The pointer let go: what was picked gets its comment field, as a
-    /// click's does.
-    private func finishDrag() {
-        let picked = drawing.file != nil
-        drawing.end()
-        if picked { review.writing = true }
-    }
-
-    /// Runs the list under a pointer held at an edge, a frame at a time,
-    /// stretching the pick to the line that comes under it, until the
-    /// pointer leaves the edge, the list ends or the button is let go.
-    private func runAtEdge() {
-        drawing.running = Task { @MainActor in
-            // The offset is kept here rather than read back: the list says
-            // where it went a frame after it is told.
-            var at = drawing.scroll?.contentOffset.y ?? 0
-            var last = ContinuousClock.now
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(16))
-                let speed = drawing.edgeSpeed()
-                guard speed != 0, let pointer = drawing.pointer, let scroll = drawing.scroll else { break }
-                let now = ContinuousClock.now
-                let elapsed = (now - last).components
-                last = now
-                let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) * 1e-18
-                let lowest = -scroll.contentInsets.top
-                let highest = max(
-                    lowest, scroll.contentSize.height - scroll.containerSize.height + scroll.contentInsets.bottom)
-                let offset = min(highest, max(lowest, at + speed * seconds))
-                guard offset != at else { break }
-                at = offset
-                position.scrollTo(y: offset + scroll.contentInsets.top)
-                reach(pointer + offset)
-            }
-            drawing.running = nil
-        }
-    }
-
-    /// Moves the selection a row up or down from where the keys last left
-    /// it, over the lines and the files' heads, or takes in that row.
-    private func move(by step: Int, extending: Bool) {
-        let rows = review.page.rows
-        let from = head.flatMap { key in rows.firstIndex { $0.key == key } }
-            ?? review.selected.map { step > 0 ? $0.upperBound : $0.lowerBound }
-        var at = from.map { $0 + step } ?? (step > 0 ? 0 : rows.count - 1)
-        while rows.indices.contains(at), !Self.selectable(rows[at]) { at += step }
-        guard rows.indices.contains(at) else { return }
-        head = rows[at].key
-        if extending, review.selected != nil {
-            review.extend(to: at)
-        } else {
-            review.writing = false
-            review.select(at)
-        }
-    }
-
-    /// A line can be commented on, and a file's head for the whole file.
-    private static func selectable(_ row: ReviewRow) -> Bool {
-        switch row.of {
-        case .line, .file: true
-        default: false
-        }
-    }
-
-    // MARK: - Writing
-
-    /// The field for a comment sits under the last row picked.
-    private func writer(after row: Int) -> Bool {
-        review.writing && review.selected?.upperBound == row
-    }
-
-    @ViewBuilder private func writerRow(_ page: ReviewPage) -> some View {
-        if let anchor = review.anchor {
-            CommentWriter(
-                on: anchor.start == 0
-                    ? ChatWords.reviewCommentAt(.file) ?? ""
-                    : ChatWords.reviewLines(start: anchor.start, end: anchor.end),
-                words: Binding(get: { review.words }, set: { review.words = $0 }),
-                save: { review.comment(review.words) },
-                cancel: { review.writing = false })
-        } else {
-            Text(ChatWords.reviewOneFile)
-                .font(.ui(.meta))
-                .foregroundStyle(Palette.textTertiary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+            ReviewScrollHost(review: review)
+                .focusedValue(\.keepsAnswerKeys, true)
         }
     }
 }
@@ -632,7 +384,7 @@ private struct CentreNote: View {
 }
 
 /// Over the earlier comments when nothing changed since the last review.
-private struct NothingSince: View {
+struct NothingSince: View {
     let all: () -> Void
 
     var body: some View {
@@ -644,63 +396,6 @@ private struct NothingSince: View {
         .font(.ui(.meta))
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-    }
-}
-
-/// A file's head: fold, its name, why it starts folded, its comments, and
-/// its lines added and removed in the view shown. A click folds or opens
-/// it; its menu comments on the whole file.
-private struct FileHeadRow: View {
-    let file: ReviewFileHead
-    let view: ReviewView?
-    let rounds: UInt32
-    let selected: Bool
-    let toggle: () -> Void
-    let commentOnFile: () -> Void
-
-    var body: some View {
-        Button(action: toggle) {
-            HStack(spacing: 6) {
-                Icon(file.folded ? .chevronRight : .chevronDown, size: 12)
-                    .foregroundStyle(Palette.textTertiary)
-                    .frame(width: 12)
-                FileName(path: file.path, from: file.oldPath)
-                    .layoutPriority(1)
-                ForEach(file.flags, id: \.self) { flag in
-                    Text(ChatWords.reviewFlag(flag)).foregroundStyle(Palette.textTertiary).lineLimit(1)
-                }
-                if !file.inChange {
-                    Text(ChatWords.reviewOutsideChange).foregroundStyle(Palette.textTertiary).lineLimit(1)
-                } else if view == .all, rounds > 0, file.changedSinceLast {
-                    Text(ChatWords.reviewChangedSinceLast).foregroundStyle(Palette.textTertiary).lineLimit(1)
-                }
-                Spacer(minLength: 6)
-                if file.comments > 0 {
-                    HStack(spacing: 3) {
-                        Icon(.messageSquareText, size: 12)
-                        Text("\(file.comments)").monospacedDigit()
-                    }
-                    .foregroundStyle(Palette.textSecondary)
-                    .help(ChatWords.comments(Int(file.comments)))
-                }
-                if file.status == .added { Text("new").foregroundStyle(Palette.added) }
-                if file.status == .deleted { Text("deleted").foregroundStyle(Palette.removed) }
-                if file.added > 0 { Text("+\(file.added)").foregroundStyle(Palette.added).monospacedDigit() }
-                if file.removed > 0 { Text("−\(file.removed)").foregroundStyle(Palette.removed).monospacedDigit() }
-            }
-            .font(.ui(.meta))
-            .padding(.horizontal, 12)
-            .frame(height: 34)
-            .background(Palette.content)
-            .overlay(selected ? Palette.accent.opacity(0.14) : .clear)
-            .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button("Comment on the File", action: commentOnFile)
-            Button(file.folded ? "Show Changes" : "Fold", action: toggle)
-        }
     }
 }
 
@@ -723,7 +418,7 @@ private struct HunkHeadRow: View {
 
 /// Lines between what is shown: how many, and the asks that load more of
 /// them, up from the code below or down from the code above.
-private struct GapRow: View {
+struct GapRow: View {
     let gap: ReviewGap
     let more: (ReviewContextAsk) -> Void
 
@@ -824,10 +519,16 @@ private struct CodeLineRow: View {
         }
         var left = count
         var text = AttributedString()
+        let utf8 = line.text.utf8
+        var cursor = utf8.startIndex
         for run in line.runs {
-            let cut = min(left, run.text.count)
+            let end = utf8.index(cursor, offsetBy: Int(run.len), limitedBy: utf8.endIndex) ?? utf8.endIndex
+            guard end > cursor else { continue }
+            let slice = line.text[cursor..<end]
+            cursor = end
+            let cut = min(left, slice.count)
             left -= cut
-            let rest = String(run.text.dropFirst(cut))
+            let rest = String(slice.dropFirst(cut))
             guard !rest.isEmpty else { continue }
             var piece = AttributedString(breakable(rest) + Self.mayBreak)
             piece.foregroundColor = Palette.syntax(run.kind) ?? Palette.text
@@ -884,7 +585,7 @@ private struct CodeLineRow: View {
 /// written on when that is not drawn above it, and its words. An outdated
 /// one is folded to a line until opened. Under the pointer it offers to
 /// edit or delete it, where it can be changed.
-private struct CommentCard: View {
+struct CommentCard: View {
     let comment: ReviewCommentRow
     var toggle: () -> Void = {}
     var reword: ((String) -> Void)?
@@ -1009,7 +710,7 @@ private struct CommentCard: View {
 /// Where a comment is written: what it is on, a field that grows with it
 /// (Return saves, Shift-Return starts a line, Escape steps back), and
 /// Cancel and Comment.
-private struct CommentWriter: View {
+struct CommentWriter: View {
     /// "Lines 41–42", "On the file"; nil when editing a comment in place.
     let on: String?
     @Binding var words: String

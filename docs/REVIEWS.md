@@ -42,7 +42,7 @@ repository, and every git call it makes runs with one pinned configuration
 | Fetching, caching and following the row | `ui_runtime::review::Review` in [`crates/ui-runtime/src/review.rs`](../crates/ui-runtime/src/review.rs) ([the client](CLIENT.md#the-drivers)) |
 | The page as rows, changed words, the chip | `review_page`, `anchor` and `review_chip` in [`crates/ui-view/src/review_page.rs`](../crates/ui-view/src/review_page.rs), [`changed_words.rs`](../crates/ui-view/src/changed_words.rs) |
 | The apps' page | `app_runtime::ReviewSession` ([`crates/app-runtime/src/review.rs`](../crates/app-runtime/src/review.rs)), the review types in [`crates/app-values/src/lib.rs`](../crates/app-values/src/lib.rs), answered on `app_bridge::AmuxChat` ([`crates/app-bridge/src/lib.rs`](../crates/app-bridge/src/lib.rs)) via UniFFI ([embedding](EMBEDDED.md)), Swift's `ReviewSession` in `AmuxCore` |
-| Drawing it | the terminal's [`crates/tui/src/chat/review.rs`](../crates/tui/src/chat/review.rs) ([terminal](TERMINAL.md#the-review-page)), the Mac's `ReviewPagePane` ([Mac](MAC.md#the-main-window)), the iPhone's `ReviewScreen` and `ReviewRows` ([selecting lines](IOS.md#selecting-a-range-in-a-diff-is-a-uikit-hold)), Android's `ReviewScreen` and `ReviewRows` ([selecting lines](ANDROID.md#visual-design-and-android-conventions)) |
+| Drawing it | the terminal's [`crates/tui/src/chat/review.rs`](../crates/tui/src/chat/review.rs) ([terminal](TERMINAL.md#the-review-page)), the Mac's `ReviewPagePane` and virtualized `ReviewFeedView` ([`ReviewScrollView.swift`](../apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/ReviewScrollView.swift), [Mac](MAC.md#the-main-window)), the iPhone's `ReviewScreen` and `ReviewRows` ([selecting lines](IOS.md#selecting-a-range-in-a-diff-is-a-uikit-hold)), Android's `ReviewScreen` and `ReviewRows` ([selecting lines](ANDROID.md#visual-design-and-android-conventions)) |
 | Caps and their reasons | [parameters](PARAMETERS.md) |
 
 ## What a review is
@@ -322,16 +322,15 @@ definitions the change touches) and any **more context** asked for
 ([`files.rs`](../crates/node/src/reviews/files.rs)):
 
 - Lines are coloured from each side's whole file, never from the hunk alone,
-  by the [`highlight`](HIGHLIGHTING.md) crate. That work, and finding each
-  file's definitions, is the slow part: it runs on a blocking pool two files
-  at a time, so a large change leaves the host's other cores to its agents,
-  and is kept by object id (a review's snapshots share most of their files)
-  in a 64 MiB cache across every review the process serves. A file too large
-  to show is never coloured. Measured in release, in process
-  (`what_highlighting_costs_the_host`, an ignored test): a 50-file Rust
-  change takes 156 ms the first time and 125 ms cached, the rest being git's
-  diff and object reads; one answer touching every other grammar, 17 files,
-  takes 618 ms, most of it building those grammars for the first time.
+  by the [`highlight`](HIGHLIGHTING.md) crate. Highlighting and definition
+  extraction share a single tree-sitter parse (`highlight_and_definitions_now`)
+  with thread-local parser/cursor reuse; grammars for languages present in
+  the summary are pre-warmed in the background when `Open` returns. Highlight
+  work runs on a blocking pool `(cores / 2).clamp(2, 6)` files at a time so a
+  large change finishes quickly while leaving headroom for agents, and is
+  kept by object id (a review's snapshots share most of their files) in a
+  64 MiB cache across every review the process serves. A file too large to
+  show is never coloured.
 - A hunk's scope comes from its changed lines, not its context lines, which
   often reach into the definition before: its added lines, or for a hunk
   that only removes, its removed lines. The outline merges the definitions
@@ -347,9 +346,13 @@ definitions the change touches) and any **more context** asked for
   commit, so nothing is read from outside the comparison the host checked;
   one asking for context without a side is `INVALID_ARGUMENT` before any git
   call.
-- One answer holds at most 64 files and 8 MiB encoded, the first file
-  always; the rest are left out for the client to ask for again. A client
-  asks 16 at a time, those on screen first.
+- `GetFiles` is server-streaming (`stream ReviewGetFilesResponse`): one
+  request accepts at most 64 files and streams up to 8 MiB encoded, flushing
+  the first 2 files immediately for fast first paint and then chunks of up to
+  8 files as they finish. If the client cancels or drops the stream (for
+  example when scrubbing to another section of a large diff), the host aborts
+  any remaining highlight tasks immediately. A client asks 16 files at a
+  time, those on screen first.
 
 ## Comments and where they sit
 
@@ -517,29 +520,43 @@ Mac and the iPhone exactly as the rows are placed:
   fetched. Every read names commits, whose content never changes, so it is
   kept by request in a process-wide cache (32 MiB of encoded answers) and,
   apart from that, by the open page for as long as it shows it, so eviction
-  never blanks a page. A review already loaded reads with its host asleep;
-  only edits need the host. **The page never changes under its reader**: a
-  summary read again because the review changed is taken only while it
-  describes the snapshot the page shows; one that moved on leaves the page
-  where it is, marked stale, until the person refreshes or opens it again.
+  never blanks a page. When opening or switching views, any files already in
+  the process-wide cache are hydrated synchronously before the first render
+  so warm reopens require no `GetFiles` round-trip. A review already loaded
+  reads with its host asleep; only edits need the host. **The page never
+  changes under its reader**: a summary read again because the review changed
+  is taken only while it describes the snapshot the page shows; one that
+  moved on leaves the page where it is, marked stale, until the person
+  refreshes or opens it again.
 - **`ui_view::review_page`** turns the summary, the fetched bodies, the
   extra lines and the person's own choices (the view, folded files, notices)
   into a header, banners and rows: file heads with their flags and outline,
-  hunk heads with their scope, lines with their colouring and changed words,
-  gaps that load more lines, and comments where they are placed. It lists
-  the files still to fetch, which a client asks for in batches. Generated
-  files, lock files, vendored code and large changes start folded, except on
-  a past round's page, which opens every file. `anchor` turns a selection of
-  rows into the commit and lines a comment is on. **Changed words** within
-  an edited line are worked out here (`changed_words`): each removed line is
-  paired with the added line most like it, at least half alike by bytes of
-  shared words, and the words that differ are marked, by an in-house
-  longest common subsequence over words, since every client builds the view
-  layer.
+  hunk heads with their scope, lines with their colouring (stored as compact
+  byte-length `ReviewRun` slices over `line.text`) and changed words, gaps
+  that load more lines, and comments where they are placed.
+  `ReviewPageComposer` caches each file's composed rows and emits incremental
+  per-file `ReviewPagePatch` updates when batches land, files fold/unfold, or
+  comments change. It lists the files still to fetch, which a client asks for
+  in batches. Generated files, lock files, vendored code and large changes
+  start folded, except on a past round's page, which opens every file.
+  `anchor` turns a selection of rows into the commit and lines a comment is
+  on. **Changed words** within an edited line are worked out here
+  (`changed_words`): each removed line is paired with the added line most
+  like it, at least half alike by bytes of shared words, and the words that
+  differ are marked, by an in-house longest common subsequence over words,
+  since every client builds the view layer.
 - **The apps** hold an `app_runtime::ReviewSession` per open page, reached
-  through the review cases of the chat's requests and acts on the bridge,
-  and Swift's `ReviewSession` draws the page it is handed and asks for what
-  it says it still needs.
+  through the review cases of the chat's requests and acts on the bridge.
+  The runtime hands a whole `ReviewPage` on open or view switch and
+  incremental `ReviewPagePatch` deltas on batches, folds, and edits; clients
+  can also call `prioritize_review_files` to preempt background fetching for
+  files currently visible in the viewport. Swift's `ReviewSession` keeps
+  per-file sections with monotonic revisions, and the Mac's `ReviewFeedView`
+  renders visible code lines, hunk headers, and file headers directly on a
+  virtualized AppKit `NSScrollView` with an O(log F) per-file layout index,
+  CoreText glyph/line caching, a pinned sticky file header, and SwiftUI
+  hosting only for visible interactive rows (gaps, comments, and the comment
+  writer).
 - **What each client draws** is on its own page: the terminal's keys and
   layout ([terminal](TERMINAL.md#the-review-page)), the Mac's tool window
   ([Mac](MAC.md#the-main-window)), and the iPhone's line selection

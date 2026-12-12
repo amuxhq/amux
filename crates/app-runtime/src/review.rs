@@ -15,7 +15,8 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use ui_runtime::review::{Comparison, Followed, Review, ReviewError, RowMark, Unavailable};
 use ui_view::{
-    ReviewAnchor, ReviewContextAsk, ReviewNotice, ReviewPage, ReviewPageState, ReviewView,
+    ReviewAnchor, ReviewComposed, ReviewContextAsk, ReviewNotice, ReviewPage, ReviewPageComposer,
+    ReviewPageState, ReviewView,
 };
 use wire::ErrorCode;
 use wire::experimental::{
@@ -36,6 +37,9 @@ pub struct ReviewSession {
     moved: AtomicBool,
     /// The agent's row has been followed once, before the first open.
     began: AtomicBool,
+    /// Bumped whenever [`Self::prioritize_files`] preempts in-flight file
+    /// streams so both `files()` and prior priority fetches cancel immediately.
+    fetch_gen: watch::Sender<u64>,
     row: RowFn,
     wake: WakeFn,
     follower: Mutex<Option<JoinHandle<()>>>,
@@ -50,8 +54,12 @@ struct Held {
     /// The files being fetched now, by comparison and path, so asking
     /// again while they are on their way asks for nothing twice.
     fetching: HashSet<(Comparison, String)>,
-    /// The page as it was handed over last.
-    handed: Option<ReviewPage>,
+    /// Stateful per-file composer that caches composed rows and emits
+    /// incremental per-file patches.
+    composer: ReviewPageComposer,
+    /// Active background fetch task spawned by [`ReviewSession::prioritize_files`],
+    /// aborted immediately when a newer viewport priority replaces it.
+    priority_fetch: Option<JoinHandle<()>>,
 }
 
 /// Which call failed, for what the page learns of it.
@@ -73,11 +81,13 @@ impl ReviewSession {
         wake: WakeFn,
     ) -> Arc<ReviewSession> {
         let changed = review.changed();
+        let (fetch_gen, _) = watch::channel(0u64);
         let session = Arc::new(ReviewSession {
             review,
             held: Mutex::new(Held::default()),
             moved: AtomicBool::new(true),
             began: AtomicBool::new(false),
+            fetch_gen,
             row: row.clone(),
             wake,
             follower: Mutex::new(None),
@@ -134,6 +144,15 @@ impl ReviewSession {
     /// none given every file the page still needs; those already on their
     /// way are not asked for again. The page moves as each batch lands.
     pub async fn files(&self, paths: Vec<String>) -> ReviewOutcome {
+        let mut cancel = self.fetch_gen.subscribe();
+        self.files_until(paths, &mut cancel).await
+    }
+
+    async fn files_until(
+        &self,
+        paths: Vec<String>,
+        cancel: &mut watch::Receiver<u64>,
+    ) -> ReviewOutcome {
         let page = self.page();
         let Some(header) = &page.header else {
             return ReviewOutcome::Done;
@@ -154,14 +173,52 @@ impl ReviewSession {
         if asking.is_empty() {
             return ReviewOutcome::Done;
         }
-        let answer = self.review.files(&comparison, &asking).await.map(drop);
-        {
-            let mut held = self.held();
-            for path in asking {
-                held.fetching.remove(&(comparison.clone(), path));
+        struct FetchingGuard<'a> {
+            session: &'a ReviewSession,
+            comparison: Comparison,
+            paths: Vec<String>,
+        }
+        impl Drop for FetchingGuard<'_> {
+            fn drop(&mut self) {
+                let mut held = self.session.held();
+                for path in self.paths.drain(..) {
+                    held.fetching.remove(&(self.comparison.clone(), path));
+                }
             }
         }
+        let guard = FetchingGuard {
+            session: self,
+            comparison: comparison.clone(),
+            paths: asking,
+        };
+        let answer = tokio::select! {
+            biased;
+            _ = cancel.changed() => return ReviewOutcome::Done,
+            res = self.review.files(&comparison, &guard.paths) => res.map(drop),
+        };
+        drop(guard);
         self.answered(Call::Files(header.view), answer)
+    }
+
+    /// Cancels any previous in-flight `files()` or viewport-prioritized fetch
+    /// (dropping its gRPC stream on the host immediately) and fetches `paths`
+    /// first.
+    pub fn prioritize_files(self: &Arc<Self>, paths: Vec<String>) {
+        if paths.is_empty() {
+            return;
+        }
+        let session = self.clone();
+        let next_gen = self.fetch_gen.borrow().wrapping_add(1);
+        let _ = self.fetch_gen.send(next_gen);
+        let mut cancel = self.fetch_gen.subscribe();
+        let mut held = self.held();
+        if let Some(prev) = held.priority_fetch.take() {
+            prev.abort();
+        }
+        held.fetching.clear();
+        held.priority_fetch = Some(tokio::spawn(async move {
+            let _ = session.files_until(paths, &mut cancel).await;
+        }));
     }
 
     /// Loads the lines `ask` names, from one of the page's gaps; the gap
@@ -212,8 +269,18 @@ impl ReviewSession {
         self.mark();
     }
 
-    /// The page as it stands, composed from what was fetched.
-    pub fn page(&self) -> ReviewPage {
+    /// Runs `f` with the current summary, fetched file lookup, context lines,
+    /// and page state, reusing the per-file composer inside `Held`.
+    fn with_inputs<R>(
+        &self,
+        f: impl FnOnce(
+            &mut ReviewPageComposer,
+            Option<&ReviewSummary>,
+            &dyn Fn(ReviewView) -> Vec<Arc<wire::experimental::ReviewFileDiff>>,
+            &[(ReviewContextAsk, Vec<wire::experimental::ReviewLine>)],
+            &ReviewPageState,
+        ) -> R,
+    ) -> R {
         let summary = self.review.summary();
         let mut state = {
             let held = self.held();
@@ -245,31 +312,41 @@ impl ReviewSession {
                 Some((ask.clone(), held.to_vec()))
             })
             .collect();
-        ui_view::review_page_of(summary.as_deref(), files, &context, &state)
+        let mut held = self.held();
+        f(
+            &mut held.composer,
+            summary.as_deref(),
+            &files,
+            &context,
+            &state,
+        )
     }
 
-    /// The page to hand over: when it moved since it was handed over last,
-    /// or whatever it is when `whole`, as for a model opening on the chat.
-    /// What is returned is the page handed over from now.
-    pub fn hand_over(&self, whole: bool) -> Option<ReviewPage> {
+    /// The page as it stands, composed from what was fetched.
+    pub fn page(&self) -> ReviewPage {
+        self.with_inputs(|composer, summary, files, context, state| {
+            composer.snapshot(summary, files, context, state)
+        })
+    }
+
+    /// The page update to hand over: whole on open or view/snapshot/file-list
+    /// change, or an incremental per-file [`ui_view::ReviewPagePatch`] when
+    /// only a subset of files changed.
+    pub fn hand_over(&self, whole: bool) -> ReviewComposed {
         if !self.moved.swap(false, Ordering::SeqCst) && !whole {
-            return None;
+            return ReviewComposed::Unchanged;
         }
-        let page = self.page();
-        let mut held = self.held();
-        if !whole && held.handed.as_ref() == Some(&page) {
-            return None;
-        }
-        held.handed = Some(page.clone());
-        Some(page)
+        self.with_inputs(|composer, summary, files, context, state| {
+            composer.hand_over(summary, files, context, state, whole)
+        })
     }
 
     /// The page as it stands, handed over from now.
     pub fn read(&self) -> ReviewPage {
         self.moved.store(false, Ordering::SeqCst);
-        let page = self.page();
-        self.held().handed = Some(page.clone());
-        page
+        self.with_inputs(|composer, summary, files, context, state| {
+            composer.read(summary, files, context, state)
+        })
     }
 
     /// The lines a selection of the handed page's rows, from one index to
@@ -277,7 +354,7 @@ impl ReviewSession {
     /// selection with no line, or across files.
     pub fn anchor(&self, from: usize, to: usize) -> Option<ReviewAnchor> {
         let held = self.held();
-        ui_view::anchor(held.handed.as_ref()?, from, to)
+        held.composer.anchor(from, to)
     }
 
     /// What a call's answer teaches the page, and what it came to. The
@@ -349,6 +426,15 @@ impl ReviewSession {
 
 impl Drop for ReviewSession {
     fn drop(&mut self) {
+        if let Some(fetch) = self
+            .held
+            .get_mut()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .priority_fetch
+            .take()
+        {
+            fetch.abort();
+        }
         if let Some(follower) = self
             .follower
             .get_mut()
@@ -577,10 +663,13 @@ mod tests {
             Ok(Response::new(host.summary.clone()))
         }
 
+        type GetFilesStream =
+            futures_util::stream::Once<std::future::Ready<Result<ReviewGetFilesResponse, Status>>>;
+
         async fn get_files(
             &self,
             request: Request<ReviewGetFilesRequest>,
-        ) -> Result<Response<ReviewGetFilesResponse>, Status> {
+        ) -> Result<Response<Self::GetFilesStream>, Status> {
             self.failing()?;
             let request = request.into_inner();
             let mut host = self.host();
@@ -610,7 +699,9 @@ mod tests {
                 false => Vec::new(),
             };
             host.gets.push(request);
-            Ok(Response::new(ReviewGetFilesResponse { files, changed }))
+            Ok(Response::new(futures_util::stream::once(
+                std::future::ready(Ok(ReviewGetFilesResponse { files, changed })),
+            )))
         }
 
         async fn edit(
@@ -787,6 +878,57 @@ mod tests {
             .expect("the row is on the page")
     }
 
+    fn apply_composed(
+        current: &mut Option<ReviewPage>,
+        composed: ReviewComposed,
+    ) -> Option<ReviewPage> {
+        match composed {
+            ReviewComposed::Unchanged => None,
+            ReviewComposed::Whole(page) => {
+                *current = Some(page.clone());
+                Some(page)
+            }
+            ReviewComposed::Patch(patch) => {
+                let page = current.as_mut().expect("patch follows a whole page");
+                page.header = patch.header;
+                page.banners = patch.banners;
+                page.empty = patch.empty;
+                page.to_fetch = patch.to_fetch;
+                page.opening = patch.opening;
+                let replacements: std::collections::HashMap<String, Vec<ui_view::ReviewRow>> =
+                    patch
+                        .files
+                        .into_iter()
+                        .map(|file| (file.path, file.rows))
+                        .collect();
+                let mut rebuilt = Vec::with_capacity(page.rows.len());
+                let mut i = 0;
+                while i < page.rows.len() {
+                    if let ReviewRowOf::File(head) = &page.rows[i].of {
+                        let path = head.path.clone();
+                        let mut end = i + 1;
+                        while end < page.rows.len()
+                            && !matches!(page.rows[end].of, ReviewRowOf::File(_))
+                        {
+                            end += 1;
+                        }
+                        if let Some(rows) = replacements.get(&path) {
+                            rebuilt.extend(rows.iter().cloned());
+                        } else {
+                            rebuilt.extend(page.rows[i..end].iter().cloned());
+                        }
+                        i = end;
+                    } else {
+                        rebuilt.push(page.rows[i].clone());
+                        i += 1;
+                    }
+                }
+                page.rows = rebuilt;
+                Some(page.clone())
+            }
+        }
+    }
+
     /// Opening draws the page from the summary first and the bodies as they
     /// arrive; a selection of the handed page's rows is the anchor a new
     /// comment is written on, and the comment the host then holds is on
@@ -796,8 +938,10 @@ mod tests {
         let fake = reviewed();
         let opened = page(&fake);
         let page = &opened.page;
+        let mut shown = None;
         assert_eq!(page.open(None, false).await, ReviewOutcome::Done);
-        let first = page.hand_over(false).expect("the open moved the page");
+        let first =
+            apply_composed(&mut shown, page.hand_over(false)).expect("the open moved the page");
         assert_eq!(first.to_fetch, vec!["src/lib.rs".to_owned()]);
         assert!(
             first
@@ -810,9 +954,18 @@ mod tests {
 
         assert_eq!(page.files(Vec::new()).await, ReviewOutcome::Done);
         assert_eq!(fake.host().gets.len(), 1);
-        let drawn = page.hand_over(false).expect("the bodies moved the page");
+        let composed = page.hand_over(false);
+        assert!(
+            matches!(composed, ReviewComposed::Patch(_)),
+            "bodies land as an incremental patch"
+        );
+        let drawn = apply_composed(&mut shown, composed).expect("the bodies moved the page");
         assert!(drawn.to_fetch.is_empty());
-        assert_eq!(page.hand_over(false), None, "nothing moved since");
+        assert_eq!(
+            page.hand_over(false),
+            ReviewComposed::Unchanged,
+            "nothing moved since"
+        );
         // Asking again asks the host for nothing: the bodies are held.
         assert_eq!(
             page.files(vec!["src/lib.rs".into()]).await,
@@ -859,7 +1012,12 @@ mod tests {
         };
         assert_eq!(put.anchor, Some(anchor.to_wire()));
         assert_eq!(put.id.len(), 16, "a new comment's id is made here");
-        let commented = page.hand_over(false).expect("the comment moved the page");
+        let composed = page.hand_over(false);
+        assert!(
+            matches!(composed, ReviewComposed::Patch(_)),
+            "a comment edit lands as a patch"
+        );
+        let commented = apply_composed(&mut shown, composed).expect("the comment moved the page");
         assert!(
             commented.rows.iter().any(|row| matches!(
                 &row.of,
@@ -1044,14 +1202,21 @@ mod tests {
         let page = &opened.page;
         page.open(None, false).await;
         let view = |page: &ReviewPage| page.header.as_ref().map(|header| header.view);
-        assert_eq!(view(&page.read()), Some(ReviewView::SinceLast));
+        let mut shown = Some(page.read());
+        assert_eq!(view(shown.as_ref().unwrap()), Some(ReviewView::SinceLast));
         let woken = opened.wakes.load(Ordering::SeqCst);
         page.choose(ReviewChoice::View(ReviewView::All));
         assert!(opened.wakes.load(Ordering::SeqCst) > woken);
-        let all = page.hand_over(false).expect("the switch moved the page");
+        let all =
+            apply_composed(&mut shown, page.hand_over(false)).expect("the switch moved the page");
         assert_eq!(view(&all), Some(ReviewView::All));
         page.choose(ReviewChoice::ToggleFile("src/lib.rs".into()));
-        let folded = page.hand_over(false).expect("the fold moved the page");
+        let composed = page.hand_over(false);
+        assert!(
+            matches!(composed, ReviewComposed::Patch(_)),
+            "folding 1 file sends a patch"
+        );
+        let folded = apply_composed(&mut shown, composed).expect("the fold moved the page");
         assert!(matches!(
             &folded.rows[0].of,
             ReviewRowOf::File(head) if head.folded

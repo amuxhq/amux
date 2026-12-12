@@ -13,6 +13,9 @@ import sh.amux.appvalues.ReviewChoice
 import sh.amux.uiview.ReviewContextAsk
 import sh.amux.appvalues.ReviewOutcome
 import sh.amux.uiview.ReviewPage
+import sh.amux.uiview.ReviewPagePatch
+import sh.amux.uiview.ReviewRow
+import sh.amux.uiview.ReviewRowOf
 import sh.amux.uiview.ReviewView
 import sh.amux.wire.ByteKey
 import sh.amux.words.ChatWords
@@ -109,11 +112,75 @@ class ReviewSession(
      */
     internal fun apply(page: ReviewPage) {
         val unreachable = ReviewBanner.Unreachable in this.page.banners
-        if (page != this.page) update { it.copy(page = page) }
+        update { it.copy(page = page) }
         placeRows()
         // The host answers again: what failed to come from it is asked for
         // once more.
         if (unreachable && ReviewBanner.Unreachable !in page.banners) asked.clear()
+        if (from != null) resolve()
+        fetchWanted()
+    }
+
+    internal fun apply(patch: ReviewPagePatch) {
+        val unreachable = ReviewBanner.Unreachable in this.page.banners
+        val currentRows = this.page.rows
+        val nextRows = if (patch.files.isEmpty()) {
+            currentRows
+        } else {
+            val byPath = HashMap<String, List<ReviewRow>>(patch.files.size)
+            for (file in patch.files) byPath[file.path] = file.rows
+            val rebuilt = ArrayList<ReviewRow>(currentRows.size)
+            var i = 0
+            while (i < currentRows.size) {
+                val of = currentRows[i].of
+                if (of is ReviewRowOf.File) {
+                    val path = of.v1.path
+                    var end = i + 1
+                    while (end < currentRows.size && currentRows[end].of !is ReviewRowOf.File) {
+                        end += 1
+                    }
+                    val replacement = byPath[path]
+                    if (replacement != null) {
+                        rebuilt.addAll(replacement)
+                    } else {
+                        val delta = rebuilt.size - i
+                        val head = of.v1
+                        if (delta != 0 && head.outline.isNotEmpty()) {
+                            val shiftedHead = head.copy(
+                                outline = head.outline.map { entry ->
+                                    val row = entry.row
+                                    if (row == null) entry
+                                    else {
+                                        val shifted = row.toInt() + delta
+                                        entry.copy(row = if (shifted >= 0) shifted.toUInt() else null)
+                                    }
+                                },
+                            )
+                            rebuilt.add(currentRows[i].copy(of = ReviewRowOf.File(shiftedHead)))
+                            for (j in (i + 1) until end) rebuilt.add(currentRows[j])
+                        } else {
+                            for (j in i until end) rebuilt.add(currentRows[j])
+                        }
+                    }
+                    i = end
+                } else {
+                    rebuilt.add(currentRows[i])
+                    i += 1
+                }
+            }
+            rebuilt
+        }
+        val nextPage = ReviewPage(
+            header = patch.header,
+            banners = patch.banners,
+            rows = nextRows,
+            empty = patch.empty,
+            toFetch = patch.toFetch,
+            opening = patch.opening,
+        )
+        update { it.copy(page = nextPage) }
+        placeRows()
+        if (unreachable && ReviewBanner.Unreachable !in nextPage.banners) asked.clear()
         if (from != null) resolve()
         fetchWanted()
     }

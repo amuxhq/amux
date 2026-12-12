@@ -51,15 +51,8 @@ async fn ipv6_only_hosts_link_and_stream_a_session() {
     let peer = pair(&net, "laptop", "desk").await;
     println!("the laptop paired with the desk: {peer:?}");
     until_via(&net, "laptop", "desk", LiveRoute::Direct).await;
-    let desk = host_id(&net, "desk");
-    let logged = net.link_log("laptop").unwrap();
-    assert!(
-        logged.iter().any(|line| line.peer == desk
-            && line.event == LinkTransition::Up
-            && line.path == PathKind::Lan),
-        "the laptop's link log names its link to the desk: {logged:?}"
-    );
-    println!("desk and laptop linked directly over IPv6; the laptop's link log: {logged:?}");
+    // The log names a link a moment after its route is listed.
+    carried_by(&net, "laptop", "desk", PathKind::Lan).await;
 
     streams_live(&net, &["laptop"], "worker", said).await;
     net.shutdown().await.unwrap();

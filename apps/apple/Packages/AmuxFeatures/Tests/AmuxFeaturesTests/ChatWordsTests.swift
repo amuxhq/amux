@@ -601,7 +601,8 @@ final class ChatWordsTests: XCTestCase {
         let summary = ControlsSummary(model: "Sonnet 5", effort: "high", permission: nil, mode: nil)
         let chip = ChatWords.chip(summary)
         XCTAssertEqual(chip?.model, "Sonnet 5")
-        XCTAssertEqual(chip?.detail, "high")
+        XCTAssertEqual(chip?.detail, "High")
+        XCTAssertEqual(ChatWords.effort("xhigh"), "XHigh")
         XCTAssertEqual(chip?.unusual, [])
         var unusual = summary
         unusual.permission = permission

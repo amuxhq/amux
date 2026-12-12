@@ -780,7 +780,8 @@ class ChatWordsTest {
         val summary = ControlsSummary(effort = "high", mode = null, model = "Sonnet 5", permission = null)
         val chip = ChatWords.chip(summary)
         assertEquals("Sonnet 5", chip?.model)
-        assertEquals("high", chip?.detail)
+        assertEquals("High", chip?.detail)
+        assertEquals("XHigh", ChatWords.effort("xhigh"))
         assertEquals(emptyList<String>(), chip?.unusual)
 
         val unusual = summary.copy(permission = permission, mode = plan)

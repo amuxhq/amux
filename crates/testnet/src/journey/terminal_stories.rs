@@ -1819,7 +1819,7 @@ fn new_agent_worktree(journey: &mut TerminalJourney) -> Proved {
     // takes that effort.
     journey.wait(
         &pane,
-        |frame| frame.contains("Claude · Fable 5 (high) · ") && !frame.contains("╭─ Model"),
+        |frame| frame.contains("Claude · Fable 5 (High) · ") && !frame.contains("╭─ Model"),
         "Fable 5 chosen",
     )?;
     // In the desk's repository, which its agent already works in.

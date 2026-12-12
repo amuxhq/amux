@@ -23,7 +23,7 @@
 
   ┏━ [review · 3 comments ✕] written on older code ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
   ┃ › Here's my review of the store change.                                                                          ┃
-  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ GPT-5.5 (medium) · full access · plan ━┛
+  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ GPT-5.5 (Medium) · full access · plan ━┛
 
   shift+tab mode   ctrl+a more
 --- styles

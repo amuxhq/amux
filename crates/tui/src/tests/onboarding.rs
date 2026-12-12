@@ -1111,6 +1111,88 @@ fn every_setting_changes_at_once() {
     assert_eq!(page.key(key(KeyCode::Esc)), [SettingsEffect::Close]);
 }
 
+/// Nightly builds send usage counts and reports: turning nightly on with
+/// either off asks first and turns all three on together; while it is on,
+/// both show locked on and don't change; turning it off leaves them on.
+#[test]
+fn nightly_builds_ask_before_turning_usage_counts_and_reports_on_and_lock_them() {
+    let mut page = scenes::settings_page(true).screen;
+    let mut settings = page.settings().clone();
+    settings.telemetry = false;
+    page.settings_changed(settings.clone());
+    let update = |request: wire::UpdateSettingsRequest| SettingsEffect::Update(Box::new(request));
+    let row = |page: &mut SettingsScreen, label: &str| {
+        let drawn = settings_text(page, 110, 40);
+        drawn
+            .lines()
+            .find(|line| line.contains(label))
+            .unwrap()
+            .to_owned()
+    };
+    // Telemetry, auto reports, nightly: the three rows above the account.
+    page.key(key(KeyCode::Char('G')));
+    for _ in 0..3 {
+        page.key(key(KeyCode::Up));
+    }
+    assert!(row(&mut page, "Nightly builds").contains("› Nightly builds"));
+    assert_eq!(page.key(key(KeyCode::Enter)), []);
+    let drawn = settings_text(&mut page, 110, 40);
+    assert!(drawn.contains("Turn on nightly builds?"), "{drawn}");
+    assert!(
+        drawn.contains("enter turn on") && drawn.contains("esc cancel"),
+        "{drawn}"
+    );
+    // Cancelled, nothing changes and the screen stays.
+    assert_eq!(page.key(key(KeyCode::Esc)), []);
+    assert!(!settings_text(&mut page, 110, 40).contains("Turn on nightly builds?"));
+    page.key(key(KeyCode::Enter));
+    assert_eq!(
+        page.key(key(KeyCode::Enter)),
+        [update(wire::UpdateSettingsRequest {
+            nightly: Some(true),
+            telemetry: Some(true),
+            auto_reports: Some(true),
+            ..Default::default()
+        })]
+    );
+
+    settings.telemetry = true;
+    settings.nightly = true;
+    page.settings_changed(settings.clone());
+    for label in ["Send usage counts", "Send reports automatically"] {
+        assert!(
+            row(&mut page, label)
+                .trim_end()
+                .ends_with("on, for nightly"),
+            "{label}"
+        );
+    }
+    page.key(key(KeyCode::Up));
+    assert_eq!(page.key(key(KeyCode::Enter)), [], "reports stay on");
+    page.key(key(KeyCode::Up));
+    assert_eq!(page.key(key(KeyCode::Enter)), [], "usage counts stay on");
+    page.key(key(KeyCode::Down));
+    page.key(key(KeyCode::Down));
+    assert_eq!(
+        page.key(key(KeyCode::Enter)),
+        [update(wire::UpdateSettingsRequest {
+            nightly: Some(false),
+            ..Default::default()
+        })]
+    );
+
+    // With both on already, nightly turns on without asking.
+    settings.nightly = false;
+    page.settings_changed(settings);
+    assert_eq!(
+        page.key(key(KeyCode::Enter)),
+        [update(wire::UpdateSettingsRequest {
+            nightly: Some(true),
+            ..Default::default()
+        })]
+    );
+}
+
 #[test]
 fn signed_out_the_settings_sign_in_in_the_browser_and_show_the_code() {
     let mut page = scenes::settings_page(false).screen;

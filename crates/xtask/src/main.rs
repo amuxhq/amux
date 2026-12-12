@@ -11,10 +11,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             platform_check::main(&std::env::args().skip(2).collect::<Vec<_>>())
         }
         Some("release") => release::main(&std::env::args().skip(2).collect::<Vec<_>>()),
-        Some("mac") => mac::main(&std::env::args().skip(2).collect::<Vec<_>>()),
         _ => {
             eprintln!(
-                "usage: xtask <codegen [--contract DIR] [--internal DIR] [--out DIR]|platform-check [--list] [--root DIR] [--tracked FILE]|release <key generate [--file PATH]|cut VERSION|deploy VERSION [--channel C] [--rollout N] [--key-file PATH]>|mac <release VERSION [--rehearse] [--no-notarize]|deploy VERSION [--channel C] [--key-file PATH]>>"
+                "usage: xtask <codegen [--contract DIR] [--internal DIR] [--out DIR]|platform-check [--list] [--root DIR] [--tracked FILE]|release <key generate --file PATH|cut VERSION [--rehearse] [--no-notarize]|deploy VERSION [--channel C] [--rollout N] [--key-file PATH]|build-nova VERSION --out DIR|build-macos VERSION --out DIR|publish-nightly VERSION --commit SHA --from DIR...|pull-nightly --to FILE>>"
             );
             std::process::exit(2);
         }

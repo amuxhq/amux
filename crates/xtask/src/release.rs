@@ -1,33 +1,50 @@
-//! Building, tagging and deploying the `amux` binary release.
+//! Building, tagging and deploying an amux release: the `amux` binaries for
+//! every platform and the Mac app, one version, one tag, one manifest.
 //!
-//! A release is two acts, matching the Mac and iPhone apps (`mac.rs`,
-//! `scripts/release.py`):
+//! A stable release is two acts on the release Mac:
 //!
-//! - `just amux release <version> [--rehearse]` builds all three platforms
-//!   through Buck2 + NativeLink (macOS on this Mac, Linux and Windows on the
-//!   build host), restamps `<version>` into the built binaries (no version
-//!   bump commit is needed, so Buck2's cache is never invalidated by version
-//!   numbers), checks SQLite linkage and reported versions, signs the macOS
-//!   binary with Developer ID, writes `checksums.txt`, cuts the annotated tag
-//!   `v<version>` recording every binary's SHA-256 digest, pushes it and
+//! - `just amux release <version> [--rehearse] [--no-notarize]` builds every
+//!   platform through Buck2 + NativeLink (macOS and the Mac app on this Mac,
+//!   Linux and Windows on the build host), stamps `<version>` into the
+//!   built binaries and the app (no version bump commit is needed, so
+//!   Buck2's cache is never invalidated by version numbers), checks SQLite
+//!   linkage and reported versions, signs the macOS binary and the app with
+//!   Developer ID, packs the app as `Amux-<version>.zip` and a notarized
+//!   `Amux-<version>.dmg`, writes `checksums.txt`, cuts the annotated tag
+//!   `v<version>` recording every file's SHA-256 digest, pushes it and
 //!   creates the GitHub Release.
-//! - `just amux deploy <version> [--channel stable|preview] [--rollout N]
-//!   [--key-file PATH]` downloads the release binaries, refuses any whose
+//! - `just amux deploy <version> [--channel stable|nightly] [--rollout N]
+//!   [--key-file PATH]` downloads the release's files, refuses any whose
 //!   SHA-256 disagrees with the local tag's recorded digests or
 //!   `checksums.txt`, signs `<channel>.json` with the operator's ML-DSA-87
 //!   release key, uploads it to the release and publishes it to amux.sh
-//!   (with the tagged install scripts on `stable`).
+//!   (with the tagged install scripts and `Amux.dmg` on `stable`).
 //!
-//! The private ML-DSA-87 signing seed lives only behind the operator's
-//! credential command (`amux/release-key`), and its fingerprint plus the
-//! offline backup's live in `build/release.bzl`, automatically
-//! compiled into every shipping release build.
+//! A nightly is the same release cut by CI's full run in three jobs:
+//! `build-nova` (Linux and Windows on the build host), `build-macos` (the
+//! Mac's binary and the app's zip, signed with a Developer ID certificate
+//! the job imports, not notarized, no disk image) and `publish-nightly`,
+//! which tags `nightly-v<version>` as a prerelease and signs `nightly.json`
+//! with the nightly key, unless every binary is the one the newest release
+//! already shipped.
+//!
+//! The release key's seed lives only behind the operator's credential
+//! command (`amux/release-key`); the nightly key's only in CI's `nightly`
+//! environment. Their fingerprints live in `build/release.bzl`, compiled
+//! into every shipping release build.
 //!
 //! ```text
 //! xtask release key generate --file PATH
-//! xtask release cut VERSION [--rehearse]
-//! xtask release deploy VERSION [--channel stable|preview] [--rollout N] [--key-file PATH]
+//! xtask release cut VERSION [--rehearse] [--no-notarize]
+//! xtask release deploy VERSION [--channel stable|nightly] [--rollout N] [--key-file PATH]
+//! xtask release build-nova VERSION --out DIR
+//! xtask release build-macos VERSION --out DIR
+//! xtask release publish-nightly VERSION --commit SHA --from DIR [--from DIR...]
+//! xtask release pull-nightly --to FILE
 //! ```
+//!
+//! `pull-nightly` is the build host's half: amux.sh serves what it writes
+//! (docs/RELEASE.md, "Nightly builds").
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -35,13 +52,17 @@ use std::process::Command;
 
 use release::{Manifest, Release};
 
-use crate::{credentials, signing};
+use crate::{credentials, mac, signing};
 
 /// The credential that holds the ML-DSA-87 seed (`crate::credentials`).
 const RELEASE_KEY: &str = "amux/release-key";
-/// The committed file listing the release keys' fingerprints, embedded in every
+/// Where CI hands `publish-nightly` the nightly key's seed, 64 hex digits.
+const NIGHTLY_SEED_ENV: &str = "AMUX_NIGHTLY_SEED";
+/// The committed file listing the keys' fingerprints, embedded in every
 /// shipping release build.
 pub(crate) const KEYS_FILE: &str = "build/release.bzl";
+const RELEASE_KEYS: &str = "RELEASE_KEY_FINGERPRINTS";
+const NIGHTLY_KEYS: &str = "NIGHTLY_KEY_FINGERPRINTS";
 /// The file a release publishes for each target triple.
 const ASSETS: &[(&str, &str)] = &[
     ("x86_64-unknown-linux-gnu", "amux-linux-x86_64"),
@@ -50,12 +71,36 @@ const ASSETS: &[(&str, &str)] = &[
 ];
 /// What a release publishes beside a target's binary: Windows' login item
 /// launcher, `amux-launch.exe`, which an install puts beside `amux.exe`.
+/// The Mac app is beside the Mac's binary too, under a name that carries
+/// the version ([`mac::zip_name`]).
 const BESIDE: &[(&str, &str, &str)] = &[(
     "x86_64-pc-windows-msvc",
     release::LAUNCHER,
     "amux-launch-windows-x86_64.exe",
 )];
-const CHANNELS: &[&str] = &["stable", "preview"];
+const MAC_TARGET: &str = "aarch64-apple-darwin";
+/// Every program a release ships, by the name its file is published under.
+const BINARIES: &[&str] = &[
+    "amux-linux-x86_64",
+    "amux-macos-arm64",
+    "amux-windows-x86_64.exe",
+    "amux-launch-windows-x86_64.exe",
+];
+/// Their symbols, published beside them.
+const SYMBOLS: &[&str] = &[
+    "amux-linux-x86_64.debug",
+    "amux-macos-arm64.dSYM.zip",
+    "amux-windows-x86_64.pdb",
+    "amux-launch-windows-x86_64.pdb",
+];
+/// The digest of every program before its version was stamped into it, by
+/// name (the app as [`mac::PROGRAM`]), one `<sha256>  <name>` line each: a
+/// release whose programs are all the newest release's ships nothing new.
+const UNSTAMPED: &str = "unstamped.txt";
+const CHANNELS: &[&str] = &["stable", release::NIGHTLY];
+/// Stable releases are tagged `v<version>`, nightlies `nightly-v<version>`;
+/// both count in one sequence of versions.
+const TAG_PATTERNS: &[&str] = &["v[0-9]*", "nightly-v[0-9]*"];
 
 pub fn main(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -63,7 +108,11 @@ pub fn main(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ["key", "generate", "--file", path] => generate(Path::new(path)),
         ["cut", version, rest @ ..] => cut(version, rest),
         ["deploy", version, rest @ ..] => deploy(version, rest),
-        _ => Err("usage: xtask release <key generate --file PATH|cut VERSION [--rehearse]|deploy VERSION [--channel stable|preview] [--rollout N] [--key-file PATH]>".into()),
+        ["build-nova", version, "--out", out] => build_nova(version, Path::new(out)),
+        ["build-macos", version, "--out", out] => build_for_mac(version, Path::new(out)),
+        ["publish-nightly", version, rest @ ..] => publish_nightly(version, rest),
+        ["pull-nightly", "--to", to] => pull_nightly(Path::new(to)),
+        _ => Err("usage: xtask release <key generate --file PATH|cut VERSION [--rehearse] [--no-notarize]|deploy VERSION [--channel stable|nightly] [--rollout N] [--key-file PATH]|build-nova VERSION --out DIR|build-macos VERSION --out DIR|publish-nightly VERSION --commit SHA --from DIR...|pull-nightly --to FILE>".into()),
     }
 }
 
@@ -95,9 +144,10 @@ pub(crate) fn file_seed(path: &Path) -> Result<[u8; 32], Box<dyn std::error::Err
         .ok_or_else(|| format!("{} is not a seed of 64 hex digits", path.display()).into())
 }
 
-/// Parses the release keys' fingerprints, 64 hex digits each, listed in `build/release.bzl`.
-pub fn parse_keys_file(source: &str) -> Option<Vec<[u8; 32]>> {
-    let start = source.find("RELEASE_KEY_FINGERPRINTS")?;
+/// Parses the fingerprints listed as `name = [...]` in `build/release.bzl`,
+/// 64 hex digits each; None when the list is missing or one is not a key.
+pub fn parse_keys_file(source: &str, name: &str) -> Option<Vec<[u8; 32]>> {
+    let start = source.find(&format!("{name} = ["))?;
     let body = &source[start..];
     let open = body.find('[')?;
     let close = body[open..].find(']')?;
@@ -112,17 +162,18 @@ pub fn parse_keys_file(source: &str) -> Option<Vec<[u8; 32]>> {
         let hex = line.strip_prefix('"')?.strip_suffix('"')?;
         keys.push(release::parse_key(hex)?);
     }
-    (!keys.is_empty()).then_some(keys)
+    Some(keys)
 }
 
 /// The release keys' fingerprints from `build/release.bzl`, refused unless there are
 /// at least two (primary + offline backup).
 pub(crate) fn trusted_keys(source: &str) -> Result<Vec<[u8; 32]>, Box<dyn std::error::Error>> {
-    let keys = parse_keys_file(source)
-        .ok_or_else(|| format!("{KEYS_FILE} defines no valid RELEASE_KEY_FINGERPRINTS"))?;
+    let keys = parse_keys_file(source, RELEASE_KEYS)
+        .filter(|keys| !keys.is_empty())
+        .ok_or_else(|| format!("{KEYS_FILE} defines no valid {RELEASE_KEYS}"))?;
     if keys.len() < 2 {
         return Err(format!(
-            "{KEYS_FILE} names only one key in RELEASE_KEY_FINGERPRINTS; add the backup's fingerprint \
+            "{KEYS_FILE} names only one key in {RELEASE_KEYS}; add the backup's fingerprint \
              (`just amux release-key generate --file PATH` prints it) so the binaries trust it too"
         )
         .into());
@@ -130,12 +181,86 @@ pub(crate) fn trusted_keys(source: &str) -> Result<Vec<[u8; 32]>, Box<dyn std::e
     Ok(keys)
 }
 
-/// Highest semver version recorded by `v*` git tags, if any.
-pub fn highest_tag_version(tags: &str) -> Option<semver::Version> {
+/// The keys a build of `source` trusts for `channel`'s manifests
+/// ([`release::channel_keys`]).
+pub(crate) fn channel_trusted(
+    source: &str,
+    channel: &str,
+) -> Result<Vec<[u8; 32]>, Box<dyn std::error::Error>> {
+    let nightly = parse_keys_file(source, NIGHTLY_KEYS).unwrap_or_default();
+    Ok(release::channel_keys(
+        channel,
+        &trusted_keys(source)?,
+        &nightly,
+    ))
+}
+
+/// The version a release tag names, stable (`v1.2.3`) or nightly
+/// (`nightly-v1.2.3`).
+pub fn tag_version(tag: &str) -> Option<semver::Version> {
+    let tag = tag.trim();
+    let raw = tag
+        .strip_prefix("nightly-v")
+        .or_else(|| tag.strip_prefix('v'))?;
+    semver::Version::parse(raw).ok()
+}
+
+/// The newest release among `tags`, stable or nightly, and its version.
+pub fn highest_release(tags: &str) -> Option<(String, semver::Version)> {
     tags.lines()
-        .filter_map(|line| line.trim().strip_prefix('v'))
-        .filter_map(|raw| semver::Version::parse(raw).ok())
-        .max()
+        .filter_map(|tag| Some((tag.trim().to_owned(), tag_version(tag)?)))
+        .max_by(|a, b| a.1.cmp(&b.1))
+}
+
+/// Refuses a release `tag` of `wanted` at `commit` unless the tag is new,
+/// the version is above every release, stable or nightly, and the commit
+/// descends from the newest one: versions only grow along main's history,
+/// so a machine that moves between channels never meets a newer version
+/// that holds less.
+pub(crate) fn may_release(
+    root: &Path,
+    tag: &str,
+    wanted: &semver::Version,
+    commit: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if git(
+        root,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/tags/{tag}"),
+        ],
+    )
+    .is_ok()
+    {
+        return Err(format!("{tag} exists already").into());
+    }
+    let mut list = vec!["tag", "--list"];
+    list.extend(TAG_PATTERNS);
+    let Some((latest, current)) = highest_release(&git(root, &list)?) else {
+        return Ok(());
+    };
+    if *wanted <= current {
+        return Err(format!("{wanted} is not above the newest release, {latest}").into());
+    }
+    let descends = Command::new("git")
+        .args([
+            "merge-base",
+            "--is-ancestor",
+            &format!("{latest}^{{commit}}"),
+            commit,
+        ])
+        .current_dir(root)
+        .status()?;
+    if !descends.success() {
+        return Err(format!(
+            "{commit} does not descend from {latest}, the newest release: a release is cut from \
+             main at or after it"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 /// Parses `<sha256>  <name>` lines from a tag message or `checksums.txt`.
@@ -151,21 +276,70 @@ pub fn recorded_digests(text: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// Builds all three platforms via Buck2 + NativeLink (macOS on this Mac, Linux
-/// and Windows on the build host), restamps `<version>`, signs macOS with
-/// Developer ID, checks SQLite linkage and version stamps, writes
-/// `checksums.txt`, and unless `--rehearse`, tags `v<version>` directly on
-/// HEAD (recording the digests), pushes the tag and creates the GitHub Release.
+fn digest_lines<'a>(digests: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
+    digests
+        .into_iter()
+        .map(|(name, digest)| format!("{digest}  {name}\n"))
+        .collect()
+}
+
+/// Whether a release whose programs' unstamped digests are `ours` ships the
+/// same programs as one whose are `theirs`. A release that recorded none
+/// is never the same.
+pub fn unchanged(ours: &BTreeMap<String, String>, theirs: &BTreeMap<String, String>) -> bool {
+    !theirs.is_empty() && ours == theirs
+}
+
+/// Every program a whole release names in `unstamped.txt`.
+fn unstamped_names() -> Vec<&'static str> {
+    let mut names: Vec<&str> = BINARIES.to_vec();
+    names.push(mac::PROGRAM);
+    names
+}
+
+/// Writes the digests of `files` in `out` to `checksums.txt`, one line each
+/// in the order given, and answers the lines, which the tag records too.
+fn write_checksums(out: &Path, files: &[String]) -> Result<String, Box<dyn std::error::Error>> {
+    let mut lines = String::new();
+    for name in files {
+        let bytes = std::fs::read(out.join(name))?;
+        let digest = release::sha256_of(&bytes);
+        println!("  {name:34} {:6.1} MB  {digest}", bytes.len() as f64 / 1e6);
+        lines.push_str(&digest_lines([(name.as_str(), digest.as_str())]));
+    }
+    std::fs::write(out.join("checksums.txt"), &lines)?;
+    Ok(lines)
+}
+
+/// The files a release's checksums cover: every program and the app's zip,
+/// and its disk image when it has one.
+fn shipped(version: &str, dmg: bool) -> Vec<String> {
+    let mut files: Vec<String> = BINARIES.iter().map(|name| (*name).to_owned()).collect();
+    files.push(mac::zip_name(version));
+    if dmg {
+        files.push(mac::dmg_name(version));
+    }
+    files
+}
+
+/// Builds every platform and the Mac app, stamps `<version>`, signs what
+/// runs on a Mac with Developer ID, checks SQLite linkage and version
+/// stamps, writes `checksums.txt` and `unstamped.txt`, and unless
+/// `--rehearse`, tags `v<version>` directly on HEAD (recording the
+/// digests), pushes the tag and creates the GitHub Release.
 fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let mut rehearse = false;
+    let mut notarize = true;
     for word in rest {
         match *word {
             "--rehearse" => rehearse = true,
+            "--no-notarize" => notarize = false,
             other => return Err(format!("unknown argument {other}").into()),
         }
     }
     let version = version.strip_prefix('v').unwrap_or(version);
     let wanted = semver::Version::parse(version)?;
+    let version = wanted.to_string();
     let tag = format!("v{wanted}");
     let root = repository_root();
 
@@ -187,7 +361,16 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
             )
             .into());
         }
-        ci_covered(&root, &["macos-tests", "macos-journeys", "windows-tests"])?;
+        ci_covered(
+            &root,
+            &[
+                "linux",
+                "windows",
+                "macos-tests",
+                "macos-journeys",
+                "mac-app",
+            ],
+        )?;
         if !credentials::configured() {
             return Err(
                 "this machine has no credential command to hold the release key, so the release \
@@ -195,92 +378,487 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
                     .into(),
             );
         }
-        if git(
-            &root,
-            &[
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                &format!("refs/tags/{tag}"),
-            ],
-        )
-        .is_ok()
-        {
-            return Err(format!("{tag} exists already").into());
-        }
-        let existing = git(&root, &["tag", "--list", "v*"])?;
-        if let Some(current) = highest_tag_version(&existing)
-            && wanted <= current
-        {
-            return Err(format!("{wanted} is not above the latest release tag v{current}").into());
-        }
+        may_release(&root, &tag, &wanted, "HEAD")?;
     }
 
     let out = root.join("target/amux/release").join(&tag);
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(&out)?;
 
+    let mut unstamped = Vec::new();
     println!("building Linux release (x86_64-unknown-linux-gnu) via build host...");
-    build_linux(&root, &out, &wanted.to_string())?;
-
+    unstamped.extend(build_linux(&root, &out, &version)?);
     println!("building Windows release (x86_64-pc-windows-msvc) via build host...");
-    build_windows(&root, &out, &wanted.to_string())?;
-
+    unstamped.extend(build_windows(&root, &out, &version)?);
     println!("building macOS release (aarch64-apple-darwin) locally...");
-    build_macos(&root, &out, &wanted.to_string(), &identity)?;
-
-    let checksum_assets = [
-        "amux-linux-x86_64",
-        "amux-macos-arm64",
-        "amux-windows-x86_64.exe",
-        "amux-launch-windows-x86_64.exe",
-    ];
-    let mut digest_lines = Vec::new();
-    for asset in checksum_assets {
-        let bytes = std::fs::read(out.join(asset))?;
-        let digest = release::sha256_of(&bytes);
-        println!("  {asset:34} {:6.1} MB  {digest}", bytes.len() as f64 / 1e6);
-        digest_lines.push(format!("{digest}  {asset}"));
-    }
-    let checksums_path = out.join("checksums.txt");
-    std::fs::write(&checksums_path, digest_lines.join("\n") + "\n")?;
+    unstamped.extend(build_macos(&root, &out, &version, &identity)?);
+    println!("building the Mac app locally...");
+    let packed = mac::pack(&out, &version, &identity, true, notarize)?;
+    write_unstamped(&out, &unstamped, &packed)?;
+    let digests = write_checksums(&out, &shipped(&version, true))?;
 
     if rehearse {
         println!(
-            "rehearsal: built and verified all 3 platforms in {}; nothing was tagged or uploaded",
+            "rehearsal: built and verified every platform and the Mac app in {}; nothing was \
+             tagged or uploaded",
             out.display()
         );
         return Ok(());
     }
 
-    let tag_message = format!("amux {wanted}\n\n{}\n", digest_lines.join("\n"));
+    // CI may have tagged a nightly while this built: take its tags and ask
+    // again, so no two builds share a version.
+    git(&root, &["fetch", "--quiet", "--tags", "origin"])?;
+    may_release(&root, &tag, &wanted, "HEAD")?;
+    let tag_message = format!("amux {wanted}\n\n{digests}");
     git(&root, &["tag", "-a", &tag, "-m", &tag_message])?;
     git(&root, &["push", "origin", &tag])?;
-
-    let release_files = [
-        "amux-linux-x86_64",
-        "amux-macos-arm64",
-        "amux-windows-x86_64.exe",
-        "amux-launch-windows-x86_64.exe",
-        "amux-linux-x86_64.debug",
-        "amux-macos-arm64.dSYM.zip",
-        "amux-windows-x86_64.pdb",
-        "amux-launch-windows-x86_64.pdb",
-        "checksums.txt",
-    ];
     let mut gh_args = vec![
         "release".to_owned(),
         "create".to_owned(),
         tag.clone(),
         "--generate-notes".to_owned(),
     ];
-    for file in release_files {
-        gh_args.push(out.join(file).to_string_lossy().into_owned());
-    }
+    gh_args.extend(release_files(&out, &version, true));
     let gh_refs: Vec<&str> = gh_args.iter().map(String::as_str).collect();
     gh(&gh_refs)?;
     println!("released {tag}; `just amux deploy {wanted}` puts it in front of a channel");
     Ok(())
+}
+
+/// What a release uploads to its GitHub Release, as paths in `out`.
+fn release_files(out: &Path, version: &str, dmg: bool) -> Vec<String> {
+    let mut names = shipped(version, dmg);
+    names.extend(SYMBOLS.iter().map(|name| (*name).to_owned()));
+    names.push("checksums.txt".to_owned());
+    names.push(UNSTAMPED.to_owned());
+    names
+        .iter()
+        .map(|name| out.join(name).to_string_lossy().into_owned())
+        .collect()
+}
+
+fn write_unstamped(
+    out: &Path,
+    programs: &[Unstamped],
+    app: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut lines: Vec<(&str, &str)> = programs
+        .iter()
+        .map(|(name, digest)| (*name, digest.as_str()))
+        .collect();
+    if !app.is_empty() {
+        lines.push((mac::PROGRAM, app));
+    }
+    std::fs::write(out.join(UNSTAMPED), digest_lines(lines))?;
+    Ok(())
+}
+
+/// CI's Linux and Windows half of a nightly, on the build host: the files
+/// `cut` builds there, stamped and checked, and their `unstamped.txt`.
+fn build_nova(version: &str, out: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let version = semver::Version::parse(version.strip_prefix('v').unwrap_or(version))?.to_string();
+    let root = repository_root();
+    std::fs::create_dir_all(out)?;
+    let mut unstamped = build_linux(&root, out, &version)?;
+    unstamped.extend(build_windows(&root, out, &version)?);
+    write_unstamped(out, &unstamped, "")
+}
+
+/// CI's Mac half of a nightly: the Mac's binary and the app's zip, signed
+/// with the Developer ID certificate the job imported, the app not
+/// notarized and packed without a disk image, and their `unstamped.txt`.
+fn build_for_mac(version: &str, out: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let version = semver::Version::parse(version.strip_prefix('v').unwrap_or(version))?.to_string();
+    let root = repository_root();
+    std::fs::create_dir_all(out)?;
+    let identity = signing::identity()?;
+    let unstamped = build_macos(&root, out, &version, &identity)?;
+    let packed = mac::pack(out, &version, &identity, false, false)?;
+    write_unstamped(out, &unstamped, &packed)
+}
+
+/// Publishes CI's build of `commit` as the nightly `version`: gathers the
+/// files the build jobs made (`--from`, each with its `unstamped.txt`),
+/// and unless every program is the newest release's, tags
+/// `nightly-v<version>` on the commit, creates its GitHub Release as a
+/// prerelease, and signs `nightly.json` over it with the nightly key from
+/// `AMUX_NIGHTLY_SEED`, uploading it to the release. amux.sh fetches it
+/// from there (docs/RELEASE.md, "Nightly builds").
+fn publish_nightly(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
+    let mut commit = None;
+    let mut from = Vec::new();
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        match *word {
+            "--commit" => commit = Some(*words.next().ok_or("--commit needs a commit")?),
+            "--from" => from.push(PathBuf::from(words.next().ok_or("--from needs a folder")?)),
+            other => return Err(format!("unknown argument {other}").into()),
+        }
+    }
+    let commit = commit.ok_or("--commit names the commit the build is of")?;
+    let wanted = semver::Version::parse(version.strip_prefix('v').unwrap_or(version))?;
+    let version = wanted.to_string();
+    let tag = format!("nightly-v{wanted}");
+    let root = repository_root();
+    let commit = git(
+        &root,
+        &["rev-parse", "--verify", &format!("{commit}^{{commit}}")],
+    )?
+    .trim()
+    .to_owned();
+
+    let seed = std::env::var(NIGHTLY_SEED_ENV)
+        .ok()
+        .and_then(|text| release::parse_key(&text))
+        .ok_or_else(|| format!("{NIGHTLY_SEED_ENV} holds no seed of 64 hex digits"))?;
+    let keys_source = String::from_utf8(tagged_file(&root, &commit, KEYS_FILE)?)?;
+    let nightly_keys = parse_keys_file(&keys_source, NIGHTLY_KEYS).unwrap_or_default();
+    let key = release::fingerprint(&seed);
+    if !nightly_keys.contains(&key) {
+        return Err(format!(
+            "{KEYS_FILE} at {commit} does not list the nightly seed's fingerprint {} in \
+             {NIGHTLY_KEYS}; the binaries would refuse this manifest",
+            release::hex(&key)
+        )
+        .into());
+    }
+    let trusted = channel_trusted(&keys_source, release::NIGHTLY)?;
+
+    // The build jobs' files, in one folder.
+    let out = root.join("target/amux/nightly").join(&tag);
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(&out)?;
+    let mut unstamped = BTreeMap::new();
+    for dir in &from {
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            if name == UNSTAMPED {
+                unstamped.extend(recorded_digests(&std::fs::read_to_string(entry.path())?));
+            } else if entry.file_type()?.is_file() {
+                std::fs::copy(entry.path(), out.join(&name))?;
+            }
+        }
+    }
+    let missing: Vec<&str> = unstamped_names()
+        .into_iter()
+        .filter(|name| !unstamped.contains_key(*name))
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!("the build jobs recorded nothing for {}", missing.join(", ")).into());
+    }
+    write_unstamped_map(&out, &unstamped)?;
+
+    let mut list = vec!["tag", "--list"];
+    list.extend(TAG_PATTERNS);
+    if let Some((latest, _)) = highest_release(&git(&root, &list)?) {
+        let theirs = gh(&[
+            "release",
+            "download",
+            &latest,
+            "--pattern",
+            UNSTAMPED,
+            "--output",
+            "-",
+        ])
+        .map(|text| recorded_digests(&text))
+        .unwrap_or_default();
+        if unchanged(&unstamped, &theirs) {
+            println!(
+                "every program is the one {latest} shipped, so no nightly is published and no \
+                 machine restarts for it"
+            );
+            return Ok(());
+        }
+    }
+    may_release(&root, &tag, &wanted, &commit)?;
+
+    let digests = write_checksums(&out, &shipped(&version, false))?;
+    // The manifest is signed before anything is published, and created with
+    // the release: a release without one would hold the newest unstamped.txt
+    // and no manifest, and every later nightly would match it and stop.
+    let repository = repository_name()?;
+    let targets = manifest_targets(&repository, &tag, &version, |asset| {
+        let bytes = std::fs::read(out.join(asset))?;
+        Ok((release::sha256_of(&bytes), bytes.len() as u64))
+    })?;
+    let mut manifest = Manifest {
+        channel: release::NIGHTLY.to_owned(),
+        rollout: None,
+        targets,
+        signature: Default::default(),
+    };
+    manifest.signature = release::sign(&seed, &manifest);
+    release::verify_manifest(&manifest, release::NIGHTLY, &trusted)?;
+    let file = out.join(format!("{}.json", release::NIGHTLY));
+    std::fs::write(
+        &file,
+        format!("{}\n", serde_json::to_string_pretty(&manifest)?),
+    )?;
+
+    let tag_message = format!("amux {wanted} (nightly)\n\n{digests}");
+    git(
+        &root,
+        &[
+            "-c",
+            "user.name=github-actions[bot]",
+            "-c",
+            "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+            "tag",
+            "-a",
+            &tag,
+            &commit,
+            "-m",
+            &tag_message,
+        ],
+    )?;
+    git(&root, &["push", "origin", &tag])?;
+    let title = format!("amux {wanted} (nightly)");
+    let mut gh_args = vec![
+        "release".to_owned(),
+        "create".to_owned(),
+        tag.clone(),
+        "--prerelease".to_owned(),
+        "--latest=false".to_owned(),
+        "--verify-tag".to_owned(),
+        "--title".to_owned(),
+        title,
+        "--generate-notes".to_owned(),
+    ];
+    gh_args.extend(release_files(&out, &version, false));
+    gh_args.push(file.to_string_lossy().into_owned());
+    let gh_refs: Vec<&str> = gh_args.iter().map(String::as_str).collect();
+    gh(&gh_refs)?;
+    println!("published {tag}; amux.sh serves its nightly.json once the build host fetches it");
+    Ok(())
+}
+
+/// Writes the newest nightly's manifest to `to` once it checks out: its
+/// signature is a key this checkout trusts for nightlies, it names only that
+/// release's files, and every file it names hashes to what it says. A
+/// manifest already at `to` byte for byte is left alone, and nothing is
+/// written when a check fails, so amux.sh keeps serving the last good one.
+/// Reads GitHub without signing in; `GITHUB_REPOSITORY` names the
+/// repository.
+fn pull_nightly(to: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let root = repository_root();
+    let trusted = channel_trusted(
+        &std::fs::read_to_string(root.join(KEYS_FILE))?,
+        release::NIGHTLY,
+    )?;
+    let repository = repository_name()?;
+    let releases = curl(&format!(
+        "https://api.github.com/repos/{repository}/releases?per_page=50"
+    ))?;
+    let Some((tag, url)) = newest_nightly(&serde_json::from_slice(&releases)?) else {
+        println!("no release carries a nightly manifest yet");
+        return Ok(());
+    };
+    let bytes = curl(&url)?;
+    if std::fs::read(to).ok().as_deref() == Some(bytes.as_slice()) {
+        println!("{tag} is served already");
+        return Ok(());
+    }
+    let manifest: Manifest = serde_json::from_slice(&bytes)?;
+    check_pulled(&manifest, &repository, &tag, &trusted)?;
+    let scratch = tempfile_dir(to)?;
+    let served = serve_checked(&root, &manifest, &tag, &bytes, &scratch, to);
+    let _ = std::fs::remove_dir_all(&scratch);
+    served?;
+    println!("serving {tag}");
+    Ok(())
+}
+
+/// Downloads every file `manifest` names into `scratch`, and moves `bytes`
+/// into place at `to` once each hashes to its entry.
+fn serve_checked(
+    root: &Path,
+    manifest: &Manifest,
+    tag: &str,
+    bytes: &[u8],
+    scratch: &Path,
+    to: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    for (target, build) in &manifest.targets {
+        let file = scratch.join("download");
+        run(
+            root,
+            "curl",
+            &[
+                "-fsSL",
+                "--retry",
+                "3",
+                "-o",
+                &file.to_string_lossy(),
+                &build.url,
+            ],
+        )?;
+        let downloaded = std::fs::read(&file)?;
+        let sha256 = release::sha256_of(&downloaded);
+        if sha256 != build.sha256 || downloaded.len() as u64 != build.size {
+            return Err(format!(
+                "{tag}'s {target} is {sha256} ({} bytes), not the {} ({} bytes) its manifest names",
+                downloaded.len(),
+                build.sha256,
+                build.size
+            )
+            .into());
+        }
+    }
+    let staged = scratch.join("nightly.json");
+    std::fs::write(&staged, bytes)?;
+    std::fs::rename(&staged, to)?;
+    Ok(())
+}
+
+/// A scratch folder beside `to`, so the manifest moves into place whole.
+fn tempfile_dir(to: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let parent = to.parent().filter(|parent| !parent.as_os_str().is_empty());
+    let dir = parent
+        .unwrap_or(Path::new("."))
+        .join(format!(".nightly-pull-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
+fn curl(url: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let output = Command::new("curl")
+        .args([
+            "-fsSL",
+            "--retry",
+            "3",
+            "-H",
+            "Accept: application/vnd.github+json",
+            url,
+        ])
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "fetching {url} failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )
+        .into());
+    }
+    Ok(output.stdout)
+}
+
+/// The newest release in GitHub's list that carries a nightly manifest, and
+/// where that manifest downloads from: CI's nightlies, and a stable release
+/// the operator deployed to nightly (`deploy --channel nightly`), which is
+/// how machines on nightly move up to it, or take a build that trusts a
+/// new nightly key.
+pub(crate) fn newest_nightly(releases: &serde_json::Value) -> Option<(String, String)> {
+    let name = format!("{}.json", release::NIGHTLY);
+    releases
+        .as_array()?
+        .iter()
+        .filter(|entry| entry["draft"] != true)
+        .filter_map(|entry| {
+            let tag = entry["tag_name"].as_str()?;
+            let version = tag_version(tag)?;
+            let url = entry["assets"]
+                .as_array()?
+                .iter()
+                .find(|asset| asset["name"] == name.as_str())?["browser_download_url"]
+                .as_str()?;
+            Some((version, tag.to_owned(), url.to_owned()))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, tag, url)| (tag, url))
+}
+
+/// Refuses a pulled manifest unless a key this checkout trusts for nightlies
+/// signed it for the nightly channel, and every file it names is `tag`'s, at
+/// `tag`'s version: a manifest moved from one release to another, or naming
+/// files elsewhere, is never served.
+pub(crate) fn check_pulled(
+    manifest: &Manifest,
+    repository: &str,
+    tag: &str,
+    trusted: &[[u8; 32]],
+) -> Result<(), Box<dyn std::error::Error>> {
+    release::verify_manifest(manifest, release::NIGHTLY, trusted)?;
+    let version = tag_version(tag)
+        .ok_or_else(|| format!("{tag} names no version"))?
+        .to_string();
+    let prefix = format!("https://github.com/{repository}/releases/download/{tag}/");
+    for (target, build) in &manifest.targets {
+        if build.version != version || !build.url.starts_with(&prefix) {
+            return Err(format!(
+                "{tag}'s manifest names {} at {} for {target}, not a file of {tag}",
+                build.version, build.url
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+fn write_unstamped_map(
+    out: &Path,
+    digests: &BTreeMap<String, String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::write(
+        out.join(UNSTAMPED),
+        digest_lines(
+            digests
+                .iter()
+                .map(|(name, digest)| (name.as_str(), digest.as_str())),
+        ),
+    )?;
+    Ok(())
+}
+
+/// The manifest's entries for the release `tag` of `version`: each
+/// target's amux, the launcher beside Windows', and the Mac app's zip
+/// beside the Mac's (`aarch64-apple-darwin/amux-mac`), each naming its
+/// file on the release by the digest and size `file` answers for it.
+pub(crate) fn manifest_targets(
+    repository: &str,
+    tag: &str,
+    version: &str,
+    mut file: impl FnMut(&str) -> Result<(String, u64), Box<dyn std::error::Error>>,
+) -> Result<BTreeMap<String, Release>, Box<dyn std::error::Error>> {
+    let zip = mac::zip_name(version);
+    let entries = ASSETS
+        .iter()
+        .map(|(target, asset)| ((*target).to_owned(), (*asset).to_owned()))
+        .chain(BESIDE.iter().map(|(target, program, asset)| {
+            (release::beside_key(target, program), (*asset).to_owned())
+        }))
+        .chain([(release::beside_key(MAC_TARGET, mac::PROGRAM), zip)]);
+    let mut targets = BTreeMap::new();
+    for (key, asset) in entries {
+        let (sha256, size) = file(&asset)?;
+        targets.insert(
+            key,
+            Release {
+                version: version.to_owned(),
+                url: format!("https://github.com/{repository}/releases/download/{tag}/{asset}"),
+                sha256,
+                size,
+            },
+        );
+    }
+    Ok(targets)
+}
+
+fn repository_name() -> Result<String, Box<dyn std::error::Error>> {
+    if let Ok(named) = std::env::var("GITHUB_REPOSITORY") {
+        return Ok(named);
+    }
+    Ok(gh(&[
+        "repo",
+        "view",
+        "--json",
+        "nameWithOwner",
+        "--jq",
+        ".nameWithOwner",
+    ])?
+    .trim()
+    .to_owned())
 }
 
 fn buck2_json(
@@ -347,7 +925,18 @@ fn verify_sqlite_linkage(root: &Path, binary: &Path) -> Result<(), Box<dyn std::
     )
 }
 
-fn build_linux(root: &Path, out: &Path, version: &str) -> Result<(), Box<dyn std::error::Error>> {
+/// The digest of a built file before its version was stamped into it.
+type Unstamped = (&'static str, String);
+
+fn digest_of(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    Ok(release::sha256_of(&std::fs::read(path)?))
+}
+
+fn build_linux(
+    root: &Path,
+    out: &Path,
+    version: &str,
+) -> Result<Vec<Unstamped>, Box<dyn std::error::Error>> {
     let outputs = buck2_json(
         root,
         "root//build/platforms:linux-shipping-release",
@@ -364,6 +953,7 @@ fn build_linux(root: &Path, out: &Path, version: &str) -> Result<(), Box<dyn std
     let dbg_dst = out.join("amux-linux-x86_64.debug");
     copy_writable(bin_src, &bin_dst)?;
     copy_writable(dbg_src, &dbg_dst)?;
+    let unstamped = vec![("amux-linux-x86_64", digest_of(&bin_dst)?)];
 
     restamp_file(&bin_dst, version, false)?;
     os::fs::make_executable(&bin_dst)?;
@@ -372,10 +962,14 @@ fn build_linux(root: &Path, out: &Path, version: &str) -> Result<(), Box<dyn std
     // split debug file (.symtab defines sqlite3_open_v2).
     verify_sqlite_linkage(root, &bin_dst)?;
     verify_sqlite_linkage(root, &dbg_dst)?;
-    Ok(())
+    Ok(unstamped)
 }
 
-fn build_windows(root: &Path, out: &Path, version: &str) -> Result<(), Box<dyn std::error::Error>> {
+fn build_windows(
+    root: &Path,
+    out: &Path,
+    version: &str,
+) -> Result<Vec<Unstamped>, Box<dyn std::error::Error>> {
     let outputs = buck2_json(
         root,
         "root//build/platforms:windows-shipping-release",
@@ -396,6 +990,10 @@ fn build_windows(root: &Path, out: &Path, version: &str) -> Result<(), Box<dyn s
     copy_writable(find_output(&outputs, ":amux[pdb]")?, &amux_pdb)?;
     copy_writable(find_output(&outputs, ":amux-launch")?, &launch_dst)?;
     copy_writable(find_output(&outputs, ":amux-launch[pdb]")?, &launch_pdb)?;
+    let unstamped = vec![
+        ("amux-windows-x86_64.exe", digest_of(&amux_dst)?),
+        ("amux-launch-windows-x86_64.exe", digest_of(&launch_dst)?),
+    ];
 
     restamp_file(&amux_dst, version, true)?;
     restamp_pe_only(&launch_dst, version)?;
@@ -418,7 +1016,7 @@ fn build_windows(root: &Path, out: &Path, version: &str) -> Result<(), Box<dyn s
         }
     }
     verify_sqlite_linkage(root, &amux_dst)?;
-    Ok(())
+    Ok(unstamped)
 }
 
 fn build_macos(
@@ -426,10 +1024,11 @@ fn build_macos(
     out: &Path,
     version: &str,
     identity: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<Vec<Unstamped>, Box<dyn std::error::Error>> {
     // Link locally in buck-out so rustc's packed `.dSYM` bundle stays beside
     // the binary, while `--prefer-local` still reads cached deps from
-    // NativeLink (shared with `just mac release`) without uploading the link.
+    // NativeLink (shared with the Mac app's bridge) without uploading the
+    // link.
     let outputs = buck2_json(
         root,
         "root//build/platforms:macos-shipping-release",
@@ -454,6 +1053,7 @@ fn build_macos(
     copy_writable(built, &bin_dst)?;
     verify_sqlite_linkage(root, &bin_dst)?;
     run(root, "strip", &[&bin_dst.to_string_lossy()])?;
+    let unstamped = vec![("amux-macos-arm64", digest_of(&bin_dst)?)];
     restamp_file(&bin_dst, version, false)?;
     os::fs::make_executable(&bin_dst)?;
     signing::sign(&bin_dst, identity, Some(signing::IDENTIFIER))?;
@@ -500,7 +1100,7 @@ fn build_macos(
         ],
     )?;
     let _ = std::fs::remove_dir_all(&dsym_named);
-    Ok(())
+    Ok(unstamped)
 }
 
 fn mach_o_uuid(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
@@ -577,7 +1177,7 @@ fn options(rest: &[&str]) -> Result<Options, Box<dyn std::error::Error>> {
                 let channel = words.next().ok_or("--channel needs a value")?;
                 if !CHANNELS.contains(channel) {
                     return Err(format!(
-                        "no channel {channel}; the channels are stable and preview"
+                        "no channel {channel}; the channels are stable and nightly"
                     )
                     .into());
                 }
@@ -599,11 +1199,12 @@ fn options(rest: &[&str]) -> Result<Options, Box<dyn std::error::Error>> {
     Ok(options)
 }
 
-/// Puts a cut release in front of a channel: verifies every release binary
-/// against the digests recorded in the local annotated tag `v<version>` and
-/// `checksums.txt`, signs `<channel>.json` with the release key, uploads it
-/// to the release and publishes it to amux.sh (with the tag's install scripts
-/// on `stable`).
+/// Puts a cut release in front of a channel: verifies every file the
+/// manifest names against the digests recorded in the local annotated tag
+/// `v<version>` and `checksums.txt`, signs `<channel>.json` with the
+/// release key, uploads it to the release and publishes it to amux.sh
+/// (with the tag's install scripts and the notarized `Amux.dmg` on
+/// `stable`).
 fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let options = options(rest)?;
     let version = version.strip_prefix('v').unwrap_or(version);
@@ -612,7 +1213,8 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
     let root = repository_root();
     let commit = tagged_commit(&root, &tag)?;
     let keys_source = String::from_utf8(tagged_file(&root, &commit, KEYS_FILE)?)?;
-    let trusted = trusted_keys(&keys_source)?;
+    let releasing = trusted_keys(&keys_source)?;
+    let trusted = channel_trusted(&keys_source, &options.channel)?;
     let tag_message = git(&root, &["tag", "-l", "--format=%(contents)", &tag])?;
     let expected = recorded_digests(&tag_message);
 
@@ -621,24 +1223,16 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
         None => kept_seed()?,
     };
     let key = release::fingerprint(&seed);
-    if !trusted.contains(&key) {
+    if !releasing.contains(&key) {
         return Err(format!(
             "{KEYS_FILE} at {tag} does not list the signing seed's fingerprint {} in \
-             RELEASE_KEY_FINGERPRINTS; the binaries would refuse this manifest",
+             {RELEASE_KEYS}; the binaries would refuse this manifest",
             release::hex(&key)
         )
         .into());
     }
 
-    let repository = gh(&[
-        "repo",
-        "view",
-        "--json",
-        "nameWithOwner",
-        "--jq",
-        ".nameWithOwner",
-    ])?;
-    let repository = repository.trim();
+    let repository = repository_name()?;
     let checksums = gh(&[
         "release",
         "download",
@@ -650,32 +1244,9 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
     ])?;
     let staging = root.join("target/release-deploy").join(&tag);
     std::fs::create_dir_all(&staging)?;
-    let mut targets = BTreeMap::new();
-
-    for (target, program, asset) in BESIDE {
-        let (sha256, size) = fetch_verified(&tag, asset, &staging, &expected, &checksums)?;
-        targets.insert(
-            release::beside_key(target, program),
-            Release {
-                version: version.into(),
-                url: format!("https://github.com/{repository}/releases/download/{tag}/{asset}"),
-                sha256,
-                size,
-            },
-        );
-    }
-    for (target, asset) in ASSETS {
-        let (sha256, size) = fetch_verified(&tag, asset, &staging, &expected, &checksums)?;
-        targets.insert(
-            (*target).to_owned(),
-            Release {
-                version: version.into(),
-                url: format!("https://github.com/{repository}/releases/download/{tag}/{asset}"),
-                sha256,
-                size,
-            },
-        );
-    }
+    let targets = manifest_targets(&repository, &tag, version, |asset| {
+        fetch_verified(&tag, asset, &staging, &expected, &checksums)
+    })?;
 
     let mut manifest = Manifest {
         channel: options.channel.clone(),
@@ -686,6 +1257,25 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
     manifest.signature = release::sign(&seed, &manifest);
     release::verify_manifest(&manifest, &options.channel, &trusted)?;
     let json = serde_json::to_string_pretty(&manifest)?;
+
+    let mut beside = Vec::new();
+    if options.channel == "stable" {
+        beside.extend(tagged_installers(&root, &commit, &staging)?);
+        // Amux.dmg is what a browser downloads, so stable only ever serves
+        // one with Apple's ticket stapled to it.
+        let dmg = mac::dmg_name(version);
+        fetch_verified(&tag, &dmg, &staging, &expected, &checksums)?;
+        if !mac::notarized(&staging.join(&dmg)) {
+            return Err(format!(
+                "{dmg} is not notarized, so stable would serve a download Gatekeeper stops; \
+                 release a notarized version"
+            )
+            .into());
+        }
+        let named = staging.join("Amux.dmg");
+        std::fs::copy(staging.join(&dmg), &named)?;
+        beside.push(named);
+    }
 
     let dir = root.join("target/release-manifests");
     std::fs::create_dir_all(&dir)?;
@@ -707,12 +1297,7 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
             .map(|percent| format!(" at {percent}%"))
             .unwrap_or_default(),
     );
-    let installers = if options.channel == "stable" {
-        tagged_installers(&root, &commit, &staging)?
-    } else {
-        Vec::new()
-    };
-    publish(&options.channel, version, &file, &installers)?;
+    publish(&options.channel, version, &file, &beside)?;
     Ok(())
 }
 
@@ -864,30 +1449,26 @@ pub(crate) fn gh(args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-/// Refuse unless CI's last pass of each gated job on main covers HEAD.
+/// Refuses unless one CI run at HEAD passed every job in `jobs`: the full
+/// run's, since a push runs only the Linux gate (scripts/ci_green.py). A
+/// skipped or cancelled job passed nothing.
 pub(crate) fn ci_covered(root: &Path, jobs: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
-    let mut refused = Vec::new();
-    for job in jobs {
-        let output = Command::new(root.join("scripts/py"))
-            .arg(root.join("scripts/ci_jobs.py"))
-            .args(["--covered", job, "HEAD"])
-            .current_dir(root)
-            .output()?;
-        let said = format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        if output.status.success() {
-            print!("{said}");
-        } else {
-            refused.push(said.trim().to_owned());
-        }
-    }
-    if refused.is_empty() {
+    let output = Command::new(root.join("scripts/py"))
+        .arg(root.join("scripts/ci_green.py"))
+        .args(["covered", "HEAD"])
+        .args(jobs)
+        .current_dir(root)
+        .output()?;
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    if output.status.success() {
+        print!("{said}");
         Ok(())
     } else {
-        Err(refused.join("\n").into())
+        Err(said.trim().to_owned().into())
     }
 }
 
@@ -905,20 +1486,52 @@ mod tests {
 
     const ONE: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
     const TWO: &str = "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100";
+    const NIGHT: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+
+    fn keys_file(nightly: &[&str]) -> String {
+        let listed: String = nightly
+            .iter()
+            .map(|key| format!("    \"{key}\",\n"))
+            .collect();
+        format!(
+            "RELEASE_KEY_FINGERPRINTS = [\n    \"{ONE}\",\n    # backup\n    \"{TWO}\",\n]\n\n\
+             NIGHTLY_KEY_FINGERPRINTS = [\n{listed}]\n"
+        )
+    }
+
+    fn git_in(root: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(["-c", "tag.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
 
     #[test]
     fn reads_the_release_keys_file() {
-        let src = format!(
-            "RELEASE_KEY_FINGERPRINTS = [\n    \"{ONE}\",\n    # backup\n    \"{TWO}\",\n]\n"
-        );
-        let keys = parse_keys_file(&src).unwrap();
+        let source = keys_file(&[NIGHT]);
+        let keys = parse_keys_file(&source, RELEASE_KEYS).unwrap();
         assert_eq!(keys.len(), 2);
         assert_eq!((keys[0][0], keys[0][15], keys[1][0]), (0x00, 0xff, 0xff));
-        assert_eq!(parse_keys_file("NOTHING = []\n"), None);
+        assert_eq!(parse_keys_file(&source, NIGHTLY_KEYS).unwrap().len(), 1);
+        assert_eq!(parse_keys_file(&keys_file(&[]), NIGHTLY_KEYS), Some(vec![]));
+        assert_eq!(parse_keys_file("NOTHING = []\n", RELEASE_KEYS), None);
         assert_eq!(
-            parse_keys_file(&format!(
-                "RELEASE_KEY_FINGERPRINTS = [\n    \"{ONE}\",\n    \"nothex\",\n]\n"
-            )),
+            parse_keys_file(
+                &format!("RELEASE_KEY_FINGERPRINTS = [\n    \"{ONE}\",\n    \"nothex\",\n]\n"),
+                RELEASE_KEYS
+            ),
             None,
             "one bad key spoils the list"
         );
@@ -928,8 +1541,21 @@ mod tests {
     fn a_release_needs_a_backup_key() {
         let one = format!("RELEASE_KEY_FINGERPRINTS = [\n    \"{ONE}\",\n]\n");
         assert!(trusted_keys(&one).is_err());
-        let two = format!("RELEASE_KEY_FINGERPRINTS = [\n    \"{ONE}\",\n    \"{TWO}\",\n]\n");
-        assert_eq!(trusted_keys(&two).unwrap().len(), 2);
+        assert_eq!(trusted_keys(&keys_file(&[])).unwrap().len(), 2);
+    }
+
+    /// The nightly key signs nightly manifests and never stable ones; the
+    /// release keys sign both.
+    #[test]
+    fn the_nightly_key_is_trusted_for_nightly_alone() {
+        let source = keys_file(&[NIGHT]);
+        let night = release::parse_key(NIGHT).unwrap();
+        let stable = channel_trusted(&source, "stable").unwrap();
+        let nightly = channel_trusted(&source, release::NIGHTLY).unwrap();
+        assert_eq!(stable.len(), 2);
+        assert!(!stable.contains(&night));
+        assert_eq!(nightly.len(), 3);
+        assert!(nightly.contains(&night));
     }
 
     #[test]
@@ -971,13 +1597,159 @@ mod tests {
     }
 
     #[test]
-    fn picks_the_highest_release_tag_version() {
-        let listed = "v0.8.9\nv0.10.4\nv0.10.2\nmac-v0.0.3\nios-v1.0.32-b36\n";
+    fn the_newest_release_is_stable_or_nightly() {
+        let listed = "v0.8.9\nnightly-v0.10.5\nv0.10.4\nv0.10.2\nmac-v0.0.9\nios-v1.0.32-b36\n";
         assert_eq!(
-            highest_tag_version(listed),
-            Some(semver::Version::new(0, 10, 4))
+            highest_release(listed),
+            Some(("nightly-v0.10.5".to_owned(), semver::Version::new(0, 10, 5)))
         );
-        assert_eq!(highest_tag_version("mac-v0.0.1\n"), None);
+        assert_eq!(
+            highest_release("v0.10.6\nnightly-v0.10.5\n").map(|(tag, _)| tag),
+            Some("v0.10.6".to_owned())
+        );
+        assert_eq!(highest_release("mac-v0.0.1\n"), None);
+    }
+
+    /// A release, stable or nightly, takes a version above every release and
+    /// a commit that holds the newest one, so a machine switching channels
+    /// never meets a higher version with less in it.
+    #[test]
+    fn a_release_descends_from_the_newest_one() {
+        let repo = tempfile::tempdir().unwrap();
+        let root = repo.path();
+        let git = |args: &[&str]| git_in(root, args);
+        git(&["init", "-q", "-b", "main"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "a"]);
+        git(&["tag", "-a", "v1.0.0", "-m", "amux 1.0.0"]);
+        git(&["checkout", "-q", "-b", "side"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "side"]);
+        let side = git(&["rev-parse", "HEAD"]);
+        git(&["checkout", "-q", "main"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "b"]);
+        git(&["tag", "-a", "nightly-v1.0.1", "-m", "amux 1.0.1 (nightly)"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "c"]);
+        let head = git(&["rev-parse", "HEAD"]);
+
+        let version = |text: &str| semver::Version::parse(text).unwrap();
+        may_release(root, "v1.0.2", &version("1.0.2"), &head).unwrap();
+        may_release(root, "nightly-v1.0.2", &version("1.0.2"), &head).unwrap();
+        assert!(
+            may_release(root, "v1.0.2", &version("1.0.2"), &side).is_err(),
+            "a commit without the newest nightly"
+        );
+        assert!(
+            may_release(root, "v1.0.1", &version("1.0.1"), &head).is_err(),
+            "a version the nightly already took"
+        );
+        assert!(may_release(root, "nightly-v1.0.1", &version("1.0.9"), &head).is_err());
+    }
+
+    /// A nightly whose programs are all the newest release's ships nothing;
+    /// a release that recorded nothing never matches.
+    #[test]
+    fn an_unchanged_nightly_is_not_published() {
+        let lines = format!("{ONE}  amux-linux-x86_64\n{TWO}  amux-mac\n");
+        let ours = recorded_digests(&lines);
+        assert!(unchanged(&ours, &recorded_digests(&lines)));
+        assert!(!unchanged(
+            &ours,
+            &recorded_digests(&format!("{ONE}  amux-linux-x86_64\n{ONE}  amux-mac\n"))
+        ));
+        assert!(!unchanged(&BTreeMap::new(), &BTreeMap::new()));
+        assert_eq!(unstamped_names().len(), BINARIES.len() + 1);
+    }
+
+    /// One manifest names every platform's amux, Windows' launcher and the
+    /// Mac app's zip beside the Mac's binary.
+    #[test]
+    fn the_manifest_names_every_program_and_the_app() {
+        let mut asked = Vec::new();
+        let targets = manifest_targets("o/r", "nightly-v1.2.3", "1.2.3", |asset| {
+            asked.push(asset.to_owned());
+            Ok((ONE.to_owned(), 1))
+        })
+        .unwrap();
+        assert_eq!(
+            targets.keys().map(String::as_str).collect::<Vec<_>>(),
+            [
+                "aarch64-apple-darwin",
+                "aarch64-apple-darwin/amux-mac",
+                "x86_64-pc-windows-msvc",
+                "x86_64-pc-windows-msvc/amux-launch",
+                "x86_64-unknown-linux-gnu",
+            ]
+        );
+        let app = &targets["aarch64-apple-darwin/amux-mac"];
+        assert_eq!(
+            app.url,
+            "https://github.com/o/r/releases/download/nightly-v1.2.3/Amux-1.2.3.zip"
+        );
+        assert_eq!(app.version, "1.2.3");
+        assert!(asked.contains(&"Amux-1.2.3.zip".to_owned()));
+    }
+
+    /// The build host serves the newest release that carries a nightly
+    /// manifest, a stable one deployed to nightly among them.
+    #[test]
+    fn the_newest_nightly_with_a_manifest_is_pulled() {
+        let asset = |tag: &str| {
+            serde_json::json!({
+                "name": "nightly.json",
+                "browser_download_url": format!("https://example.test/{tag}/nightly.json"),
+            })
+        };
+        let releases = serde_json::json!([
+            {"tag_name": "nightly-v0.12.3", "draft": false, "assets": []},
+            {"tag_name": "nightly-v0.12.2", "draft": false, "assets": [asset("nightly-v0.12.2")]},
+            {"tag_name": "v0.12.0", "draft": false, "assets": [asset("v0.12.0")]},
+            {"tag_name": "nightly-v0.12.9", "draft": true, "assets": [asset("nightly-v0.12.9")]},
+            {"tag_name": "nightly-v0.12.1", "draft": false, "assets": [asset("nightly-v0.12.1")]},
+        ]);
+        assert_eq!(
+            newest_nightly(&releases),
+            Some((
+                "nightly-v0.12.2".to_owned(),
+                "https://example.test/nightly-v0.12.2/nightly.json".to_owned()
+            ))
+        );
+        let mut deployed = releases.as_array().unwrap().clone();
+        deployed.push(serde_json::json!(
+            {"tag_name": "v0.12.4", "draft": false, "assets": [asset("v0.12.4")]}
+        ));
+        assert_eq!(
+            newest_nightly(&serde_json::Value::Array(deployed)).map(|(tag, _)| tag),
+            Some("v0.12.4".to_owned())
+        );
+        assert_eq!(newest_nightly(&serde_json::json!([])), None);
+    }
+
+    /// Only a manifest signed for nightlies, naming the tag's own files, is
+    /// served.
+    #[test]
+    fn a_pulled_manifest_names_its_own_release() {
+        let tag = "nightly-v1.2.3";
+        let seed = release::new_seed();
+        let targets = manifest_targets("o/r", tag, "1.2.3", |_| Ok((ONE.to_owned(), 1))).unwrap();
+        let signed = |channel: &str, targets: BTreeMap<String, Release>| {
+            let mut manifest = Manifest {
+                channel: channel.to_owned(),
+                rollout: None,
+                targets,
+                signature: Default::default(),
+            };
+            manifest.signature = release::sign(&seed, &manifest);
+            manifest
+        };
+        let trusted = [release::fingerprint(&seed)];
+        let good = signed(release::NIGHTLY, targets.clone());
+        check_pulled(&good, "o/r", tag, &trusted).unwrap();
+        assert!(
+            check_pulled(&good, "o/r", tag, &[]).is_err(),
+            "an untrusted key"
+        );
+        assert!(check_pulled(&good, "o/r", "nightly-v1.2.4", &trusted).is_err());
+        assert!(check_pulled(&good, "other/r", tag, &trusted).is_err());
+        assert!(check_pulled(&signed("stable", targets), "o/r", tag, &trusted).is_err());
     }
 
     /// A deploy hands amux.sh the install scripts the tag holds, whatever the
@@ -986,23 +1758,7 @@ mod tests {
     fn a_deploy_publishes_the_tags_install_scripts() {
         let repo = tempfile::tempdir().unwrap();
         let root = repo.path();
-        let git = |args: &[&str]| {
-            let status = Command::new("git")
-                .args([
-                    "-c",
-                    "user.name=t",
-                    "-c",
-                    "user.email=t@t",
-                    "-c",
-                    "commit.gpgsign=false",
-                ])
-                .args(["-c", "tag.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
-                .args(args)
-                .current_dir(root)
-                .output()
-                .unwrap();
-            assert!(status.status.success(), "git {args:?}: {status:?}");
-        };
+        let git = |args: &[&str]| git_in(root, args);
         git(&["init", "-q"]);
         std::fs::create_dir_all(root.join("scripts/install")).unwrap();
         for script in INSTALL_SCRIPTS {
@@ -1032,12 +1788,13 @@ mod tests {
         }
     }
 
-    /// The committed keys file names the release key and its backup, so the
-    /// binaries built from it trust both.
+    /// The committed keys file names the release key and its backup, and a
+    /// nightly key list, so the binaries built from it trust them.
     #[test]
     fn the_keys_file_names_a_key_and_its_backup() {
         let source = std::fs::read_to_string(repository_root().join(KEYS_FILE)).unwrap();
         trusted_keys(&source).unwrap();
+        channel_trusted(&source, release::NIGHTLY).unwrap();
     }
 
     /// What a release ships beside a target's binary is named in the
@@ -1054,5 +1811,6 @@ mod tests {
                 format!("{target}/amux-launch")
             );
         }
+        assert!(ASSETS.iter().any(|(named, _)| *named == MAC_TARGET));
     }
 }

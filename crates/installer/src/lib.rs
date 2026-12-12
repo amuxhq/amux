@@ -338,7 +338,7 @@ pub(crate) async fn manifest(
     url: &str,
     channel: &str,
 ) -> Result<release::Manifest, Error> {
-    let keys = release::feed_keys(url).ok_or(Error::NoKeys)?;
+    let keys = release::feed_keys(url, channel).ok_or(Error::NoKeys)?;
     Ok(fetch::manifest(client, url, channel, &keys).await?)
 }
 

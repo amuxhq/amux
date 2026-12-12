@@ -3,7 +3,7 @@
 //! A key is a dotted path into the file (`ui.theme`, `new_agent.claude.model`),
 //! one of [`settings::installation_keys`]. A value is read as TOML where it
 //! is one (`true`, `300`, `["~/source"]`) and as a string otherwise, so
-//! `amux config set channel preview` needs no quotes. A write changes that
+//! `amux config set channel nightly` needs no quotes. A write changes that
 //! key alone, comments and layout kept, and only when the file still reads
 //! after it. The daemon and the supervisor read the file as they need each
 //! setting; what a running one picks up when is the setting's own.
@@ -83,7 +83,10 @@ pub fn set(path: &Path, key: &str, raw: &str) -> Result<()> {
     let mut first_refusal = None;
     for value in candidates {
         match edited_text(&text, &[(key, Some(value.clone()))]) {
-            Ok((edited, _)) => {
+            Ok((edited, config)) => {
+                if let Some(why) = config.nightly_refusal(&[key]) {
+                    bail!("{key} cannot be {raw}: {why}")
+                }
                 write(path, &edited)?;
                 println!("{key} = {}", value.to_string().trim());
                 applied(path, key)?;
@@ -128,7 +131,10 @@ pub fn unset(path: &Path, key: &str) -> Result<()> {
         );
         return Ok(());
     }
-    let (edited, _) = edited_text(&text, &[(key, None)])?;
+    let (edited, config) = edited_text(&text, &[(key, None)])?;
+    if let Some(why) = config.nightly_refusal(&[key]) {
+        bail!("{key} cannot go back to its default: {why}")
+    }
     write(path, &edited)?;
     println!("{key} is no longer set; its default applies.");
     applied(path, key)?;
@@ -318,16 +324,14 @@ mod tests {
     #[test]
     fn a_set_keeps_the_rest_of_the_file_and_types_the_value() {
         let (_dir, path) = file("# mine\nchannel = \"stable\"\n\n[ui]\ntheme = \"dark\" # kept\n");
-        set(&path, "channel", "preview").unwrap();
+        set(&path, "keep_awake", "false").unwrap();
         set(&path, "telemetry", "false").unwrap();
         set(&path, "ui.color", "ansi").unwrap();
         set(&path, "new_agent.claude.model", "sonnet").unwrap();
         set(&path, "new_agent.opencode.model", "anthropic/sonnet").unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(
-            text.starts_with("# mine\nchannel = \"preview\"\n"),
-            "{text}"
-        );
+        assert!(text.starts_with("# mine\nchannel = \"stable\"\n"), "{text}");
+        assert!(text.contains("keep_awake = false"), "{text}");
         assert!(text.contains("theme = \"dark\" # kept"), "{text}");
         assert!(text.contains("color = \"ansi\""), "{text}");
         assert!(text.contains("telemetry = false"), "{text}");
@@ -341,6 +345,45 @@ mod tests {
             Some("anthropic/sonnet")
         );
         assert!(!config.telemetry);
+    }
+
+    /// Nightly is refused while usage counts or reports are off, and they
+    /// are refused off while on nightly, each saying what to run first, with
+    /// the file left alone.
+    #[test]
+    fn nightly_needs_telemetry_and_auto_reports_on() {
+        let (_dir, path) = file("telemetry = false\n");
+        let error = set(&path, "channel", "nightly").unwrap_err().to_string();
+        assert!(
+            error.contains("needs telemetry and auto_reports on"),
+            "{error}"
+        );
+        assert!(
+            error.contains("amux config set auto_reports true"),
+            "{error}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "telemetry = false\n"
+        );
+
+        set(&path, "telemetry", "true").unwrap();
+        set(&path, "auto_reports", "true").unwrap();
+        set(&path, "channel", "nightly").unwrap();
+        for key in ["telemetry", "auto_reports"] {
+            let before = std::fs::read_to_string(&path).unwrap();
+            let error = set(&path, key, "false").unwrap_err().to_string();
+            assert!(error.contains(&format!("{key} stays on")), "{error}");
+            assert!(error.contains("amux config set channel stable"), "{error}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        }
+        // Unset, auto_reports is off: so it stays set.
+        assert!(unset(&path, "auto_reports").is_err());
+
+        set(&path, "channel", "stable").unwrap();
+        set(&path, "telemetry", "false").unwrap();
+        let config = InstallationConfig::from_file(&path).unwrap();
+        assert!(!config.telemetry && config.auto_reports);
     }
 
     #[test]
@@ -359,8 +402,8 @@ mod tests {
     #[test]
     fn a_bad_value_or_an_unknown_key_leaves_the_file_alone() {
         let (_dir, path) = file("channel = \"stable\"\n");
-        let error = set(&path, "channel", "nightly").unwrap_err().to_string();
-        assert!(error.contains("channel cannot be nightly"), "{error}");
+        let error = set(&path, "channel", "weekly").unwrap_err().to_string();
+        assert!(error.contains("channel cannot be weekly"), "{error}");
         let error = set(&path, "theme", "dark").unwrap_err().to_string();
         assert!(error.contains("theme is not a setting"), "{error}");
         assert!(error.contains("ui.theme"), "{error}");
@@ -460,13 +503,12 @@ mod tests {
 
     #[test]
     fn unset_removes_the_key_alone() {
-        let (_dir, path) =
-            file("channel = \"preview\"\n[ui]\ntheme = \"dark\"\ncolor = \"ansi\"\n");
+        let (_dir, path) = file("channel = \"stable\"\n[ui]\ntheme = \"dark\"\ncolor = \"ansi\"\n");
         unset(&path, "ui.theme").unwrap();
         unset(&path, "ui.theme").unwrap();
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            "channel = \"preview\"\n[ui]\ncolor = \"ansi\"\n"
+            "channel = \"stable\"\n[ui]\ncolor = \"ansi\"\n"
         );
     }
 }

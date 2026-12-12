@@ -1,5 +1,9 @@
+import contextlib
 import importlib.util
+import os
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 
 
@@ -135,6 +139,38 @@ class StoreCheckTest(unittest.TestCase):
                 "so an existing file cannot take it"
             ],
         )
+
+
+class BaselineTest(unittest.TestCase):
+    def test_a_nightly_tag_names_its_version(self):
+        self.assertEqual(check.tag_version("nightly-v0.11.2"), (0, 11, 2))
+        self.assertEqual(check.tag_version("v0.11.0"), (0, 11, 0))
+        self.assertTrue(check.under_rule("nightly-v0.11.1"))
+        self.assertFalse(check.under_rule("nightly-v0.10.9"))
+
+    def test_the_newest_release_behind_head_may_be_a_nightly(self):
+        # A machine on the nightly channel has run the nightly's migrations,
+        # so they are the ones a later build must keep.
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*args):
+                subprocess.run(
+                    ["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                     "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
+                     "-c", "core.hooksPath=/dev/null", *args],
+                    cwd=directory, check=True, capture_output=True)
+
+            schema = Path(directory, check.SCHEMA_FILE)
+            schema.parent.mkdir(parents=True)
+            git("init", "-q")
+            for tag, text in (("v0.11.0", "stable"), ("nightly-v0.11.1", "nightly")):
+                schema.write_text(text)
+                git("add", ".")
+                git("commit", "-q", "-m", tag)
+                git("tag", "-a", tag, "-m", tag)
+            schema.write_text("since")
+            git("commit", "-q", "-am", "since")
+            with contextlib.chdir(directory):
+                self.assertEqual(check.baseline([]), ("nightly-v0.11.1", "nightly"))
 
 
 if __name__ == "__main__":

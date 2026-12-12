@@ -940,6 +940,12 @@
       "why": "The phone does not change a machine's settings; it has settings of its own."
     },
     {
+      "name": "settings.nightly",
+      "shows": "A machine on nightly builds: the Nightly builds switch on, and usage counts and reports on and locked, since nightly builds send both. The terminal's focus is on Nightly builds.",
+      "clients": ["terminal", "mac"],
+      "why": "The phone does not change a machine's settings; it has settings of its own."
+    },
+    {
       "name": "report.ready",
       "shows": "Reporting a problem over a frozen copy of the screen, nothing written yet.",
       "clients": ["phone", "terminal"]

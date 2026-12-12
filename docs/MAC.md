@@ -636,13 +636,15 @@ screens are still being designed.
 
 ## Updates
 
-The app updates itself, apart from amux, which its supervisor updates. At
-launch and every hour it reads its own feed, `mac-<channel>.json` beside
-amux's `<channel>.json` under the installation's `releases_url`, for the
-installation's channel. The feed is amux's signed manifest format with one
-target, `mac-app`, naming the zipped app; the check is the installer's
-(`installer::update`), so the manifest's signature and the zip's size and
-hash are checked by the same code that checks an amux download. It looks
+The app updates itself, apart from amux, which its supervisor updates, from
+the same release. At launch and every hour it reads amux's manifest,
+`<channel>.json` under the installation's `releases_url`, for the
+installation's channel, and takes its entry
+`aarch64-apple-darwin/amux-mac`, naming the zipped app; the check is the
+installer's (`installer::update`), so the manifest's signature and the
+zip's size and hash are checked by the same code that checks an amux
+download. It ignores a staged rollout's percentage, which only gates the
+daemons. It looks
 before installing or attaching to amux, so an app that cannot reach the
 amux it finds can still fetch the version that can.
 
@@ -679,22 +681,18 @@ the test key and serves a feed on loopback.
 
 ## Releases
 
-```sh
-just mac release 0.0.2 --rehearse   # build and sign both artifacts; write, tag and upload nothing
-just mac release 0.0.2              # the same, then commit, tag mac-v0.0.2, push both (the commit to main), GitHub Release
-just mac deploy 0.0.2               # sign the stable Mac feed and publish it, with Amux.dmg
-just mac deploy 0.0.2 --channel preview
-```
-
-The app versions on its own: `MAC_VERSION` in `apps/apple/version.bzl`,
-which is also its build number, and tags `mac-v<version>`. A release builds
-on the release Mac, since the signature is made with its Developer ID
-certificate: Buck2 builds the Release app
-(`//build/platforms:macos-shipping-release`) with the shipping bridge
-automatically embedding the committed release keys (`build/release.bzl`),
-signed ad hoc, and the release signs a copy
-with Developer ID by `codesign` under the hardened runtime. That one signed
-app is packed two ways:
+The app is released with amux, under amux's version and tag
+(`just amux release`, [RELEASE](RELEASE.md#amux-and-the-mac-app)); CI's
+nightlies carry it too ([RELEASE](RELEASE.md#nightly-builds)). Buck2 builds
+the Release app (`//build/platforms:macos-shipping-release`) at version
+0.0.0, with the shipping bridge automatically embedding the committed keys
+(`build/release.bzl`), signed ad hoc. The release writes its version into a
+copy's `Info.plist`, as both `CFBundleShortVersionString` and
+`CFBundleVersion`, since no store keeps a ledger of its builds, and signs
+the copy with Developer ID by `codesign` under the hardened runtime: the
+build's cache never depends on a version, and the digest of the app as
+built tells a nightly whether it changed (`crates/xtask/src/mac.rs`). That
+one signed app is packed two ways:
 
 - `Amux-<version>.zip`: the update, which an installed app downloads
   itself. Nothing marks that download for Gatekeeper.
@@ -702,15 +700,13 @@ app is packed two ways:
   to drag it onto. It is what a browser downloads, so it is notarized and
   stapled, which covers the app inside and so the zip's copy too.
   `--no-notarize` skips that, and such a disk image needs "Open Anyway"
-  once, so a stable deploy refuses it and only preview takes it.
+  once, so a stable deploy refuses it. A nightly makes none: it reaches a
+  Mac only through an app already installed.
 
 The tag's message records both digests, and the deploy refuses a file on the
-GitHub Release that is not the one this Mac built. A deploy signs the
-channel's Mac feed over the zip with the release key and publishes it
-through the operator's publish script as `mac-<channel>.json`; a stable
-deploy publishes the disk image as `Amux.dmg` beside it, so
-`https://amux.sh/releases/Amux.dmg` is always the current one. There is no
-staged rollout for the Mac app.
+GitHub Release that is not the one that was built. A stable deploy
+publishes the disk image as `Amux.dmg` beside the manifest, so
+`https://amux.sh/releases/Amux.dmg` is always the current one.
 
 ## Not yet
 

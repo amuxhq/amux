@@ -53,7 +53,9 @@ leaves it running.
 
 ### When it ends
 
-- Its shell exits. Views keep the last screen, marked ended.
+- Its shell exits, with ⌃D or `exit`. Every view of it closes. One whose
+  shell exited before it showed a prompt, ran a command or was typed at keeps
+  its last screen, marked ended, which says what went wrong.
 - A person closes the last view of one waiting at its prompt. A view that
   only goes away (a tab switched, the phone in the background, the network
   lost, the daemon restarted) ends nothing: the three look the same at the

@@ -70,6 +70,9 @@ struct State {
     /// A frame arrived on the current call.
     connected: bool,
     exited: Option<Option<i32>>,
+    /// Its shell reached a prompt, ran a command or was typed at, so it
+    /// started as it should.
+    started: bool,
     /// The host no longer has the terminal, or will not show it.
     gone: bool,
     /// The frame applied and not yet taken by the app.
@@ -133,6 +136,7 @@ impl TerminalSession {
                 early: Some(Vec::new()),
                 connected: false,
                 exited: None,
+                started: false,
                 gone: false,
                 unacked: None,
                 size,
@@ -168,6 +172,7 @@ impl TerminalSession {
     }
 
     fn input(state: &mut State, input: TerminalInput) {
+        state.started = true;
         match &mut state.early {
             Some(early) => early.push(input),
             None => Self::send(state, terminal_client_message::Of::Input(input)),
@@ -455,12 +460,12 @@ impl TerminalSession {
 
     /// The person closed the view on purpose: the terminal ends if it waits
     /// at its prompt and no other view holds it. Answers false with no call
-    /// open to say so on.
+    /// open to say so on, unless its shell exited.
     pub fn close(&self) -> bool {
         let mut state = self.state();
         state.closing = true;
         Self::send(&state, terminal_client_message::Of::Close(true));
-        state.to_host.take().is_some()
+        state.to_host.take().is_some() || state.exited.is_some()
     }
 }
 
@@ -534,6 +539,7 @@ async fn pump(session: Weak<TerminalSession>) {
                         Some(terminal_host_message::Of::Frame(frame)) => {
                             state.unacked = Some(frame.number);
                             state.screen.apply(frame);
+                            state.started |= at_work(&state.screen.summary);
                             state.connected = true;
                             wait = Duration::from_millis(100);
                         }
@@ -679,6 +685,11 @@ fn appearance(dark: bool) -> TerminalAppearance {
     }
 }
 
+/// Whether the shell has shown a prompt or run a command.
+fn at_work(summary: &TerminalSummary) -> bool {
+    summary.state == TerminalState::Prompt as i32 || !summary.command.is_empty()
+}
+
 fn header(state: &State, id: &str) -> TerminalHeader {
     let screen = &state.screen;
     let over = state.exited.is_some() || state.gone;
@@ -705,6 +716,7 @@ fn header(state: &State, id: &str) -> TerminalHeader {
         connected: state.connected,
         exited: over,
         exit_code: state.exited.flatten(),
+        finished: state.exited.is_some() && state.started,
         keys: KeyRow::keys(screen.modes.alt_screen),
         control: if over {
             TerminalControlKey::Off

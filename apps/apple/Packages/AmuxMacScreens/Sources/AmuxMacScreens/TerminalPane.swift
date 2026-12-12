@@ -12,6 +12,8 @@ public struct TerminalPane: View {
     /// rather than came to an agent whose tools were left on it.
     @Binding var focus: Bool
     let openLink: (TerminalLink) -> Void
+    /// Closes the terminal's tab, once its shell finished.
+    let close: () -> Void
 
     @Environment(\.colorScheme) private var scheme
     @State private var size: (cols: Int, rows: Int)?
@@ -25,11 +27,12 @@ public struct TerminalPane: View {
 
     public init(
         surface: any TerminalSurface, focus: Binding<Bool> = .constant(false),
-        openLink: @escaping (TerminalLink) -> Void = { _ in }
+        openLink: @escaping (TerminalLink) -> Void = { _ in }, close: @escaping () -> Void = {}
     ) {
         self.surface = surface
         _focus = focus
         self.openLink = openLink
+        self.close = close
     }
 
     private var header: TerminalHeader? { surface.terminal?.header }
@@ -42,6 +45,7 @@ public struct TerminalPane: View {
             if let header, header.exited { exited(header) }
         }
         .onDisappear { if let opening { surface.leaveTerminal(opening) } }
+        .onChange(of: header?.finished) { _, finished in if finished == true { close() } }
         .onChange(of: header?.id) { _, id in fontSize = TerminalZoom.size(id) }
         .alert("End Terminal?", isPresented: endingShown, presenting: ending) { item in
             Button("Cancel", role: .cancel) { ending = nil }

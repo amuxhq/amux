@@ -40,7 +40,8 @@ and iPhone, rename it. Agents that share a workspace share its terminals.
 
 A terminal keeps running when you leave it. Close its tab on the Mac while
 it's waiting at its prompt and it ends; close it while a command runs and the
-command carries on, with a dot on the terminal button until it's done.
+command carries on, with a dot on the terminal button until it's done. ⌃D at
+the prompt, or `exit`, ends it and closes its tab or page.
 
 End the terminals you're done with before you switch the experiment off, or
 before you delete the last agent working in a folder of your own. Either

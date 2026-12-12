@@ -58,7 +58,7 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
 
     private var screen: TerminalScreen?
     private var metrics = TerminalGridView.metrics(12)
-    private var fontSize: CGFloat = 12
+    private var fontSize = TextSize.row.rawValue
     private var theme = TerminalTheme.dark
     private var grid: (cols: Int, rows: Int)?
     private var wantsFocus = false
@@ -582,24 +582,23 @@ private final class ActionItem: NSMenuItem {
     @objc private func act() { run() }
 }
 
-/// The terminal's text size, kept per terminal while the app runs.
-@MainActor
+/// The text size every terminal on this Mac has, remembered: it fits the
+/// person's eyes and screen, not what one shell runs.
 enum TerminalZoom {
     enum Step { case larger, smaller, reset }
 
-    static let usual: CGFloat = 12
-    private static var sizes: [String: CGFloat] = [:]
+    static let key = "terminalTextSize"
+    /// A terminal is read as the chat beside it is, not glanced at as a
+    /// snippet in it, so its lowercase stands as tall as a turn's work does
+    /// and just under the prose's.
+    static let usual = Double(TextSize.row.rawValue)
 
-    static func size(_ id: String?) -> CGFloat { id.flatMap { sizes[$0] } ?? usual }
-
-    static func stepped(_ size: CGFloat, _ step: Step, for id: String?) -> CGFloat {
-        let next = switch step {
+    static func stepped(_ size: Double, _ step: Step) -> Double {
+        switch step {
         case .larger: min(28, size + 1)
         case .smaller: max(8, size - 1)
         case .reset: usual
         }
-        if let id { sizes[id] = next }
-        return next
     }
 }
 

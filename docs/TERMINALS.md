@@ -53,7 +53,9 @@ leaves it running.
 
 ### When it ends
 
-- Its shell exits. Views keep the last screen, marked ended.
+- Its shell exits, with ⌃D or `exit`. Every view of it closes. One whose
+  shell exited before it showed a prompt, ran a command or was typed at keeps
+  its last screen, marked ended, which says what went wrong.
 - A person closes the last view of one waiting at its prompt. A view that
   only goes away (a tab switched, the phone in the background, the network
   lost, the daemon restarted) ends nothing: the three look the same at the
@@ -141,6 +143,10 @@ in every client and in what the device answers a program that asks. Every
 colour is held to a contrast of 3:1 as it is drawn, so one a program chose for
 another background stays legible. Box-drawing characters, blocks and powerline
 separators are drawn as shapes, so they meet at any size.
+
+**Text size** is one per device, remembered, and the same in every terminal:
+it fits a person's eyes and that screen, not what one shell runs, so it is
+neither kept per terminal nor sent to the other devices.
 
 ## Rejected
 

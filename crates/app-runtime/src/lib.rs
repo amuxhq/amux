@@ -419,6 +419,7 @@ impl AppRuntime {
                 repository: Repository::of_checkout(folder.checkout.as_ref(), &folder.path),
                 path: folder.path,
                 name: folder.name,
+                last_used_ms: folder.last_used_ms,
             };
             match kind {
                 wire::FolderKind::Pinned => directories.repositories.push(directory),

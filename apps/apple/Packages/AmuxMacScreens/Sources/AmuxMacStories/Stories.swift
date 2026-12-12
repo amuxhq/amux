@@ -2025,6 +2025,14 @@ public enum Stories {
                 enabled: false, applying: false),
         ])
 
+    /// On nightly builds, which keep usage counts and reports on.
+    private static var nightlySettings: MachineSettings {
+        var settings = machineSettings
+        settings.autoReports = true
+        settings.nightly = true
+        return settings
+    }
+
     /// Suspension just switched on, while amux restarts to run it.
     private static var applyingSettings: MachineSettings {
         var settings = machineSettings
@@ -2236,6 +2244,11 @@ public enum Stories {
                 state: .ready(applyingSettings), account: SettingsAccount(profile: signedIn),
                 repositories: pinnedFolders)
                 .defaultScrollAnchor(.bottom)
+        },
+        Story("settings.nightly", window: .settings) {
+            SettingsScreen(
+                state: .ready(nightlySettings), account: SettingsAccount(profile: signedIn),
+                repositories: pinnedFolders)
         },
     ]
 }

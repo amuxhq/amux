@@ -515,20 +515,21 @@ struct ChatDock: View {
         }
     }
 
-    /// A prompt of this client's waiting in the queue: sending, or, when
-    /// it may not have arrived, with Resend and Discard.
+    /// A prompt of this client's on its way to the queue, drawn as queued
+    /// already, or, when it may not have arrived, with Resend and Discard.
     private func onItsWay(_ prompt: SentPrompt, index: Int) -> some View {
         let id = "chat.underway.\(index)"
         let lost = prompt.underway == .mayNotHaveArrived
         return trayRow(
-            text: ChatWords.text(of: prompt.text), state: ChatWords.underway(prompt.underway, host: host),
+            text: ChatWords.text(of: prompt.text),
+            state: ChatWords.underway(prompt.underway, host: host) ?? String(localized: "queued"),
             warn: lost, id: id
         ) {
             if lost {
                 Icon(.circleAlert, size: 18)
                     .foregroundStyle(design.accent.color)
             } else {
-                Icon(.send, size: 17)
+                Icon(.clock, size: 18)
                     .foregroundStyle(design.inkMuted.color)
             }
         } actions: {
@@ -833,7 +834,7 @@ private struct ComposerModelChip: View {
     }
 
     /// The model in ink and its effort quieter after a space, as the Mac
-    /// says them ("Opus 5.5 high"); a permission or mode out of the usual
+    /// says them ("Opus 5.5 High"); a permission or mode out of the usual
     /// after a dot.
     private func chipWords(
         _ name: String, detail: String, unusual: [String], warns: Bool, after: Bool = false,

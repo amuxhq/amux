@@ -375,6 +375,9 @@ pub fn all() -> Vec<Story> {
         story("settings.experiment-applying", || {
             Scene::Settings(Box::new(setup::settings_applying()))
         }),
+        story("settings.nightly", || {
+            Scene::Settings(Box::new(setup::settings_nightly()))
+        }),
         // Reporting a problem.
         story("report.ready", || {
             Scene::Report(Box::new(Scene::Home(Box::new(

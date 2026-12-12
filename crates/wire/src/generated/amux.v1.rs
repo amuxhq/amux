@@ -4722,6 +4722,11 @@ pub struct Folder {
     /// The working tree the folder is in; absent outside Git.
     #[prost(message, optional, tag = "5")]
     pub checkout: ::core::option::Option<Checkout>,
+    /// When an agent was last started there, pinned or not, on the host's
+    /// clock: a new agent's setup starts on the folder used last. Absent when
+    /// none was, or when its person took the folder off the recent ones since.
+    #[prost(int64, optional, tag = "6")]
+    pub last_used_ms: ::core::option::Option<i64>,
 }
 impl ::prost::Name for Folder {
     const NAME: &'static str = "Folder";
@@ -11622,6 +11627,11 @@ pub struct Settings {
     /// those that exist, as places to start an agent.
     #[prost(string, repeated, tag = "7")]
     pub repositories: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// The supervisor follows the nightly channel, main's newest build that
+    /// passed CI, rather than stable. Nightly builds send usage counts and
+    /// reports, so while it is on, telemetry and auto_reports are too.
+    #[prost(bool, tag = "8")]
+    pub nightly: bool,
 }
 impl ::prost::Name for Settings {
     const NAME: &'static str = "Settings";
@@ -11689,6 +11699,12 @@ pub struct UpdateSettingsRequest {
     /// it has.
     #[prost(message, optional, tag = "6")]
     pub experiments: ::core::option::Option<ExperimentList>,
+    /// Follow the nightly channel, or stable. Refused (INVALID_ARGUMENT) when
+    /// the settings it leaves have nightly on and telemetry or auto_reports
+    /// off: a client turning nightly on sends both as true with it, and one
+    /// turning either off while nightly is on is refused the same way.
+    #[prost(bool, optional, tag = "7")]
+    pub nightly: ::core::option::Option<bool>,
 }
 impl ::prost::Name for UpdateSettingsRequest {
     const NAME: &'static str = "UpdateSettingsRequest";

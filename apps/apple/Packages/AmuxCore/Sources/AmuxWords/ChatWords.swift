@@ -663,11 +663,12 @@ public enum ChatWords {
         return String(localized: "queued")
     }
 
-    /// How a prompt of this client's is on its way: sending, waiting for
-    /// its host while the link is down, or perhaps never arrived.
-    public static func underway(_ underway: Underway, host: String) -> String {
+    /// What keeps a prompt of this client's on its way: its host while the
+    /// link is down, or that it perhaps never arrived. Nil while nothing
+    /// does: it reads as sent, and only trouble is worth a word.
+    public static func underway(_ underway: Underway, host: String) -> String? {
         switch underway {
-        case .sending(waiting: false): String(localized: "sending")
+        case .sending(waiting: false): nil
         case .sending(waiting: true): String(localized: "waiting for \(host)…")
         case .mayNotHaveArrived: String(localized: "may not have arrived")
         }
@@ -1174,9 +1175,15 @@ public enum ChatWords {
     public static func chip(_ controls: ControlsSummary) -> (model: String, detail: String, unusual: [String])? {
         let unusual = [controls.permission.map(permission), controls.mode.map(mode)].compactMap { $0 }
         let model = controls.model ?? ""
-        let detail = controls.effort ?? ""
+        let detail = controls.effort.map(effort) ?? ""
         if model.isEmpty && detail.isEmpty && unusual.isEmpty { return nil }
         return (model, detail, unusual)
+    }
+
+    /// An effort as a name beside the model's: "High", "XHigh". Providers
+    /// list them in lower case, with no name of their own to show.
+    public static func effort(_ value: String) -> String {
+        value == "xhigh" ? "XHigh" : value.prefix(1).uppercased() + value.dropFirst()
     }
 
     /// A permission by the name the view gives it; Codex settings no name

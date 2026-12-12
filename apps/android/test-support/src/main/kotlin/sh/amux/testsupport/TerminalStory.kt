@@ -448,6 +448,7 @@ internal object TerminalStory {
                 connected = true,
                 exited = false,
                 exitCode = null,
+                finished = false,
                 keys = shellKeys,
                 control = TerminalControlKey.OFF,
             ),

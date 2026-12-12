@@ -25,7 +25,7 @@ from your phone or with `amux new claude --prompt "what to do"`.
 The bottom edge of the box shows what the agent will start with:
 
 ```text
-+ Name │ Claude · Opus (high) · ask │ ~/source/amux │ laptop
++ Name │ Claude · Opus (High) · ask │ ~/source/amux │ laptop
 ```
 
 That's its name, which agent with its model, effort and permission, the

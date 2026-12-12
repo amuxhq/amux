@@ -8,6 +8,33 @@ import XCTest
 /// What a message with attachments is drawn as.
 @MainActor
 final class ChatRowTests: XCTestCase {
+    // MARK: - A reply
+
+    /// A reply's table grows a row at a time as it is written, in the view
+    /// that drew the rows before it.
+    func testATableStandsAsTallAsItsRowsAsTheyArrive() {
+        func table(_ rows: Int) -> [ProseBlock] {
+            func cell(_ text: String) -> [InlineRun] {
+                [InlineRun(
+                    text: text, strong: false, emphasis: false, strikethrough: false, code: false, link: nil,
+                    file: nil)]
+            }
+            return [.table(
+                alignments: [.none, .none], header: [cell("Fix"), cell("State")],
+                rows: (0..<rows).map { [cell("Fix \($0)"), cell("Landed")] })]
+        }
+        func drawn(_ view: MacProseBlockListView, _ rows: Int) -> CGFloat {
+            view.configure(blocks: table(rows), streaming: true, quiet: false, highlighting: .plain)
+            view.layoutSubtreeIfNeeded()
+            return view.preferredHeight(forWidth: 600)
+        }
+        let view = MacProseBlockListView(frame: CGRect(x: 0, y: 0, width: 600, height: 400))
+        for rows in [2, 3, 1] {
+            let fresh = MacProseBlockListView(frame: view.frame)
+            XCTAssertEqual(drawn(view, rows), drawn(fresh, rows), "\(rows) rows")
+        }
+    }
+
     // MARK: - A message
 
     func testAMessagesAttachmentsStayWhereTheyWerePut() throws {

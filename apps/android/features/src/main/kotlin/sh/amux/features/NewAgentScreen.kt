@@ -80,6 +80,7 @@ import sh.amux.wire.ByteKey
 import sh.amux.words.ChatWords
 import sh.amux.words.EMPTY_DRAFT
 import sh.amux.words.PlaceNames
+import sh.amux.words.likelyFolders
 
 /** Semantic test tags for [NewAgentScreen] and its picker / browser sheets. */
 object NewAgentTags {
@@ -203,7 +204,7 @@ data class NewAgentScreenState(
         }
 
     val likely: List<Directory>
-        get() = recent + repositories
+        get() = likelyFolders(recent, repositories)
 
     /** The chosen agent as the host lists it. */
     val chosenAgent: HostProvider?
@@ -471,7 +472,7 @@ fun NewAgentScreen(
                             }
                             if (settings.changeable.effort && settings.efforts.isNotEmpty()) {
                                 if (hasPrecedingRow) AmuxInsetHairline()
-                                val currentEffort = settings.efforts.firstOrNull { it.current }?.value ?: unnamed
+                                val currentEffort = settings.efforts.firstOrNull { it.current }?.let { ChatWords.effort(it.value) } ?: unnamed
                                 NewAgentFieldRow(
                                     label = stringResource(R.string.new_agent_effort_label),
                                     value = currentEffort,
@@ -719,7 +720,7 @@ fun NewAgentScreen(
                         options = efforts.map { effort ->
                             PickerOptionUi(
                                 value = effort.value,
-                                title = effort.value,
+                                title = ChatWords.effort(effort.value),
                                 detail = if (effort.default) defaultLabel else "",
                                 current = effort.current,
                                 warn = false,

@@ -1937,7 +1937,8 @@ async fn drawn_until(
 /// A terminal opened on a chat moves in the chat's deltas: the workspace's
 /// list shows it, its screen arrives, typing reaches its shell, and a
 /// command captured comes back as an attachment for the composer that
-/// keeps the terminal's card. Closing it on purpose at its prompt ends it.
+/// keeps the terminal's card. Closing it on purpose at its prompt ends it,
+/// and so does ⌃D.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_opens_on_a_chat_and_a_command_goes_to_the_composer() {
     use app_runtime::values::{
@@ -2050,6 +2051,39 @@ async fn a_terminal_opens_on_a_chat_and_a_command_goes_to_the_composer() {
                 .terminals
                 .as_ref()
                 .is_some_and(|list| list.terminals.is_empty())
+        },
+    )
+    .await;
+
+    // ⌃D ends a shell whatever its last command answered, and says the view
+    // closes with it.
+    let opened = chat.open_terminal(None, true, 80, 24, true).await;
+    assert_eq!(opened, TerminalOutcome::Done);
+    chat.press_terminal(TerminalKeyPress::Text {
+        text: "false\r".to_owned(),
+    });
+    drawn_until(&mut host, &chat, &mut drawn, "the failure", |drawn| {
+        drawn.header.as_ref().is_some_and(|header| {
+            header.item.state == TerminalRunState::Prompt && header.item.exit_code == Some(1)
+        })
+    })
+    .await;
+    assert!(!drawn.header.as_ref().unwrap().finished);
+    // PowerShell takes ⌃D as a character typed, and ends at `exit`.
+    let leave = if cfg!(windows) { "exit 1\r" } else { "\u{4}" };
+    chat.press_terminal(TerminalKeyPress::Text {
+        text: leave.to_owned(),
+    });
+    drawn_until(
+        &mut host,
+        &chat,
+        &mut drawn,
+        "the shell finished",
+        |drawn| {
+            drawn
+                .header
+                .as_ref()
+                .is_some_and(|header| header.finished && header.exit_code == Some(1))
         },
     )
     .await;

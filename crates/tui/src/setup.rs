@@ -68,12 +68,13 @@ pub enum Item {
     Host,
 }
 
-/// A folder a host offers to start an agent in, and whether it is one of its
-/// repositories.
+/// A folder a host offers to start an agent in, whether it is one of its
+/// repositories, and when an agent was last started there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OfferedFolder {
     pub path: String,
     pub pinned: bool,
+    pub last_used_ms: Option<i64>,
 }
 
 /// What a new agent will be.
@@ -257,7 +258,7 @@ impl Setup {
             .map(|model| model.display_name.clone())
             .unwrap_or_else(|| waiting.to_owned());
         if let Some(effort) = view.efforts.iter().find(|effort| effort.current) {
-            model.push_str(&format!(" ({})", effort.value));
+            model.push_str(&format!(" ({})", effort_name(&effort.value)));
         }
         let permission = view
             .permissions
@@ -486,13 +487,21 @@ impl Setup {
         }
     }
 
-    /// With no folder on its host yet, the first the host offers, once it
-    /// has said.
+    /// With no folder on its host yet, the one an agent was last started in
+    /// there, else the first the host offers, once it has said.
     pub fn fill_folder(&mut self) {
+        let Some((host, offered)) = &self.folders else {
+            return;
+        };
         if self.folder.is_empty()
-            && let Some((folder, _)) = self.folder_choices().into_iter().next()
+            && *host == self.host
+            && let Some(folder) = offered
+                .iter()
+                .filter(|folder| folder.last_used_ms.is_some())
+                .max_by_key(|folder| folder.last_used_ms)
+                .or(offered.first())
         {
-            self.folder = folder;
+            self.folder = folder.path.clone();
         }
     }
 
@@ -685,12 +694,24 @@ pub(crate) fn model_choices(view: &SettingsView) -> Vec<Choice> {
     newest.into_iter().chain(older).map(choice).collect()
 }
 
+/// An effort as a name beside the model's: "High", "XHigh". Providers list
+/// them in lower case, with no name of their own to show.
+pub(crate) fn effort_name(value: &str) -> String {
+    if value == "xhigh" {
+        return "XHigh".to_owned();
+    }
+    let mut rest = value.chars();
+    rest.next()
+        .map(|first| first.to_uppercase().chain(rest).collect())
+        .unwrap_or_default()
+}
+
 /// The current model's efforts.
 pub(crate) fn effort_choices(view: &SettingsView) -> Vec<Choice> {
     view.efforts
         .iter()
         .map(|effort| Choice {
-            label: effort.value.clone(),
+            label: effort_name(&effort.value),
             detail: String::new(),
             value: effort.value.clone(),
             current: effort.current,

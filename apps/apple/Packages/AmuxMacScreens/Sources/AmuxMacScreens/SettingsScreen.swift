@@ -107,6 +107,9 @@ private struct SettingsForm: View {
     let actions: SettingsActions
     @State private var name = ""
     @State private var problem: String?
+    /// Nightly builds were asked for with usage counts or reports off:
+    /// turning them on turns both on, once the person says yes.
+    @State private var confirmingNightly = false
     @FocusState private var naming: Bool
 
     var body: some View {
@@ -148,16 +151,37 @@ private struct SettingsForm: View {
                     }
                 }
 
-                SettingsGroup("Help improve amux") {
+                SettingsGroup(
+                    "Help improve amux",
+                    footer: settings.nightly
+                        ? "Nightly builds send usage counts and reports, so both stay on while you get them." : nil
+                ) {
                     SettingRow("Send usage counts", note: "Counts and choices. Never your chats, code, or file names.") {
                         Toggle("Send usage counts", isOn: change(settings.telemetry) { .with(telemetry: $0) })
+                            .disabled(settings.nightly)
+                            // Held on by nightly builds, not the person's to change.
+                            .opacity(settings.nightly ? 0.45 : 1)
                     }
                     SettingRow(
                         "Send a report automatically when something goes wrong",
                         note: "Never your chats, code, or file names."
                     ) {
                         Toggle("Send reports", isOn: change(settings.autoReports) { .with(autoReports: $0) })
+                            .disabled(settings.nightly)
+                            // Held on by nightly builds, not the person's to change.
+                            .opacity(settings.nightly ? 0.45 : 1)
                     }
+                    SettingRow("Nightly builds", note: "Newer builds every few hours, ahead of stable.") {
+                        Toggle("Nightly builds", isOn: Binding(get: { settings.nightly }, set: switchNightly))
+                    }
+                }
+                .confirmationDialog(
+                    "Turn on nightly builds?", isPresented: $confirmingNightly, titleVisibility: .visible
+                ) {
+                    Button("Turn On") { apply(settings.turningNightlyOn) }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Nightly builds send usage counts and reports automatically, so both turn on.")
                 }
 
                 SettingsGroup("Account") {
@@ -215,6 +239,16 @@ private struct SettingsForm: View {
     /// answered rather than what was asked.
     private func change(_ value: Bool, _ make: @escaping (Bool) -> SettingsChange) -> Binding<Bool> {
         Binding(get: { value }, set: { apply(make($0)) })
+    }
+
+    /// Nightly on asks first when it would turn usage counts or reports
+    /// on; off leaves them as they are.
+    private func switchNightly(_ on: Bool) {
+        if on && settings.nightlyNeedsConsent {
+            confirmingNightly = true
+        } else {
+            apply(on ? settings.turningNightlyOn : .with(nightly: false))
+        }
     }
 
     private func apply(_ change: SettingsChange) {
@@ -433,15 +467,27 @@ extension SettingsChange {
     /// A change to only the settings named.
     public static func with(
         hostName: String? = nil, startAtLogin: Bool? = nil, keepAwake: Bool? = nil,
-        telemetry: Bool? = nil, autoReports: Bool? = nil, experiments: [String]? = nil
+        telemetry: Bool? = nil, autoReports: Bool? = nil, nightly: Bool? = nil, experiments: [String]? = nil
     ) -> SettingsChange {
         SettingsChange(
             hostName: hostName, startAtLogin: startAtLogin, keepAwake: keepAwake,
-            telemetry: telemetry, autoReports: autoReports, experiments: experiments)
+            telemetry: telemetry, autoReports: autoReports, nightly: nightly, experiments: experiments)
     }
 }
 
 extension MachineSettings {
+    /// Turning nightly on would turn usage counts or reports on too, which
+    /// the person agrees to first.
+    public var nightlyNeedsConsent: Bool {
+        !nightly && !(telemetry && autoReports)
+    }
+
+    /// The change that turns nightly on: with usage counts and reports,
+    /// which nightly builds send.
+    public var turningNightlyOn: SettingsChange {
+        nightlyNeedsConsent ? .with(telemetry: true, autoReports: true, nightly: true) : .with(nightly: true)
+    }
+
     /// The names of the experiments on once `name` is switched `on`: the
     /// whole list a change sends.
     func switching(_ name: String, on: Bool) -> [String] {

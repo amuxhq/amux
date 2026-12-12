@@ -29,6 +29,6 @@
   │                                                                                                        │
   │ › 1. Yes, implement this plan                                                                          │
   │   2. No, keep planning  esc · tab to add a note                                                        │
-  ╰──────────────────────────────────────────────────────────────────── gpt-fake (medium) · custom · plan ─╯
+  ╰──────────────────────────────────────────────────────────────────── gpt-fake (Medium) · custom · plan ─╯
 
   enter choose   ctrl+a more

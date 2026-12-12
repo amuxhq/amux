@@ -349,8 +349,8 @@ async fn the_mac_app_stages_a_newer_version_only_once_it_checks_out() {
     };
     serve(
         vec![
-            ("/good/mac-stable.json".into(), app("/Amux.zip")),
-            ("/swapped/mac-stable.json".into(), app("/other.zip")),
+            ("/good/stable.json".into(), app("/Amux.zip")),
+            ("/swapped/stable.json".into(), app("/other.zip")),
             ("/Amux.zip".into(), zip.clone()),
             ("/other.zip".into(), b"PK not the app".to_vec()),
         ],

@@ -8,10 +8,13 @@ Five checks need more than that, so this writes it into build/checks/inputs/
 - `tracked`: every file the checkout tracks, or would (untracked but not
   ignored), one path a line. The docs check resolves links against it, so
   it reruns when a file is added or removed, not whenever one changes.
-- `store-baseline/`: the newest release tag behind HEAD (`ref`) and that
-  release's crates/store/src/schema.rs, which the store check compares.
-- `proto-baseline/`: the same tag and that release's proto/ tree, which the
-  protocol check compares.
+- `store-baseline/`: the newest release tag behind HEAD (`ref`), stable or
+  nightly, and that release's crates/store/src/schema.rs, which the store
+  check compares: a nightly's migrations have run on the machines that took
+  it.
+- `proto-baseline/`: the newest stable release tag behind HEAD and that
+  release's proto/ tree, which the protocol check compares: the wire is
+  promised from stable releases on.
 - `day`: today's date (UTC), which the npm audit (js/BUCK) and the fetch of
   Cargo's registry (//:cargo-registry) declare: npm's advisories and
   crates.io's yanked releases change without any file changing, so each is
@@ -103,9 +106,11 @@ def tracked() -> bytes:
     return "".join(f"{path}\n" for path in paths).encode()
 
 
-def release() -> str:
-    """The newest release tag behind HEAD, or "" in a clone without tags."""
-    return (git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*") or "").strip()
+def release(*patterns: str) -> str:
+    """The newest tag behind HEAD matching one of `patterns`, or "" in a
+    clone without one."""
+    matches = [word for pattern in patterns for word in ("--match", pattern)]
+    return (git("describe", "--tags", "--abbrev=0", *matches) or "").strip()
 
 
 def store_baseline(tag: str) -> None:
@@ -213,9 +218,8 @@ def main() -> None:
     write(OUT / "day", f"{time.strftime('%Y-%m-%d', time.gmtime())}\n".encode())
     drop_cargo_snapshots()
     advisories()
-    tag = release()
-    store_baseline(tag)
-    proto_baseline(tag)
+    store_baseline(release("v[0-9]*", "nightly-v[0-9]*"))
+    proto_baseline(release("v[0-9]*"))
 
 
 if __name__ == "__main__":

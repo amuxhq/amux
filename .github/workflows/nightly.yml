@@ -25,7 +25,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
 
-# No job keeps a Rust cache. GitHub's cache holds 10 GB for the whole
+# No job keeps a Rust cache. GitHub's cache holds 25 GB for the whole
 # repository, and the per-push jobs need it to start warm (the macOS jobs'
 # stores alone are most of it); each of these saved 270-610 MB a night to
 # save a compile that is minutes of a job that runs for hours.

@@ -1,23 +1,20 @@
-//! Signing the macOS binary of a release with Developer ID.
+//! Signing what a release runs on a Mac with Developer ID.
 //!
-//! The Release workflow builds `amux` for macOS with only the linker's ad-hoc
-//! signature, and no signing secret goes to GitHub. A deploy, run on the
-//! release Mac, signs a copy of the attested binary with the Developer ID
-//! Application certificate in the login keychain, under the hardened runtime
-//! and a secure timestamp, and the manifest names that copy. A Developer ID
-//! signature gives amux one code identity across releases, so privacy
-//! grants macOS keys to it (an agent reading Documents, say) survive
-//! updates, and macOS names amux's login item by its developer.
+//! A release signs the macOS binary and the Mac app with the Developer ID
+//! Application certificate in the keychain, under the hardened runtime and
+//! a secure timestamp: the release Mac's login keychain for a stable
+//! release, a keychain CI makes for the job from the `nightly`
+//! environment's secrets for a nightly. A Developer ID signature gives amux
+//! one code identity across releases, so privacy grants macOS keys to it
+//! (an agent reading Documents, say) survive updates, and macOS names
+//! amux's login item by its developer.
 //!
-//! The copy is not notarized: notarization only matters to a file a browser
-//! downloaded and flagged, and the install script and the supervisor
-//! download with neither.
+//! The binary is not notarized: notarization only matters to a file a
+//! browser downloaded and flagged, and the install script and the
+//! supervisor download with neither.
 //!
 //! Nothing here names the team: the certificate is chosen by its type, so
 //! moving the account to another team changes nothing in the repository.
-//! Every deploy signs afresh, since a signature's timestamp makes no two
-//! copies alike; each copy is uploaded under a name carrying its digest, so
-//! a later deploy never replaces a file an earlier manifest names.
 
 use std::path::Path;
 use std::process::Command;

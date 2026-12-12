@@ -15,11 +15,12 @@ use settings::{InstallationConfig, Updates};
 fn policy(config: &InstallationConfig) -> Result<UpdatePolicy> {
     let auto = config.updates()? == Updates::Auto;
     let manifest_url = config.manifest_url();
-    let source = node::release::feed_keys(&manifest_url).map(|keys| UpdateSource {
-        channel: config.channel_name().to_owned(),
-        manifest_url,
-        keys,
-    });
+    let source =
+        node::release::feed_keys(&manifest_url, config.channel_name()).map(|keys| UpdateSource {
+            channel: config.channel_name().to_owned(),
+            manifest_url,
+            keys,
+        });
     Ok(UpdatePolicy { auto, source })
 }
 

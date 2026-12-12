@@ -788,15 +788,18 @@ object ChatWords {
     fun queued(row: QueuedRow): String = when {
         row.steered -> "steered"
         row.fromAgent != null -> "queued from ${row.fromAgent}"
-        else -> "queued"
+        else -> QUEUED
     }
 
+    const val QUEUED: String = "queued"
+
     /**
-     * How a prompt of this client's is on its way: sending, waiting for its
-     * host while the link is down, or perhaps never arrived.
+     * What keeps a prompt of this client's on its way: its host while the
+     * link is down, or that it perhaps never arrived. Null while nothing
+     * does: it reads as sent, and only trouble is worth a word.
      */
-    fun underway(underway: Underway, host: String): String = when (underway) {
-        is Underway.Sending -> if (underway.waiting) "waiting for $host\u2026" else "sending"
+    fun underway(underway: Underway, host: String): String? = when (underway) {
+        is Underway.Sending -> if (underway.waiting) "waiting for $host\u2026" else null
         Underway.MayNotHaveArrived -> "may not have arrived"
     }
 
@@ -1271,10 +1274,17 @@ object ChatWords {
             controls.mode?.let(::mode),
         )
         val model = controls.model ?: ""
-        val detail = controls.effort ?: ""
+        val detail = controls.effort?.let(::effort) ?: ""
         if (model.isEmpty() && detail.isEmpty() && unusual.isEmpty()) return null
         return ControlsChip(model = model, detail = detail, unusual = unusual)
     }
+
+    /**
+     * An effort as a name beside the model's: "High", "XHigh". Providers list
+     * them in lower case, with no name of their own to show.
+     */
+    fun effort(value: String): String =
+        if (value == "xhigh") "XHigh" else value.replaceFirstChar { it.uppercaseChar() }
 
     /** A permission by the name the view gives it; unmatched Codex settings read Custom. */
     fun permission(choice: PermissionChoice): String =

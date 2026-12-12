@@ -91,7 +91,7 @@ class TerminalSessionTest {
         id = id, item = item(id), cols = 20u, rows = rows.toUInt(), cursor = null, title = "",
         altScreen = false, mouse = false, password = false, bracketedPaste = true, sizedHere = true,
         sizedFor = "", views = 1u, scrollback = scrollback.toULong(), connected = true, exited = false,
-        exitCode = null, keys = emptyList(), control = TerminalControlKey.OFF,
+        exitCode = null, finished = false, keys = emptyList(), control = TerminalControlKey.OFF,
     )
 
     private fun delta(header: TerminalHeader, full: Boolean, vararg lines: Pair<Int, String>, historyMoved: Boolean = false) =

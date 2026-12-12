@@ -668,7 +668,7 @@ class ChatWordsTest {
         assertEquals("queued from worker", ChatWords.queued(queued.copy(fromAgent = "worker")))
         assertEquals("may not have arrived", ChatWords.underway(Underway.MayNotHaveArrived, host = "Studio"))
         assertEquals("waiting for Studio\u2026", ChatWords.underway(Underway.Sending(waiting = true), host = "Studio"))
-        assertEquals("sending", ChatWords.underway(Underway.Sending(waiting = false), host = "Studio"))
+        assertEquals(null, ChatWords.underway(Underway.Sending(waiting = false), host = "Studio"))
     }
 
     @Test
@@ -779,7 +779,8 @@ class ChatWordsTest {
         val summary = ControlsSummary(effort = "high", mode = null, model = "Sonnet 5", permission = null)
         val chip = ChatWords.chip(summary)
         assertEquals("Sonnet 5", chip?.model)
-        assertEquals("high", chip?.detail)
+        assertEquals("High", chip?.detail)
+        assertEquals("XHigh", ChatWords.effort("xhigh"))
         assertEquals(emptyList<String>(), chip?.unusual)
 
         val unusual = summary.copy(permission = permission, mode = plan)

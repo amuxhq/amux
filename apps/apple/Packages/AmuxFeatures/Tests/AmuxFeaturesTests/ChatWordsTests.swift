@@ -494,6 +494,7 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(ChatWords.queued(steered), "steered")
         XCTAssertEqual(ChatWords.underway(.mayNotHaveArrived, host: "Studio"), "may not have arrived")
         XCTAssertEqual(ChatWords.underway(.sending(waiting: true), host: "Studio"), "waiting for Studio…")
+        XCTAssertNil(ChatWords.underway(.sending(waiting: false), host: "Studio"))
     }
 
     func testASecretAnswerIsNeverShown() {
@@ -600,7 +601,8 @@ final class ChatWordsTests: XCTestCase {
         let summary = ControlsSummary(model: "Sonnet 5", effort: "high", permission: nil, mode: nil)
         let chip = ChatWords.chip(summary)
         XCTAssertEqual(chip?.model, "Sonnet 5")
-        XCTAssertEqual(chip?.detail, "high")
+        XCTAssertEqual(chip?.detail, "High")
+        XCTAssertEqual(ChatWords.effort("xhigh"), "XHigh")
         XCTAssertEqual(chip?.unusual, [])
         var unusual = summary
         unusual.permission = permission

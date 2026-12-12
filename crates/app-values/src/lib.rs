@@ -809,6 +809,11 @@ pub struct Directory {
     /// its path.
     #[uniffi(default = None)]
     pub repository: Option<Repository>,
+    /// When an agent was last started there, a repository or not, on the
+    /// host's clock; none when none was.
+    #[serde(default)]
+    #[uniffi(default = None)]
+    pub last_used_ms: Option<i64>,
 }
 
 /// What a host offers to start an agent in: where agents ran lately and the
@@ -985,6 +990,11 @@ pub struct MachineSettings {
     /// A report is sent on its own when something goes wrong.
     #[uniffi(default = true)]
     pub auto_reports: bool,
+    /// The machine follows the nightly channel rather than stable. While
+    /// it does, `telemetry` and `auto_reports` are on and stay on: a
+    /// settings screen shows them locked.
+    #[uniffi(default = false)]
+    pub nightly: bool,
     /// The folders the machine's config pins, as absolute paths, whether
     /// or not each is there now; changed only by pinning.
     pub repositories: Vec<String>,
@@ -1019,6 +1029,7 @@ impl From<&wire::Settings> for MachineSettings {
             keep_awake: settings.keep_awake,
             telemetry: settings.telemetry,
             auto_reports: settings.auto_reports,
+            nightly: settings.nightly,
             repositories: settings.repositories.clone(),
             experiments: settings
                 .experiments
@@ -1055,6 +1066,12 @@ pub struct SettingsChange {
     #[serde(default)]
     #[uniffi(default = None)]
     pub auto_reports: Option<bool>,
+    /// Follow the nightly channel, or stable. Turning it on with usage
+    /// counts or reports off is refused, so a client turning it on sends
+    /// both as true with it.
+    #[serde(default)]
+    #[uniffi(default = None)]
+    pub nightly: Option<bool>,
     /// The names of the experiments to switch on, the whole new list;
     /// every other one the build implements is switched off.
     #[serde(default)]
@@ -1070,6 +1087,7 @@ impl From<SettingsChange> for wire::UpdateSettingsRequest {
             keep_awake: change.keep_awake,
             telemetry: change.telemetry,
             auto_reports: change.auto_reports,
+            nightly: change.nightly,
             experiments: change
                 .experiments
                 .map(|names| wire::ExperimentList { names }),

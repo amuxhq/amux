@@ -62,6 +62,7 @@ pub fn settings() -> wire::Settings {
         keep_awake: false,
         telemetry: true,
         auto_reports: false,
+        nightly: false,
         experiments: Vec::new(),
         repositories: Vec::new(),
     }
@@ -480,6 +481,7 @@ fn entry(path: &str) -> wire::Folder {
         name: path.rsplit('/').next().unwrap_or(path).to_owned(),
         kind: wire::FolderKind::History as i32,
         checkout: None,
+        last_used_ms: None,
     }
 }
 
@@ -593,9 +595,22 @@ pub fn settings_page(signed_in: bool) -> SettingsScene {
         screen: SettingsScreen::new(settings, Some(profile(signed_in)), "Mac"),
     };
     if !signed_in {
-        for _ in 0..9 {
+        for _ in 0..10 {
             scene.key(KeyCode::Down);
         }
+    }
+    scene
+}
+
+/// On nightly builds, with usage counts and reports locked on, and the
+/// focus on Nightly builds.
+pub fn settings_nightly() -> SettingsScene {
+    let mut scene = settings_page(true);
+    let mut settings = scene.screen.settings().clone();
+    settings.nightly = true;
+    scene.screen.settings_changed(settings);
+    for _ in 0..9 {
+        scene.key(KeyCode::Down);
     }
     scene
 }

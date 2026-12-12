@@ -237,8 +237,7 @@ fun Shell(
                         router = router,
                     )
                     is Route.Terminal -> TerminalRoute(
-                        agent = route.agent,
-                        asked = route.id,
+                        route = route,
                         stores = stores,
                         router = router,
                     )

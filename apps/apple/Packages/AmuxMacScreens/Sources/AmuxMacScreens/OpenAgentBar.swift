@@ -47,10 +47,9 @@ public struct AgentActions {
 }
 
 /// What the window's bars show of the open agent beyond its row: its
-/// changes, its relatives, and what can be done about it from around its
+/// relatives, and what can be done about it from around its
 /// chat.
 public struct OpenAgentBar {
-    public var changes: ChangeTotals?
     public var family: FamilyHeader?
     /// The name of the file open in the File tab; nil when none is.
     public var file: String?
@@ -66,11 +65,10 @@ public struct OpenAgentBar {
     public var actions: AgentActions
 
     public init(
-        changes: ChangeTotals? = nil, family: FamilyHeader? = nil, file: String? = nil,
+        family: FamilyHeader? = nil, file: String? = nil,
         terminals: TerminalListView? = nil, terminal: TerminalItem? = nil,
         previewDevice: String? = nil, browserTitles: [UUID: String] = [:], actions: AgentActions = AgentActions()
     ) {
-        self.changes = changes
         self.family = family
         self.file = file
         self.terminals = terminals
@@ -106,21 +104,4 @@ struct LineageItems: View {
     }
 
     private func name(_ card: FleetCard) -> String { card.name.isEmpty ? String(localized: "New agent") : card.name }
-}
-
-/// "+6 −3", or "No changes".
-struct ChangeCounts: View {
-    let changes: ChangeTotals?
-
-    var body: some View {
-        if let changes, changes.files > 0 {
-            HStack(spacing: 4) {
-                Text("+\(changes.added)").foregroundStyle(Palette.added)
-                Text("−\(changes.removed)").foregroundStyle(Palette.removed)
-            }
-            .monospacedDigit()
-        } else {
-            Text("No changes").foregroundStyle(Palette.textTertiary)
-        }
-    }
 }

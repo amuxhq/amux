@@ -15,7 +15,7 @@
      4 exec-e0f1d947-875e-4a55-998a-f05283aa7a94 Explore { verb: List, subject: "ls does-not-exist", state: Failed, result: "ls: does-not-exist: No such file or directory" } run[..exec-e0f1d947-875e-4a55-998a-f05283aa7a94 x1 recent=0] attention
      5 msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 Prose { text: [Text("Yes, it failed with exit code 1: `ls: does-not-exist: No such file or directory`.")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 15459, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
+== sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
   model  gpt-6-astra "GPT-6-Astra" efforts=[low,medium,high,xhigh,max,ultra] default=medium

@@ -14,10 +14,9 @@ use serde::{Deserialize, Serialize};
 pub use terminal::*;
 use ui_state::{AgentKey, Connection, InputState, Key, PhaseView, Refusal};
 use ui_view::{
-    AskCard, ChatAgents, ComposerView, ContextView, ControlsSummary, FleetView, HostGroup,
-    OnboardingView, Overview, PLACEHOLDER, QueuedRow, Reach, RefusedPrompt, Repository,
-    ReviewAnchor, ReviewChip, ReviewPage, ReviewView, Row, SentPrompt, SettingsView, SetupStep,
-    SignInView, Splice,
+    AskCard, ChatAgents, ComposerView, ControlsSummary, FleetView, HostGroup, OnboardingView,
+    Overview, PLACEHOLDER, QueuedRow, Reach, RefusedPrompt, Repository, ReviewAnchor, ReviewChip,
+    ReviewPage, ReviewView, Row, SentPrompt, SettingsView, SetupStep, SignInView, Splice,
 };
 use wire::{BlobRef, Platform, RouteKind};
 
@@ -250,6 +249,17 @@ pub struct LiveMoved {
     pub row: Option<ui_view::LiveRow>,
 }
 
+/// The branch an agent works on and the one its changes are counted from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct BranchView {
+    /// None on a detached head.
+    #[uniffi(default = None)]
+    pub name: Option<String>,
+    /// None when no base is known, and on the base branch itself.
+    #[uniffi(default = None)]
+    pub base: Option<String>,
+}
+
 /// Everything around a chat's rows that a screen draws at once.
 #[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
 pub struct ChatFrame {
@@ -272,8 +282,10 @@ pub struct ChatFrame {
     /// review counts it; None when nothing has.
     #[uniffi(default = None)]
     pub changes: Option<wire::ChangeTotals>,
+    /// The branch its folder is on; None outside Git, and until its host has
+    /// looked.
     #[uniffi(default = None)]
-    pub context: Option<ContextView>,
+    pub git: Option<BranchView>,
     /// Only a problem; a notice above the composer, which still sends.
     #[uniffi(default = None)]
     pub sign_in: Option<SignInView>,

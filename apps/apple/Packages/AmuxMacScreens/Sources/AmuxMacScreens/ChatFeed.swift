@@ -99,6 +99,9 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     /// once it ends, not on every frame of it.
     private var resized = false
     private var settleAfterReader = 0
+    /// A card stands beside the rows where there is room for it, so the
+    /// column makes way.
+    private var carded = false
 
     public init() {
         super.init(frame: .zero)
@@ -360,14 +363,16 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
 
     // MARK: - Placing the rows
 
-    /// The column the rows stand in: the reading width, centred, inside
-    /// the gutters.
-    private var columnWidth: CGFloat {
-        max(0, min(Metrics.reading, contentView.bounds.width - 2 * Metrics.gutter))
-    }
+    /// The column the rows stand in, the same one the composer does.
+    private var column: ChatColumn { ChatColumn(room: contentView.bounds.width, card: carded) }
+    private var columnWidth: CGFloat { column.width }
+    private var columnX: CGFloat { column.x }
 
-    private var columnX: CGFloat {
-        ((contentView.bounds.width - columnWidth) / 2).rounded(.down)
+    /// Whether the chat has a card to make room for.
+    func makeRoom(for card: Bool) {
+        guard card != carded else { return }
+        carded = card
+        if laidOut { settle() }
     }
 
     /// The view, in the stack's space.
@@ -846,6 +851,8 @@ struct ChatFeed: NSViewRepresentable {
     let chat: any ChatSurface
     let kept: ChatFeedView?
     let host: String
+    /// A card stands beside the rows.
+    let carded: Bool
     let actions: FeedActions
     @Environment(\.codeHighlighting) private var highlighting
 
@@ -892,6 +899,7 @@ struct ChatFeed: NSViewRepresentable {
         }
         feed.isHidden = false
         feed.frame = stage.bounds
+        feed.makeRoom(for: carded)
         feed.show(chat, context: FeedContext(host: host, highlighting: highlighting, actions: actions))
     }
 

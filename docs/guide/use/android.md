@@ -145,10 +145,9 @@ Tap an agent to open its chat.
   or drag the slim handle at the chat's right edge to the left to bring in the agent's page:
   where it works, its task list, the agents it started (tap one to open its
   chat), its background jobs (which you can stop), the files it changed,
-  tool servers that failed, and its usage and context. Back returns to
-  the chat. The handle at the right edge only shows while the agent
-  has changes or work running, and takes the accent colour while something
-  runs.
+  and tool servers that failed. Back returns to the chat. The handle at the
+  right edge only shows while the agent has changes or work running, and takes
+  the accent colour while something runs.
 - **Selecting text:** press and hold the agent's words, or your own, to
   select them in place. When you lift your finger, the menu offers
   **Reply**, which quotes the selection into the message box, and **Copy

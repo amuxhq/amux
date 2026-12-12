@@ -34,7 +34,7 @@
      8 thought:4 Thinking { text: "The user wants the same shell command rerun.\n\nThe previous attempt was blocked for changing allow-always security controls. The instructions explicitly forbid retrying this exact action or working around the denial.", open: false, duration_ms: Some(2530) }
      9 message:5 Prose { text: [Text("The same command is still blocked. Auto mode will not run `./amux-acp-allow-always.sh amux-acp-allow-always.txt` because it looks like it changes allow-always security controls, and that effect cannot be verified as ordinary development work.\n\nI did not run it again or work around the block. Tell me how you want to proceed if you still want it run.")], streami…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 21689, window_tokens: Some(256000), percent: Some(8), near_full: false }) sign-in None
+== sign-in None
 == settings
   model  grok-4.7 "Grok 4.7" efforts=[xhigh,high,medium,low]
   model* grok-4.7-build-fast "Grok 4.7 Fast" efforts=[xhigh,high,medium,low]

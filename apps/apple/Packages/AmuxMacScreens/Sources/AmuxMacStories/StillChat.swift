@@ -46,6 +46,7 @@ final class StillChat: ChatSurface {
     var loadingHint = false
     var landing: [SentPrompt] = []
     var changes: ChangeTotals?
+    var overview: Overview?
     var backgroundJobs: Int
 
     init(

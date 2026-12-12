@@ -54,7 +54,7 @@
      7 ask:3 Ask(Link { server: "<REDACTED_IDENTIFIER>", message: "Open the page to confirm.", url: "https://example.com/confirm", resolution: Cancelled })
      8 msg_007f767faa1544dd016ae5d790eb5c81918d0d41497201e890 Prose { text: [Text("- BLUE returned `BLUE`.\n- LINK returned `elicitation cancel`.")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 15641, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
+== sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
   model  gpt-6-astra "GPT-6-Astra" efforts=[low,medium,high,xhigh,max,ultra] default=medium

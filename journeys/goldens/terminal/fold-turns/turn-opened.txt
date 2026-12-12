@@ -1,5 +1,5 @@
 
-  tour │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk      Claude exited: exit code 1 │ 1 │ [Diff] │ [Home]
+  tour │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk          Claude exited: exit code 1 │ [Diff] │ [Home]
 
 
     How does the journal rotate its files?                                                           hh:mm

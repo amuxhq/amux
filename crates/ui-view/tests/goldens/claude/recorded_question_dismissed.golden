@@ -17,7 +17,7 @@
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1540), outcome: Stopped, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 toolu_01KMFniM4Rn45nwzvvkMu3fE [Dismissed:  skipped=0] Ask(Questions { questions: [QuestionView { header: "Color", question: "Which color do you prefer?", header_runs: ["Color"], question_runs: ["Which color do you prefer?"], multi_select: false, options: [OptionView { label: "Red", description: "Choose red.", preview: "", recommended: false, label_runs: ["Red"], description_runs: ["Choose re…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 20396, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
+== sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
   model  fable "Fable 5.1" efforts=[low,medium,high,xhigh,max]

@@ -334,7 +334,6 @@ Beside it, read from the same state:
 
 | Function | Shown | claude | codex |
 |---|---|---|---|
-| `context(state)` | Always in settings; set apart from 80% used (`CONTEXT_NEAR_FULL_PERCENT`, `near_full`) | full | full |
 | `controls(state)`: the model's name, the effort in force, a permission or mode other than the normal one | Composer facts and the settings view | full | full |
 | `sign_in(state)` | A notice above the composer when there is a problem; the composer still sends, which is how to try again | full | full |
 

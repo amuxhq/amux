@@ -41,7 +41,7 @@
      6 exec-db5cc9c3-fca1-426c-8b68-76876fb92789 FileChange { files: [FileRow { path: "<MACHINE_PATH>", change: Edited, added: 1, removed: 1, line: Some(1) }], state: Succeeded } run[..exec-db5cc9c3-fca1-426c-8b68-76876fb92789 x3 recent=0]
      7 msg_0a336f7f3f82abca016ae5d7b161bc81919809ce560e765e8f Prose { text: [Text("DONE")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 15653, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
+== sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
   model  gpt-6-astra "GPT-6-Astra" efforts=[low,medium,high,xhigh,max,ultra] default=medium

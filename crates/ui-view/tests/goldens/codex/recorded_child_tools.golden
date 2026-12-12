@@ -70,7 +70,7 @@
      5 call_138e12130f6347f5b434da1109111041 [opens=sub-06d04fa6] Subagent { description: "", continued: false, background: false, state: Succeeded, answer: "", duration_ms: None }
      7 msg_06c8235076ad9215016afa49179fd487d2a648fa6dd93df926 Prose { text: [Text("process 66980 heard child")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 16118, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
+== sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
   model  gpt-6-astra "GPT-6-Astra" efforts=[low,medium,high,xhigh,max,ultra] default=medium

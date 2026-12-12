@@ -21,7 +21,6 @@ import sh.amux.wire.BackgroundKind
 import sh.amux.wire.ChangeTotals
 import sh.amux.uiview.ChangedFile
 import sh.amux.uiview.Changes
-import sh.amux.uiview.ContextView
 import sh.amux.uiview.FileStatus
 import sh.amux.uiview.Folder
 import sh.amux.uiview.JobRow
@@ -94,12 +93,6 @@ class AgentPageTest {
                 ),
             ),
         ),
-        context = ContextView(
-            usedTokens = 168_000uL,
-            nearFull = true,
-            percent = 84uL,
-            windowTokens = 200_000uL,
-        ),
         nowMs = nowMs,
     )
 
@@ -130,9 +123,6 @@ class AgentPageTest {
         // Failed tool server
         composeRule.onNodeWithTag(AskReviewTags.overviewServer("github")).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("github needs sign-in").assertIsDisplayed()
-
-        // Context
-        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_CONTEXT).performScrollTo().assertIsDisplayed()
 
         // The changed files are listed only; the link under them opens the review.
         composeRule.onNodeWithTag(AskReviewTags.overviewFile("src/auth/token.rs"))

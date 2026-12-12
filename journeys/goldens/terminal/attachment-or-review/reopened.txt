@@ -1,5 +1,5 @@
 
-  reviewer │ main /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                    1 │ [Diff +2 −1] │ [Home]
+  reviewer │ main /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                        [Diff +2 −1] │ [Home]
 
 
 

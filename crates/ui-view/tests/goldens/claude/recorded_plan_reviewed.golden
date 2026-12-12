@@ -82,7 +82,7 @@
     17 toolu_01NeM5F3Wbf3vRM14UzZKjmu Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[..toolu_01NeM5F3Wbf3vRM14UzZKjmu x2 recent=0]
     18 msg_011CgZmQ4DTgkZi2MaKWYPFt:0 Prose { text: [Text("I changed `README.md`'s only line from `CURRENT` to `UPDATED`. Re-reading the file shows `UPDATED` on line 1 and the empty line 2 unchanged. The directory is not a git repository, so there was nothing to commit.\n\nI wrote up the plan with the reason for the change, and you approved it through ExitPlanMode. The plan is saved at `<MACHINE_PAT…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 28892, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
+== sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
   model  fable "Fable 5.1" efforts=[low,medium,high,xhigh,max]

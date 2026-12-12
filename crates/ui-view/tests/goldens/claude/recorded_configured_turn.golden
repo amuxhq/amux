@@ -14,7 +14,7 @@
      3 msg_011CgZmNJpyUdndWHoftW9Hr:0 Thinking { text: "The user is asking a straightforward factual question: what is the capital of France? This is a simple geography question that doesn't require any tools or research. The answer is Paris.\n\nThis is a direct question that doesn't require any tool calls or complex reasoning. I should just answer directly and concisely.", open: false, duration_ms:…
      4 msg_011CgZmNJpyUdndWHoftW9Hr:1 Prose { text: [Text("The capital of France is Paris.")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 23815, window_tokens: Some(200000), percent: Some(11), near_full: false }) sign-in None
+== sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
   model  fable "Fable 5.1" efforts=[low,medium,high,xhigh,max]

@@ -130,7 +130,6 @@ internal fun ChatBottomDock(
                 uploadingCount = state.uploadingCount,
                 reviewChip = state.reviewChip,
                 controls = frame?.controls,
-                context = frame?.context,
                 settingsAvailable = state.settings != null,
                 usageLimitMessage = usageLimitMessage,
                 dictationEnabled = state.dictationEnabled,

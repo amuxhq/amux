@@ -26,7 +26,7 @@
      6 thought:3 Thinking { text: "The reply will be exactly the word \"after\".", open: false, duration_ms: Some(1363) }
      7 message:4 Prose { text: [Text("after")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 21219, window_tokens: Some(256000), percent: Some(8), near_full: false }) sign-in None
+== sign-in None
 == settings
   model  grok-4.7 "Grok 4.7" efforts=[xhigh,high,medium,low]
   model* grok-4.7-build-fast "Grok 4.7 Fast" efforts=[xhigh,high,medium,low]

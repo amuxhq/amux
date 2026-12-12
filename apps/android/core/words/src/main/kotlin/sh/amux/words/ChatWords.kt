@@ -17,7 +17,6 @@ import sh.amux.uiview.ChoiceOutcome
 import sh.amux.uiview.CommandView
 import sh.amux.uiview.Changes
 import sh.amux.uistate.Composer
-import sh.amux.uiview.ContextView
 import sh.amux.uiview.ControlsSummary
 import sh.amux.uiview.Decision
 import sh.amux.uiview.DecisionView
@@ -1010,26 +1009,6 @@ object ChatWords {
 
     // Around the composer
 
-    /**
-     * `"92% context"`, while the context is near its end: said on the model
-     * pill, because it is the session's standing rather than news.
-     */
-    fun contextLeft(context: ContextView?): String? {
-        if (context == null || !context.nearFull) return null
-        val percent = context.percent ?: return null
-        return "$percent% context"
-    }
-
-    /**
-     * `"184k of 200k tokens"`, or the tokens alone where the window is not
-     * known.
-     */
-    fun contextUsed(context: ContextView): String {
-        val window = context.windowTokens
-            ?: return "${tokens(context.usedTokens.toLong())} tokens"
-        return "${tokens(context.usedTokens.toLong())} of ${tokens(window.toLong())} tokens"
-    }
-
     /** `"2 in background"`: the dock's row for what still runs after a turn. */
     fun inBackground(count: Int): String = "$count in background"
 
@@ -1289,11 +1268,10 @@ object ChatWords {
      * The model chip's words, from the controls the view sums up. Null when
      * nothing is reported.
      */
-    fun chip(controls: ControlsSummary, context: ContextView? = null): ControlsChip? {
+    fun chip(controls: ControlsSummary): ControlsChip? {
         val unusual = listOfNotNull(
             controls.permission?.let(::permission),
             controls.mode?.let(::mode),
-            contextLeft(context),
         )
         val model = controls.model ?: ""
         val detail = controls.effort?.let(::effort) ?: ""

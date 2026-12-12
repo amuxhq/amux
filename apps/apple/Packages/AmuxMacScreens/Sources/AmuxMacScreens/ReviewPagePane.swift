@@ -28,17 +28,64 @@ struct ReviewPagePane: View {
     @State private var discarding = false
     @State private var startingOver = false
     @FocusState private var focused: Bool
+    /// The file at the top of the page, which the list of files lights.
+    @State var following = FollowedFile()
+    /// The list of files has a column of its own wherever there is room for
+    /// one: the person's choice, the same in every review.
+    @AppStorage("reviewFileColumn") private var column = true
+    /// Whether the pane has room for that column.
+    @State private var roomy = false
+    /// The list floats over the code, in a pane without the room: for the
+    /// moment only, so it says nothing about the column.
+    @State private var floating = false
 
     var body: some View {
         let page = review.page
+        let files = ReviewFiles(page.rows)
+        ScrollViewReader { proxy in
+            pane(page, files: files.count > 1 ? files : nil) { go(to: $0, by: proxy) }
+                .onChange(of: page.rows.count) {
+                    // Unfolding the file gave the page the rows to bring
+                    // its head to the top.
+                    guard following.unfolding, let held = following.held else { return }
+                    following.unfolding = false
+                    following.hold(held)
+                    proxy.scrollTo(held, anchor: .top)
+                }
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= ReviewFiles.room } action: { roomy in
+            self.roomy = roomy
+            if roomy { floating = false }
+        }
+    }
+
+    private func pane(
+        _ page: ReviewPage, files: ReviewFiles?, open: @escaping @MainActor (ReviewFiles.File) -> Void
+    ) -> some View {
         VStack(spacing: 0) {
-            WindowBar(leading: 8) { bar(page) }
+            WindowBar(leading: 8) { bar(page, lists: files != nil) }
             if page.header != nil {
                 ForEach(Array(page.banners.enumerated()), id: \.offset) { _, banner in
                     BannerRow(banner: banner, act: { review.refresh() })
                 }
             }
-            content(page).frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 0) {
+                content(page).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .topTrailing) {
+                        if floating, !roomy, let files {
+                            floatingList(files) { file in
+                                floating = false
+                                open(file)
+                            }
+                        }
+                    }
+                if column, roomy, let files {
+                    Rectangle().fill(Palette.line).frame(width: 1)
+                    ReviewFileList(files: files, following: following, open: open)
+                        .frame(width: ReviewFiles.column - 1)
+                        .frame(maxHeight: .infinity)
+                }
+            }
             if let notice = review.notice {
                 Text(notice)
                     .font(.ui(.meta))
@@ -66,14 +113,48 @@ struct ReviewPagePane: View {
         }
     }
 
+    // MARK: - The files
+
+    /// Brings a file's head to the top, its changes showing.
+    private func go(to file: ReviewFiles.File, by proxy: ScrollViewProxy) {
+        following.hold(file.key)
+        if file.head.folded {
+            following.unfolding = true
+            review.toggleFile(file.head.path)
+        }
+        proxy.scrollTo(file.key, anchor: .top)
+    }
+
+    /// The list over the code, gone with a click anywhere else.
+    private func floatingList(
+        _ files: ReviewFiles, open: @escaping @MainActor (ReviewFiles.File) -> Void
+    ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+        return ZStack(alignment: .topTrailing) {
+            Color.clear.contentShape(Rectangle()).onTapGesture { floating = false }
+            ReviewFileList(files: files, following: following, open: open)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: ReviewFiles.floating)
+                .background(shape.fill(Palette.card))
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Palette.line))
+                .elevation(.floating)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(8)
+            Button("Close") { floating = false }
+                .keyboardShortcut(.cancelAction)
+                .hidden()
+        }
+    }
+
     // MARK: - The bar
 
-    @ViewBuilder private func bar(_ page: ReviewPage) -> some View {
+    @ViewBuilder private func bar(_ page: ReviewPage, lists: Bool) -> some View {
         if let header = page.header {
             ViewSwitch(header: header, show: { review.show($0) })
             Spacer(minLength: 6)
             if review.waiting > 0 { ProgressView().controlSize(.mini) }
-            if header.files > 0 { counts(header) }
+            if header.files > 0 { counts(header, lists: lists) }
             menu(header)
         } else if page.opening {
             // The tab above names the tool; nothing is open to say more.
@@ -106,17 +187,39 @@ struct ReviewPagePane: View {
         }
     }
 
-    private func counts(_ header: ReviewHeader) -> some View {
+    /// What changed, then how many files it is in, which shows or hides the
+    /// list of them where the page has more than one.
+    private func counts(_ header: ReviewHeader, lists: Bool) -> some View {
         HStack(spacing: 6) {
-            Text(ChatWords.files(Int(header.files))).foregroundStyle(Palette.textSecondary)
-            if header.added > 0 { Text("+\(header.added)").foregroundStyle(Palette.added) }
-            if header.removed > 0 { Text("−\(header.removed)").foregroundStyle(Palette.removed) }
+            HStack(spacing: 6) {
+                if header.added > 0 { Text("+\(header.added)").foregroundStyle(Palette.added) }
+                if header.removed > 0 { Text("−\(header.removed)").foregroundStyle(Palette.removed) }
+            }
+            .help(ChatWords.reviewCounts(header))
+            if lists {
+                let shown = roomy ? column : floating
+                Button {
+                    if roomy { column.toggle() } else { floating.toggle() }
+                } label: {
+                    HStack(spacing: 5) {
+                        Icon(.list, size: 14, optical: false)
+                        Text(ChatWords.files(Int(header.files)))
+                    }
+                    .foregroundStyle(shown ? Palette.text : Palette.textSecondary)
+                    .padding(.horizontal, 8)
+                    .frame(height: 26)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(HoverButtonStyle(active: shown))
+                .help(shown ? "Hide the files" : "Show the files")
+            } else {
+                Text(ChatWords.files(Int(header.files))).foregroundStyle(Palette.textSecondary)
+            }
         }
         .font(.ui(.meta))
         .monospacedDigit()
         .lineLimit(1)
         .fixedSize()
-        .help(ChatWords.reviewCounts(header))
     }
 
     private func menu(_ header: ReviewHeader) -> some View {
@@ -197,6 +300,15 @@ struct ReviewPagePane: View {
                                         review.writing = true
                                     })
                                 .id(page.rows[at].key)
+                                // The head standing at the top is its
+                                // file's, held there while its rows scroll
+                                // under it.
+                                .onGeometryChange(for: Bool.self) { head in
+                                    let frame = head.frame(in: .scrollView)
+                                    return frame.minY <= 8 && frame.maxY > 8
+                                } action: { top in
+                                    if top { following.top = page.rows[at].key }
+                                }
                             }
                         }
                     }
@@ -209,8 +321,11 @@ struct ReviewPagePane: View {
                         .onEnded { _ in finishDrag() })
             }
             .scrollPosition($position)
-            .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, geometry in
+            .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { was, geometry in
                 drawing.scroll = geometry
+                // Rows drawn for the first time change the page's height
+                // and move it under a reader who is still.
+                if was.contentSize == geometry.contentSize { following.moved() }
             }
             .focusable()
             .focused($focused)

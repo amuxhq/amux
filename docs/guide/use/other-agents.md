@@ -107,8 +107,7 @@ asks first.
 These agents tell amux less than Claude and Codex do, so their chats show
 less. A command shows its exit code where the agent reports one, and an
 edit its line numbers where the agent says where in the file it changed;
-otherwise the change is shown without them. The context meter fills only
-for an agent that reports its context, such as Grok, and the overview lists
-the tool servers an agent reports that failed or want you to sign in.
+otherwise the change is shown without them. The overview lists the tool
+servers an agent reports that failed or want you to sign in.
 When Grok's own reviewer checks a command before it runs, the step waits,
 and one the reviewer blocks shows as denied.

@@ -54,7 +54,7 @@
      5 toolu_01X8WTkZ9fKYbN6Ltm9mtS2s [opens=sub-9d12cfeb group[toolu_01AXqJ5VmMhYkEH9KTp4Zm8D x3 open]] Subagent { description: "Run sleep then echo BLUE", continued: false, background: false, state: Succeeded, answer: "The command printed `BLUE`.", duration_ms: Some(8956) }
      6 msg_011Ch5dUrhz4Z49tuK3yNtZk:0 Prose { text: [Text("RED GREEN BLUE")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 22162, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
+== sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
   model  fable "Fable 5.2" efforts=[low,medium,high,xhigh,max]

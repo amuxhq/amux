@@ -14,7 +14,7 @@
      3 thought:1 Thinking { text: "The user wants me to use a built-in tool for asking a question. I don't see a question tool in my available functions. Let me check what tools I have: bash, edit, glob, grep, read, skill, task, todowrite, webfetch, websearch, write. No question tool.\n\nThe system prompt mentions \"claude\" tools but the actual tool list doesn't include an ask-user/question tool. I…
      4 message:2 Prose { text: [Text("I don't have a built-in question-asking tool available in this session—my tools are limited to shell, file operations, search, and web access. So I can't satisfy the \"not plain chat\" part.\n\nTea or coffee?")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 12931, window_tokens: Some(200000), percent: Some(6), near_full: false }) sign-in None
+== sign-in None
 == settings
   model  opencode/beam-free "OpenCode/Beam Free" efforts=[low,high,max,default]
   model  opencode/big-pickle "OpenCode/Big Pickle" efforts=[low,high,max,default]

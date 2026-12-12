@@ -128,8 +128,8 @@ Tap an agent to open its chat.
   or swipe in from the right edge of the screen to bring in the agent's page:
   where it works, its task list, the agents it started (tap one to open its
   chat), its background jobs (which you can stop), the files it changed,
-  tool servers that failed, and its usage and context. Back, or a
-  swipe in from the left edge, returns to the chat. The handle at the right edge only shows while the agent
+  and tool servers that failed. Back, or a swipe in from the left edge,
+  returns to the chat. The handle at the right edge only shows while the agent
   has changes or work running, and takes the accent colour while something
   runs. You can drag it too.
 - **Selecting text:** press and hold the agent's words, or your own, to

@@ -54,6 +54,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
     Ellipsis("ellipsis", false),
     EllipsisVertical("ellipsis-vertical", false),
     ExternalLink("external-link", false),
+    Eye("eye", false),
     Failed("failed", true),
     File("file", false),
     FilePen("file-pen", false),
@@ -81,9 +82,11 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
     Lock("lock", false),
     LockOpen("lock-open", false),
     Mail("mail", false),
+    Maximize2("maximize-2", false),
     MessageCircleQuestion("message-circle-question", false),
     MessageSquareText("message-square-text", false),
     Mic("mic", false),
+    Minimize2("minimize-2", false),
     Moon("moon", false),
     NeedsYou("needs-you", true),
     NewAgent("new-agent", true),
@@ -180,6 +183,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
             Ellipsis -> listOf(IconOp.Stroke("M11.0 12.0A1.0 1.0 0 1 0 13.0 12.0A1.0 1.0 0 1 0 11.0 12.0Z"), IconOp.Stroke("M18.0 12.0A1.0 1.0 0 1 0 20.0 12.0A1.0 1.0 0 1 0 18.0 12.0Z"), IconOp.Stroke("M4.0 12.0A1.0 1.0 0 1 0 6.0 12.0A1.0 1.0 0 1 0 4.0 12.0Z"))
             EllipsisVertical -> listOf(IconOp.Stroke("M11.0 12.0A1.0 1.0 0 1 0 13.0 12.0A1.0 1.0 0 1 0 11.0 12.0Z"), IconOp.Stroke("M11.0 5.0A1.0 1.0 0 1 0 13.0 5.0A1.0 1.0 0 1 0 11.0 5.0Z"), IconOp.Stroke("M11.0 19.0A1.0 1.0 0 1 0 13.0 19.0A1.0 1.0 0 1 0 11.0 19.0Z"))
             ExternalLink -> listOf(IconOp.Stroke("M15 3h6v6"), IconOp.Stroke("M10 14 21 3"), IconOp.Stroke("M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"))
+            Eye -> listOf(IconOp.Stroke("M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"), IconOp.Stroke("M9.0 12.0A3.0 3.0 0 1 0 15.0 12.0A3.0 3.0 0 1 0 9.0 12.0Z"))
             Failed -> listOf(IconOp.Stroke("M3.5 12A8.5 8.5 0 1 0 20.5 12A8.5 8.5 0 1 0 3.5 12Z"), IconOp.Stroke("M12 7.75V12.25"), IconOp.Fill("M10.8 15.6A1.2 1.2 0 1 0 13.2 15.6A1.2 1.2 0 1 0 10.8 15.6Z"))
             File -> listOf(IconOp.Stroke("M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"), IconOp.Stroke("M14 2v5a1 1 0 0 0 1 1h5"))
             FilePen -> listOf(IconOp.Stroke("M12.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v9.34"), IconOp.Stroke("M14 2v5a1 1 0 0 0 1 1h5"), IconOp.Stroke("M10.378 12.622a1 1 0 0 1 3 3.003L8.36 20.637a2 2 0 0 1-.854.506l-2.867.837a.5.5 0 0 1-.62-.62l.836-2.869a2 2 0 0 1 .506-.853z"))
@@ -207,9 +211,11 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
             Lock -> listOf(IconOp.Stroke("M5.0 11.0H19.0A2.0 2.0 0 0 1 21.0 13.0V20.0A2.0 2.0 0 0 1 19.0 22.0H5.0A2.0 2.0 0 0 1 3.0 20.0V13.0A2.0 2.0 0 0 1 5.0 11.0Z"), IconOp.Stroke("M7 11V7a5 5 0 0 1 10 0v4"))
             LockOpen -> listOf(IconOp.Stroke("M5.0 11.0H19.0A2.0 2.0 0 0 1 21.0 13.0V20.0A2.0 2.0 0 0 1 19.0 22.0H5.0A2.0 2.0 0 0 1 3.0 20.0V13.0A2.0 2.0 0 0 1 5.0 11.0Z"), IconOp.Stroke("M7 11V7a5 5 0 0 1 9.9-1"))
             Mail -> listOf(IconOp.Stroke("m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"), IconOp.Stroke("M4.0 4.0H20.0A2.0 2.0 0 0 1 22.0 6.0V18.0A2.0 2.0 0 0 1 20.0 20.0H4.0A2.0 2.0 0 0 1 2.0 18.0V6.0A2.0 2.0 0 0 1 4.0 4.0Z"))
+            Maximize2 -> listOf(IconOp.Stroke("M15 3h6v6"), IconOp.Stroke("m21 3-7 7"), IconOp.Stroke("m3 21 7-7"), IconOp.Stroke("M9 21H3v-6"))
             MessageCircleQuestion -> listOf(IconOp.Stroke("M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"), IconOp.Stroke("M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5"), IconOp.Stroke("M12 17h.01"))
             MessageSquareText -> listOf(IconOp.Stroke("M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"), IconOp.Stroke("M7 11h10"), IconOp.Stroke("M7 15h6"), IconOp.Stroke("M7 7h8"))
             Mic -> listOf(IconOp.Stroke("M12 19v3"), IconOp.Stroke("M19 10v2a7 7 0 0 1-14 0v-2"), IconOp.Stroke("M12.0 2.0H12.0A3.0 3.0 0 0 1 15.0 5.0V12.0A3.0 3.0 0 0 1 12.0 15.0H12.0A3.0 3.0 0 0 1 9.0 12.0V5.0A3.0 3.0 0 0 1 12.0 2.0Z"))
+            Minimize2 -> listOf(IconOp.Stroke("m14 10 7-7"), IconOp.Stroke("M20 10h-6V4"), IconOp.Stroke("m3 21 7-7"), IconOp.Stroke("M4 14h6v6"))
             Moon -> listOf(IconOp.Stroke("M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"))
             NeedsYou -> listOf(IconOp.Stroke("M7.055 4.547L14.995 3.572A5 5 0 0 1 20.567 7.926L20.933 10.903A5 5 0 0 1 16.580 16.475L12.113 17.024L8.291 20.767L7.883 17.442A5 5 0 0 1 3.067 13.097L2.701 10.119A5 5 0 0 1 7.055 4.547Z"), IconOp.Stroke("M11.482 7.782L11.817 10.511"), IconOp.Fill("M10.980 13.536A1.2 1.2 0 1 0 13.362 13.243A1.2 1.2 0 1 0 10.980 13.536Z"))
             NewAgent -> listOf(IconOp.Stroke("M11 4.25H8.5A4.25 4.25 0 0 0 4.25 8.5V15.5A4.25 4.25 0 0 0 8.5 19.75H15.5A4.25 4.25 0 0 0 19.75 15.5V13"), IconOp.Stroke("M17.4 3.85A2.1 2.1 0 0 1 20.15 6.6L12.9 13.85L9.5 14.5L10.15 11.1Z"))

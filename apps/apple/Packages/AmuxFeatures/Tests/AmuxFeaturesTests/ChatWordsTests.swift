@@ -616,16 +616,6 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertNil(ChatWords.chip(ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil)))
     }
 
-    func testAContextNearItsEndIsSaidOnTheModelPillAndOnlyThen() {
-        let summary = ControlsSummary(model: "Sonnet 5", effort: "high", permission: nil, mode: nil)
-        let full = ContextView(usedTokens: 184_000, windowTokens: 200_000, percent: 92, nearFull: true)
-        XCTAssertEqual(ChatWords.chip(summary, context: full)?.unusual, ["92% context"])
-        var roomy = full
-        roomy.nearFull = false
-        XCTAssertEqual(ChatWords.chip(summary, context: roomy)?.unusual, [])
-        XCTAssertEqual(ChatWords.contextUsed(full), "184k of 200k tokens")
-    }
-
     /// A count of lines reads as one line or as many.
     func testLinesAreCountedInWords() {
         XCTAssertEqual(ChatWords.lines(1), "1 line")

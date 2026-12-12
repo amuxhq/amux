@@ -27,9 +27,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -66,7 +64,6 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.wire.ChangeTotals
 import sh.amux.uiview.Changes
-import sh.amux.uiview.ContextView
 import sh.amux.uiview.FileStatus
 import sh.amux.uiview.Folder
 import sh.amux.uiview.JobRow
@@ -94,7 +91,6 @@ data class ChatOverviewState(
     val overview: Overview? = null,
     val changesLoading: Boolean = false,
     val changesError: String? = null,
-    val context: ContextView? = null,
     val changeTotals: ChangeTotals? = null,
     /** The agent that started this one, and the ones it started. */
     val family: FamilyHeader? = null,
@@ -115,9 +111,8 @@ sealed interface ChatOverviewAction {
  * with the way back to the chat and the agent's name, its place, then
  * everything around the chat, each in a section of its own: its task list,
  * the agents it started (each opening its chat) and the one that started
- * it, the background jobs, the changed files, the
- * tool servers that failed, the usage windows near a limit and the context
- * near its end. A section is one more entry here.
+ * it, the background jobs, the changed files and the tool servers that
+ * failed. A section is one more entry here.
  *
  * Exposed directly so headless storybook and Robolectric tests can exercise
  * every section.
@@ -189,14 +184,6 @@ fun AgentPageContent(
 
         if (overview != null && overview.failedServers.isNotEmpty()) {
             OverviewFailedServersSection(servers = overview.failedServers)
-        }
-
-        // Context is said only while it is worth saying: near its end the
-        // agent compacts what it remembers.
-        val context = state.context
-        val left = context?.let(ChatWords::contextLeft)
-        if (context != null && left != null) {
-            OverviewContextSection(context = context, left = left)
         }
     }
     }
@@ -556,86 +543,6 @@ private fun OverviewFailedServersSection(servers: List<ServerView>) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-        }
-    }
-}
-
-/** How full the conversation's context is, in ink: it is information, not a failure. */
-@Composable
-private fun OverviewContextSection(context: ContextView, left: String) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {}
-            .testTag(AskReviewTags.OVERVIEW_CONTEXT),
-        verticalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
-    ) {
-        AmuxSectionHeader(
-            title = stringResource(R.string.overview_section_context),
-            trailing = left,
-        )
-        Text(
-            text = ChatWords.contextUsed(context),
-            style = AmuxTheme.typography.body,
-            color = AmuxTheme.colors.ink,
-            modifier = Modifier.padding(horizontal = Space.margin),
-        )
-    }
-}
-
-/**
- * Static horizontal context capacity meter: a crisp neutral bar, without
- * Material's progress indicator spinners.
- */
-@Composable
-internal fun ContextMeterBlock(
-    context: ContextView,
-    modifier: Modifier = Modifier,
-) {
-    val colors = AmuxTheme.colors
-    val fraction = ((context.percent?.toInt() ?: 0).coerceIn(0, 100)) / 100f
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Space.s),
-    ) {
-        if (context.percent != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(colors.sunken),
-            ) {
-                if (fraction > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(fraction)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(colors.inkMuted),
-                    )
-                }
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = ChatWords.contextUsed(context),
-                style = AmuxTheme.typography.detail,
-                color = colors.ink,
-                modifier = Modifier.weight(1f),
-            )
-            val percent = context.percent
-            if (percent != null) {
-                Text(
-                    text = stringResource(R.string.overview_context_percent, percent.toInt()),
-                    style = AmuxTheme.typography.monoSmall,
-                    color = colors.inkMuted,
-                )
             }
         }
     }

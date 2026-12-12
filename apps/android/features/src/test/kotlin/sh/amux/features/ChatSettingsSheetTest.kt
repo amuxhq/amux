@@ -18,7 +18,6 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.uiview.Changeability
 import sh.amux.uiview.CommandView
-import sh.amux.uiview.ContextView
 import sh.amux.uiview.EffortChoice
 import sh.amux.wire.Kind
 import sh.amux.uiview.ModeChoice
@@ -72,7 +71,6 @@ class ChatSettingsSheetTest {
                     state = ChatSettingsState(
                         settings = settings,
                         provider = "Codex",
-                        context = ContextView(usedTokens = 90_000uL, nearFull = false, percent = 45uL, windowTokens = 200_000uL),
                     ),
                     onChange = { changes += it },
                     onDismiss = {},
@@ -92,8 +90,6 @@ class ChatSettingsSheetTest {
 
         composeRule.onNodeWithTag(AskReviewTags.chatSettingsMode("plan")).performScrollTo().performClick()
         assertEquals(SettingChange.Mode("plan"), changes.last())
-
-        composeRule.onNodeWithTag(AskReviewTags.CHAT_SETTINGS_CONTEXT).performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag(AskReviewTags.chatSettingsCommand("compact")).performScrollTo().performClick()
         assertEquals("compact", selectedCommands.last().name)

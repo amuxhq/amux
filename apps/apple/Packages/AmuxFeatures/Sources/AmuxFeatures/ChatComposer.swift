@@ -745,7 +745,7 @@ struct FootCard: View {
     }
 }
 
-/// Isolated model-and-context pill leaf so `model.context` updates do not
+/// The model pill is a leaf of its own, so a settings change does not
 /// invalidate `ComposerBox` or re-measure its `TextField`.
 private struct ComposerModelChip: View {
     @Environment(\.design) private var design
@@ -766,7 +766,7 @@ private struct ComposerModelChip: View {
     }
 
     private func pillWords(_ controls: ControlsSummary) -> (model: String, detail: String, unusual: [String])? {
-        if let chip = ChatWords.chip(controls, context: model.context) { return chip }
+        if let chip = ChatWords.chip(controls) { return chip }
         guard let settings = model.settings, let name = model.frame?.provider.name,
               settings.changeable.model || settings.changeable.effort
                 || settings.changeable.mode

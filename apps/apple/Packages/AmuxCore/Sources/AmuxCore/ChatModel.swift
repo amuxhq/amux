@@ -336,11 +336,10 @@ public final class ChatModel: TerminalSurface {
     @ObservationIgnored private var cells: [String: RowCell] = [:]
     /// The full latest frame, always current for direct reads.
     @ObservationIgnored private var latestFrame: ChatFrame?
-    /// The latest frame with fast-moving streaming fields (`composer.activity`
-    /// and `context`) cleared, so views observing `frame` (headers, composers,
-    /// footers) do not invalidate on every streaming activity or token-count
-    /// tick. Views that display activity or context observe `activity` /
-    /// `context` directly.
+    /// The latest frame with its fast-moving field (`composer.activity`)
+    /// cleared, so views observing `frame` (headers, composers, footers) do
+    /// not invalidate on every step of a streaming activity. Views that
+    /// display activity observe `activity` directly.
     private var staticFrame: ChatFrame?
     public var frame: ChatFrame? {
         _ = staticFrame
@@ -348,8 +347,6 @@ public final class ChatModel: TerminalSurface {
     }
     /// What the agent is doing right now, tracked separately from `frame`.
     public private(set) var activity: Activity?
-    /// The context-window usage, tracked separately from `frame`.
-    public private(set) var context: ContextView?
     public private(set) var ask: AskCard?
     /// Interactive ask reducer draft kept on the head ask so leaving the chat
     /// and coming back loses none of it, until that ask closes.
@@ -835,10 +832,8 @@ public final class ChatModel: TerminalSurface {
             }
             self.latestFrame = frame
             if self.activity != frame.composer.activity { self.activity = frame.composer.activity }
-            if self.context != frame.context { self.context = frame.context }
             var stripped = frame
             stripped.composer.activity = nil
-            stripped.context = nil
             if self.staticFrame != stripped { self.staticFrame = stripped }
             if sentChip != nil, frame.reviewChip != sentChip { sentChip = nil }
         }

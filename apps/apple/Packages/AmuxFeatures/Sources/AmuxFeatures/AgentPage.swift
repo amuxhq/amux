@@ -7,9 +7,8 @@ import SwiftUI
 /// name and where it runs, then everything around the chat, each in a
 /// section of its own: its task list, the agents it started (each opening
 /// its chat) and the one that started it, the background jobs, the changed
-/// files by folder, the tool servers that failed,
-/// the usage windows near a limit and the context near its end. A section
-/// is one more entry in `body`.
+/// files by folder and the tool servers that failed. A section is one more
+/// entry in `body`.
 ///
 /// Opened by tapping the chat's title, from its menu, by swiping in from the
 /// screen's right edge or by dragging the grip at the chat's edge. It asks
@@ -55,9 +54,6 @@ public struct AgentPage: View {
                 if let overview, !overview.jobs.isEmpty { background(overview.jobs) }
                 changes(overview?.changes)
                 if let overview, !overview.failedServers.isEmpty { servers(overview.failedServers) }
-                if let context = model.context, let left = ChatWords.contextLeft(context) {
-                    self.context(left, context)
-                }
             }
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -379,20 +375,5 @@ public struct AgentPage: View {
                 .identified("chat.overview.server.\(server.name)", label: ChatWords.failed(server))
             }
         }
-    }
-
-    // MARK: Context
-
-    /// How full the conversation's context is, while that is worth saying:
-    /// near its end the agent compacts what it remembers.
-    private func context(_ left: String, _ context: ContextView) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHead(title: String(localized: "Context"), trailing: left)
-            Text(verbatim: ChatWords.contextUsed(context))
-                .designFont(.body, design)
-                .foregroundStyle(design.ink.color)
-        }
-        .accessibilityElement(children: .combine)
-        .identified("chat.overview.context", label: left)
     }
 }

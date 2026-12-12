@@ -1,5 +1,5 @@
 
-  site-redesign-2 │ site-redesign-2 /tmp/journey/aj-xxxxxxxx/net/desk/data/worktrees/s…  1 │ [Diff] │ [Home]
+  site-redesign-2 │ site-redesign-2 /tmp/journey/aj-xxxxxxxx/net/desk/data/worktrees/site/…  [Diff] │ [Home]
 
 
 

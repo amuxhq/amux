@@ -68,11 +68,9 @@
     <string name="overview_grip">Agent Info</string>
     <string name="overview_section_background">Background</string>
     <string name="overview_section_servers">Tool servers</string>
-    <string name="overview_section_context">Context</string>
     <string name="overview_section_changes">Changes</string>
     <string name="overview_stop">Stop</string>
     <string name="overview_stop_job_description">Stop %1$s</string>
-    <string name="overview_context_percent">%1$d%%</string>
     <string name="overview_review_changes">Review changes</string>
     <string name="overview_changes_listing">Listing the changed files…</string>
     <string name="overview_changes_failed">Could not list changed files: %1$s</string>
@@ -87,7 +85,6 @@
     <string name="chat_settings_section_model">Model</string>
     <string name="chat_settings_section_effort">Effort</string>
     <string name="chat_settings_section_mode">Mode</string>
-    <string name="chat_settings_section_context">Context</string>
     <string name="chat_settings_section_commands">Commands</string>
     <string name="chat_settings_default_effort">Default %1$s</string>
     <string name="chat_settings_reported_by_agent">Reported by the agent</string>

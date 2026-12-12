@@ -61,24 +61,30 @@ panel, repository tiles, rows, tabs, chips, cards).
   that is not this Mac. As the window narrows the repository's name goes
   first, then the host, then the branch, and the agent's name truncates
   last. Restart to Update shows as a blue pill when an update is ready. At
-  the far right is the tool window's toggle (⌥⌘I); while the tool window is
-  closed the open agent's change counts stand beside it, and open its
-  review. Each chat has its own
-  tool window: shut until it is opened there, and as it was left when the
-  person comes back. The window drags
+  the far right is the tool window's toggle (⌥⌘I), with the button that
+  gives it the whole width beside it while it is open. What the agent has
+  changed and is doing is the card's to say, not the row's. Each chat has
+  its own tool window: shut until it is opened there, and as it was left
+  when the person comes back. The window drags
   from the row's empty parts and the frame's, and a double-click there does
   what Desktop & Dock sets for a title bar (zoom, minimise or nothing).
 - **The agent's menu** is one menu wherever it shows: on the agent's name
   in the title row, on a sidebar card's right-click, and as the menu bar's
-  Agent menu. It shows the agent's folder in Finder (⌥⌘R) when the folder
-  is on this Mac, then pins, settles, renames and deletes it. Rename and Delete ask in the window,
+  Agent menu. It opens the agent's folder in the chosen editor (⌘O) and
+  shows it in Finder (⌥⌘R) when the folder is on this Mac, then pins, settles, renames and deletes it. Rename and Delete ask in the window,
   whichever menu they came from.
 - **The tool window** opens on the tools the agent has (`ToolsPage`), each
-  with what it shows: Review, with the change counts; Terminal; and Browser.
+  with what it is for: Review, Terminal and Browser.
   The last two say what they need where the agent's device offers none.
   Nothing opens until it is picked. Each tool opens in a tab, and every tab closes,
   Review's included; the file last opened from the chat and each page have
   one too.
+- **At full width** (⇧⌥⌘I, or the button beside the toggle) the tool window
+  takes the chat's room and the sidebar stays as it was. It is each chat's
+  own (`Place.toolsWide`) and ends when the tool window shuts. It never
+  hides a question: opening a chat whose agent waits on the person shows the
+  chat, and if one starts waiting meanwhile nothing moves, but the needs-you
+  mark stands beside the agent's name and brings the chat back.
 - **Its tabs** stand on the title row over the tool column, in the order
   they opened (`Place.tabs`), each as wide as its title. The + comes
   straight after the last, as in a browser, and the toggle keeps the far
@@ -92,9 +98,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   workspace's terminals, so four shells do not crowd out the other tools.
   It is called what its terminal is, turns while a command runs, and says
   the exit status of one that failed, behind another tab too. Asking for it
-  (the tools page, its tab, ⌃`, or its button on the title row while the
-  window is shut) gives it the keyboard; coming back to a chat left on it
-  does not.
+  (the tools page, its tab, a terminal on the chat's card, or ⌃`) gives it
+  the keyboard; coming back to a chat left on it does not.
 - **The rail** down the frame's left edge switches between surfaces:
   Agents and Devices today, with room for more. Its buttons are 36-point
   rounded squares; the open surface's sits on the hover fill. Its foot
@@ -225,6 +230,32 @@ panel, repository tiles, rows, tabs, chips, cards).
   rows have arrived meanwhile, as on the phone. Under the feed stands one
   thing at a time, as on the phone: an open ask in the composer's place until it is answered,
   the chat's ending once it ended, or the composer with the queue above it.
+- **The card** (`ChatCard`, `ChatCardView`) floats at the top right of the
+  chat with what would otherwise be found by asking: the branch and its
+  base, or the folder's name outside Git; what has changed, which opens the
+  review; and the agent that started this one. Under them a section shows
+  only while it has something in it: the agent's tasks; its own background
+  commands and watches, each with Stop, under any tool server that failed;
+  its subagents still going; and, below a firmer rule, the terminals and
+  previews the person opened. The agent's commands and the person's
+  terminals are kept apart because only the first are the agent's to stop.
+  Only what needs a look is marked (a subagent waiting, failed or out of
+  reach), in the fleet list's icons, and running has no mark at all. Each
+  heading folds its section, for every chat and across launches; a folded
+  heading keeps its count and its most urgent mark, and the app never folds
+  or unfolds one itself. A chat outside Git on another device has no card
+  until it has a section, or the agent that started it, to show. A subagent
+  Claude or Codex runs works in its parent's folder, so its card has that
+  folder and no changes: they are its parent's to review.
+  The card takes room from the column in order (`ChatColumn`): the column
+  stays centred while both fit, slides left, then narrows with its composer,
+  and at 560 points the card goes instead. The feed, the composer and what
+  floats over them all read that one rule.
+- **The chosen editor** (`FolderApps`) is the app the card's button, ⌘O and
+  the file pane open things in: one picked from the editors on this Mac that
+  open folders, remembered; before that the first found, or Finder. Editors
+  are found by their bundle identifiers, since any app may claim to open a
+  folder, and drawn with their own icons.
 - **A message's attachments** stay where they were put among its words, as
   the same chips the composer draws (`AttachmentChip`): a file, a page's
   comments, a sent review. A picture of 16 MB or less is drawn there itself:
@@ -318,6 +349,13 @@ panel, repository tiles, rows, tabs, chips, cards).
   tools the window takes half of a 13-inch screen. It first opens at
   1280×820, and keeps the columns' widths across launches. It is the app's
   one window: no New Window or tabs, and ⌘N reopens it when closed.
+- **The review's files** are listed beside it by folder, in the page's
+  order (`ReviewFileList`), from the button that counts them on its bar: a
+  column where the pane has 800 points or more, unless the person hid it,
+  and narrower a list over the code that closes once a file is picked or the
+  press is elsewhere. The row lit is the file being read (`FollowedFile`),
+  and stays on one the person picked until they scroll, since a short file
+  near the end cannot reach the top. A review of one file has no list.
 - **A file the agent named** has a dotted underline in the chat and opens in
   the tool window (`FilePane`), on the line it named: code numbered and
   coloured, markdown as prose (even from a link to a line) with a switch to
@@ -325,12 +363,14 @@ panel, repository tiles, rows, tabs, chips, cards).
   pictures. The name in a step that read or changed a file opens it too. The
   file is read off the agent's host when it opens and when the person asks
   for it again; nothing is kept. When the agent runs on this Mac, a button
-  opens a text file in its own app if that app edits text, and in the Mac's
+  opens a text file in the chosen editor. With none, it opens in its own app
+  if that app edits text, and in the Mac's
   text editor if not, since a script's own app may be a terminal that would
   run it; any other file is shown in Finder. Code is one text view
   (`NumberedLines` draws the numbers), so a selection runs across lines.
 - **The menu bar** carries what the window does: New Agent (⌘N); Show or
-  Hide Sidebar (⌃⌘S) and Tools (⌥⌘I), Agents (⌘1) and Devices (⌘2) in View;
+  Hide Sidebar (⌃⌘S) and Tools (⌥⌘I), Expand Tools or Show Chat (⇧⌥⌘I),
+  Agents (⌘1) and Devices (⌘2) in View;
   Find (⌘F) in Edit; Back and Forward (⌘[, ⌘]) and Next and Previous Agent
   (⌥⌘↓, ⌥⌘↑) in Go; the open agent's menu as Agent; and amux Help, which
   opens the guide at amux.sh/docs.
@@ -417,8 +457,8 @@ to a client like this (the notice says why), and an agent a person added
 gets its name, never a mark made up for it.
 
 The window is one `Place`: the surface, the agent or host open, whether the
-sidebar shows the settled agents, each chat's tool window, and the
-agents opened before and after the one in view. The storybook
+sidebar shows the settled agents, each chat's tool window and whether it
+has the whole width, and the agents opened before and after the one in view. The storybook
 puts a story anywhere by handing one in.
 
 The feed is AppKit, as the phone's is UIKit (IOS.md, "The transcript is a
@@ -625,7 +665,9 @@ agent can look at a screen while somebody works at the Mac. Each story's
 window is real but sits past the edge of every display, and the window server
 photographs it. Drawing a view into a bitmap would not do: that leaves glass
 and sidebars blank. A sheet's story is drawn alone, without a window around
-it, at one size. The window is never active, so its traffic lights are grey
+it, at one size, and so is a story with a size of its own, which shows how a
+screen is laid out at one width. A story may say where to press once it
+is drawn, for what a screen shows only then. The window is never active, so its traffic lights are grey
 and its selection muted. A capture fails when a story's window comes out empty.
 
 The stories are `Packages/AmuxMacScreens/Sources/AmuxMacStories/Stories.swift`.

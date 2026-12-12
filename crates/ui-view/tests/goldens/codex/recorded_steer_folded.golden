@@ -32,7 +32,7 @@
      8 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(3509), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })
      9 msg_0fe6f22fbb8eaa10016ae5dc493fb4819191dc2647aefa46f0 Prose { text: [Text("LATER")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 17940, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
+== sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
   model  gpt-6-astra "GPT-6-Astra" efforts=[low,medium,high,xhigh,max,ultra] default=medium

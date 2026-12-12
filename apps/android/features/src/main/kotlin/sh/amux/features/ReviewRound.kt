@@ -32,6 +32,7 @@ import sh.amux.design.Space
 import sh.amux.uiview.ReviewBanner
 import sh.amux.uiview.ReviewCommentState
 import sh.amux.uiview.ReviewPage
+import sh.amux.uiview.ReviewRow
 import sh.amux.uiview.ReviewRowOf
 import sh.amux.uiview.SentReviewRef
 import sh.amux.words.ChatWords
@@ -166,51 +167,81 @@ private fun roundInstead(page: ReviewPage?): String? {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RoundRows(page: ReviewPage) {
-    val entries = remember(page.rows) { ReviewEntries(page.rows) }
+    val sections = remember(page.rows) { ReviewSectionIndex(page.rows) }
+    val syntax = rememberReviewSyntaxStyles()
     val folded = stringResource(R.string.review_folded)
+    val addedLabel = stringResource(R.string.review_line_added)
+    val removedLabel = stringResource(R.string.review_line_removed)
     LazyColumn(
         contentPadding = PaddingValues(bottom = 96.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        entries.all.forEachIndexed { index, entry ->
-            val key = entries.keys[index]
-            when (entry) {
-                ReviewEntries.Entry.Above -> item(key = key) {
-                    if (page.banners.isNotEmpty()) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = AmuxTheme.metrics.gutter, vertical = Space.s),
-                            verticalArrangement = Arrangement.spacedBy(Space.s),
-                        ) {
-                            page.banners.forEach { ReviewBannerCard(banner = it) }
-                        }
-                    }
-                }
-                is ReviewEntries.Entry.Head -> stickyHeader(key = key) {
-                    val head = (page.rows[entry.row].of as ReviewRowOf.File).v1
-                    ReviewFileHeadRow(
-                        head = head,
-                        tally = false,
-                        modifier = Modifier.testTag(ReviewTags.ROUND_FILE),
-                    )
-                }
-                is ReviewEntries.Entry.Body -> item(key = key) {
-                    when (val of = page.rows[entry.row].of) {
-                        is ReviewRowOf.Comment -> ReviewCommentCard(
-                            comment = of.v1,
-                            modifier = Modifier
-                                .semantics(mergeDescendants = true) {
-                                    stateDescription = commentValue(of.v1, folded)
-                                }
-                                .testTag(ReviewTags.ROUND_COMMENT),
-                        )
-                        is ReviewRowOf.Line -> ReviewCodeLineRow(line = of.v1)
-                        is ReviewRowOf.Hunk -> ReviewHunkBand(hunk = of.v1)
-                        is ReviewRowOf.NoLines -> ReviewNote(text = ChatWords.reviewNoLines(of.why))
-                        is ReviewRowOf.File, is ReviewRowOf.Gap, is ReviewRowOf.Loading -> Unit
-                    }
+        item(key = ReviewSectionIndex.TOP, contentType = "above") {
+            if (page.banners.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.padding(horizontal = AmuxTheme.metrics.gutter, vertical = Space.s),
+                    verticalArrangement = Arrangement.spacedBy(Space.s),
+                ) {
+                    page.banners.forEach { ReviewBannerCard(banner = it) }
                 }
             }
         }
+        if (sections.leadingBodyCount > 0) {
+            items(
+                count = sections.leadingBodyCount,
+                key = { offset -> sections.rowKey(offset) },
+                contentType = { offset -> page.rows[offset].of::class },
+            ) { offset ->
+                RoundBodyRow(page.rows[offset], folded, syntax, addedLabel, removedLabel)
+            }
+        }
+        for (section in sections.sections) {
+            stickyHeader(key = sections.rowKey(section.headRow), contentType = "file") {
+                ReviewFileHeadRow(
+                    head = section.head,
+                    tally = false,
+                    modifier = Modifier.testTag(ReviewTags.ROUND_FILE),
+                )
+            }
+            if (section.bodyCount > 0) {
+                items(
+                    count = section.bodyCount,
+                    key = { offset -> sections.rowKey(section.bodyStartRow + offset) },
+                    contentType = { offset -> page.rows[section.bodyStartRow + offset].of::class },
+                ) { offset ->
+                    RoundBodyRow(page.rows[section.bodyStartRow + offset], folded, syntax, addedLabel, removedLabel)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoundBodyRow(
+    row: ReviewRow,
+    folded: String,
+    syntax: ReviewSyntaxStyles,
+    addedLabel: String,
+    removedLabel: String,
+) {
+    when (val of = row.of) {
+        is ReviewRowOf.Comment -> ReviewCommentCard(
+            comment = of.v1,
+            modifier = Modifier
+                .semantics(mergeDescendants = true) {
+                    stateDescription = commentValue(of.v1, folded)
+                }
+                .testTag(ReviewTags.ROUND_COMMENT),
+        )
+        is ReviewRowOf.Line -> ReviewCodeLineRow(
+            line = of.v1,
+            styles = syntax,
+            addedLabel = addedLabel,
+            removedLabel = removedLabel,
+        )
+        is ReviewRowOf.Hunk -> ReviewHunkBand(hunk = of.v1)
+        is ReviewRowOf.NoLines -> ReviewNote(text = ChatWords.reviewNoLines(of.why))
+        is ReviewRowOf.File, is ReviewRowOf.Gap, is ReviewRowOf.Loading -> Unit
     }
 }
 

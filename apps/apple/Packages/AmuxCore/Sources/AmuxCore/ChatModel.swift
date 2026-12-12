@@ -88,6 +88,9 @@ public protocol ChatSource: AnyObject, Sendable {
     func editReview(_ changes: [ReviewChange]) async -> ReviewOutcome?
     /// A choice made on the page; the next delta carries the page drawn so.
     func chooseInReview(_ choice: ReviewChoice)
+    /// Re-prioritizes host file streaming around the visible files, cancelling
+    /// any previous background stream.
+    func prioritizeReviewFiles(_ paths: [String])
     /// The page open on the chat, as handed over from now; nil with none.
     func reviewPage() -> ReviewPage?
     /// The lines a selection of the handed page's rows, from one index to
@@ -169,6 +172,7 @@ extension ChatSource {
     public func reviewContext(_ ask: ReviewContextAsk) async -> ReviewOutcome? { .unavailable }
     public func editReview(_ changes: [ReviewChange]) async -> ReviewOutcome? { .unavailable }
     public func chooseInReview(_ choice: ReviewChoice) {}
+    public func prioritizeReviewFiles(_ paths: [String]) {}
     public func reviewPage() -> ReviewPage? { nil }
     public func reviewAnchor(from: Int, to: Int) -> ReviewAnchor? { nil }
     public func closeReview() {}
@@ -554,6 +558,7 @@ public final class ChatModel: TerminalSurface {
         fill(delta.rows)
         show(delta)
         if let page = delta.review { reviewPage?.apply(page) }
+        else if let patch = delta.reviewPatch { reviewPage?.apply(patch) }
         if let list = delta.terminals { terminals = list }
         if let moved = delta.terminal { terminalMoved(moved) }
         // A row changes when an attachment it shows lands or fails.

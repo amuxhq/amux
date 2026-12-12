@@ -161,8 +161,11 @@ enum Palette {
     }
 
     static let nsContent = dynamic(light: 0xFCFCFC, dark: 0x000000)
+    static let nsCard = dynamic(light: 0xFFFFFF, dark: 0x131313)
     static let nsWell = dynamic(light: 0xEBEBED, dark: 0x1E1E1E)
     static let nsInset = dynamic(light: 0xF5F5F6, dark: 0x0A0A0A)
+    static let nsHover = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.045, 0.06))
+    static let nsPressed = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.1))
     /// A chip among words, on the composer and on the person's message.
     static let nsChip = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.07, 0.11))
     static let nsLine = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.08))

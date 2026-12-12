@@ -91,6 +91,7 @@ interface ChatSource {
 
     suspend fun openReview(baseBranch: String?, refresh: Boolean): ReviewOutcome? = ReviewOutcome.Unavailable
     suspend fun reviewFiles(paths: List<String>): ReviewOutcome? = ReviewOutcome.Unavailable
+    fun prioritizeReviewFiles(paths: List<String>) {}
     suspend fun reviewContext(ask: ReviewContextAsk): ReviewOutcome? = ReviewOutcome.Unavailable
     suspend fun editReview(changes: List<ReviewChange>): ReviewOutcome? = ReviewOutcome.Unavailable
     fun chooseInReview(choice: ReviewChoice) {}
@@ -331,6 +332,10 @@ class Chat internal constructor(
 
     override suspend fun reviewFiles(paths: List<String>): ReviewOutcome? =
         Bridge.expectReviewOutcome(ticketed { it.reviewFiles(paths = paths) }).getOrNull()
+
+    override fun prioritizeReviewFiles(paths: List<String>) {
+        withOpen(Unit) { it.prioritizeReviewFiles(paths = paths) }
+    }
 
     override suspend fun reviewContext(ask: ReviewContextAsk): ReviewOutcome? =
         Bridge.expectReviewOutcome(ticketed { it.reviewContext(ask = ask) }).getOrNull()

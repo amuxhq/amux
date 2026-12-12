@@ -139,6 +139,37 @@ impl Host {
         self.client().open(request).await.unwrap().into_inner()
     }
 
+    /// Collects every chunk of a GetFiles stream into one response, returning
+    /// the raw chunks as well so tests can inspect per-message size bounds and
+    /// streaming progress.
+    async fn get_files_chunks(
+        &self,
+        request: ReviewGetFilesRequest,
+    ) -> Result<Vec<wire::experimental::ReviewGetFilesResponse>, tonic::Status> {
+        let mut stream = self.client().get_files(request).await?.into_inner();
+        let mut chunks = Vec::new();
+        while let Some(chunk) = stream.message().await? {
+            chunks.push(chunk);
+        }
+        Ok(chunks)
+    }
+
+    /// Collects a GetFiles stream into one merged response.
+    async fn get_files_all(
+        &self,
+        request: ReviewGetFilesRequest,
+    ) -> Result<wire::experimental::ReviewGetFilesResponse, tonic::Status> {
+        let chunks = self.get_files_chunks(request).await?;
+        let mut merged = wire::experimental::ReviewGetFilesResponse::default();
+        for chunk in chunks {
+            merged.files.extend(chunk.files);
+            if !chunk.changed.is_empty() {
+                merged.changed = chunk.changed;
+            }
+        }
+        Ok(merged)
+    }
+
     /// The files `files` of `view` of the comparison `summary` hands out.
     async fn files(
         &self,
@@ -151,12 +182,7 @@ impl Host {
             files,
             ..request(agent, summary, view)
         };
-        self.client()
-            .get_files(request)
-            .await
-            .unwrap()
-            .into_inner()
-            .files
+        self.get_files_all(request).await.unwrap().files
     }
 
     async fn all(&self, agent: &SyntheticAgent, summary: &ReviewSummary) -> Vec<ReviewFileDiff> {
@@ -640,28 +666,32 @@ async fn an_answer_holds_what_fits_and_leaves_the_rest_to_ask_for_again() {
 
     let big_paths: Vec<String> = (0..12).map(|n| format!("big/{n:02}.txt")).collect();
     let asked_big: Vec<ReviewFileRequest> = big_paths.iter().map(|path| asked(path)).collect();
-    let answered = host
-        .files(&agent, &summary, ReviewView::All, asked_big)
-        .await;
-    let size: usize = answered.iter().map(prost::Message::encoded_len).sum();
-    println!("{} of 12 files, {size} bytes", answered.len());
-    assert!(!answered.is_empty() && answered.len() < 12);
-    assert!(size <= 8 << 20, "{size} bytes");
+    let chunks = host
+        .get_files_chunks(ReviewGetFilesRequest {
+            files: asked_big,
+            ..request(&agent, &summary, ReviewView::All)
+        })
+        .await
+        .unwrap();
+    assert!(
+        chunks.len() >= 2,
+        "large files stream across multiple bounded chunks"
+    );
+    for chunk in &chunks {
+        let chunk_size: usize = chunk.files.iter().map(prost::Message::encoded_len).sum();
+        assert!(
+            chunk_size <= 8 << 20,
+            "chunk exceeded 8 MiB: {chunk_size} bytes"
+        );
+    }
+    let answered: Vec<ReviewFileDiff> = chunks.into_iter().flat_map(|c| c.files).collect();
     let got: Vec<&str> = answered.iter().map(|file| file.path.as_str()).collect();
-    assert_eq!(got, big_paths[..answered.len()], "the first ones, in order");
+    assert_eq!(got, big_paths, "every big file arrives in requested order");
     assert!(
         answered
             .iter()
             .all(|file| file.hunks[0].lines.len() == 9_000)
     );
-    // The rest come when asked for again.
-    let rest: Vec<ReviewFileRequest> = big_paths[answered.len()..]
-        .iter()
-        .map(|path| asked(path))
-        .collect();
-    let later = host.files(&agent, &summary, ReviewView::All, rest).await;
-    assert!(!later.is_empty());
-    assert_eq!(later[0].path, big_paths[answered.len()]);
 
     let small: Vec<ReviewFileRequest> = (0..70)
         .map(|n| asked(&format!("small/{n:02}.txt")))
@@ -886,6 +916,495 @@ async fn what_highlighting_costs_the_host() {
     host.stop().await;
 }
 
+/// End-to-end measurement of the host + view pipeline on a large multi-language
+/// agent diff (~120 files, ~24k changed lines), or on any local git repo named
+/// by `AMUX_REVIEW_BENCH_REPO` (optional `AMUX_REVIEW_BENCH_BASE`, default
+/// `main`). Run alone in a release build:
+///
+///   scripts/buck2 run --target-platforms=root//build/platforms:macos-arm64-testing-release \
+///     //crates/node:integration -- --ignored --nocapture review_files::measure_large_review_pipeline
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a measurement: run alone in a release build"]
+async fn measure_large_review_pipeline() {
+    let install = Install::new();
+    let (work_dir, base_branch, editable_path) = match std::env::var("AMUX_REVIEW_BENCH_REPO") {
+        Ok(repo) if !repo.is_empty() => {
+            let base = std::env::var("AMUX_REVIEW_BENCH_BASE").unwrap_or_else(|_| "main".into());
+            (std::path::PathBuf::from(repo), base, None)
+        }
+        _ => {
+            let editable = seed_large_review_repo(&install.work);
+            (install.work.clone(), "main".to_owned(), Some(editable))
+        }
+    };
+
+    let agent = SyntheticAgent::new(&install, "coder", SEGMENTS);
+    let mut row = agent.row(&install);
+    row.folder = work_dir.to_string_lossy().into_owned();
+    row.lifecycle = Lifecycle::Exited as i32;
+    row.exit_cause = wire::ExitCause::Finished as i32;
+    install.store().put_agent(&row).unwrap();
+    let spec = wire::AgentSpec {
+        agent_id: agent.id.as_bytes().to_vec(),
+        kind: KIND as i32,
+        folder: row.folder.clone(),
+        name: agent.name.clone(),
+        incarnation: 1,
+        base_branch: Some(base_branch),
+        ..wire::AgentSpec::default()
+    };
+    std::fs::write(
+        agent.dir.join("spec.1"),
+        prost::Message::encode_to_vec(&spec),
+    )
+    .unwrap();
+
+    let host = Host::start(install).await;
+    let rss_start = resident_kib();
+
+    // 1. Cold Open (first snapshot + file list + flags + languages + index).
+    let t = Instant::now();
+    let summary = host.open(&agent).await;
+    let open_cold_ms = t.elapsed().as_secs_f64() * 1000.0;
+
+    // 2. Warm Open (tree unchanged: moved check + summary rebuild).
+    let t = Instant::now();
+    let warm_summary = host.open(&agent).await;
+    let open_warm_ms = t.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(warm_summary.snapshot, summary.snapshot);
+
+    // Determine open (unfolded) files exactly as ui_view does.
+    let state = ui_view::ReviewPageState::default();
+    let initial_page = ui_view::review_page(Some(&summary), &[], &[], &state);
+    let to_fetch = initial_page.to_fetch.clone();
+    let total_files = summary.files.len();
+    let total_added: u32 = summary.files.iter().map(|f| f.added).sum();
+    let total_removed: u32 = summary.files.iter().map(|f| f.removed).sum();
+
+    // 3. GetFiles in batches of 16 (cold highlight cache), plus progressive
+    //    ui_view::review_page recomposition after every batch (what app-runtime does).
+    const BATCH: usize = 16;
+    let mut fetched_cold: Vec<std::sync::Arc<ReviewFileDiff>> = Vec::with_capacity(to_fetch.len());
+    let mut composer = ui_view::ReviewPageComposer::new();
+    let _ = composer.hand_over(Some(&summary), |_| Vec::new(), &[], &state, true);
+    let mut batch_cold_ms: Vec<f64> = Vec::new();
+    let mut progressive_compose_ms: Vec<f64> = Vec::new();
+    let mut progressive_rows_handed: usize = 0;
+    let mut total_wire_bytes: usize = prost::Message::encoded_len(&summary);
+    let mut batch1_bytes: usize = 0;
+
+    let mut get_files_first_chunk_cold_ms = 0.0;
+    let all_cold_start = Instant::now();
+    for (batch_idx, chunk) in to_fetch.chunks(BATCH).enumerate() {
+        let reqs: Vec<ReviewFileRequest> = chunk.iter().map(|p| asked(p)).collect();
+        let bt = Instant::now();
+        let mut got = Vec::with_capacity(chunk.len());
+        let mut stream = host
+            .client()
+            .get_files(ReviewGetFilesRequest {
+                files: reqs,
+                ..request(&agent, &summary, ReviewView::All)
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        while let Some(msg) = stream.message().await.unwrap() {
+            if batch_idx == 0 && got.is_empty() && !msg.files.is_empty() {
+                get_files_first_chunk_cold_ms = bt.elapsed().as_secs_f64() * 1000.0;
+            }
+            got.extend(msg.files);
+        }
+        assert_eq!(got.len(), chunk.len());
+        let elapsed = bt.elapsed().as_secs_f64() * 1000.0;
+        batch_cold_ms.push(elapsed);
+        let bytes: usize = got.iter().map(prost::Message::encoded_len).sum();
+        if batch_idx == 0 {
+            batch1_bytes = bytes;
+        }
+        total_wire_bytes += bytes;
+        fetched_cold.extend(got.into_iter().map(std::sync::Arc::new));
+
+        let ct = Instant::now();
+        let composed =
+            composer.hand_over(Some(&summary), |_| fetched_cold.clone(), &[], &state, false);
+        progressive_compose_ms.push(ct.elapsed().as_secs_f64() * 1000.0);
+        progressive_rows_handed += match composed {
+            ui_view::ReviewComposed::Whole(p) => p.rows.len(),
+            ui_view::ReviewComposed::Patch(p) => p.files.iter().map(|f| f.rows.len()).sum(),
+            ui_view::ReviewComposed::Unchanged => 0,
+        };
+    }
+    let get_files_all_cold_ms = all_cold_start.elapsed().as_secs_f64() * 1000.0;
+    let get_files_batch1_cold_ms = batch_cold_ms.first().copied().unwrap_or(0.0);
+    let progressive_compose_total_ms: f64 = progressive_compose_ms.iter().sum();
+
+    // 4. GetFiles in batches of 16 (warm host highlight cache — isolates git diff + blob cost).
+    let mut batch_warm_ms: Vec<f64> = Vec::new();
+    let all_warm_start = Instant::now();
+    for chunk in to_fetch.chunks(BATCH) {
+        let reqs: Vec<ReviewFileRequest> = chunk.iter().map(|p| asked(p)).collect();
+        let bt = Instant::now();
+        let mut got = host.files(&agent, &summary, ReviewView::All, reqs).await;
+        while got.len() < chunk.len() {
+            let have: std::collections::HashSet<&str> =
+                got.iter().map(|f| f.path.as_str()).collect();
+            let rest: Vec<ReviewFileRequest> = chunk
+                .iter()
+                .filter(|p| !have.contains(p.as_str()))
+                .map(|p| asked(p))
+                .collect();
+            if rest.is_empty() {
+                break;
+            }
+            got.extend(host.files(&agent, &summary, ReviewView::All, rest).await);
+        }
+        batch_warm_ms.push(bt.elapsed().as_secs_f64() * 1000.0);
+    }
+    let get_files_all_warm_ms = all_warm_start.elapsed().as_secs_f64() * 1000.0;
+
+    // 5. Full-page single recompose (median of 5) + cached single-file fold toggle.
+    let mut recompose_samples = Vec::new();
+    let mut final_rows = 0usize;
+    let mut final_runs = 0usize;
+    for _ in 0..5 {
+        let ct = Instant::now();
+        let page = ui_view::review_page_of(Some(&summary), |_| fetched_cold.clone(), &[], &state);
+        recompose_samples.push(ct.elapsed().as_secs_f64() * 1000.0);
+        final_rows = page.rows.len();
+        final_runs = page
+            .rows
+            .iter()
+            .map(|r| match &r.of {
+                ui_view::ReviewRowOf::Line(l) => l.runs.len(),
+                _ => 0,
+            })
+            .sum();
+    }
+    recompose_samples.sort_by(f64::total_cmp);
+    let recompose_median_ms = recompose_samples[recompose_samples.len() / 2];
+
+    let mut fold_state = state.clone();
+    let mut fold_samples = Vec::new();
+    if let Some(first_file) = to_fetch.first() {
+        for _ in 0..5 {
+            fold_state.toggle_file(first_file);
+            let ct = Instant::now();
+            let _ = composer.hand_over(
+                Some(&summary),
+                |_| fetched_cold.clone(),
+                &[],
+                &fold_state,
+                false,
+            );
+            fold_samples.push(ct.elapsed().as_secs_f64() * 1000.0);
+        }
+    }
+    fold_samples.sort_by(f64::total_cmp);
+    let fold_median_ms = fold_samples
+        .get(fold_samples.len() / 2)
+        .copied()
+        .unwrap_or(0.0);
+
+    // 6. Refresh Open (1 file touched -> 2nd snapshot + drop_unkept) & Open with prior round (since_last).
+    let mut open_refresh_ms = 0.0;
+    let mut open_since_last_ms = 0.0;
+    if let Some(editable) = editable_path {
+        let full = work_dir.join(&editable);
+        let mut text = std::fs::read_to_string(&full).unwrap();
+        text.push_str("\n// bench touch 1\n");
+        std::fs::write(&full, &text).unwrap();
+
+        let t = Instant::now();
+        let refreshed = host.open(&agent).await;
+        open_refresh_ms = t.elapsed().as_secs_f64() * 1000.0;
+        assert_ne!(refreshed.snapshot, summary.snapshot);
+
+        // Close a round on `refreshed`, touch the file again, and time Open with since_last.
+        host.send(&agent, &refreshed);
+        text.push_str("// bench touch 2\n");
+        std::fs::write(&full, &text).unwrap();
+        let t = Instant::now();
+        let _since_summary = host.open(&agent).await;
+        open_since_last_ms = t.elapsed().as_secs_f64() * 1000.0;
+    }
+
+    let rss_end = resident_kib();
+    let median_f64 = |xs: &[f64]| -> f64 {
+        if xs.is_empty() {
+            return 0.0;
+        }
+        let mut s = xs.to_vec();
+        s.sort_by(f64::total_cmp);
+        s[s.len() / 2]
+    };
+    let max_f64 = |xs: &[f64]| -> f64 { xs.iter().copied().fold(0.0_f64, f64::max) };
+
+    let report = format!(
+        "\n### Review Pipeline Benchmark (Rust host + ui-view)\n\n\
+         - **Workload**: {total_files} changed files ({open_files} open / to_fetch), +{total_added} / -{total_removed} lines ({changed} changed)\n\
+         - **Composed page**: {final_rows} rows, {final_runs} compact ReviewRuns\n\
+         - **Progressive rows handed across {batches} batches**: {progressive_rows_handed} cumulative rows\n\
+         - **Wire size**: batch 1 = {:.1} KiB, total = {:.2} MiB\n\
+         - **RSS**: {:.1} MiB -> {:.1} MiB (+{:.1} MiB)\n\n\
+         | Metric | Value |\n\
+         | --- | ---: |\n\
+         | `Open` cold (first snapshot + summary) | {open_cold_ms:.1} ms |\n\
+         | `Open` warm (unchanged tree) | {open_warm_ms:.1} ms |\n\
+         | `Open` refresh (1 file edited + drop_unkept) | {open_refresh_ms:.1} ms |\n\
+         | `Open` with prior round (`since_last` 3x diff) | {open_since_last_ms:.1} ms |\n\
+         | `GetFiles` first chunk (cold) | {get_files_first_chunk_cold_ms:.1} ms |\n\
+         | `GetFiles` batch 1 (16 files, cold) | {get_files_batch1_cold_ms:.1} ms |\n\
+         | `GetFiles` all open files (cold, {batches} batches) | {get_files_all_cold_ms:.1} ms (med {:.1}, max {:.1}) |\n\
+         | `GetFiles` all open files (warm highlight cache) | {get_files_all_warm_ms:.1} ms (med {:.1}, max {:.1}) |\n\
+         | `review_page` progressive recompose (sum of {batches} batches) | {progressive_compose_total_ms:.1} ms |\n\
+         | `review_page` single full recompose (median of 5) | {recompose_median_ms:.1} ms |\n\
+         | `ReviewPageComposer` single file fold (median of 5) | {fold_median_ms:.3} ms |\n",
+        batch1_bytes as f64 / 1024.0,
+        total_wire_bytes as f64 / (1024.0 * 1024.0),
+        rss_start as f64 / 1024.0,
+        rss_end as f64 / 1024.0,
+        (rss_end.saturating_sub(rss_start)) as f64 / 1024.0,
+        median_f64(&batch_cold_ms),
+        max_f64(&batch_cold_ms),
+        median_f64(&batch_warm_ms),
+        max_f64(&batch_warm_ms),
+        open_files = to_fetch.len(),
+        changed = total_added + total_removed,
+        batches = batch_cold_ms.len(),
+    );
+    println!("{report}");
+    if let Ok(out) = std::env::var("AMUX_REVIEW_BENCH_OUT") {
+        if let Some(parent) = Path::new(&out).parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(&out, &report).unwrap();
+    }
+    host.stop().await;
+}
+
+/// Deterministic ~120-file, ~24k-changed-line multi-language git repository on
+/// `feature` diverged from `main`: modified Rust/Swift/TS/Python files with
+/// spread-out hunks and word edits, newly created files, renamed files, deleted
+/// files, a lockfile, `@generated` files, a vendored file, and a binary file.
+/// Returns the path of one modified Rust file suitable for follow-up edits.
+fn seed_large_review_repo(work: &Path) -> String {
+    let rust_file = |idx: usize, blocks: usize, edited: bool| -> String {
+        let mut s = String::with_capacity(blocks * 160);
+        s.push_str(&format!(
+            "//! Module m{idx:03} for review benchmarking.\n\n"
+        ));
+        for b in 0..blocks {
+            let hit = edited && b % 8 == 3;
+            let val = if hit { b * 3 + 7 } else { b * 2 + 1 };
+            let name = if hit { "compute_fast" } else { "compute_value" };
+            s.push_str(&format!(
+                "pub struct Worker{idx}_{b} {{\n    pub count: usize,\n    pub label: &'static str,\n}}\n\
+                 impl Worker{idx}_{b} {{\n    pub fn {name}(&self, input: usize) -> usize {{\n        let base = self.count + input;\n        base.saturating_add({val})\n    }}\n}}\n"
+            ));
+            if hit {
+                s.push_str(&format!(
+                    "    // Extra explanation line added by agent in block {b} of file {idx}.\n\
+                     pub fn helper_{idx}_{b}(x: usize) -> usize {{ x.wrapping_mul(31).wrapping_add({b}) }}\n"
+                ));
+            }
+        }
+        s
+    };
+    let swift_file = |idx: usize, blocks: usize, edited: bool| -> String {
+        let mut s = String::with_capacity(blocks * 140);
+        s.push_str("import Foundation\n\n");
+        for b in 0..blocks {
+            let hit = edited && b % 7 == 2;
+            let fn_name = if hit { "renderFast" } else { "renderRow" };
+            s.push_str(&format!(
+                "public struct Panel{idx}_{b}: Sendable {{\n    public let id: Int = {b}\n    public func {fn_name}(offset: Int) -> Int {{\n        return id + offset + {}\n    }}\n}}\n",
+                if hit { 42 } else { 1 }
+            ));
+        }
+        s
+    };
+    let ts_file = |idx: usize, blocks: usize, edited: bool| -> String {
+        let mut s = String::with_capacity(blocks * 120);
+        for b in 0..blocks {
+            let hit = edited && b % 6 == 1;
+            let op = if hit {
+                "normalizeRecord"
+            } else {
+                "formatRecord"
+            };
+            s.push_str(&format!(
+                "export function {op}_{idx}_{b}(value: number, tag: string): string {{\n  const scaled = value * {};\n  return `${{tag}}:${{scaled}}`;\n}}\n",
+                if hit { 10 } else { 2 }
+            ));
+        }
+        s
+    };
+    let py_file = |idx: usize, blocks: usize, edited: bool| -> String {
+        let mut s = String::with_capacity(blocks * 110);
+        for b in 0..blocks {
+            let hit = edited && b % 6 == 2;
+            let k = if hit { "scaled_total" } else { "raw_total" };
+            s.push_str(&format!(
+                "def step_{idx}_{b}(items: list[int]) -> int:\n    {k} = sum(items) + {b}\n    return {k}\n\n"
+            ));
+        }
+        s
+    };
+
+    // Base commit (`main`).
+    let mut base: Vec<(String, String)> = Vec::new();
+    for i in 0..50 {
+        base.push((
+            format!("crates/core/src/mod_{i:02}.rs"),
+            rust_file(i, 45, false),
+        ));
+    }
+    for i in 0..15 {
+        base.push((
+            format!("apps/apple/Sources/View_{i:02}.swift"),
+            swift_file(i, 45, false),
+        ));
+    }
+    for i in 0..10 {
+        base.push((format!("js/web/src/comp_{i:02}.ts"), ts_file(i, 50, false)));
+    }
+    for i in 0..5 {
+        base.push((format!("scripts/tool_{i:02}.py"), py_file(i, 50, false)));
+    }
+    for i in 0..5 {
+        base.push((
+            format!("crates/legacy/src/old_{i:02}.rs"),
+            rust_file(200 + i, 25, false),
+        ));
+    }
+    for i in 0..5 {
+        base.push((
+            format!("crates/rename/src/before_{i:02}.rs"),
+            rust_file(300 + i, 30, false),
+        ));
+    }
+    base.push((
+        "Cargo.lock".to_owned(),
+        (0..400)
+            .map(|n| format!("[[package]]\nname = \"dep-{n}\"\nversion = \"1.0.0\"\n"))
+            .collect(),
+    ));
+    for i in 0..2 {
+        let mut g = "// @generated by codegen — DO NOT EDIT\n".to_owned();
+        for n in 0..300 {
+            g.push_str(&format!("pub const GEN_{i}_{n}: u32 = {n};\n"));
+        }
+        base.push((format!("crates/gen/src/gen_{i}.rs"), g));
+    }
+    base.push((
+        "vendor/third_party.js".to_owned(),
+        (0..300).map(|n| format!("var v{n} = {n};\n")).collect(),
+    ));
+
+    let base_refs: Vec<(&str, &str)> = base.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
+    repository(work, &base_refs);
+
+    // Feature branch edits (committed + uncommitted mix).
+    let mut edited: Vec<(String, String)> = Vec::new();
+    for i in 0..50 {
+        edited.push((
+            format!("crates/core/src/mod_{i:02}.rs"),
+            rust_file(i, 45, true),
+        ));
+    }
+    for i in 0..15 {
+        edited.push((
+            format!("apps/apple/Sources/View_{i:02}.swift"),
+            swift_file(i, 45, true),
+        ));
+    }
+    for i in 0..10 {
+        edited.push((format!("js/web/src/comp_{i:02}.ts"), ts_file(i, 50, true)));
+    }
+    for i in 0..5 {
+        edited.push((format!("scripts/tool_{i:02}.py"), py_file(i, 50, true)));
+    }
+    // 25 newly created files (~10,000+ added lines).
+    for i in 0..15 {
+        edited.push((
+            format!("crates/feature/src/new_{i:02}.rs"),
+            rust_file(400 + i, 45, false),
+        ));
+    }
+    for i in 0..5 {
+        edited.push((
+            format!("apps/apple/Sources/NewView_{i:02}.swift"),
+            swift_file(400 + i, 50, false),
+        ));
+    }
+    for i in 0..5 {
+        edited.push((
+            format!("js/web/src/new_comp_{i:02}.ts"),
+            ts_file(400 + i, 60, false),
+        ));
+    }
+    // 5 renamed + slightly modified files.
+    for i in 0..5 {
+        let old = work.join(format!("crates/rename/src/before_{i:02}.rs"));
+        let _ = std::fs::remove_file(old);
+        edited.push((
+            format!("crates/rename/src/after_{i:02}.rs"),
+            rust_file(300 + i, 30, true),
+        ));
+    }
+    // 5 deleted files.
+    for i in 0..5 {
+        let old = work.join(format!("crates/legacy/src/old_{i:02}.rs"));
+        let _ = std::fs::remove_file(old);
+    }
+    // Noisy/folded files updated.
+    edited.push((
+        "Cargo.lock".to_owned(),
+        (0..420)
+            .map(|n| format!("[[package]]\nname = \"dep-{n}\"\nversion = \"1.0.1\"\n"))
+            .collect(),
+    ));
+    for i in 0..2 {
+        let mut g = "// @generated by codegen — DO NOT EDIT\n".to_owned();
+        for n in 0..320 {
+            g.push_str(&format!("pub const GEN_{i}_{n}: u32 = {};\n", n + 1));
+        }
+        edited.push((format!("crates/gen/src/gen_{i}.rs"), g));
+    }
+    edited.push((
+        "vendor/third_party.js".to_owned(),
+        (0..310)
+            .map(|n| format!("var v{n} = {};\n", n + 1))
+            .collect(),
+    ));
+
+    let edited_refs: Vec<(&str, &str)> = edited
+        .iter()
+        .map(|(p, c)| (p.as_str(), c.as_str()))
+        .collect();
+    write(work, &edited_refs);
+    // Add one binary file.
+    let bin = work.join("assets/preview.png");
+    std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    std::fs::write(&bin, [0x89, b'P', b'N', b'G', 0, 0, 1, 2, 3, 4]).unwrap();
+
+    // Commit half on `feature` and leave the rest uncommitted, like a working agent.
+    git(
+        work,
+        &[
+            "add",
+            "crates/core",
+            "crates/legacy",
+            "crates/rename",
+            "Cargo.lock",
+            "crates/gen",
+        ],
+    );
+    git(work, &["commit", "-q", "-m", "agent checkpoint"]);
+
+    "crates/core/src/mod_00.rs".to_owned()
+}
+
 /// This process's resident size, as `ps` reports it.
 fn resident_kib() -> u64 {
     let output = Command::new("ps")
@@ -1011,14 +1530,12 @@ async fn get_files_reads_the_comparison_it_names_and_lists_its_files() {
 
     // The listing is the summary's own list of all changes.
     let listing = host
-        .client()
-        .get_files(ReviewGetFilesRequest {
+        .get_files_all(ReviewGetFilesRequest {
             list: true,
             ..request(&agent, &second, ReviewView::All)
         })
         .await
-        .unwrap()
-        .into_inner();
+        .unwrap();
     assert!(
         listing.files.is_empty(),
         "no files asked for, only the list"
@@ -1027,15 +1544,13 @@ async fn get_files_reads_the_comparison_it_names_and_lists_its_files() {
 
     // Since the last round: new.txt and notes.txt, counted as shown.
     let since = host
-        .client()
-        .get_files(ReviewGetFilesRequest {
+        .get_files_all(ReviewGetFilesRequest {
             list: true,
             files: vec![asked("notes.txt")],
             ..request(&agent, &second, ReviewView::SinceLast)
         })
         .await
-        .unwrap()
-        .into_inner();
+        .unwrap();
     let listed: Vec<(&str, u32, u32)> = since
         .changed
         .iter()
@@ -1056,8 +1571,7 @@ async fn get_files_reads_the_comparison_it_names_and_lists_its_files() {
     // The first round's whole diff: its base to its snapshot.
     let round = &second.rounds[0];
     let whole = host
-        .client()
-        .get_files(ReviewGetFilesRequest {
+        .get_files_all(ReviewGetFilesRequest {
             agent_id: agent.id.as_bytes().to_vec(),
             from: round.base_commit.clone(),
             snapshot: round.snapshot.clone(),
@@ -1067,8 +1581,7 @@ async fn get_files_reads_the_comparison_it_names_and_lists_its_files() {
             ..ReviewGetFilesRequest::default()
         })
         .await
-        .unwrap()
-        .into_inner();
+        .unwrap();
     let paths: Vec<&str> = whole
         .changed
         .iter()
@@ -1153,15 +1666,13 @@ async fn an_undo_since_the_last_round_is_counted_and_shown_since_it() {
     );
 
     let since = host
-        .client()
-        .get_files(ReviewGetFilesRequest {
+        .get_files_all(ReviewGetFilesRequest {
             list: true,
             files: vec![asked("notes.txt"), asked("made.txt")],
             ..request(&agent, &undone, ReviewView::SinceLast)
         })
         .await
-        .unwrap()
-        .into_inner();
+        .unwrap();
     let listed: Vec<(&str, u32, u32)> = since
         .changed
         .iter()
@@ -1262,14 +1773,7 @@ async fn a_comparison_handed_out_answers_the_same_after_the_base_is_picked_again
             files: vec![asked("notes.txt")],
             ..request(&agent, summary, view)
         };
-        let client = host.client();
-        async move {
-            let mut client = client;
-            client
-                .get_files(request)
-                .await
-                .map(|answer| answer.into_inner())
-        }
+        async { host.get_files_all(request).await }
     };
     let all = read(&second, ReviewView::All).await.unwrap();
     let since = read(&second, ReviewView::SinceLast).await.unwrap();

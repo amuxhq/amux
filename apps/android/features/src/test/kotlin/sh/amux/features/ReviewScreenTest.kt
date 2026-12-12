@@ -412,4 +412,38 @@ class ReviewScreenTest {
         composeRule.onNodeWithTag(ReviewTags.ROUND_GONE).assertIsDisplayed()
         composeRule.onNodeWithTag(ReviewTags.ROUND_TEXT).assertIsDisplayed()
     }
+
+    @Test
+    fun aLargeFileMenuVirtualizesAndJumpsToTheChosenFile() {
+        val actions = mutableListOf<ReviewAction>()
+        val rows = (0 until 20).map { i ->
+            val p = "src/file_$i.rs"
+            ReviewRow(
+                key = "f/$p",
+                of = ReviewRowOf.File(
+                    ReviewFileHead(
+                        path = p, status = FileStatus.MODIFIED, added = 1u, removed = 0u, binary = false,
+                        language = "rust", flags = emptyList(), folded = false, changedSinceLast = false,
+                        inChange = true, comments = 0u, outline = emptyList(), oldPath = null,
+                    ),
+                ),
+            )
+        }
+        val manyPage = ReviewPage(
+            banners = emptyList(),
+            rows = rows,
+            toFetch = listOf("src/file_18.rs"),
+            opening = false,
+            empty = null,
+            header = header().copy(files = 20u),
+        )
+        show(ReviewScreenState(page = manyPage), actions)
+
+        composeRule.onNodeWithTag(ReviewTags.FILES).performClick()
+        composeRule.onNodeWithTag(ReviewTags.FILES_MENU).assertIsDisplayed()
+        composeRule.onNodeWithTag(ReviewTags.FILES_MENU).performScrollToIndex(18)
+        composeRule.onNodeWithTag(ReviewTags.filesItem("src/file_18.rs")).performClick()
+        composeRule.onNodeWithTag(ReviewTags.FILES_MENU).assertDoesNotExist()
+        assertTrue(actions.contains(ReviewAction.Prioritize(listOf("src/file_18.rs"))))
+    }
 }

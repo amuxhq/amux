@@ -182,8 +182,13 @@ struct ReviewCodeLineRow: View {
     private var words: AttributedString {
         guard !line.runs.isEmpty else { return AttributedString(line.text.isEmpty ? " " : line.text) }
         var words = AttributedString()
+        let utf8 = line.text.utf8
+        var cursor = utf8.startIndex
         for run in line.runs {
-            var piece = AttributedString(run.text)
+            let end = utf8.index(cursor, offsetBy: Int(run.len), limitedBy: utf8.endIndex) ?? utf8.endIndex
+            guard end > cursor else { continue }
+            var piece = AttributedString(line.text[cursor..<end])
+            cursor = end
             piece.foregroundColor = design.ink(run.kind).color
             if run.changed {
                 piece.backgroundColor = side.opacity(0.30)

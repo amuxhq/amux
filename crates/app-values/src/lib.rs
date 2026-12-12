@@ -16,7 +16,8 @@ use ui_state::{AgentKey, Connection, InputState, Key, PhaseView, Refusal};
 use ui_view::{
     AskCard, ChatAgents, ComposerView, ControlsSummary, FleetView, HostGroup, OnboardingView,
     Overview, PLACEHOLDER, QueuedRow, Reach, RefusedPrompt, Repository, ReviewAnchor, ReviewChip,
-    ReviewPage, ReviewView, Row, SentPrompt, SettingsView, SetupStep, SignInView, Splice,
+    ReviewPage, ReviewPagePatch, ReviewView, Row, SentPrompt, SettingsView, SetupStep, SignInView,
+    Splice,
 };
 use wire::{BlobRef, Platform, RouteKind};
 
@@ -202,10 +203,15 @@ pub struct ChatDelta {
     /// state from here, since the fleet moving changes no row.
     #[uniffi(default = None)]
     pub agents: Option<ChatAgents>,
-    /// The review page open on the chat, whole, when it moved: the rows an
-    /// anchor's indices count are those of the page handed over last.
+    /// The review page open on the chat, whole, when it opens or changes
+    /// snapshot/view/file-list: the rows an anchor's indices count are those
+    /// of the page handed over last.
     #[uniffi(default = None)]
     pub review: Option<ReviewPage>,
+    /// Incremental patch to the open review page when only a subset of files
+    /// changed (streaming batch, file fold, comment edit, context load).
+    #[uniffi(default = None)]
+    pub review_patch: Option<ReviewPagePatch>,
     /// The draft this device kept for the agent, once, when it has been
     /// read: the chat opens without waiting for it, and the host puts it
     /// back if nothing has been typed meanwhile.

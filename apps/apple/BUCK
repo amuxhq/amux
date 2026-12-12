@@ -400,6 +400,7 @@ swift_library(
         "Mac/Tests/ChatBench.swift",
         "Mac/Tests/ChatPerf.swift",
         "Mac/Tests/ReaderWheel.swift",
+        "Mac/Tests/ReviewPerf.swift",
         "Mac/Tests/SetupWalk.swift",
     ],
     deps = _MAC_PACKAGES,

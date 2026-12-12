@@ -502,20 +502,22 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                     .clipped()
                 ColumnEdge(width: width($storedSidebar), range: Metrics.sidebarRange)
             }
-            if layout.wide {
-                VStack(spacing: 0) {
-                    notices
-                    inspector.frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } else {
+            if !layout.wide {
                 centre
                     .frame(minWidth: ColumnLayout.centre, maxWidth: .infinity)
             }
-            if inspecting, !layout.wide {
-                ToolColumn(layout: layout) {
-                    ColumnEdge(width: width($storedInspector), range: Metrics.inspectorRange, trailing: true)
-                } content: {
-                    inspector.frame(maxHeight: .infinity)
+            if inspecting {
+                HStack(spacing: 0) {
+                    if !layout.wide {
+                        ColumnEdge(width: width($storedInspector), range: Metrics.inspectorRange, trailing: true)
+                            .frame(width: 1)
+                    }
+                    VStack(spacing: 0) {
+                        if layout.wide { notices }
+                        inspector.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .frame(width: layout.wide ? nil : layout.inspector - 1)
+                    .frame(maxWidth: layout.wide ? .infinity : nil)
                 }
             }
         }

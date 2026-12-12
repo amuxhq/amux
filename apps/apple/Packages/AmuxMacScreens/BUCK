@@ -12,6 +12,7 @@ package_library(
     deps = [
         "//apps/apple/Packages/AmuxCore:AmuxFeed",
         "//apps/apple/Packages/AmuxCore:AmuxPreview",
+        "//apps/apple/Packages/AmuxCore:AmuxReview",
         "//apps/apple/Packages/AmuxCore:AmuxTerminal",
         "//apps/apple/Packages/AmuxCore:AmuxValues",
         "//apps/apple/Packages/AmuxCore:AmuxWords",
@@ -44,6 +45,7 @@ package_tests(
     deps = [
         ":AmuxMacScreens",
         "//apps/apple/Packages/AmuxCore:AmuxFeed",
+        "//apps/apple/Packages/AmuxCore:AmuxReview",
         "//apps/apple/Packages/AmuxCore:AmuxValues",
         "//apps/apple/Packages/AmuxCore:AmuxValuesArchive",
         "//apps/apple/Packages/AmuxCore:AmuxWords",

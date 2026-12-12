@@ -17,11 +17,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use crate::objects::{ObjectStore, finish};
 use crate::{
-    ChangedFile, GitError, Later, RawFile, Status, UsedBase, answer, branch_base, default_branch,
-    empty_tree as empty_tree_in, flagged, raw_files, succeeded, text,
+    ChangedFile, GitError, Later, RawFile, Status, UsedBase, answer, branch_base_with_head,
+    default_branch, empty_tree as empty_tree_in, flagged, raw_files, succeeded, text,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -86,10 +87,15 @@ pub async fn base_for_review(
 ) -> Result<UsedBase, GitError> {
     let root = top(cwd).await?;
     let cwd = root.as_path();
-    let head = answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).await?;
-    let branch = match chosen_branch.or(recorded_branch) {
-        Some(branch) => Some(branch.to_owned()),
-        None => default_branch(cwd).await?,
+    let (head, branch) = match chosen_branch.or(recorded_branch) {
+        Some(branch) => (
+            answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).await?,
+            Some(branch.to_owned()),
+        ),
+        None => tokio::try_join!(
+            answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]),
+            default_branch(cwd),
+        )?,
     };
     let began = || began_at.map(str::to_owned);
     let (Some(branch), Some(_)) = (&branch, &head) else {
@@ -99,12 +105,11 @@ pub async fn base_for_review(
             commit: began(),
         });
     };
-    let mut used = branch_base(cwd, branch)
+    let (mut used, checked_out) = branch_base_with_head(cwd, branch)
         .await?
         .ok_or_else(|| GitError::NoForkPoint(branch.clone()))?;
     // `branch_base` runs from HEAD exactly when the base branch itself is
     // checked out and has no upstream to run from.
-    let checked_out = answer(cwd, &["symbolic-ref", "--quiet", "HEAD"]).await?;
     if used.upstream.is_none() && checked_out.as_deref() == Some(&format!("refs/heads/{branch}")) {
         used.commit = began();
     }
@@ -129,7 +134,7 @@ pub async fn files(
     to: &str,
 ) -> Result<Vec<ChangedFile>, CompareError> {
     let root = top(cwd).await?;
-    let raw = raw(&root, store, from, to, None).await?;
+    let raw = (*raw_all_cached(&root, store, from, to).await?).clone();
     match flagged(&root, Later::Commit(store, to), raw).await {
         Ok(files) => Ok(files),
         Err(error) => Err(explained(&root, store, &[from, to], error).await),
@@ -586,21 +591,21 @@ pub async fn since_last(
         .into_iter()
         .map(|(file, hunks)| file_hunks(file, hunks))
         .collect();
-    if since.is_empty() {
+    if since.is_empty() || last.base == now.base {
         return Ok(since);
     }
     // Each file as the agent's work holds it now, by its path now, and as
     // it held it at the last round, by its path then.
     let at_now: HashSet<&str> = since.iter().map(|file| file.path.as_str()).collect();
     let at_last: HashSet<&str> = since.iter().map(old_path).collect();
-    let all = diffed(&root, store, now.base, now.snapshot, context, |file| {
-        at_now.contains(file.path.as_str())
-    })
-    .await?;
-    let then = diffed(&root, store, last.base, last.snapshot, context, |file| {
-        at_last.contains(file.path.as_str())
-    })
-    .await?;
+    let (all, then) = tokio::try_join!(
+        diffed(&root, store, now.base, now.snapshot, context, |file| {
+            at_now.contains(file.path.as_str())
+        }),
+        diffed(&root, store, last.base, last.snapshot, context, |file| {
+            at_last.contains(file.path.as_str())
+        }),
+    )?;
     Ok(limited(since, &all, &then))
 }
 
@@ -718,12 +723,69 @@ fn change_spans(hunk: &Hunk, side: Side) -> impl Iterator<Item = (u32, u32)> + '
 }
 
 /// The repository's top folder, where git names every file from and where
-/// a path given to git is read from.
+/// a path given to git is read from. When `cwd` already holds a `.git`
+/// directory (with `HEAD`) or worktree `.git` file, it is already the top
+/// folder and we skip spawning `git rev-parse --show-toplevel`.
 async fn top(cwd: &Path) -> Result<PathBuf, GitError> {
+    let dot_git = cwd.join(".git");
+    if dot_git.is_file() || dot_git.join("HEAD").is_file() {
+        return Ok(cwd.to_owned());
+    }
     answer(cwd, &["rev-parse", "--show-toplevel"])
         .await?
         .map(PathBuf::from)
         .ok_or(GitError::NotARepository)
+}
+
+/// Bounded process-wide cache of full-tree `git diff --raw --numstat` results
+/// between two immutable commit/tree object ids. Keyed by `(store_dir, from, to)`
+/// with a short TTL and explicit eviction on snapshot drop / store removal so
+/// dropped snapshots or GC'd commits never mask `CompareError::Missing`.
+const RAW_CACHE_CAP: usize = 64;
+const RAW_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+type RawCacheKey = (PathBuf, String, String);
+type RawCacheEntry = (std::time::Instant, Arc<Vec<RawFile>>);
+static RAW_CACHE: LazyLock<Mutex<HashMap<RawCacheKey, RawCacheEntry>>> =
+    LazyLock::new(Default::default);
+
+/// Evicts any cached diff metadata associated with `store_dir` (called when
+/// snapshots are dropped or a review store is removed).
+pub fn evict_store_cache(store_dir: &Path) {
+    let mut cache = RAW_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    cache.retain(|(dir, _, _), _| dir != store_dir);
+}
+
+fn is_full_oid(id: &str) -> bool {
+    (id.len() == 40 || id.len() == 64) && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+async fn raw_all_cached(
+    root: &Path,
+    store: &ObjectStore,
+    from: &str,
+    to: &str,
+) -> Result<Arc<Vec<RawFile>>, CompareError> {
+    let cacheable = is_full_oid(from) && is_full_oid(to) && store.dir().is_dir();
+    if cacheable {
+        let key = (store.dir().to_path_buf(), from.to_owned(), to.to_owned());
+        let mut cache = RAW_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((at, hit)) = cache.get(&key) {
+            if at.elapsed() <= RAW_CACHE_TTL {
+                return Ok(hit.clone());
+            }
+            cache.remove(&key);
+        }
+    }
+    let files = Arc::new(raw(root, store, from, to, None).await?);
+    if cacheable {
+        let key = (store.dir().to_path_buf(), from.to_owned(), to.to_owned());
+        let mut cache = RAW_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+        if cache.len() >= RAW_CACHE_CAP {
+            cache.clear();
+        }
+        cache.insert(key, (std::time::Instant::now(), files.clone()));
+    }
+    Ok(files)
 }
 
 /// The files that differ from `from` to `to`, limited to `paths` when
@@ -795,9 +857,9 @@ async fn diffed(
     context: u32,
     keep: impl Fn(&RawFile) -> bool,
 ) -> Result<Vec<(RawFile, Vec<Hunk>)>, CompareError> {
-    let listed = raw(root, store, from, to, None).await?;
+    let listed = raw_all_cached(root, store, from, to).await?;
     let every = listed.len();
-    let picked: Vec<RawFile> = listed.into_iter().filter(|file| keep(file)).collect();
+    let picked: Vec<RawFile> = listed.iter().filter(|file| keep(file)).cloned().collect();
     if picked.is_empty() {
         return Ok(Vec::new());
     }
@@ -805,6 +867,10 @@ async fn diffed(
         let sections = patch(root, store, from, to, context, &[]).await?;
         return paired(picked, sections);
     }
+    let binary_by_path: HashMap<&str, bool> = listed
+        .iter()
+        .map(|file| (file.path.as_str(), file.binary))
+        .collect();
     let mut found: HashMap<String, (RawFile, Vec<Hunk>)> = HashMap::new();
     for run in runs(&picked, |file| {
         std::iter::once(file.path.as_str())
@@ -818,13 +884,24 @@ async fn diffed(
         }
         pathspec.sort_unstable();
         pathspec.dedup();
-        // The list again, for exactly the files the patch shows, in its
-        // order: asking by both paths can bring in another file at one of
-        // them, which is kept from the run that picked it.
-        let listed = raw(root, store, from, to, Some(&pathspec)).await?;
-        let sections = patch(root, store, from, to, context, &pathspec).await?;
         let own: HashSet<&str> = run.iter().map(|file| file.path.as_str()).collect();
-        for (file, hunks) in paired(listed, sections)? {
+        let simple_paths = pathspec.iter().all(|path| {
+            !path
+                .bytes()
+                .any(|b| b < 0x20 || b == 0x7f || matches!(b, b'"' | b'\\'))
+        });
+        let pairs = if simple_paths {
+            raw_and_patch(root, store, from, to, context, &pathspec, &binary_by_path).await?
+        } else {
+            // Paths with control characters or quotes fall back to `-z` raw +
+            // patch so record boundaries remain unambiguous.
+            let (listed, sections) = tokio::try_join!(
+                raw(root, store, from, to, Some(&pathspec)),
+                patch(root, store, from, to, context, &pathspec),
+            )?;
+            paired(listed, sections)?
+        };
+        for (file, hunks) in pairs {
             if own.contains(file.path.as_str()) {
                 found.insert(file.path.clone(), (file, hunks));
             }
@@ -834,6 +911,109 @@ async fn diffed(
         .iter()
         .filter_map(|file| found.remove(&file.path))
         .collect())
+}
+
+/// Runs a single `git diff --raw --patch` for `pathspec`, returning each file's
+/// metadata paired with its parsed hunks without spawning separate `raw` and
+/// `patch` processes or running `--numstat`.
+async fn raw_and_patch(
+    root: &Path,
+    store: &ObjectStore,
+    from: &str,
+    to: &str,
+    context: u32,
+    pathspec: &[&str],
+    binary_by_path: &HashMap<&str, bool>,
+) -> Result<Vec<(RawFile, Vec<Hunk>)>, CompareError> {
+    let unified = format!("--unified={context}");
+    let mut args = vec![
+        "-c",
+        "core.quotePath=false",
+        "--literal-pathspecs",
+        "diff",
+        "--raw",
+        "--patch",
+        "--no-abbrev",
+        &unified,
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "--find-renames",
+    ];
+    args.extend(crate::DIFF_OPTIONS);
+    args.extend([from, to, "--"]);
+    args.extend(pathspec.iter().copied());
+    let output = read_git(root, store, &[from, to], &args).await?;
+
+    let mut listed = Vec::new();
+    let mut offset = 0usize;
+    while offset < output.len() {
+        let rest = &output[offset..];
+        if !rest.starts_with(b":") {
+            break;
+        }
+        let end = rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len());
+        let line = &rest[1..end];
+        offset += if end < rest.len() {
+            end + 1
+        } else {
+            rest.len()
+        };
+
+        // `:old_mode new_mode old_id new_id STATUS\tpath[\tnew_path]`
+        let Some(tab) = line.iter().position(|&b| b == b'\t') else {
+            continue;
+        };
+        let meta = String::from_utf8_lossy(&line[..tab]);
+        let parts: Vec<&str> = meta.split(' ').collect();
+        let letter = parts.get(4).and_then(|status| status.chars().next());
+        let paths_bytes = &line[tab + 1..];
+        let (old_path, path) = match letter {
+            Some('R' | 'C') => {
+                if let Some(second_tab) = paths_bytes.iter().position(|&b| b == b'\t') {
+                    (
+                        Some(String::from_utf8_lossy(&paths_bytes[..second_tab]).into_owned()),
+                        String::from_utf8_lossy(&paths_bytes[second_tab + 1..]).into_owned(),
+                    )
+                } else {
+                    (None, String::from_utf8_lossy(paths_bytes).into_owned())
+                }
+            }
+            _ => (None, String::from_utf8_lossy(paths_bytes).into_owned()),
+        };
+        let binary = binary_by_path.get(path.as_str()).copied().unwrap_or(false);
+        listed.push(RawFile {
+            path,
+            old_path: old_path.filter(|_| letter == Some('R')),
+            status: match letter {
+                Some('A') => Status::Created,
+                Some('D') => Status::Deleted,
+                Some('R') => Status::Renamed,
+                Some('C') => Status::Created,
+                _ => Status::Changed,
+            },
+            old_mode: parts.first().copied().unwrap_or_default().to_owned(),
+            new_mode: parts.get(1).copied().unwrap_or_default().to_owned(),
+            old_id: parts.get(2).copied().unwrap_or_default().to_owned(),
+            new_id: parts.get(3).copied().unwrap_or_default().to_owned(),
+            added: 0,
+            removed: 0,
+            binary,
+        });
+    }
+
+    let raw_sections = sections(&output[offset..]);
+    let mut parsed_sections = Vec::with_capacity(raw_sections.len());
+    for (idx, section) in raw_sections.iter().enumerate() {
+        let is_bin = section.iter().any(|part| {
+            part.windows(13).any(|w| w == b"\nBinary files")
+                || part.windows(17).any(|w| w == b"\nGIT binary patch")
+        });
+        if is_bin && let Some(file) = listed.get_mut(idx) {
+            file.binary = true;
+        }
+        parsed_sections.push(section.iter().flat_map(|part| parse_hunks(part)).collect());
+    }
+    paired(listed, parsed_sections)
 }
 
 /// The patch from `from` to `to` at `context` lines, of `pathspec` or with

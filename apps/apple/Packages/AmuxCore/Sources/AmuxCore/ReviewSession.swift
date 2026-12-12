@@ -3,9 +3,32 @@ import AmuxWords
 import Foundation
 import Observation
 
+/// One file section of a review page, tracked with a per-file revision so
+/// incremental patches only touch the files whose rows actually changed.
+public struct ReviewFileSection: Identifiable, Sendable {
+    public var id: String { path }
+    public let path: String
+    public let head: ReviewFileHead
+    /// Complete rows for this file, starting with `.file(head)` at local index 0.
+    public let rows: [ReviewRow]
+    /// Global index of `rows[0]` inside `ReviewPage.rows`.
+    public var rowOffset: Int
+    /// Incremented only when this file's rows change.
+    public let revision: UInt64
+
+    public init(path: String, head: ReviewFileHead, rows: [ReviewRow], rowOffset: Int, revision: UInt64) {
+        self.path = path
+        self.head = head
+        self.rows = rows
+        self.rowOffset = rowOffset
+        self.revision = revision
+    }
+}
+
 /// The agent's review page as both Apple apps draw it: the page the shared
-/// runtime composes, handed over whole each time it moves, and what the
-/// person does on it, sent to the agent's host.
+/// runtime composes, handed over whole on open/switch and incrementally per
+/// file as batches, folds, and edits land, and what the person does on it,
+/// sent to the agent's host.
 ///
 /// Nothing here works the page out again. Its rows, banners and header are
 /// drawn as handed; what the page still needs is read from its
@@ -30,6 +53,11 @@ public final class ReviewSession {
     @ObservationIgnored public private(set) var source: ChatSource
     /// The page as the runtime handed it last.
     public private(set) var page: ReviewPage
+    /// Structured per-file sections kept in sync with `page.rows`, updated
+    /// incrementally in O(F) on per-file patches.
+    public private(set) var fileSections: [ReviewFileSection] = []
+    /// Monotonically incremented whenever `page` or `fileSections` changes.
+    public private(set) var revision: UInt64 = 0
     /// The rows selected, first to last, by index into `page.rows`.
     public private(set) var selected: ClosedRange<Int>?
     /// Where a comment on the selection goes; nil with nothing selected,
@@ -46,14 +74,24 @@ public final class ReviewSession {
     /// Where the selection started and the row it reaches, by key.
     @ObservationIgnored private var from: String?
     @ObservationIgnored private var to: String?
-    /// Each row's index in the page, by key.
+    /// Each row's index in the page, by key; populated lazily only while a
+    /// selection is active.
     @ObservationIgnored private var places: [String: Int] = [:]
+    @ObservationIgnored private var placesValid = false
+    /// Section index by file path for O(1) patch application.
+    @ObservationIgnored private var sectionIndexByPath: [String: Int] = [:]
+    /// Next per-section revision counter.
+    @ObservationIgnored private var nextSectionRevision: UInt64 = 1
     /// The files asked for, each as the comparison (the commits and view) and
     /// path its body is read for, so a page that moves before they land asks
     /// nothing twice.
     /// A fetch that failed stays here until the page is opened again or the
     /// host can be reached again, so a failing host is not asked in a loop.
     @ObservationIgnored private var asked: Set<Asked> = []
+    /// Most recent active fetch order (either default `toFetch` or a
+    /// viewport-prioritized order) so we never cancel a stream that is already
+    /// delivering the visible files next.
+    @ObservationIgnored private var activeFetchOrder: [String] = []
     /// The newest act, so a test can wait for its answer rather than guess
     /// how long the host takes.
     @ObservationIgnored private(set) var latest: Task<ReviewOutcome?, Never>?
@@ -63,7 +101,7 @@ public final class ReviewSession {
     public init(source: ChatSource) {
         self.source = source
         page = source.reviewPage() ?? Self.opening
-        placeRows()
+        rebuildSections()
     }
 
     // MARK: - Reading
@@ -82,8 +120,11 @@ public final class ReviewSession {
     /// are asked for.
     func apply(_ page: ReviewPage) {
         let unreachable = self.page.banners.contains(.unreachable)
-        if page != self.page { self.page = page }
-        placeRows()
+        self.page = page
+        rebuildSections()
+        placesValid = false
+        activeFetchOrder.removeAll()
+        revision &+= 1
         // The host answers again: what failed to come from it is asked for
         // once more.
         if unreachable, !page.banners.contains(.unreachable) { asked.removeAll() }
@@ -91,9 +132,147 @@ public final class ReviewSession {
         fetchWanted()
     }
 
-    private func placeRows() {
+    /// Applies an incremental per-file patch in-place without deep-comparing
+    /// or reallocating untouched file sections.
+    func apply(_ patch: ReviewPagePatch) {
+        let unreachable = self.page.banners.contains(.unreachable)
+        var nextRows = self.page.rows
+        // Drop self.page's reference before mutating so `nextRows` stays uniquely
+        // referenced whenever no external copy of `page` is retained.
+        self.page.rows = []
+        if !patch.files.isEmpty {
+            var sections = fileSections
+            var patched = false
+            if patch.files.count == 1, let file = patch.files.first,
+               let secIdx = sectionIndexByPath[file.path],
+               case .file(let head) = file.rows.first?.of
+            {
+                let oldSection = sections[secIdx]
+                let oldStart = oldSection.rowOffset
+                let oldEnd = oldStart + oldSection.rows.count
+                let delta = file.rows.count - oldSection.rows.count
+                let secRev = nextSectionRevision
+                nextSectionRevision &+= 1
+                sections[secIdx] = ReviewFileSection(
+                    path: file.path, head: head, rows: file.rows, rowOffset: oldStart, revision: secRev)
+                if delta != 0, secIdx + 1 < sections.count {
+                    for i in (secIdx + 1)..<sections.count {
+                        sections[i].rowOffset += delta
+                    }
+                }
+                if oldStart <= oldEnd, oldEnd <= nextRows.count {
+                    nextRows.replaceSubrange(oldStart..<oldEnd, with: file.rows)
+                    patched = true
+                }
+            }
+            if !patched {
+                var byPath: [String: [ReviewRow]] = [:]
+                byPath.reserveCapacity(patch.files.count)
+                for file in patch.files {
+                    byPath[file.path] = file.rows
+                }
+                var offset = 0
+                var totalRows = 0
+                for i in sections.indices {
+                    let path = sections[i].path
+                    if let newRows = byPath[path], case .file(let head) = newRows.first?.of {
+                        let secRev = nextSectionRevision
+                        nextSectionRevision &+= 1
+                        sections[i] = ReviewFileSection(
+                            path: path, head: head, rows: newRows, rowOffset: offset, revision: secRev)
+                    } else {
+                        sections[i].rowOffset = offset
+                    }
+                    offset += sections[i].rows.count
+                    totalRows = offset
+                }
+                var rebuilt: [ReviewRow] = []
+                rebuilt.reserveCapacity(totalRows)
+                for section in sections {
+                    rebuilt.append(contentsOf: section.rows)
+                }
+                nextRows = rebuilt
+            }
+            fileSections = sections
+        }
+        self.page = ReviewPage(
+            header: patch.header,
+            banners: patch.banners,
+            rows: nextRows,
+            empty: patch.empty,
+            toFetch: patch.toFetch,
+            opening: patch.opening)
+        placesValid = false
+        revision &+= 1
+        if unreachable, !page.banners.contains(.unreachable) {
+            asked.removeAll()
+            activeFetchOrder.removeAll()
+        }
+        if from != nil { resolve() }
+        fetchWanted()
+    }
+
+    private func rebuildSections() {
+        var sections: [ReviewFileSection] = []
+        var byPath: [String: Int] = [:]
+        var i = 0
+        let count = page.rows.count
+        while i < count {
+            if case .file(let head) = page.rows[i].of {
+                let start = i
+                i += 1
+                while i < count {
+                    if case .file = page.rows[i].of { break }
+                    i += 1
+                }
+                let secRev = nextSectionRevision
+                nextSectionRevision &+= 1
+                byPath[head.path] = sections.count
+                sections.append(ReviewFileSection(
+                    path: head.path,
+                    head: head,
+                    rows: Array(page.rows[start..<i]),
+                    rowOffset: start,
+                    revision: secRev))
+            } else {
+                i += 1
+            }
+        }
+        fileSections = sections
+        sectionIndexByPath = byPath
+    }
+
+    private func ensurePlaces() {
+        guard !placesValid else { return }
         places = Dictionary(
             page.rows.enumerated().map { ($1.key, $0) }, uniquingKeysWith: { first, _ in first })
+        placesValid = true
+    }
+
+    /// Re-prioritizes host file streaming around the currently visible unfetched
+    /// file paths (cancelling any previous in-flight background stream so
+    /// scrubbing jumps straight to the visible files).
+    public func prioritize(_ visiblePaths: [String]) {
+        guard !closed, !page.toFetch.isEmpty else { return }
+        let wanted = Set(page.toFetch)
+        var front: [String] = []
+        var seen: Set<String> = []
+        for path in visiblePaths where wanted.contains(path) && seen.insert(path).inserted {
+            front.append(path)
+        }
+        guard !front.isEmpty else { return }
+        let remainingActive = (activeFetchOrder.isEmpty ? page.toFetch : activeFetchOrder)
+            .filter { wanted.contains($0) }
+        if remainingActive.prefix(front.count).elementsEqual(front) {
+            return
+        }
+        var ordered = front
+        ordered.reserveCapacity(page.toFetch.count)
+        for path in page.toFetch where !seen.contains(path) {
+            ordered.append(path)
+        }
+        activeFetchOrder = ordered
+        source.prioritizeReviewFiles(ordered)
     }
 
     // MARK: - Opening
@@ -123,6 +302,7 @@ public final class ReviewSession {
 
     private func reopen(base: String?, refresh: Bool) -> Task<ReviewOutcome?, Never>? {
         asked.removeAll()
+        activeFetchOrder.removeAll()
         return act(changing: false) { await $0.openReview(baseBranch: base, refresh: refresh) }
     }
 
@@ -153,7 +333,10 @@ public final class ReviewSession {
             } else if case .failed = outcome {
                 // The host's own words. A host out of reach, or a review
                 // that cannot be had, the page's banners say instead.
+                self.activeFetchOrder.removeAll()
                 self.notice = ChatWords.reviewNotice(outcome)
+            } else {
+                self.activeFetchOrder.removeAll()
             }
             return outcome
         }
@@ -226,6 +409,7 @@ public final class ReviewSession {
     /// The selection as indices into the page handed over last, and the
     /// lines the runtime says they are; a row that left the page ends it.
     private func resolve() {
+        ensurePlaces()
         guard let from, let to, let first = places[from], let last = places[to] else {
             clearSelection()
             return

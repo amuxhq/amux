@@ -26,7 +26,7 @@ use wire::experimental::{
 
 use crate::api::Entry;
 use crate::api::caller::{Caller, for_a_caller};
-use crate::grpc::{agent_id, status, upgrade, wire_error};
+use crate::grpc::{EventStream, agent_id, status, upgrade, wire_error};
 use crate::runtime::ProfileRuntime;
 
 /// Mounts Reviews1 for `entry`: a person's entries and links, while this
@@ -113,16 +113,21 @@ impl Reviews1 for Reviews {
             .map(Response::new)
     }
 
+    type GetFilesStream = EventStream<ReviewGetFilesResponse>;
+
     async fn get_files(
         &self,
         request: Request<ReviewGetFilesRequest>,
-    ) -> Result<Response<ReviewGetFilesResponse>, Status> {
+    ) -> Result<Response<Self::GetFilesStream>, Status> {
         let (runtime, row, request, caller) = self
             .asked(request, |request| request.agent_id.as_slice())
             .await?;
-        crate::reviews::files::get_files(&runtime, row, request, &caller)
-            .await
-            .map(Response::new)
+        let rx = crate::reviews::files::get_files(&runtime, row, request, &caller).await?;
+        let stream: Self::GetFilesStream =
+            Box::pin(futures_util::stream::unfold(rx, |mut rx| async move {
+                rx.recv().await.map(|item| (item, rx))
+            }));
+        Ok(Response::new(stream))
     }
 
     async fn edit(

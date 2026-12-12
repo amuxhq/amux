@@ -191,7 +191,7 @@ async fn a_person_on_another_host_reviews_an_agent_through_the_carrier() {
     let first = copied(&net, "the laptop's copy to carry the review").await;
     assert_eq!(first.drafts, 0);
 
-    let files = reviews
+    let mut stream = reviews
         .get_files(ReviewGetFilesRequest {
             from: opened.base_commit.clone(),
             snapshot: opened.snapshot.clone(),
@@ -204,8 +204,11 @@ async fn a_person_on_another_host_reviews_an_agent_through_the_carrier() {
         })
         .await
         .unwrap();
+    let mut files = Vec::new();
+    while let Some(chunk) = stream.message().await.unwrap() {
+        files.extend(chunk.files);
+    }
     let added: Vec<&str> = files
-        .files
         .iter()
         .flat_map(|file| &file.hunks)
         .flat_map(|hunk| &hunk.lines)

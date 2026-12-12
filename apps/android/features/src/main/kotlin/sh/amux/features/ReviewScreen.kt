@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -41,6 +42,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -146,6 +149,8 @@ sealed interface ReviewAction {
     data class Comment(val text: String) : ReviewAction
     data class Reword(val id: ByteKey, val text: String) : ReviewAction
     data class Delete(val id: ByteKey) : ReviewAction
+    /** Prioritize streaming bodies for files currently in or near the viewport. */
+    data class Prioritize(val paths: List<String>) : ReviewAction
 }
 
 /** What the person is asked to confirm before it happens. */
@@ -196,13 +201,25 @@ fun ReviewScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    val entries = remember(page.rows) { ReviewEntries(page.rows) }
-    val heads = remember(page.rows) {
-        page.rows.mapNotNull { (it.of as? ReviewRowOf.File)?.v1 }
-    }
+    val sections = remember(page.rows) { ReviewSectionIndex(page.rows) }
+    val selection = remember { ReviewSelectionHolder() }
+    selection.selected = state.selected
+    selection.anchor = state.anchor
     // The file being read is the one whose rows the list's top shows.
-    val reading by remember(entries) {
-        derivedStateOf { entries.fileAt(listState.firstVisibleItemIndex) }
+    val reading by remember(sections) {
+        derivedStateOf { sections.fileAt(listState.firstVisibleItemIndex) }
+    }
+
+    // Prioritize streaming unfetched files that enter the viewport while scrolling.
+    LaunchedEffect(listState, sections, page.toFetch) {
+        if (page.toFetch.isEmpty()) return@LaunchedEffect
+        val wanted = page.toFetch.toHashSet()
+        snapshotFlow { listState.firstVisibleItemIndex }.collect { firstIdx ->
+            val paths = sections.visiblePathsFrom(firstIdx, count = 5).filter { it in wanted }
+            if (paths.isNotEmpty()) {
+                currentAction(ReviewAction.Prioritize(paths))
+            }
+        }
     }
 
     BackHandler(enabled = state.selected != null && !writing && editing == null) {
@@ -244,8 +261,11 @@ fun ReviewScreen(
         if (to != from) currentAction(ReviewAction.Extend(to))
     }
 
-    fun goTo(key: String) {
-        val index = entries.indexOf(key) ?: return
+    fun goToFile(path: String) {
+        val index = sections.listIndexOfFile(path) ?: return
+        if (path in page.toFetch) {
+            currentAction(ReviewAction.Prioritize(listOf(path)))
+        }
         scope.launch { listState.scrollToItem(index) }
     }
 
@@ -262,11 +282,11 @@ fun ReviewScreen(
                 val scrolled by remember { derivedStateOf { listState.canScrollBackward } }
                 ReviewTopBar(
                     header = header,
-                    heads = heads,
-                    reading = reading,
+                    heads = sections.heads,
+                    reading = { reading },
                     scrolled = scrolled,
                     onBack = { onAction(ReviewAction.Back) },
-                    onGoTo = { path -> goTo(fileKey(page.rows, path)) },
+                    onGoTo = { path -> goToFile(path) },
                     onRefresh = { onAction(ReviewAction.Refresh) },
                     onDiscard = { asking = Asking.DiscardDrafts },
                     onStartOver = { asking = Asking.StartOver },
@@ -294,8 +314,9 @@ fun ReviewScreen(
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             ReviewList(
-                                state = state,
-                                entries = entries,
+                                page = page,
+                                sections = sections,
+                                selection = selection,
                                 listState = listState,
                                 contentPadding = PaddingValues(bottom = Space.l),
                                 onAction = onAction,
@@ -323,7 +344,7 @@ fun ReviewScreen(
         ?: writingTo.takeIf { writing }
     LaunchedEffect(writing, editing?.id, writingTo) {
         val key = writingAbout ?: return@LaunchedEffect
-        val index = entries.indexOf(key) ?: return@LaunchedEffect
+        val index = sections.listIndexOfRowKey(key) ?: return@LaunchedEffect
         listState.scrollToItem(index)
         listState.scrollBy(-listState.layoutInfo.viewportSize.height * 0.3f)
     }
@@ -400,7 +421,7 @@ fun ReviewScreen(
 private fun ReviewTopBar(
     header: ReviewHeader?,
     heads: List<ReviewFileHead>,
-    reading: String?,
+    reading: () -> String?,
     scrolled: Boolean,
     onBack: () -> Unit,
     onGoTo: (String) -> Unit,
@@ -462,38 +483,44 @@ private fun ReviewTopBar(
                     onDismissRequest = { filesOpen = false },
                     containerColor = colors.raised,
                 ) {
-                    heads.forEach { head ->
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(
-                                        text = head.path,
-                                        style = AmuxTheme.typography.body,
-                                        color = colors.ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.StartEllipsis,
+                    if (filesOpen) {
+                        val current = reading()
+                        if (heads.size <= 12) {
+                            heads.forEach { head ->
+                                ReviewFileMenuItem(
+                                    head = head,
+                                    selected = head.path == current,
+                                    onClick = {
+                                        filesOpen = false
+                                        onGoTo(head.path)
+                                    },
+                                )
+                            }
+                        } else {
+                            val initialIndex = remember(heads, current) {
+                                current?.let { path -> heads.indexOfFirst { it.path == path }.takeIf { it >= 0 } } ?: 0
+                            }
+                            val menuListState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+                            LazyColumn(
+                                state = menuListState,
+                                modifier = Modifier
+                                    .width(280.dp)
+                                    .height(420.dp)
+                                    .testTag(ReviewTags.FILES_MENU),
+                            ) {
+                                items(count = heads.size, key = { heads[it].path }) { i ->
+                                    val head = heads[i]
+                                    ReviewFileMenuItem(
+                                        head = head,
+                                        selected = head.path == current,
+                                        onClick = {
+                                            filesOpen = false
+                                            onGoTo(head.path)
+                                        },
                                     )
-                                    val summary = fileSummary(head)
-                                    if (summary.isNotEmpty()) {
-                                        Text(
-                                            text = summary,
-                                            style = AmuxTheme.typography.caption,
-                                            color = colors.inkMuted,
-                                        )
-                                    }
                                 }
-                            },
-                            trailingIcon = if (head.path == reading) {
-                                { AmuxCheckMark() }
-                            } else {
-                                null
-                            },
-                            onClick = {
-                                filesOpen = false
-                                onGoTo(head.path)
-                            },
-                            modifier = Modifier.testTag(ReviewTags.filesItem(head.path)),
-                        )
+                            }
+                        }
                     }
                 }
             }
@@ -550,6 +577,43 @@ private fun ReviewTopBar(
 }
 
 @Composable
+private fun ReviewFileMenuItem(
+    head: ReviewFileHead,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = AmuxTheme.colors
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(
+                    text = head.path,
+                    style = AmuxTheme.typography.body,
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.StartEllipsis,
+                )
+                val summary = remember(head) { fileSummary(head) }
+                if (summary.isNotEmpty()) {
+                    Text(
+                        text = summary,
+                        style = AmuxTheme.typography.caption,
+                        color = colors.inkMuted,
+                    )
+                }
+            }
+        },
+        trailingIcon = if (selected) {
+            { AmuxCheckMark() }
+        } else {
+            null
+        },
+        onClick = onClick,
+        modifier = Modifier.testTag(ReviewTags.filesItem(head.path)),
+    )
+}
+
+@Composable
 private fun ReviewMenuItem(
     label: String,
     icon: AmuxIcon,
@@ -587,56 +651,155 @@ internal fun fileSummary(head: ReviewFileHead): String {
     return parts.joinToString(" · ")
 }
 
-private fun fileKey(rows: List<ReviewRow>, path: String): String =
-    rows.firstOrNull { (it.of as? ReviewRowOf.File)?.v1?.path == path }?.key ?: "f/$path"
-
 // --- The page --------------------------------------------------------------
 
 /**
- * The page's rows in the order the list draws them: what stands above the
- * files, then each file's head followed by its rows. Held so that a row's
- * key finds its place in the list, and a place in the list its file.
+ * Isolated observable selection holder so tapping or dragging selection only
+ * recomposes the 1–2 visible rows whose selected flag changed, never
+ * re-executing `LazyColumn`'s content DSL across all sections.
  */
-internal class ReviewEntries(rows: List<ReviewRow>) {
-    sealed interface Entry {
-        data object Above : Entry
-        data class Head(val row: Int, val path: String) : Entry
-        data class Body(val row: Int) : Entry
+@Stable
+private class ReviewSelectionHolder {
+    var selected by mutableStateOf<IntRange?>(null)
+    var anchor by mutableStateOf<ReviewAnchor?>(null)
+}
+
+/**
+ * Compact O(F) file-section index over a review page's rows.
+ *
+ * Replaces per-row lists and maps (O(N) allocations per fold/batch) with one
+ * entry per file (~120 files), enabling sectioned `LazyColumn` registration
+ * (`stickyHeader` + `items(count = ...)`), O(1) file-picker jump lookup, and
+ * O(log F) visible-file and section-boundary queries.
+ */
+@Immutable
+internal class ReviewSectionIndex(private val rows: List<ReviewRow>) {
+    data class Section(
+        val path: String,
+        val head: ReviewFileHead,
+        /** Index of the `.File` row in [rows]. */
+        val headRow: Int,
+        /** Index of the first body row in [rows] (headRow + 1). */
+        val bodyStartRow: Int,
+        /** Number of body rows belonging to this file. */
+        val bodyCount: Int,
+        /** List index of this section's sticky header inside `LazyColumn` (headRow + 1). */
+        val listStartIndex: Int,
+    ) {
+        val listEndExclusive: Int get() = listStartIndex + 1 + bodyCount
+        val rowEndExclusive: Int get() = bodyStartRow + bodyCount
     }
 
-    val all: List<Entry>
-    /** Each entry's list key; a key repeated on the page takes its index as well, as the list needs every key once. */
-    val keys: List<String>
-    private val placeOf: Map<String, Int>
-    /** The file each entry is in, by list index; null above the first file. */
-    private val files: List<String?>
+    val leadingBodyCount: Int
+    val sections: List<Section>
+    val heads: List<ReviewFileHead>
+    private val fileListIndex: Map<String, Int>
 
     init {
-        val entries = mutableListOf<Entry>(Entry.Above)
-        val keyed = mutableListOf(TOP)
-        val inFile = mutableListOf<String?>(null)
-        val seen = mutableSetOf(TOP)
-        var file: String? = null
-        rows.forEachIndexed { index, row ->
-            val of = row.of
+        val builtSections = ArrayList<Section>(64)
+        val builtHeads = ArrayList<ReviewFileHead>(64)
+        val byPath = HashMap<String, Int>(64)
+        var firstFile = -1
+        var i = 0
+        val n = rows.size
+        while (i < n) {
+            val of = rows[i].of
             if (of is ReviewRowOf.File) {
-                file = of.v1.path
-                entries += Entry.Head(index, of.v1.path)
+                if (firstFile < 0) firstFile = i
+                var end = i + 1
+                while (end < n && rows[end].of !is ReviewRowOf.File) {
+                    end += 1
+                }
+                val head = of.v1
+                val listIdx = i + 1
+                builtSections.add(
+                    Section(
+                        path = head.path,
+                        head = head,
+                        headRow = i,
+                        bodyStartRow = i + 1,
+                        bodyCount = end - i - 1,
+                        listStartIndex = listIdx,
+                    ),
+                )
+                builtHeads.add(head)
+                byPath.putIfAbsent(head.path, listIdx)
+                i = end
             } else {
-                entries += Entry.Body(index)
+                i += 1
             }
-            keyed += if (seen.add(row.key)) row.key else "${row.key}#$index"
-            inFile += file
         }
-        all = entries
-        keys = keyed
-        files = inFile
-        placeOf = keyed.withIndex().associate { (index, key) -> key to index }
+        leadingBodyCount = if (firstFile < 0) n else firstFile
+        sections = builtSections
+        heads = builtHeads
+        fileListIndex = byPath
     }
 
-    fun indexOf(key: String): Int? = placeOf[key]
+    fun rowKey(rowIndex: Int): String {
+        val key = rows[rowIndex].key
+        return if (key == TOP) "$key#$rowIndex" else key
+    }
 
-    fun fileAt(index: Int): String? = files.getOrNull(index)
+    fun listIndexOfFile(path: String): Int? = fileListIndex[path]
+
+    fun listIndexOfRowKey(key: String): Int? {
+        if (key == TOP) return 0
+        val idx = rows.indexOfFirst { it.key == key }
+        return if (idx >= 0) idx + 1 else null
+    }
+
+    /** Maps a `LazyColumn` item index back to its index in [rows], or null for `Above`. */
+    fun rowIndexAt(listIndex: Int): Int? {
+        val rowIdx = listIndex - 1
+        return if (rowIdx in rows.indices) rowIdx else null
+    }
+
+    /** True iff [listIndex] is a file's sticky header item. */
+    fun isHeadAt(listIndex: Int): Boolean {
+        val rowIdx = rowIndexAt(listIndex) ?: return false
+        return rows[rowIdx].of is ReviewRowOf.File
+    }
+
+    /** O(log F) file path containing `LazyColumn` item [listIndex], or null above the first file. */
+    fun fileAt(listIndex: Int): String? {
+        val idx = sectionIndexForListIndex(listIndex) ?: return null
+        return sections[idx].path
+    }
+
+    /** Returns up to [count] file paths starting from the section at [listIndex] (for viewport prioritization). */
+    fun visiblePathsFrom(listIndex: Int, count: Int): List<String> {
+        if (sections.isEmpty()) return emptyList()
+        val start = sectionIndexForListIndex(listIndex) ?: 0
+        val end = min(sections.size, start + count)
+        val out = ArrayList<String>(end - start)
+        for (i in start until end) out.add(sections[i].path)
+        return out
+    }
+
+    /** O(log F) section index containing row [rowIndex] in [rows]. */
+    fun sectionIndexForRow(rowIndex: Int): Int? = sectionIndexForListIndex(rowIndex + 1)
+
+    fun sameFile(one: Int, other: Int): Boolean {
+        val a = sectionIndexForRow(one) ?: return false
+        val b = sectionIndexForRow(other) ?: return false
+        return a == b
+    }
+
+    private fun sectionIndexForListIndex(listIndex: Int): Int? {
+        if (sections.isEmpty() || listIndex < sections[0].listStartIndex) return null
+        var lo = 0
+        var hi = sections.lastIndex
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val sec = sections[mid]
+            when {
+                listIndex < sec.listStartIndex -> hi = mid - 1
+                listIndex >= sec.listEndExclusive -> lo = mid + 1
+                else -> return mid
+            }
+        }
+        return null
+    }
 
     companion object {
         const val TOP: String = "review.top"
@@ -646,19 +809,29 @@ internal class ReviewEntries(rows: List<ReviewRow>) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ReviewList(
-    state: ReviewScreenState,
-    entries: ReviewEntries,
+    page: ReviewPage,
+    sections: ReviewSectionIndex,
+    selection: ReviewSelectionHolder,
     listState: LazyListState,
     contentPadding: PaddingValues,
     onAction: (ReviewAction) -> Unit,
     onCommentOnFile: (Int) -> Unit,
     onEdit: (ReviewCommentRow) -> Unit,
 ) {
-    val page = state.page
     val rows = page.rows
+    val syntax = rememberReviewSyntaxStyles()
+    val addedLabel = stringResource(R.string.review_line_added)
+    val removedLabel = stringResource(R.string.review_line_removed)
+    val selectLabel = stringResource(R.string.review_select_line)
+    val foldedLabel = stringResource(R.string.review_folded)
+    val openCommentHint = stringResource(R.string.review_open_comment)
+    val editCommentHint = stringResource(R.string.review_edit_comment)
+    val loadingLabel = stringResource(R.string.review_loading)
+    val marksSince = page.header?.view == ReviewView.ALL
+
     val drawing = rememberSelectionDrawing(
         rows = rows,
-        entries = entries,
+        sections = sections,
         listState = listState,
         onSelect = { onAction(ReviewAction.Select(it)) },
         onExtend = { onAction(ReviewAction.Extend(it)) },
@@ -670,35 +843,69 @@ private fun ReviewList(
             .fillMaxSize()
             .then(drawing),
     ) {
-        entries.all.forEachIndexed { index, entry ->
-            val key = entries.keys[index]
-            when (entry) {
-                ReviewEntries.Entry.Above -> item(key = key, contentType = "above") {
-                    ReviewAbove(page = page, onAction = onAction)
-                }
-                is ReviewEntries.Entry.Head -> stickyHeader(key = key, contentType = "file") {
-                    val head = (rows[entry.row].of as ReviewRowOf.File).v1
-                    val selected = state.isSelected(entry.row)
-                    ReviewFileHeadRow(
-                        head = head,
-                        selected = selected,
-                        marksSince = page.header?.view == ReviewView.ALL,
-                        onToggle = { onAction(ReviewAction.ToggleFile(head.path)) },
-                        onCommentOnFile = { onCommentOnFile(entry.row) },
-                        modifier = Modifier.testTag(ReviewTags.FILE),
+        item(key = ReviewSectionIndex.TOP, contentType = "above") {
+            ReviewAbove(page = page, onAction = onAction)
+        }
+        if (sections.leadingBodyCount > 0) {
+            items(
+                count = sections.leadingBodyCount,
+                key = { offset -> sections.rowKey(offset) },
+                contentType = { offset -> rows[offset].of::class },
+            ) { offset ->
+                ReviewBodyRow(
+                    row = rows[offset],
+                    index = offset,
+                    sections = sections,
+                    selection = selection,
+                    syntax = syntax,
+                    addedLabel = addedLabel,
+                    removedLabel = removedLabel,
+                    selectLabel = selectLabel,
+                    foldedLabel = foldedLabel,
+                    openCommentHint = openCommentHint,
+                    editCommentHint = editCommentHint,
+                    loadingLabel = loadingLabel,
+                    onAction = onAction,
+                    onEdit = onEdit,
+                )
+            }
+        }
+        for (section in sections.sections) {
+            stickyHeader(key = sections.rowKey(section.headRow), contentType = "file") {
+                val head = section.head
+                val selected = selection.selected?.contains(section.headRow) == true
+                ReviewFileHeadRow(
+                    head = head,
+                    selected = selected,
+                    marksSince = marksSince,
+                    onToggle = { onAction(ReviewAction.ToggleFile(head.path)) },
+                    onCommentOnFile = { onCommentOnFile(section.headRow) },
+                    modifier = Modifier.testTag(ReviewTags.FILE),
+                )
+            }
+            if (section.bodyCount > 0) {
+                items(
+                    count = section.bodyCount,
+                    key = { offset -> sections.rowKey(section.bodyStartRow + offset) },
+                    contentType = { offset -> rows[section.bodyStartRow + offset].of::class },
+                ) { offset ->
+                    val rowIndex = section.bodyStartRow + offset
+                    ReviewBodyRow(
+                        row = rows[rowIndex],
+                        index = rowIndex,
+                        sections = sections,
+                        selection = selection,
+                        syntax = syntax,
+                        addedLabel = addedLabel,
+                        removedLabel = removedLabel,
+                        selectLabel = selectLabel,
+                        foldedLabel = foldedLabel,
+                        openCommentHint = openCommentHint,
+                        editCommentHint = editCommentHint,
+                        loadingLabel = loadingLabel,
+                        onAction = onAction,
+                        onEdit = onEdit,
                     )
-                }
-                is ReviewEntries.Entry.Body -> {
-                    val row = rows[entry.row]
-                    item(key = key, contentType = row.of::class) {
-                        ReviewBodyRow(
-                            row = row,
-                            index = entry.row,
-                            state = state,
-                            onAction = onAction,
-                            onEdit = onEdit,
-                        )
-                    }
                 }
             }
         }
@@ -771,7 +978,16 @@ private fun ReviewEmptyNote(empty: ReviewEmpty) {
 private fun ReviewBodyRow(
     row: ReviewRow,
     index: Int,
-    state: ReviewScreenState,
+    sections: ReviewSectionIndex,
+    selection: ReviewSelectionHolder,
+    syntax: ReviewSyntaxStyles,
+    addedLabel: String,
+    removedLabel: String,
+    selectLabel: String,
+    foldedLabel: String,
+    openCommentHint: String,
+    editCommentHint: String,
+    loadingLabel: String,
     onAction: (ReviewAction) -> Unit,
     onEdit: (ReviewCommentRow) -> Unit,
 ) {
@@ -779,35 +995,36 @@ private fun ReviewBodyRow(
         is ReviewRowOf.File -> Unit
         is ReviewRowOf.Comment -> {
             val comment = of.v1
-            val folded = stringResource(R.string.review_folded)
-            val hint = stringResource(if (comment.folded) R.string.review_open_comment else R.string.review_edit_comment)
+            val hint = if (comment.folded) openCommentHint else editCommentHint
             ReviewCommentCard(
                 comment = comment,
                 modifier = Modifier
                     .clickable(role = Role.Button, onClickLabel = hint) {
                         if (comment.folded) onAction(ReviewAction.ToggleComment(comment.id)) else onEdit(comment)
                     }
-                    .semantics(mergeDescendants = true) { stateDescription = commentValue(comment, folded) }
+                    .semantics(mergeDescendants = true) { stateDescription = commentValue(comment, foldedLabel) }
                     .testTag(ReviewTags.COMMENT),
             )
         }
         is ReviewRowOf.Hunk -> ReviewHunkBand(hunk = of.v1)
         is ReviewRowOf.Line -> {
-            val selected = state.isSelected(index)
-            val select = stringResource(R.string.review_select_line)
+            val selected = selection.selected?.contains(index) == true
             ReviewCodeLineRow(
                 line = of.v1,
                 selected = selected,
+                styles = syntax,
+                addedLabel = addedLabel,
+                removedLabel = removedLabel,
                 modifier = Modifier
                     .clickable(
                         interactionSource = null,
                         indication = null,
-                        onClickLabel = select,
-                    ) { tap(state, index, onAction) }
+                        onClickLabel = selectLabel,
+                    ) { tap(selection, sections, index, onAction) }
                     .semantics {
                         customActions = listOf(
-                            CustomAccessibilityAction(select) {
-                                tap(state, index, onAction)
+                            CustomAccessibilityAction(selectLabel) {
+                                tap(selection, sections, index, onAction)
                                 true
                             },
                         )
@@ -821,7 +1038,7 @@ private fun ReviewBodyRow(
         }
         is ReviewRowOf.Gap -> ReviewGapRow(gap = of.v1, onLoad = { onAction(ReviewAction.MoreContext(it)) })
         is ReviewRowOf.Loading -> ReviewNote(
-            text = stringResource(R.string.review_loading),
+            text = loadingLabel,
             loading = true,
             modifier = Modifier.testTag(ReviewTags.LOADING),
         )
@@ -833,9 +1050,14 @@ private fun ReviewBodyRow(
 }
 
 /** A tap on a line: it stretches a selection begun in its file to it, and otherwise selects it alone. */
-private fun tap(state: ReviewScreenState, index: Int, onAction: (ReviewAction) -> Unit) {
-    val selected = state.selected
-    if (selected != null && state.anchor != null && sameFile(state.page.rows, selected.first, index)) {
+private fun tap(
+    selection: ReviewSelectionHolder,
+    sections: ReviewSectionIndex,
+    index: Int,
+    onAction: (ReviewAction) -> Unit,
+) {
+    val selected = selection.selected
+    if (selected != null && selection.anchor != null && sections.sameFile(selected.first, index)) {
         if (selected == index..index) {
             onAction(ReviewAction.ClearSelection)
         } else {
@@ -844,12 +1066,6 @@ private fun tap(state: ReviewScreenState, index: Int, onAction: (ReviewAction) -
     } else {
         onAction(ReviewAction.Select(index))
     }
-}
-
-/** The two rows are under one file's head. */
-private fun sameFile(rows: List<ReviewRow>, one: Int, other: Int): Boolean {
-    fun head(index: Int): Int = (min(index, rows.lastIndex) downTo 0).firstOrNull { rows[it].of is ReviewRowOf.File } ?: -1
-    return head(one) == head(other)
 }
 
 /** "Comment on 3 lines", "Comment on the File", or why nothing can be written on what is selected. */
@@ -891,7 +1107,7 @@ private const val SLOWEST = 120f
 @Composable
 private fun rememberSelectionDrawing(
     rows: List<ReviewRow>,
-    entries: ReviewEntries,
+    sections: ReviewSectionIndex,
     listState: LazyListState,
     onSelect: (Int) -> Unit,
     onExtend: (Int) -> Unit,
@@ -902,7 +1118,7 @@ private fun rememberSelectionDrawing(
     val slop = LocalViewConfiguration.current.touchSlop
     val scope = rememberCoroutineScope()
     val currentRows by rememberUpdatedState(rows)
-    val currentEntries by rememberUpdatedState(entries)
+    val currentSections by rememberUpdatedState(sections)
     val select by rememberUpdatedState(onSelect)
     val extend by rememberUpdatedState(onExtend)
 
@@ -925,7 +1141,7 @@ private fun rememberSelectionDrawing(
             } == null
             if (!held) return@awaitEachGesture
 
-            val start = lineAt(down.position.y, listState, currentEntries, currentRows, within = null)
+            val start = lineAt(down.position.y, listState, currentSections, currentRows, within = null)
                 ?: return@awaitEachGesture
             val file = fileOf(start, currentRows)
             var reached = start
@@ -935,7 +1151,7 @@ private fun rememberSelectionDrawing(
             var finger = down.position.y
             var running: Job? = null
             fun reach(y: Float) {
-                val line = lineAt(y, listState, currentEntries, currentRows, within = file) ?: return
+                val line = lineAt(y, listState, currentSections, currentRows, within = file) ?: return
                 if (line != reached) {
                     reached = line
                     extend(line)
@@ -1015,23 +1231,23 @@ internal fun fileOf(row: Int, rows: List<ReviewRow>): IntRange {
 private fun lineAt(
     y: Float,
     listState: LazyListState,
-    entries: ReviewEntries,
+    sections: ReviewSectionIndex,
     rows: List<ReviewRow>,
     within: IntRange?,
 ): Int? {
     val visible = listState.layoutInfo.visibleItemsInfo
     val head = visible.firstOrNull { item ->
-        entries.all.getOrNull(item.index) is ReviewEntries.Entry.Head &&
+        sections.isHeadAt(item.index) &&
             y >= item.offset && y < item.offset + item.size
     }
     if (head != null) {
         if (within == null) return null
-        return lineAt((head.offset + head.size).toFloat(), listState, entries, rows, within)
+        return lineAt((head.offset + head.size).toFloat(), listState, sections, rows, within)
     }
     val lines = visible.mapNotNull { item ->
-        val entry = entries.all.getOrNull(item.index) as? ReviewEntries.Entry.Body ?: return@mapNotNull null
-        if (rows.getOrNull(entry.row)?.of !is ReviewRowOf.Line) return@mapNotNull null
-        Triple(entry.row, item.offset.toFloat(), (item.offset + item.size).toFloat())
+        val rowIdx = sections.rowIndexAt(item.index) ?: return@mapNotNull null
+        if (rows.getOrNull(rowIdx)?.of !is ReviewRowOf.Line) return@mapNotNull null
+        Triple(rowIdx, item.offset.toFloat(), (item.offset + item.size).toFloat())
     }
     val under = lines.firstOrNull { (_, top, bottom) -> y >= top && y < bottom }?.first
     if (under != null && (within == null || under in within)) return under

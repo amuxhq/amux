@@ -2125,6 +2125,14 @@ impl AmuxChat {
         });
     }
 
+    pub fn prioritize_review_files(&self, paths: Vec<String>) {
+        self.read(|chat| {
+            if let Some(page) = chat.review_page() {
+                page.prioritize_files(paths);
+            }
+        });
+    }
+
     pub fn review_page(&self) -> Option<ui_view::ReviewPage> {
         self.read(|chat| chat.review_page().map(|page| page.read()))
             .flatten()

@@ -13,6 +13,9 @@ import sh.amux.appvalues.ReviewChoice
 import sh.amux.uiview.ReviewContextAsk
 import sh.amux.appvalues.ReviewOutcome
 import sh.amux.uiview.ReviewPage
+import sh.amux.uiview.ReviewPagePatch
+import sh.amux.uiview.ReviewRow
+import sh.amux.uiview.ReviewRowOf
 import sh.amux.uiview.ReviewView
 import sh.amux.wire.ByteKey
 import sh.amux.words.ChatWords
@@ -76,8 +79,14 @@ class ReviewSession(
     private var from: String? = null
     private var to: String? = null
 
-    /** Each row's index in the page, by key. */
+    /** Each row's index in the page, by key; populated lazily only while a selection is active. */
     private var places: Map<String, Int> = emptyMap()
+    private var placesValid = false
+
+    /** Per-file row ranges for O(F) incremental patch splicing. */
+    private data class SectionSpan(val path: String, var start: Int, var count: Int)
+    private var sectionSpans: MutableList<SectionSpan> = mutableListOf()
+    private var sectionIndexByPath: HashMap<String, Int> = HashMap()
 
     /**
      * The files asked for, each as the comparison (the commits and view) and
@@ -88,12 +97,15 @@ class ReviewSession(
      */
     private val asked = mutableSetOf<Asked>()
 
+    /** Most recent active fetch order so we never churn streams already delivering visible files next. */
+    private var activeFetchOrder: List<String> = emptyList()
+
     /** The newest act, so a test can wait for its answer rather than guess how long the host takes. */
     internal var latest: Job? = null
         private set
 
     init {
-        placeRows()
+        rebuildSectionSpans()
     }
 
     private inline fun update(change: (ReviewSessionState) -> ReviewSessionState) {
@@ -109,8 +121,10 @@ class ReviewSession(
      */
     internal fun apply(page: ReviewPage) {
         val unreachable = ReviewBanner.Unreachable in this.page.banners
-        if (page != this.page) update { it.copy(page = page) }
-        placeRows()
+        update { it.copy(page = page) }
+        rebuildSectionSpans()
+        placesValid = false
+        activeFetchOrder = emptyList()
         // The host answers again: what failed to come from it is asked for
         // once more.
         if (unreachable && ReviewBanner.Unreachable !in page.banners) asked.clear()
@@ -118,10 +132,120 @@ class ReviewSession(
         fetchWanted()
     }
 
-    private fun placeRows() {
-        val placed = HashMap<String, Int>(page.rows.size)
-        page.rows.forEachIndexed { index, row -> placed.putIfAbsent(row.key, index) }
-        places = placed
+    internal fun apply(patch: ReviewPagePatch) {
+        val unreachable = ReviewBanner.Unreachable in this.page.banners
+        val currentRows = this.page.rows
+        val nextRows = if (patch.files.isEmpty()) {
+            currentRows
+        } else if (patch.files.size == 1 && sectionSpans.isNotEmpty()) {
+            val file = patch.files[0]
+            val secIdx = sectionIndexByPath[file.path]
+            if (secIdx != null) {
+                val span = sectionSpans[secIdx]
+                val oldStart = span.start
+                val oldEnd = oldStart + span.count
+                val delta = file.rows.size - span.count
+                val rebuilt = ArrayList<ReviewRow>(currentRows.size + delta)
+                rebuilt.addAll(currentRows.subList(0, oldStart))
+                rebuilt.addAll(file.rows)
+                rebuilt.addAll(currentRows.subList(oldEnd, currentRows.size))
+                if (delta != 0) {
+                    span.count = file.rows.size
+                    for (idx in (secIdx + 1) until sectionSpans.size) {
+                        sectionSpans[idx].start += delta
+                    }
+                }
+                rebuilt
+            } else {
+                spliceMultiFile(currentRows, patch)
+            }
+        } else {
+            spliceMultiFile(currentRows, patch)
+        }
+        val nextPage = ReviewPage(
+            header = patch.header,
+            banners = patch.banners,
+            rows = nextRows,
+            empty = patch.empty,
+            toFetch = patch.toFetch,
+            opening = patch.opening,
+        )
+        update { it.copy(page = nextPage) }
+        if (patch.files.size > 1 || (patch.files.size == 1 && sectionIndexByPath[patch.files[0].path] == null)) {
+            rebuildSectionSpans()
+        }
+        placesValid = false
+        if (nextPage.toFetch.isEmpty()) {
+            activeFetchOrder = emptyList()
+        } else if (activeFetchOrder.isNotEmpty()) {
+            val wanted = nextPage.toFetch.toHashSet()
+            activeFetchOrder = activeFetchOrder.filter { it in wanted }
+        }
+        if (unreachable && ReviewBanner.Unreachable !in nextPage.banners) asked.clear()
+        if (from != null) resolve()
+        fetchWanted()
+    }
+
+    private fun spliceMultiFile(currentRows: List<ReviewRow>, patch: ReviewPagePatch): List<ReviewRow> {
+        val byPath = HashMap<String, List<ReviewRow>>(patch.files.size)
+        for (file in patch.files) byPath[file.path] = file.rows
+        val rebuilt = ArrayList<ReviewRow>(currentRows.size)
+        var i = 0
+        while (i < currentRows.size) {
+            val of = currentRows[i].of
+            if (of is ReviewRowOf.File) {
+                val path = of.v1.path
+                var end = i + 1
+                while (end < currentRows.size && currentRows[end].of !is ReviewRowOf.File) {
+                    end += 1
+                }
+                val replacement = byPath[path]
+                if (replacement != null) {
+                    rebuilt.addAll(replacement)
+                } else {
+                    for (j in i until end) rebuilt.add(currentRows[j])
+                }
+                i = end
+            } else {
+                rebuilt.add(currentRows[i])
+                i += 1
+            }
+        }
+        return rebuilt
+    }
+
+    private fun rebuildSectionSpans() {
+        val rows = page.rows
+        val spans = ArrayList<SectionSpan>(64)
+        val index = HashMap<String, Int>(64)
+        var i = 0
+        while (i < rows.size) {
+            val of = rows[i].of
+            if (of is ReviewRowOf.File) {
+                var end = i + 1
+                while (end < rows.size && rows[end].of !is ReviewRowOf.File) {
+                    end += 1
+                }
+                index[of.v1.path] = spans.size
+                spans.add(SectionSpan(path = of.v1.path, start = i, count = end - i))
+                i = end
+            } else {
+                i += 1
+            }
+        }
+        sectionSpans = spans
+        sectionIndexByPath = index
+    }
+
+    private fun ensurePlaces(): Map<String, Int> {
+        if (!placesValid) {
+            val rows = page.rows
+            val placed = HashMap<String, Int>(rows.size)
+            rows.forEachIndexed { index, row -> placed.putIfAbsent(row.key, index) }
+            places = placed
+            placesValid = true
+        }
+        return places
     }
 
     // --- Opening -----------------------------------------------------------
@@ -157,6 +281,9 @@ class ReviewSession(
             .filter { it !in asked }
         if (keys.isEmpty()) return
         asked += keys
+        if (activeFetchOrder.isEmpty()) {
+            activeFetchOrder = page.toFetch
+        }
         latest = scope.launch {
             when (val outcome = source.reviewFiles(keys.map { it.path })) {
                 // Fetched for whichever view the runtime showed when they
@@ -167,8 +294,11 @@ class ReviewSession(
                 ReviewOutcome.Done -> asked -= keys.toSet()
                 // The host's own words. A host out of reach, or a review
                 // that cannot be had, the page's banners say instead.
-                is ReviewOutcome.Failed -> update { it.copy(notice = ChatWords.reviewNotice(outcome)) }
-                else -> Unit
+                is ReviewOutcome.Failed -> {
+                    activeFetchOrder = emptyList()
+                    update { it.copy(notice = ChatWords.reviewNotice(outcome)) }
+                }
+                else -> activeFetchOrder = emptyList()
             }
         }
     }
@@ -180,6 +310,31 @@ class ReviewSession(
         val view: ReviewView,
         val path: String,
     )
+
+    /**
+     * Reorders pending unfetched files so files currently visible (or just
+     * jumped to) stream before files scrolled past. No-op when the active
+     * fetch order already has these files at the front.
+     */
+    fun prioritize(visiblePaths: List<String>) {
+        if (closed || visiblePaths.isEmpty() || page.toFetch.isEmpty()) return
+        val wanted = page.toFetch.toHashSet()
+        val front = ArrayList<String>(visiblePaths.size)
+        val seen = HashSet<String>(visiblePaths.size)
+        for (p in visiblePaths) {
+            if (p in wanted && seen.add(p)) front.add(p)
+        }
+        if (front.isEmpty()) return
+        val currentOrder = activeFetchOrder.ifEmpty { page.toFetch }
+        if (currentOrder.size >= front.size && currentOrder.subList(0, front.size) == front) return
+        val ordered = ArrayList<String>(page.toFetch.size)
+        ordered.addAll(front)
+        for (p in page.toFetch) {
+            if (p !in seen) ordered.add(p)
+        }
+        activeFetchOrder = ordered
+        source.prioritizeReviewFiles(ordered)
+    }
 
     /** Loads the lines one of a gap's asks names; the gap says it is loading until they arrive. */
     fun moreContext(ask: ReviewContextAsk): Job? = act(changing = false) { it.reviewContext(ask) }
@@ -229,8 +384,9 @@ class ReviewSession(
      * the runtime says they are; a row that left the page ends it.
      */
     private fun resolve() {
-        val first = from?.let(places::get)
-        val last = to?.let(places::get)
+        val map = ensurePlaces()
+        val first = from?.let(map::get)
+        val last = to?.let(map::get)
         if (first == null || last == null) {
             clearSelection()
             return

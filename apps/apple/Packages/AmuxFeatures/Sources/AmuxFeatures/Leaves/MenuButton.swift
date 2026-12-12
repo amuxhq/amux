@@ -33,6 +33,10 @@ struct MenuButton<Label: View>: View {
     let name: String
     let identifier: String
     let items: [MenuItem]
+    /// When non-nil, builds the menu lazily via `UIDeferredMenuElement.uncached`
+    /// only when the person opens it, avoiding eager `UIMenu`/`UIAction` rebuilds
+    /// for large menus (e.g. a 120-file review) during unrelated updates.
+    var deferredItems: (() -> [MenuItem])? = nil
     /// What it is set to, for a driver to read.
     var value: String? = nil
     /// Runs as the menu opens, before any row is chosen.
@@ -41,13 +45,40 @@ struct MenuButton<Label: View>: View {
 
     @State private var pressed = false
 
+    init(
+        name: String, identifier: String, items: [MenuItem], value: String? = nil,
+        opened: @escaping () -> Void = {}, @ViewBuilder label: @escaping () -> Label
+    ) {
+        self.name = name
+        self.identifier = identifier
+        self.items = items
+        self.deferredItems = nil
+        self.value = value
+        self.opened = opened
+        self.label = label
+    }
+
+    init(
+        name: String, identifier: String, value: String? = nil,
+        opened: @escaping () -> Void = {}, deferredItems: @escaping () -> [MenuItem],
+        @ViewBuilder label: @escaping () -> Label
+    ) {
+        self.name = name
+        self.identifier = identifier
+        self.items = []
+        self.deferredItems = deferredItems
+        self.value = value
+        self.opened = opened
+        self.label = label
+    }
+
     var body: some View {
         given
             .accessibilityHidden(true)
             .overlay {
                 MenuTrigger(
-                    name: name, identifier: identifier, items: items, opened: opened,
-                    pressed: $pressed)
+                    name: name, identifier: identifier, items: items, deferredItems: deferredItems,
+                    opened: opened, pressed: $pressed)
             }
             .reported(identifier, label: name, value: value)
     }
@@ -66,16 +97,23 @@ struct MenuButton<Label: View>: View {
     }
 }
 
+@MainActor
+protocol MenuPresentingButton: AnyObject {
+    var resolveMenuElements: (() -> [UIMenuElement])? { get }
+}
+
 private struct MenuTrigger: UIViewRepresentable {
     let name: String
     let identifier: String
     let items: [MenuItem]
+    let deferredItems: (() -> [MenuItem])?
     let opened: () -> Void
     @Binding var pressed: Bool
 
     final class Coordinator {
         var opened: () -> Void = {}
         var pressed: (Bool) -> Void = { _ in }
+        var deferredItems: (() -> [MenuItem])?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -83,7 +121,11 @@ private struct MenuTrigger: UIViewRepresentable {
     /// A button whose menu opens for an assistive technology's activation as
     /// it does for a tap. UIKit's own answer to an activation is to decline
     /// it and leave the client to fake a touch, which not every client does.
-    final class Presenting: UIButton {
+    final class Presenting: UIButton, MenuPresentingButton {
+        /// Builds the current menu's `UIMenuElement`s on demand (used by both
+        /// `UIDeferredMenuElement.uncached` and tests measuring lazy menu build).
+        var resolveMenuElements: (() -> [UIMenuElement])?
+
         override func accessibilityActivate() -> Bool {
             performPrimaryAction()
             return true
@@ -111,11 +153,28 @@ private struct MenuTrigger: UIViewRepresentable {
 
     func updateUIView(_ button: Presenting, context: Context) {
         let pressed = $pressed
-        context.coordinator.opened = opened
-        context.coordinator.pressed = { pressed.wrappedValue = $0 }
+        let coordinator = context.coordinator
+        coordinator.opened = opened
+        coordinator.pressed = { pressed.wrappedValue = $0 }
+        coordinator.deferredItems = deferredItems
         button.accessibilityLabel = name
         button.accessibilityIdentifier = identifier
-        button.menu = UIMenu(children: items.map(Self.element))
+        if deferredItems != nil {
+            let resolve: () -> [UIMenuElement] = { [weak coordinator] in
+                (coordinator?.deferredItems?() ?? []).map(Self.element)
+            }
+            button.resolveMenuElements = resolve
+            if button.menu == nil {
+                button.menu = UIMenu(children: [
+                    UIDeferredMenuElement.uncached { completion in
+                        completion(resolve())
+                    },
+                ])
+            }
+        } else {
+            button.resolveMenuElements = nil
+            button.menu = UIMenu(children: items.map(Self.element))
+        }
     }
 
     private static func element(_ item: MenuItem) -> UIMenuElement {

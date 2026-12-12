@@ -56,6 +56,7 @@ pub(crate) fn on_open(dir: &Path, store: &store::Sqlite, launch: &Launch) {
 /// nothing it points at is touched.
 pub(super) fn remove(agent_dir: &Path) -> io::Result<bool> {
     let folder = agent_dir.join(daemon_core::reviews::REVIEW);
+    git_facts::compare::evict_store_cache(&folder.join("objects"));
     match std::fs::symlink_metadata(&folder) {
         Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&folder).map(|()| true),
         // A link is removed as a file; Windows removes a link to a

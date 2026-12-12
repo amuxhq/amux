@@ -1030,14 +1030,14 @@ pub mod reviews1_client {
         }
         /// The bodies of files of one comparison the review handed out: hunks with
         /// their lines highlighted, where each hunk sits in the code, the file's
-        /// outline, and more context on request. A batch answers the files that
-        /// fit; the rest are absent from the answer, for the client to ask for
-        /// again.
+        /// outline, and more context on request. Streams chunks in requested order
+        /// as files finish highlighting, each chunk staying within the message size
+        /// bound, and stops early when the caller cancels the stream.
         pub async fn get_files(
             &mut self,
             request: impl tonic::IntoRequest<super::ReviewGetFilesRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::ReviewGetFilesResponse>,
+            tonic::Response<tonic::codec::Streaming<super::ReviewGetFilesResponse>>,
             tonic::Status,
         > {
             self.inner
@@ -1055,7 +1055,7 @@ pub mod reviews1_client {
             let mut req = request.into_request();
             req.extensions_mut()
                 .insert(GrpcMethod::new("amux.experimental.Reviews1", "GetFiles"));
-            self.inner.unary(req, path, codec).await
+            self.inner.server_streaming(req, path, codec).await
         }
         /// Changes the review's comments, all of the edits or none, and answers
         /// the review as it is after them.
@@ -1107,18 +1107,21 @@ pub mod reviews1_server {
             &self,
             request: tonic::Request<super::ReviewOpenRequest>,
         ) -> std::result::Result<tonic::Response<super::ReviewSummary>, tonic::Status>;
+        /// Server streaming response type for the GetFiles method.
+        type GetFilesStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::ReviewGetFilesResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
         /// The bodies of files of one comparison the review handed out: hunks with
         /// their lines highlighted, where each hunk sits in the code, the file's
-        /// outline, and more context on request. A batch answers the files that
-        /// fit; the rest are absent from the answer, for the client to ask for
-        /// again.
+        /// outline, and more context on request. Streams chunks in requested order
+        /// as files finish highlighting, each chunk staying within the message size
+        /// bound, and stops early when the caller cancels the stream.
         async fn get_files(
             &self,
             request: tonic::Request<super::ReviewGetFilesRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::ReviewGetFilesResponse>,
-            tonic::Status,
-        >;
+        ) -> std::result::Result<tonic::Response<Self::GetFilesStream>, tonic::Status>;
         /// Changes the review's comments, all of the edits or none, and answers
         /// the review as it is after them.
         async fn edit(
@@ -1255,11 +1258,12 @@ pub mod reviews1_server {
                     struct GetFilesSvc<T: Reviews1>(pub Arc<T>);
                     impl<
                         T: Reviews1,
-                    > tonic::server::UnaryService<super::ReviewGetFilesRequest>
+                    > tonic::server::ServerStreamingService<super::ReviewGetFilesRequest>
                     for GetFilesSvc<T> {
                         type Response = super::ReviewGetFilesResponse;
+                        type ResponseStream = T::GetFilesStream;
                         type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
+                            tonic::Response<Self::ResponseStream>,
                             tonic::Status,
                         >;
                         fn call(
@@ -1290,7 +1294,7 @@ pub mod reviews1_server {
                                 max_decoding_message_size,
                                 max_encoding_message_size,
                             );
-                        let res = grpc.unary(method, req).await;
+                        let res = grpc.server_streaming(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)

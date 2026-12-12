@@ -99,7 +99,7 @@ empty None fetch []
   file README.md Modified +0 -0 flags [] comments 1
       comment r4 Sent { round: 1 } Lines { start: 3, end: 3 } scope [] "Mention the flags."
       snippet      3    3 |Opens a store.
-  file src/store.rs Modified +1 -0 flags [] changed-since comments 3 outline [impl Store 5-90 @6,   fn close 66-75 @6]
+  file src/store.rs Modified +1 -0 flags [] changed-since comments 3 outline [impl Store 5-90 @4,   fn close 66-75 @4]
       comment r2 Sent { round: 1 } Outdated folded scope [] "Don't log the path."
       snippet +        41 |        log::debug!("{path:?}");
   gap hidden 69 up 66-69 to fn close down -
@@ -126,7 +126,7 @@ empty None fetch []
   file README.md Modified +0 -0 flags [] comments 1
       comment r4 Sent { round: 1 } Lines { start: 3, end: 3 } scope [] "Mention the flags."
       snippet      3    3 |Opens a store.
-  file src/store.rs Modified +1 -0 flags [] changed-since comments 3 outline [impl Store 5-90 @6,   fn close 66-75 @6]
+  file src/store.rs Modified +1 -0 flags [] changed-since comments 3 outline [impl Store 5-90 @4,   fn close 66-75 @4]
       comment r2 Sent { round: 1 } Outdated scope [] "Don't log the path."
       snippet +        41 |        log::debug!("{path:?}");
   gap hidden 69 up 66-69 to fn close down -

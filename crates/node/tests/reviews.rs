@@ -977,7 +977,7 @@ async fn a_page_on_the_snapshot_before_the_latest_still_reads_and_comments() {
     let latest = host.open(&agent).await;
     assert_ne!(latest.snapshot, shown.snapshot);
 
-    let files = host
+    let mut stream = host
         .client()
         .get_files(wire::experimental::ReviewGetFilesRequest {
             agent_id: agent.id.as_bytes().to_vec(),
@@ -993,8 +993,12 @@ async fn a_page_on_the_snapshot_before_the_latest_still_reads_and_comments() {
         .await
         .unwrap()
         .into_inner();
-    assert_eq!(files.files.len(), 1);
-    assert!(!files.files[0].hunks.is_empty());
+    let mut files = Vec::new();
+    while let Some(chunk) = stream.message().await.unwrap() {
+        files.extend(chunk.files);
+    }
+    assert_eq!(files.len(), 1);
+    assert!(!files[0].hunks.is_empty());
 
     let commented = host
         .edit(

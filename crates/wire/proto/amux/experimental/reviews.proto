@@ -31,10 +31,10 @@ service Reviews1 {
   rpc Open(ReviewOpenRequest) returns (ReviewSummary);
   // The bodies of files of one comparison the review handed out: hunks with
   // their lines highlighted, where each hunk sits in the code, the file's
-  // outline, and more context on request. A batch answers the files that
-  // fit; the rest are absent from the answer, for the client to ask for
-  // again.
-  rpc GetFiles(ReviewGetFilesRequest) returns (ReviewGetFilesResponse);
+  // outline, and more context on request. Streams chunks in requested order
+  // as files finish highlighting, each chunk staying within the message size
+  // bound, and stops early when the caller cancels the stream.
+  rpc GetFiles(ReviewGetFilesRequest) returns (stream ReviewGetFilesResponse);
   // Changes the review's comments, all of the edits or none, and answers
   // the review as it is after them.
   rpc Edit(ReviewEditRequest) returns (ReviewSummary);

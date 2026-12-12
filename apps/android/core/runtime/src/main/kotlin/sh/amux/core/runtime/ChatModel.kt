@@ -592,6 +592,7 @@ class ChatModel(
         fill(delta.rows)
         show(delta)
         delta.review?.let { page -> reviewPage?.apply(page) }
+            ?: delta.reviewPatch?.let { patch -> reviewPage?.apply(patch) }
         terminal.apply(list = delta.terminals, delta = delta.terminal)
         if (delta.rows.isNotEmpty()) {
             openIfLanded()

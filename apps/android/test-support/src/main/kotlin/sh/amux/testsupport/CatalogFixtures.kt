@@ -1371,7 +1371,9 @@ object ReviewStory {
 
     /** A line as the host would colour it: Rust's keywords, types, numbers and comments, and the words named changed. */
     private fun runs(text: String, changed: List<String>): List<ReviewRun> {
-        if (text.trimStart().startsWith("//")) return listOf(ReviewRun(text = text, kind = TokenKind.COMMENT, changed = false))
+        if (text.trimStart().startsWith("//")) {
+            return listOf(ReviewRun(len = text.encodeToByteArray().size.toUInt(), kind = TokenKind.COMMENT, changed = false))
+        }
         val keywords = setOf("pub", "fn", "let", "impl", "const", "use", "mut", "return")
         val out = mutableListOf<ReviewRun>()
         val word = StringBuilder()
@@ -1384,7 +1386,7 @@ object ReviewStory {
                 w[0].isDigit() -> TokenKind.NUMBER
                 else -> TokenKind.PLAIN
             }
-            out += ReviewRun(text = w, kind = kind, changed = w in changed)
+            out += ReviewRun(len = w.encodeToByteArray().size.toUInt(), kind = kind, changed = w in changed)
             word.clear()
         }
         for (character in text) {
@@ -1392,7 +1394,7 @@ object ReviewStory {
                 word.append(character)
             } else {
                 flush()
-                out += ReviewRun(text = character.toString(), kind = TokenKind.PLAIN, changed = false)
+                out += ReviewRun(len = character.toString().encodeToByteArray().size.toUInt(), kind = TokenKind.PLAIN, changed = false)
             }
         }
         flush()

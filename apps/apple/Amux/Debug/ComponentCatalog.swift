@@ -1328,7 +1328,7 @@ enum ReviewStory {
     /// numbers and comments, and the words named changed.
     private static func runs(_ text: String, changed: [String]) -> [ReviewRun] {
         if text.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
-            return [ReviewRun(text: text, kind: .comment, changed: false)]
+            return [ReviewRun(len: UInt32(text.utf8.count), kind: .comment, changed: false)]
         }
         let keywords: Set = ["pub", "fn", "let", "impl", "const", "use", "mut", "return"]
         var out: [ReviewRun] = []
@@ -1340,7 +1340,7 @@ enum ReviewStory {
                 : word.first?.isUppercase == true && word != word.uppercased() ? .type
                 : word.first?.isNumber == true ? .number
                 : .plain
-            out.append(ReviewRun(text: word, kind: kind, changed: changed.contains(word)))
+            out.append(ReviewRun(len: UInt32(word.utf8.count), kind: kind, changed: changed.contains(word)))
             word = ""
         }
         for character in text {
@@ -1348,7 +1348,7 @@ enum ReviewStory {
                 word.append(character)
             } else {
                 flush()
-                out.append(ReviewRun(text: String(character), kind: .plain, changed: false))
+                out.append(ReviewRun(len: UInt32(character.utf8.count), kind: .plain, changed: false))
             }
         }
         flush()

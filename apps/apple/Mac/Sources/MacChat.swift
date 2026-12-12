@@ -19,8 +19,9 @@ final class MacChat: ChatSurface {
     init(model: ChatModel, host: String) {
         self.model = model
         self.host = host
-        // For as long as the chat is open: the title row says whether the
-        // agent's device offers terminals, and the pane lists them.
+        // For as long as the chat is open: the card lists its
+        // workspace's terminals, and the tools say whether its device
+        // offers any.
         model.followTerminals()
     }
 

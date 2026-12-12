@@ -322,7 +322,7 @@ final class KeyRouting: XCTestCase {
             place.show(.review)
             let fleet = FleetContent(sections: [Self.section([Self.row(1, .idle)])])
             var content = MainContent(profiles: [], fleet: fleet)
-            content.opened = OpenAgentBar(changes: nil, family: nil, file: nil, actions: AgentActions())
+            content.opened = OpenAgentBar(family: nil, file: nil, actions: AgentActions())
             let screen = MainScreen(content: content, place: .constant(place)) {
                 Color.clear
             } inspector: {

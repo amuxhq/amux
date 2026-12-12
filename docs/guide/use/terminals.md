@@ -28,9 +28,10 @@ doesn't open them: you're in a terminal already.
 
 ## Open a terminal
 
-- **Mac:** click the terminal button at the right of the title bar, or press
-  ⌃`. With the tools showing, **+** then **Terminal** opens it too. It's a
-  tab there, beside Review and your pages.
+- **Mac:** press ⌃`, or show the tools (⌥⌘I) and pick **Terminal**. It's a
+  tab there, beside Review and your pages. The
+  [chat's card](mac.md#the-chats-card) lists the terminals you have open;
+  click one to go back to it.
 - **iPhone and Android:** choose **Terminal** from the chat's menu.
 
 You get the workspace's terminal you used last, or a new one if there isn't
@@ -40,7 +41,7 @@ and iPhone, rename it. Agents that share a workspace share its terminals.
 
 A terminal keeps running when you leave it. Close its tab on the Mac while
 it's waiting at its prompt and it ends; close it while a command runs and the
-command carries on, with a dot on the terminal button until it's done.
+command carries on, and the chat's card still lists it.
 
 End the terminals you're done with before you switch the experiment off, or
 before you delete the last agent working in a folder of your own. Either

@@ -628,6 +628,96 @@
       "why": "The terminal draws every story at each of its sizes instead."
     },
     {
+      "name": "card.wide",
+      "shows": "A wide window: the chat keeps its full column and the card stands at the edge, with every section in it.",
+      "clients": ["mac"],
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+    },
+    {
+      "name": "card.laptop",
+      "shows": "A laptop's window: the chat's column gives way to the card a little.",
+      "clients": ["mac"],
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+    },
+    {
+      "name": "card.first-size",
+      "shows": "The window as it first opens, with the fleet list and the card.",
+      "clients": ["mac"],
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+    },
+    {
+      "name": "card.no-room",
+      "shows": "A window too narrow for both: no card, and the chat has the room.",
+      "clients": ["mac"],
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+    },
+    {
+      "name": "card.folded",
+      "shows": "Tasks and Subagents folded, where Subagents still says that one waits on the person.",
+      "clients": ["mac"],
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+    },
+    {
+      "name": "card.folded-all",
+      "shows": "Every section folded, where Tools is marked for a tool server that failed.",
+      "clients": ["mac"],
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+    },
+    {
+      "name": "card.trouble",
+      "shows": "A failed tool server, a job being stopped, a task too long for its line, a subagent that failed, one whose device is away, and terminals whose commands ended.",
+      "clients": ["mac"],
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+    },
+    {
+      "name": "card.same-command",
+      "shows": "The same command run by the agent and by the person: timed under Background, and without a time under Tools.",
+      "clients": ["mac"],
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+    },
+    {
+      "name": "card.subagent",
+      "shows": "A subagent's card: the branch it was made from, the agent that started it, every task done, and a subagent of its own.",
+      "clients": ["mac"],
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+    },
+    {
+      "name": "card.empty",
+      "shows": "A new chat, with nothing to list yet.",
+      "clients": ["mac"],
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+    },
+    {
+      "name": "card.base-branch",
+      "shows": "An agent working on the base branch itself.",
+      "clients": ["mac"],
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+    },
+    {
+      "name": "card.outside-git",
+      "shows": "An agent in a folder outside Git.",
+      "clients": ["mac"],
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+    },
+    {
+      "name": "card.elsewhere",
+      "shows": "An agent on another device: no editor to open its folder in.",
+      "clients": ["mac"],
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+    },
+    {
+      "name": "card.elsewhere-outside-git",
+      "shows": "An agent on another device, outside Git, with nothing to list: no card.",
+      "clients": ["mac"],
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+    },
+    {
+      "name": "card.elsewhere-section",
+      "shows": "The same agent with a subagent: its folder heads the card.",
+      "clients": ["mac"],
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+    },
+    {
       "name": "chat.turns-folded",
       "shows": "Every way a turn ends, folded: each to its prompt, its line saying how it went and its answer, a failure's or an exit's words under the answer, or under the line when the turn left none.",
       "clients": ["mac"],
@@ -742,6 +832,24 @@
       "why": "The terminal and the phone draw the page alone, as component examples."
     },
     {
+      "name": "review.files",
+      "shows": "A review of eight files with the window to itself: its files listed by folder beside the changes, and the fleet still listed.",
+      "clients": ["mac"],
+      "why": "Only the Mac's review has a list of its files beside the changes."
+    },
+    {
+      "name": "review.files-hidden",
+      "shows": "The same review with the list of files hidden.",
+      "clients": ["mac"],
+      "why": "Only the Mac's review has a list of its files beside the changes."
+    },
+    {
+      "name": "review.files-floating",
+      "shows": "The same review beside the chat, too narrow for a column: the list of files floats over it.",
+      "clients": ["mac"],
+      "why": "Only the Mac's review has a list of its files beside the changes."
+    },
+    {
       "name": "browser.page",
       "shows": "A page of the agent's workspace in a browser tab beside its chat, where localhost means the agent's device: the address as localhost reads it, the workspace beside it, and the page.",
       "clients": ["mac"],
@@ -822,6 +930,12 @@
     {
       "name": "tools.tabs-crowded",
       "shows": "More tabs than fit: the strip scrolls and + stays in view.",
+      "clients": ["mac"],
+      "why": "Only the Mac has a tool window of tabs beside the chat."
+    },
+    {
+      "name": "tools.wide-needs-you",
+      "shows": "The tool window at full width while the chat's agent waits on the person, which the title says.",
       "clients": ["mac"],
       "why": "Only the Mac has a tool window of tabs beside the chat."
     },

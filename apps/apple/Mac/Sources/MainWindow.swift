@@ -64,7 +64,9 @@ struct AppWindow: View {
             // One pane for every chat, so switching keeps the window's
             // layout and the kept feeds; what is the chat's own (the
             // composer, the ask) is made anew per chat inside it.
-            ChatPane(chat: chat, row: row, feed: model.feed, actions: agentActions(agent))
+            ChatPane(
+                chat: chat, row: row, feed: model.feed, actions: agentActions(agent), card: model.card(agent),
+                apps: model.folderApps, cardActions: cardActions(agent))
         } else if model.place.surface == .agents, model.place.agent == nil {
             newAgentPage
         } else if model.place.surface == .hosts, let id = model.place.host, let host = host(id) {
@@ -74,6 +76,15 @@ struct AppWindow: View {
         } else {
             EmptyCentre(surface: model.place.surface) { model.newAgent() }
         }
+    }
+
+    private func cardActions(_ agent: AgentKey) -> ChatCardActions {
+        ChatCardActions(
+            openReview: { model.place.show(.review) },
+            openAgent: { model.openChat($0) },
+            stopJob: { model.chat?.stopJob($0) },
+            openTerminal: { model.place.show(terminal: $0) },
+            openPreview: { model.place.show(.browser($0)) })
     }
 
     private var usageActions: UsageActions {
@@ -129,7 +140,9 @@ struct AppWindow: View {
                     PreviewPane(page: page).id(id)
                 }
             case .terminal:
-                TerminalPane(surface: chat.model, focus: $model.place.focusingTerminal) { link in
+                TerminalPane(
+                    surface: chat.model, focus: $model.place.focusingTerminal, wanted: $model.place.openingTerminal
+                ) { link in
                     switch link.kind {
                     case .url: if let url = URL(string: link.target) { model.openWeb(url, from: agent) }
                     case .path: agentActions(agent).openFile(FileLink(path: link.target, line: link.line))
@@ -138,8 +151,7 @@ struct AppWindow: View {
                 .id(agent)
             case .newTab, nil:
                 ToolsPage(
-                    reviews: model.row(agent)?.native != true, changes: model.chat?.changes,
-                    terminals: chat.model.terminals, device: model.previewDevice(agent),
+                    reviews: model.row(agent)?.native != true, terminals: chat.model.terminals, device: model.previewDevice(agent),
                     openReview: { model.place.show(.review) }, openTerminal: { model.place.show(.terminal) },
                     openBrowser: { model.openBrowser(for: agent) })
             }
@@ -203,13 +215,12 @@ struct AppWindow: View {
             opened: opened)
     }
 
-    /// The open agent's changes, relatives and actions, for the bars
+    /// The open agent's relatives, tabs and actions, for the bars
     /// around its chat.
     private var opened: OpenAgentBar? {
         guard model.place.surface == .agents, let agent = model.place.agent else { return nil }
         return OpenAgentBar(
-            changes: model.chat?.changes, family: model.family(agent),
-            file: model.chat?.file?.name, terminals: model.chat?.model.terminals,
+            family: model.family(agent), file: model.chat?.file?.name, terminals: model.chat?.model.terminals,
             terminal: model.chat?.model.terminalInTab, previewDevice: model.previewDevice(agent),
             browserTitles: model.browserTitles, actions: agentActions(agent))
     }
@@ -234,6 +245,8 @@ struct AppWindow: View {
             dismissNote: { model.dismissNote() },
             reveals: { model.local($0) != nil },
             reveal: { agent in model.local(agent).map { model.reveal($0) } },
+            folderApp: { model.folderApps.chosen.name },
+            openFolder: { model.openFolder($0) },
             unpair: { model.revoke($0) })
     }
 }

@@ -3,12 +3,12 @@ import AmuxWords
 import SwiftUI
 
 /// The tools the open agent has, each opening in a tab: what the tool
-/// window shows with no tabs, and in a new one. One that can't be opened
-/// stays listed and says why.
+/// window shows with no tabs, and in a new one. Each says what it is for,
+/// not what goes on in it, which its tab and the chat's card say; one that
+/// can't be opened stays listed and says why.
 public struct ToolsPage: View {
     /// Whether the agent has a folder of its own to review.
     let reviews: Bool
-    let changes: ChangeTotals?
     /// The workspace's terminals; nil until its device has said whether it
     /// offers them.
     let terminals: TerminalListView?
@@ -19,12 +19,11 @@ public struct ToolsPage: View {
     let openBrowser: @MainActor () -> Void
 
     public init(
-        reviews: Bool, changes: ChangeTotals?, terminals: TerminalListView?, device: String?,
+        reviews: Bool, terminals: TerminalListView?, device: String?,
         openReview: @escaping @MainActor () -> Void, openTerminal: @escaping @MainActor () -> Void,
         openBrowser: @escaping @MainActor () -> Void
     ) {
         self.reviews = reviews
-        self.changes = changes
         self.terminals = terminals
         self.device = device
         self.openReview = openReview
@@ -32,31 +31,22 @@ public struct ToolsPage: View {
         self.openBrowser = openBrowser
     }
 
-    /// A command under way in one of the terminals.
-    private var running: String? { terminals?.terminals.first { $0.state == .running }?.command }
-
     public var body: some View {
         VStack(spacing: 8) {
             if reviews {
-                ToolRow(symbol: .review, title: "Review", detail: "The agent’s changes", open: openReview) {
-                    if let changes, changes.files > 0 {
-                        ChangeCounts(changes: changes).font(.ui(.meta))
-                    }
-                }
+                ToolRow(symbol: .review, title: "Review", detail: "The agent’s changes", open: openReview)
             }
             ToolRow(
                 symbol: .terminal, title: "Terminal",
                 detail: terminals?.offered == false
                     ? "Needs Terminals, under Experiments in the settings of the agent’s device"
-                    : running.map { "\($0) is running" } ?? "A shell in the agent’s folder",
-                open: terminals?.offered == true ? openTerminal : nil
-            ) { EmptyView() }
+                    : "A shell in the agent’s folder",
+                open: terminals?.offered == true ? openTerminal : nil)
             ToolRow(
                 symbol: .globe, title: "Browser",
                 detail: device.map { "Pages running on \($0)" }
                     ?? "Needs Workspaces and Tunnels, under Experiments in the settings of the agent’s device",
-                open: device == nil ? nil : openBrowser
-            ) { EmptyView() }
+                open: device == nil ? nil : openBrowser)
         }
         .frame(maxWidth: 360)
         .padding(24)
@@ -65,15 +55,13 @@ public struct ToolsPage: View {
     }
 }
 
-/// One tool: its mark, its name over what it shows, and at the end what
-/// there is to see in it.
-private struct ToolRow<Trailing: View>: View {
+/// One tool: its mark, and its name over what it is for.
+private struct ToolRow: View {
     let symbol: AmuxIcon
     let title: String
     let detail: String
     /// Nil for a tool that can't be opened now.
     let open: (@MainActor () -> Void)?
-    @ViewBuilder let trailing: Trailing
     @State private var hovering = false
 
     var body: some View {
@@ -93,7 +81,6 @@ private struct ToolRow<Trailing: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
-                trailing
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 11)

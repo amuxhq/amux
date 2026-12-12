@@ -75,6 +75,13 @@ public struct Place: Equatable, Sendable {
         get { tools.open }
         set { tools.open = newValue }
     }
+    /// The tool window has the chat's room as well as its own, the chat
+    /// hidden until it ends: each chat's, and over once the tool window
+    /// shuts.
+    public var toolsWide: Bool {
+        get { tools.wide }
+        set { tools.wide = newValue && tools.open }
+    }
     /// The tabs there, in the order they opened. None shows the tools to
     /// open one from.
     public var tabs: [Tool] { tools.tabs }
@@ -88,7 +95,8 @@ public struct Place: Equatable, Sendable {
     private var toolsOf: [AgentKey: Tools] = [:]
 
     private struct Tools: Equatable {
-        var open = false
+        var open = false { didSet { if !open { wide = false } } }
+        var wide = false
         var tabs: [Tool] = []
         /// One of `tabs`, while there are any.
         var tab: Tool?
@@ -97,6 +105,9 @@ public struct Place: Equatable, Sendable {
     /// The person asked for the terminal, so it takes the keyboard once it
     /// shows, and lowers this.
     public var focusingTerminal = false
+    /// The terminal the pane is to show, by its id, where the person asked
+    /// for one rather than for the one used last. The pane lowers this.
+    public var openingTerminal: String?
 
     /// Edit ▸ Find asked for the agents' search: the agents sidebar
     /// focuses its field once it shows, and lowers this.
@@ -138,6 +149,9 @@ public struct Place: Equatable, Sendable {
         surface == .agents && agent != nil && (!native || previews || terminals || !tabs.isEmpty)
     }
 
+    /// Whether the tool window hides the chat.
+    public var showsToolsWide: Bool { showsTools && toolsWide }
+
     /// Whether the tool window shows a terminal.
     public var showsTerminal: Bool { showsTools && tab == .terminal }
 
@@ -156,6 +170,12 @@ public struct Place: Equatable, Sendable {
         tools.tab = tool
         tools.open = true
         focusingTerminal = tool == .terminal
+    }
+
+    /// Opens one of the workspace's terminals in the terminal's tab.
+    public mutating func show(terminal id: String) {
+        openingTerminal = id
+        show(.terminal)
     }
 
     /// Shows one of the tabs open, leaving the others as they are.

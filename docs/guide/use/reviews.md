@@ -43,9 +43,9 @@ From the agent's chat:
 
 - **Terminal:** press Ctrl+A then `r`, or click `[Diff]` in the header. A file
   in the overview opens the review at that file.
-- **Mac:** click the change counts at the right of the title bar, or show the
-  tools with the button beside them (⌥⌘I) and pick **Review**. The review
-  chip in the message box opens it too.
+- **Mac:** click the changed files on the [chat's card](mac.md#the-chats-card),
+  or show the tools (⌥⌘I) and pick **Review**. The review chip in the message
+  box opens it too.
 - **iPhone and Android:** tap the changes count at the top of the chat,
   **Review changes** on the agent's page (**Agent Info**), or the review
   chip in the message box.
@@ -67,6 +67,12 @@ types it's in, such as `impl Store › fn open`, and the words an edited line
 changed are marked. Lock files, generated and vendored files start folded;
 open one if you want it. You can show more of a file
 above or below a change, up to the whole function around it.
+
+On the Mac, **8 files** in the review's bar opens the list of files, grouped
+by folder. With room for it, the list stays in a column on the right until
+you click the button again, and follows you as you scroll; in a narrower pane
+it opens over the code and closes once you pick a file. To give the review
+the whole window, [expand the tools](mac.md#tools).
 
 A file over 1 MB is listed but not shown. Files stored with Git LFS show as
 their LFS pointers. If a merge or rebase was under way when the snapshot was

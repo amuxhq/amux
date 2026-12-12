@@ -336,6 +336,61 @@
       ]
     },
     {
+      "source": "Can the card list the subagents too, and the commands the agent leaves running? Maybe make each part collapsible.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Can the card list the subagents too, and the commands the agent leaves running? Maybe make each part collapsible.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null,
+                "file": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Yes. Both already exist in data every app shares, along with the agent's task list, and each background job can be stopped on its own.\n\nThe phone's overview shows both; the Mac shows neither yet, so the card becomes the Mac's overview.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Yes. Both already exist in data every app shares, along with the agent's task list, and each background job can be stopped on its own.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null,
+                "file": null
+              }
+            ]
+          }
+        },
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "The phone's overview shows both; the Mac shows neither yet, so the card becomes the Mac's overview.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null,
+                "file": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
       "source": "How does the journal rotate its files?",
       "blocks": [
         {

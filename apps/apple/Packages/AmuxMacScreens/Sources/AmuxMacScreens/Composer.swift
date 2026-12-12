@@ -442,7 +442,7 @@ extension String {
     }
 }
 
-/// Isolated model-and-context chip leaf so `chat.context` updates do not
+/// The model chip is a leaf of its own, so a settings change does not
 /// invalidate `Composer` or re-measure its `TextField`.
 private struct ComposerModelChip: View {
     let chat: any ChatSurface

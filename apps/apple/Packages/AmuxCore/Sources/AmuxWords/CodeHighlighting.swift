@@ -8,17 +8,17 @@ import SwiftUI
 /// view's, so a block reads with the same runs here as in the terminal;
 /// each client maps a ``TokenKind`` to its own palette.
 ///
-/// A screen reads it from the environment (`codeHighlighting`). The app
-/// puts in the bridge's (`CodeHighlighting.bridge`, in `AmuxCore`); a
-/// screen drawn without the bridge, such as the Mac's storybook, draws its
-/// code plain.
+/// A screen reads it from the environment (`codeHighlighting`), where it is
+/// the shared view's unless something else is put in. Colouring needs no
+/// runtime, so a screen drawn from values alone, such as the Mac's
+/// storybook, is coloured as the app's is.
 ///
 /// An answer can come back unsettled: a grammar is being built in the
 /// background on its first use, or a block still streaming has lines not
 /// yet passed over. It is drawn as it is and asked for again shortly
 /// (``follow(_:_:)``). Settled answers are kept by content, so a block
-/// scrolled back into view draws coloured at once, without crossing the
-/// bridge again.
+/// scrolled back into view draws coloured at once, without asking Rust
+/// again.
 ///
 /// A view draws `kept(request) ?? the answer follow last handed it`. The
 /// kept answers are observed request by request: a view that drew a block
@@ -76,6 +76,18 @@ public struct CodeHighlighting: Sendable, Equatable {
     /// Nothing coloured.
     public static let plain = CodeHighlighting()
 
+    /// Code coloured by the shared view.
+    public static let shared = CodeHighlighting { request in
+        switch request {
+        case .block(let code, let info, let streaming):
+            highlightBlock(code: code, info: info, streaming: streaming)
+        case .patch(let path, let hunks):
+            highlightPatch(path: path, hunks: hunks)
+        case .file(let path, let text):
+            highlightFile(path: path, text: text)
+        }
+    }
+
     /// Two are the same when they share their keeping: the environment
     /// compares them, and a value carried into a hosted cell must compare
     /// equal to itself.
@@ -95,7 +107,7 @@ public struct CodeHighlighting: Sendable, Equatable {
     /// Asks for `request`'s colours away from the main thread and hands
     /// each answer to `draw`, asking again shortly while it is unsettled,
     /// and keeps a settled one. An answer already kept is handed at once,
-    /// without crossing the bridge. Returns once an answer is settled or
+    /// without asking Rust. Returns once an answer is settled or
     /// the task is cancelled, as a view's task is when what it draws
     /// changes. Nil is handed when nothing could colour the code, so a
     /// view stops drawing an earlier answer.
@@ -165,9 +177,8 @@ public struct CodeHighlighting: Sendable, Equatable {
 }
 
 extension EnvironmentValues {
-    /// How code on this screen is coloured; plain unless the app puts in
-    /// the bridge's.
-    @Entry public var codeHighlighting: CodeHighlighting = .plain
+    /// How code on this screen is coloured.
+    @Entry public var codeHighlighting: CodeHighlighting = .shared
 }
 
 extension HighlightedCode {

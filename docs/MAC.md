@@ -590,12 +590,11 @@ generated values (`AmuxValues`), which build for macOS as well as iOS:
   the Mac's.
 
 - Code colouring: chat code blocks and edit cards take their runs from the
-  shared view through the bridge, as the phone's do (`CodeHighlighting` in
-  `AmuxWords`), drawn in the palette's `syntax` colours. The app puts the
-  bridge's into the window's environment; the storybook, which links no
-  bridge, draws code plain. `just mac test` holds every syntax colour to
-  4.5:1 on the code well and under an edit's green and red, in light and
-  dark, with the phone's checking code (`SyntaxContrast`).
+  shared view, as the phone's do (`CodeHighlighting` in `AmuxWords`), drawn
+  in the palette's `syntax` colours. The storybook's is coloured the same
+  way, since the highlighter needs no bridge. `just mac test` holds every
+  syntax colour to 4.5:1 on the code well and under an edit's green and red,
+  in light and dark, with the phone's checking code (`SyntaxContrast`).
 
 Screens, navigation and layout are the desktop's own; nothing from
 `AmuxFeatures` or `AmuxShell` is linked. The words are shared: rows and chats
@@ -657,8 +656,9 @@ log show --predicate 'subsystem == "sh.amux.desktop"' --last 5m
 ## Storybook
 
 The storybook is the app's whole screens by name, each drawn from values with
-inert actions. It links `AmuxMacScreens` and the generated values and not the
-Rust bridge, so a change builds in seconds and it cannot reach anyone's amux.
+inert actions. It links `AmuxMacScreens` and the generated values, with the
+highlighter that comes with them, and not the Rust bridge, so a change builds
+in seconds and it cannot reach anyone's amux.
 
 ```sh
 just mac storybook                         # the viewer, rebuilding on save
@@ -683,14 +683,19 @@ photographs it. Drawing a view into a bitmap would not do: that leaves glass
 and sidebars blank. A sheet's story is drawn alone, without a window around
 it, at one size, and so is a story with a size of its own, which shows how a
 screen is laid out at one width. A story may say where to press once it
-is drawn, for what a screen shows only then. The window is never active, so its traffic lights are grey
-and its selection muted. A capture fails when a story's window comes out empty.
+is drawn, for what a screen shows only then. The window is drawn as the one
+in front, its buttons and selection in colour, though it never takes the
+keyboard. A capture fails when a story's window comes out empty.
 
 The stories are `Packages/AmuxMacScreens/Sources/AmuxMacStories/Stories.swift`.
 The list of stories is `tests/stories.json`, shared with the terminal and the
 phone: a story drawn on the Mac names `mac` among its clients, and a test fails
 when the catalogue and the list differ. No picture is compared while the
 screens are still being designed.
+
+Pictures for the README, a website or a store come from the app itself on the
+launch scene's agents, not from the storybook:
+[`marketing/README.md`](../marketing/README.md).
 
 ## Updates
 

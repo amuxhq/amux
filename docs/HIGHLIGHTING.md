@@ -185,7 +185,7 @@ never collide with view values in the generated Swift. The functions are in
 `ui-code` rather than `ui-view` so that a client that draws no code links no
 tree-sitter. `ui-code` depends on
 `ui-view`, never the reverse, and the clients that draw code (the terminal,
-the bridge and `shot`) depend on both.
+`shot`, and `app-values` for the apps) depend on both.
 
 **The terminal** colours every piece of code it draws through
 [`crates/tui/src/code.rs`](../crates/tui/src/code.rs), with the shared
@@ -198,12 +198,14 @@ surface it is drawn on, diff tints included
 ([terminal](TERMINAL.md)).
 
 **The Mac and iPhone apps** draw the parsed blocks in Swift, and each code
-block asks the bridge, the `HighlightBlock` and `HighlightPatch` requests,
-through `CodeHighlighting`, which the app puts in the environment, off the
-main thread, and keeps settled answers by content. Each app draws the kinds
+block asks `app-values`' `highlight_block` and `highlight_patch` through
+`CodeHighlighting`, read from the environment, off the main thread, and
+keeps settled answers by content. Each app draws the kinds
 in its design's `syntax` colours, held to 4.5:1 on the code background and
-under an edit's tints in light and dark by test. The Mac storybook links no
-bridge and draws code plain ([iPhone](IOS.md), [Mac](MAC.md)).
+under an edit's tints in light and dark by test. The functions
+stand with the apps' values rather than in the bridge because colouring
+needs no runtime, so the Mac storybook, which links only the values, draws
+code in the app's colours ([iPhone](IOS.md), [Mac](MAC.md)).
 
 **The agent's host** colours a review's files from whole files on its own
 blocking pool and keeps the colouring by object id

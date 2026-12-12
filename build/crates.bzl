@@ -194,7 +194,6 @@ CRATES = {
             "//crates/client:client",
             "//crates/node:node",
             "//crates/tls:tls",
-            "//crates/ui-code:ui-code",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
@@ -291,6 +290,7 @@ CRATES = {
     "app-values": {
         "version": "0.1.0",
         "deps": [
+            "//crates/ui-code:ui-code",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
@@ -316,6 +316,7 @@ CRATES = {
         "deps": [
             "//crates/agent-dir:agent-dir",
             "//crates/app-bridge:app-bridge",
+            "//crates/app-values:app-values",
             "//crates/client:client",
             "//crates/net-harness:net-harness",
             "//crates/os:os",

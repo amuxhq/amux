@@ -326,10 +326,12 @@ def main(arguments: list[str]) -> int:
         def handset(name: str) -> Image.Image:
             return phone(Image.open(shots / f"phone-{name}-{theme}.png").convert("RGBA"), theme)
 
-        fleet = term("fleet", "amux — studio")
+        # The Mac's photograph is its whole window, title bar and corners
+        # included.
+        mac = Image.open(shots / f"mac-chat-{theme}.png").convert("RGBA")
         ask = handset("ask")
-        ask = ask.resize((round(ask.width * fleet.height * 1.02 / ask.height), round(fleet.height * 1.02)), Image.LANCZOS)
-        save(shadowed([(fleet, (0, 0)), (ask, (fleet.width - ask.width * 2 // 5, fleet.height // 6))], theme),
+        ask = ask.resize((round(ask.width * mac.height * 0.9 / ask.height), round(mac.height * 0.9)), Image.LANCZOS)
+        save(shadowed([(mac, (0, 0)), (ask, (mac.width - ask.width * 2 // 5, mac.height // 4))], theme),
              f"hero-{theme}", 2400)
         save(shadowed([(term("review", "amux — studio"), (0, 0))], theme), f"review-{theme}", 2000)
         save(shadowed([(term("chat", "amux — studio"), (0, 0))], theme), f"chat-{theme}", 2000)

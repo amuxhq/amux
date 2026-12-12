@@ -1,18 +1,18 @@
 shell |  |  | 0,0,411,923
-you | Back, Settings | ada@example.com | 0,0,411,923
-settings.scroll | ACCOUNTS, ada, 1 device, Add Account, ADA, Pro, Subscribed, Sign Out, Remove from This Phone, Delete Account, THIS PHONE, Share Usage, Counts and choices, never what you type, Send Automatic Reports, When amux catches its own bug. Never your chats, code, or file names., Name, <device>, Fingerprint, Tap to copy, <key>, Version, 1.0.2, HELP, Contact Support, Report a Problem, Export Diagnostics, A report includes a screenshot and this phone’s diagnostic dump. |  | 0,118,411,781
+you | Settings | ada@example.com | 0,0,411,923
+settings.scroll | ACCOUNTS, ADA, THIS PHONE, HELP, A report includes a screenshot and this phone’s diagnostic dump. |  | 0,118,411,781
 account.ada@example.com | ada, 1 device | selected | 16,169,379,64
 you.add | Add Account |  | 16,234,379,58
 settings.account.subscription | Pro, Subscribed |  | 16,341,379,48
 you.signOut | Sign Out |  | 16,390,379,48
 settings.account.remove | Remove from This Phone |  | 16,439,379,48
 settings.account.delete | Delete Account |  | 16,488,379,48
-you.appearance | Appearance, Light, Dark, System | system | 32,589,347,48
+you.appearance | Appearance | system | 32,589,347,48
 you.appearance.light | Light |  | 141,589,78,48
 you.appearance.dark | Dark |  | 220,589,79,48
 you.appearance.system | System | selected | 299,589,79,48
-settings.privacy.share-usage | Share Usage, Counts and choices, never what you type |  | 16,642,379,67
-settings.privacy.auto-reports | Send Automatic Reports, When amux catches its own bug. Never your chats, code, or file names. |  | 16,710,379,87
+settings.privacy.share-usage | Share Usage, Counts and choices. Never your chats, code, or file names. |  | 16,642,379,87
+settings.privacy.auto-reports | Send Automatic Reports, When amux catches its own bug. Never your chats, code, or file names. |  | 16,730,379,87
 you.name | <volatile>
 you.fingerprint | <volatile>
 you.version | <volatile>

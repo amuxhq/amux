@@ -53,6 +53,12 @@ public enum DoorRequest: Sendable, Equatable {
     /// simulator's to do and takes a moment; what the runtime keeps current
     /// changes only once it has.
     case awaitBackground(seconds: Double)
+    /// Wait until the app, put away, has closed its links as it does before
+    /// iOS suspends it, or give up on the background after this many seconds.
+    /// In the background a host's streams are still closing, and what it
+    /// sends meanwhile still arrives; from here nothing does. Only an app
+    /// held awake by `holdBackground` lives to answer.
+    case awaitSuspended(seconds: Double)
     /// Read the production conversation's projection, including its native layer.
     case conversation(agent: String)
     /// Every moment this launch has marked, in order. A driver reads them to
@@ -424,6 +430,8 @@ extension DoorRequest: Codable {
             self = .awaitReconciled(seconds: try fields.decode(Double.self, forKey: .seconds))
         case "awaitBackground":
             self = .awaitBackground(seconds: try fields.decode(Double.self, forKey: .seconds))
+        case "awaitSuspended":
+            self = .awaitSuspended(seconds: try fields.decode(Double.self, forKey: .seconds))
         case "conversation":
             self = .conversation(agent: try fields.decode(String.self, forKey: .agent))
         case "signposts": self = .signposts
@@ -542,6 +550,9 @@ extension DoorRequest: Codable {
             try fields.encode(seconds, forKey: .seconds)
         case .awaitBackground(let seconds):
             try fields.encode("awaitBackground", forKey: .kind)
+            try fields.encode(seconds, forKey: .seconds)
+        case .awaitSuspended(let seconds):
+            try fields.encode("awaitSuspended", forKey: .kind)
             try fields.encode(seconds, forKey: .seconds)
         case .conversation(let agent):
             try fields.encode("conversation", forKey: .kind)

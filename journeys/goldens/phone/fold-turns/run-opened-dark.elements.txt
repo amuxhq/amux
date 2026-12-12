@@ -5,12 +5,12 @@ chat.row.turn-line | <volatile>
 chat.row.turn-line:1 | Worked for <t> | open | 16,177,370,44
 chat.row.prose | I'll start at the journal crate's entry point. | final | 16,236,370,33
 chat.prose.render |  | rendered | 16,236,370,21
-chat.row.run | Read 1 file, searched once | open | 16,269,370,30
-chat.row.explore | Read, crates/journal/src/lib.rs |  | 16,299,370,30
-chat.row.explore | Searched, ROTATE_AT | folded | 16,329,370,34
+chat.row.run | Read 1 file, searched once | open | 16,257,370,44
+chat.row.explore | Read, crates/journal/src/lib.rs |  | 16,287,370,44
+chat.row.explore | Searched, ROTATE_AT | folded | 16,317,370,44
 chat.row.prose | Rotation lives in the writer; reading that next. | final | 16,363,370,33
 chat.prose.render |  | rendered | 16,363,370,21
-chat.row.run | Read 1 file | folded | 16,396,370,34
+chat.row.run | Read 1 file | folded | 16,384,370,44
 chat.row.prose | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. | final | 16,430,370,111
 chat.prose.render |  | rendered | 16,430,370,99
 chat.row.prompt | Run the store's checks. |  | 189,541,197,41
@@ -23,41 +23,28 @@ chat.row.prompt | Mention the store reset too. |  | 156,765,230,41
 chat.row.turn-line | <volatile>
 chat.row.turn-line:3 | Worked for <t> | folded | 16,818,370,44
 chat.toNewest | Go to newest | shown | 179,676,44,54
-chat.field | Reply |  | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · Medium |  | 72,779,192,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,68,36
-chat.title | tour | tour | 76,66,68,36
+chat.field | <bar> | 
+chat.attach | <bar> | closed
+chat.model | <bar> | 
+chat.dictate | <bar> | idle
+chat.send | <bar> |  (disabled)
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | tour
  | Go to newest |  | 179,676,44,44
- | Reply |  | 28,744,346,30
- | Attach |  | 23,779,44,44
- | Claude, claude-fake-1 Medium |  | 72,779,192,44
- | Dictate |  | 291,779,44,44
- | Send |  | 335,779,44,44 (disabled)
- | How does the journal rotate its files? |  | 16,124,370,53
+ | How does the journal rotate its files? |  | 91,124,295,41
  | Worked for <t> | open | 16,177,370,44
- | Worked for <t> |  | 16,189,93,20
- | Read 1 file, searched once | open | 16,269,370,30
- | Read 1 file, searched once |  | 46,269,178,20
- | Read, crates/journal/src/lib.rs |  | 16,299,370,30
- | Read |  | 46,299,36,20
- | crates/journal/src/lib.rs |  | 89,300,196,18
- | Searched, ROTATE_AT | folded | 16,329,370,34
- | Searched |  | 46,329,66,20
- | ROTATE_AT |  | 119,330,71,18
- | Read 1 file | folded | 16,396,370,34
- | Read 1 file |  | 46,396,70,20
- | Run the store's checks. |  | 16,541,370,53
+ | I'll start at the journal crate's entry point. |  | 16,236,370,21
+ | Read 1 file, searched once | open | 16,269,370,20
+ | Read, crates/journal/src/lib.rs |  | 16,299,370,20
+ | Searched, ROTATE_AT | folded | 16,329,370,20
+ | Rotation lives in the writer; reading that next. |  | 16,363,370,21
+ | Read 1 file | folded | 16,396,370,20
+ | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,430,370,99
+ | Run the store's checks. |  | 189,541,197,41
  | Worked for <t> | folded | 16,594,370,44
- | Worked for <t> |  | 16,606,93,20
- | Draft the release notes for 0.11. |  | 16,712,370,53
- | Mention the store reset too. |  | 16,765,370,53
+ | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,653,370,47
+ | Draft the release notes for 0.11. |  | 134,712,252,41
+ | Mention the store reset too. |  | 156,765,230,41
  | Worked for <t> | folded | 16,818,370,44
- | Worked for <t> |  | 16,830,93,20
 BackButton | Agents |  | 16,62,44,44
- | tour, work |  | 76,66,68,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

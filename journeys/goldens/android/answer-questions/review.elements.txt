@@ -5,7 +5,7 @@ chat.row.<id> |  |  | 16,130,379,53
 chat.row.kind.prompt | Add a settings screen. |  | 16,130,379,40
 chat.row.toolu_fake<run>0000000000000003 |  |  | 16,183,379,36
 chat.row.kind.question | Asking, 3 questions |  | 16,183,379,36
-ask | 3 questions, More, Layout, Entry, Order, Review, Layout · How should the settings screen be laid out?, Stacked, Entry · Where should the screen open from?, “From the help panel”, Order · Which section should come first?, Skipped, Send Answers, Reply instead |  | 12,426,387,464
+ask | 3 questions |  | 12,426,387,464
 ask.more | More |  | 345,432,48,48
 ask.step.0 | Layout |  | 28,490,83,33
 ask.step.1 | Entry |  | 116,490,74,33
@@ -16,8 +16,8 @@ ask.review.1 | Entry · Where should the screen open from?, “From the help pan
 ask.review.2 | Order · Which section should come first?, Skipped | skipped | 28,695,355,58
 ask.send | Send Answers |  | 28,767,355,44
 ask.reply | Reply instead |  | 28,830,112,40
-chat.topBar | Back, asker, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
+chat.topBar | <bar> | 
 nav.back | Back |  | 8,66,40,40
-chat.title | asker | asker | 56,62,299,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
-chat.more | More |  | 363,66,40,40
+chat.title | <bar> | asker
+chat.header | <bar> | live
+chat.more | <bar> | 

@@ -27,24 +27,16 @@ you.close | Close |  | 342,82,40,36
  | Dismiss |  | 342,202,44,60
  | desk-work, desk is offline, Reached through the relay., work, <age> |  | 0,270,402,89
  | Agents |  | 16,126,118,44
- | Nothing needs you |  | 16,170,129,20
  | Switch account | ada | 20,66,36,36
  | Usage |  | 340,66,46,36
  | All |  | 16,198,123,36
- | All |  | 69,207,17,18
  | Needs you |  | 139,198,123,36
- | Needs you |  | 164,207,73,18
  | Working |  | 262,198,124,36
- | Working |  | 296,207,57,18
  | Search |  | 16,198,370,0
  | Agents |  | 111,795,94,54
- | Agents |  | 140,830,35,12
  | Devices |  | 197,795,94,54
- | Devices |  | 224,830,40,12
  | Agents |  | 111,795,94,54
- | Agents |  | 141,830,35,12
  | Devices |  | 197,795,94,54
- | Devices |  | 225,830,39,12
  | ACCOUNTS |  | 18,132,72,17
  | ada, Signed out |  | 30,157,342,61
  | Add Account |  | 16,219,370,47
@@ -73,7 +65,5 @@ you.close | Close |  | 342,82,40,36
  | Signed in as another account |  | 48,403,306,20
  | You signed in as grace@example.com, not ada@example.com. |  | 48,431,306,38
  | Continue as grace@example.com |  | 34,489,334,48
- | Continue as grace@example.com |  | 34,489,334,48
- | Continue as grace@example.com |  | 71,503,261,20
  | Agents | selected | 111,795,94,54
  | Devices |  | 197,795,94,54

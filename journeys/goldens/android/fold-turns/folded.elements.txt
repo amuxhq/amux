@@ -1,18 +1,18 @@
 shell |  |  | 0,0,411,923
 chat |  |  | 0,0,411,923
-chat.feed | Claude exited: exit code 1 |  | 0,118,411,673
+chat.feed |  |  | 0,118,411,673
 chat.row.<id> |  |  | 16,118,379,13
 chat.row.kind.prompt | Soak the relay for an hour. |  | 16,118,379,1
-chat.row.turn-line:4 | Stopped after <t> |  | 16,131,379,48
+chat.row.turn-line:4 |  |  | 16,131,379,48
 chat.row.turn-line | <volatile>
 chat.row.<id> |  |  | 16,179,379,53
 chat.row.kind.prompt | Publish the notes. |  | 16,179,379,40
-chat.row.turn-line:5 | Failed after <t>, Invalid API key · Please run /login |  | 16,232,379,80
+chat.row.turn-line:5 |  |  | 16,232,379,80
 chat.row.turn-line | <volatile>
 chat.row.turn-detail | Invalid API key · Please run /login |  | 16,280,225,20
 chat.row.<id> |  |  | 16,312,379,53
 chat.row.kind.prompt | Start the nightly build in the background. |  | 16,312,379,40
-chat.row.turn-line:6 | Worked for <t> |  | 16,364,379,48
+chat.row.turn-line:6 |  |  | 16,364,379,48
 chat.row.turn-line | <volatile>
 chat.row.msg_fake<run>0000000000000042:0 |  |  | 16,412,379,55
 chat.row.kind.prose |  |  | 16,412,379,43
@@ -26,21 +26,21 @@ chat.row.kind.prose |  |  | 16,551,379,21
 markdown.root | The nightly build finished: all 214 tests passed. |  | 16,551,379,21
 chat.row.<id> |  |  | 16,584,379,53
 chat.row.kind.prompt | Tidy the stale fixtures. |  | 16,584,379,40
-chat.row.turn-line:8 | Ended after <t> |  | 16,636,379,48
+chat.row.turn-line:8 |  |  | 16,636,379,48
 chat.row.turn-line | <volatile>
-chat.row.msg_fake<run>0000000000000046:0 | Claude exited: exit code 1 |  | 16,684,379,65
+chat.row.msg_fake<run>0000000000000046:0 |  |  | 16,684,379,65
 chat.row.kind.prose |  |  | 16,684,379,21
 markdown.root | Looking for fixtures nothing reads. |  | 16,684,379,21
 chat.row.turn-detail | Claude exited: exit code 1 |  | 16,717,172,20
 chat.exited | Claude exited: exit code 1 |  | 16,749,379,22
-chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,795,387,94
-chat.field | Reply |  | 28,795,355,37
-chat.attach | Attach |  | 21,837,48,48
-chat.model | Chat Settings, claude-fake-1 · medium |  | 76,837,182,48
-chat.dictate | Dictate |  | 294,837,48,48
-chat.send | Send |  | 342,837,48,48 (disabled)
-chat.topBar | Back, tour, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
+chat.composer | <bar> | 
+chat.field | <bar> | 
+chat.attach | <bar> | 
+chat.model | <bar> | 
+chat.dictate | <bar> | 
+chat.send | <bar> |  (disabled)
+chat.topBar | <bar> | 
 nav.back | Back |  | 8,66,40,40
-chat.title | tour | tour | 56,62,299,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
-chat.more | More |  | 363,66,40,40
+chat.title | <bar> | tour
+chat.header | <bar> | live
+chat.more | <bar> | 

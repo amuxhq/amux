@@ -4,19 +4,19 @@ chat.feed |  |  | 0,118,411,673
 chat.row.<id> |  |  | 16,130,379,53
 chat.row.kind.prompt | Rewrite the pricing page's FAQ. |  | 16,130,379,40
 chat.row.turn-line:1 |  |  | 16,183,379,48
-chat.row.turn-line | Worked for <t> |  | 16,183,379,44
-chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,231,379,33
+chat.row.turn-line | Failed after <t> | Collapsed | 16,183,379,48
+chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,231,379,65
 chat.row.kind.prose |  |  | 16,231,379,21
 markdown.root | The FAQ is rewritten. |  | 16,231,379,21
-chat.composer | 5-hour limit reached · resets <time>, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,795,387,94
-chat.field | <volatile>
-chat.attach | Attach |  | 21,837,48,48
-chat.model | Chat Settings, claude-fake-1 · medium |  | 76,837,182,48
-chat.dictate | Dictate |  | 294,837,48,48
-chat.send | Send |  | 342,837,48,48 (disabled)
-chat.topBar | Back, limited, /p/t/a/n/d/work · desk, Open agent info, Open agent info, More |  | 0,0,411,118
+chat.row.turn-detail | You've hit your session limit |  | 16,264,186,20
+chat.composer | <bar> | 
+chat.field | <bar> | 
+chat.attach | <bar> | 
+chat.model | <bar> | 
+chat.dictate | <bar> | 
+chat.send | <bar> |  (disabled)
+chat.topBar | <bar> | 
 nav.back | Back |  | 8,66,40,40
-chat.title | limited | limited | 56,62,251,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
-chat.overview.action | Open agent info |  | 315,66,40,40
-chat.more | More |  | 363,66,40,40
+chat.title | <bar> | limited
+chat.header | <bar> | live
+chat.more | <bar> | 

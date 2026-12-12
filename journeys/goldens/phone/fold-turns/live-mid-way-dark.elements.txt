@@ -2,35 +2,23 @@ shell |  | agents | 0,62,402,778
 chat |  | quiet | 0,116,402,724
 chat.row.prompt | Read every crate's README and check their links. |  | 71,124,315,67
 chat.row.earlier-work | Earlier work | folded | 16,203,370,44
-chat.row.run | Read files | folded | 16,262,370,34
+chat.row.run | Read files | folded | 16,250,370,44
 chat.row.prose | Every README is read; checking their links now. | final | 16,296,370,33
 chat.prose.render |  | rendered | 16,296,370,21
 chat.row.command | <volatile>
 chat.row.meta.volatile | <volatile>
 chat.live | <volatile>
-chat.field | Queue a message |  | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · Medium |  | 72,779,192,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.stop | Interrupt |  | 335,779,44,44
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,75,36
-chat.title | quiet | quiet | 76,66,75,36
- | Queue a message |  | 28,744,346,30
- | Attach |  | 23,779,44,44
- | Claude, claude-fake-1 Medium |  | 72,779,192,44
- | Dictate |  | 291,779,44,44
- | Interrupt |  | 335,779,44,44
- | Read every crate's README and check their links. |  | 16,124,370,79
+chat.field | <bar> | 
+chat.attach | <bar> | closed
+chat.model | <bar> | 
+chat.dictate | <bar> | idle
+chat.stop | <bar> | 
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | quiet
+ | Read every crate's README and check their links. |  | 71,124,315,67
  | Earlier work | folded | 16,203,370,44
- | Earlier work |  | 16,215,82,20
- | Read files | folded | 16,262,370,34
- | Read files |  | 46,262,69,20
- | Check every README's links, scripts/check-links crates/*/README.md, <t> |  | 16,329,370,55
- | Check every README's links |  | 46,329,197,20
- | <t> |  | 363,330,23,17
- | $ scripts/check-links crates/*/README.md |  | 46,352,340,18
+ | Read files | folded | 16,262,370,20
+ | Every README is read; checking their links now. |  | 16,296,370,21
+ | Check every README's links, scripts/check-links crates/*/README.md, <t> |  | 16,329,370,41
 BackButton | Agents |  | 16,62,44,44
- | quiet, work |  | 76,66,75,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

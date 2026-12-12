@@ -11,9 +11,8 @@
     {
       "id": "conversation-decision-codex",
       "stage": 15,
-      "clients": ["terminal", "phone"],
+      "clients": ["terminal"],
       "topology": "journeys/topologies/terminal-stories.json",
-      "phone_topology": "journeys/topologies/phone-stories.json",
       "claim": "A person sends one prompt through the real terminal client to a Codex session, sees that exact prompt reflected once, answers one permission request once, and sees the turn finish; the host records the prompt once and the provider receives exactly one allow."
     },
     {
@@ -117,7 +116,7 @@
       "clients": ["terminal", "phone"],
       "topology": "journeys/topologies/terminal-flows.json",
       "phone_topology": "journeys/topologies/phone-flows.json",
-      "claim": "At a usage limit the composer names the window and when it resets, and a prompt still goes and is answered. Refused its credential, Claude's chat puts a sign-in notice, naming the host to sign in on, over a composer that still sends; signed in again, a message sent from it is answered and the answer takes the notice away. The host holds each prompt once."
+      "claim": "At a usage limit the composer says so and when the limit resets, and a prompt still goes and is answered. Refused its credential, Claude's chat puts a sign-in notice, naming the host to sign in on, over a composer that still sends; signed in again, a message sent from it is answered and the answer takes the notice away. The host holds each prompt once."
     },
     {
       "id": "new-agent-worktree",

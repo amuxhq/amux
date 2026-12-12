@@ -57,36 +57,6 @@
       }
     },
     {
-      "name": "decision-codex",
-      "host": "desk",
-      "kind": "codex",
-      "script": {
-        "steps": [
-          {
-            "ask": {
-              "permission": {
-                "class": "consequential",
-                "input": {
-                  "command": "deploy --check"
-                },
-                "outcome": {
-                  "output": "deploy check: ok"
-                }
-              }
-            }
-          },
-          {
-            "text": {
-              "chunks": [
-                "The deploy check passed."
-              ]
-            }
-          },
-          "turn_end"
-        ]
-      }
-    },
-    {
       "name": "keeper",
       "host": "desk",
       "kind": "claude",

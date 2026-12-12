@@ -19,33 +19,24 @@ chat.prose.render |  | rendered | 16,559,370,47
 chat.row.prompt | Soak the relay for an hour. |  | 166,618,220,41
 chat.row.turn-line | <volatile>
 chat.row.turn-line:4 | Stopped after <t> | folded | 16,671,370,44
-chat.field | Reply |  | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · Medium |  | 72,779,192,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,68,36
-chat.title | tour | tour | 76,66,68,36
- | Reply |  | 28,744,346,30
- | Attach |  | 23,779,44,44
- | Claude, claude-fake-1 Medium |  | 72,779,192,44
- | Dictate |  | 291,779,44,44
- | Send |  | 335,779,44,44 (disabled)
- | How does the journal rotate its files? |  | 16,0,370,53
+chat.field | <bar> | 
+chat.attach | <bar> | closed
+chat.model | <bar> | 
+chat.dictate | <bar> | idle
+chat.send | <bar> |  (disabled)
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | tour
+ | How does the journal rotate its files? |  | 91,0,295,41
  | Worked for <t> | folded | 16,53,370,44
- | Worked for <t> |  | 16,65,93,20
- | Run the store's checks. |  | 16,223,370,53
+ | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,112,370,99
+ | Run the store's checks. |  | 189,223,197,41
  | Worked for <t> | folded | 16,276,370,44
- | Worked for <t> |  | 16,288,93,20
- | Draft the release notes for 0.11. |  | 16,394,370,53
- | Mention the store reset too. |  | 16,447,370,53
+ | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,335,370,47
+ | Draft the release notes for 0.11. |  | 134,394,252,41
+ | Mention the store reset too. |  | 156,447,230,41
  | Worked for <t> | folded | 16,500,370,44
- | Worked for <t> |  | 16,512,93,20
- | Soak the relay for an hour. |  | 16,618,370,53
+ | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,559,370,47
+ | Soak the relay for an hour. |  | 166,618,220,41
  | Stopped after <t> | folded | 16,671,370,44
- | Stopped after <t> |  | 16,683,112,20
 BackButton | Agents |  | 16,62,44,44
- | tour, work |  | 76,66,68,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

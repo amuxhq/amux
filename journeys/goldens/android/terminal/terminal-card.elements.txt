@@ -1,5 +1,5 @@
 shell |  |  | 0,0,411,923
-chat | Agent Info |  | 0,0,411,923
+chat |  |  | 0,0,411,923
 chat.feed |  |  | 0,118,411,360
 chat.row.<id> |  |  | 16,130,379,152
 chat.row.kind.prompt | Why does this fail? |  | 16,130,379,140
@@ -10,15 +10,15 @@ chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,330,379,55
 chat.row.kind.prose |  |  | 16,330,379,43
 markdown.root | The check fails on its second case: the fixture is out of date. |  | 16,330,379,43
 chat.grip | Agent Info |  | 363,290,48,76
-chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Claude, Dictate, Send |  | 12,483,387,94
-chat.field | Reply |  | 28,483,355,37
-chat.attach | Attach |  | 21,524,48,48
-chat.model | Chat Settings, claude-fake-1 · medium, Claude |  | 76,524,194,48
-chat.dictate | Dictate |  | 294,524,48,48
-chat.send | Send |  | 342,524,48,48 (disabled)
-chat.topBar | Back, builder, work, Open agent info, 2 files, 4 added, 1 removed, More |  | 0,0,411,118
+chat.composer | <bar> | 
+chat.field | <bar> | 
+chat.attach | <bar> | 
+chat.model | <bar> | 
+chat.dictate | <bar> | 
+chat.send | <bar> |  (disabled)
+chat.topBar | <bar> | 
 nav.back | Back |  | 8,66,40,40
-chat.title | builder | builder | 56,62,241,48
-chat.header | work | live | 56,89,30,17
+chat.title | <bar> | builder
+chat.header | <bar> | live
 chat.changes | 2 files, 4 added, 1 removed |  | 302,72,58,29
-chat.more | More |  | 363,66,40,40
+chat.more | <bar> | 

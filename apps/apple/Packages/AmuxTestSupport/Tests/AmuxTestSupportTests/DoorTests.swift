@@ -56,6 +56,7 @@ final class DoorTests: XCTestCase {
             .holdBackground,
             .quietNotifications,
             .awaitBackground(seconds: 10),
+            .awaitSuspended(seconds: 10),
             .push(path: "/tmp/needs-you.apns"),
             .shutdown,
         ]

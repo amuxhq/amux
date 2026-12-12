@@ -6,30 +6,25 @@ chat.row.turn-line:1 | Worked for <t> |  | 16,177,370,44
 chat.row.prose | Hello from the fake agent. | final | 16,236,370,33
 chat.prose.render |  | rendered | 16,236,370,21
 chat.row.prompt | Run the tests. |  | 256,269,130,41
-chat.row.command | Wants to run, cargo test |  | 16,322,370,34
+chat.row.command | Wants to run, cargo test |  | 16,322,370,20
 ask | Wants to run a command | open | 12,628,378,202
 ask.more | More |  | 338,636,44,44
 ask.subject | cargo test |  | 28,684,346,41
 ask.reply | Reply instead |  | 24,725,132,45
 ask.choice.0 | Allow |  | 28,770,169,44
 ask.deny | Deny… |  | 205,770,169,44
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,83,36
-chat.title | tester | tester | 76,66,83,36
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | tester
  | Wants to run a command |  | 62,648,190,21
  | More |  | 338,636,44,44
  | cargo test |  | 26,679,348,51
  | Reply instead |  | 24,725,132,45
  | Allow |  | 28,770,169,44
  | Deny… |  | 205,770,169,44
- | Say hello. |  | 16,124,370,53
+ | Say hello. |  | 287,124,99,41
  | Worked for <t> |  | 16,177,370,44
- | Worked for <t> |  | 16,189,93,20
- | Run the tests. |  | 16,269,370,53
- | Wants to run, cargo test |  | 16,322,370,34
- | Wants to run |  | 46,322,88,20
- | cargo test |  | 141,323,78,18
+ | Hello from the fake agent. |  | 16,236,370,21
+ | Run the tests. |  | 256,269,130,41
+ | Wants to run, cargo test |  | 16,322,370,20
 BackButton | Agents |  | 16,62,44,44
- | tester, work |  | 76,66,83,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

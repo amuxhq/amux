@@ -15,14 +15,14 @@ chat.row.turn-line | Worked for <t> |  | 16,316,379,44
 chat.row.msg_fake<run>0000000000000004:0 |  |  | 16,364,379,33
 chat.row.kind.prose |  |  | 16,364,379,21
 markdown.root | Only this account reaches me. |  | 16,364,379,21
-chat.composer | This phone is signed out · your draft is kept, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,795,387,94
-chat.field | This phone is signed out · your draft is kept | Still there? | 28,795,355,37
-chat.attach | Attach |  | 21,837,48,48
-chat.model | Chat Settings, claude-fake-1 · medium |  | 76,837,182,48
-chat.dictate | Dictate |  | 294,837,48,48
-chat.send | Send |  | 342,837,48,48 (disabled)
-chat.topBar | Back, guarded, desk · this phone is signed out, Open agent info, More |  | 0,0,411,118
+chat.composer | <bar> | 
+chat.field | <bar> | Still there?
+chat.attach | <bar> | 
+chat.model | <bar> | 
+chat.dictate | <bar> | 
+chat.send | <bar> |  (disabled)
+chat.topBar | <bar> | 
 nav.back | Back |  | 8,66,40,40
-chat.title | guarded | guarded | 56,62,299,48
-chat.header | desk · this phone is signed out | detached | 56,89,195,17
-chat.more | More |  | 363,66,40,40
+chat.title | <bar> | guarded
+chat.header | <bar> | detached
+chat.more | <bar> | 

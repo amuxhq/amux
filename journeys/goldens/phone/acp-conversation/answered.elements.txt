@@ -15,29 +15,21 @@ chat.row.turn-line | <volatile>
 chat.row.turn-line:3 | Worked for <t> | folded | 16,467,370,44
 chat.row.prose | I left the build folder alone. | final | 16,526,370,33
 chat.prose.render |  | rendered | 16,526,370,21
-chat.field | Reply |  | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | fake-model · Medium |  | 72,779,161,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,83,36
-chat.title | tester | tester | 76,66,83,36
- | Reply |  | 28,744,346,30
- | Attach |  | 23,779,44,44
- | fake-model Medium |  | 72,779,161,44
- | Dictate |  | 291,779,44,44
- | Send |  | 335,779,44,44 (disabled)
- | Say hello. |  | 16,124,370,53
+chat.field | <bar> | 
+chat.attach | <bar> | closed
+chat.model | <bar> | 
+chat.dictate | <bar> | idle
+chat.send | <bar> |  (disabled)
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | tester
+ | Say hello. |  | 287,124,99,41
  | Worked for <t> |  | 16,177,370,44
- | Worked for <t> |  | 16,189,93,20
- | Run the tests. |  | 16,269,370,53
+ | Hello from the fake agent. |  | 16,236,370,21
+ | Run the tests. |  | 256,269,130,41
  | Worked for <t> | folded | 16,322,370,44
- | Worked for <t> |  | 16,334,97,20
- | Clean the build folder. |  | 16,414,370,53
+ | The suite passed. |  | 16,381,370,21
+ | Clean the build folder. |  | 198,414,188,41
  | Worked for <t> | folded | 16,467,370,44
- | Worked for <t> |  | 16,479,97,20
+ | I left the build folder alone. |  | 16,526,370,21
 BackButton | Agents |  | 16,62,44,44
- | tester, work |  | 76,66,83,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

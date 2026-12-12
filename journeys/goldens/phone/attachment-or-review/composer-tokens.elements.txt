@@ -4,31 +4,21 @@ chat.blank | Nothing here yet. Write to the agent below to start. | shown | 16,1
 chat.grip | Agent Info | shown | 378,505,24,76
 chat.review.chip | Review · 1 comment |  | 37,712,140,17
 chat.review.discard | Discard Drafts |  | 167,698,44,44
-chat.field | Reply | Please check  against | 28,744,346,30
+chat.field | <bar> | Please check  against
 chat.attachment | Pasted text · 12 lines |  | 130,752,158,21
 chat.attachment.remove | Remove |  | 255,740,45,45
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · Medium |  | 72,779,192,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.send | Send |  | 335,779,44,44
+chat.attach | <bar> | closed
+chat.model | <bar> | 
+chat.dictate | <bar> | idle
+chat.send | <bar> | 
 chat.changes | +2 −1 |  | 280,66,50,36
-chat.more | More |  | 346,66,36,36
-chat.header | work | live | 76,66,102,36
-chat.title | reviewer | reviewer | 76,66,102,36
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | reviewer
  | Agent Info |  | 378,505,24,76
  | Review · 1 comment |  | 37,704,140,33
  | Discard Drafts |  | 167,699,44,44
- | Pasted text · 12 lines |  | 130,752,158,21
  | Remove Pasted text · 12 lines |  | 255,740,45,45
- | Reply | Please check [Pasted text] against | 28,744,346,30
- | Attach |  | 23,779,44,44
- | Claude, claude-fake-1 Medium |  | 72,779,192,44
- | Dictate |  | 291,779,44,44
- | Send |  | 335,779,44,44
  | Nothing here yet. Write to the agent below to start. | shown | 16,124,370,56
- | Nothing here yet. Write to the agent below to start. |  | 16,142,370,20
 BackButton | Agents |  | 16,62,44,44
- | reviewer, work |  | 76,66,102,36
  | 1 file, 2 added, 1 removed |  | 292,76,34,17
- | More |  | 346,66,36,36
- | Back |  | 16,73,44,23

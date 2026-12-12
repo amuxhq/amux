@@ -72,16 +72,9 @@ final class PhoneDecisionsTests: XCTestCase {
         probe.elements.first { $0.identifier == identifier }
     }
 
-    /// Builds the screen's accessibility tree, which a SwiftUI screen only
-    /// keeps while something reads it: the debug door's driver does, and a
-    /// test turns on the same automation reading for itself alone.
+    /// Builds the screen's accessibility tree.
     private func accessible() async throws {
-        let handle = try XCTUnwrap(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
-        let symbol = try XCTUnwrap(dlsym(handle, "_AXSSetAutomationEnabled"))
-        let automation = unsafeBitCast(symbol, to: (@convention(c) (Int32) -> Void).self)
-        automation(1)
-        addTeardownBlock { automation(0) }
-        await spin()
+        try await AccessibilityReading.on(self)
     }
 
     /// Acts on a control the way VoiceOver does, which is the one way to

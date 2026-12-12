@@ -11,7 +11,7 @@ chat.row.turn-line:2 | Worked for <t> | folded | 16,322,370,44
 chat.row.prose | The suite passed. | final | 16,381,370,33
 chat.prose.render |  | rendered | 16,381,370,21
 chat.row.prompt | Clean the build folder. |  | 198,414,188,41
-chat.row.command | Wants to run, rm -rf build |  | 16,467,370,34
+chat.row.command | Wants to run, rm -rf build |  | 16,467,370,20
 ask | Wants to run a command | open | 12,566,378,264
 ask.more | More |  | 338,574,44,44
 ask.subject | rm -rf build |  | 28,622,346,41
@@ -19,9 +19,9 @@ ask.choice.1 | Always allow |  | 28,675,346,50
 ask.reply | Reply instead |  | 24,725,132,45
 ask.choice.0 | Allow |  | 28,770,169,44
 ask.deny | Deny… |  | 205,770,169,44
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,83,36
-chat.title | tester | tester | 76,66,83,36
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | tester
  | Wants to run a command |  | 62,586,190,21
  | More |  | 338,574,44,44
  | rm -rf build |  | 26,617,348,51
@@ -29,17 +29,12 @@ chat.title | tester | tester | 76,66,83,36
  | Reply instead |  | 24,725,132,45
  | Allow |  | 28,770,169,44
  | Deny… |  | 205,770,169,44
- | Say hello. |  | 16,124,370,53
+ | Say hello. |  | 287,124,99,41
  | Worked for <t> |  | 16,177,370,44
- | Worked for <t> |  | 16,189,93,20
- | Run the tests. |  | 16,269,370,53
+ | Hello from the fake agent. |  | 16,236,370,21
+ | Run the tests. |  | 256,269,130,41
  | Worked for <t> | folded | 16,322,370,44
- | Worked for <t> |  | 16,334,97,20
- | Clean the build folder. |  | 16,414,370,53
- | Wants to run, rm -rf build |  | 16,467,370,34
- | Wants to run |  | 46,467,88,20
- | rm -rf build |  | 141,468,94,18
+ | The suite passed. |  | 16,381,370,21
+ | Clean the build folder. |  | 198,414,188,41
+ | Wants to run, rm -rf build |  | 16,467,370,20
 BackButton | Agents |  | 16,62,44,44
- | tester, work |  | 76,66,83,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

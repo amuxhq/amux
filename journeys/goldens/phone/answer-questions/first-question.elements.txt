@@ -1,7 +1,7 @@
 shell |  | agents | 0,62,402,778
 chat |  | asker | 0,116,402,724
 chat.row.prompt | Add a settings screen. |  | 197,81,189,41
-chat.row.question | Asking, 3 questions |  | 16,134,370,34
+chat.row.question | Asking, 3 questions |  | 16,134,370,20
 ask | 3 questions | open | 12,168,378,662
 ask.more | More |  | 338,176,44,44
 ask.step.0 |  | open | 28,224,64,44
@@ -17,9 +17,9 @@ ask.addNote.0 | Add a note |  | 28,658,101,44
 ask.skip | Skip |  | 28,714,169,44
 ask.next | Next |  | 205,714,169,44 (disabled)
 ask.reply | Reply instead |  | 28,770,124,44
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,79,36
-chat.title | asker | asker | 76,66,79,36
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | asker
  | 3 questions |  | 62,188,90,21
  | More |  | 338,176,44,44
  | Layout |  | 28,224,64,44
@@ -28,21 +28,14 @@ chat.title | asker | asker | 76,66,79,36
  | Review |  | 221,224,66,44
  | How should the settings screen be laid out? |  | 12,264,351,53
  | Sidebar |  | 28,313,46,17
- | Relay    │ Address  relay.amux.dev
-Theme    │ Keepalive <t>
-Keys     │ |  | 38,344,265,52
+ | Relay    │ Address  relay.amux.dev\nTheme    │ Keepalive <t>\nKeys     │ |  | 38,344,265,52
  | Sidebar, Sections on the left, the chosen one on the right. |  | 28,418,346,84
  | Stacked, One scrolling page, a heading per section. |  | 28,508,346,84
  | Something else… |  | 28,598,346,48
- | Add a note |  | 28,670,101,21
+ | Add a note |  | 28,658,101,44
  | Skip |  | 28,714,169,44
  | Next |  | 205,714,169,44 (disabled)
- | Reply instead |  | 28,782,124,21
- | Add a settings screen. |  | 16,81,370,53
- | Asking, 3 questions |  | 16,134,370,34
- | Asking |  | 46,134,47,20
- | 3 questions |  | 100,134,80,20
+ | Reply instead |  | 28,770,124,44
+ | Add a settings screen. |  | 197,81,189,41
+ | Asking, 3 questions |  | 16,134,370,20
 BackButton | Agents |  | 16,62,44,44
- | asker, work |  | 76,66,79,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

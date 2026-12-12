@@ -3,7 +3,7 @@ chat |  |  | 0,0,411,923
 chat.feed |  |  | 0,118,411,673
 chat.row.<id> |  |  | 16,130,379,75
 chat.row.kind.prompt | Read every crate's README and check their links. |  | 16,130,379,62
-chat.row.earlier-work:1 | Earlier work |  | 16,205,379,48
+chat.row.earlier-work:1 |  |  | 16,205,379,48
 chat.row.earlier-work | Earlier work | Collapsed | 16,205,379,48
 chat.row.toolu_fake<run>0000000000000090 |  |  | 16,253,379,48
 chat.row.run | Read files |  | 16,253,379,48
@@ -11,16 +11,16 @@ chat.row.msg_fake<run>0000000000000092:0 |  |  | 16,301,379,33
 chat.row.kind.prose |  |  | 16,301,379,21
 markdown.root | Every README is read; checking their links now. |  | 16,301,379,21
 chat.row.toolu_fake<run>0000000000000093 |  |  | 16,334,379,54
-chat.row.kind.command | Check every README's links, <t>, $ scripts/check-links crates/*/README.md |  | 16,334,379,54
+chat.row.kind.command |  |  | 16,334,379,54
 chat.live | <volatile>
-chat.composer | Queue a message, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Interrupt |  | 12,795,387,94
-chat.field | Queue a message |  | 28,795,355,37
-chat.attach | Attach |  | 21,837,48,48
-chat.model | Chat Settings, claude-fake-1 · medium |  | 76,837,182,48
-chat.dictate | Dictate |  | 294,837,48,48
-chat.stop | Interrupt |  | 342,837,48,48
-chat.topBar | Back, quiet, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
+chat.composer | <bar> | 
+chat.field | <bar> | 
+chat.attach | <bar> | 
+chat.model | <bar> | 
+chat.dictate | <bar> | 
+chat.stop | <bar> | 
+chat.topBar | <bar> | 
 nav.back | Back |  | 8,66,40,40
-chat.title | quiet | quiet | 56,62,299,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
-chat.more | More |  | 363,66,40,40
+chat.title | <bar> | quiet
+chat.header | <bar> | live
+chat.more | <bar> | 

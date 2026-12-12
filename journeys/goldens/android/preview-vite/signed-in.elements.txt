@@ -1,5 +1,5 @@
 shell |  |  | 0,0,411,923
-browser | Back, notes, More, Back a Page, Forward a Page, Reload |  | 0,0,411,923
+browser |  |  | 0,0,411,923
 browser.back | Back |  | 8,66,40,40
 browser.address | notes | localhost:41874 | 56,62,299,48
 browser.more | More |  | 363,66,40,40

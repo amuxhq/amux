@@ -5,15 +5,15 @@ chat.row.<id> |  |  | 16,130,379,53
 chat.row.kind.prompt | Move the journal. |  | 16,130,379,40
 chat.row.toolu_fake<run>0000000000000006 |  |  | 16,183,379,54
 chat.row.kind.plan | Plan sent back, “Check the copy before switching.” |  | 16,183,379,54
-chat.row.toolu_fake<run>0000000000000012 |  |  | 16,237,379,206
-chat.row.kind.plan | Plan proposed, Move the journal, 1., Copy the journal to the new store., 2., Check the copy against the original., 3., Point the daemon at it., 4., Keep the old journal for a week. |  | 16,237,379,206
-ask | Plan ready, More, Switch to Accept edits, As the work starts, Approve, Send back… |  | 12,709,387,181
+chat.row.toolu_fake<run>0000000000000012 |  |  | 16,237,379,192
+chat.row.kind.plan | Plan proposed, Move the journal, 1., Copy the journal to the new store., 2., Check the copy against the original., 3., Point the daemon at it., 4., Keep the old journal for a week. |  | 16,237,379,192
+ask | Plan ready |  | 12,709,387,181
 ask.more | More |  | 345,715,48,48
 ask.plan.auto | Switch to Accept edits, As the work starts |  | 28,765,355,48
 ask.approve | Approve |  | 28,827,173,44
 ask.choice.2 | Send back… |  | 210,827,173,44
-chat.topBar | Back, planner, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
+chat.topBar | <bar> | 
 nav.back | Back |  | 8,66,40,40
-chat.title | planner | planner | 56,62,299,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
-chat.more | More |  | 363,66,40,40
+chat.title | <bar> | planner
+chat.header | <bar> | live
+chat.more | <bar> | 

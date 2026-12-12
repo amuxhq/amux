@@ -10,26 +10,18 @@ chat.row.turn-line | <volatile>
 chat.row.turn-line:2 | Worked for <t> | folded | 16,322,370,44
 chat.row.prose | Deployed to production. | final | 16,381,370,33
 chat.prose.render |  | rendered | 16,381,370,21
-chat.field | Reply |  | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · Medium |  | 72,779,192,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,79,36
-chat.title | asker | asker | 76,66,79,36
- | Reply |  | 28,744,346,30
- | Attach |  | 23,779,44,44
- | Claude, claude-fake-1 Medium |  | 72,779,192,44
- | Dictate |  | 291,779,44,44
- | Send |  | 335,779,44,44 (disabled)
- | Get ready. |  | 16,124,370,53
+chat.field | <bar> | 
+chat.attach | <bar> | closed
+chat.model | <bar> | 
+chat.dictate | <bar> | idle
+chat.send | <bar> |  (disabled)
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | asker
+ | Get ready. |  | 284,124,102,41
  | Worked for <t> |  | 16,177,370,44
- | Worked for <t> |  | 16,189,93,20
- | Deploy it. |  | 16,269,370,53
+ | Ready to deploy. |  | 16,236,370,21
+ | Deploy it. |  | 289,269,97,41
  | Worked for <t> | folded | 16,322,370,44
- | Worked for <t> |  | 16,334,93,20
+ | Deployed to production. |  | 16,381,370,21
 BackButton | Agents |  | 16,62,44,44
- | asker, work |  | 76,66,79,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

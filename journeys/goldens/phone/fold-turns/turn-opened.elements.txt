@@ -5,10 +5,10 @@ chat.row.turn-line | <volatile>
 chat.row.turn-line:1 | Worked for <t> | open | 16,177,370,44
 chat.row.prose | I'll start at the journal crate's entry point. | final | 16,236,370,33
 chat.prose.render |  | rendered | 16,236,370,21
-chat.row.run | Read 1 file, searched once | folded | 16,269,370,34
+chat.row.run | Read 1 file, searched once | folded | 16,257,370,44
 chat.row.prose | Rotation lives in the writer; reading that next. | final | 16,303,370,33
 chat.prose.render |  | rendered | 16,303,370,21
-chat.row.run | Read 1 file | folded | 16,336,370,34
+chat.row.run | Read 1 file | folded | 16,324,370,44
 chat.row.prose | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. | final | 16,370,370,111
 chat.prose.render |  | rendered | 16,370,370,99
 chat.row.prompt | Run the store's checks. |  | 189,481,197,41
@@ -23,35 +23,27 @@ chat.row.turn-line:3 | Worked for <t> | folded | 16,758,370,44
 chat.row.prose | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. | final | 16,817,370,59
 chat.prose.render |  | rendered | 16,817,370,47
 chat.toNewest | Go to newest | shown | 179,676,44,54
-chat.field | Reply |  | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · Medium |  | 72,779,192,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,68,36
-chat.title | tour | tour | 76,66,68,36
+chat.field | <bar> | 
+chat.attach | <bar> | closed
+chat.model | <bar> | 
+chat.dictate | <bar> | idle
+chat.send | <bar> |  (disabled)
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | tour
  | Go to newest |  | 179,676,44,44
- | Reply |  | 28,744,346,30
- | Attach |  | 23,779,44,44
- | Claude, claude-fake-1 Medium |  | 72,779,192,44
- | Dictate |  | 291,779,44,44
- | Send |  | 335,779,44,44 (disabled)
- | How does the journal rotate its files? |  | 16,124,370,53
+ | How does the journal rotate its files? |  | 91,124,295,41
  | Worked for <t> | open | 16,177,370,44
- | Worked for <t> |  | 16,189,93,20
- | Read 1 file, searched once | folded | 16,269,370,34
- | Read 1 file, searched once |  | 46,269,178,20
- | Read 1 file | folded | 16,336,370,34
- | Read 1 file |  | 46,336,70,20
- | Run the store's checks. |  | 16,481,370,53
+ | I'll start at the journal crate's entry point. |  | 16,236,370,21
+ | Read 1 file, searched once | folded | 16,269,370,20
+ | Rotation lives in the writer; reading that next. |  | 16,303,370,21
+ | Read 1 file | folded | 16,336,370,20
+ | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,370,370,99
+ | Run the store's checks. |  | 189,481,197,41
  | Worked for <t> | folded | 16,534,370,44
- | Worked for <t> |  | 16,546,93,20
- | Draft the release notes for 0.11. |  | 16,652,370,53
- | Mention the store reset too. |  | 16,705,370,53
+ | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,593,370,47
+ | Draft the release notes for 0.11. |  | 134,652,252,41
+ | Mention the store reset too. |  | 156,705,230,41
  | Worked for <t> | folded | 16,758,370,44
- | Worked for <t> |  | 16,770,93,20
+ | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,817,370,47
 BackButton | Agents |  | 16,62,44,44
- | tour, work |  | 76,66,68,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

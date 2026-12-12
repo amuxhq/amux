@@ -5,14 +5,9 @@ hosts.row.<desk> | desk, macOS, connected, local | local | 16,204,370,68
 hosts.subtitle |  | 1 reachable | 16,166,370,24
  | desk, macOS, connected, local |  | 16,204,370,68
  | Devices |  | 16,126,132,44
- | 1 reachable |  | 16,170,77,20
  | Agents |  | 111,795,94,54
- | Agents |  | 140,830,35,12
  | Devices |  | 197,795,94,54
- | Devices |  | 224,830,40,12
  | Agents |  | 111,795,94,54
- | Agents |  | 141,830,35,12
  | Devices |  | 197,795,94,54
- | Devices |  | 225,830,39,12
  | Agents |  | 111,795,94,54
  | Devices | selected | 197,795,94,54

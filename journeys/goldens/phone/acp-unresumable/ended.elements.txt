@@ -6,14 +6,11 @@ chat.row.turn-line:1 | Worked for <t> |  | 16,177,370,44
 chat.row.prose | Done here. | final | 16,236,370,33
 chat.prose.render |  | rendered | 16,236,370,21
 chat.ended | Ended · Fake ACP Agent can’t reopen this conversation |  | 12,763,378,67
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,98,36
-chat.title | oneshot | oneshot | 76,66,98,36
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | oneshot
  | Ended · Fake ACP Agent can’t reopen this conversation |  | 28,777,288,39
- | Do one thing. |  | 16,124,370,53
+ | Do one thing. |  | 261,124,125,41
  | Worked for <t> |  | 16,177,370,44
- | Worked for <t> |  | 16,189,93,20
+ | Done here. |  | 16,236,370,21
 BackButton | Settled |  | 16,62,44,44
- | oneshot, work |  | 76,66,98,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

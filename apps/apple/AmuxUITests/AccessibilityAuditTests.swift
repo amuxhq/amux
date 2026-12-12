@@ -105,7 +105,7 @@ final class AccessibilityAuditTests: XCTestCase {
                 complaints += fault(
                     control, on: name, laidOut: laidOut, judgeSize: !inline && !inBar)
             }
-            complaints += barMenusOpenToATouch(app, on: name)
+            complaints += try barMenusOpenToATouch(app, door, on: name)
             XCTAssertGreaterThan(found, 0, "\(name) has no controls at all")
             audited += found
             try JSONSerialization.data(withJSONObject: ["controls": found])
@@ -155,14 +155,19 @@ final class AccessibilityAuditTests: XCTestCase {
     /// for a month, a UIKit button laid over its label that the bar never
     /// handed a touch to. XCUITest's tap is a touch, so it is the one check
     /// that a person can open the menu at all.
-    private func barMenusOpenToATouch(_ app: XCUIApplication, on page: String) -> [String] {
+    ///
+    /// Whether the menu is showing is asked of the app's door: the system
+    /// draws a menu's rows, and XCUITest is given them as cells that say
+    /// nothing, open or not.
+    private func barMenusOpenToATouch(
+        _ app: XCUIApplication, _ door: DoorLines, on page: String
+    ) throws -> [String] {
         var complaints: [String] = []
         for (identifier, row) in Self.barMenus.sorted(by: { $0.key < $1.key }) {
             let control = app.navigationBars.buttons[identifier]
             guard control.exists, control.isHittable else { continue }
             control.tap()
-            let item = app.buttons[row]
-            guard item.waitForExistence(timeout: 3) else {
+            guard try wait(until: { try says(row, door) }) else {
                 complaints.append("\(page): \(identifier) did not open its menu for a tap")
                 continue
             }
@@ -170,17 +175,36 @@ final class AccessibilityAuditTests: XCTestCase {
             // the leading edge, because a bar menu drops from the top and
             // reaches past the middle: a tap there chooses one of its rows.
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.72)).tap()
-            let gone = NSPredicate(format: "exists == false")
-            let closed = XCTWaiter().wait(
-                for: [XCTNSPredicateExpectation(predicate: gone, object: item)], timeout: 3)
-            if closed != .completed {
+            if try !wait(until: { try !says(row, door) }) {
                 complaints.append("\(page): \(identifier)'s menu did not close for a tap outside it")
             }
         }
         return complaints
     }
 
+    /// Whether anything the app shows says exactly `words`.
+    private func says(_ words: String, _ door: DoorLines) throws -> Bool {
+        try shown(door).contains { $0["label"] as? String == words }
+    }
+
+    /// Whether `met` comes true within the few seconds a menu takes to come
+    /// or go.
+    private func wait(until met: () throws -> Bool) throws -> Bool {
+        let deadline = Date().addingTimeInterval(3)
+        while try !met() {
+            guard Date() < deadline else { return false }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        return true
+    }
+
     // MARK: - Reading the tree
+
+    /// Every element the app's door reports.
+    private func shown(_ door: DoorLines) throws -> [[String: Any]] {
+        let answered = try door.ask(["kind": "query"])
+        return (answered["state"] as? [String: Any])?["elements"] as? [[String: Any]] ?? []
+    }
 
     /// Everything on screen a person can press, as the accessibility client
     /// sees it.
@@ -217,10 +241,8 @@ final class AccessibilityAuditTests: XCTestCase {
     /// A name can be laid out more than once on a page, so every rectangle
     /// under a name is kept and the one covering the control is chosen later.
     private func laidOut(_ door: DoorLines) throws -> [String: [CGRect]] {
-        let answered = try door.ask(["kind": "query"])
-        let elements = (answered["state"] as? [String: Any])?["elements"] as? [[String: Any]] ?? []
         var found: [String: [CGRect]] = [:]
-        for element in elements {
+        for element in try shown(door) {
             guard let identifier = element["identifier"] as? String, !identifier.isEmpty,
                   let frame = element["frame"] as? [String: Any],
                   let x = frame["x"] as? Double, let y = frame["y"] as? Double,

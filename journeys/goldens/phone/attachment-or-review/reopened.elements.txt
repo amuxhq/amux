@@ -9,27 +9,18 @@ chat.row.turn-line:1 | Worked for <t> |  | 16,419,370,44
 chat.row.prose | I read the review. | final | 16,478,370,33
 chat.prose.render |  | rendered | 16,478,370,21
 chat.grip | Agent Info | shown | 378,542,24,76
-chat.field | Reply |  | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · Medium |  | 72,779,192,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.send | Send |  | 335,779,44,44 (disabled)
+chat.field | <bar> | 
+chat.attach | <bar> | closed
+chat.model | <bar> | 
+chat.dictate | <bar> | idle
+chat.send | <bar> |  (disabled)
 chat.changes | +2 −1 |  | 280,66,50,36
-chat.more | More |  | 346,66,36,36
-chat.header | work | live | 76,66,102,36
-chat.title | reviewer | reviewer | 76,66,102,36
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | reviewer
  | Agent Info |  | 378,542,24,76
- | Reply |  | 28,744,346,30
- | Attach |  | 23,779,44,44
- | Claude, claude-fake-1 Medium |  | 72,779,192,44
- | Dictate |  | 291,779,44,44
- | Send |  | 335,779,44,44 (disabled)
- | Please check, Pasted text · 12 lines, against, Review · 1 comment |  | 16,124,370,295
- | Show all 12 lines |  | 94,330,99,26
+ | Please check, Pasted text · 12 lines, against, Review · 1 comment |  | 68,124,318,283
  | Worked for <t> |  | 16,419,370,44
- | Worked for <t> |  | 16,431,93,20
+ | I read the review. |  | 16,478,370,21
 BackButton | Agents |  | 16,62,44,44
- | reviewer, work |  | 76,66,102,36
  | 1 file, 2 added, 1 removed |  | 292,76,34,17
- | More |  | 346,66,36,36
- | Back |  | 16,73,44,23

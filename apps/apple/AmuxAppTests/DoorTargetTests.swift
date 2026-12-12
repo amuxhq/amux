@@ -66,6 +66,30 @@ final class DoorTargetTests: XCTestCase {
         XCTAssertIdentical(VisibleTree.element(at: point, in: window, saying: "Sign In"), row)
     }
 
+    /// VoiceOver reads an element whole and nothing inside it, so words
+    /// drawn in one are not on show to a journey either. Words that can be
+    /// selected are, though the text view holding them is no element itself.
+    func testOnlyWhatVoiceOverReachesIsReported() async throws {
+        try await AccessibilityReading.on(self)
+        let chat = screen()
+        let row = UIView(frame: CGRect(x: 0, y: 100, width: 390, height: 100))
+        row.isAccessibilityElement = true
+        row.accessibilityLabel = "Plan proposed"
+        let inside = UILabel(frame: row.bounds)
+        inside.text = "Delete the old journal."
+        row.addSubview(inside)
+        chat.addSubview(row)
+        let words = UITextView(frame: CGRect(x: 0, y: 300, width: 390, height: 60))
+        words.isEditable = false
+        words.text = "The plan is done."
+        chat.addSubview(words)
+
+        let said = VisibleTree.elements(of: window).compactMap(\.label)
+        XCTAssertTrue(said.contains("Plan proposed"), "\(said)")
+        XCTAssertFalse(said.contains("Delete the old journal."), "words VoiceOver cannot reach are reported: \(said)")
+        XCTAssertTrue(said.contains("The plan is done."), "\(said)")
+    }
+
     /// The page under a pushed one is drawn but covered: an ask option's
     /// tap does not reach the host row beneath it.
     func testATapFindsNothingOnACoveredScreen() {

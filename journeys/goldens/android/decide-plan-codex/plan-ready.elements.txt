@@ -3,13 +3,13 @@ chat |  |  | 0,0,411,923
 chat.feed |  |  | 0,118,411,651
 chat.row.prompt:<id> |  |  | 16,130,379,53
 chat.row.kind.prompt | Move the journal. |  | 16,130,379,40
-chat.row.<id>-plan |  |  | 16,183,379,180
-chat.row.kind.plan | Plan proposed, Move the journal, 1., Copy the journal to the new store., 2., Point the daemon at it., 3., Delete the old journal. |  | 16,183,379,180
-ask | Plan ready, Approve, Send back… |  | 12,773,387,116
+chat.row.<id>-plan |  |  | 16,183,379,168
+chat.row.kind.plan | Plan proposed, Move the journal, 1., Copy the journal to the new store., 2., Point the daemon at it., 3., Delete the old journal. |  | 16,183,379,168
+ask | Plan ready |  | 12,773,387,116
 ask.approve | Approve |  | 28,827,173,44
 ask.choice.1 | Send back… |  | 210,827,173,44
-chat.topBar | Back, planner-codex, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
+chat.topBar | <bar> | 
 nav.back | Back |  | 8,66,40,40
-chat.title | planner-codex | planner-codex | 56,62,299,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
-chat.more | More |  | 363,66,40,40
+chat.title | <bar> | planner-codex
+chat.header | <bar> | live
+chat.more | <bar> | 

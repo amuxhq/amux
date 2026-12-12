@@ -9,8 +9,7 @@ paywall.terms-of-use |  | https://www.apple.com/legal/internet-services/itunes/d
 paywall.privacy-policy |  | https://amux.sh/privacy-policy/ | 123,451,95,48
 paywall.buy | Subscribe · £79.99 a year | yearly | 26,743,350,44
 paywall.restore | Restore Purchases |  | 132,783,137,49
- | Reach your agents
-anywhere |  | 16,124,225,68
+ | Reach your agents\nanywhere |  | 16,124,225,68
  | Pro relays connections when your phone and device aren’t on the same network. Devices on the same network connect without it. |  | 16,198,370,63
  | Monthly, £7.99 |  | 16,282,370,49
  | Yearly, £79.99, 2 months free |  | 16,332,370,71
@@ -20,4 +19,3 @@ anywhere |  | 16,124,225,68
  | Subscribe · £79.99 a year |  | 26,743,350,44
  | Restore Purchases |  | 133,783,137,49
 BackButton | Agents |  | 16,62,44,44
- | Back |  | 16,73,44,23

@@ -1,5 +1,5 @@
 shell |  |  | 0,0,411,923
-terminal | Terminal screen, Tab, Right arrow, Up arrow, Control C, Escape, Control, Hide keyboard, Back, work, /private/tmp/amux-android-journey/net/desk/work, Terminals, More |  | 0,0,411,923
+terminal | work, /private/tmp/amux-android-journey/net/desk/work |  | 0,0,411,923
 terminal.grid | Terminal screen | work $ git status --short\n M deploy.sh\n?? check.sh\nwork $ sh ./check.sh\ncase one ok\ncase two FAILED\nwork $ | 0,118,411,417
 terminal.key.tab | Tab |  | 4,537,58,48
 terminal.key.right | Right arrow |  | 62,537,58,48

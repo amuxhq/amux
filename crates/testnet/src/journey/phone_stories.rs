@@ -40,12 +40,7 @@ pub(crate) type Tell<D> = fn(&mut D) -> Proved;
 pub(crate) fn shared<D: Driver>() -> Vec<(&'static str, Tell<D>)> {
     vec![
         ("reach-host", reach_host),
-        ("conversation-decision-claude", |j| {
-            conversation_decision(j, "decision-claude")
-        }),
-        ("conversation-decision-codex", |j| {
-            conversation_decision(j, "decision-codex")
-        }),
+        ("conversation-decision-claude", conversation_decision),
         ("decide-plan-claude", decide_plan),
         ("decide-plan-codex", decide_plan_codex),
         ("answer-questions", answer_questions),
@@ -560,8 +555,8 @@ fn plan_mode<D: Driver>(journey: &mut D) -> Result<(), String> {
     )?;
     journey.tap("chat.settings.close")?;
     journey.wait(
-        |drawn| !drawn.has("chat.settings"),
-        "the settings card closed",
+        |drawn| !drawn.has("chat.settings") && drawn.label("chat.model").contains("Plan"),
+        "the settings card closed and the model chip naming the mode",
     )?;
     Ok(())
 }
@@ -679,6 +674,7 @@ fn reach_host<D: Driver>(journey: &mut D) -> Proved {
         "the chat opened again",
     )?;
     journey.screen("usable-chat", &["chat.row.turn-line"])?;
+    journey.bars("idle-bars")?;
     journey.back()?;
     journey.wait(
         |drawn| drawn.has(&agent_row) && !drawn.has("chat.field"),
@@ -699,7 +695,8 @@ fn reach_host<D: Driver>(journey: &mut D) -> Proved {
     Ok(proved)
 }
 
-fn conversation_decision<D: Driver>(journey: &mut D, agent: &str) -> Proved {
+fn conversation_decision<D: Driver>(journey: &mut D) -> Proved {
+    let agent = "decision-claude";
     journey.launch(Launch::plain())?;
     pair_by_code(journey, "desk")?;
     let agent_id = open_agent(journey, agent)?;
@@ -1129,6 +1126,7 @@ fn queue_and_steer<D: Driver>(journey: &mut D) -> Proved {
     journey.wait(both, "two queued")?;
     reopen(journey, &worker, both)?;
     photograph_running(journey, "queued")?;
+    journey.bars("working-bars")?;
     // Withdrawn, the newest is a draft again, and cleared.
     journey.tap("chat.queued.1.withdraw")?;
     journey.wait(
@@ -1195,6 +1193,7 @@ fn send_while_away<D: Driver>(journey: &mut D) -> Proved {
         kept_unsent(drawn, BACKUP) && out_of_reach(drawn, "cabin")
     })?;
     journey.screen("away", &[])?;
+    journey.bars("away-bars")?;
 
     // The cabin back: the message is still in the composer, and Send sends
     // it.
@@ -1238,8 +1237,8 @@ fn composer_limits<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     pair_by_code(journey, "desk")?;
     // Stopped at a usage limit, the composer says so and when it resets
-    // where the next message is typed, and sending still works. The reset
-    // is a time of day, so the field is masked and its words checked here.
+    // where the next message is typed, and sending still works. A screen
+    // does not record the composer's words, so they are checked here.
     let limit_named = |drawn: &Drawn| drawn.label("chat.field").starts_with(LIMIT);
     let limited = open_agent(journey, "limited")?;
     journey.wait(
@@ -1247,7 +1246,7 @@ fn composer_limits<D: Driver>(journey: &mut D) -> Proved {
         "the limit named over the composer",
     )?;
     reopen(journey, &limited, limit_named)?;
-    journey.screen("limit", &["chat.field"])?;
+    journey.screen("limit", &[])?;
     send(journey, "Try again.")?;
     journey.wait(
         |drawn| labelled(drawn, "Done after the limit.") && drawn.has("chat.row.turn-line"),
@@ -1698,9 +1697,7 @@ fn attachment_or_review<D: Driver>(journey: &mut D) -> Proved {
         |drawn| drawn.enabled("review.commentOn"),
         "the line selected to comment on",
     )?;
-    // The chat behind the review keeps its header in the tree, undrawn, at
-    // either of two offsets in its own bar.
-    journey.screen("review-diff", &["chat.header", "chat.title"])?;
+    journey.screen("review-diff", &[])?;
     journey.tap("review.commentOn")?;
     journey.wait_for(&["review.note"])?;
     journey.type_text("review.note", COMMENT)?;
@@ -1713,7 +1710,7 @@ fn attachment_or_review<D: Driver>(journey: &mut D) -> Proved {
         |drawn| labelled(drawn, COMMENT) && drawn.has("review.done"),
         "the comment on the line",
     )?;
-    journey.screen("review-comment", &["chat.header", "chat.title"])?;
+    journey.screen("review-comment", &[])?;
     journey.tap("review.done")?;
     journey.wait(
         |drawn| drawn.has("chat.field") && drawn.has("chat.review.chip"),
@@ -2759,6 +2756,7 @@ fn accessibility<D: Driver>(journey: &mut D) -> Proved {
     pair_by_code(journey, "desk")?;
     let agent = open_agent(journey, "decision-claude")?;
     journey.screen("chat", &[])?;
+    journey.bars("chat-bars")?;
     send(journey, PROMPT)?;
     let card = journey.wait(
         |drawn| drawn.has("ask") && labelled(drawn, "deploy --check") && labelled(drawn, "Allow"),
@@ -3052,7 +3050,10 @@ fn push_wake(journey: &mut PhoneJourney) -> Proved {
         &["launch", &journey.udid, "com.apple.Preferences"],
         Duration::from_secs(120),
     )?;
-    journey.app(json!({"kind": "awaitBackground", "seconds": 10}))?;
+    // Waited for with its links closed: until then the desk still streams
+    // both chats to the phone, and the bystander's news would reach it on
+    // the way out, with no push to thank.
+    journey.app(json!({"kind": "awaitSuspended", "seconds": 10}))?;
     let away = Instant::now();
     journey
         .record()

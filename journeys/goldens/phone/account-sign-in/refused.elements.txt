@@ -30,13 +30,9 @@ you.close | Close |  | 342,82,40,36
  | Agents |  | 16,126,118,44
  | Switch account |  | 25,66,26,36
  | Agents |  | 111,795,94,54
- | Agents |  | 140,830,35,12
  | Devices |  | 197,795,94,54
- | Devices |  | 224,830,40,12
  | Agents |  | 111,795,94,54
- | Agents |  | 141,830,35,12
  | Devices |  | 197,795,94,54
- | Devices |  | 225,830,39,12
  | ACCOUNTS |  | 18,132,72,17
  | Sign In |  | 16,157,370,49
  | With an account, this phone can reach your devices through the relay, and a subscription bought on amux.sh carries over. |  | 30,214,335,51
@@ -60,10 +56,6 @@ you.close | Close |  | 342,82,40,36
  | Sign-in did not finish |  | 71,387,260,20
  | amux.sh could not sign this account in |  | 71,415,260,38
  | Try Again |  | 205,473,140,48
- | Try Again |  | 205,473,140,48
- | Try Again |  | 238,487,73,20
  | Cancel |  | 57,473,140,48
- | Cancel |  | 57,473,140,48
- | Cancel |  | 100,487,54,20
  | Agents | selected | 111,795,94,54
  | Devices |  | 197,795,94,54

@@ -748,8 +748,6 @@ struct FootCard: View {
 /// The model pill is a leaf of its own, so a settings change does not
 /// invalidate `ComposerBox` or re-measure its `TextField`.
 private struct ComposerModelChip: View {
-    @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var typeSize
     let model: ChatModel
     let openSettings: () -> Void
     let accessibilityRow: Bool
@@ -780,49 +778,10 @@ private struct ComposerModelChip: View {
         let label = ([chip.model, chip.detail] + chip.unusual).filter { !$0.isEmpty }
             .joined(separator: " · ")
         return Button(action: openSettings) {
-            HStack(spacing: 5) {
-                // The provider's mark leads, as on the Mac: what the agent
-                // is, before what it runs.
-                if let provider = model.frame?.provider, ProviderMarks.has(provider.provider) {
-                    ProviderMarkView(provider: provider.provider, name: provider.name, size: 13)
-                }
-                if typeSize.isAccessibilitySize {
-                    chipWords(
-                        chip.model, detail: chip.detail, unusual: chip.unusual, warns: warns,
-                        joint: "\u{00A0}· ")
-                        .designFont(.caption, design)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        chipWords(chip.model, detail: chip.detail, unusual: chip.unusual, warns: warns)
-                        chipWords(chip.model, detail: "", unusual: chip.unusual, warns: warns)
-                        HStack(spacing: 0) {
-                            Text(verbatim: chip.model)
-                                .foregroundStyle(design.ink.color)
-                                .truncationMode(.tail)
-                                .frame(minWidth: 52, alignment: .leading)
-                            chipWords("", detail: "", unusual: chip.unusual, warns: warns, after: true)
-                                .layoutPriority(1)
-                        }
-                    }
-                    .designFont(.caption, design)
-                    .lineLimit(1)
-                }
-                Icon(.chevronDown, size: 12)
-                    .foregroundStyle(design.inkFaint.color)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, typeSize.isAccessibilitySize ? 6 : 0)
-            .frame(minHeight: ComposerBox.round)
-            .background {
-                if typeSize.isAccessibilitySize {
-                    RoundedRectangle(cornerRadius: ComposerBox.round / 2, style: .continuous)
-                        .fill(design.sunken.color)
-                } else {
-                    Capsule().fill(design.sunken.color)
-                }
-            }
-            .thumbTarget(y: ComposerBox.reach)
+            ModelPill(
+                provider: model.frame?.provider, name: chip.model, detail: chip.detail,
+                unusual: chip.unusual, warns: warns)
+                .thumbTarget(y: ComposerBox.reach)
         }
         .buttonStyle(.amuxControl)
         .disabled(model.settings == nil)
@@ -832,13 +791,73 @@ private struct ComposerModelChip: View {
         // the row has no room left beside the buttons.
         .layoutPriority(1)
     }
+}
 
-    /// The model in ink and its effort quieter after a space, as the Mac
-    /// says them ("Opus 5.5 High"); a permission or mode out of the usual
-    /// after a dot.
-    private func chipWords(
-        _ name: String, detail: String, unusual: [String], warns: Bool, after: Bool = false,
-        joint: String = " · "
+/// What the composer says it runs: the provider's mark, then the model in
+/// ink and its effort quieter after a space, as the Mac says them
+/// ("Opus 5.5 High"); a permission or mode out of the usual after a dot.
+struct ModelPill: View {
+    @Environment(\.design) private var design
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let provider: ProviderLabel?
+    let name: String
+    let detail: String
+    let unusual: [String]
+    let warns: Bool
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            marked {
+                words(name, detail: detail, joint: "\u{00A0}· ")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 6)
+            .frame(minHeight: ComposerBox.round)
+            .background {
+                RoundedRectangle(cornerRadius: ComposerBox.round / 2, style: .continuous)
+                    .fill(design.sunken.color)
+            }
+        } else {
+            // The chip is fitted whole, not its words inside it: a stack
+            // hands each part what is left after the others, and for a text
+            // whose width is a third of a point that comes back a rounding
+            // short, so the words would read as not fitting the very room
+            // that was made for them.
+            ViewThatFits(in: .horizontal) {
+                marked { words(name, detail: detail) }
+                marked { words(name) }
+                marked {
+                    HStack(spacing: 0) {
+                        Text(verbatim: name)
+                            .foregroundStyle(design.ink.color)
+                            .truncationMode(.tail)
+                            .frame(minWidth: 52, alignment: .leading)
+                        words("", after: true).layoutPriority(1)
+                    }
+                }
+            }
+            .lineLimit(1)
+            .frame(minHeight: ComposerBox.round)
+            .background { Capsule().fill(design.sunken.color) }
+        }
+    }
+
+    /// `content` between the provider's mark, which says what the agent is
+    /// before what it runs, and the chevron.
+    private func marked(@ViewBuilder _ content: () -> some View) -> some View {
+        HStack(spacing: 5) {
+            if let provider, ProviderMarks.has(provider.provider) {
+                ProviderMarkView(provider: provider.provider, name: provider.name, size: 13)
+            }
+            content().designFont(.caption, design)
+            Icon(.chevronDown, size: 12)
+                .foregroundStyle(design.inkFaint.color)
+        }
+        .padding(.horizontal, 12)
+    }
+
+    private func words(
+        _ name: String, detail: String = "", after: Bool = false, joint: String = " · "
     ) -> some View {
         var led = after || !name.isEmpty
         var words = Text(verbatim: name).foregroundStyle(design.ink.color)

@@ -266,6 +266,29 @@ final class FeedView: UICollectionView, IOSFileOpening {
         bottomOffset - contentOffset.y
     }
 
+    /// A headline drawn under 44 points tall answers in the gaps around it: a
+    /// touch that nothing drawn there takes for itself goes to the nearest
+    /// headline whose target holds it. The list decides, since the gap above a
+    /// row is in the cell above, and steps in a run stand too close for each
+    /// to have 44 points of its own.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let hit = super.hitTest(point, with: event) else { return nil }
+        guard !takesItsOwnTouches(hit) else { return hit }
+        func distance(_ line: IOSRowHeadline) -> CGFloat {
+            abs(line.convert(CGPoint(x: 0, y: line.bounds.midY), to: self).y - point.y)
+        }
+        return visibleCells.compactMap { $0 as? IOSFeedCell }.flatMap(\.headlines)
+            .filter { $0.isUserInteractionEnabled && $0.target.contains($0.convert(point, from: self)) }
+            .min { distance($0) < distance($1) } ?? hit
+    }
+
+    /// Whether a view under a touch, or one holding it within this list, is
+    /// a control, words that can be selected, or a strip that scrolls.
+    private func takesItsOwnTouches(_ hit: UIView) -> Bool {
+        sequence(first: hit, next: \.superview).prefix { $0 !== self }
+            .contains { $0 is UIControl || $0 is UIScrollView }
+    }
+
     /// A finger on the list, or the list still moving from one. Read from
     /// the scroll view itself each time, never kept from its callbacks:
     /// UIKit skips the one that ends a movement whenever something else

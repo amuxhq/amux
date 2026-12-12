@@ -14,32 +14,24 @@ chat.queued.0 | Then check the logs. | queued | 12,602,378,60
 chat.queued.0.withdraw | Withdraw |  | 344,610,40,44
 chat.queued.1 | And email me. | queued | 12,662,378,60
 chat.queued.1.withdraw | Withdraw |  | 344,670,40,44
-chat.field | Queue a message |  | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | fake-model · Medium |  | 72,779,161,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.stop | Interrupt |  | 335,779,44,44
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,88,36
-chat.title | soaker | soaker | 76,66,88,36
+chat.field | <bar> | 
+chat.attach | <bar> | closed
+chat.model | <bar> | 
+chat.dictate | <bar> | idle
+chat.stop | <bar> | 
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | soaker
  | Then check the logs. |  | 58,612,150,21
  | queued |  | 58,634,45,17
  | Withdraw |  | 344,610,40,44
  | And email me. |  | 58,672,103,21
  | queued |  | 58,695,45,17
  | Withdraw |  | 344,670,40,44
- | Queue a message |  | 28,744,346,30
- | Attach |  | 23,779,44,44
- | fake-model Medium |  | 72,779,161,44
- | Dictate |  | 291,779,44,44
- | Interrupt |  | 335,779,44,44
- | Start the long job. |  | 16,124,370,53
+ | Start the long job. |  | 228,124,158,41
  | Stopped after <t> |  | 16,177,370,44
- | Stopped after <t> |  | 16,189,112,20
- | Run the soak. |  | 16,269,370,53
+ | Starting the long job. |  | 16,236,370,21
+ | Run the soak. |  | 258,269,128,41
+ | Running the soak. |  | 16,322,370,21
  | Working, <t> |  | 16,355,370,28
- | Working  <t> |  | 46,355,340,20
 BackButton | Agents |  | 16,62,44,44
- | soaker, work |  | 76,66,88,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

@@ -819,11 +819,22 @@ door: tap, type, paste, pair by the code or link a machine printed. It judges
 by what the machines recorded (the served network's chat, inventory and
 provider-input reads) and by screens compared with reviewed goldens under
 `journeys/goldens/phone/<story>/`. A screen's golden is its element geometry,
-`<screen>.elements.txt`: one line per element the door names, with its words
-and its frame in whole points, compared word for word and frame for frame.
+`<screen>.elements.txt`: one line per element the door reports, with its words
+and its frame in whole points, compared word for word and frame for frame. A
+line with a name is what the app declared; one without is an element of the
+real accessibility tree, so it is what VoiceOver reaches and reads. Nothing
+inside an element is reported, as VoiceOver reaches nothing there: words
+missing from a recording are words the screen never says aloud.
 Ages, keys, durations and the phone's own name are masked, an element a
 story names volatile keeps only its name, and tab pages covered by a pushed
-page are left out. Each compared screen is photographed too, into
+page are left out. The chat's header and composer stand around every screen of
+a chat, so a screen records only that they are there and in what state
+(`chat.model | <bar> |`); their words and frames are recorded by the stories
+that take `bars`: at rest, with the agent working, with its machine away, and
+at an accessibility text size. A change to the composer then moves those few
+files, and what else a change moved is there to be read. Both phones record
+through one module (`crates/testnet/src/journey/golden.rs`).
+Each compared screen is photographed too, into
 `target/journeys/phone/<story>/actual/` beside its geometry, for a person to
 look at; the picture is never compared. `UPDATE_JOURNEY_GOLDENS=1` rewrites
 the geometry that differs; review it before committing. Every launch starts
@@ -845,7 +856,7 @@ an ask the phone cannot answer, a draft holding two files at an
 accessibility text size, Settings and New Agent. At each one it asks a
 running UI test (`AmuxUITests/AccessibilityAuditTests`) to audit what is on
 screen: every control has a name VoiceOver can read and at
-least a 44 pt target. It is a UI test because XCUITest is the only
+least a 44 pt target, and a bar's menu opens for a touch. It is a UI test because XCUITest is the only
 accessibility client an app cannot be for itself. Links inside an agent's
 prose are judged on their name only and listed in the record, which lands in
 `target/ios/accessibility/`.

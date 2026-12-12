@@ -1,8 +1,8 @@
 shell |  | agents | 0,62,402,778
 chat |  | filer | 0,116,402,724
 chat.row.prompt | File the reconnect flake. |  | 182,124,204,41
-chat.row.run | Used 1 tool | folded | 16,177,370,30
-chat.row.form | linear needs details | folded | 16,207,370,34
+chat.row.run | Used 1 tool | folded | 16,165,370,44
+chat.row.form | linear needs details | folded | 16,195,370,44
 ask | linear needs details | open | 12,461,378,369
 ask.more | More |  | 338,469,44,44
 ask.field.title |  |  | 28,592,346,42
@@ -10,27 +10,19 @@ ask.field.team |  |  | 275,646,99,34
 ask.field.estimate |  |  | 28,716,346,42
 ask.submit | Submit |  | 28,770,169,44 (disabled)
 ask.choice.1 | Decline |  | 205,770,169,44
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,67,36
-chat.title | filer | filer | 76,66,67,36
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | filer
  | linear needs details |  | 62,481,150,21
  | More |  | 338,469,44,44
  | Linear needs a few details before it can create the issue. |  | 28,517,319,39
  | Title * |  | 28,568,39,20
- | Title |  | 40,603,322,21
  | Team * |  | 28,653,50,21
  | Team, Choose |  | 275,646,99,34
- | Choose |  | 287,653,58,20
  | Estimate |  | 28,692,60,20
- | Estimate |  | 40,727,322,21
  | Submit |  | 28,770,169,44 (disabled)
  | Decline |  | 205,770,169,44
- | File the reconnect flake. |  | 16,124,370,53
- | Used 1 tool | folded | 16,177,370,30
- | Used 1 tool |  | 46,177,75,20
- | linear needs details | folded | 16,207,370,34
- | linear needs details |  | 46,207,134,20
+ | File the reconnect flake. |  | 182,124,204,41
+ | Used 1 tool | folded | 16,177,370,20
+ | linear needs details | folded | 16,207,370,20
 BackButton | Agents |  | 16,62,44,44
- | filer, work |  | 76,66,67,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

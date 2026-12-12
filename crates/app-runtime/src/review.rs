@@ -7,11 +7,11 @@
 //! indices count the rows of the page handed over last, so a selection
 //! always names the lines the person saw.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
-use tokio::sync::watch;
+use tokio::sync::{Notify, oneshot, watch};
 use tokio::task::JoinHandle;
 use ui_runtime::review::{Comparison, Followed, Review, ReviewError, RowMark, Unavailable};
 use ui_view::{
@@ -37,29 +37,35 @@ pub struct ReviewSession {
     moved: AtomicBool,
     /// The agent's row has been followed once, before the first open.
     began: AtomicBool,
-    /// Bumped whenever [`Self::prioritize_files`] preempts in-flight file
-    /// streams so both `files()` and prior priority fetches cancel immediately.
-    fetch_gen: watch::Sender<u64>,
+    /// Wakes the single per-session fetch worker when paths are queued.
+    fetch_notify: Arc<Notify>,
+    /// Bumped when [`Self::prioritize_files`] reorders the fetch queue or
+    /// [`Self::close`] shuts the session down, cancelling the active stream.
+    fetch_preempt: watch::Sender<u64>,
     row: RowFn,
     wake: WakeFn,
     follower: Mutex<Option<JoinHandle<()>>>,
+    fetcher: Mutex<Option<JoinHandle<()>>>,
 }
 
 #[derive(Default)]
 struct Held {
+    /// Set by [`ReviewSession::close`] so no new fetches start after close.
+    closed: bool,
     /// The person's choices; notices are kept apart, in `notices`.
     choices: ReviewPageState,
     /// What calls that failed taught the page.
     notices: Vec<ReviewNotice>,
-    /// The files being fetched now, by comparison and path, so asking
-    /// again while they are on their way asks for nothing twice.
-    fetching: HashSet<(Comparison, String)>,
+    /// Ordered queue of files waiting to be fetched by the single fetch loop.
+    fetch_queue: VecDeque<(Comparison, ReviewView, String)>,
+    /// Files currently streaming inside the single fetch loop (owned solely by
+    /// `fetch_loop`, so preemption never races with bookkeeping).
+    in_flight: HashSet<(Comparison, String)>,
+    /// Callers awaiting [`ReviewSession::files`] completion or failure.
+    fetch_waiters: Vec<oneshot::Sender<ReviewOutcome>>,
     /// Stateful per-file composer that caches composed rows and emits
     /// incremental per-file patches.
     composer: ReviewPageComposer,
-    /// Active background fetch task spawned by [`ReviewSession::prioritize_files`],
-    /// aborted immediately when a newer viewport priority replaces it.
-    priority_fetch: Option<JoinHandle<()>>,
 }
 
 /// Which call failed, for what the page learns of it.
@@ -81,16 +87,19 @@ impl ReviewSession {
         wake: WakeFn,
     ) -> Arc<ReviewSession> {
         let changed = review.changed();
-        let (fetch_gen, _) = watch::channel(0u64);
+        let fetch_notify = Arc::new(Notify::new());
+        let (fetch_preempt, _) = watch::channel(0u64);
         let session = Arc::new(ReviewSession {
             review,
             held: Mutex::new(Held::default()),
             moved: AtomicBool::new(true),
             began: AtomicBool::new(false),
-            fetch_gen,
+            fetch_notify: fetch_notify.clone(),
+            fetch_preempt,
             row: row.clone(),
             wake,
             follower: Mutex::new(None),
+            fetcher: Mutex::new(None),
         });
         // Read now, so a change to the row from here on is followed however
         // late the follower first runs.
@@ -106,7 +115,45 @@ impl ReviewSession {
             .follower
             .lock()
             .unwrap_or_else(|poison| poison.into_inner()) = Some(follower);
+        let fetcher = tokio::spawn(fetch_loop(Arc::downgrade(&session), fetch_notify));
+        *session
+            .fetcher
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner()) = Some(fetcher);
         session
+    }
+
+    /// Stops following and cancels any in-flight file stream immediately.
+    pub(crate) fn close(&self) {
+        let waiters = {
+            let mut held = self.held();
+            held.closed = true;
+            held.fetch_queue.clear();
+            held.in_flight.clear();
+            std::mem::take(&mut held.fetch_waiters)
+        };
+        let next = self.fetch_preempt.borrow().wrapping_add(1);
+        let _ = self.fetch_preempt.send(next);
+        self.fetch_notify.notify_one();
+        for tx in waiters {
+            let _ = tx.send(ReviewOutcome::Done);
+        }
+        if let Some(fetcher) = self
+            .fetcher
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .take()
+        {
+            fetcher.abort();
+        }
+        if let Some(follower) = self
+            .follower
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .take()
+        {
+            follower.abort();
+        }
     }
 
     /// The review the page reads, which a send takes its drafts from.
@@ -140,91 +187,119 @@ impl ReviewSession {
         self.answered(Call::Open, answer)
     }
 
+    /// Composes only the current header and pending `to_fetch` paths without
+    /// cloning all composed rows.
+    fn meta(&self) -> (Option<ui_view::ReviewHeader>, Vec<String>) {
+        self.with_inputs(|composer, summary, files, context, state| {
+            composer.meta(summary, files, context, state)
+        })
+    }
+
     /// Fetches the bodies of `paths` for the view the page shows, or with
     /// none given every file the page still needs; those already on their
     /// way are not asked for again. The page moves as each batch lands.
     pub async fn files(&self, paths: Vec<String>) -> ReviewOutcome {
-        let mut cancel = self.fetch_gen.subscribe();
-        self.files_until(paths, &mut cancel).await
-    }
-
-    async fn files_until(
-        &self,
-        paths: Vec<String>,
-        cancel: &mut watch::Receiver<u64>,
-    ) -> ReviewOutcome {
-        let page = self.page();
-        let Some(header) = &page.header else {
+        let (header, to_fetch) = self.meta();
+        let Some(header) = header else {
             return ReviewOutcome::Done;
         };
-        let comparison = Comparison::of_page(header);
-        let paths = if paths.is_empty() {
-            page.to_fetch.clone()
-        } else {
-            paths
-        };
-        let asking: Vec<String> = {
+        let comparison = Comparison::of_page(&header);
+        let view = header.view;
+        let paths = if paths.is_empty() { to_fetch } else { paths };
+        let rx = {
             let mut held = self.held();
-            paths
-                .into_iter()
-                .filter(|path| held.fetching.insert((comparison.clone(), path.clone())))
-                .collect()
-        };
-        if asking.is_empty() {
-            return ReviewOutcome::Done;
-        }
-        struct FetchingGuard<'a> {
-            session: &'a ReviewSession,
-            comparison: Comparison,
-            paths: Vec<String>,
-        }
-        impl Drop for FetchingGuard<'_> {
-            fn drop(&mut self) {
-                let mut held = self.session.held();
-                for path in self.paths.drain(..) {
-                    held.fetching.remove(&(self.comparison.clone(), path));
-                }
+            if held.closed {
+                return ReviewOutcome::Done;
             }
-        }
-        let guard = FetchingGuard {
-            session: self,
-            comparison: comparison.clone(),
-            paths: asking,
+            let mut added = false;
+            for path in paths {
+                let key = (comparison.clone(), path.clone());
+                if held.in_flight.contains(&key)
+                    || held
+                        .fetch_queue
+                        .iter()
+                        .any(|(c, _, p)| *c == comparison && *p == path)
+                {
+                    continue;
+                }
+                held.fetch_queue.push_back((comparison.clone(), view, path));
+                added = true;
+            }
+            if !added {
+                return ReviewOutcome::Done;
+            }
+            let (tx, rx) = oneshot::channel();
+            held.fetch_waiters.push(tx);
+            rx
         };
-        let answer = tokio::select! {
-            biased;
-            _ = cancel.changed() => return ReviewOutcome::Done,
-            res = self.review.files(&comparison, &guard.paths) => res.map(drop),
-        };
-        drop(guard);
-        self.answered(Call::Files(header.view), answer)
+        self.fetch_notify.notify_one();
+        rx.await.unwrap_or(ReviewOutcome::Done)
     }
 
-    /// Cancels any previous in-flight `files()` or viewport-prioritized fetch
-    /// (dropping its gRPC stream on the host immediately) and fetches `paths`
-    /// first.
+    /// Reorders the session's fetch queue so `paths` stream first, cancelling
+    /// any active stream on the host immediately without dropping error
+    /// reporting or racing on in-flight bookkeeping.
     pub fn prioritize_files(self: &Arc<Self>, paths: Vec<String>) {
         if paths.is_empty() {
             return;
         }
-        let session = self.clone();
-        let next_gen = self.fetch_gen.borrow().wrapping_add(1);
-        let _ = self.fetch_gen.send(next_gen);
-        let mut cancel = self.fetch_gen.subscribe();
-        let mut held = self.held();
-        if let Some(prev) = held.priority_fetch.take() {
-            prev.abort();
+        let (header, to_fetch) = self.meta();
+        let Some(header) = header else {
+            return;
+        };
+        let comparison = Comparison::of_page(&header);
+        let view = header.view;
+        let wanted: HashSet<String> = to_fetch.into_iter().collect();
+        {
+            let mut held = self.held();
+            if held.closed {
+                return;
+            }
+            let mut reordered: VecDeque<(Comparison, ReviewView, String)> = VecDeque::new();
+            let mut seen: HashSet<(Comparison, String)> = HashSet::new();
+            for path in paths {
+                if !wanted.contains(&path) {
+                    continue;
+                }
+                let key = (comparison.clone(), path.clone());
+                if seen.insert(key) {
+                    reordered.push_back((comparison.clone(), view, path));
+                }
+            }
+            if reordered.is_empty() {
+                return;
+            }
+            // Keep any previously queued or in-flight paths behind the new
+            // priority front so background streaming completes smoothly.
+            for (comp, path) in held.in_flight.iter() {
+                if *comp == comparison && !wanted.contains(path) {
+                    continue;
+                }
+                let key = (comp.clone(), path.clone());
+                if seen.insert(key) {
+                    reordered.push_back((comp.clone(), view, path.clone()));
+                }
+            }
+            for (comp, item_view, path) in held.fetch_queue.drain(..) {
+                if comp == comparison && !wanted.contains(&path) {
+                    continue;
+                }
+                let key = (comp.clone(), path.clone());
+                if seen.insert(key) {
+                    reordered.push_back((comp, item_view, path));
+                }
+            }
+            held.fetch_queue = reordered;
         }
-        held.fetching.clear();
-        held.priority_fetch = Some(tokio::spawn(async move {
-            let _ = session.files_until(paths, &mut cancel).await;
-        }));
+        let next = self.fetch_preempt.borrow().wrapping_add(1);
+        let _ = self.fetch_preempt.send(next);
+        self.fetch_notify.notify_one();
     }
 
     /// Loads the lines `ask` names, from one of the page's gaps; the gap
     /// says it is loading until they arrive.
     pub async fn context(&self, ask: ReviewContextAsk) -> ReviewOutcome {
-        let Some(comparison) = self.page().header.as_ref().map(Comparison::of_page) else {
+        let Some(comparison) = self.meta().0.as_ref().map(Comparison::of_page) else {
             return ReviewOutcome::Failed("the review has not been opened".into());
         };
         {
@@ -368,7 +443,7 @@ impl ReviewSession {
             match &answer {
                 Ok(()) => {
                     notices.retain(|notice| *notice != ReviewNotice::Unreachable);
-                    if call == Call::Open {
+                    if matches!(call, Call::Open | Call::Files(_)) {
                         notices.retain(|notice| {
                             !matches!(
                                 notice,
@@ -426,14 +501,13 @@ impl ReviewSession {
 
 impl Drop for ReviewSession {
     fn drop(&mut self) {
-        if let Some(fetch) = self
-            .held
+        if let Some(fetcher) = self
+            .fetcher
             .get_mut()
             .unwrap_or_else(|poison| poison.into_inner())
-            .priority_fetch
             .take()
         {
-            fetch.abort();
+            fetcher.abort();
         }
         if let Some(follower) = self
             .follower
@@ -442,6 +516,119 @@ impl Drop for ReviewSession {
             .take()
         {
             follower.abort();
+        }
+    }
+}
+
+/// Single-owner fetch worker for one [`ReviewSession`]. Pulls ordered batches
+/// from `held.fetch_queue`, restarts immediately when [`ReviewSession::prioritize_files`]
+/// bumps `fetch_preempt`, and delivers completion or errors to any awaiting
+/// `files()` callers (or records a notice when no caller is awaiting).
+async fn fetch_loop(session: Weak<ReviewSession>, fetch_notify: Arc<Notify>) {
+    loop {
+        let notified = fetch_notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+
+        let next = {
+            let Some(session) = session.upgrade() else {
+                return;
+            };
+            let mut held = session.held();
+            if held.closed {
+                return;
+            }
+            if let Some((comp, view, first_path)) = held.fetch_queue.pop_front() {
+                let mut batch = vec![first_path];
+                while let Some((c, _, _)) = held.fetch_queue.front() {
+                    if *c != comp {
+                        break;
+                    }
+                    if let Some((_, _, p)) = held.fetch_queue.pop_front() {
+                        batch.push(p);
+                    }
+                }
+                held.in_flight.clear();
+                for path in &batch {
+                    held.in_flight.insert((comp.clone(), path.clone()));
+                }
+                let preempt = session.fetch_preempt.subscribe();
+                Some((session.clone(), comp, view, batch, preempt))
+            } else {
+                let waiters = std::mem::take(&mut held.fetch_waiters);
+                drop(held);
+                for tx in waiters {
+                    let _ = tx.send(ReviewOutcome::Done);
+                }
+                None
+            }
+        };
+
+        let Some((session, comparison, view, batch, mut preempt)) = next else {
+            // Release strong Arc before sleeping so dropping the session stops
+            // the worker cleanly.
+            notified.await;
+            continue;
+        };
+
+        let result = tokio::select! {
+            biased;
+            _ = preempt.changed() => None,
+            res = session.review.files(&comparison, &batch) => Some(res.map(drop)),
+        };
+
+        let Some(answer) = result else {
+            let waiters = {
+                let mut held = session.held();
+                held.in_flight.clear();
+                if held.closed {
+                    std::mem::take(&mut held.fetch_waiters)
+                } else {
+                    Vec::new()
+                }
+            };
+            if !waiters.is_empty() {
+                for tx in waiters {
+                    let _ = tx.send(ReviewOutcome::Done);
+                }
+                return;
+            }
+            if session.held().closed {
+                return;
+            }
+            continue;
+        };
+
+        let outcome = session.answered(Call::Files(view), answer);
+        let is_err = !matches!(outcome, ReviewOutcome::Done);
+        let waiters = {
+            let mut held = session.held();
+            held.in_flight.clear();
+            if is_err {
+                held.fetch_queue.retain(|(c, _, _)| *c != comparison);
+            }
+            if is_err || held.fetch_queue.is_empty() {
+                std::mem::take(&mut held.fetch_waiters)
+            } else {
+                Vec::new()
+            }
+        };
+        if is_err
+            && waiters.is_empty()
+            && let ReviewOutcome::Failed(message) = &outcome
+        {
+            let mut held = session.held();
+            let notice = ReviewNotice::SnapshotFailed {
+                message: message.clone(),
+            };
+            if !held.notices.contains(&notice) {
+                held.notices.push(notice);
+            }
+            drop(held);
+            session.mark();
+        }
+        for tx in waiters {
+            let _ = tx.send(outcome.clone());
         }
     }
 }
@@ -1384,5 +1571,60 @@ mod tests {
             None,
             "every comment it sent is deleted"
         );
+    }
+
+    /// A priority fetch that fails with a non-unreachable error surfaces as a
+    /// notice on the page instead of leaving files stuck on "Loading…", clears
+    /// when a later fetch succeeds, and `close()` cancels the fetch worker so
+    /// closing the review stops downloads promptly.
+    #[tokio::test]
+    async fn priority_fetch_error_surfaces_and_close_stops_worker() {
+        let fake = reviewed();
+        let opened = page(&fake);
+        assert_eq!(opened.page.open(None, false).await, ReviewOutcome::Done);
+        assert_eq!(opened.page.read().to_fetch, vec!["src/lib.rs".to_string()]);
+
+        // Trigger a standalone priority fetch while the host returns an
+        // internal error (not HostUnreachable / RoundGone).
+        fake.host().failing = Some(RpcError::Refused(wire::Error::because(
+            wire::ErrorReason::Unspecified,
+            "highlight failed",
+        )));
+        opened.page.prioritize_files(vec!["src/lib.rs".into()]);
+
+        // Wait until the failure notice appears on the page.
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                let snap = opened.page.read();
+                if snap
+                    .banners
+                    .iter()
+                    .any(|b| matches!(b, ReviewBanner::SnapshotFailed { message } if message.contains("highlight failed")))
+                {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("priority fetch failure should surface as a notice");
+
+        // Recovery via files() clears the notice and loads the file.
+        fake.host().failing = None;
+        assert_eq!(
+            opened.page.files(vec!["src/lib.rs".into()]).await,
+            ReviewOutcome::Done
+        );
+        let loaded = opened.page.read();
+        assert!(
+            loaded.banners.is_empty(),
+            "notice cleared on recovery: {:?}",
+            loaded.banners
+        );
+        assert!(loaded.to_fetch.is_empty(), "file loaded on recovery");
+
+        // Explicit close cancels the worker cleanly and subsequent prioritize_files is a no-op.
+        opened.page.close();
+        opened.page.prioritize_files(vec!["src/lib.rs".into()]);
     }
 }

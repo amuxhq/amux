@@ -1,7 +1,6 @@
 import AmuxValues
 import AmuxWords
 import AppKit
-import CoreText
 import QuartzCore
 import SwiftUI
 
@@ -29,7 +28,7 @@ struct ReviewFiles: Equatable {
     let folders: [Folder]
     var count: Int { folders.reduce(0) { $0 + $1.files.count } }
 
-    /// Exact total height of the list, matching `ReviewFileListView`'s metrics.
+    /// Exact total height of the list, matching `ReviewFileList`'s metrics.
     var contentHeight: CGFloat {
         var h: CGFloat = ReviewFileListMetrics.padding * 2
         for folder in folders {
@@ -124,9 +123,10 @@ private enum ReviewFileListMetrics {
 /// whether it is new, struck through where it was deleted, and quiet where
 /// the page starts it folded. The one at the top of the page is lit.
 ///
-/// Backed by an AppKit `NSScrollView` with a viewport-sized 8-bit CoreText
-/// canvas so following the reader across 100+ files and jumping to any file
-/// stays O(1) without SwiftUI `ScrollViewReader` layout passes.
+/// Backed by an AppKit `NSTableView` with an opaque 8-bit backing layer so
+/// row recycling, hover, selection, and macOS VoiceOver accessibility work
+/// natively without SwiftUI `ScrollViewReader` layout storms or `ARGB16F`
+/// software compositing.
 struct ReviewFileList: NSViewRepresentable {
     let files: ReviewFiles
     let following: FollowedFile
@@ -144,118 +144,21 @@ struct ReviewFileList: NSViewRepresentable {
     }
 }
 
-// MARK: - AppKit Viewport-Canvas File List
-
-private final class ReviewFileListLayer: CALayer {
-    nonisolated(unsafe) weak var owner: ReviewFileListCanvas?
-
-    override func draw(in ctx: CGContext) {
-        nonisolated(unsafe) let unsafeOwner = owner
-        nonisolated(unsafe) let unsafeCtx = ctx
-        MainActor.assumeIsolated {
-            unsafeOwner?.drawLayer(in: unsafeCtx)
-        }
-    }
-}
+// MARK: - AppKit NSTableView File List
 
 @MainActor
-private final class ReviewFileListCanvas: NSView {
-    var onDraw: ((CGContext, NSRect, Bool) -> Void)?
-
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { true }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
-
-    override func makeBackingLayer() -> CALayer {
-        let layer = ReviewFileListLayer()
-        layer.owner = self
-        layer.isOpaque = true
-        layer.contentsFormat = .RGBA8Uint
-        layer.isGeometryFlipped = true
-        layer.needsDisplayOnBoundsChange = false
-        layer.actions = [
-            "position": NSNull(),
-            "bounds": NSNull(),
-            "contents": NSNull(),
-            "frame": NSNull(),
-        ]
-        return layer
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        syncBackingScale()
-    }
-
-    override func viewDidChangeBackingProperties() {
-        super.viewDidChangeBackingProperties()
-        syncBackingScale()
-        layer?.setNeedsDisplay()
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        layer?.setNeedsDisplay()
-    }
-
-    private func syncBackingScale() {
-        guard let layer else { return }
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
-        if layer.contentsScale != scale { layer.contentsScale = scale }
-        layer.isOpaque = true
-        layer.contentsFormat = .RGBA8Uint
-    }
-
-    func drawLayer(in ctx: CGContext) {
-        let localClip = ctx.boundingBoxOfClipPath
-        guard !localClip.isEmpty else { return }
-        let originY = frame.minY
-        let dirtyInDoc = CGRect(
-            x: localClip.minX,
-            y: localClip.minY + originY,
-            width: localClip.width,
-            height: localClip.height)
-        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            ctx.saveGState()
-            ctx.translateBy(x: 0, y: -originY)
-            onDraw?(ctx, dirtyInDoc, isDark)
-            ctx.restoreGState()
-        }
-    }
-}
-
-@MainActor
-private final class ReviewFileListDocumentView: NSView {
-    let canvas = ReviewFileListCanvas(frame: .zero)
-    var onHoverY: ((CGFloat) -> Void)?
-    var onHoverExit: (() -> Void)?
-    var onMouseDownY: ((CGFloat) -> Void)?
-    var onMouseUpY: ((CGFloat) -> Void)?
-
+private final class ReviewFileTableView: NSTableView {
+    var onHoverRow: ((Int?) -> Void)?
+    var onClickRow: ((Int) -> Void)?
     private var tracking: NSTrackingArea?
 
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        addSubview(canvas)
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // Route clicks and hover directly to the table so rows remain clickable
+        // without first activating the window and subview labels don't swallow events.
+        super.hitTest(point) != nil ? self : nil
     }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -270,151 +173,278 @@ private final class ReviewFileListDocumentView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        onHoverY?(convert(event.locationInWindow, from: nil).y)
+        let pt = convert(event.locationInWindow, from: nil)
+        let r = row(at: pt)
+        onHoverRow?(r >= 0 ? r : nil)
     }
 
     override func mouseExited(with event: NSEvent) {
-        onHoverExit?()
+        onHoverRow?(nil)
     }
 
     override func mouseDown(with event: NSEvent) {
-        onMouseDownY?(convert(event.locationInWindow, from: nil).y)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        onMouseUpY?(convert(event.locationInWindow, from: nil).y)
-    }
-}
-
-@MainActor
-private struct FileListColors {
-    let isDark: Bool
-    let onCard: Bool
-    let ground: CGColor
-    let hover: CGColor
-    let pressed: CGColor
-    let textNS: NSColor
-    let textSecondary: CGColor
-    let textSecondaryNS: NSColor
-    let textTertiaryNS: NSColor
-    let addedNS: NSColor
-    let removedNS: NSColor
-    let bodyEllipsis: CTLine
-    let captionEllipsis: CTLine
-
-    private static func blendOpaque(over base: NSColor, foreground: NSColor) -> CGColor {
-        guard let b = base.usingColorSpace(.sRGB), let f = foreground.usingColorSpace(.sRGB) else {
-            return base.cgColor
+        // Track click directly so re-clicking an already-lit row or clicking in
+        // an off-screen window still fires `open(file)` without requiring focus.
+        let pt = convert(event.locationInWindow, from: nil)
+        let r = row(at: pt)
+        guard r >= 0 else { return }
+        if event.type == .leftMouseDown {
+            onClickRow?(r)
         }
-        let a = max(0, min(1, f.alphaComponent))
-        let inv = 1 - a
-        return NSColor(
-            srgbRed: f.redComponent * a + b.redComponent * inv,
-            green: f.greenComponent * a + b.greenComponent * inv,
-            blue: f.blueComponent * a + b.blueComponent * inv,
-            alpha: 1
-        ).cgColor
-    }
-
-    init(isDark: Bool, onCard: Bool) {
-        self.isDark = isDark
-        self.onCard = onCard
-        let baseRaw = onCard ? Palette.nsCard : Palette.nsContent
-        let base = baseRaw.usingColorSpace(.sRGB) ?? baseRaw
-        self.ground = base.cgColor
-        self.hover = Self.blendOpaque(over: base, foreground: Palette.nsHover)
-        self.pressed = Self.blendOpaque(over: base, foreground: Palette.nsPressed)
-        self.textNS = NSColor(cgColor: Palette.nsText.cgColor) ?? Palette.nsText
-        self.textSecondaryNS = NSColor(cgColor: Palette.nsTextSecondary.cgColor) ?? Palette.nsTextSecondary
-        self.textSecondary = textSecondaryNS.cgColor
-        self.textTertiaryNS = NSColor(cgColor: Palette.nsTextTertiary.cgColor) ?? Palette.nsTextTertiary
-        self.addedNS = NSColor(cgColor: Palette.nsAdded.cgColor) ?? Palette.nsAdded
-        self.removedNS = NSColor(cgColor: Palette.nsRemoved.cgColor) ?? Palette.nsRemoved
-        self.bodyEllipsis = CTLineCreateWithAttributedString(
-            NSAttributedString(string: "…", attributes: [.font: Faces.ui(.body), .foregroundColor: textNS]))
-        self.captionEllipsis = CTLineCreateWithAttributedString(
-            NSAttributedString(
-                string: "…", attributes: [.font: Faces.ui(.caption), .foregroundColor: textTertiaryNS]))
     }
 }
 
 @MainActor
-final class ReviewFileListScrollView: NSScrollView {
-    private enum Entry {
+private final class ReviewFolderCellView: NSTableCellView {
+    static let reuseId = NSUserInterfaceItemIdentifier("ReviewFolderCell")
+    private let label = NSTextField(labelWithString: "")
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        label.font = Faces.ui(.caption)
+        label.textColor = Palette.nsTextTertiary
+        label.lineBreakMode = .byTruncatingHead
+        label.maximumNumberOfLines = 1
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    func configure(path: String) {
+        label.stringValue = path
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityLabel(path)
+    }
+}
+
+@MainActor
+private final class ReviewFileRowCellView: NSTableCellView {
+    static let reuseId = NSUserInterfaceItemIdentifier("ReviewFileRowCell")
+
+    private let pill = NSView()
+    private let nameLabel = NSTextField(labelWithString: "")
+    private let metaLabel = NSTextField(labelWithString: "")
+    private let addedLabel = NSTextField(labelWithString: "")
+    private let removedLabel = NSTextField(labelWithString: "")
+    private let stack = NSStackView()
+
+    private var file: ReviewFiles.File?
+    private var isLit = false
+    private var isHovered = false
+    var onPress: (() -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        pill.wantsLayer = true
+        pill.layer?.cornerRadius = 5
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(pill)
+
+        nameLabel.lineBreakMode = .byTruncatingMiddle
+        nameLabel.maximumNumberOfLines = 1
+        nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        nameLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        for field in [metaLabel, addedLabel, removedLabel] {
+            field.font = Faces.ui(.caption, digits: true)
+            field.maximumNumberOfLines = 1
+            field.setContentCompressionResistancePriority(.required, for: .horizontal)
+            field.setContentHuggingPriority(.required, for: .horizontal)
+        }
+        metaLabel.textColor = Palette.nsTextTertiary
+        addedLabel.textColor = Palette.nsAdded
+        removedLabel.textColor = Palette.nsRemoved
+
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.addArrangedSubview(nameLabel)
+        stack.addArrangedSubview(metaLabel)
+        stack.addArrangedSubview(addedLabel)
+        stack.addArrangedSubview(removedLabel)
+        pill.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            pill.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ReviewFileListMetrics.rowInsetX),
+            pill.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ReviewFileListMetrics.rowInsetX),
+            pill.topAnchor.constraint(equalTo: topAnchor, constant: 1),
+            pill.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1),
+
+            stack.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 6),
+            stack.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -6),
+            stack.centerYAnchor.constraint(equalTo: pill.centerYAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyColors()
+    }
+
+    func configure(file: ReviewFiles.File, lit: Bool, hovered: Bool, onPress: @escaping () -> Void) {
+        self.file = file
+        self.isLit = lit
+        self.isHovered = hovered
+        self.onPress = onPress
+
+        let head = file.head
+        let font = Faces.ui(.meta, weight: lit ? .medium : .regular)
+        let nameColor: NSColor = if head.status == .deleted || (!head.flags.isEmpty && !lit) {
+            Palette.nsTextTertiary
+        } else if lit {
+            Palette.nsText
+        } else {
+            Palette.nsTextSecondary
+        }
+
+        if head.status == .deleted {
+            nameLabel.attributedStringValue = NSAttributedString(
+                string: file.name,
+                attributes: [
+                    .font: font,
+                    .foregroundColor: nameColor,
+                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                ])
+        } else {
+            nameLabel.font = font
+            nameLabel.textColor = nameColor
+            nameLabel.stringValue = file.name
+        }
+
+        var metaParts: [String] = []
+        if head.comments > 0 { metaParts.append("\(head.comments)") }
+        if head.added == 0 && head.removed == 0 {
+            if head.binary {
+                metaParts.append("bin")
+            } else if head.status == .added {
+                metaParts.append("new")
+            }
+        }
+        metaLabel.stringValue = metaParts.joined(separator: " ")
+        metaLabel.isHidden = metaLabel.stringValue.isEmpty
+
+        if head.added > 0 {
+            addedLabel.stringValue = "+\(head.added)"
+            addedLabel.isHidden = false
+        } else {
+            addedLabel.stringValue = ""
+            addedLabel.isHidden = true
+        }
+        if head.removed > 0 {
+            removedLabel.stringValue = "\u{2212}\(head.removed)"
+            removedLabel.isHidden = false
+        } else {
+            removedLabel.stringValue = ""
+            removedLabel.isHidden = true
+        }
+
+        applyColors()
+
+        // Native macOS VoiceOver accessibility for each file row.
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(head.path)
+        var valueParts: [String] = []
+        if lit { valueParts.append("selected") }
+        if head.folded { valueParts.append("folded") }
+        if head.added > 0 { valueParts.append("+\(head.added)") }
+        if head.removed > 0 { valueParts.append("\u{2212}\(head.removed)") }
+        if head.comments > 0 { valueParts.append(ChatWords.comments(Int(head.comments))) }
+        setAccessibilityValue(valueParts.joined(separator: ", "))
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onPress?()
+        return true
+    }
+
+    private func applyColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            if isLit || isHovered {
+                pill.layer?.backgroundColor = Palette.nsHover.cgColor
+            } else {
+                pill.layer?.backgroundColor = NSColor.clear.cgColor
+            }
+        }
+    }
+}
+
+@MainActor
+final class ReviewFileListScrollView: NSScrollView, NSTableViewDataSource, NSTableViewDelegate {
+    private enum Row: Equatable {
         case folder(String)
         case file(ReviewFiles.File)
+
+        var structuralKey: String {
+            switch self {
+            case .folder(let path): "d:\(path)"
+            case .file(let file): "f:\(file.key)"
+            }
+        }
     }
 
-    private struct Row {
-        let entry: Entry
-        let top: CGFloat
-        let height: CGFloat
-        var bottom: CGFloat { top + height }
-    }
-
-    private let document = ReviewFileListDocumentView(frame: .zero)
-    private var files = ReviewFiles([ReviewRow]())
+    private let table = ReviewFileTableView(frame: .zero)
     private var rows: [Row] = []
-    private var indexByFileKey: [String: Int] = [:]
-    private var totalHeight: CGFloat = ReviewFileListMetrics.padding * 2
-    private var onCard: Bool
-    private var openHandler: (@MainActor (ReviewFiles.File) -> Void)?
+    private var rowIndexByKey: [String: Int] = [:]
+    private var lastFiles: ReviewFiles?
     private weak var following: FollowedFile?
-    private var observationGeneration: UInt64 = 0
-
-    private var litKey: String?
-    private var hoveredIndex: Int?
-    private var pressedIndex: Int?
-    private var cachedColors: FileListColors?
-
-    private static let bodyFont = Faces.ui(.body)
-    private static let captionFont = Faces.ui(.caption)
-    private static let captionDigitFont = Faces.ui(.caption, digits: true)
-    private static let bodyBaselineOffset: CGFloat = {
-        let ct = bodyFont as CTFont
-        let asc = CTFontGetAscent(ct)
-        let desc = CTFontGetDescent(ct)
-        return floor((ReviewFileListMetrics.rowHeight - (asc + desc)) * 0.5 + asc)
-    }()
-    private static let captionBaselineOffset: CGFloat = {
-        let ct = captionFont as CTFont
-        let asc = CTFontGetAscent(ct)
-        let desc = CTFontGetDescent(ct)
-        return floor((ReviewFileListMetrics.rowHeight - (asc + desc)) * 0.5 + asc)
-    }()
-    private static let folderBaselineOffset: CGFloat = {
-        let ct = captionFont as CTFont
-        return floor(9 + CTFontGetAscent(ct))
-    }()
+    private var currentKey: String?
+    private var hoveredRow: Int?
+    private var onCard: Bool
+    private var onOpen: (@MainActor (ReviewFiles.File) -> Void)?
+    private var observationGen: UInt64 = 0
 
     init(onCard: Bool) {
         self.onCard = onCard
         super.init(frame: .zero)
+
+        let bg = onCard ? Palette.nsCard : Palette.nsContent
         drawsBackground = true
-        backgroundColor = onCard ? Palette.nsCard : Palette.nsContent
+        backgroundColor = bg
         hasVerticalScroller = true
         hasHorizontalScroller = false
         autohidesScrollers = true
         scrollerStyle = .overlay
-        verticalScrollElasticity = .automatic
+        automaticallyAdjustsContentInsets = false
+        contentInsets = NSEdgeInsets(
+            top: ReviewFileListMetrics.padding, left: 0,
+            bottom: ReviewFileListMetrics.padding, right: 0)
         contentView.drawsBackground = true
-        contentView.backgroundColor = backgroundColor
-        contentView.postsBoundsChangedNotifications = true
-        documentView = document
+        contentView.backgroundColor = bg
 
-        document.canvas.onDraw = { [weak self] ctx, dirtyRect, isDark in
-            self?.drawCanvas(in: ctx, dirtyRect: dirtyRect, isDark: isDark)
-        }
-        document.onHoverY = { [weak self] y in self?.handleHover(atY: y) }
-        document.onHoverExit = { [weak self] in self?.clearHover() }
-        document.onMouseDownY = { [weak self] y in self?.handleMouseDown(atY: y) }
-        document.onMouseUpY = { [weak self] y in self?.handleMouseUp(atY: y) }
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("file"))
+        column.resizingMask = .autoresizingMask
+        table.addTableColumn(column)
+        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        table.headerView = nil
+        table.style = .plain
+        table.intercellSpacing = .zero
+        table.selectionHighlightStyle = .none
+        table.backgroundColor = bg
+        table.usesAlternatingRowBackgroundColors = false
+        table.wantsLayer = true
+        table.layer?.isOpaque = true
+        table.layer?.contentsFormat = .RGBA8Uint
+        table.dataSource = self
+        table.delegate = self
+        table.setAccessibilityLabel("Changed files")
 
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(clipBoundsChanged),
-            name: NSView.boundsDidChangeNotification,
-            object: contentView)
+        table.onHoverRow = { [weak self] next in self?.setHovered(next) }
+        table.onClickRow = { [weak self] row in self?.activateRow(row) }
+
+        documentView = table
     }
 
     @available(*, unavailable)
@@ -426,352 +456,163 @@ final class ReviewFileListScrollView: NSScrollView {
         onCard: Bool,
         open: @escaping @MainActor (ReviewFiles.File) -> Void
     ) {
-        self.openHandler = open
+        self.onOpen = open
         if self.onCard != onCard {
             self.onCard = onCard
-            backgroundColor = onCard ? Palette.nsCard : Palette.nsContent
-            contentView.backgroundColor = backgroundColor
-            cachedColors = nil
-            invalidateCanvas()
+            let bg = onCard ? Palette.nsCard : Palette.nsContent
+            backgroundColor = bg
+            contentView.backgroundColor = bg
+            table.backgroundColor = bg
         }
-        if self.files != files {
-            self.files = files
-            rebuildRows()
-            updateDocumentFrame()
-            invalidateCanvas()
-        }
-        if self.following !== following {
+
+        let switchedFollowing = self.following !== following
+        if switchedFollowing {
             self.following = following
-            observationGeneration &+= 1
-            observeFollowing(generation: observationGeneration)
+            observationGen &+= 1
+            observeFollowing(generation: observationGen)
         }
-        syncLitKey(scrollIfNeeded: false)
+
+        if lastFiles != files {
+            lastFiles = files
+            let oldRows = rows
+            rebuildRows(from: files)
+            if oldRows.count == rows.count
+                && zip(oldRows, rows).allSatisfy({ $0.structuralKey == $1.structuralKey })
+            {
+                for i in rows.indices where rows[i] != oldRows[i] {
+                    refreshRow(i)
+                }
+            } else {
+                table.reloadData()
+            }
+        }
+
+        syncCurrent(following.current, scrollIntoView: switchedFollowing)
     }
 
-    override func layout() {
-        super.layout()
-        updateDocumentFrame()
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        cachedColors = nil
-        invalidateCanvas()
+    private func rebuildRows(from files: ReviewFiles) {
+        var nextRows: [Row] = []
+        nextRows.reserveCapacity(files.count + files.folders.count)
+        var byKey: [String: Int] = [:]
+        byKey.reserveCapacity(files.count)
+        for folder in files.folders {
+            if !folder.path.isEmpty {
+                nextRows.append(.folder(folder.path))
+            }
+            for file in folder.files {
+                byKey[file.key] = nextRows.count
+                nextRows.append(.file(file))
+            }
+        }
+        rows = nextRows
+        rowIndexByKey = byKey
+        hoveredRow = nil
     }
 
     private func observeFollowing(generation: UInt64) {
-        guard generation == observationGeneration, let following else { return }
+        guard let following else { return }
         withObservationTracking {
             _ = following.current
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self, self.observationGeneration == generation else { return }
+                guard let self, self.observationGen == generation else { return }
                 self.observeFollowing(generation: generation)
-                self.syncLitKey(scrollIfNeeded: true)
+                self.syncCurrent(self.following?.current, scrollIntoView: true)
             }
         }
     }
 
-    private func rebuildRows() {
-        var out: [Row] = []
-        var map: [String: Int] = [:]
-        out.reserveCapacity(files.count + files.folders.count)
-        map.reserveCapacity(files.count)
-        var y = ReviewFileListMetrics.padding
-        for folder in files.folders {
-            if !folder.path.isEmpty {
-                out.append(Row(entry: .folder(folder.path), top: y, height: ReviewFileListMetrics.folderHeight))
-                y += ReviewFileListMetrics.folderHeight
-            }
-            for file in folder.files {
-                map[file.key] = out.count
-                out.append(Row(entry: .file(file), top: y, height: ReviewFileListMetrics.rowHeight))
-                y += ReviewFileListMetrics.rowHeight
-            }
+    private func syncCurrent(_ next: String?, scrollIntoView: Bool) {
+        let old = currentKey
+        guard old != next else { return }
+        currentKey = next
+        if let old, let idx = rowIndexByKey[old] {
+            refreshRow(idx)
         }
-        rows = out
-        indexByFileKey = map
-        totalHeight = y + ReviewFileListMetrics.padding
-        hoveredIndex = nil
-        pressedIndex = nil
-    }
-
-    private func syncLitKey(scrollIfNeeded: Bool) {
-        let next = following?.current ?? files.folders.first?.files.first?.key
-        guard next != litKey else { return }
-        let old = litKey
-        litKey = next
-        if let old, let idx = indexByFileKey[old] {
-            invalidateRow(at: idx)
-        }
-        if let next, let idx = indexByFileKey[next] {
-            invalidateRow(at: idx)
-            if scrollIfNeeded {
-                ensureRowVisible(at: idx)
-            }
-        }
-    }
-
-    private func ensureRowVisible(at idx: Int) {
-        guard idx >= 0, idx < rows.count else { return }
-        let row = rows[idx]
-        let vis = contentView.bounds
-        guard vis.height > 0 else { return }
-        let margin: CGFloat = 12
-        var targetY: CGFloat?
-        if row.top < vis.minY {
-            targetY = max(0, row.top - margin)
-        } else if row.bottom > vis.maxY {
-            targetY = row.bottom - vis.height + margin
-        }
-        guard let y = targetY else { return }
-        let maxY = max(0, document.bounds.height - vis.height)
-        let clamped = min(maxY, max(0, y))
-        guard abs(clamped - vis.minY) >= 0.5 else { return }
-        contentView.scroll(to: NSPoint(x: 0, y: clamped))
-        reflectScrolledClipView(contentView)
-    }
-
-    private func updateDocumentFrame() {
-        let width = max(contentView.bounds.width, 1)
-        let height = max(totalHeight, contentView.bounds.height)
-        let target = CGRect(x: 0, y: 0, width: width, height: height)
-        if document.frame != target {
-            document.frame = target
-        }
-        syncCanvasFrame()
-    }
-
-    private func syncCanvasFrame() {
-        let visible = contentView.bounds
-        guard visible.width > 0, visible.height > 0 else { return }
-        if document.canvas.frame != visible {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            document.canvas.frame = visible
-            CATransaction.commit()
-            document.canvas.layer?.setNeedsDisplay()
-        }
-    }
-
-    private func invalidateCanvas() {
-        syncCanvasFrame()
-        document.canvas.layer?.setNeedsDisplay()
-    }
-
-    private func invalidateRow(at idx: Int) {
-        guard idx >= 0, idx < rows.count else { return }
-        syncCanvasFrame()
-        let row = rows[idx]
-        let docRect = CGRect(x: 0, y: row.top, width: document.bounds.width, height: row.height)
-        let canvasFrame = document.canvas.frame
-        let clipped = docRect.intersection(canvasFrame)
-        guard !clipped.isNull, !clipped.isEmpty else { return }
-        let local = clipped.offsetBy(dx: -canvasFrame.minX, dy: -canvasFrame.minY)
-        document.canvas.layer?.setNeedsDisplay(local)
-    }
-
-    @objc private func clipBoundsChanged() {
-        syncCanvasFrame()
-    }
-
-    // MARK: - Hit Testing & Input
-
-    private func rowIndex(atY y: CGFloat) -> Int? {
-        guard !rows.isEmpty else { return nil }
-        var lo = 0
-        var hi = rows.count - 1
-        while lo <= hi {
-            let mid = (lo + hi) >> 1
-            let row = rows[mid]
-            if y < row.top {
-                hi = mid - 1
-            } else if y >= row.bottom {
-                lo = mid + 1
-            } else {
-                return mid
-            }
-        }
-        return nil
-    }
-
-    private func handleHover(atY y: CGFloat) {
-        let next = rowIndex(atY: y)
-        if next != hoveredIndex {
-            let old = hoveredIndex
-            hoveredIndex = next
-            if let old { invalidateRow(at: old) }
-            if let next {
-                invalidateRow(at: next)
-                switch rows[next].entry {
-                case .folder(let path): document.toolTip = path
-                case .file(let file): document.toolTip = file.head.path
+        if let next, let idx = rowIndexByKey[next] {
+            refreshRow(idx)
+            if scrollIntoView {
+                let rowRect = table.rect(ofRow: idx)
+                let vis = documentVisibleRect
+                if rowRect.minY < vis.minY || rowRect.maxY > vis.maxY {
+                    table.scrollRowToVisible(idx)
                 }
-            } else {
-                document.toolTip = nil
             }
         }
     }
 
-    private func clearHover() {
-        guard let old = hoveredIndex else { return }
-        hoveredIndex = nil
-        document.toolTip = nil
-        invalidateRow(at: old)
-    }
-
-    private func handleMouseDown(atY y: CGFloat) {
-        guard let idx = rowIndex(atY: y), case .file = rows[idx].entry else {
-            pressedIndex = nil
-            return
+    private func setHovered(_ next: Int?) {
+        let resolved: Int? = if let next, rows.indices.contains(next), case .file = rows[next] {
+            next
+        } else {
+            nil
         }
-        pressedIndex = idx
+        guard hoveredRow != resolved else { return }
+        let old = hoveredRow
+        hoveredRow = resolved
+        if let old { refreshRow(old) }
+        if let resolved { refreshRow(resolved) }
     }
 
-    private func handleMouseUp(atY y: CGFloat) {
-        let down = pressedIndex
-        pressedIndex = nil
-        guard let down, let up = rowIndex(atY: y), down == up,
-            case .file(let file) = rows[up].entry
+    private func activateRow(_ index: Int) {
+        guard rows.indices.contains(index), case .file(let file) = rows[index] else { return }
+        onOpen?(file)
+    }
+
+    private func refreshRow(_ index: Int) {
+        guard rows.indices.contains(index),
+              case .file(let file) = rows[index],
+              let cell = table.view(atColumn: 0, row: index, makeIfNecessary: false) as? ReviewFileRowCellView
         else { return }
-        openHandler?(file)
+        cell.configure(
+            file: file,
+            lit: file.key == currentKey,
+            hovered: hoveredRow == index,
+            onPress: { [weak self] in self?.activateRow(index) })
     }
 
-    // MARK: - CoreText Drawing
+    // MARK: - NSTableViewDataSource & NSTableViewDelegate
 
-    private func colors(isDark: Bool) -> FileListColors {
-        if let cached = cachedColors, cached.isDark == isDark, cached.onCard == onCard { return cached }
-        let built = FileListColors(isDark: isDark, onCard: onCard)
-        cachedColors = built
-        return built
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        rows.count
     }
 
-    private func drawCanvas(in ctx: CGContext, dirtyRect: NSRect, isDark: Bool) {
-        let colors = self.colors(isDark: isDark)
-        ctx.setFillColor(colors.ground)
-        ctx.fill(dirtyRect)
-        guard !rows.isEmpty else { return }
-
-        let width = document.bounds.width
-        let pad = ReviewFileListMetrics.padding
-        let rowWidth = max(0, width - pad * 2)
-        guard rowWidth > 0 else { return }
-
-        // Binary-search first row whose bottom > dirtyRect.minY.
-        var lo = 0
-        var hi = rows.count
-        while lo < hi {
-            let mid = (lo + hi) >> 1
-            if rows[mid].bottom <= dirtyRect.minY {
-                lo = mid + 1
-            } else {
-                hi = mid
-            }
-        }
-
-        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        var idx = lo
-        while idx < rows.count {
-            let row = rows[idx]
-            if row.top >= dirtyRect.maxY { break }
-            let rect = CGRect(x: pad, y: row.top, width: rowWidth, height: row.height)
-            switch row.entry {
-            case .folder(let path):
-                drawFolder(path, in: rect, colors: colors, ctx: ctx)
-            case .file(let file):
-                let isCurrent = file.key == litKey
-                let isHovered = hoveredIndex == idx
-                drawFile(file, in: rect, current: isCurrent, hovering: isHovered, colors: colors, ctx: ctx)
-            }
-            idx += 1
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        switch rows[row] {
+        case .folder: ReviewFileListMetrics.folderHeight
+        case .file: ReviewFileListMetrics.rowHeight
         }
     }
 
-    private func drawFolder(_ path: String, in rect: CGRect, colors: FileListColors, ctx: CGContext) {
-        let leftX = rect.minX + ReviewFileListMetrics.rowInsetX
-        let avail = max(0, rect.width - ReviewFileListMetrics.rowInsetX * 2)
-        guard avail > 0 else { return }
-        let ct = CTLineCreateWithAttributedString(
-            NSAttributedString(
-                string: path,
-                attributes: [.font: Self.captionFont, .foregroundColor: colors.textTertiaryNS]))
-        let w = CGFloat(CTLineGetTypographicBounds(ct, nil, nil, nil))
-        ctx.textPosition = CGPoint(x: leftX, y: rect.minY + Self.folderBaselineOffset)
-        if w > avail, let truncated = CTLineCreateTruncatedLine(ct, Double(avail), .start, colors.captionEllipsis) {
-            CTLineDraw(truncated, ctx)
-        } else {
-            CTLineDraw(ct, ctx)
-        }
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
+        false
     }
 
-    private func drawFile(
-        _ file: ReviewFiles.File,
-        in rect: CGRect,
-        current: Bool,
-        hovering: Bool,
-        colors: FileListColors,
-        ctx: CGContext
-    ) {
-        if current || hovering {
-            let path = CGPath(
-                roundedRect: rect, cornerWidth: Radius.row, cornerHeight: Radius.row, transform: nil)
-            ctx.setFillColor(current ? colors.pressed : colors.hover)
-            ctx.addPath(path)
-            ctx.fillPath()
-        }
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        switch rows[row] {
+        case .folder(let path):
+            let cell = (tableView.makeView(withIdentifier: ReviewFolderCellView.reuseId, owner: self)
+                as? ReviewFolderCellView) ?? {
+                    let v = ReviewFolderCellView()
+                    v.identifier = ReviewFolderCellView.reuseId
+                    return v
+                }()
+            cell.configure(path: path)
+            return cell
 
-        let head = file.head
-        let quiet = head.status == .deleted || !head.flags.isEmpty
-        var rightX = rect.maxX - ReviewFileListMetrics.rowInsetX
-        let captionBaseY = rect.minY + Self.captionBaselineOffset
-
-        func drawBadge(_ text: String, font: NSFont, color: NSColor) {
-            let ct = CTLineCreateWithAttributedString(
-                NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color]))
-            let w = CGFloat(CTLineGetTypographicBounds(ct, nil, nil, nil))
-            rightX -= w
-            ctx.textPosition = CGPoint(x: rightX, y: captionBaseY)
-            CTLineDraw(ct, ctx)
-            rightX -= 5
-        }
-
-        if head.removed > 0 { drawBadge("−\(head.removed)", font: Self.captionDigitFont, color: colors.removedNS) }
-        if head.added > 0 { drawBadge("+\(head.added)", font: Self.captionDigitFont, color: colors.addedNS) }
-        if head.status == .added { drawBadge("new", font: Self.captionFont, color: colors.addedNS) }
-        if head.comments > 0 {
-            drawBadge("\(head.comments)", font: Self.captionDigitFont, color: colors.textSecondaryNS)
-            let iconW: CGFloat = 10
-            let iconH: CGFloat = 9
-            rightX -= iconW - 2
-            let iy = rect.minY + floor((rect.height - iconH) * 0.5)
-            ctx.saveGState()
-            ctx.setStrokeColor(colors.textSecondary)
-            ctx.setLineWidth(1.0)
-            let bubble = CGRect(x: rightX, y: iy, width: iconW, height: iconH - 2)
-            ctx.addPath(CGPath(roundedRect: bubble, cornerWidth: 2, cornerHeight: 2, transform: nil))
-            ctx.strokePath()
-            ctx.restoreGState()
-            rightX -= 5
-        }
-
-        let leftX = rect.minX + ReviewFileListMetrics.rowInsetX
-        let avail = max(0, rightX - leftX - 4)
-        guard avail > 0 else { return }
-
-        var attrs: [NSAttributedString.Key: Any] = [
-            .font: Self.bodyFont,
-            .foregroundColor: quiet ? colors.textTertiaryNS : colors.textNS,
-        ]
-        if head.status == .deleted {
-            attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
-        }
-        let ct = CTLineCreateWithAttributedString(NSAttributedString(string: file.name, attributes: attrs))
-        let w = CGFloat(CTLineGetTypographicBounds(ct, nil, nil, nil))
-        ctx.textPosition = CGPoint(x: leftX, y: rect.minY + Self.bodyBaselineOffset)
-        if w > avail, let truncated = CTLineCreateTruncatedLine(ct, Double(avail), .middle, colors.bodyEllipsis) {
-            CTLineDraw(truncated, ctx)
-        } else {
-            CTLineDraw(ct, ctx)
+        case .file(let file):
+            let cell = (tableView.makeView(withIdentifier: ReviewFileRowCellView.reuseId, owner: self)
+                as? ReviewFileRowCellView) ?? {
+                    let v = ReviewFileRowCellView()
+                    v.identifier = ReviewFileRowCellView.reuseId
+                    return v
+                }()
+            cell.configure(
+                file: file,
+                lit: file.key == currentKey,
+                hovered: hoveredRow == row,
+                onPress: { [weak self] in self?.activateRow(row) })
+            return cell
         }
     }
 }

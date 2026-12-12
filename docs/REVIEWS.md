@@ -350,11 +350,12 @@ definitions the change touches) and any **more context** asked for
   one asking for context without a side is `INVALID_ARGUMENT` before any git
   call.
 - `GetFiles` is server-streaming (`stream ReviewGetFilesResponse`): one
-  request accepts at most 64 files and streams up to 8 MiB encoded, flushing
-  the first 2 files immediately for fast first paint and then chunks of up to
-  8 files as they finish. If the client cancels or drops the stream (for
-  example when scrubbing to another section of a large diff), the host aborts
-  any remaining highlight tasks immediately. A client asks 16 files at a
+  request accepts at most 64 files and streams chunks of up to 8 MiB encoded
+  each, flushing the first 2 files immediately for fast first paint and then
+  chunks of up to 8 files as they finish. If the client cancels or drops the
+  stream (for example when scrubbing to another section of a large diff), the
+  host aborts any remaining highlight tasks immediately (while retaining any
+  highlights that already finished in its cache). A client asks 16 files at a
   time, those on screen first.
 
 ## Comments and where they sit

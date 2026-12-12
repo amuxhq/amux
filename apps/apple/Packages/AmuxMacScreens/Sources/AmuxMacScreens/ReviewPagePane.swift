@@ -23,6 +23,9 @@ struct ReviewPagePane: View {
     @State var following = FollowedFile()
     /// Imperative jump bridge from `ReviewFileList` to `ReviewFeedView`.
     @State private var scrollController = ReviewScrollController()
+    /// Preserves in-progress comment edits across hosted card recycling when
+    /// the reader scrolls away and back.
+    @State private var commentEdits = CommentEdits()
     /// The list of files has a column of its own wherever there is room for
     /// one: the person's choice, the same in every review.
     @AppStorage("reviewFileColumn") private var column = true
@@ -270,7 +273,8 @@ struct ReviewPagePane: View {
                 action: empty == .nothingSince ? ChatWords.reviewView(.all) : nil, act: { review.show(.all) })
                 .padding(24)
         } else {
-            ReviewScrollHost(review: review, following: following, controller: scrollController)
+            ReviewScrollHost(
+                review: review, following: following, controller: scrollController, commentEdits: commentEdits)
                 .focusedValue(\.keepsAnswerKeys, true)
         }
     }
@@ -689,6 +693,15 @@ private struct CodeLineRow: View {
     }
 }
 
+/// Preserves in-progress comment edit drafts keyed by comment id so scrolling a
+/// hosted `CommentCard` outside the scroll view's overscan area never discards
+/// typed text.
+@MainActor
+@Observable
+final class CommentEdits {
+    var drafts: [[UInt8]: String] = [:]
+}
+
 /// A comment where the page places it: whether it is a draft or which
 /// round sent it, where it sits when not under its lines, the code it was
 /// written on when that is not drawn above it, and its words. An outdated
@@ -696,11 +709,25 @@ private struct CodeLineRow: View {
 /// edit or delete it, where it can be changed.
 struct CommentCard: View {
     let comment: ReviewCommentRow
+    var edits: CommentEdits? = nil
     var toggle: () -> Void = {}
     var reword: ((String) -> Void)?
     var delete: (() -> Void)?
     @State private var hovering = false
-    @State private var editing: String?
+    @State private var localEditing: String?
+
+    private var editingText: String? {
+        if let edits { return edits.drafts[comment.id] }
+        return localEditing
+    }
+
+    private func setEditing(_ value: String?) {
+        if let edits {
+            edits.drafts[comment.id] = value
+        } else {
+            localEditing = value
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -714,14 +741,14 @@ struct CommentCard: View {
                         .truncationMode(.head)
                 }
                 if !comment.snippet.isEmpty { snippet }
-                if let editing {
+                if let editing = editingText {
                     CommentWriter(
-                        on: nil, words: Binding(get: { editing }, set: { self.editing = $0 }),
+                        on: nil, words: Binding(get: { editing }, set: { setEditing($0) }),
                         save: {
                             reword?(editing)
-                            self.editing = nil
+                            setEditing(nil)
                         },
-                        cancel: { self.editing = nil }, framed: false, verb: "Save")
+                        cancel: { setEditing(nil) }, framed: false, verb: "Save")
                 } else {
                     Text(comment.text)
                         .font(.ui(.body))
@@ -763,14 +790,17 @@ struct CommentCard: View {
                 Text(comment.text).foregroundStyle(Palette.textTertiary).lineLimit(1)
             }
             Spacer(minLength: 4)
-            if hovering, editing == nil, reword != nil {
-                Button { editing = comment.text } label: { Icon(.pencil, size: 12) }
+            if hovering, editingText == nil, reword != nil {
+                Button { setEditing(comment.text) } label: { Icon(.pencil, size: 12) }
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.textSecondary)
                     .help("Edit")
             }
-            if hovering, editing == nil, let delete {
-                Button(action: delete) { Icon(.trash, size: 12) }
+            if hovering, editingText == nil, let delete {
+                Button {
+                    setEditing(nil)
+                    delete()
+                } label: { Icon(.trash, size: 12) }
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.textSecondary)
                     .help("Delete")

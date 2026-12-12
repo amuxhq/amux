@@ -28,16 +28,10 @@
 //! assert_eq!(chain, ["impl Store", "fn open"]);
 //! ```
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use tree_sitter::{Node, Parser, Query, QueryCursor, StreamingIterator};
-
-thread_local! {
-    static DEF_PARSER: RefCell<Parser> = RefCell::new(Parser::new());
-    static DEF_CURSOR: RefCell<QueryCursor> = RefCell::new(QueryCursor::new());
-}
 
 use crate::Language;
 use crate::grammar::{DefinitionRules, GRAMMARS, GrammarId};
@@ -183,33 +177,18 @@ impl Definitions {
         let Some(compiled) = compiled(grammar) else {
             return Definitions::default();
         };
-        DEF_PARSER.with(|parser| {
-            let Ok(mut parser) = parser.try_borrow_mut() else {
-                return Definitions::default();
-            };
-            if parser
-                .set_language(&grammar.grammar().language.into())
-                .is_err()
-            {
-                return Definitions::default();
-            }
-            let Some(tree) = parser.parse(code, None) else {
-                return Definitions::default();
-            };
-            Definitions {
-                definitions: compiled.find(tree.root_node(), code),
-            }
-        })
-    }
-
-    /// Extracts definitions from an already-parsed syntax tree, avoiding a
-    /// second tree-sitter parse when the caller also highlights the file.
-    pub(crate) fn from_tree(grammar: GrammarId, root: Node<'_>, code: &str) -> Definitions {
-        let Some(compiled) = compiled(grammar) else {
+        let mut parser = Parser::new();
+        if parser
+            .set_language(&grammar.grammar().language.into())
+            .is_err()
+        {
+            return Definitions::default();
+        }
+        let Some(tree) = parser.parse(code, None) else {
             return Definitions::default();
         };
         Definitions {
-            definitions: compiled.find(root, code),
+            definitions: compiled.find(tree.root_node(), code),
         }
     }
 
@@ -411,80 +390,78 @@ impl Compiled {
         // Each definition matched, by its node and name, and where in
         // `matched` it is.
         let mut seen: HashMap<(usize, usize), usize> = HashMap::new();
-        DEF_CURSOR.with(|cursor| {
-            let mut cursor = cursor.borrow_mut();
-            let mut matches = cursor.matches(&self.query, root, code.as_bytes());
-            while let Some(found_match) = matches.next() {
-                let mut node = None;
-                let mut kind = None;
-                let mut name = None;
-                let mut trait_name = None;
-                let mut receiver = None;
-                let mut extended = None;
-                let mut conformances = Vec::new();
-                for capture in found_match.captures() {
-                    let index = Some(capture.index);
-                    if let Some(Some(captured)) = self.kinds.get(capture.index as usize) {
-                        node = Some(capture.node);
-                        kind = Some(*captured);
-                    } else if index == self.name {
-                        name = name.or(Some(capture.node));
-                    } else if index == self.trait_name {
-                        trait_name = Some(capture.node);
-                    } else if index == self.receiver {
-                        receiver = Some(capture.node);
-                    } else if index == self.extended {
-                        extended = Some(capture.node);
-                    } else if index == self.conformance {
-                        conformances.push(capture.node);
-                    }
+        let mut cursor = QueryCursor::new();
+        let mut matches = cursor.matches(&self.query, root, code.as_bytes());
+        while let Some(found_match) = matches.next() {
+            let mut node = None;
+            let mut kind = None;
+            let mut name = None;
+            let mut trait_name = None;
+            let mut receiver = None;
+            let mut extended = None;
+            let mut conformances = Vec::new();
+            for capture in found_match.captures() {
+                let index = Some(capture.index);
+                if let Some(Some(captured)) = self.kinds.get(capture.index as usize) {
+                    node = Some(capture.node);
+                    kind = Some(*captured);
+                } else if index == self.name {
+                    name = name.or(Some(capture.node));
+                } else if index == self.trait_name {
+                    trait_name = Some(capture.node);
+                } else if index == self.receiver {
+                    receiver = Some(capture.node);
+                } else if index == self.extended {
+                    extended = Some(capture.node);
+                } else if index == self.conformance {
+                    conformances.push(capture.node);
                 }
-                let Some((node, kind)) = node.zip(kind) else {
-                    continue;
-                };
-                let Some(name) = name.or_else(|| node.child_by_field_name("name")) else {
-                    continue;
-                };
-                let pattern = found_match.pattern_index;
-                let blank = |name: &Node| {
-                    self.rules
-                        .blank
-                        .is_some_and(|blank| &code[name.byte_range()] == blank)
-                };
-                for name in names(node, name).into_iter().filter(|name| !blank(name)) {
-                    match seen.get(&(node.id(), name.id())) {
-                        Some(&at) if matched[at].pattern == pattern => {
-                            let held = &mut matched[at].conformances;
-                            for conformance in &conformances {
-                                if !held.iter().any(|known| known.id() == conformance.id()) {
-                                    held.push(*conformance);
-                                }
+            }
+            let Some((node, kind)) = node.zip(kind) else {
+                continue;
+            };
+            let Some(name) = name.or_else(|| node.child_by_field_name("name")) else {
+                continue;
+            };
+            let pattern = found_match.pattern_index;
+            let blank = |name: &Node| {
+                self.rules
+                    .blank
+                    .is_some_and(|blank| &code[name.byte_range()] == blank)
+            };
+            for name in names(node, name).into_iter().filter(|name| !blank(name)) {
+                match seen.get(&(node.id(), name.id())) {
+                    Some(&at) if matched[at].pattern == pattern => {
+                        let held = &mut matched[at].conformances;
+                        for conformance in &conformances {
+                            if !held.iter().any(|known| known.id() == conformance.id()) {
+                                held.push(*conformance);
                             }
                         }
-                        Some(&at) if matched[at].pattern < pattern => {}
-                        found => {
-                            let definition = Matched {
-                                pattern,
-                                node,
-                                kind,
-                                name,
-                                trait_name,
-                                receiver,
-                                extended,
-                                conformances: conformances.clone(),
-                            };
-                            match found {
-                                Some(&at) => matched[at] = definition,
-                                None => {
-                                    seen.insert((node.id(), name.id()), matched.len());
-                                    matched.push(definition);
-                                }
+                    }
+                    Some(&at) if matched[at].pattern < pattern => {}
+                    found => {
+                        let definition = Matched {
+                            pattern,
+                            node,
+                            kind,
+                            name,
+                            trait_name,
+                            receiver,
+                            extended,
+                            conformances: conformances.clone(),
+                        };
+                        match found {
+                            Some(&at) => matched[at] = definition,
+                            None => {
+                                seen.insert((node.id(), name.id()), matched.len());
+                                matched.push(definition);
                             }
                         }
                     }
                 }
             }
-        });
+        }
         let mut found: Vec<Found> = matched
             .into_iter()
             .map(|matched| self.definition(matched, code))

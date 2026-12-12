@@ -52,7 +52,7 @@ use crate::runtime::{AgentId, ProfileRuntime};
 /// this, so the cap only bounds a client that asks for everything at once.
 pub(crate) const MOST_FILES: usize = 64;
 
-/// Most bytes of files one answer holds, encoded: well under what a
+/// Most bytes of files one streamed chunk holds, encoded: well under what a
 /// channel carries in one message, and small enough that the first files
 /// of a large change reach a phone over a relay before the rest are done.
 pub(crate) const MOST_BYTES: usize = 8 << 20;
@@ -318,9 +318,13 @@ async fn stream_files(
             let Some(bytes) = bytes else {
                 continue;
             };
+            let cache_key = key.clone();
             let handle = tokio::spawn(async move {
-                let body = on_pool(move || highlighted(&path, &bytes)).await?;
-                Ok::<_, Status>(Arc::new(body))
+                let body = Arc::new(on_pool(move || highlighted(&path, &bytes)).await?);
+                // Cache as soon as highlighting finishes so cancelling a stream
+                // (e.g. viewport reprioritization) never discards completed work.
+                cache().put(cache_key, body.clone());
+                Ok::<_, Status>(body)
             });
             pending.0.insert(key, handle);
         }
@@ -367,7 +371,6 @@ async fn stream_files(
                 };
                 match outcome {
                     Ok(Ok(body)) => {
-                        cache().put(key.clone(), body.clone());
                         found.0.insert(key, body);
                     }
                     Ok(Err(status)) => {
@@ -1208,7 +1211,8 @@ fn highlighted(path: &str, bytes: &[u8]) -> Body {
     HIGHLIGHTED.fetch_add(1, Ordering::Relaxed);
     let text = String::from_utf8_lossy(bytes);
     let language = Language::from_file(path, &text);
-    let (lines, definitions) = Highlighter::shared().highlight_and_definitions_now(&text, language);
+    let lines = Highlighter::shared().highlight_spans_now(&text, language);
+    let definitions = Definitions::of(&text, language);
     Body::Code {
         lines: lines.into_iter().map(|line| runs(&line)).collect(),
         definitions,

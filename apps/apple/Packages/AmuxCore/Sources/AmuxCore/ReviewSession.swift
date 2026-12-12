@@ -157,25 +157,11 @@ public final class ReviewSession {
                     path: file.path, head: head, rows: file.rows, rowOffset: oldStart, revision: secRev)
                 if delta != 0, secIdx + 1 < sections.count {
                     for i in (secIdx + 1)..<sections.count {
-                        let newOffset = sections[i].rowOffset + delta
-                        if !sections[i].head.outline.isEmpty {
-                            let shifted = Self.shiftOutline(sections[i], by: delta, newOffset: newOffset)
-                            sections[i] = shifted
-                        } else {
-                            sections[i].rowOffset = newOffset
-                        }
+                        sections[i].rowOffset += delta
                     }
                 }
                 if oldStart <= oldEnd, oldEnd <= nextRows.count {
                     nextRows.replaceSubrange(oldStart..<oldEnd, with: file.rows)
-                    if delta != 0, secIdx + 1 < sections.count {
-                        for i in (secIdx + 1)..<sections.count where !sections[i].head.outline.isEmpty {
-                            let headAt = sections[i].rowOffset
-                            if headAt < nextRows.count, let firstRow = sections[i].rows.first {
-                                nextRows[headAt] = firstRow
-                            }
-                        }
-                    }
                     patched = true
                 }
             }
@@ -195,12 +181,7 @@ public final class ReviewSession {
                         sections[i] = ReviewFileSection(
                             path: path, head: head, rows: newRows, rowOffset: offset, revision: secRev)
                     } else {
-                        let delta = offset - sections[i].rowOffset
-                        if delta != 0, !sections[i].head.outline.isEmpty {
-                            sections[i] = Self.shiftOutline(sections[i], by: delta, newOffset: offset)
-                        } else {
-                            sections[i].rowOffset = offset
-                        }
+                        sections[i].rowOffset = offset
                     }
                     offset += sections[i].rows.count
                     totalRows = offset
@@ -223,28 +204,12 @@ public final class ReviewSession {
             opening: patch.opening)
         placesValid = false
         revision &+= 1
-        if unreachable, !page.banners.contains(.unreachable) { asked.removeAll() }
+        if unreachable, !page.banners.contains(.unreachable) {
+            asked.removeAll()
+            activeFetchOrder.removeAll()
+        }
         if from != nil { resolve() }
         fetchWanted()
-    }
-
-    private static func shiftOutline(
-        _ section: ReviewFileSection, by delta: Int, newOffset: Int
-    ) -> ReviewFileSection {
-        var head = section.head
-        head.outline = head.outline.map { entry in
-            guard let row = entry.row else { return entry }
-            let shifted = Int(row) + delta
-            var updated = entry
-            updated.row = shifted >= 0 ? UInt32(shifted) : nil
-            return updated
-        }
-        var rows = section.rows
-        if !rows.isEmpty {
-            rows[0] = ReviewRow(key: rows[0].key, of: .file(head))
-        }
-        return ReviewFileSection(
-            path: section.path, head: head, rows: rows, rowOffset: newOffset, revision: section.revision)
     }
 
     private func rebuildSections() {
@@ -368,7 +333,10 @@ public final class ReviewSession {
             } else if case .failed = outcome {
                 // The host's own words. A host out of reach, or a review
                 // that cannot be had, the page's banners say instead.
+                self.activeFetchOrder.removeAll()
                 self.notice = ChatWords.reviewNotice(outcome)
+            } else {
+                self.activeFetchOrder.removeAll()
             }
             return outcome
         }

@@ -605,10 +605,12 @@ impl Chat {
         self.review.lock().unwrap().clone()
     }
 
-    /// Closes the review page: it stops following the agent's row, and no
-    /// delta carries it again.
+    /// Closes the review page: it stops following the agent's row, cancels any
+    /// in-flight file stream immediately, and no delta carries it again.
     pub fn close_review(&self) {
-        drop(self.review.lock().unwrap().take());
+        if let Some(session) = self.review.lock().unwrap().take() {
+            session.close();
+        }
     }
 
     /// A wake for something the chat holds open, which moves in its

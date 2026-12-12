@@ -38,15 +38,6 @@ public enum RegisteredLeaves: String, CaseIterable, Sendable {
     /// attachment, which only UIKit's text system lays out. Not a view of its
     /// own, so nothing to measure apart from where it is drawn.
     case attachmentChips
-    /// Built, and measured by driving the review page in the simulator:
-    /// SwiftUI's hold handed over to a drag selected lines, but on the
-    /// list's content it kept every swipe that began on a line from
-    /// scrolling the page, attached as the content's gesture or beside the
-    /// scroll view's. The leaf is UIKit's long press, which fails when the
-    /// finger moves first and follows it once held; the lines still report
-    /// their own frames and the finger's place is looked up among them.
-    /// `docs/IOS.md` has the detail.
-    case diffSelection
     /// Built, and measured by the live accessibility audit rather than a
     /// frame time: SwiftUI's `Menu` presents through a UIKit button that
     /// reaches VoiceOver without the menu's name or identifier. The leaf owns

@@ -110,6 +110,17 @@ package_library(
     deps = [":AmuxValues"],
 )
 
+# Shared review canvas core (O(log F) sectioned layout index, CoreText line
+# cache, monospace glyph table, sRGB color blending, scroll anchor fallback,
+# and viewport priority ordering) used by both macOS and iOS without linking
+# the Rust bridge.
+package_library(
+    name = "AmuxReview",
+    package = "AmuxCore",
+    srcs = glob(["Sources/AmuxReview/**/*.swift"]),
+    deps = [":AmuxValues", ":AmuxWords"],
+)
+
 # Prose parsed by the Rust parser for screens drawn without the bridge: the
 # storybooks, the catalogue and the client tests.
 package_library(
@@ -145,7 +156,7 @@ package_tests(
     name = "AmuxCoreTests",
     package = "AmuxCore",
     srcs = glob(["Tests/AmuxCoreTests/**/*.swift"]),
-    deps = [":AmuxCore", ":AmuxFeed", ":AmuxPreview", ":AmuxWords", ":AmuxFixtures"],
+    deps = [":AmuxCore", ":AmuxFeed", ":AmuxPreview", ":AmuxReview", ":AmuxWords", ":AmuxFixtures"],
     # The record a Mac advertises, which the phone's parser is held to.
     test_srcs = ["//crates/link-layer:tests/fixtures/discovery/advertisement.json"],
 )

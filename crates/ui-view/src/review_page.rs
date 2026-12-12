@@ -10,7 +10,6 @@
 //! selection of them becomes a comment's anchor through [`anchor`].
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -345,8 +344,9 @@ pub struct ReviewOutlineEntry {
     /// Its lines are the compared commit's: a definition only removed lines
     /// reach, as one deleted.
     pub compared: bool,
-    /// The row of the first hunk whose changes it encloses, for jumping to
-    /// it; none for one only a hunk's context reaches.
+    /// The file-relative row index of the first hunk whose changes it encloses
+    /// (0 is the file head), for jumping to it; none for one only a hunk's
+    /// context reaches.
     #[uniffi(default = None)]
     pub row: Option<u32>,
 }
@@ -568,6 +568,14 @@ pub fn review_chip(agent: &wire::Agent) -> Option<ReviewChip> {
 /// progressive batches, file folds, comment edits, and context loads, emitting
 /// incremental [`ReviewPagePatch`]es when the file order and snapshot stay
 /// unchanged.
+impl std::fmt::Debug for ReviewPageComposer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReviewPageComposer")
+            .field("sections", &self.sections.len())
+            .finish()
+    }
+}
+
 #[derive(Default)]
 pub struct ReviewPageComposer {
     next_version: u64,
@@ -580,24 +588,165 @@ pub struct ReviewPageComposer {
     to_fetch: Vec<String>,
     opening: bool,
     sections: Vec<ComposedSection>,
-    /// Snapshot/view/file-order of the last hand-over, for deciding whether a
-    /// patch suffices or a whole page must be sent.
-    handed_basis: Option<HandedBasis>,
-    handed_versions: HashMap<String, u64>,
-    handed_meta: Option<PageMeta>,
-    /// The last handed-over header and per-file row slices, used exclusively by
-    /// [`Self::anchor`] so background `snapshot()` calls never perturb
-    /// selections indexed against the page currently displayed to the user.
-    handed_header: Option<ReviewHeader>,
-    handed_sections: Vec<(usize, Arc<[ReviewRow]>)>,
+    /// Last handed-over state, used both to emit incremental patches and to
+    /// resolve [`Self::anchor`] against the page currently displayed.
+    handed: Option<Handed>,
+}
+
+struct Handed {
+    basis: Option<HandedBasis>,
+    meta: PageMeta,
+    versions: HashMap<String, u64>,
+    sections: Vec<(usize, Arc<[ReviewRow]>)>,
 }
 
 struct CachedFile {
-    fingerprint: u64,
+    input: CachedInput,
     /// Retains the diff `Arc` so pointer equality never suffers ABA reuse.
     diff: Option<Arc<ReviewFileDiff>>,
     version: u64,
     rows: Arc<[ReviewRow]>,
+}
+
+/// Exact inputs that determine one file section's composed rows, compared
+/// directly with `PartialEq` so no field can be omitted from a manual hash.
+#[derive(PartialEq)]
+struct CachedInput {
+    snapshot: String,
+    compared: String,
+    file: Option<wire::ChangedFile>,
+    added: u32,
+    removed: u32,
+    folded: bool,
+    in_view: bool,
+    changed_since_last: bool,
+    snippets_only: bool,
+    comments: Vec<(ReviewerComment, bool)>,
+    context: Vec<(ReviewContextAsk, usize)>,
+    asked: Vec<ReviewContextAsk>,
+}
+
+impl CachedInput {
+    #[allow(clippy::too_many_arguments)]
+    fn matches(
+        &self,
+        snapshot: &str,
+        compared: &str,
+        file: Option<&wire::ChangedFile>,
+        added: u32,
+        removed: u32,
+        folded: bool,
+        in_view: bool,
+        changed_since_last: bool,
+        snippets_only: bool,
+        comments: &[&ReviewerComment],
+        path: &str,
+        context: &[(ReviewContextAsk, Vec<ReviewLine>)],
+        asked: &[ReviewContextAsk],
+        opened: &HashSet<&[u8]>,
+    ) -> bool {
+        if self.snapshot != snapshot
+            || self.compared != compared
+            || self.file.as_ref() != file
+            || self.added != added
+            || self.removed != removed
+            || self.folded != folded
+            || self.in_view != in_view
+            || self.changed_since_last != changed_since_last
+            || self.snippets_only != snippets_only
+            || self.comments.len() != comments.len()
+        {
+            return false;
+        }
+        if !self
+            .comments
+            .iter()
+            .zip(comments)
+            .all(|((cached, was_open), cur)| {
+                cached == *cur && *was_open == opened.contains(cur.id.as_slice())
+            })
+        {
+            return false;
+        }
+        if file.is_none() {
+            return self.context.is_empty() && self.asked.is_empty();
+        }
+        let mut ctx_iter = context
+            .iter()
+            .filter(|(ask, _)| ask.path == path && ask.commit == snapshot);
+        for (cached_ask, cached_len) in &self.context {
+            match ctx_iter.next() {
+                Some((ask, lines)) if ask == cached_ask && lines.len() == *cached_len => {}
+                _ => return false,
+            }
+        }
+        if ctx_iter.next().is_some() {
+            return false;
+        }
+        let mut ask_iter = asked
+            .iter()
+            .filter(|ask| ask.path == path && ask.commit == snapshot);
+        for cached_ask in &self.asked {
+            if ask_iter.next() != Some(cached_ask) {
+                return false;
+            }
+        }
+        ask_iter.next().is_none()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn capture(
+        snapshot: &str,
+        compared: &str,
+        file: Option<&wire::ChangedFile>,
+        added: u32,
+        removed: u32,
+        folded: bool,
+        in_view: bool,
+        changed_since_last: bool,
+        snippets_only: bool,
+        comments: &[&ReviewerComment],
+        path: &str,
+        context: &[(ReviewContextAsk, Vec<ReviewLine>)],
+        asked: &[ReviewContextAsk],
+        opened: &HashSet<&[u8]>,
+    ) -> Self {
+        let context = if file.is_some() {
+            context
+                .iter()
+                .filter(|(ask, _)| ask.path == path && ask.commit == snapshot)
+                .map(|(ask, lines)| (ask.clone(), lines.len()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let asked = if file.is_some() {
+            asked
+                .iter()
+                .filter(|ask| ask.path == path && ask.commit == snapshot)
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Self {
+            snapshot: snapshot.to_owned(),
+            compared: compared.to_owned(),
+            file: file.cloned(),
+            added,
+            removed,
+            folded,
+            in_view,
+            changed_since_last,
+            snippets_only,
+            comments: comments
+                .iter()
+                .map(|c| ((*c).clone(), opened.contains(c.id.as_slice())))
+                .collect(),
+            context,
+            asked,
+        }
+    }
 }
 
 struct ComposedSection {
@@ -655,20 +804,25 @@ impl ReviewPageComposer {
             file_order: self.sections.iter().map(|s| s.path.clone()).collect(),
         });
 
-        let can_patch =
-            !whole && basis.is_some() && self.handed_basis.is_some() && basis == self.handed_basis;
+        let can_patch = !whole
+            && basis.is_some()
+            && self
+                .handed
+                .as_ref()
+                .is_some_and(|handed| handed.basis.is_some() && handed.basis == basis);
 
         if can_patch {
+            let handed = self.handed.as_ref().expect("checked above");
             let mut changed_files = Vec::new();
             for section in &self.sections {
-                if self.handed_versions.get(&section.path).copied() != Some(section.version) {
+                if handed.versions.get(&section.path).copied() != Some(section.version) {
                     changed_files.push(ReviewFilePatch {
                         path: section.path.clone(),
-                        rows: Self::rows_with_outline_offset(section),
+                        rows: section.rows.to_vec(),
                     });
                 }
             }
-            if changed_files.is_empty() && self.handed_meta.as_ref() == Some(&meta) {
+            if changed_files.is_empty() && handed.meta == meta {
                 return ReviewComposed::Unchanged;
             }
             self.record_handed(basis, meta.clone());
@@ -684,8 +838,10 @@ impl ReviewPageComposer {
 
         if !whole
             && basis.is_none()
-            && self.handed_basis.is_none()
-            && self.handed_meta.as_ref() == Some(&meta)
+            && self
+                .handed
+                .as_ref()
+                .is_some_and(|handed| handed.basis.is_none() && handed.meta == meta)
         {
             return ReviewComposed::Unchanged;
         }
@@ -696,35 +852,18 @@ impl ReviewPageComposer {
     }
 
     fn record_handed(&mut self, basis: Option<HandedBasis>, meta: PageMeta) {
-        self.handed_basis = basis;
-        self.handed_versions.clear();
-        self.handed_sections.clear();
-        self.handed_sections.reserve(self.sections.len());
+        let mut versions = HashMap::with_capacity(self.sections.len());
+        let mut sections = Vec::with_capacity(self.sections.len());
         for section in &self.sections {
-            self.handed_versions
-                .insert(section.path.clone(), section.version);
-            self.handed_sections
-                .push((section.row_offset, section.rows.clone()));
+            versions.insert(section.path.clone(), section.version);
+            sections.push((section.row_offset, section.rows.clone()));
         }
-        self.handed_header = self.header.clone();
-        self.handed_meta = Some(meta);
-    }
-
-    fn rows_with_outline_offset(section: &ComposedSection) -> Vec<ReviewRow> {
-        let mut rows = section.rows.to_vec();
-        if let Some(ReviewRow {
-            of: ReviewRowOf::File(head),
-            ..
-        }) = rows.first_mut()
-        {
-            let base = section.row_offset as u32;
-            for entry in &mut head.outline {
-                if let Some(rel) = entry.row {
-                    entry.row = Some(rel + base);
-                }
-            }
-        }
-        rows
+        self.handed = Some(Handed {
+            basis,
+            meta,
+            versions,
+            sections,
+        });
     }
 
     /// Composes the current state and returns a full [`ReviewPage`], updating
@@ -756,30 +895,44 @@ impl ReviewPageComposer {
         self.materialize()
     }
 
+    /// Returns only the composed header and pending `to_fetch` paths without
+    /// cloning all composed rows (used by fetch and context callers).
+    pub fn meta(
+        &mut self,
+        summary: Option<&ReviewSummary>,
+        files: impl FnOnce(ReviewView) -> Vec<Arc<ReviewFileDiff>>,
+        context: &[(ReviewContextAsk, Vec<ReviewLine>)],
+        state: &ReviewPageState,
+    ) -> (Option<ReviewHeader>, Vec<String>) {
+        self.compose_into_state(summary, files, context, state);
+        (self.header.clone(), self.to_fetch.clone())
+    }
+
     /// Anchor for a selection of rows `[from..=to]` in the last handed-over
     /// page, resolved directly over the cached per-file sections without
     /// flattening.
     pub fn anchor(&self, from: usize, to: usize) -> Option<ReviewAnchor> {
-        let header = self.handed_header.as_ref()?;
+        let handed = self.handed.as_ref()?;
+        let header = handed.meta.header.as_ref()?;
         let (from, to) = (from.min(to), from.max(to));
-        let total = self
-            .handed_sections
+        let total = handed
+            .sections
             .last()
             .map_or(0, |(offset, rows)| offset + rows.len());
         if to >= total {
             return None;
         }
-        let sec_from = self
-            .handed_sections
+        let sec_from = handed
+            .sections
             .partition_point(|(offset, rows)| offset + rows.len() <= from);
-        let sec_to = self
-            .handed_sections
+        let sec_to = handed
+            .sections
             .partition_point(|(offset, rows)| offset + rows.len() <= to);
         // Selections across files never produce an anchor.
         if sec_from != sec_to {
             return None;
         }
-        let (row_offset, rows) = self.handed_sections.get(sec_from)?;
+        let (row_offset, rows) = handed.sections.get(sec_from)?;
         let local_from = from - row_offset;
         let local_to = to - row_offset;
         anchor_in_rows(header, rows, local_from, local_to)
@@ -792,7 +945,7 @@ impl ReviewPageComposer {
             .map_or(0, |s| s.row_offset + s.rows.len());
         let mut rows = Vec::with_capacity(total);
         for section in &self.sections {
-            rows.extend(Self::rows_with_outline_offset(section));
+            rows.extend(section.rows.iter().cloned());
         }
         ReviewPage {
             header: self.header.clone(),
@@ -960,31 +1113,30 @@ impl ReviewPageComposer {
             {
                 self.to_fetch.push(file.path.clone());
             }
-            let fp = file_fingerprint(
-                &summary.snapshot,
-                &compared_with,
-                file,
-                file_added,
-                file_removed,
-                &flags,
-                folded,
-                in_view,
-                true,
-                changed_since(&file.path),
-                snippets_only,
-                diff_arc,
-                comments,
-                context,
-                &state.asked,
-                &opened,
-            );
+            let changed_since_file = changed_since(&file.path);
             let hit = self.files.get(&file.path).filter(|cached| {
-                cached.fingerprint == fp
-                    && match (&cached.diff, diff_arc) {
-                        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-                        (None, None) => true,
-                        _ => false,
-                    }
+                let same_diff = match (&cached.diff, diff_arc) {
+                    (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                    (None, None) => true,
+                    _ => false,
+                };
+                same_diff
+                    && cached.input.matches(
+                        &summary.snapshot,
+                        &compared_with,
+                        Some(file),
+                        file_added,
+                        file_removed,
+                        folded,
+                        in_view,
+                        changed_since_file,
+                        snippets_only,
+                        comments,
+                        &file.path,
+                        context,
+                        &state.asked,
+                        &opened,
+                    )
             });
             let (version, rows) = if let Some(cached) = hit {
                 (cached.version, cached.rows.clone())
@@ -1006,7 +1158,7 @@ impl ReviewPageComposer {
                     binary: file.binary,
                     language: file.language.clone(),
                     folded,
-                    changed_since_last: changed_since(&file.path),
+                    changed_since_last: changed_since_file,
                     in_change: true,
                     comments: comments.len() as u32,
                     outline: Vec::new(),
@@ -1038,10 +1190,26 @@ impl ReviewPageComposer {
                 self.next_version += 1;
                 let version = self.next_version;
                 let rows: Arc<[ReviewRow]> = file_rows.into();
+                let input = CachedInput::capture(
+                    &summary.snapshot,
+                    &compared_with,
+                    Some(file),
+                    file_added,
+                    file_removed,
+                    folded,
+                    in_view,
+                    changed_since_file,
+                    snippets_only,
+                    comments,
+                    &file.path,
+                    context,
+                    &state.asked,
+                    &opened,
+                );
                 self.files.insert(
                     file.path.clone(),
                     CachedFile {
-                        fingerprint: fp,
+                        input,
                         diff: diff_arc.cloned(),
                         version,
                         rows: rows.clone(),
@@ -1063,18 +1231,25 @@ impl ReviewPageComposer {
             kept_paths.insert(path.clone());
             let comments = by_file.get(path).map_or(&[][..], Vec::as_slice);
             let folded = toggled.contains(path.as_str());
-            let fp = outside_fingerprint(
-                &summary.snapshot,
-                &compared_with,
-                path,
-                folded,
-                comments,
-                &opened,
-            );
-            let hit = self
-                .files
-                .get(path)
-                .filter(|cached| cached.fingerprint == fp && cached.diff.is_none());
+            let hit = self.files.get(path).filter(|cached| {
+                cached.diff.is_none()
+                    && cached.input.matches(
+                        &summary.snapshot,
+                        &compared_with,
+                        None,
+                        0,
+                        0,
+                        folded,
+                        false,
+                        false,
+                        false,
+                        comments,
+                        path,
+                        context,
+                        &state.asked,
+                        &opened,
+                    )
+            });
             let (version, rows) = if let Some(cached) = hit {
                 (cached.version, cached.rows.clone())
             } else {
@@ -1103,10 +1278,26 @@ impl ReviewPageComposer {
                 self.next_version += 1;
                 let version = self.next_version;
                 let rows: Arc<[ReviewRow]> = file_rows.into();
+                let input = CachedInput::capture(
+                    &summary.snapshot,
+                    &compared_with,
+                    None,
+                    0,
+                    0,
+                    folded,
+                    false,
+                    false,
+                    false,
+                    comments,
+                    path,
+                    context,
+                    &state.asked,
+                    &opened,
+                );
                 self.files.insert(
                     path.clone(),
                     CachedFile {
-                        fingerprint: fp,
+                        input,
                         diff: None,
                         version,
                         rows: rows.clone(),
@@ -1158,110 +1349,6 @@ impl ReviewPageComposer {
             discard_drafts: drafts > 0,
             start_over: true,
         });
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn file_fingerprint(
-    snapshot: &str,
-    compared: &str,
-    file: &wire::ChangedFile,
-    added: u32,
-    removed: u32,
-    flags: &[ReviewFileFlag],
-    folded: bool,
-    in_view: bool,
-    in_change: bool,
-    changed_since_last: bool,
-    snippets_only: bool,
-    diff: Option<&Arc<ReviewFileDiff>>,
-    comments: &[&ReviewerComment],
-    context: &[(ReviewContextAsk, Vec<ReviewLine>)],
-    asked: &[ReviewContextAsk],
-    opened: &HashSet<&[u8]>,
-) -> u64 {
-    let mut h = DefaultHasher::new();
-    snapshot.hash(&mut h);
-    compared.hash(&mut h);
-    file.path.hash(&mut h);
-    file.old_path.hash(&mut h);
-    file.status.hash(&mut h);
-    added.hash(&mut h);
-    removed.hash(&mut h);
-    file.binary.hash(&mut h);
-    file.language.hash(&mut h);
-    for flag in flags {
-        (*flag as u8).hash(&mut h);
-    }
-    folded.hash(&mut h);
-    in_view.hash(&mut h);
-    in_change.hash(&mut h);
-    changed_since_last.hash(&mut h);
-    snippets_only.hash(&mut h);
-    diff.map(|arc| Arc::as_ptr(arc) as usize).hash(&mut h);
-    hash_comments(&mut h, comments, opened);
-    for (ask, lines) in context {
-        if ask.path == file.path && ask.commit == snapshot {
-            ask.hash(&mut h);
-            lines.len().hash(&mut h);
-        }
-    }
-    for ask in asked {
-        if ask.path == file.path && ask.commit == snapshot {
-            ask.hash(&mut h);
-        }
-    }
-    h.finish()
-}
-
-fn outside_fingerprint(
-    snapshot: &str,
-    compared: &str,
-    path: &str,
-    folded: bool,
-    comments: &[&ReviewerComment],
-    opened: &HashSet<&[u8]>,
-) -> u64 {
-    let mut h = DefaultHasher::new();
-    1u8.hash(&mut h);
-    snapshot.hash(&mut h);
-    compared.hash(&mut h);
-    path.hash(&mut h);
-    folded.hash(&mut h);
-    hash_comments(&mut h, comments, opened);
-    h.finish()
-}
-
-fn hash_comments(h: &mut DefaultHasher, comments: &[&ReviewerComment], opened: &HashSet<&[u8]>) {
-    comments.len().hash(h);
-    for comment in comments {
-        comment.id.hash(h);
-        comment.revision.hash(h);
-        comment.round.hash(h);
-        comment.text.hash(h);
-        opened.contains(comment.id.as_slice()).hash(h);
-        if let Some(placement) = &comment.placement {
-            placement.path.hash(h);
-            placement.changed_near.hash(h);
-            match &placement.at {
-                Some(review_placement::At::Lines(r)) => {
-                    1u8.hash(h);
-                    r.start.hash(h);
-                    r.end.hash(h);
-                }
-                Some(review_placement::At::Outdated(_)) => 2u8.hash(h),
-                Some(review_placement::At::File(_)) => 3u8.hash(h),
-                Some(review_placement::At::Compared(c)) => {
-                    4u8.hash(h);
-                    c.commit.hash(h);
-                    if let Some(r) = &c.lines {
-                        r.start.hash(h);
-                        r.end.hash(h);
-                    }
-                }
-                None => 0u8.hash(h),
-            }
-        }
     }
 }
 

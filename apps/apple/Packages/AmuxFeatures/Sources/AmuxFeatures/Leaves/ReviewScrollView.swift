@@ -1,5 +1,6 @@
 import AmuxCore
 import AmuxDesign
+import AmuxReview
 import AmuxWords
 import CoreText
 import Observation
@@ -7,14 +8,9 @@ import QuartzCore
 import SwiftUI
 import UIKit
 
-// MARK: - O(log F) Sectioned Layout Index for iOS
+// MARK: - O(log F) Sectioned Layout Index for iOS (delegated to AmuxReview)
 
-/// Per-file layout index for the iOS Review screen.
-///
-/// Mirrors the Mac `ReviewLayoutIndex`: stores one entry per `ReviewFileSection`
-/// so incremental per-file patches, folds, and dynamic comment-height measurements
-/// only rebuild the touched section and update prefix sums in O(F) (~120 files),
-/// while viewport queries, sticky header clamping, and hit testing run in O(log F).
+/// Thin Dynamic-Type wrapper over the shared O(log F) `AmuxReview.ReviewSectionIndex`.
 @MainActor
 struct IOSReviewLayoutIndex {
     struct Metrics: Equatable {
@@ -53,49 +49,38 @@ struct IOSReviewLayoutIndex {
         }
     }
 
-    struct SectionLayout {
-        let path: String
-        let head: ReviewFileHead
-        let revision: UInt64
-        var rowOffset: Int
-        let rows: [ReviewRow]
-        let localTops: [CGFloat]
-        let heights: [CGFloat]
-        let totalHeight: CGFloat
-        var top: CGFloat
-
-        var bottom: CGFloat { top + totalHeight }
-        var headHeight: CGFloat { heights.first ?? 44 }
-    }
-
-    enum VisibleItem {
-        case row(sectionIndex: Int, localIndex: Int, globalIndex: Int, row: ReviewRow)
-    }
-
-    struct StickyHeader {
-        let sectionIndex: Int
-        let globalIndex: Int
-        let row: ReviewRow
-        let file: ReviewFileHead
-        let y: CGFloat
-        let height: CGFloat
-    }
-
-    struct RowLocation: Equatable {
-        let sectionIndex: Int
-        let localIndex: Int
-        let globalIndex: Int
-    }
+    typealias SectionLayout = ReviewSectionIndex.Section
+    typealias VisibleItem = ReviewSectionIndex.VisibleItem
+    typealias StickyHeader = ReviewSectionIndex.StickyHeader
+    typealias RowLocation = ReviewSectionIndex.RowLocation
 
     private(set) var metrics: Metrics
     private(set) var marksSince = true
-    private(set) var aboveHeight: CGFloat = 0
-    private(set) var sections: [SectionLayout] = []
-    private(set) var totalHeight: CGFloat = 120
-    private var measuredComments: [String: CGFloat] = [:]
+    private var core: ReviewSectionIndex
+
+    var sections: [SectionLayout] { core.sections }
+    var totalHeight: CGFloat { core.totalHeight }
 
     init(metrics: Metrics) {
         self.metrics = metrics
+        self.core = ReviewSectionIndex(bottomPadding: metrics.bottomPadding)
+    }
+
+    private func rowHeight(_ row: ReviewRow, measured: CGFloat?) -> CGFloat {
+        switch row.of {
+        case .file(let head):
+            return Self.measureFileHeadHeight(head: head, marksSince: marksSince, metrics: metrics)
+        case .hunk:
+            return metrics.hunkHeadHeight
+        case .line:
+            return metrics.codeLineHeight
+        case .gap:
+            return metrics.gapHeight
+        case .comment:
+            return measured ?? metrics.defaultCommentHeight
+        case .loading, .noLines:
+            return metrics.noteHeight
+        }
     }
 
     mutating func updateMetrics(_ next: Metrics, marksSince: Bool? = nil) -> Bool {
@@ -112,123 +97,38 @@ struct IOSReviewLayoutIndex {
             || abs(next.codeLineHeight - metrics.codeLineHeight) >= 0.5
             || next.isAccessibilitySize != metrics.isAccessibilitySize
         if widthOrTypeChanged {
-            measuredComments.removeAll(keepingCapacity: true)
+            core.clearMeasuredHeights()
         }
         metrics = next
         self.marksSince = nextMarks
-        if !sections.isEmpty {
-            let rebuilt = sections.map {
-                buildSection(
-                    path: $0.path, head: $0.head, revision: $0.revision, rowOffset: $0.rowOffset, rows: $0.rows)
-            }
-            sections = rebuilt
-            recomputeOffsets()
-        } else {
-            recomputeOffsets()
-        }
+        core.setBottomPadding(next.bottomPadding)
+        let measure = rowHeight
+        core.rebuildAll(heightForRow: measure)
         return true
     }
 
     mutating func setAboveHeight(_ height: CGFloat) -> Bool {
-        let clamped = max(0, ceil(height))
-        guard abs(clamped - aboveHeight) >= 0.5 else { return false }
-        aboveHeight = clamped
-        recomputeOffsets()
-        return true
+        core.setAboveHeight(height, minimum: 0)
     }
 
-    mutating func setMeasuredCommentHeight(_ height: CGFloat, forKey key: String, inSection secIdx: Int) -> Bool {
-        let clamped = max(44, ceil(height))
-        if let existing = measuredComments[key], abs(existing - clamped) < 0.5 {
-            return false
-        }
-        measuredComments[key] = clamped
-        guard secIdx >= 0, secIdx < sections.count else { return false }
-        let old = sections[secIdx]
-        sections[secIdx] = buildSection(
-            path: old.path, head: old.head, revision: old.revision, rowOffset: old.rowOffset, rows: old.rows)
-        recomputeOffsets()
-        return true
+    mutating func setMeasuredCommentHeight(
+        _ height: CGFloat, forKey key: String, inSection secIdx: Int
+    ) -> ReviewHeightUpdate {
+        let measure = rowHeight
+        return core.setMeasuredHeight(height, forKey: key, inSection: secIdx, minimum: 44, heightForRow: measure)
     }
 
-    mutating func sync(sections incoming: [ReviewFileSection], forceRebuildAll: Bool = false) {
-        if !forceRebuildAll, incoming.count == sections.count {
-            var anyChanged = false
-            for i in incoming.indices {
-                let inc = incoming[i]
-                let cur = sections[i]
-                if cur.path == inc.path && cur.revision == inc.revision {
-                    if cur.rowOffset != inc.rowOffset {
-                        sections[i].rowOffset = inc.rowOffset
-                    }
-                } else {
-                    sections[i] = buildSection(
-                        path: inc.path, head: inc.head, revision: inc.revision, rowOffset: inc.rowOffset,
-                        rows: inc.rows)
-                    anyChanged = true
-                }
-            }
-            if anyChanged { recomputeOffsets() }
-            return
+    mutating func sync(sections incoming: [ReviewFileSection], hasAbove: Bool = false, forceRebuildAll: Bool = false) {
+        let inputs = incoming.map {
+            ReviewSectionInput(path: $0.path, revision: $0.revision, rowOffset: $0.rowOffset, rows: $0.rows)
         }
-
-        var existingByPath: [String: SectionLayout] = [:]
-        if !forceRebuildAll {
-            existingByPath.reserveCapacity(sections.count)
-            for s in sections { existingByPath[s.path] = s }
-        }
-
-        var next: [SectionLayout] = []
-        next.reserveCapacity(incoming.count)
-        for inc in incoming {
-            if !forceRebuildAll, var reused = existingByPath[inc.path], reused.revision == inc.revision {
-                reused.rowOffset = inc.rowOffset
-                next.append(reused)
-            } else {
-                next.append(
-                    buildSection(
-                        path: inc.path, head: inc.head, revision: inc.revision, rowOffset: inc.rowOffset,
-                        rows: inc.rows))
-            }
-        }
-        sections = next
-        recomputeOffsets()
-    }
-
-    private func buildSection(
-        path: String, head: ReviewFileHead, revision: UInt64, rowOffset: Int, rows: [ReviewRow]
-    ) -> SectionLayout {
-        var tops: [CGFloat] = []
-        var heights: [CGFloat] = []
-        tops.reserveCapacity(rows.count)
-        heights.reserveCapacity(rows.count)
-        var y: CGFloat = 0
-        for row in rows {
-            tops.append(y)
-            let h = rowHeight(for: row)
-            heights.append(h)
-            y += h
-        }
-        return SectionLayout(
-            path: path, head: head, revision: revision, rowOffset: rowOffset, rows: rows,
-            localTops: tops, heights: heights, totalHeight: y, top: 0)
-    }
-
-    private func rowHeight(for row: ReviewRow) -> CGFloat {
-        switch row.of {
-        case .file(let head):
-            return Self.measureFileHeadHeight(head: head, marksSince: marksSince, metrics: metrics)
-        case .hunk:
-            return metrics.hunkHeadHeight
-        case .line:
-            return metrics.codeLineHeight
-        case .gap:
-            return metrics.gapHeight
-        case .comment:
-            return measuredComments[row.key] ?? metrics.defaultCommentHeight
-        case .loading, .noLines:
-            return metrics.noteHeight
-        }
+        let measure = rowHeight
+        _ = core.sync(
+            sections: inputs,
+            showAbove: hasAbove,
+            writerAfterGlobal: nil,
+            forceRebuildAll: forceRebuildAll,
+            heightForRow: measure)
     }
 
     static func aboutText(for head: ReviewFileHead, marksSince: Bool = true) -> String? {
@@ -251,274 +151,59 @@ struct IOSReviewLayoutIndex {
         return max(44, contentH)
     }
 
-    private mutating func recomputeOffsets() {
-        var y = aboveHeight
-        for i in sections.indices {
-            sections[i].top = y
-            y += sections[i].totalHeight
-        }
-        totalHeight = y + metrics.bottomPadding
-    }
-
-    // MARK: - O(log F) Queries
-
-    func sectionRange(overlapping minY: CGFloat, maxY: CGFloat) -> Range<Int>? {
-        guard !sections.isEmpty else { return nil }
-        var lo = 0
-        var hi = sections.count
-        while lo < hi {
-            let mid = (lo + hi) >> 1
-            if sections[mid].bottom <= minY {
-                lo = mid + 1
-            } else {
-                hi = mid
-            }
-        }
-        let first = lo
-        if first >= sections.count || sections[first].top >= maxY { return nil }
-
-        lo = first
-        hi = sections.count
-        while lo < hi {
-            let mid = (lo + hi) >> 1
-            if sections[mid].top < maxY {
-                lo = mid + 1
-            } else {
-                hi = mid
-            }
-        }
-        return first..<lo
-    }
-
     func forEachVisibleItem(
         in minY: CGFloat, maxY: CGFloat, width: CGFloat,
         _ body: (VisibleItem, CGRect) -> Void
     ) {
-        guard let secRange = sectionRange(overlapping: minY, maxY: maxY) else { return }
-        for secIdx in secRange {
-            let sec = sections[secIdx]
-            let localMinY = minY - sec.top
-            let localMaxY = maxY - sec.top
-            let count = sec.rows.count
-            guard count > 0 else { continue }
-
-            var lo = 0
-            var hi = count
-            while lo < hi {
-                let mid = (lo + hi) >> 1
-                if sec.localTops[mid] + sec.heights[mid] <= localMinY {
-                    lo = mid + 1
-                } else {
-                    hi = mid
-                }
-            }
-            var rowIdx = lo
-            while rowIdx < count {
-                let top = sec.localTops[rowIdx]
-                if top >= localMaxY { break }
-                let h = sec.heights[rowIdx]
-                let frame = CGRect(x: 0, y: sec.top + top, width: width, height: h)
-                body(
-                    .row(
-                        sectionIndex: secIdx,
-                        localIndex: rowIdx,
-                        globalIndex: sec.rowOffset + rowIdx,
-                        row: sec.rows[rowIdx]),
-                    frame)
-                rowIdx += 1
-            }
-        }
+        core.forEachVisibleItem(in: minY, maxY: maxY, width: width, body)
     }
 
     func stickyHeader(forViewportMinY minY: CGFloat) -> StickyHeader? {
-        guard !sections.isEmpty else { return nil }
-        var lo = 0
-        var hi = sections.count
-        while lo < hi {
-            let mid = (lo + hi) >> 1
-            if sections[mid].top <= minY {
-                lo = mid + 1
-            } else {
-                hi = mid
-            }
-        }
-        let secIdx = lo - 1
-        guard secIdx >= 0 else { return nil }
-        let sec = sections[secIdx]
-        guard let firstRow = sec.rows.first, case .file(let head) = firstRow.of else { return nil }
-        let headH = sec.headHeight
-        guard sec.totalHeight > headH else { return nil }
-        let clampedY = min(minY, sec.bottom - headH)
-        return StickyHeader(
-            sectionIndex: secIdx,
-            globalIndex: sec.rowOffset,
-            row: firstRow,
-            file: head,
-            y: clampedY,
-            height: headH)
+        core.stickyHeader(forViewportMinY: minY, requireScrolledPastHead: false)
     }
 
     func topFilePath(forViewportMinY minY: CGFloat) -> String? {
-        guard !sections.isEmpty else { return nil }
-        var lo = 0
-        var hi = sections.count
-        while lo < hi {
-            let mid = (lo + hi) >> 1
-            if sections[mid].bottom <= minY + 1 {
-                lo = mid + 1
-            } else {
-                hi = mid
-            }
-        }
-        let idx = min(lo, sections.count - 1)
-        return sections[idx].path
+        core.topFilePath(forViewportMinY: minY)
     }
 
     func row(atY y: CGFloat) -> RowLocation? {
-        guard !sections.isEmpty else { return nil }
-        var lo = 0
-        var hi = sections.count - 1
-        while lo <= hi {
-            let mid = (lo + hi) >> 1
-            let sec = sections[mid]
-            if y < sec.top {
-                hi = mid - 1
-            } else if y >= sec.bottom {
-                lo = mid + 1
-            } else {
-                let localY = y - sec.top
-                var rLo = 0
-                var rHi = sec.rows.count - 1
-                while rLo <= rHi {
-                    let rMid = (rLo + rHi) >> 1
-                    let rTop = sec.localTops[rMid]
-                    let rBot = rTop + sec.heights[rMid]
-                    if localY < rTop {
-                        rHi = rMid - 1
-                    } else if localY >= rBot {
-                        rLo = rMid + 1
-                    } else {
-                        return RowLocation(
-                            sectionIndex: mid, localIndex: rMid, globalIndex: sec.rowOffset + rMid)
-                    }
-                }
-                return nil
-            }
-        }
-        return nil
+        core.row(atY: y)
     }
 
-    /// Resolves a touch drag Y coordinate to a global code-line index clamped
-    /// within `secIdx` (holding at the section's first/last code line when
-    /// dragged past its bounds, and returning nil over comments/gaps/hunks).
     func codeLine(atY y: CGFloat, withinSection secIdx: Int) -> Int? {
-        guard secIdx >= 0, secIdx < sections.count else { return nil }
-        let sec = sections[secIdx]
-        if y < sec.top {
-            return firstCodeLine(in: secIdx)
-        }
-        if y >= sec.bottom {
-            return lastCodeLine(in: secIdx)
-        }
-        let localY = y - sec.top
-        var lo = 0
-        var hi = sec.rows.count - 1
-        while lo <= hi {
-            let mid = (lo + hi) >> 1
-            let rTop = sec.localTops[mid]
-            let rBot = rTop + sec.heights[mid]
-            if localY < rTop {
-                hi = mid - 1
-            } else if localY >= rBot {
-                lo = mid + 1
-            } else {
-                if case .line = sec.rows[mid].of {
-                    return sec.rowOffset + mid
-                }
-                return nil
-            }
-        }
-        return nil
-    }
-
-    private func firstCodeLine(in secIdx: Int) -> Int? {
-        let sec = sections[secIdx]
-        for i in sec.rows.indices {
-            if case .line = sec.rows[i].of { return sec.rowOffset + i }
-        }
-        return nil
-    }
-
-    private func lastCodeLine(in secIdx: Int) -> Int? {
-        let sec = sections[secIdx]
-        for i in sec.rows.indices.reversed() {
-            if case .line = sec.rows[i].of { return sec.rowOffset + i }
-        }
-        return nil
-    }
-
-    func sectionIndex(containingGlobalRow globalIndex: Int) -> Int? {
-        guard !sections.isEmpty else { return nil }
-        var lo = 0
-        var hi = sections.count - 1
-        while lo <= hi {
-            let mid = (lo + hi) >> 1
-            let sec = sections[mid]
-            let start = sec.rowOffset
-            let end = start + sec.rows.count
-            if globalIndex < start {
-                hi = mid - 1
-            } else if globalIndex >= end {
-                lo = mid + 1
-            } else {
-                return mid
-            }
-        }
-        return nil
+        core.codeLine(atY: y, withinSection: secIdx)?.globalIndex
     }
 
     func frame(ofGlobalRow globalIndex: Int, width: CGFloat) -> CGRect? {
-        guard let secIdx = sectionIndex(containingGlobalRow: globalIndex) else { return nil }
-        let sec = sections[secIdx]
-        let localIdx = globalIndex - sec.rowOffset
-        guard localIdx >= 0, localIdx < sec.rows.count else { return nil }
-        return CGRect(x: 0, y: sec.top + sec.localTops[localIdx], width: width, height: sec.heights[localIdx])
-    }
-
-    func sectionTop(forKey key: String) -> CGFloat? {
-        for sec in sections where sec.rows.first?.key == key {
-            return sec.top
-        }
-        return nil
+        core.frame(ofGlobalRow: globalIndex, width: width)
     }
 
     func sectionTop(forPath path: String) -> CGFloat? {
-        for sec in sections where sec.path == path {
-            return sec.top
-        }
-        return nil
+        core.sectionTop(forPath: path)
     }
 
     func location(ofKey key: String) -> RowLocation? {
-        for (secIdx, sec) in sections.enumerated() {
-            if sec.rows.first?.key == key {
-                return RowLocation(sectionIndex: secIdx, localIndex: 0, globalIndex: sec.rowOffset)
-            }
-            for (localIdx, row) in sec.rows.enumerated() where row.key == key {
-                return RowLocation(sectionIndex: secIdx, localIndex: localIdx, globalIndex: sec.rowOffset + localIdx)
-            }
-        }
-        return nil
+        core.location(ofKey: key)
     }
 
     func rowTop(forKey key: String) -> CGFloat? {
-        guard let loc = location(ofKey: key) else { return nil }
-        let sec = sections[loc.sectionIndex]
-        return sec.top + sec.localTops[loc.localIndex]
+        core.rowTop(forKey: key)
+    }
+
+    func captureAnchor(atViewportMinY minY: CGFloat) -> ReviewScrollAnchor? {
+        core.captureAnchor(atViewportMinY: minY)
+    }
+
+    func resolveAnchor(_ anchor: ReviewScrollAnchor) -> CGFloat? {
+        core.resolveAnchor(anchor)
+    }
+
+    func prioritizedPaths(overlapping minY: CGFloat, maxY: CGFloat, toFetch: [String]) -> [String] {
+        core.prioritizedPaths(overlapping: minY, maxY: maxY, toFetch: toFetch, lookahead: 4, lookbehind: 1)
     }
 }
 
-// MARK: - Pre-resolved Opaque Palette, Glyph Drawing & CoreText Cache
+// MARK: - Pre-resolved Opaque Palette
 
 @MainActor
 private struct ResolvedIOSReviewColors {
@@ -544,22 +229,11 @@ private struct ResolvedIOSReviewColors {
     let selectedWash: CGColor
     let addedMark: CGColor
     let removedMark: CGColor
-    let syntaxUI: [TokenKind: UIColor]
+    let syntaxCG: [TokenKind: CGColor]
     let monoEllipsis: CTLine
     let hunkEllipsis: CTLine
     let headEllipsis: CTLine
     let captionEllipsis: CTLine
-
-    private static func blendOpaque(over base: UIColor, foreground: UIColor, alphaOverride: CGFloat? = nil) -> UIColor {
-        var br: CGFloat = 0, bg: CGFloat = 0, bb: CGFloat = 0, ba: CGFloat = 0
-        var fr: CGFloat = 0, fg: CGFloat = 0, fb: CGFloat = 0, fa: CGFloat = 0
-        guard base.getRed(&br, green: &bg, blue: &bb, alpha: &ba),
-              foreground.getRed(&fr, green: &fg, blue: &fb, alpha: &fa)
-        else { return base }
-        let a = max(0, min(1, alphaOverride ?? fa))
-        let inv = 1 - a
-        return UIColor(red: fr * a + br * inv, green: fg * a + bg * inv, blue: fb * a + bb * inv, alpha: 1)
-    }
 
     init(theme: IOSFeedTheme, traits: UITraitCollection, identifierFont: UIFont) {
         self.style = traits.userInterfaceStyle
@@ -569,21 +243,22 @@ private struct ResolvedIOSReviewColors {
             color.resolvedColor(with: traits)
         }
 
-        let groundUI = resolve(theme.design.ground.uiColor)
-        let sunkenRaw = resolve(theme.sunkenColor)
-        let hairlineRaw = resolve(theme.hairlineColor)
-        let accentUI = resolve(theme.accentColor)
+        let groundCG = resolve(theme.design.ground.uiColor).cgColor
+        let sunkenCG = resolve(theme.sunkenColor).cgColor
+        let hairlineCG = resolve(theme.hairlineColor).cgColor
+        let accentCG = resolve(theme.accentColor).cgColor
         let inkResolved = resolve(theme.inkColor)
         let inkMutedResolved = resolve(theme.inkMutedColor)
         let inkFaintResolved = resolve(theme.inkFaintColor)
         let addedResolved = resolve(theme.addedColor)
         let removedResolved = resolve(theme.removedColor)
 
-        self.ground = groundUI.cgColor
-        self.sunken = Self.blendOpaque(over: groundUI, foreground: sunkenRaw).cgColor
-        self.hairline = Self.blendOpaque(over: groundUI, foreground: hairlineRaw).cgColor
-        self.accent = accentUI.cgColor
-        self.accentCommentBar = Self.blendOpaque(over: groundUI, foreground: accentUI, alphaOverride: 0.6).cgColor
+        self.ground = groundCG
+        self.sunken = ReviewColorBlend.blendOpaqueSRGB(over: groundCG, foreground: sunkenCG)
+        self.hairline = ReviewColorBlend.blendOpaqueSRGB(over: groundCG, foreground: hairlineCG)
+        self.accent = accentCG
+        self.accentCommentBar = ReviewColorBlend.blendOpaqueSRGB(
+            over: groundCG, foreground: accentCG, alphaOverride: 0.6)
         self.ink = inkResolved.cgColor
         self.inkUI = inkResolved
         self.inkMutedUI = inkMutedResolved
@@ -594,25 +269,27 @@ private struct ResolvedIOSReviewColors {
         self.removed = removedResolved.cgColor
         self.removedUI = removedResolved
 
-        let addedWashUI = Self.blendOpaque(over: groundUI, foreground: addedResolved, alphaOverride: 0.12)
-        let removedWashUI = Self.blendOpaque(over: groundUI, foreground: removedResolved, alphaOverride: 0.12)
-        let extraWashUI = Self.blendOpaque(over: groundUI, foreground: sunkenRaw, alphaOverride: 0.5)
-        let selectedWashUI = Self.blendOpaque(over: groundUI, foreground: accentUI, alphaOverride: 0.18)
+        let addedWashCG = ReviewColorBlend.blendOpaqueSRGB(
+            over: groundCG, foreground: addedResolved.cgColor, alphaOverride: 0.12)
+        let removedWashCG = ReviewColorBlend.blendOpaqueSRGB(
+            over: groundCG, foreground: removedResolved.cgColor, alphaOverride: 0.12)
+        self.addedWash = addedWashCG
+        self.removedWash = removedWashCG
+        self.extraWash = ReviewColorBlend.blendOpaqueSRGB(over: groundCG, foreground: sunkenCG, alphaOverride: 0.5)
+        self.selectedWash = ReviewColorBlend.blendOpaqueSRGB(
+            over: groundCG, foreground: accentCG, alphaOverride: 0.18)
+        self.addedMark = ReviewColorBlend.blendOpaqueSRGB(
+            over: addedWashCG, foreground: addedResolved.cgColor, alphaOverride: 0.30)
+        self.removedMark = ReviewColorBlend.blendOpaqueSRGB(
+            over: removedWashCG, foreground: removedResolved.cgColor, alphaOverride: 0.30)
 
-        self.addedWash = addedWashUI.cgColor
-        self.removedWash = removedWashUI.cgColor
-        self.extraWash = extraWashUI.cgColor
-        self.selectedWash = selectedWashUI.cgColor
-        self.addedMark = Self.blendOpaque(over: addedWashUI, foreground: addedResolved, alphaOverride: 0.30).cgColor
-        self.removedMark = Self.blendOpaque(over: removedWashUI, foreground: removedResolved, alphaOverride: 0.30).cgColor
-
-        var syn: [TokenKind: UIColor] = [:]
+        var syn: [TokenKind: CGColor] = [:]
         for kind in [
             TokenKind.plain, .keyword, .string, .number, .type, .function, .comment, .inserted, .deleted,
         ] {
-            syn[kind] = resolve(theme.design.ink(kind).uiColor)
+            syn[kind] = resolve(theme.design.ink(kind).uiColor).cgColor
         }
-        self.syntaxUI = syn
+        self.syntaxCG = syn
 
         self.monoEllipsis = CTLineCreateWithAttributedString(
             NSAttributedString(string: "…", attributes: [.font: theme.monoSmallFont, .foregroundColor: inkFaintResolved]))
@@ -621,244 +298,6 @@ private struct ResolvedIOSReviewColors {
             NSAttributedString(string: "…", attributes: [.font: identifierFont, .foregroundColor: inkResolved]))
         self.captionEllipsis = CTLineCreateWithAttributedString(
             NSAttributedString(string: "…", attributes: [.font: theme.captionFont, .foregroundColor: inkFaintResolved]))
-    }
-}
-
-@MainActor
-private final class IOSReviewGlyphs {
-    let monoFont: UIFont
-    let monoCTFont: CTFont
-    let monoAdvance: CGFloat
-    let codeBaselineOffset: CGFloat
-    let hunkBaselineOffset: CGFloat
-    let digitGlyphs: [CGGlyph]
-    let plusGlyph: CGGlyph
-    let minusGlyph: CGGlyph
-    let ellipsisGlyph: CGGlyph
-
-    init(monoFont: UIFont, codeHeight: CGFloat, hunkHeight: CGFloat) {
-        self.monoFont = monoFont
-        let ct = monoFont as CTFont
-        self.monoCTFont = ct
-        let asc = CTFontGetAscent(ct)
-        let desc = CTFontGetDescent(ct)
-        self.codeBaselineOffset = floor((codeHeight - (asc + desc)) * 0.5 + asc)
-        self.hunkBaselineOffset = floor((hunkHeight - (asc + desc)) * 0.5 + asc)
-
-        var digits = [CGGlyph](repeating: 0, count: 10)
-        var chars: [UniChar] = (0..<10).map { UniChar(0x30 + $0) }
-        CTFontGetGlyphsForCharacters(ct, &chars, &digits, 10)
-        self.digitGlyphs = digits
-
-        var adv = CGSize.zero
-        var zero = digits[0]
-        CTFontGetAdvancesForGlyphs(ct, .horizontal, &zero, &adv, 1)
-        self.monoAdvance = adv.width > 0 ? adv.width : 7.0
-
-        var ch: UniChar = 0x2B
-        var g: CGGlyph = 0
-        CTFontGetGlyphsForCharacters(ct, &ch, &g, 1)
-        self.plusGlyph = g
-
-        ch = 0x2212
-        g = 0
-        if !CTFontGetGlyphsForCharacters(ct, &ch, &g, 1) || g == 0 {
-            ch = 0x2D
-            CTFontGetGlyphsForCharacters(ct, &ch, &g, 1)
-        }
-        self.minusGlyph = g
-
-        ch = 0x22EF // '⋯'
-        g = 0
-        if !CTFontGetGlyphsForCharacters(ct, &ch, &g, 1) || g == 0 {
-            ch = 0x2026
-            CTFontGetGlyphsForCharacters(ct, &ch, &g, 1)
-        }
-        self.ellipsisGlyph = g
-    }
-
-    func drawNumber(_ value: UInt32, rightEdge: CGFloat, baselineY: CGFloat, color: CGColor, in ctx: CGContext) {
-        var v = value
-        var count = 0
-        var glyphs: (CGGlyph, CGGlyph, CGGlyph, CGGlyph, CGGlyph, CGGlyph, CGGlyph, CGGlyph) = (0, 0, 0, 0, 0, 0, 0, 0)
-        withUnsafeMutablePointer(to: &glyphs) { ptr in
-            ptr.withMemoryRebound(to: CGGlyph.self, capacity: 8) { buf in
-                if v == 0 {
-                    buf[0] = digitGlyphs[0]
-                    count = 1
-                } else {
-                    while v > 0 && count < 8 {
-                        buf[count] = digitGlyphs[Int(v % 10)]
-                        v /= 10
-                        count += 1
-                    }
-                    var lo = 0
-                    var hi = count - 1
-                    while lo < hi {
-                        let tmp = buf[lo]
-                        buf[lo] = buf[hi]
-                        buf[hi] = tmp
-                        lo += 1
-                        hi -= 1
-                    }
-                }
-
-                let adv = monoAdvance
-                let startX = rightEdge - CGFloat(count) * adv
-                var positions: (CGPoint, CGPoint, CGPoint, CGPoint, CGPoint, CGPoint, CGPoint, CGPoint) = (
-                    .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero
-                )
-                withUnsafeMutablePointer(to: &positions) { pPtr in
-                    pPtr.withMemoryRebound(to: CGPoint.self, capacity: 8) { pBuf in
-                        for i in 0..<count {
-                            pBuf[i] = CGPoint(x: startX + CGFloat(i) * adv, y: baselineY)
-                        }
-                        ctx.setFillColor(color)
-                        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-                        CTFontDrawGlyphs(monoCTFont, buf, pBuf, count, ctx)
-                    }
-                }
-            }
-        }
-    }
-
-    func drawGlyph(_ glyph: CGGlyph, x: CGFloat, baselineY: CGFloat, color: CGColor, in ctx: CGContext) {
-        var g = glyph
-        var pt = CGPoint(x: x, y: baselineY)
-        ctx.setFillColor(color)
-        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        CTFontDrawGlyphs(monoCTFont, &g, &pt, 1, ctx)
-    }
-}
-
-private struct IOSChangedSpan {
-    let x: CGFloat
-    let width: CGFloat
-}
-
-private struct IOSCachedCodeLine {
-    let ctLine: CTLine
-    let lineWidth: CGFloat
-    let changedSpans: [IOSChangedSpan]
-}
-
-@MainActor
-private final class IOSReviewLineCache {
-    private struct Key: Hashable {
-        let key: String
-        let sectionRevision: UInt64
-    }
-
-    private static let capacity = 1024
-    private var entries: [Key: IOSCachedCodeLine] = [:]
-    private var order: [Key] = []
-    private var hunks: [Key: (CTLine, CGFloat)] = [:]
-    private var styleKey: String = ""
-
-    func clear() {
-        entries.removeAll(keepingCapacity: true)
-        order.removeAll(keepingCapacity: true)
-        hunks.removeAll(keepingCapacity: true)
-    }
-
-    func syncStyle(_ key: String) {
-        guard styleKey != key else { return }
-        styleKey = key
-        clear()
-    }
-
-    func hunkLine(
-        for key: String, sectionRevision: UInt64, hunk: ReviewHunkHead, font: UIFont, colors: ResolvedIOSReviewColors
-    ) -> (CTLine, CGFloat) {
-        let ck = Key(key: key, sectionRevision: sectionRevision)
-        if let hit = hunks[ck] { return hit }
-        let text = hunk.scope.isEmpty
-            ? ChatWords.reviewLines(start: hunk.newStart, end: hunk.newStart)
-            : hunk.scope.joined(separator: " \u{203A} ")
-        let ct = CTLineCreateWithAttributedString(
-            NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: colors.inkFaintUI]))
-        let w = CGFloat(CTLineGetTypographicBounds(ct, nil, nil, nil))
-        if hunks.count >= 256 { hunks.removeAll(keepingCapacity: true) }
-        hunks[ck] = (ct, w)
-        return (ct, w)
-    }
-
-    func line(
-        for key: String, sectionRevision: UInt64, code: ReviewCodeLine, font: UIFont, colors: ResolvedIOSReviewColors
-    ) -> IOSCachedCodeLine {
-        let ck = Key(key: key, sectionRevision: sectionRevision)
-        if let hit = entries[ck] { return hit }
-        let built = Self.build(code, font: font, colors: colors)
-        if entries.count >= Self.capacity, !order.isEmpty {
-            let drop = Self.capacity / 4
-            for old in order.prefix(drop) { entries.removeValue(forKey: old) }
-            order.removeFirst(min(drop, order.count))
-        }
-        entries[ck] = built
-        order.append(ck)
-        return built
-    }
-
-    private static func build(
-        _ line: ReviewCodeLine, font: UIFont, colors: ResolvedIOSReviewColors
-    ) -> IOSCachedCodeLine {
-        let text = line.text.isEmpty ? " " : line.text
-        if line.runs.isEmpty {
-            let ct = CTLineCreateWithAttributedString(
-                NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: colors.inkUI]))
-            let w = CGFloat(CTLineGetTypographicBounds(ct, nil, nil, nil))
-            return IOSCachedCodeLine(ctLine: ct, lineWidth: w, changedSpans: [])
-        }
-
-        let attr = NSMutableAttributedString(
-            string: text, attributes: [.font: font, .foregroundColor: colors.inkUI])
-        var changedRanges: [(Int, Int)] = []
-
-        if text.utf8.count == text.utf16.count {
-            var offset = 0
-            let total = text.utf8.count
-            for run in line.runs {
-                let start = offset
-                let end = min(total, start + Int(run.len))
-                offset = end
-                guard end > start else { continue }
-                if let color = colors.syntaxUI[run.kind] {
-                    attr.addAttribute(.foregroundColor, value: color, range: NSRange(location: start, length: end - start))
-                }
-                if run.changed { changedRanges.append((start, end)) }
-            }
-        } else {
-            let utf8 = text.utf8
-            var cursor = utf8.startIndex
-            var u16 = 0
-            let totalU16 = text.utf16.count
-            for run in line.runs {
-                let next = utf8.index(cursor, offsetBy: Int(run.len), limitedBy: utf8.endIndex) ?? utf8.endIndex
-                let len16 = text[cursor..<next].utf16.count
-                cursor = next
-                let start = u16
-                let end = min(totalU16, start + len16)
-                u16 = end
-                guard end > start else { continue }
-                if let color = colors.syntaxUI[run.kind] {
-                    attr.addAttribute(.foregroundColor, value: color, range: NSRange(location: start, length: end - start))
-                }
-                if run.changed { changedRanges.append((start, end)) }
-            }
-        }
-
-        let ct = CTLineCreateWithAttributedString(attr)
-        let w = CGFloat(CTLineGetTypographicBounds(ct, nil, nil, nil))
-        var spans: [IOSChangedSpan] = []
-        if !changedRanges.isEmpty {
-            spans.reserveCapacity(changedRanges.count)
-            for (s, e) in changedRanges {
-                let x0 = CGFloat(CTLineGetOffsetForStringIndex(ct, s, nil))
-                let x1 = CGFloat(CTLineGetOffsetForStringIndex(ct, e, nil))
-                if x1 > x0 { spans.append(IOSChangedSpan(x: x0, width: x1 - x0)) }
-            }
-        }
-        return IOSCachedCodeLine(ctLine: ct, lineWidth: w, changedSpans: spans)
     }
 }
 
@@ -1049,17 +488,19 @@ private final class IOSReviewCanvasView: UIView {
 @MainActor
 private final class IOSReviewStickyHeaderView: UIView, UIContextMenuInteractionDelegate {
     private var file: ReviewFileHead?
-    private var globalIndex: Int = 0
+    private var rowKey: String = ""
     private var marksSince = true
     private var selected = false
 
     var onDrawHead: ((CGContext, CGRect, ReviewFileHead, Bool, Bool) -> Void)?
     var onToggle: ((String) -> Void)?
-    var onCommentOnFile: ((Int) -> Void)?
+    var onCommentOnFile: ((String) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = true
+        isAccessibilityElement = true
+        accessibilityTraits = [.button, .header]
         layer.isOpaque = true
         layer.contentsFormat = .RGBA8Uint
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
@@ -1070,16 +511,31 @@ private final class IOSReviewStickyHeaderView: UIView, UIContextMenuInteractionD
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
-    func configure(file: ReviewFileHead, globalIndex: Int, marksSince: Bool, selected: Bool) {
-        let changed = self.file != file || self.globalIndex != globalIndex
+    func configure(file: ReviewFileHead, rowKey: String, marksSince: Bool, selected: Bool) {
+        let changed = self.file != file || self.rowKey != rowKey
             || self.marksSince != marksSince || self.selected != selected
         self.file = file
-        self.globalIndex = globalIndex
+        self.rowKey = rowKey
         self.marksSince = marksSince
         self.selected = selected
+        accessibilityIdentifier = "review.file.sticky"
         accessibilityLabel = file.path
         accessibilityValue = [file.folded ? "folded" : "open", selected ? "selected" : nil]
             .compactMap { $0 }.joined(separator: " ")
+        accessibilityTraits = selected ? [.button, .header, .selected] : [.button, .header]
+        let path = file.path
+        let key = rowKey
+        let foldName = file.folded ? String(localized: "Open") : String(localized: "Fold")
+        accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: foldName) { [weak self] _ in
+                self?.onToggle?(path)
+                return true
+            },
+            UIAccessibilityCustomAction(name: String(localized: "Comment on the File")) { [weak self] _ in
+                self?.onCommentOnFile?(key)
+                return true
+            },
+        ]
         if changed { setNeedsDisplay() }
     }
 
@@ -1098,14 +554,14 @@ private final class IOSReviewStickyHeaderView: UIView, UIContextMenuInteractionD
         configurationForMenuAtLocation location: CGPoint
     ) -> UIContextMenuConfiguration? {
         guard let file else { return nil }
-        let idx = globalIndex
+        let key = rowKey
         let path = file.path
         let folded = file.folded
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             let comment = UIAction(
                 title: String(localized: "Comment on the File"),
                 image: AmuxIcon.messageSquareText.uiImage(size: 22)
-            ) { _ in self?.onCommentOnFile?(idx) }
+            ) { _ in self?.onCommentOnFile?(key) }
             let toggle = UIAction(
                 title: folded ? String(localized: "Open") : String(localized: "Fold"),
                 image: (folded ? AmuxIcon.chevronDown : AmuxIcon.chevronRight).uiImage(size: 22)
@@ -1163,9 +619,10 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
     private var theme: IOSFeedTheme
     private var env: ReviewHostEnvironment
     private var layoutIndex: IOSReviewLayoutIndex
-    private let lineCache = IOSReviewLineCache()
+    private let lineCache = ReviewLineCache()
     private var resolvedColors: ResolvedIOSReviewColors?
-    private var glyphs: IOSReviewGlyphs?
+    private var glyphs: ReviewGlyphTable?
+    private var cachedAXElements: [String: UIAccessibilityElement] = [:]
 
     private weak var visibleFile: IOSReviewVisibleFile?
     private var reported: ReportedElements?
@@ -1227,7 +684,7 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
             self?.drawHead(in: ctx, rect: rect, file: file, marksSince: marksSince, selected: selected)
         }
         stickyHeader.onToggle = { [weak self] path in self?.toggleFileFromSticky(path) }
-        stickyHeader.onCommentOnFile = { [weak self] idx in self?.onCommentOnFile?(idx) }
+        stickyHeader.onCommentOnFile = { [weak self] key in self?.commentOnFile(key: key) }
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tap.cancelsTouchesInView = false
@@ -1352,7 +809,7 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
 
     private func toggleFileFromSticky(_ path: String) {
         guard let session else { return }
-        if let sec = layoutIndex.sections.first(where: { $0.path == path }), !sec.head.folded {
+        if let sec = layoutIndex.sections.first(where: { $0.path == path }), sec.fileHead?.folded == false {
             let topEdge = contentOffset.y + adjustedContentInset.top
             if topEdge > sec.top {
                 let target = clampOffsetY(sec.top - adjustedContentInset.top)
@@ -1401,24 +858,13 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
 
         if pageChanged {
             let visMinY = contentOffset.y + adjustedContentInset.top
-            let heldAnchor: (key: String, deltaY: CGFloat, oldTop: CGFloat)? = {
-                guard visMinY > 1, let loc = layoutIndex.row(atY: visMinY) else { return nil }
-                let sec = layoutIndex.sections[loc.sectionIndex]
-                let rowTop = sec.top + sec.localTops[loc.localIndex]
-                return (sec.rows[loc.localIndex].key, visMinY - rowTop, rowTop)
-            }()
+            let heldAnchor = layoutIndex.captureAnchor(atViewportMinY: visMinY)
 
-            layoutIndex.sync(sections: session.fileSections, forceRebuildAll: force)
+            layoutIndex.sync(sections: session.fileSections, hasAbove: hasAbove, forceRebuildAll: force)
             updateContentSize()
 
-            if let heldAnchor, let newLoc = layoutIndex.location(ofKey: heldAnchor.key) {
-                let sec = layoutIndex.sections[newLoc.sectionIndex]
-                let newTop = sec.top + sec.localTops[newLoc.localIndex]
-                if abs(newTop - heldAnchor.oldTop) >= 0.5 {
-                    let targetOffset = newTop + heldAnchor.deltaY - adjustedContentInset.top
-                    let clamped = clampOffsetY(targetOffset)
-                    setContentOffset(CGPoint(x: 0, y: clamped), animated: false)
-                }
+            if let heldAnchor, let newVisMinY = layoutIndex.resolveAnchor(heldAnchor) {
+                adjustScrollOffsetPreservingMomentum(to: clampOffsetY(newVisMinY - adjustedContentInset.top))
             }
 
             syncCanvasAndOverlays()
@@ -1447,6 +893,19 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
         let minY = -adjustedContentInset.top
         let maxY = max(minY, contentSize.height - bounds.height + adjustedContentInset.bottom)
         return min(maxY, max(minY, y))
+    }
+
+    /// Shifts vertical scroll position without killing an active drag or fling
+    /// deceleration when background batches or comment measurements expand
+    /// content above the viewport.
+    private func adjustScrollOffsetPreservingMomentum(to targetY: CGFloat) {
+        let clamped = clampOffsetY(targetY)
+        guard abs(clamped - contentOffset.y) >= 0.5 else { return }
+        if isDecelerating || isDragging {
+            bounds.origin.y = clamped
+        } else {
+            setContentOffset(CGPoint(x: 0, y: clamped), animated: false)
+        }
     }
 
     // MARK: - Imperative Navigation
@@ -1534,7 +993,7 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
             let selected = session.isSelected(sticky.globalIndex)
             let marksSince = session.page.header?.view == .all
             stickyHeader.configure(
-                file: sticky.file, globalIndex: sticky.globalIndex, marksSince: marksSince, selected: selected)
+                file: sticky.file, rowKey: sticky.row.key, marksSince: marksSince, selected: selected)
             let target = CGRect(x: 0, y: sticky.y, width: width, height: sticky.height)
             if stickyHeader.frame != target { stickyHeader.frame = target }
             if stickyHeader.isHidden { stickyHeader.isHidden = false }
@@ -1604,17 +1063,30 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
 
         // Apply any variable comment-height updates AFTER `forEachVisibleItem`
         // finishes (avoiding Swift exclusivity violation on `self.layoutIndex`),
-        // then reposition hosted views and redraw the canvas.
+        // then adjust scroll offset for any comment above the viewport top,
+        // reposition hosted views, and redraw the canvas.
         if !measuredCommentUpdates.isEmpty {
+            let viewportTop = contentOffset.y + adjustedContentInset.top
             var anyHeightChanged = false
+            var aboveViewportDelta: CGFloat = 0
             for update in measuredCommentUpdates {
-                if layoutIndex.setMeasuredCommentHeight(update.height, forKey: update.key, inSection: update.secIdx) {
+                let res = layoutIndex.setMeasuredCommentHeight(
+                    update.height, forKey: update.key, inSection: update.secIdx)
+                if res.changed {
                     anyHeightChanged = true
+                    if res.oldRowTop < viewportTop {
+                        aboveViewportDelta += res.deltaHeight
+                    }
                 }
             }
             if anyHeightChanged {
                 updateContentSize()
-                layoutIndex.forEachVisibleItem(in: visMinY, maxY: visMaxY, width: width) { item, frame in
+                if abs(aboveViewportDelta) >= 0.5 {
+                    adjustScrollOffsetPreservingMomentum(to: contentOffset.y + aboveViewportDelta)
+                }
+                let updatedMinY = max(0, contentOffset.y - Self.hostedOverscan)
+                let updatedMaxY = contentOffset.y + bounds.height + Self.hostedOverscan
+                layoutIndex.forEachVisibleItem(in: updatedMinY, maxY: updatedMaxY, width: width) { item, frame in
                     guard case .row(_, _, _, let row) = item else { return }
                     if let host = activeHosted[row.key], host.view.frame != frame {
                         host.view.frame = frame
@@ -1688,17 +1160,8 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
 
     private func prioritizeVisibleFiles(minY: CGFloat, maxY: CGFloat) {
         guard let session else { return }
-        let toFetch = session.page.toFetch
-        guard !toFetch.isEmpty else { return }
-        guard let range = layoutIndex.sectionRange(overlapping: minY, maxY: maxY) else { return }
-        let start = max(0, range.lowerBound - 1)
-        let end = min(layoutIndex.sections.count, range.upperBound + 4)
-        let wanted = Set(toFetch)
-        var visibleWanted: [String] = []
-        for i in start..<end {
-            let p = layoutIndex.sections[i].path
-            if wanted.contains(p) { visibleWanted.append(p) }
-        }
+        let visibleWanted = layoutIndex.prioritizedPaths(
+            overlapping: minY, maxY: maxY, toFetch: session.page.toFetch)
         if !visibleWanted.isEmpty { session.prioritize(visibleWanted) }
     }
 
@@ -1715,10 +1178,10 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
         return built
     }
 
-    private func glyphTable() -> IOSReviewGlyphs {
+    private func glyphTable() -> ReviewGlyphTable {
         if let glyphs { return glyphs }
-        let built = IOSReviewGlyphs(
-            monoFont: theme.monoSmallFont,
+        let built = ReviewGlyphTable(
+            monoFont: theme.monoSmallFont as CTFont,
             codeHeight: layoutIndex.metrics.codeLineHeight,
             hunkHeight: layoutIndex.metrics.hunkHeadHeight)
         glyphs = built
@@ -1796,7 +1259,7 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
 
     private func drawCodeLine(
         key: String, sectionRevision: UInt64, line: ReviewCodeLine, in frame: CGRect,
-        selected: Bool, metrics: IOSReviewLayoutIndex.Metrics, glyphs: IOSReviewGlyphs,
+        selected: Bool, metrics: IOSReviewLayoutIndex.Metrics, glyphs: ReviewGlyphTable,
         colors: ResolvedIOSReviewColors, ctx: CGContext
     ) {
         // 1. Single opaque line background.
@@ -1850,8 +1313,9 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
         let availWidth = max(0, frame.width - codeStartX - 12)
         guard availWidth > 0 else { return }
 
-        let cached = lineCache.line(
-            for: key, sectionRevision: sectionRevision, code: line, font: theme.monoSmallFont, colors: colors)
+        let cached = lineCache.codeLine(
+            for: key, sectionRevision: sectionRevision, code: line,
+            font: glyphs.monoCTFont, defaultColor: colors.ink, syntaxColors: colors.syntaxCG)
 
         ctx.saveGState()
         ctx.clip(to: CGRect(x: codeStartX, y: frame.minY, width: availWidth, height: frame.height))
@@ -1875,7 +1339,7 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
 
     private func drawHunk(
         key: String, sectionRevision: UInt64, hunk: ReviewHunkHead, in frame: CGRect,
-        metrics: IOSReviewLayoutIndex.Metrics, glyphs: IOSReviewGlyphs,
+        metrics: IOSReviewLayoutIndex.Metrics, glyphs: ReviewGlyphTable,
         colors: ResolvedIOSReviewColors, ctx: CGContext
     ) {
         ctx.setFillColor(colors.sunken)
@@ -1890,7 +1354,8 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
         let avail = max(0, frame.width - textX - 12)
         guard avail > 0 else { return }
         let (ct, w) = lineCache.hunkLine(
-            for: key, sectionRevision: sectionRevision, hunk: hunk, font: theme.monoSmallFont, colors: colors)
+            for: key, sectionRevision: sectionRevision, hunk: hunk,
+            font: glyphs.monoCTFont, color: colors.inkFaint)
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         ctx.textPosition = CGPoint(x: textX, y: baselineY)
         if w > avail, let trunc = CTLineCreateTruncatedLine(ct, Double(avail), .start, colors.hunkEllipsis) {
@@ -2023,21 +1488,31 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
 
     // MARK: - Context Menu on Inline File Headers
 
+    private func commentOnFile(key: String) {
+        guard let loc = layoutIndex.location(ofKey: key) else { return }
+        onCommentOnFile?(loc.globalIndex)
+    }
+
+    private func tapLine(key: String) {
+        guard let loc = layoutIndex.location(ofKey: key) else { return }
+        onTapLine?(loc.globalIndex)
+    }
+
     func contextMenuInteraction(
         _ interaction: UIContextMenuInteraction,
         configurationForMenuAtLocation location: CGPoint
     ) -> UIContextMenuConfiguration? {
-        guard let loc = layoutIndex.row(atY: location.y),
-              case .file(let head) = layoutIndex.sections[loc.sectionIndex].rows[loc.localIndex].of
-        else { return nil }
-        let globalIdx = loc.globalIndex
+        guard let loc = layoutIndex.row(atY: location.y) else { return nil }
+        let row = layoutIndex.sections[loc.sectionIndex].rows[loc.localIndex]
+        guard case .file(let head) = row.of else { return nil }
+        let key = row.key
         let path = head.path
         let folded = head.folded
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             let comment = UIAction(
                 title: String(localized: "Comment on the File"),
                 image: AmuxIcon.messageSquareText.uiImage(size: 22)
-            ) { _ in self?.onCommentOnFile?(globalIdx) }
+            ) { _ in self?.commentOnFile(key: key) }
             let toggle = UIAction(
                 title: folded ? String(localized: "Open") : String(localized: "Fold"),
                 image: (folded ? AmuxIcon.chevronDown : AmuxIcon.chevronRight).uiImage(size: 22)
@@ -2053,6 +1528,13 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
         set {}
     }
 
+    private func cachedAccessibilityElement(forKey key: String) -> UIAccessibilityElement {
+        if let existing = cachedAXElements[key] { return existing }
+        let el = UIAccessibilityElement(accessibilityContainer: self)
+        cachedAXElements[key] = el
+        return el
+    }
+
     override var accessibilityElements: [Any]? {
         get {
             guard let session else { return nil }
@@ -2060,14 +1542,20 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
             let visMaxY = contentOffset.y + bounds.height
             let width = max(bounds.width, 1)
             var out: [Any] = []
+            var seenKeys: Set<String> = []
             if let aboveView = aboveHost?.view, aboveView.superview != nil {
                 out.append(aboveView)
             }
+            if !stickyHeader.isHidden {
+                out.append(stickyHeader)
+            }
             layoutIndex.forEachVisibleItem(in: visMinY, maxY: visMaxY, width: width) { item, frame in
                 guard case .row(_, _, let globalIdx, let row) = item else { return }
+                let key = row.key
                 switch row.of {
                 case .file(let head):
-                    let el = UIAccessibilityElement(accessibilityContainer: self)
+                    seenKeys.insert(key)
+                    let el = cachedAccessibilityElement(forKey: key)
                     el.accessibilityIdentifier = "review.file"
                     el.accessibilityLabel = head.path
                     let sel = session.isSelected(globalIdx)
@@ -2083,14 +1571,15 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
                             return true
                         },
                         UIAccessibilityCustomAction(name: String(localized: "Comment on the File")) { [weak self] _ in
-                            self?.onCommentOnFile?(globalIdx)
+                            self?.commentOnFile(key: key)
                             return true
                         },
                     ]
                     out.append(el)
                 case .line(let line):
-                    let el = UIAccessibilityElement(accessibilityContainer: self)
-                    el.accessibilityIdentifier = "review.line.\(row.key)"
+                    seenKeys.insert(key)
+                    let el = cachedAccessibilityElement(forKey: key)
+                    el.accessibilityIdentifier = "review.line.\(key)"
                     let number = (line.newLine ?? line.oldLine).map { ChatWords.reviewLines(start: $0, end: $0) }
                     let kindWord: String? = switch line.kind {
                     case .added: String(localized: "added")
@@ -2106,13 +1595,14 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
                     el.accessibilityFrameInContainerSpace = frame
                     el.accessibilityCustomActions = [
                         UIAccessibilityCustomAction(name: String(localized: "Select line")) { [weak self] _ in
-                            self?.onTapLine?(globalIdx)
+                            self?.tapLine(key: key)
                             return true
                         },
                     ]
                     out.append(el)
                 case .hunk(let hunk):
-                    let el = UIAccessibilityElement(accessibilityContainer: self)
+                    seenKeys.insert(key)
+                    let el = cachedAccessibilityElement(forKey: key)
                     el.accessibilityIdentifier = "review.hunk"
                     el.accessibilityLabel = hunk.scope.isEmpty
                         ? ChatWords.reviewLines(start: hunk.newStart, end: hunk.newStart)
@@ -2120,22 +1610,27 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
                     el.accessibilityFrameInContainerSpace = frame
                     out.append(el)
                 case .loading:
-                    let el = UIAccessibilityElement(accessibilityContainer: self)
+                    seenKeys.insert(key)
+                    let el = cachedAccessibilityElement(forKey: key)
                     el.accessibilityIdentifier = "review.loading"
                     el.accessibilityLabel = String(localized: "Loading…")
                     el.accessibilityFrameInContainerSpace = frame
                     out.append(el)
                 case .noLines(_, let why):
-                    let el = UIAccessibilityElement(accessibilityContainer: self)
+                    seenKeys.insert(key)
+                    let el = cachedAccessibilityElement(forKey: key)
                     el.accessibilityIdentifier = "review.noLines"
                     el.accessibilityLabel = ChatWords.reviewNoLines(why)
                     el.accessibilityFrameInContainerSpace = frame
                     out.append(el)
                 case .gap, .comment:
-                    if let hosted = activeHosted[row.key]?.view {
+                    if let hosted = activeHosted[key]?.view {
                         out.append(hosted)
                     }
                 }
+            }
+            if cachedAXElements.count > seenKeys.count + 64 {
+                cachedAXElements = cachedAXElements.filter { seenKeys.contains($0.key) }
             }
             return out
         }

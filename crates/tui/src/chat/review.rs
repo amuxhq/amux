@@ -29,8 +29,8 @@ use ratatui::widgets::Paragraph;
 use ui_view::{
     LineKind, ReviewAnchor, ReviewBanner, ReviewCodeLine, ReviewCommentAt, ReviewCommentRow,
     ReviewCommentState, ReviewContextAsk, ReviewEmpty, ReviewFileFlag, ReviewFileHead, ReviewGap,
-    ReviewHeader, ReviewNoLines, ReviewNotice, ReviewPage, ReviewPageState, ReviewRow, ReviewRowOf,
-    ReviewView, review_page_of,
+    ReviewHeader, ReviewNoLines, ReviewNotice, ReviewPage, ReviewPageComposer, ReviewPageState,
+    ReviewRow, ReviewRowOf, ReviewView,
 };
 use wire::experimental::{
     ReviewEdit, ReviewFileDiff, ReviewLine, ReviewPutComment, ReviewSummary, review_edit,
@@ -203,6 +203,7 @@ pub struct Page {
     round: Option<Round>,
     state: ReviewPageState,
     page: ReviewPage,
+    composer: ReviewPageComposer,
     /// The row the keys are on, by index and by key, so it stays on its
     /// row as the page is composed again.
     cursor: usize,
@@ -366,7 +367,7 @@ impl Page {
 
     fn compose(&mut self) {
         let fetched = &self.fetched;
-        self.page = review_page_of(
+        self.page = self.composer.read(
             fetched.summary.as_deref(),
             |view| {
                 match view {
@@ -1492,12 +1493,8 @@ impl Draw {
         push(&mut row, number, ink, width);
         push(&mut row, " ", theme.muted(), width);
         push(&mut row, format!("{sign} "), base, width);
-        row.spans.extend(self.runs(
-            &code.runs,
-            &code.text,
-            base,
-            width.saturating_sub(text::line_width(&row)),
-        ));
+        row.spans
+            .extend(self.runs(code, base, width.saturating_sub(text::line_width(&row))));
         if code.kind != LineKind::Context {
             text::fill(&mut row, base, width);
         }
@@ -1507,33 +1504,22 @@ impl Draw {
     /// A line's runs as spans within `room` columns, tabs widened.
     fn runs(
         &self,
-        runs: &[ui_view::ReviewRun],
-        text: &str,
+        code: &ReviewCodeLine,
         base: ratatui::style::Style,
         room: usize,
     ) -> Vec<Span<'static>> {
         let theme = self.theme;
-        let mut pieces: Vec<(String, ratatui::style::Style)> = if runs.is_empty() {
-            vec![(text.to_owned(), base)]
-        } else {
-            let mut out = Vec::with_capacity(runs.len());
-            let mut at = 0usize;
-            for run in runs {
-                let mut end = (at + run.len as usize).min(text.len());
-                while end < text.len() && !text.is_char_boundary(end) {
-                    end += 1;
+        let mut pieces: Vec<(String, ratatui::style::Style)> = code
+            .run_slices()
+            .into_iter()
+            .map(|(slice, kind, changed)| {
+                let mut style = theme.syntax_on_diff(base, kind);
+                if changed {
+                    style = style.add_modifier(Modifier::BOLD);
                 }
-                if end > at {
-                    let mut style = theme.syntax_on_diff(base, run.kind);
-                    if run.changed {
-                        style = style.add_modifier(Modifier::BOLD);
-                    }
-                    out.push((text[at..end].to_owned(), style));
-                    at = end;
-                }
-            }
-            out
-        };
+                (slice.to_owned(), style)
+            })
+            .collect();
         // Tabs to the next stop, counted across runs.
         let mut column = 0;
         for (words, _) in &mut pieces {
@@ -1620,8 +1606,7 @@ impl Draw {
             let mut line = lead(selected);
             push(&mut line, format!("{sign} "), base, width);
             let room = width.saturating_sub(text::line_width(&line) + 1);
-            line.spans
-                .extend(self.runs(&code.runs, &code.text, base, room));
+            line.spans.extend(self.runs(code, base, room));
             lines.push(line);
         }
         let room = width.saturating_sub(indent + 3).max(1);

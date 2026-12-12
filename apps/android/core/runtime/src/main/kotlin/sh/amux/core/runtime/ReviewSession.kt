@@ -148,34 +148,11 @@ class ReviewSession(
                 val rebuilt = ArrayList<ReviewRow>(currentRows.size + delta)
                 rebuilt.addAll(currentRows.subList(0, oldStart))
                 rebuilt.addAll(file.rows)
-                if (delta == 0) {
-                    rebuilt.addAll(currentRows.subList(oldEnd, currentRows.size))
-                } else {
+                rebuilt.addAll(currentRows.subList(oldEnd, currentRows.size))
+                if (delta != 0) {
                     span.count = file.rows.size
-                    var prevEnd = oldEnd
                     for (idx in (secIdx + 1) until sectionSpans.size) {
-                        val s = sectionSpans[idx]
-                        val headRow = currentRows[s.start]
-                        val of = headRow.of
-                        if (of is ReviewRowOf.File && of.v1.outline.isNotEmpty()) {
-                            if (s.start > prevEnd) rebuilt.addAll(currentRows.subList(prevEnd, s.start))
-                            val shiftedHead = of.v1.copy(
-                                outline = of.v1.outline.map { entry ->
-                                    val row = entry.row
-                                    if (row == null) entry
-                                    else {
-                                        val shifted = row.toInt() + delta
-                                        entry.copy(row = if (shifted >= 0) shifted.toUInt() else null)
-                                    }
-                                },
-                            )
-                            rebuilt.add(headRow.copy(of = ReviewRowOf.File(shiftedHead)))
-                            prevEnd = s.start + 1
-                        }
-                        s.start += delta
-                    }
-                    if (prevEnd < currentRows.size) {
-                        rebuilt.addAll(currentRows.subList(prevEnd, currentRows.size))
+                        sectionSpans[idx].start += delta
                     }
                 }
                 rebuilt
@@ -226,24 +203,7 @@ class ReviewSession(
                 if (replacement != null) {
                     rebuilt.addAll(replacement)
                 } else {
-                    val delta = rebuilt.size - i
-                    val head = of.v1
-                    if (delta != 0 && head.outline.isNotEmpty()) {
-                        val shiftedHead = head.copy(
-                            outline = head.outline.map { entry ->
-                                val row = entry.row
-                                if (row == null) entry
-                                else {
-                                    val shifted = row.toInt() + delta
-                                    entry.copy(row = if (shifted >= 0) shifted.toUInt() else null)
-                                }
-                            },
-                        )
-                        rebuilt.add(currentRows[i].copy(of = ReviewRowOf.File(shiftedHead)))
-                        for (j in (i + 1) until end) rebuilt.add(currentRows[j])
-                    } else {
-                        for (j in i until end) rebuilt.add(currentRows[j])
-                    }
+                    for (j in i until end) rebuilt.add(currentRows[j])
                 }
                 i = end
             } else {
@@ -334,8 +294,11 @@ class ReviewSession(
                 ReviewOutcome.Done -> asked -= keys.toSet()
                 // The host's own words. A host out of reach, or a review
                 // that cannot be had, the page's banners say instead.
-                is ReviewOutcome.Failed -> update { it.copy(notice = ChatWords.reviewNotice(outcome)) }
-                else -> Unit
+                is ReviewOutcome.Failed -> {
+                    activeFetchOrder = emptyList()
+                    update { it.copy(notice = ChatWords.reviewNotice(outcome)) }
+                }
+                else -> activeFetchOrder = emptyList()
             }
         }
     }

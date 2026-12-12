@@ -31,6 +31,8 @@ extension View {
 @MainActor
 public final class SurfaceElements {
     private var order: [UUID] = []
+    /// Kept for a surface that has gone, because a page covered by another
+    /// comes back as it was: nothing on it is drawn again to name it.
     private var named: [UUID: [IdentifiedElement]] = [:]
 
     public init() {}
@@ -47,13 +49,9 @@ public final class SurfaceElements {
 
     func leave(_ surface: UUID) {
         order.removeAll { $0 == surface }
-        named[surface] = nil
     }
 
     func update(_ surface: UUID, _ elements: [IdentifiedElement]) {
-        // A change that lands after the surface has gone would only hold
-        // stale elements nobody reads.
-        guard order.contains(surface) else { return }
         named[surface] = elements
     }
 }
@@ -113,7 +111,6 @@ private struct HandsUpElements: ViewModifier {
         if let to {
             content
                 .backgroundPreferenceValue(IdentifiedElements.self) { elements in
-                    // A turn later, once the surface's `onAppear` has run.
                     let _ = Task { @MainActor in to.update(from, elements) }
                     Color.clear
                 }

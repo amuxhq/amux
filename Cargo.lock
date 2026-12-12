@@ -269,7 +269,6 @@ dependencies = [
  "tempfile",
  "tls",
  "tokio",
- "ui-code",
  "ui-state",
  "ui-view",
  "uniffi",
@@ -338,6 +337,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "thiserror 2.0.20",
+ "ui-code",
  "ui-state",
  "ui-view",
  "uniffi",
@@ -782,6 +782,7 @@ dependencies = [
  "agent-dir",
  "anyhow",
  "app-bridge",
+ "app-values",
  "clap",
  "client",
  "crossterm",

@@ -1931,7 +1931,6 @@ struct ComponentExampleView: View {
         .frame(width: example.canvas.width, height: example.canvas.height)
         .clipped()
         .environment(\.design, Design.app)
-        .environment(\.codeHighlighting, .bridge)
         .environment(\.photographed, true)
         .environment(\.photographedAt, CatalogFixtures.now)
         .environment(\.reducesMotion, true)

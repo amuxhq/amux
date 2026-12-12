@@ -19,11 +19,11 @@
 
 use std::time::Instant;
 
+use highlight::Highlighted;
 /// What the code functions highlight with: a client passes the one the
 /// process shares, [`Highlighter::shared`], and a test one built on
 /// [`HeldJobs`], whose background work it runs when it chooses.
-pub use highlight::{HeldJobs, Highlighter};
-use highlight::{Highlighted, Language};
+pub use highlight::{HeldJobs, Highlighter, Language};
 use ui_view::{HighlightedCode, LineKind, PatchHunk, PatchLine, TokenKind, line_hash};
 
 /// A fenced code block, its language from the fence's info string (its

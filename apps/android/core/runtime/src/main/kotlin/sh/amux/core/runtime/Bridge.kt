@@ -119,13 +119,13 @@ object Bridge {
         sh.amux.bridge.commandMatches(commands = commands, draft = draft)
 
     fun highlightBlock(code: String, info: String, streaming: Boolean): HighlightedCode =
-        sh.amux.bridge.highlightBlock(code = code, info = info, streaming = streaming)
+        sh.amux.appvalues.highlightBlock(code = code, info = info, streaming = streaming)
 
     fun highlightPatch(path: String, hunks: List<PatchHunk>): HighlightedCode =
-        sh.amux.bridge.highlightPatch(path = path, hunks = hunks)
+        sh.amux.appvalues.highlightPatch(path = path, hunks = hunks)
 
     fun highlightFile(path: String, text: String): HighlightedCode =
-        sh.amux.bridge.highlightFile(path = path, text = text)
+        sh.amux.appvalues.highlightFile(path = path, text = text)
 
     fun pastesAsAttachment(pasted: String): Boolean =
         sh.amux.bridge.pastesAsAttachment(pasted = pasted)

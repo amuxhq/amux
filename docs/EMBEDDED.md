@@ -8,7 +8,7 @@ app layer splits those across four crates (plus `uniffi-bindgen` at build time):
 
 | Crate | Owns |
 | --- | --- |
-| `app-values` | UniFFI value definitions for every app-layer request, reply, delta and settings type shared across Swift and Kotlin (alongside `wire`, `ui-state` and `ui-view`) |
+| `app-values` | UniFFI value definitions for every app-layer request, reply, delta and settings type shared across Swift and Kotlin (alongside `wire`, `ui-state` and `ui-view`), and the code colouring an app draws with (`highlight_block`, `highlight_patch`, `highlight_file`), which needs no runtime |
 | `app-runtime` | The chats and fleet over a local runtime: session and fleet drivers, views asked for by row key, changes gathered until the host's next main-thread turn, and the runtime values a host passes in and gets back |
 | `app-embedded` | The daemon hosted in the client's own process: one installation with one profile per account, each with its identity, trust, store of replica rows, pairing, direct links and relay link; and `Phone`, the driver that steps its cores on the client's queue and confines its transport to one thread |
 | `app-bridge` | The UniFFI bridge over both: `AmuxRuntime`, `AmuxProfile`, `AmuxChat`, typed methods and top-level stateless calls, `wake_fd` / `wait_wake` / `step`, ticketed acts, and the compiled library (`libamux_app.a` on Apple, `libamux_app.so` on Android and host JVM) |
@@ -40,10 +40,10 @@ local edge to a fixed list:
 
 | Crate | May depend on |
 | --- | --- |
-| `app-values` | `ui-state`, `ui-view`, `wire` |
+| `app-values` | `ui-code`, `ui-state`, `ui-view`, `wire` |
 | `app-runtime` | `app-values`, `client`, `ui-runtime`, `ui-state`, `ui-view`, `wire` |
 | `app-embedded` | `analytics`, `app-runtime`, `client`, `log-file`, `node`, `os`, `wire` |
-| `app-bridge` | `app-embedded`, `app-runtime`, `app-values`, `client`, `installer` (desktop only), `node`, `ui-code`, `ui-state`, `ui-view`, `wire` |
+| `app-bridge` | `app-embedded`, `app-runtime`, `app-values`, `client`, `installer` (desktop only), `node`, `ui-state`, `ui-view`, `wire` |
 
 `app-values` and `app-runtime` are also UI crates, which may not reach `node`,
 `store`, `interpret` or `agent` directly or through anything
@@ -251,7 +251,7 @@ build.
 
 | Surface | Handle | What it covers |
 | --- | --- | --- |
-| Top-level functions | none | Shared rules applied to values the app holds (`agent_name_problem`, `new_agent_settings`, `new_agent_pick`, `form_problems`, `ask_init`, `ask_reduce`, `command_matches`, `pastes_as_attachment`, `attachment_limit`, `highlight_block`, `highlight_patch`, `onboarding_next`, `version`, `bytes_received`; a preview's names and addresses, `preview_link`, `typed_address` and `shown_address`, and an `.html` page's, `page_url`, `page_path` and `opens_as_page`; [tunnels](TUNNELS.md)), a desktop app's first call (`install`, [the installer](../crates/installer/src/lib.rs)), the Mac app's `check_for_update`, and the phone apps' calls on the account service (`account_request`, `subscriptions_page`; [the cloud page](CLOUD.md)); those three block |
+| Top-level functions | none | Shared rules applied to values the app holds (`agent_name_problem`, `new_agent_settings`, `new_agent_pick`, `form_problems`, `ask_init`, `ask_reduce`, `command_matches`, `pastes_as_attachment`, `attachment_limit`, `onboarding_next`, `version`, `bytes_received`; a preview's names and addresses, `preview_link`, `typed_address` and `shown_address`, and an `.html` page's, `page_url`, `page_path` and `opens_as_page`; [tunnels](TUNNELS.md)), a desktop app's first call (`install`, [the installer](../crates/installer/src/lib.rs)), the Mac app's `check_for_update`, and the phone apps' calls on the account service (`account_request`, `subscriptions_page`; [the cloud page](CLOUD.md)); those three block |
 | `AmuxRuntime` | `Arc<AmuxRuntime>` | The installation: `runtime_start` (hosted) or `runtime_attach` (a daemon on this machine) and `stop`, `wake_fd` / `wait_wake` / `interrupt_wake` / `step`, `feed` (lifecycle: foreground, background, suspending, network changed; suspending closes every preview's listener, which binds its port again on resume), `open_profile`, source policy, discovered machines, product analytics, cancelling sign-in, and ticketed registry acts (`create_profile`, `delete_profile`, `bind`, `sign_in`, `sign_out`, bearers, host id, notifications, entitlement refresh, `trusting_profiles`, installation settings, web sign-in link) |
 | `AmuxProfile` | `Arc<AmuxProfile>` | One profile open on screen and its fleet: `open_chat`, `close`, `id`, fleet snapshots/cards/headers/filters/folds/foreground/onboarding, and ticketed profile acts (pairing and the pairing window, roster, sign-in offers, setting up, creating agents, pinning folders, catalogue, renaming, settling and deleting agents, dumps, and `submit_report` with its frozen frame bytes), and previews: `preview_target` (where an agent's pages are previewed, if anywhere), `preview_workspaces` (every workspace id a fleet row carries, for removing web data no workspace owns; none once the profile has shut), `open_preview` (ticketed, answered `ActResult::Preview` with the proxy's port), `close_preview` and `preview_problem` |
 | `AmuxChat` | `Arc<AmuxChat>` | One open chat and its open review page: `close`, `id`, chat snapshots, rows by key, folding runs/groups/turns, `follow`, kept drafts, forgetting inputs, attachment refusals and retries, review choices/anchors/pages, ticketed chat acts (sending, commands, answering asks, settings, withdrawing, steering, resending, interrupting, stopping jobs, resuming, paging, overview files, review page edits and rounds, and `page_file`, a file an `.html` page asked for, answered `ActResult::PageFile`), and raw attachment bytes (`put_blob`, `blob`). Review page changes arrive in chat deltas, and the composer's review chip comes with the frame |

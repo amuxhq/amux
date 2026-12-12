@@ -29,10 +29,11 @@
 //! decided the identity the link's ticket names; anyone holding those
 //! packets may replay them on a connection of its own; and this host may
 //! remove the peer's pin, which the store holds: the removal is the core's
-//! trust change, synced to the drive in the step that makes it, after
-//! which the driver closes the peer's link. A fresh handshake from a peer
-//! whose pin was removed fails its pin check before the core hears of it,
-//! so after the removal only a resumed link can reach the core.
+//! trust change, after which the driver closes the peer's link. It is a
+//! commit like any other, so a crash keeps it and a power loss before the
+//! next checkpoint or clean reboot takes it back. A fresh handshake from a
+//! peer whose pin was removed fails its pin check before the core hears of
+//! it, so after the removal only a resumed link can reach the core.
 
 use std::cell::RefCell;
 use std::fmt;
@@ -156,8 +157,13 @@ impl SingleDaemon {
     }
 
     /// The peer around the CI bounds' journal and subscriber, run nightly.
+    /// The subscriber never falls behind here: that moves nothing the peer
+    /// or its pin reads, [`Self::ci`] and [`Self::nightly`] explore it, and
+    /// it would more than double the states, past what a slow hosted runner
+    /// explores inside the nightly job's bound.
     pub const fn peer_nightly() -> Self {
         Self {
+            lags: 0,
             resumes: 1,
             replays: 1,
             unpin: true,

@@ -106,3 +106,19 @@ def ios_versions():
         "MARKETING_VERSION": read_root_config("apple", "marketing_version", MARKETING_VERSION),
         "CURRENT_PROJECT_VERSION": read_root_config("apple", "build_number", BUILD_NUMBER),
     }
+
+def mac_build(release, dev):
+    """What differs between the Mac app's builds. Only a release is Amux. Any
+    other is an app of its own, "amux dev", with its own icon, window places
+    and settings, so it runs beside the installed Amux and is never mistaken
+    for it."""
+    return select({
+        "DEFAULT": dev,
+        "root//build/constraints:release": release,
+    })
+
+def mac_values(app_name):
+    """The Mac app's name and numbers, as its Info.plist names them. Every
+    build is 0.0.0: a release writes its version into a copy before signing
+    (crates/xtask/src/mac.rs), so the build never depends on one."""
+    return {"APP_NAME": app_name, "MARKETING_VERSION": "0.0.0", "CURRENT_PROJECT_VERSION": "0.0.0"}

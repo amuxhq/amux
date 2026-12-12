@@ -797,6 +797,11 @@ pub struct Directory {
     /// its path.
     #[uniffi(default = None)]
     pub repository: Option<Repository>,
+    /// When an agent was last started there, a repository or not, on the
+    /// host's clock; none when none was.
+    #[serde(default)]
+    #[uniffi(default = None)]
+    pub last_used_ms: Option<i64>,
 }
 
 /// What a host offers to start an agent in: where agents ran lately and the

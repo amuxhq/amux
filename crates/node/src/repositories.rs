@@ -6,7 +6,7 @@
 //! rows, so a directory stays on it after the agents that ran there are
 //! deleted.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::plain_paths::canonical;
@@ -121,6 +121,11 @@ pub(crate) fn folders(
     history: Vec<wire::Folder>,
     made_by_amux: impl Fn(&Path) -> bool,
 ) -> Vec<wire::Folder> {
+    let used: BTreeMap<&str, i64> = recent
+        .used
+        .iter()
+        .map(|(path, at)| (path.as_str(), *at))
+        .collect();
     let pinned = pinned
         .iter()
         .filter_map(|path| canonical(path).ok())
@@ -144,6 +149,10 @@ pub(crate) fn folders(
         .chain(history)
         .filter(|folder| seen.insert(folder.path.clone()))
         .take(MOST_FOLDERS)
+        .map(|folder| wire::Folder {
+            last_used_ms: used.get(folder.path.as_str()).copied(),
+            ..folder
+        })
         .collect()
 }
 
@@ -159,6 +168,7 @@ pub(crate) fn folder(path: &Path, kind: wire::FolderKind) -> Option<wire::Folder
         path: text,
         name,
         kind: kind as i32,
+        last_used_ms: None,
     })
 }
 
@@ -232,6 +242,12 @@ mod tests {
             "a folder in Git says its working tree"
         );
         assert_eq!(folders[0].checkout, None, "a plain folder has none");
+        let used: Vec<Option<i64>> = folders.iter().map(|folder| folder.last_used_ms).collect();
+        assert_eq!(
+            used,
+            [None, Some(2_000), Some(3_000), None],
+            "a pinned folder says when it was used too"
+        );
     }
 
     /// A folder its person took off the list is offered neither as recent

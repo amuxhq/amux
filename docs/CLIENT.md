@@ -619,7 +619,8 @@ capabilities say `stops_job`; the job's `JobStop` says how it stands from then o
 This client's own prompts on their way are one rule for every client. `sends_to_feed` says where a new prompt
 lands: at the feed's end while the agent is idle with nothing queued, otherwise in the queue. The client
 remembers that place, and `prompts_underway` draws each prompt there until the agent's queue or transcript
-holds it, so it does not jump as the agent starts work. A prompt the connection dropped, which catching up
+holds it, so it does not jump as the agent starts work. It is drawn as sent, saying nothing more, unless the
+link to the agent's host is down, which it then says it waits for. A prompt the connection dropped, which catching up
 found neither queued nor in the transcript, reads "may not have arrived" with resend and discard.
 `refused_prompts` lists the ones the agent or its host refused; the words go back to the composer with the
 reason, which for a host that could not be reached is that the host is away.

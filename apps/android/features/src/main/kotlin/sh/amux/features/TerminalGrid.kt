@@ -11,7 +11,6 @@ import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -61,16 +60,16 @@ import sh.amux.design.TerminalPalette
 @Stable
 internal class TerminalViewport(
     selection: TerminalSelection? = null,
-    settled: MutableFloatState = mutableFloatStateOf(1f),
+    scale: Float = 1f,
 ) {
     /** The history row at the top of the view, while looking back; null keeps to the newest. */
     var top: Float? by mutableStateOf(null)
 
     /** The type's size over the app's code size. */
-    var scale: Float by mutableFloatStateOf(settled.floatValue)
+    var scale: Float by mutableFloatStateOf(scale)
 
     /** [scale] as the last pinch left it, which the terminal is sized for. */
-    var settledScale: Float by settled
+    var settledScale: Float by mutableFloatStateOf(scale)
     var selection: TerminalSelection? by mutableStateOf(selection)
     var area: IntSize by mutableStateOf(IntSize.Zero)
 

@@ -1,4 +1,4 @@
-load("//apps/apple:defs.bzl", "MAC", "SIMULATOR", "copied", "ios_versions")
+load("//apps/apple:defs.bzl", "MAC", "SIMULATOR", "copied", "ios_versions", "mac_build", "mac_values")
 load("//build:apple.bzl", "apple_binary", "apple_bundle", "apple_ui_tests", "apple_xctest", "swift_library")
 load("//build:rust.bzl", "amux_files")
 
@@ -319,15 +319,12 @@ apple_binary(
 apple_bundle(
     name = "AmuxMac",
     product_name = "Amux",
-    identifier = "sh.amux.desktop",
+    identifier = mac_build("sh.amux.desktop", "sh.amux.desktop.dev"),
     binary = ":AmuxMac-binary",
     info_plist = "Mac/Info.plist",
-    values = {
-        "MARKETING_VERSION": "0.0.0",
-        "CURRENT_PROJECT_VERSION": "0.0.0",
-    },
+    values = mac_build(mac_values("Amux"), mac_values("amux dev")),
     resources = copied("Mac", "Assets.xcassets"),
-    app_icon = "AppIcon",
+    app_icon = mac_build("AppIcon", "AppIconDev"),
     default_target_platform = MAC,
     visibility = ["PUBLIC"],
 )

@@ -33,6 +33,7 @@ import sh.amux.uiview.NewAgentPick
 import sh.amux.uiview.SettingsView
 import sh.amux.appvalues.HeldFile
 import sh.amux.appvalues.StartOutcome
+import sh.amux.words.likelyFolders
 
 /**
  * Runtime seam consumed by [NewAgentStore] so the store can be tested without
@@ -199,10 +200,6 @@ data class NewAgentState(
                 dir.name.lowercase().contains(wanted) || dir.path.lowercase().contains(wanted)
             }
         }
-
-    /** Most likely folders for quick chips under the directory row. */
-    val likely: List<Directory>
-        get() = recent + repositories
 
     /** Whether a search must query the host because its initial listing hit the cap. */
     val searchesTheMachine: Boolean
@@ -823,7 +820,7 @@ class NewAgentStore(
 
                 _state.update { state ->
                     val nextDir = if (state.directory.isEmpty()) {
-                        (lately.firstOrNull() ?: repos.firstOrNull())?.path.orEmpty()
+                        likelyFolders(filteredRecent, repos).firstOrNull()?.path.orEmpty()
                     } else {
                         state.directory
                     }

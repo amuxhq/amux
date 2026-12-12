@@ -183,17 +183,14 @@ final class NewAgentTests: XCTestCase {
         let store = NewAgentStore()
         store.open(on: Cards.desk)
         store.listed(.success(Directories(
-            recent: [
-                Directory(path: "/src/relay", name: "relay", repository: nil),
-                Directory(path: "/src/scratch", name: "scratch", repository: nil),
-            ],
+            recent: [Directory(path: "/src/scratch", name: "scratch", repository: nil, lastUsedMs: 1)],
             repositories: [
                 Directory(path: "/src/web", name: "web", repository: nil),
-                Directory(path: "/src/relay", name: "relay", repository: nil),
+                Directory(path: "/src/relay", name: "relay", repository: nil, lastUsedMs: 2),
             ], history: [])), asked: store.asking())
         XCTAssertEqual(store.repositories.map(\.name), ["web", "relay"])
         XCTAssertEqual(store.recent.map(\.name), ["scratch"])
-        XCTAssertEqual(store.likely.map(\.name), ["scratch", "web", "relay"])
+        XCTAssertEqual(store.likely.map(\.name), ["relay", "scratch", "web"])
         XCTAssertEqual(store.directory, "/src/relay", "where an agent worked last is prefilled, repository or not")
         XCTAssertFalse(store.searching)
         XCTAssertEqual(store.found, [])

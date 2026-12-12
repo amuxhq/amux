@@ -180,8 +180,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   list; Add Repository… on this Mac; and a typed path), New workspace as a switch of its own (a git worktree on a new branch today), and at the far end the
   permission. Folders that are repositories carry their tile. As the
   window narrows the chips give way to their icons, the folder last. The
-  recent folders sit under the strip as one line of chips, each with the
-  same removal on a right-click. Return starts
+  page starts on the folder an agent was last started in on that host,
+  pinned or not, and the next most recent sit under the strip as one line
+  of chips, each with the same removal on a right-click. Return starts
   the agent on the host the placeholder names with the message as its
   first prompt, and opens its chat at once ([Starting an
   agent](CLIENT.md#starting-an-agent)); with no
@@ -552,8 +553,19 @@ package, drawn from values and reporting through actions; the app's models in
 
 ```sh
 just mac build   # the tree's own amux (`just build`), and the app with the bridge for this Mac
+just mac dev     # build, run the app on the amux installed on this Mac
 just mac run     # build, start this checkout's daemon, run the app on it
 ```
+
+Only a release is "Amux". Any other build is an app of its own, "amux dev"
+(`sh.amux.desktop.dev`), with the mark on a white tile and its own window
+places and settings, so it runs beside the installed app.
+
+`just mac dev` is the quick way to try a change to the app: it shows your own
+profiles and agents, and what you do in it is done to them. The installed
+daemon is a released build, so a change to the daemon, or to what the app and
+the daemon say to each other, needs `just mac run`, whose daemon is the
+checkout's and starts empty.
 
 Buck2 builds the app (`AmuxMac` in `apps/apple/BUCK`, with the iPhone
 app's rules; [the iPhone app](IOS.md#builds) says how they work), linking

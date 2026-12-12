@@ -20,7 +20,8 @@ public struct TerminalPage: View {
     /// used last, or a new one.
     let wanted: String?
     let openLink: (TerminalLink) -> Void
-    /// Back to the chat, which has what was sent to it.
+    /// Back to the chat, which has what was sent to it, or once the shell
+    /// finished.
     let toChat: () -> Void
 
     @State private var hands = TerminalHands()
@@ -75,6 +76,7 @@ public struct TerminalPage: View {
             if let opening { surface.leaveTerminal(opening) }
         }
         .onChange(of: header?.id) { _, id in raiseKeyboard(for: id) }
+        .onChange(of: header?.finished) { _, finished in if finished == true { toChat() } }
         .onChange(of: header?.exited) { _, exited in if exited == true { hands.putDown() } }
         .onChange(of: scheme) { _, scheme in surface.terminalAppearance(dark: scheme == .dark) }
         .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in attached = true }

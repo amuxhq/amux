@@ -494,6 +494,7 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(ChatWords.queued(steered), "steered")
         XCTAssertEqual(ChatWords.underway(.mayNotHaveArrived, host: "Studio"), "may not have arrived")
         XCTAssertEqual(ChatWords.underway(.sending(waiting: true), host: "Studio"), "waiting for Studio…")
+        XCTAssertNil(ChatWords.underway(.sending(waiting: false), host: "Studio"))
     }
 
     func testASecretAnswerIsNeverShown() {

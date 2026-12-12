@@ -129,12 +129,15 @@ struct AppWindow: View {
                     PreviewPane(page: page).id(id)
                 }
             case .terminal:
-                TerminalPane(surface: chat.model, focus: $model.place.focusingTerminal) { link in
-                    switch link.kind {
-                    case .url: if let url = URL(string: link.target) { model.openWeb(url, from: agent) }
-                    case .path: agentActions(agent).openFile(FileLink(path: link.target, line: link.line))
-                    }
-                }
+                TerminalPane(
+                    surface: chat.model, focus: $model.place.focusingTerminal,
+                    openLink: { link in
+                        switch link.kind {
+                        case .url: if let url = URL(string: link.target) { model.openWeb(url, from: agent) }
+                        case .path: agentActions(agent).openFile(FileLink(path: link.target, line: link.line))
+                        }
+                    }, close: agentActions(agent).closeTerminal
+                )
                 .id(agent)
             case .newTab, nil:
                 ToolsPage(

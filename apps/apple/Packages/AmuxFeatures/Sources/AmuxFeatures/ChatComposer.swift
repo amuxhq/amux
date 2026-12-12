@@ -515,20 +515,21 @@ struct ChatDock: View {
         }
     }
 
-    /// A prompt of this client's waiting in the queue: sending, or, when
-    /// it may not have arrived, with Resend and Discard.
+    /// A prompt of this client's on its way to the queue, drawn as queued
+    /// already, or, when it may not have arrived, with Resend and Discard.
     private func onItsWay(_ prompt: SentPrompt, index: Int) -> some View {
         let id = "chat.underway.\(index)"
         let lost = prompt.underway == .mayNotHaveArrived
         return trayRow(
-            text: ChatWords.text(of: prompt.text), state: ChatWords.underway(prompt.underway, host: host),
+            text: ChatWords.text(of: prompt.text),
+            state: ChatWords.underway(prompt.underway, host: host) ?? String(localized: "queued"),
             warn: lost, id: id
         ) {
             if lost {
                 Icon(.circleAlert, size: 18)
                     .foregroundStyle(design.accent.color)
             } else {
-                Icon(.send, size: 17)
+                Icon(.clock, size: 18)
                     .foregroundStyle(design.inkMuted.color)
             }
         } actions: {

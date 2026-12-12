@@ -52,3 +52,11 @@ test *ARGS:
 run: build
     {{bounded}} 60 sh -c '.wt/build/amux status >/dev/null 2>&1 || .wt/build/amux server start'
     {{app}}/Contents/MacOS/Amux
+
+# The built app, "amux dev", in the foreground against the amux installed on
+# this Mac, with the person's own profiles and agents, beside the installed
+# app. wt points AMUX_CONFIG and AMUX_LOG at the checkout's daemon, so both
+# are dropped.
+# Build and run the Mac app against this Mac's installed amux.
+dev: build
+    env -u AMUX_CONFIG -u AMUX_LOG {{app}}/Contents/MacOS/Amux

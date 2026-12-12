@@ -1260,13 +1260,14 @@ fn the_picker_offers_the_hosts_folders_in_its_order() {
     let mut setup = crate::setup::Setup::defaults("/src/here", b"desk");
     // As the host's entry lists them: repositories, then recent folders.
     let offered = [
-        ("/src/app", true),
-        ("/src/lib", true),
-        ("/src/recent", false),
+        ("/src/app", true, None),
+        ("/src/lib", true, Some(2)),
+        ("/src/recent", false, Some(1)),
     ]
-    .map(|(path, pinned)| crate::setup::OfferedFolder {
+    .map(|(path, pinned, last_used_ms)| crate::setup::OfferedFolder {
         path: path.to_owned(),
         pinned,
+        last_used_ms,
     });
     let paths = |setup: &crate::setup::Setup| -> Vec<String> {
         let choices = setup.folder_choices();
@@ -1283,10 +1284,18 @@ fn the_picker_offers_the_hosts_folders_in_its_order() {
     // A folder the host lists keeps its place among the others.
     setup.pick(crate::setup::Item::Folder, "/src/lib");
     assert_eq!(paths(&setup), ["/src/app", "/src/lib", "/src/recent"]);
-    // On another host the folder is the first that host offers.
+    // On another host the folder is the one last used there, a repository
+    // or not, and the first it offers when none was.
     setup.pick(crate::setup::Item::Host, "6c6170746f70");
     assert!(!setup.holds_folders(b"laptop", &offered));
     setup.take_folders(b"laptop", &offered);
+    assert_eq!(setup.folder, "/src/lib");
+    setup.folder.clear();
+    let unused = offered.map(|folder| crate::setup::OfferedFolder {
+        last_used_ms: None,
+        ..folder
+    });
+    setup.take_folders(b"laptop", &unused);
     assert_eq!(setup.folder, "/src/app");
 }
 
@@ -1305,6 +1314,7 @@ fn ctrl_x_takes_a_folder_off_the_list() {
             crate::setup::OfferedFolder {
                 path: path.to_owned(),
                 pinned,
+                last_used_ms: None,
             }
         }),
     );

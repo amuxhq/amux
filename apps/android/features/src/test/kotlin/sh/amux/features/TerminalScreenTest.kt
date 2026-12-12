@@ -66,6 +66,7 @@ class TerminalScreenTest {
         connected = true,
         exited = false,
         exitCode = null,
+        finished = false,
         keys = listOf(TerminalRowKey.TAB, TerminalRowKey.CONTROL, TerminalRowKey.KEYBOARD),
         control = TerminalControlKey.OFF,
     )

@@ -314,12 +314,16 @@ mod tests {
         assert_ne!(digest, tree_digest(&first).unwrap());
         std::fs::write(first.join("Contents/MacOS/Amux"), "binary").unwrap();
         assert_eq!(digest, tree_digest(&first).unwrap());
-        // Windows keeps no executable bit to follow.
-        #[cfg(unix)]
-        {
-            os::fs::make_executable(&first.join("Contents/MacOS/Amux")).unwrap();
-            assert_ne!(digest, tree_digest(&first).unwrap());
-        }
+        // Windows keeps no executable bit, so making a file executable there
+        // changes nothing for the digest to follow.
+        let binary = first.join("Contents/MacOS/Amux");
+        let executable = || os::fs::is_executable(&binary, &binary.metadata().unwrap());
+        let before = executable();
+        os::fs::make_executable(&binary).unwrap();
+        assert_eq!(
+            before != executable(),
+            digest != tree_digest(&first).unwrap()
+        );
     }
 
     #[test]

@@ -1810,6 +1810,7 @@ mod tests {
                 "start_subagent",
                 "message_agent",
                 "list_agents",
+                "start_agent",
                 "stop_subagent",
                 "list_hosts",
                 "set_working_on"

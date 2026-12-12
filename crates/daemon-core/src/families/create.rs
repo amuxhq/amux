@@ -355,6 +355,10 @@ impl Daemon {
         row.created_at_ms = create.spec.created_at_ms;
         row.incarnation = 1;
         row.parent_incarnation = create.parent_incarnation;
+        row.started_by = create
+            .started_by
+            .as_ref()
+            .map(|agent| AgentKey::new(agent.host_id.clone(), agent.agent_id.clone()));
         // Until the agent reads its own git facts, what the host read as it
         // made the agent, so the row names its repository from the start.
         row.status.git = super::checkout_of(create, folder).map(|checkout| wire::Git {

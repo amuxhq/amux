@@ -3730,12 +3730,13 @@ final class IOSGridCell: IOSFeedCell {
 
         case .child(let action, let name, let host, let kind, let state, let result):
             let verb = switch (action, state) {
-            case (.start, .failed): String(localized: "Could not start")
+            case (.start, .failed), (.startTopLevel, .failed): String(localized: "Could not start")
             case (.stop, .failed): String(localized: "Could not stop")
-            case (.start, _): ChatWords.verb(state, row, wants: String(localized: "Wants to start"), doing: String(localized: "Starting"), done: String(localized: "Started"))
+            case (.start, _), (.startTopLevel, _): ChatWords.verb(state, row, wants: String(localized: "Wants to start"), doing: String(localized: "Starting"), done: String(localized: "Started"))
             case (.stop, _): ChatWords.verb(state, row, wants: String(localized: "Wants to stop"), doing: String(localized: "Stopping"), done: String(localized: "Stopped"))
             }
-            let who = name.isEmpty ? String(localized: "a subagent") : name
+            let who = !name.isEmpty ? name
+                : action == .startTopLevel ? String(localized: "an agent") : String(localized: "a subagent")
             let subject = host.isEmpty ? who : String(localized: "\(who) on \(host)")
             if let opened {
                 let standing = opened.standing
@@ -3748,7 +3749,7 @@ final class IOSGridCell: IOSFeedCell {
                     toggle: { openAgent(opened.agent) }, working: standing.live), nil))
             } else {
                 out.append((IOSGridLineSpec(
-                    kind: "child", glyph: glyph(state, action == .start ? .userPlus : .userMinus),
+                    kind: "child", glyph: glyph(state, action == .stop ? .userMinus : .userPlus),
                     accented: accented(state), failed: state == .failed, unresolvedFailure: unresolvedFailure,
                     rail: rail, verb: verb, subject: subject,
                     meta: RowMeta(ChatWords.meta([kind], row, verbPhase: state, note: false)),

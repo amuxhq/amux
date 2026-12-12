@@ -1797,6 +1797,10 @@ pub fn from_wire(agent: &Agent) -> AgentRow {
     row.filing = agent.filing;
     row.filed_at_ms = agent.filed_at_ms;
     row.parent_incarnation = agent.parent_incarnation;
+    row.started_by = agent
+        .started_by
+        .as_ref()
+        .map(|agent| AgentKey::new(agent.host_id.clone(), agent.agent_id.clone()));
     row.native = agent.native.clone();
     row.provider = agent.provider.clone();
     // What the origin says under each experiment, whole and undecoded,
@@ -2080,6 +2084,7 @@ mod tests {
     fn far_child(new_workspace: bool) -> ClientRequest {
         ClientRequest::CreateAgent(Box::new(crate::Create {
             parent_incarnation: 1,
+            started_by: None,
             waiting: None,
             agent: FAR_CHILD,
             folder: "/src".into(),

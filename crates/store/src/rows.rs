@@ -27,7 +27,7 @@ macro_rules! agent_columns {
          parent_id, lifecycle, exit_cause, exit_detail, status, title, snapshot, ingest_cursor, \
          next_revision, source_cursor, source_generation, complete_from_order, exhausted, owes_report, \
          created_at_ms, incarnation, descendants, filing, filed_at_ms, name_given, native, experimental, \
-         parent_incarnation, exit_code, exit_signal"
+         parent_incarnation, exit_code, exit_signal, started_by_host, started_by_id"
     };
 }
 
@@ -97,6 +97,7 @@ macro_rules! registry_set {
     () => {
         "kind = excluded.kind, name = excluded.name, folder = excluded.folder, \
          parent_host = excluded.parent_host, parent_id = excluded.parent_id, \
+         started_by_host = excluded.started_by_host, started_by_id = excluded.started_by_id, \
          lifecycle = excluded.lifecycle, exit_cause = excluded.exit_cause, \
          exit_detail = excluded.exit_detail, exit_code = excluded.exit_code, \
          exit_signal = excluded.exit_signal, created_at_ms = excluded.created_at_ms, \
@@ -114,7 +115,7 @@ macro_rules! agent_upsert_sql {
             agent_columns!(),
             ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, \
              ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, \
-             ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32) \
+             ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34) \
              ON CONFLICT (origin_host, agent_id) DO UPDATE SET ",
             $update
         )
@@ -126,7 +127,7 @@ macro_rules! agent_upsert_sql {
 #[derive(Clone, Copy)]
 pub(crate) enum AgentUpdate {
     /// Own row registry write: takes registry columns, resets phase to
-    /// starting (`?33`) and `owes_report = 1` when `incarnation` rises, and
+    /// starting (`?35`) and `owes_report = 1` when `incarnation` rises, and
     /// only ever raises `parent_incarnation`.
     RegistryOwn,
     /// Replica row registry/inventory write: takes registry columns, origin's
@@ -150,7 +151,7 @@ impl AgentUpdate {
             Self::RegistryOwn => agent_upsert_sql!(concat!(
                 registry_set!(),
                 ", status = CASE WHEN excluded.incarnation > agents.incarnation \
-                   THEN ?33 ELSE agents.status END, \
+                   THEN ?35 ELSE agents.status END, \
                  owes_report = CASE WHEN excluded.incarnation > agents.incarnation \
                    THEN 1 ELSE agents.owes_report END, \
                  parent_incarnation = MAX(agents.parent_incarnation, excluded.parent_incarnation)"
@@ -245,6 +246,8 @@ pub(crate) fn decode_experimental(
 fn agent_row(row: &Row<'_>) -> rusqlite::Result<RawAgent> {
     let parent_host: Option<Vec<u8>> = row.get(6)?;
     let parent_id: Option<Vec<u8>> = row.get(7)?;
+    let started_by_host: Option<Vec<u8>> = row.get(32)?;
+    let started_by_id: Option<Vec<u8>> = row.get(33)?;
     Ok((
         AgentRow {
             agent: AgentKey::new(row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?),
@@ -277,6 +280,8 @@ fn agent_row(row: &Row<'_>) -> rusqlite::Result<RawAgent> {
             native: None,
             experimental: Default::default(),
             parent_incarnation: row.get(29)?,
+            started_by: started_by_id
+                .map(|agent| AgentKey::new(started_by_host.unwrap_or_default(), agent)),
         },
         row.get(11)?,
         row.get(13)?,
@@ -650,6 +655,8 @@ impl Rows<'_> {
                     row.parent_incarnation,
                     row.exit_code,
                     row.exit_signal,
+                    row.started_by.as_ref().map(|agent| &agent.host),
+                    row.started_by.as_ref().map(|agent| &agent.agent),
                 ]
                 .iter()
                 .copied()

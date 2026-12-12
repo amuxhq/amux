@@ -701,6 +701,69 @@ async fn a_new_agents_parent_is_its_caller() {
     host.stop().await;
 }
 
+/// An agent may ask for one of the person's own: it has no parent, its row
+/// says who asked, and its permission is held to the caller's as a child's
+/// is. From a person, whose agent is always one, asking changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_asked_for_with_no_parent_says_who_started_it() {
+    let setup = Setup::new();
+    let host = setup.start().await;
+    let work = host.install.work.clone();
+    let key = |agent: wire::AgentRef| (agent.host_id, agent.agent_id);
+    for who in EVERYONE {
+        let name = format!("{who:?}").to_lowercase();
+        let asked = wire::CreateAgentRequest {
+            top_level: true,
+            ..create(&work, &name, None)
+        };
+        let made = host
+            .agents(who)
+            .create_agent(asked)
+            .await
+            .unwrap_or_else(|status| panic!("{who:?}: {status:?}"))
+            .into_inner()
+            .agent
+            .unwrap();
+        assert_eq!((made.parent, made.parent_incarnation), (None, 0), "{who:?}");
+        let calling = host
+            .calling_agent(who)
+            .map(|(host, agent)| (host.as_bytes().to_vec(), agent.as_bytes().to_vec()));
+        assert_eq!(made.started_by.map(key), calling, "{who:?}");
+        if !who.is_agent() {
+            continue;
+        }
+        let wider = wire::CreateAgentRequest {
+            top_level: true,
+            settings: Some(wire::AgentSettings {
+                permission: Some("bypassPermissions".into()),
+                ..Default::default()
+            }),
+            ..create(&work, &format!("{name}-wider"), None)
+        };
+        let refused = host.agents(who).create_agent(wider).await.unwrap_err();
+        assert_eq!(
+            refused.code(),
+            Code::PermissionDenied,
+            "{who:?}: {refused:?}"
+        );
+        // Not the caller's child, so the caller may not close it.
+        let refused = host
+            .agents(who)
+            .set_filing(wire::SetFilingRequest {
+                agent_id: made.agent_id,
+                filing: wire::Filing::Closed as i32,
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(
+            refused.code(),
+            Code::PermissionDenied,
+            "{who:?}: {refused:?}"
+        );
+    }
+    host.stop().await;
+}
+
 /// A create whose calling agent has already exited is refused, since the
 /// family rule would only stop the child again. A person's agent has no
 /// parent to have ended.

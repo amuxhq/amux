@@ -57,6 +57,7 @@
     <string name="chat_row_child_stopping">Stopping</string>
     <string name="chat_row_child_stopped">Stopped</string>
     <string name="chat_row_child_fallback_name">a subagent</string>
+    <string name="chat_row_agent_fallback_name">an agent</string>
     <string name="chat_row_child_on_host">%1$s on %2$s</string>
     <string name="chat_row_subagent_verb">Subagent</string>
     <string name="chat_row_subagent_continued">Continued</string>

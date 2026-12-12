@@ -278,6 +278,11 @@ message Agent {
   // Never raised by a person's or another agent's call. 0 for an agent
   // with no parent.
   uint32 parent_incarnation = 17;
+  // The agent that started this one with no parent
+  // (CreateAgentRequest.top_level). It says only where the agent came from:
+  // the two are not a family, and the agent named may be long gone. Absent
+  // on a child, whose parent started it, and on a person's agent.
+  optional AgentRef started_by = 18;
   // What experiments say about the agent, each entry keyed by an
   // experiment's version (e.g. "workspaces/1") and holding an encoded
   // amux.experimental message. A build reads and writes only the entries of

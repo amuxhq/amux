@@ -344,12 +344,13 @@ fn double_underscore(name: &str, server: &str, tool: &str) -> bool {
 }
 
 /// Every tool of amux's own server.
-const AMUX_TOOLS: [&str; 7] = [
+const AMUX_TOOLS: [&str; 8] = [
     wire::AGENTS_TOOL,
     wire::ATTACH_TOOL,
     wire::HOSTS_TOOL,
     wire::MESSAGE_TOOL,
     wire::START_TOOL,
+    wire::START_TOP_LEVEL_TOOL,
     wire::STOP_TOOL,
     wire::WORKING_ON_TOOL,
 ];
@@ -358,11 +359,12 @@ const AMUX_TOOLS: [&str; 7] = [
 /// Claude: it copies any file the agent names into the agent's blob folder,
 /// which the agent then reads unasked, so a read the agent's own settings
 /// would ask about goes through them first.
-const AMUX_TOOLS_UNASKED: [&str; 6] = [
+const AMUX_TOOLS_UNASKED: [&str; 7] = [
     wire::AGENTS_TOOL,
     wire::HOSTS_TOOL,
     wire::MESSAGE_TOOL,
     wire::START_TOOL,
+    wire::START_TOP_LEVEL_TOOL,
     wire::STOP_TOOL,
     wire::WORKING_ON_TOOL,
 ];

@@ -239,6 +239,7 @@ final class AppModel {
         stores.saw = { [weak self] _, _ in
             self?.setup?.fleetMoved()
             self?.resume()
+            self?.chooseThisMac()
         }
         self.stores = stores
         Task {
@@ -417,6 +418,16 @@ final class AppModel {
             page.bringBack(refused.asked)
         }
         starting = page
+    }
+
+    /// An app with no chat to open shows the new-agent page with its first
+    /// frame, which can be before the daemon has listed this Mac: the page
+    /// takes it once it is, as it would have had it been listed sooner.
+    private func chooseThisMac() {
+        guard starting != nil, let stores, stores.newAgent.machine == nil,
+            let local = stores.hosts.local?.id
+        else { return }
+        stores.point(at: local)
     }
 
     /// Whether the agent open now has tools to show.

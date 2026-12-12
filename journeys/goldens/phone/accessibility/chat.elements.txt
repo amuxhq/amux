@@ -2,7 +2,7 @@ shell |  | agents | 0,62,402,778
 chat |  | decision-claude | 0,116,402,724
 chat.blank | Nothing here yet. Write to the agent below to start. | shown | 16,124,370,161
 chat.field | Reply |  | 28,621,346,55
-chat.model | claude-fake-1 · medium |  | 28,681,264,98
+chat.model | claude-fake-1 · Medium |  | 28,681,264,98
 chat.attach | Attach | closed | 23,779,44,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
@@ -10,7 +10,7 @@ chat.more | More |  | 351,66,26,36
 chat.header | work | live | 76,66,174,36
 chat.title | decision-claude | decision-claude | 76,66,174,36
  | Reply |  | 28,621,346,55
- | Claude, claude-fake-1 medium |  | 28,681,264,98
+ | Claude, claude-fake-1 Medium |  | 28,681,264,98
  | Attach |  | 23,779,44,44
  | Dictate |  | 291,779,44,44
  | Send |  | 335,779,44,44 (disabled)

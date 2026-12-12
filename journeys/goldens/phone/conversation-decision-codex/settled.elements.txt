@@ -7,7 +7,7 @@ chat.row.prose | The deploy check passed. | final | 16,236,370,33
 chat.prose.render |  | rendered | 16,236,370,21
 chat.field | Reply |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | gpt-fake · medium |  | 72,779,161,44
+chat.model | gpt-fake · Medium |  | 72,779,161,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
 chat.more | More |  | 351,66,26,36

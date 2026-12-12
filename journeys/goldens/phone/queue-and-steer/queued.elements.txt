@@ -15,7 +15,7 @@ chat.queued.1.sendNow | Send Now |  | 304,670,40,44
 chat.queued.1.withdraw | Withdraw |  | 344,670,40,44
 chat.field | Queue a message |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 72,779,191,44
+chat.model | claude-fake-1 · Medium |  | 72,779,192,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.stop | Interrupt |  | 335,779,44,44
 chat.more | More |  | 351,66,26,36
@@ -31,7 +31,7 @@ chat.title | worker | worker | 76,66,90,36
  | Withdraw |  | 344,670,40,44
  | Queue a message |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | Claude, claude-fake-1 medium |  | 72,779,191,44
+ | Claude, claude-fake-1 Medium |  | 72,779,192,44
  | Dictate |  | 291,779,44,44
  | Interrupt |  | 335,779,44,44
  | Run the soak. |  | 16,124,370,53

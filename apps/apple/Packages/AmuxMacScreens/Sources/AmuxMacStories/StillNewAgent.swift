@@ -8,19 +8,12 @@ import Observation
 @MainActor
 @Observable
 final class StillNewAgent: NewAgentSurface {
-    let hosts: [HostView]
+    private(set) var places: [DevicePlaces]
     private(set) var machine: [UInt8]?
-    let listing: ListingState
-    let repositories: [Directory]
-    let recent: [Directory]
-    var history: [Directory] = []
     private(set) var directory: String
-    var query = ""
-    var typed = ""
     private(set) var chosen: String?
     private var choices: [String: String] = [:]
     var newWorktree = false
-    var name = ""
     var message = Draft(parts: [])
     var files: [[UInt8]: Data] = [:]
     var refusal: String? { nil }
@@ -31,39 +24,23 @@ final class StillNewAgent: NewAgentSurface {
     func bytes(of blob: BlobRef) -> Data? { files[blob.hash] }
     let failure: String? = nil
 
-    init(
-        hosts: [HostView], machine: [UInt8]?, repositories: [Directory], recent: [Directory], directory: String
-    ) {
-        self.hosts = hosts
-        self.machine = machine
-        self.repositories = repositories
-        self.recent = recent
+    /// `places`' devices, on the first one's folder at `directory`.
+    init(places: [DevicePlaces], directory: String) {
+        self.places = places
+        machine = places.first?.host.hostId
         self.directory = directory
-        listing = .ready
     }
 
-    func point(at host: [UInt8]) { machine = host }
     func reached(_ online: Bool) {}
-
-    var likely: [Directory] { recent + repositories }
-    func choose(directory: String) { self.directory = directory }
-    /// The same, with Claude Code and Codex's own recent folders.
-    func with(history: [Directory]) -> Self {
-        self.history = history
-        return self
+    func choose(directory: String, on host: [UInt8]) {
+        machine = host
+        self.directory = directory
     }
-
-    func isPinned(_ path: String) -> Bool { repositories.contains { $0.path == path } }
-    func pin(_ directory: Directory, _ on: Bool) {}
-    func remove(_ directory: Directory) {}
-    var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
-    var found: [Directory] {
-        let wanted = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return (repositories + recent + history).filter { $0.path.lowercased().contains(wanted) }
-    }
+    func pin(_ directory: Directory, _ on: Bool, on host: [UInt8]) {}
+    func remove(_ directory: Directory, on host: [UInt8]) {}
 
     /// The chosen host's agents, as its entry lists them.
-    var agents: [HostProvider] { hosts.first { $0.hostId == machine }?.providers ?? [] }
+    var agents: [HostProvider] { places.first { $0.host.hostId == machine }?.host.providers ?? [] }
     var provider: String? { chosen ?? agents.first?.provider }
 
     func choose(provider: String) {
@@ -177,7 +154,7 @@ final class StillNewAgent: NewAgentSurface {
         }
     }
 
-    let starting = false
+    let summoned = 0
     var ready: Bool { machine != nil && !directory.isEmpty }
     func start() {}
 }

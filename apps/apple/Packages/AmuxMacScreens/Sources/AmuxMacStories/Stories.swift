@@ -229,8 +229,18 @@ public enum Stories {
         },
         Story("onboarding.home-cards") {
             MainStory(
-                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
-                cards: [.tryFromPhone(phone: phone.name), .trial])
+                MainContent(
+                    profiles: [signedIn], fleet: FleetContent(), hosts: paired, thisMac: thisMac,
+                    offer: .tryFromPhone(phone: phone.name)))
+        },
+        Story("onboarding.trial") {
+            MainStory(
+                MainContent(
+                    profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, offer: .trial(days: 7)),
+                place: Place(agent: flaky.card.agent),
+                chat: StillChat(
+                    rows: conversationRows, work: [1: conversationWork], frame: frame(flaky.card, .idle),
+                    changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude))
         },
     ]
 
@@ -521,22 +531,35 @@ public enum Stories {
 
     // MARK: - Starting an agent
 
+    /// The New Agent page on this Mac, with another device to pick beside it
+    /// and one out of reach.
     @MainActor static func starting() -> StillNewAgent {
-        StillNewAgent(
-            hosts: [thisMac, buildBox] + paired.dropFirst(), machine: thisMac.hostId,
-            repositories: [
-                Directory(path: home("/src/amux"), name: "amux", repository: repository(home("/src/amux"))),
-                Directory(path: home("/src/website"), name: "website", repository: repository(home("/src/website"))),
-                Directory(path: home("/src/skills"), name: "skills", repository: repository(home("/src/skills"))),
-            ],
-            recent: [
-                Directory(path: home("/src/amux-a2a"), name: "amux-a2a", repository: repository(home("/src/amux-a2a"))),
-                Directory(path: home("/Desktop/notes"), name: "notes", repository: repository(home("/Desktop/notes"))),
+        let studio = paired[2]
+        return StillNewAgent(
+            places: [
+                DevicePlaces(
+                    host: thisMac,
+                    repositories: [
+                        folder("/src/amux", hoursAgo: 1), folder("/src/website", hoursAgo: 30), folder("/src/skills"),
+                    ],
+                    recent: [folder("/src/amux-a2a", hoursAgo: 9), folder("/Desktop/notes", hoursAgo: 52)],
+                    history: [folder("/src/dotfiles")]),
+                DevicePlaces(
+                    host: buildBox,
+                    repositories: [
+                        folder("/srv/amux", hoursAgo: 3, home: false), folder("/srv/amuxcloud", home: false),
+                    ],
+                    recent: [folder("/data/models", hoursAgo: 26, home: false)]),
+                DevicePlaces(host: studio, repositories: [folder("/src/amux"), folder("/src/film")]),
             ],
             directory: home("/src/amux"))
-        .with(history: [
-            Directory(path: home("/src/dotfiles"), name: "dotfiles", repository: repository(home("/src/dotfiles"))),
-        ])
+    }
+
+    private static func folder(_ path: String, hoursAgo: Int64? = nil, home inHome: Bool = true) -> Directory {
+        let whole = inHome ? home(path) : path
+        return Directory(
+            path: whole, name: path.split(separator: "/").last.map(String.init) ?? path,
+            repository: repository(whole), lastUsedMs: hoursAgo.map { nowMs - $0 * 3_600_000 })
     }
 
     /// What a Claude agent offers to change, as a chat's settings hold it.
@@ -553,12 +576,24 @@ public enum Stories {
             return MainStory(
                 MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac), starting: page)
         },
+        Story("new-agent.draft") {
+            let page = starting()
+            page.message = Draft(
+                words: "The relay drops the first frame after a reconnect. Find out why.", attachments: [])
+            return MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                place: Place(agent: flaky.card.agent),
+                chat: StillChat(
+                    rows: conversationRows, work: [1: conversationWork], frame: frame(flaky.card, .idle),
+                    changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude),
+                starting: page)
+        },
         Story("new-agent.picker", window: .sheet) {
             AgentPicker(surface: starting())
                 .background(Color(nsColor: .windowBackgroundColor))
         },
         Story("new-agent.browsing", window: .sheet) {
-            DirectoryChooser(surface: starting())
+            PlacePicker(surface: starting())
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(nsColor: .windowBackgroundColor))
         },
@@ -2277,6 +2312,8 @@ private struct MainStory: View {
     /// bars, as the app reads them off its chat.
     private var opened: MainContent {
         var opened = content
+        let starting = starting
+        opened.draft = { starting.message }
         if place.surface == .agents, place.agent != nil {
             opened.opened = OpenAgentBar(
                 family: family, file: chat?.file?.name,
@@ -2330,16 +2367,14 @@ private struct MainStory: View {
     let previewDevice: String?
     @State private var place: Place
     @State private var starting: StillNewAgent
-    @State private var cards: [HomeCard]
 
     init(
         _ content: MainContent, place: Place = Place(), chat: StillChat? = nil, family: FamilyHeader? = nil,
-        starting: StillNewAgent? = nil, cards: [HomeCard] = [], terminal: StillTerminal? = nil,
+        starting: StillNewAgent? = nil, terminal: StillTerminal? = nil,
         pages: [UUID: PreviewPage] = [:], previewDevice: String? = nil, beside: ChatCard?? = .none
     ) {
         self.beside = beside
         _starting = State(initialValue: starting ?? Stories.starting())
-        _cards = State(initialValue: cards)
         self.content = content
         self.chat = chat
         self.family = family
@@ -2350,12 +2385,14 @@ private struct MainStory: View {
     }
 
     var body: some View {
-        MainScreen(content: opened, place: $place) {
+        MainScreen(
+            content: opened, place: $place, actions: MainActions(newAgent: { place.open(nil, browsing: false) })
+        ) {
             if place.surface == .agents, let chat, let agent = place.agent {
                 let row = content.row(agent)
                 ChatPane(chat: chat, row: row, actions: actions, card: card(chat, row), apps: Self.apps)
             } else if place.surface == .agents, place.agent == nil {
-                NewAgentPage(surface: starting, cards: cards, dismissCard: { card in cards.removeAll { $0 == card } })
+                NewAgentPage(surface: starting)
             } else if place.surface == .hosts, let id = place.host,
                 let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
             {

@@ -46,9 +46,11 @@ final class AppModel {
             note = nil
             showChat(place.agent, leaving: oldValue.agent)
             showIfWaiting()
-            // Leaving the new-agent page leaves what was typed there; what
-            // was sent comes back if its host refuses it (`returned`).
-            if place.agent != nil { starting = nil }
+            if place.agent != justSent { justSent = nil }
+            if place.agent == nil {
+                stores?.refreshNewAgent()
+                takeReturned()
+            }
         }
     }
     /// The open agent's chat, while one is open.
@@ -67,10 +69,16 @@ final class AppModel {
     /// The app the person last picked to open a folder in.
     private var pickedApp = UserDefaults.standard.string(forKey: pickedAppKey)
     private static let pickedAppKey = "folderApp"
-    /// The new-agent page's store, while the page is open.
-    var starting: MacNewAgent?
-    /// A start its host refused, kept until the new-agent page opens with it.
-    @ObservationIgnored private var returned: RefusedStart?
+    /// The profile's New Agent page: one, there whatever is open, holding
+    /// what is written on it until it is sent.
+    private(set) var starting: MacNewAgent?
+    /// Keeps what is written there across launches.
+    @ObservationIgnored private var draft: NewAgentDraft?
+    /// Starts their hosts refused while something else was written on the
+    /// page, waiting for it to be free.
+    @ObservationIgnored private var returned: [RefusedStart] = []
+    /// The agent whose chat took the New Agent page's place as it was sent.
+    private(set) var justSent: AgentKey?
     /// The installation's settings, as the daemon last answered them.
     private(set) var settings: MachineSettings?
     /// Setting up the open profile.
@@ -210,7 +218,9 @@ final class AppModel {
         chat = nil
         feed = nil
         recent = []
-        returned = nil
+        draft?.save()
+        draft = nil
+        returned = []
         starting = nil
         for page in pages.values { page.close() }
         pages = [:]
@@ -239,9 +249,10 @@ final class AppModel {
         stores.saw = { [weak self] _, _ in
             self?.setup?.fleetMoved()
             self?.resume()
-            self?.chooseThisMac()
+            self?.placeNewAgent()
         }
         self.stores = stores
+        prepareNewAgent(id)
         Task {
             let opened = await Task.detached { () -> Result<Profile, RuntimeFailure> in
                 Result { () throws(RuntimeFailure) in
@@ -301,10 +312,12 @@ final class AppModel {
     /// The agent programs this Mac offers.
     var localProviders: [HostProvider] { stores?.hosts.local?.providers ?? [] }
 
-    /// The cards home shows: trying it from the phone, the trial.
-    var cards: [HomeCard] { setup?.step == nil ? setup?.state?.cards ?? [] : [] }
+    /// What home offers, one at a time. The trial comes last and is what
+    /// shows once it is offered, so leaving the phone's card alone never
+    /// keeps it away.
+    var offer: HomeCard? { setup?.step == nil ? setup?.state?.cards.last : nil }
 
-    /// A home card dismissed, for good, here and on every other device.
+    /// An offer dismissed, for good, here and on every other device.
     func dismiss(_ card: HomeCard) {
         guard let setup else { return }
         switch card {
@@ -313,7 +326,7 @@ final class AppModel {
         }
     }
 
-    /// The trial card's own action: the account's offer page, signed in.
+    /// The account's page that starts the trial, signed in.
     func openTrial() {
         guard let id = current?.id else { return }
         Task { await openAccountPage("/offer", for: id) }
@@ -395,39 +408,43 @@ final class AppModel {
         return at == agent ? nil : at
     }
 
-    /// Opens the new-agent page, on this Mac to begin with.
+    /// Opens the New Agent page as it was left, its field taking the keys.
     func newAgent() {
         place.surface = .agents
-        place.agent = nil
-        prepareNewAgent()
+        place.open(nil, browsing: false)
+        takeReturned()
+        starting?.summon()
     }
 
-    /// Readies the new-agent page's store, once per visit: its host's
-    /// folders and offers are asked for as it opens. After a refused start it
-    /// opens as that was sent, with why.
-    func prepareNewAgent() {
-        guard starting == nil, let stores else { return }
+    /// Readies the profile's New Agent page with what was written there when
+    /// the app last quit, if anything was.
+    private func prepareNewAgent(_ profile: String) {
+        guard let stores else { return }
         stores.startNewAgent(on: stores.hosts.local?.id)
+        stores.listEveryFolder()
         let page = MacNewAgent(stores: stores)
         // Its agent's chat opens as it is sent, the first message drawn as
         // sent while the host makes the agent.
-        page.sent = { [weak self] in self?.openChat($0) }
-        if let refused = returned {
-            returned = nil
-            stores.bringBack(refused)
-            page.bringBack(refused.asked)
+        page.sent = { [weak self] agent in
+            guard let self else { return }
+            self.justSent = agent
+            self.openChat(agent)
+            self.takeReturned()
         }
+        draft = NewAgentDraft(page, in: Self.drafts.appending(path: profile))
         starting = page
     }
 
-    /// An app with no chat to open shows the new-agent page with its first
-    /// frame, which can be before the daemon has listed this Mac: the page
-    /// takes it once it is, as it would have had it been listed sooner.
-    private func chooseThisMac() {
-        guard starting != nil, let stores, stores.newAgent.machine == nil,
-            let local = stores.hosts.local?.id
-        else { return }
-        stores.point(at: local)
+    /// The page is on this Mac until the person picks another device, and
+    /// again once the one they picked is unpaired. It is drawn with the
+    /// window's first frame, which can be before the daemon has listed this
+    /// Mac.
+    private func placeNewAgent() {
+        guard starting != nil, let stores, let local = stores.hosts.local?.id else { return }
+        let machine = stores.newAgent.machine
+        if machine == nil || (stores.fleet.loaded && machine.flatMap(stores.hosts.host) == nil) {
+            stores.point(at: local)
+        }
     }
 
     /// Whether the agent open now has tools to show.
@@ -528,7 +545,7 @@ final class AppModel {
     }
 
     /// Opens an agent's chat from elsewhere: the host page, a relative on
-    /// the card, or the new-agent page once its agent started.
+    /// the card, or the New Agent page once its agent started.
     func openChat(_ agent: AgentKey) {
         place.surface = .agents
         place.agent = agent
@@ -558,22 +575,30 @@ final class AppModel {
         place.toolsWide = false
     }
 
-    /// The host did not make the agent: the person is back on the page it
-    /// was sent from, with what they wrote and why. One who went elsewhere
-    /// meanwhile, or is writing to the next agent, is told, and finds it on
-    /// the page when they next open it.
+    /// The host did not make the agent: what was sent is back on the New
+    /// Agent page with why, and so is the person if they were in its chat.
+    /// It never takes the place of something written there since: it waits
+    /// for that to be sent or cleared. One who is elsewhere is told.
     func startFailed(_ refused: RefusedStart) {
         recent.removeAll { $0.agent == refused.agent }
-        returned = refused
-        if place.agent == refused.agent {
-            place.agent = nil
-            prepareNewAgent()
-        } else if place.agent == nil, starting?.message.isBlank == true {
-            starting = nil
-            prepareNewAgent()
-        } else {
-            note = "Could not start the agent: \(refused.reason)"
+        // The page says why only beside the message it was about.
+        stores?.newAgent.refusalSaid()
+        returned.append(refused)
+        if place.agent == refused.agent { place.agent = nil }
+        takeReturned()
+        let why = "Could not start the agent: \(refused.reason.hasSuffix(".") ? refused.reason : refused.reason + ".")"
+        if !returned.isEmpty {
+            note = "\(why) Its message comes back to New Agent once the one there is sent or cleared."
+        } else if place.agent != nil || place.surface != .agents {
+            note = "\(why) Its message is back on New Agent."
         }
+    }
+
+    /// Brings back the oldest start refused, once nothing is written on the
+    /// New Agent page.
+    private func takeReturned() {
+        guard let starting, starting.message.isBlank, !returned.isEmpty else { return }
+        starting.bringBack(returned.removeFirst())
     }
 
     /// The agent's folder, when it is on this Mac, for Show in Finder. An
@@ -972,12 +997,9 @@ final class AppModel {
         }
     }
 
-    /// Closes what setting up holds open, such as a pairing window or an
-    /// in-flight device sign-in. Called as the app quits.
-    func close() {
-        cancelSignIn()
-        setup?.close()
-    }
+    /// Saves what is written to a new agent as it stands. Called as the app
+    /// quits.
+    func keepDraft() { draft?.save() }
 
     /// Puts the staged app in place of this one, which keeps running from
     /// the files it has open until it exits. Called as the app quits.
@@ -995,6 +1017,14 @@ final class AppModel {
     /// The running app's version, as its bundle carries it.
     private static var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+    }
+
+    /// Where what is written to new agents is kept, a folder a profile:
+    /// beside the config of an installation `AMUX_CONFIG` names, so a
+    /// checkout's or a test's stays apart from the person's own.
+    private static var drafts: URL {
+        guard let config else { return URL.applicationSupportDirectory.appending(path: "sh.amux.desktop/New Agent") }
+        return URL(filePath: config).deletingLastPathComponent().appending(path: "mac-new-agent")
     }
 
     /// Where updates are staged.

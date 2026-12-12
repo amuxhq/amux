@@ -31,6 +31,9 @@ pub(crate) struct AccountRecord {
     pub(crate) email: Option<String>,
     /// The profile picture's URL, as the service said at sign-in.
     pub(crate) picture: Option<String>,
+    /// The free trial of Pro the account can start, as the service last
+    /// said; none once it has had Pro.
+    pub(crate) trial_days: Option<u32>,
     pub(crate) bound_at_ms: i64,
     /// The opaque session token (`amux_...`) sent directly as
     /// `Authorization: Bearer <token>` to the account service. Absent after a
@@ -55,6 +58,7 @@ pub(crate) fn write_signed_out(
         name: None,
         email: Some(email.to_owned()),
         picture: None,
+        trial_days: None,
         bound_at_ms: 1,
         session_token: None,
     };
@@ -191,8 +195,9 @@ impl Account {
     }
 
     /// Reads who the account is with `session_token` (`GET /api/me`), and
-    /// keeps what changed: the name, email and picture onto the record (only
-    /// the binding the token belongs to). What the account has bought is not
+    /// keeps what changed: the name, email, picture and the trial it can
+    /// start onto the record (only the binding the token belongs to). What
+    /// the account has bought is not
     /// read here: the relay credential says what the relay carries, and a
     /// client that shows a subscription asks the account service itself.
     pub(crate) async fn read_account(&self, session_token: &str) -> Result<(), String> {
@@ -206,13 +211,18 @@ impl Account {
             record.service == service
                 && record.subject == info.sub
                 && record.session_token.as_deref() == Some(session_token)
-        }) && (&record.name, &record.email, &record.picture)
-            != (&info.name, &info.email, &info.picture)
+        }) && (
+            &record.name,
+            &record.email,
+            &record.picture,
+            record.trial_days,
+        ) != (&info.name, &info.email, &info.picture, info.trial_days)
         {
             self.write(AccountRecord {
                 name: info.name,
                 email: info.email,
                 picture: info.picture,
+                trial_days: info.trial_days,
                 ..record
             })
             .map_err(|error| error.to_string())?;
@@ -394,6 +404,7 @@ async fn place(
         name: info.name,
         email: info.email,
         picture: info.picture,
+        trial_days: info.trial_days,
         bound_at_ms: existing.as_ref().map_or_else(
             || link_layer::link::run::system_time_ms(SystemTime::now()),
             |record| record.bound_at_ms,
@@ -491,6 +502,7 @@ mod tests {
             name: None,
             email: None,
             picture: None,
+            trial_days: None,
             bound_at_ms: 1,
             session_token: Some("amux_session_1".into()),
         };

@@ -228,15 +228,15 @@ pub fn step_open(onboarding: &wire::Onboarding, step: SetupStep) -> bool {
         .any(|(at, state)| at == step && matches!(state, StepState::Needed | StepState::Skipped))
 }
 
-/// A card home shows above the composer.
+/// Something home offers next: a row in the terminal, a card in the Mac app.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum HomeCard {
-    /// "Try it from <phone>": start an agent from the paired phone.
+    /// Start an agent from the paired phone.
     /// Dismissing it says the first-agent step is done.
     TryFromPhone { phone: String },
-    /// The trial, after the first agent has finished a turn on the free
-    /// plan. Dismissed for good.
-    Trial,
+    /// Pro free for `days`, after the first agent has finished a turn on
+    /// the free plan. Dismissed for good.
+    Trial { days: u32 },
 }
 
 /// Home's cards, in order. No phone card without a paired phone, nor once
@@ -250,8 +250,10 @@ pub fn home_cards(onboarding: &wire::Onboarding) -> Vec<HomeCard> {
             phone: onboarding.paired_phone.clone(),
         });
     }
-    if onboarding.trial_offer {
-        cards.push(HomeCard::Trial);
+    if onboarding.trial_days > 0 {
+        cards.push(HomeCard::Trial {
+            days: onboarding.trial_days,
+        });
     }
     cards
 }
@@ -512,13 +514,13 @@ mod tests {
                 phone: "Ada's iPhone".into()
             }]
         );
-        now.trial_offer = true;
+        now.trial_days = 7;
         now.steps[5].state = Done as i32;
         now.first_agent = Some(wire::FirstAgent {
             agent_id: vec![7; 16],
             device_name: "Ada's iPhone".into(),
         });
-        assert_eq!(home_cards(&now), [HomeCard::Trial]);
+        assert_eq!(home_cards(&now), [HomeCard::Trial { days: 7 }]);
         assert_eq!(
             started_from(&now, &[7; 16]).as_deref(),
             Some("Ada's iPhone")

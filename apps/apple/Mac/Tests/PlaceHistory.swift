@@ -16,6 +16,23 @@ final class PlaceHistory: XCTestCase {
         XCTAssertFalse(place.canGoBack { $0 != self.first }, "the only agent behind was deleted")
     }
 
+    /// A message begun on New Agent and left for another agent is a Back
+    /// away, as any page is.
+    func testBackAndForwardGoThroughTheNewAgentPage() {
+        var place = Place()
+        place.agent = first
+        place.goBack { _ in true }
+        XCTAssertNil(place.agent, "back on New Agent")
+        XCTAssertFalse(place.canGoBack { _ in true })
+        place.goForward { _ in true }
+        XCTAssertEqual(place.agent, first)
+        place.agent = nil
+        place.agent = second
+        place.agent = nil
+        place.goBack { $0 == self.first }
+        XCTAssertEqual(place.agent, first, "past the agent deleted, and the page on screen already")
+    }
+
     func testAnotherProfileStartsWithNoHistory() {
         var place = Place(agent: first)
         place.agent = nil

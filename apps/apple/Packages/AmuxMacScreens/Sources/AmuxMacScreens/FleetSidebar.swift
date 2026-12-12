@@ -20,16 +20,34 @@ struct FleetSidebar: View {
     @FocusState private var searching: Bool
     /// The bar shows the search field in place of its title.
     @State private var searchShown = false
+    @State private var height: CGFloat = 0
 
     private var fleet: FleetContent { content.fleet }
 
     var body: some View {
         VStack(spacing: 0) {
             bar
+            if order.listsNewAgent {
+                NewAgentRow(draft: content.draft, selected: place.agent == nil) {
+                    actions.newAgent()
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 2)
+            }
             if !place.settled, content.toFinish > 0 {
                 FinishSettingUp(count: content.toFinish, actions: actions)
             }
             list
+            if !place.settled, search.isEmpty, let offer = content.offer {
+                OfferCard(
+                    card: offer, pictured: height >= Self.pictured, dismiss: { actions.dismissOffer(offer) },
+                    openTrial: actions.openTrial
+                )
+                // Each makes its own entrance.
+                .id(offer)
+                .padding(8)
+                .transition(.opacity)
+            }
             if !place.settled, let settled = fleet.settled {
                 VStack(spacing: 0) {
                     Rectangle().fill(Palette.line).frame(height: 1)
@@ -41,6 +59,8 @@ struct FleetSidebar: View {
                 }
             }
         }
+        .animation(.easeOut(duration: 0.25), value: content.offer)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         // The settled agents are gone through from the list, which takes
         // the keys, so Escape leads back.
         .onChange(of: place.settled) { _, settled in
@@ -52,6 +72,10 @@ struct FleetSidebar: View {
             if finding { showSearch() }
         }
     }
+
+    /// The shortest sidebar whose offer keeps its picture: under this it
+    /// would leave the list two agents.
+    private static let pictured: CGFloat = 560
 
     private var order: SidebarOrder {
         SidebarOrder(fleet: fleet, place: place, searching: !search.isEmpty, selected: selected)
@@ -114,7 +138,6 @@ struct FleetSidebar: View {
                         withAnimation(.snappy(duration: 0.2)) { place.working.toggle() }
                     }
                 }
-                BarButton(symbol: .newAgent, help: "New agent (⌘N)") { actions.newAgent() }
             }
         }
     }
@@ -253,7 +276,7 @@ struct FleetSidebar: View {
     /// composer alone, so the next arrow goes on down the list.
     private func step(_ by: Int) -> KeyPress.Result {
         guard let next = order.step(by) else { return .ignored }
-        place.open(next, browsing: true)
+        place.open(next.agent, browsing: true)
         return .handled
     }
 
@@ -328,9 +351,73 @@ private struct PlacesToCome: View {
     }
 }
 
-/// The agents the sidebar lists, in its order. The list draws from it and
-/// the menu bar's Next Agent and Previous Agent step through it, so both
-/// go through the same rows whether or not the sidebar shows.
+/// The way to the New Agent page, over the agents: "New agent" while
+/// nothing is written there, else what is, so a message begun and left is
+/// in sight and a click away.
+struct NewAgentRow: View {
+    /// Read here, so typing on the page draws this row again and not the
+    /// window.
+    let draft: @MainActor () -> Draft?
+    let selected: Bool
+    let open: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let written = draft().flatMap(Self.line)
+        let shape = RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
+        Button(action: open) {
+            HStack(spacing: 8) {
+                Icon(.newAgent, size: 16).foregroundStyle(Palette.textSecondary)
+                Text(written ?? "New agent")
+                    .font(.ui(.row, weight: .medium))
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Text(written == nil ? "⌘N" : "Draft")
+                    .font(.ui(.meta))
+                    .foregroundStyle(Palette.textTertiary)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 34)
+            .background(shape.fill(selected ? Palette.selection : (hovering ? Palette.hover : .clear)))
+            .overlay(shape.strokeBorder(selected ? Palette.selectionRing : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("New agent (⌘N)")
+        .accessibilityLabel(written.map { "New agent, draft: \($0)" } ?? "New agent")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// What is written on one line, its attachments by their names; nil
+    /// while nothing is.
+    static func line(_ draft: Draft) -> String? {
+        guard !draft.isBlank else { return nil }
+        let words = draft.parts.map { part in
+            switch part {
+            case .text(let words): String(words.prefix(200))
+            case .attachment(.text(let name, _)): name
+            case .attachment(let attachment): attachment.blob?.name ?? ""
+            }
+        }
+        return words.joined().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+}
+
+/// Where a step through the sidebar lands: the New Agent page, or an agent.
+public enum SidebarStop: Equatable, Sendable {
+    case newAgent
+    case agent(AgentKey)
+
+    public var agent: AgentKey? {
+        if case .agent(let agent) = self { agent } else { nil }
+    }
+}
+
+/// The agents the sidebar lists, in its order, under the New Agent page's
+/// row. The list draws from it and the menu bar's Next Agent and Previous
+/// Agent step through it, so both go through the same rows whether or not
+/// the sidebar shows.
 public struct SidebarOrder {
     let fleet: FleetContent
     let place: Place
@@ -345,6 +432,10 @@ public struct SidebarOrder {
         self.searching = searching
         self.selected = selected
     }
+
+    /// Whether the New Agent page's row stands over the list: not over the
+    /// settled agents, nor over what a search finds.
+    var listsNewAgent: Bool { !place.settled && !searching }
 
     /// The heads, in order: the runtime lists a family by its head alone.
     var rows: [FleetRow] {
@@ -371,13 +462,14 @@ public struct SidebarOrder {
 
     private func atWork(_ row: FleetRow) -> Bool { !searching && row.atWork }
 
-    /// The agent `by` rows on from the lit one, held at the ends; with
-    /// none lit, the first going down and the last going up.
-    public func step(_ by: Int) -> AgentKey? {
-        let keys = rows.map(\.card.agent)
-        guard !keys.isEmpty else { return nil }
-        let at = selected.flatMap { keys.firstIndex(of: $0) }
-        return keys[at.map { min(max($0 + by, 0), keys.count - 1) } ?? (by > 0 ? 0 : keys.count - 1)]
+    /// The row `by` on from the lit one, held at the ends; with none lit,
+    /// the first going down and the last going up.
+    public func step(_ by: Int) -> SidebarStop? {
+        let stops = (listsNewAgent ? [.newAgent] : []) + rows.map { SidebarStop.agent($0.card.agent) }
+        guard !stops.isEmpty else { return nil }
+        let lit = place.agent == nil ? .newAgent : selected.map(SidebarStop.agent)
+        let at = lit.flatMap(stops.firstIndex)
+        return stops[at.map { min(max($0 + by, 0), stops.count - 1) } ?? (by > 0 ? 0 : stops.count - 1)]
     }
 }
 
@@ -385,9 +477,10 @@ public struct SidebarOrder {
 /// binding reads what it held before the key, so of two changes made
 /// through it in a row the second undoes the first.
 extension Place {
-    /// Opens `agent` from the list: with the arrow keys (`browsing`), which
-    /// stay there, or by choosing it, its composer taking the keys.
-    mutating func open(_ agent: AgentKey, browsing: Bool) {
+    /// Opens `agent`, or the New Agent page for none, from the list: with
+    /// the arrow keys (`browsing`), which stay there, or by choosing it, its
+    /// composer taking the keys.
+    public mutating func open(_ agent: AgentKey?, browsing: Bool) {
         self.browsing = browsing
         self.agent = agent
     }

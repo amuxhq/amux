@@ -15,6 +15,9 @@ phone away, and you can pick it up again from anything you've paired.
 should work on. The agent runs on your Mac or Linux machine, not on the phone; the phone
 is just where you're steering it from.
 
+**From the Mac app.** Press **⌘N**, check the folder above the message, write
+what the agent should work on and press **Return**.
+
 **From the terminal.** Run `amux` and press **n** (or choose
 **+ New Agent**). Type what the agent should work on and press **Enter**: the
 agent's chat opens right away with your message in it, while the agent starts.

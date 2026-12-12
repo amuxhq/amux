@@ -21,15 +21,17 @@ final class MacNewAgent: NewAgentSurface {
         self.stores = stores
     }
 
-    var hosts: [HostView] { [stores.hosts.local].compactMap { $0 } + stores.hosts.hosts }
-    var machine: [UInt8]? { model.machine?.bytes }
-    func point(at host: [UInt8]) {
-        if let id = HostId(bytes: host) { stores.point(at: id) }
+    var places: [DevicePlaces] {
+        ([stores.hosts.local].compactMap { $0 } + stores.hosts.hosts).filter(\.runsAgents).map { host in
+            let folders = host.id.flatMap { model.folders[$0] } ?? NewAgentStore.Folders()
+            return DevicePlaces(
+                host: host, listing: Self.listing(folders.listing), repositories: folders.repositories,
+                recent: folders.recent, history: folders.history)
+        }
     }
-    func reached(_ online: Bool) { model.machineReached(online) }
 
-    var listing: ListingState {
-        switch model.listing {
+    private static func listing(_ listing: NewAgentStore.Listing) -> ListingState {
+        switch listing {
         case .none: .none
         case .asking: .asking
         case .ready: .ready
@@ -37,31 +39,17 @@ final class MacNewAgent: NewAgentSurface {
         }
     }
 
-    var repositories: [Directory] { model.repositories }
-    var recent: [Directory] { model.recent }
-    var history: [Directory] { model.history }
-    func isPinned(_ path: String) -> Bool { model.isPinned(path) }
-    func pin(_ directory: Directory, _ on: Bool) { stores.pin(directory, on) }
-    func remove(_ directory: Directory) { stores.remove(directory) }
-    var likely: [Directory] { model.likely }
+    var machine: [UInt8]? { model.machine?.bytes }
     var directory: String { model.directory }
-    func choose(directory: String) { model.choose(directory: directory) }
-
-    var query: String {
-        get { model.query }
-        set {
-            model.query = newValue
-            stores.searchDirectories()
-        }
+    func choose(directory: String, on host: [UInt8]) {
+        if let id = HostId(bytes: host) { stores.point(at: id) }
+        model.choose(directory: directory)
     }
-
-    var searching: Bool { model.searching }
-    var found: [Directory] { model.found }
-
-    var typed: String {
-        get { model.typed }
-        set { model.typed = newValue }
+    func reached(_ online: Bool) { model.machineReached(online) }
+    func pin(_ directory: Directory, _ on: Bool, on host: [UInt8]) {
+        stores.pin(directory, on, at: HostId(bytes: host))
     }
+    func remove(_ directory: Directory, on host: [UInt8]) { stores.remove(directory, at: HostId(bytes: host)) }
 
     var agents: [HostProvider] { model.agents }
     var provider: String? { model.provider }
@@ -85,11 +73,6 @@ final class MacNewAgent: NewAgentSurface {
         set { model.newWorktree = newValue }
     }
 
-    var name: String {
-        get { model.name }
-        set { model.choose(name: newValue) }
-    }
-
     /// The first message, which goes with the agent when it starts.
     var message = Draft(parts: []) {
         // Said until the person writes on, not until the files taken along
@@ -101,10 +84,33 @@ final class MacNewAgent: NewAgentSurface {
     @ObservationIgnored private(set) var files: [[UInt8]: Data] = [:]
     private(set) var refusal: String?
 
-    /// Takes back the first message a refused start was sent with.
-    func bringBack(_ asked: NewAgent) {
-        if let first = asked.first { message = first }
+    /// The page as it stands, its message and files with it; nil while
+    /// nothing is written.
+    var written: NewAgent? {
+        guard !message.isBlank, var written = model.written else { return nil }
+        written.first = message
+        written.files = (message.attachments ?? []).compactMap { attachment in
+            guard let blob = attachment.blob, let bytes = files[blob.hash] else { return nil }
+            return HeldFile(hash: blob.hash, bytes: bytes)
+        }
+        return written
+    }
+
+    /// Puts back a page kept from before the app last quit.
+    func bringBack(_ written: NewAgent) {
+        stores.restore(written)
+        take(back: written)
+    }
+
+    /// Puts back a start its host refused, saying why.
+    func bringBack(_ refused: RefusedStart) {
+        stores.bringBack(refused)
+        take(back: refused.asked)
+    }
+
+    private func take(back asked: NewAgent) {
         files = Dictionary(asked.files.map { ($0.hash, $0.bytes) }, uniquingKeysWith: { $1 })
+        message = asked.first ?? Draft(parts: [])
     }
 
     /// Whether the agent takes the file at all is known only once it runs;
@@ -123,10 +129,18 @@ final class MacNewAgent: NewAgentSurface {
     func pastesAsAttachment(_ words: String) -> Bool { Bridge.pastesAsAttachment(words) }
     func bytes(of blob: BlobRef) -> Data? { files[blob.hash] }
 
-    var starting: Bool { model.starting }
+    /// Asked for again: its field takes the keys.
+    func summon() { summoned += 1 }
+    private(set) var summoned = 0
+
     var failure: String? { model.failure }
     var ready: Bool { model.ready }
+    /// Starts the agent and leaves the page empty for the next one.
     func start() {
-        if let agent = stores.startAgent(first: message, files: files) { sent(agent) }
+        guard let agent = stores.startAgent(first: message, files: files) else { return }
+        message = Draft(parts: [])
+        files = [:]
+        model.next()
+        sent(agent)
     }
 }

@@ -2401,7 +2401,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         "home with the first agent selected, saying where it was started from",
     )?;
     journey.frame(&again, "started-from")?;
-    if home.contains("Try it from") {
+    if home.contains("Start one from") {
         return Err(format!("a laptop was taken for a phone:\n{home}"));
     }
     let done = journey.request(

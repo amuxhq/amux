@@ -40,6 +40,8 @@ public struct MainContent {
     public var thisMac: HostView?
     /// How many setting-up steps the window offers to finish.
     public var toFinish: UInt32
+    /// What home offers next, at the foot of the agent list.
+    public var offer: HomeCard?
     /// The provider accounts, and what the agents used.
     public var usage: UsagePage
     public var problem: String?
@@ -53,18 +55,22 @@ public struct MainContent {
     /// The head of the family an agent the sidebar does not list is in:
     /// the row that stands for it.
     public var head: @MainActor (AgentKey) -> AgentKey?
+    /// The message on the New Agent page, asked for by the row that says
+    /// what waits there.
+    public var draft: @MainActor () -> Draft?
     /// The open agent's branch, changes, relatives and actions, for the
     /// bars around its chat.
     public var opened: OpenAgentBar?
 
     public init(
         profiles: [ProfileView], profile: String? = nil, fleet: FleetContent = FleetContent(),
-        hosts: [HostView] = [], thisMac: HostView? = nil, toFinish: UInt32 = 0,
+        hosts: [HostView] = [], thisMac: HostView? = nil, toFinish: UInt32 = 0, offer: HomeCard? = nil,
         usage: UsagePage = UsagePage(), problem: String? = nil,
         note: String? = nil, signingIn: Bool = false, signInCode: String? = nil,
         updateReady: Bool = false,
         member: @escaping @MainActor (AgentKey) -> FleetRow? = { _ in nil },
-        head: @escaping @MainActor (AgentKey) -> AgentKey? = { _ in nil }, opened: OpenAgentBar? = nil
+        head: @escaping @MainActor (AgentKey) -> AgentKey? = { _ in nil },
+        draft: @escaping @MainActor () -> Draft? = { nil }, opened: OpenAgentBar? = nil
     ) {
         self.profiles = profiles
         self.profile = profile ?? profiles.first?.id
@@ -72,6 +78,7 @@ public struct MainContent {
         self.hosts = hosts
         self.thisMac = thisMac
         self.toFinish = toFinish
+        self.offer = offer
         self.usage = usage
         self.problem = problem
         self.note = note
@@ -80,6 +87,7 @@ public struct MainContent {
         self.updateReady = updateReady
         self.member = member
         self.head = head
+        self.draft = draft
         self.opened = opened
     }
 
@@ -105,6 +113,9 @@ public struct MainActions {
     public var signOut: @MainActor () -> Void
     public var finishSettingUp: @MainActor () -> Void
     public var dismissFinishing: @MainActor () -> Void
+    public var dismissOffer: @MainActor (HomeCard) -> Void
+    /// Opens the account's page that starts the trial.
+    public var openTrial: @MainActor () -> Void
     public var restartToUpdate: @MainActor () -> Void
     public var newAgent: @MainActor () -> Void
     /// Narrows the fleet to the rows that say these words.
@@ -135,6 +146,8 @@ public struct MainActions {
         signOut: @escaping @MainActor () -> Void = {},
         finishSettingUp: @escaping @MainActor () -> Void = {},
         dismissFinishing: @escaping @MainActor () -> Void = {},
+        dismissOffer: @escaping @MainActor (HomeCard) -> Void = { _ in },
+        openTrial: @escaping @MainActor () -> Void = {},
         restartToUpdate: @escaping @MainActor () -> Void = {},
         newAgent: @escaping @MainActor () -> Void = {},
         search: @escaping @MainActor (String) -> Void = { _ in },
@@ -154,6 +167,8 @@ public struct MainActions {
         self.signOut = signOut
         self.finishSettingUp = finishSettingUp
         self.dismissFinishing = dismissFinishing
+        self.dismissOffer = dismissOffer
+        self.openTrial = openTrial
         self.restartToUpdate = restartToUpdate
         self.newAgent = newAgent
         self.search = search
@@ -478,7 +493,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
         }
     }
 
-    /// Back and forward through the agents opened.
+    /// Back and forward through the agents opened and the New Agent page.
     private var history: some View {
         HStack(spacing: 6) {
             BarButton(symbol: .arrowLeft, help: "Back (⌘[)", disabled: !place.canGoBack(where: exists)) {

@@ -3,9 +3,10 @@ import Foundation
 /// When the app restarts into an update it has staged: once it has been
 /// behind other apps, or behind a locked screen, for a while without being
 /// touched, so the window never goes and comes back under someone reading
-/// it. The draft in each composer is kept by amux, and the new app opens on
-/// the chat this one had open, so all a restart lets go of is what was half
-/// typed elsewhere, after the person had moved on.
+/// it. The draft in each composer is kept by amux and the New Agent page's
+/// by the app, and the new app opens on the chat this one had open, so all
+/// a restart lets go of is what was half typed elsewhere, after the person
+/// had moved on.
 public struct IdleRestart: Sendable {
     /// How long behind and untouched before a restart.
     public static let idle: Duration = .seconds(10 * 60)

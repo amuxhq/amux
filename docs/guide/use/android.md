@@ -81,7 +81,9 @@ effort and permission. Turn on
 repository, so it can work without touching your checkout. The device says
 which agents are signed in there, and the app tells you before you start one
 that isn't. You can write the agent's first message at the top of the page and
-attach photos or files to it; it's sent as soon as the agent is running.
+attach photos or files to it; it's sent as soon as the agent is running. If
+you leave before starting the agent, the message is still there when you come
+back.
 
 ## Chats
 

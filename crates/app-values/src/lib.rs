@@ -1253,7 +1253,14 @@ impl From<&OnboardingState> for wire::Onboarding {
                 agent_id: first.agent_id.clone(),
                 device_name: first.device_name.clone(),
             }),
-            trial_offer: state.cards.contains(&ui_view::HomeCard::Trial),
+            trial_days: state
+                .cards
+                .iter()
+                .find_map(|card| match card {
+                    ui_view::HomeCard::Trial { days } => Some(*days),
+                    ui_view::HomeCard::TryFromPhone { .. } => None,
+                })
+                .unwrap_or(0),
             recent_chats: state
                 .recent_chats
                 .iter()

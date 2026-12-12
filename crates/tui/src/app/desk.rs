@@ -401,7 +401,7 @@ impl App {
             ui_view::HomeCard::TryFromPhone { .. } => {
                 Answer::Done(wire::OnboardingStepId::FirstAgent as i32)
             }
-            ui_view::HomeCard::Trial => Answer::DismissTrialOffer(wire::Empty {}),
+            ui_view::HomeCard::Trial { .. } => Answer::DismissTrialOffer(wire::Empty {}),
         };
         self.setup_effects(vec![SetupEffect::Answer(answer)]);
     }

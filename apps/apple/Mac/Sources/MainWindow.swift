@@ -24,7 +24,11 @@ struct AppWindow: View {
                 SetupHost(setup: setup, content: content)
             } else {
                 MainScreen(content: main, place: $model.place, actions: actions) {
-                    detail
+                    // Only as an agent starts does one screen give way to
+                    // another in view: the page it was written on fades
+                    // over its chat.
+                    ZStack { detail }
+                        .animation(sending ? .easeOut(duration: 0.22) : nil, value: model.place.agent)
                 } inspector: {
                     tools
                 }
@@ -47,6 +51,9 @@ struct AppWindow: View {
             }
         }
     }
+
+    /// The chat open is of the agent the New Agent page just started.
+    private var sending: Bool { model.place.agent != nil && model.place.agent == model.justSent }
 
     /// A settle that cuts work short or cannot be undone, asked about first.
     private var settling: Binding<Bool> {
@@ -106,11 +113,7 @@ struct AppWindow: View {
 
     @ViewBuilder private var newAgentPage: some View {
         if let starting = model.starting {
-            NewAgentPage(
-                surface: starting, cards: model.cards, dismissCard: { model.dismiss($0) },
-                openTrial: { model.openTrial() })
-        } else {
-            Color.clear.onAppear { model.prepareNewAgent() }
+            NewAgentPage(surface: starting).transition(.opacity)
         }
     }
 
@@ -209,10 +212,10 @@ struct AppWindow: View {
                 sections: stores?.fleet.sections ?? [], loaded: stores?.fleet.loaded ?? false,
                 now: stores?.fleet.orderedAt ?? Date()),
             hosts: stores?.hosts.hosts ?? [], thisMac: stores?.hosts.local,
-            toFinish: model.setup?.toFinish ?? 0, usage: model.usage, problem: model.problem, note: model.note,
+            toFinish: model.setup?.toFinish ?? 0, offer: model.offer, usage: model.usage, problem: model.problem, note: model.note,
             signingIn: model.signingIn, signInCode: model.signInCode?.userCode,
             updateReady: model.update != nil,
-            member: { model.member($0) }, head: { model.head(of: $0) },
+            member: { model.member($0) }, head: { model.head(of: $0) }, draft: { model.starting?.message },
             opened: opened)
     }
 
@@ -234,6 +237,8 @@ struct AppWindow: View {
             signOut: { Task { await model.signOut() } },
             finishSettingUp: { model.setup?.finishSettingUp() },
             dismissFinishing: { model.setup?.dismissFinishing() },
+            dismissOffer: { model.dismiss($0) },
+            openTrial: { model.openTrial() },
             restartToUpdate: { model.restartToUpdate() },
             newAgent: { model.newAgent() },
             search: { model.stores?.filterFleet(FleetFilter(words: $0, only: nil)) },

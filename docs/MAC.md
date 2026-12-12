@@ -123,7 +123,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   left, so it and the ring always agree.
 - **The agents sidebar** lists threads of work and which of them need the
   person. Its bar is search (Edit ▸ Find, ⌘F, which brings the sidebar
-  back and switches to Agents first) with New Agent (⌘N) beside it; then a
+  back and switches to Agents first); under it, fixed over the list, the way
+  to the New Agent page (⌘N), which reads "New agent" while nothing is
+  written there and otherwise the message begun, marked Draft; then a
   card for each family's head in the runtime's order (pinned, needing the
   person, the rest), with no section headings: the order says it, pinned
   cards carry a pin, and the ones that need the person say so. The agents
@@ -145,7 +147,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   says what goes in the phone's words (`DeleteWords`, from the runtime's
   delete warning), with a spinner while the host is checking. The agents
   at work are left out of the list, since work going on is not news until
-  it stops: "2 working" beside New Agent, in the rows' own word, brings
+  it stops: "Working 2" beside the search, in the rows' own word, brings
   them back in their places, lit while they show. The agent open in the
   centre, a pinned agent, one with a member waiting on the person, and
   anything a search finds stay in the list.
@@ -158,7 +160,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   arrow keys move the selection, opening each agent while the keys stay
   with the list, so the chat they open leaves its composer alone; Go ▸
   Next Agent and Previous Agent (⌥⌘↓, ⌥⌘↑) step through the same rows from
-  anywhere, the sidebar shown or not.
+  anywhere, the sidebar shown or not. New Agent is the first of them, and a
+  place Back and Forward go through as they do chats.
 - **The devices sidebar** lists this Mac, then the machines the profile
   trusts in the runtime's order (nearest route first, then away, then
   offline, by name within each), each as a card with its kind's tile, its name and how this Mac
@@ -170,37 +173,45 @@ panel, repository tiles, rows, tabs, chips, cards).
   machine's page ends with Unpair <name>…, which unpairs it after a
   confirmation; a card's right-click menu copies its address and unpairs
   it too.
-- **New Agent** is the empty centre, not a sheet: "What should we build
-  in **amux**?", naming the chosen folder in a heavier weight so it reads
-  as the folder rather than the product, and a composer for the first
-  message, with the agent — the
-  provider's mark, model and effort — inside it beside send, opening the
-  picker.
-  Under it, a strip of chips for the host (this Mac to begin with; an
-  unreachable one cannot be picked), the folder (a popover listing the
-  host's repositories, its recent folders, then where Claude Code and
-  Codex ran, read from the host's entry and searched as typed; a pin on
-  each row under the pointer keeps it among the host's repositories or
-  lets it go, and a cross beside it takes a folder that is not one off the
-  list; Add Repository… on this Mac; and a typed path), New workspace as a switch of its own (a git worktree on a new branch today), and at the far end the
-  permission. Folders that are repositories carry their tile. As the
-  window narrows the chips give way to their icons, the folder last. The
-  page starts on the folder an agent was last started in on that host,
-  pinned or not, and the next most recent sit under the strip as one line
-  of chips, each with the same removal on a right-click. Return starts
-  the agent on the host the placeholder names with the message as its
-  first prompt, and opens its chat at once ([Starting an
-  agent](CLIENT.md#starting-an-agent)); with no
-  folder chosen yet it opens the folder popover instead. A folder dragged
-  from Finder onto the page is the folder, when the agent runs on this
-  Mac. A refusal brings the page back as it was sent and is said under the
-  composer in the host's words. Files
-  attach here as they do in a chat. There is no agent yet for them to
-  belong to, so the page holds their bytes in memory and the app stores
-  them with the agent as it starts, then sends the message, even if the
-  person has moved to another chat. If
-  one cannot be stored the message is not sent without it: it waits in the
-  new chat's composer, with the reason.
+- **New Agent** is one page per profile, always there, drawn as the chat it
+  is about to be: the composer stands where every chat has it, in the same
+  column and with the same controls, and the empty space above asks "What
+  should we build in **amux**?", naming the chosen folder in a heavier
+  weight so it reads as the folder rather than the product. There is one
+  draft at a time. What is written stays, through other chats and through
+  quitting, until it is sent.
+  Where the agent runs stands on a shelf tucked behind the composer's top
+  edge: one chip for the folder and its device ("amux on This Mac"; the
+  folder alone with a single device), since a folder only exists on a
+  device, and New workspace as a switch (a git worktree on a new branch
+  today). What stands in the way of starting, a device out of reach or a
+  refusal in the host's words, is said just above the shelf.
+  The chip opens the place picker (`PlacePicker`): a search across the top,
+  the devices down the left and folders beside them, at one fixed size. It
+  opens on the folders agents started in lately on every device in reach,
+  newest first; a device shows its own, as its repositories, its recent
+  folders, then where Claude Code and Codex ran, with Add Repository… on
+  this Mac. A search finds folders on every device, grouped by device, and
+  a path no device lists can be used as typed on each device that could
+  hold it. The folders of a device out of reach are shown but cannot be
+  picked. The arrows, Return and Escape do what the pointer does, and a pin
+  and a cross on each row under the pointer keep a folder among its device's
+  repositories or take it off the list. `PlaceIndex` works out what is
+  listed. With a single device the column of devices is left out.
+  Return starts the agent with the message as its first prompt and opens
+  its chat at once ([Starting an agent](CLIENT.md#starting-an-agent)): the
+  composer stays where it is while the shelf and the heading fade. The page is then empty for the next agent, on the same device and
+  folder with the same agent, its model, effort and permission back to their
+  defaults. With no folder chosen yet Return opens the place picker instead.
+  A folder dragged from Finder onto the page is the folder, on this Mac.
+  When the host refuses the start, the message is back on the page with why,
+  and the person with it if they were in its chat. It never takes the place
+  of something written since: it waits until that is sent or cleared.
+  Files attach here as they do in a chat. There is no agent yet for them to
+  belong to, so the page holds their bytes and the app stores them with the
+  agent as it starts, then sends the message, even if the person has moved
+  to another chat. If one cannot be stored the message is not sent without
+  it: it waits in the new chat's composer, with the reason.
 - **The chat** fills the centre down a 736-point reading column. The
   prompt is a bubble on the right; the answer is prose on the ground, not
   in a bubble. A finished turn reads answer first: the prompt, any steers,
@@ -489,7 +500,7 @@ The screens read a chat through `ChatSurface` and its review page through
 answer by reading the shared `ChatModel` and `ReviewSession` directly, so a
 view that reads one row redraws when that row moves. New Agent reads the shared
 `NewAgentStore` through `NewAgentSurface` in the same way, with what leaves
-the Mac — listing a host's directories, asking what it offers, starting the
+the Mac — listing the devices' folders, asking what it offers, starting the
 agent — sent through the `StoreBundle`. The storybook answers each of them
 with one that holds still.
 
@@ -522,11 +533,16 @@ home's business, not a step.
 | Where should agents work? | The repositories Claude Code and Codex ran in lately, each with a checkbox, and a drop zone for folders, with Choose… for the open panel. Under them, when chats started outside amux were found, "Bring in 7 recent chats", ticked: those from the last two weeks in the repositories ticked, the ten newest at most, counted again as repositories are ticked and unticked. They come in as stopped agents, each continuing a copy when written to. |
 
 Steps left skipped show as "Finish Setting Up (n)" above the agent list,
-which walks them again or, dismissed, stops offering them. New Agent offers
-what is left as cards above the composer: "Try it from <phone>" until an
-agent has been started from the phone, and "Try Pro free" once an agent has
-finished a turn on a Free account, whose See the Trial… opens the account
-service's offer page. Each card's × puts it away for good. The first agent a
+which walks them again or, dismissed, stops offering them. What is left to
+offer is a card at the foot of the agent list (`OfferCard`), one at a time, so
+it is in view whatever is open: "Start one from <phone>" until an agent has
+been started from the phone; then, once an agent has finished a turn on a
+Free account that has never subscribed, "Take your agents with you", whose Try
+Pro Free for 7 Days opens the account service's offer page. The account
+service says how long a trial the account can start. The trial takes the
+phone's place once it is offered, so leaving the phone's card alone never
+keeps it away. A picture on the card shows what it gives, and goes in a short
+window. Each card's × puts it away for good. The first agent a
 phone starts here opens with "Started from <phone>".
 
 ## Settings
@@ -712,8 +728,12 @@ the later of the last touch and the app going behind or the screen locking,
 so someone who read a chat untouched for a long while and then switched
 away still gets the full wait. Opened from
 the background, the new app opens with `open -g` and stays behind. The
-composer's draft is amux's and survives; what else was half typed, such as
-the new-agent page's message, is let go. An app that cannot replace its own bundle (run from its
+composer's draft is amux's and survives, and the app keeps the New Agent
+page's itself (`NewAgentDraft`): the message, its files and where it was to
+start, saved half a second after a change and as the app quits, in a folder
+a profile under `~/Library/Application Support/sh.amux.desktop/New Agent`,
+or beside the config `AMUX_CONFIG` names. Nothing is kept once it is sent
+or cleared. What else was half typed is let go. An app that cannot replace its own bundle (run from its
 disk image, or moved by Gatekeeper's App Translocation) does not look.
 
 A build trusts the keys compiled into its bridge. A release build trusts the

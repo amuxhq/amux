@@ -28,25 +28,34 @@ import sh.amux.core.runtime.StoreBundle
 import sh.amux.core.runtime.asNewAgentSource
 import sh.amux.features.NewAgentAction
 import sh.amux.features.NewAgentScreen
+import sh.amux.words.isBlank
 
 /**
- * The new-agent screens' stores, kept while the agents they started are
- * made: the screen goes as the person presses start, and comes back as they
- * left it, with the reason, if the agent is not made. Several starts can be
- * under way, so each refused one waits its turn, oldest first.
+ * The new-agent screens' stores the screen comes back to: ones whose agent
+ * was not made, with the reason, since the screen goes as the person presses
+ * start; and ones left with a first message written and not sent. Several
+ * starts can be under way, so each refused one waits its turn, oldest first,
+ * ahead of what was only left.
  */
 internal class NewAgentHold(val scope: CoroutineScope) {
-    private val returning = ArrayDeque<Pair<NewAgentSource?, NewAgentStore>>()
+    private val refused = ArrayDeque<Pair<NewAgentSource?, NewAgentStore>>()
+    private val left = ArrayDeque<Pair<NewAgentSource?, NewAgentStore>>()
 
-    fun keep(source: NewAgentSource?, store: NewAgentStore) {
-        returning.addLast(source to store)
+    fun keepRefused(source: NewAgentSource?, store: NewAgentStore) {
+        refused.addLast(source to store)
     }
 
-    /** The oldest store left for the screen to come back to that reads [source]. */
+    fun keepLeft(source: NewAgentSource?, store: NewAgentStore) {
+        left.addLast(source to store)
+    }
+
+    /** The store reading [source] for the screen to come back to, if one waits. */
     fun take(source: NewAgentSource?): NewAgentStore? {
-        val at = returning.indexOfFirst { it.first === source }
-        if (at < 0) return null
-        return returning.removeAt(at).second
+        for (kept in listOf(refused, left)) {
+            val at = kept.indexOfFirst { it.first === source }
+            if (at >= 0) return kept.removeAt(at).second
+        }
+        return null
     }
 }
 
@@ -89,8 +98,13 @@ internal fun NewAgentRoute(
     LaunchedEffect(store, fleet.rows) {
         store.remember(fleet.rows)
     }
+    // The screen goes as its agent is sent for, which leaves nothing unsent.
+    var sent by remember(store) { mutableStateOf(false) }
     DisposableEffect(store) {
-        onDispose { store.close() }
+        onDispose {
+            store.close()
+            if (!sent && !store.state.value.message.isBlank) hold.keepLeft(source, store)
+        }
     }
 
     val state by store.state.collectAsState()
@@ -100,11 +114,12 @@ internal fun NewAgentRoute(
     // with everything as they left it, and why.
     fun start() {
         val agent = store.start() ?: return
+        sent = true
         val chat = Route.Conversation(agent)
         var refused = false
         stores.awaitStart(agent, made = store::started) {
             refused = true
-            hold.keep(source, store)
+            hold.keepRefused(source, store)
             val shown = router.close(chat)
             if (shown || router.snapshot.topRoute == null) router.push(Route.NewAgent)
         }

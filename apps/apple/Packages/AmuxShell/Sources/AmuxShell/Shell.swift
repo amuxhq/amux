@@ -192,14 +192,6 @@ public struct Shell: View {
         self.actions = actions
     }
 
-    /// Whether a bottom sheet or card is up over the tab on screen.
-    private var coveredByASheet: Bool {
-        switch router.tab {
-        // The settings sheet's own cards cover the sheet, not a tab.
-        case .agents, .hosts, .you: false
-        }
-    }
-
     /// A tab's name and icon, the icon filled in on the tab you are on.
     private func tabLabel(_ tab: Tab) -> some View {
         Label {
@@ -209,34 +201,50 @@ public struct Shell: View {
         }
     }
 
-    public var body: some View {
-        @Bindable var router = router
+    /// The two tabs, under whatever page is pushed over them.
+    private var tabs: some View {
         // The system's tab bar, for the system's behaviour: it builds a tab
-        // when it is first reached and keeps it, and it hides under a pushed
-        // page so a conversation ends with its composer.
+        // when it is first reached and keeps it.
         TabView(selection: Binding(get: { router.beneath }, set: { router.select($0) })) {
             SwiftUI.Tab(value: Tab.agents) {
-                NavigationStack(path: $router.agentsPath) {
+                NavigationStack {
                     AgentsTab(
-                        router: self.router, accounts: accounts, stores: stores,
+                        router: router, accounts: accounts, stores: stores,
                         offerNotifications: offerNotifications, dismissed: dismissed,
                         signingIn: signIn.working, actions: actions)
-                        .barUnderSheet(coveredByASheet)
-                        .navigationDestination(for: Route.self) { page($0).toolbar(.hidden, for: .tabBar) }
                 }
             } label: {
                 tabLabel(.agents)
             }
             SwiftUI.Tab(value: Tab.hosts) {
-                NavigationStack(path: $router.hostsPath) {
-                    HostsTabRoot(router: self.router, stores: stores, actions: actions)
-                        .barUnderSheet(coveredByASheet)
-                        .navigationDestination(for: Route.self) { page($0).toolbar(.hidden, for: .tabBar) }
+                NavigationStack {
+                    HostsTabRoot(router: router, stores: stores, actions: actions)
                 }
             } label: {
                 tabLabel(.hosts)
             }
         }
+        // A button of the app's own rather than a prominent tab: the system
+        // moves the other tabs to the leading edge to make room for one.
+        .overlay {
+            if router.beneath == .agents && !stores.fleet.machines.isEmpty {
+                NewAgentButton { router.composing = true }
+            }
+        }
+        .tint(design.accentColor)
+    }
+
+    public var body: some View {
+        @Bindable var router = router
+        PageStack(
+            place: router.beneath,
+            title: router.beneath.title,
+            path: Binding(
+                get: { router.path(router.beneath) }, set: { router.setPath($0, for: router.beneath) }),
+            root: tabs.page(),
+            content: { page($0).tint(design.accentColor).page() }
+        )
+        .ignoresSafeArea()
         .surface()
         .signInQuestions(signIn, shown: asks == .tabs, answer: answer)
         // Settings are a sheet raised from the account disc rather than a
@@ -446,16 +454,6 @@ public struct Shell: View {
                 }
             }
         }
-    }
-}
-
-private extension View {
-    /// A bottom sheet or card over a tab's root takes the tab bar's place:
-    /// the bar drawn over it would cover its last row. Uncovered, the root
-    /// leaves the bar to the system rather than asking for it, since a root
-    /// that asks for the bar outranks a pushed page that hides it.
-    func barUnderSheet(_ covered: Bool) -> some View {
-        toolbar(covered ? .hidden : .automatic, for: .tabBar)
     }
 }
 

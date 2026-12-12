@@ -14,8 +14,8 @@ ask.review.2 |  | skipped | 28,659,346,43
 ask.send | Send answers |  | 28,714,346,44
 ask.reply | Reply instead |  | 28,770,124,44
 chat.more | More |  | 351,66,26,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
-chat.title | asker | asker | 76,66,174,36
+chat.header | work | live | 76,66,79,36
+chat.title | asker | asker | 76,66,79,36
  | 3 questions |  | 62,438,90,21
  | More |  | 338,427,44,44
  | Layout |  | 28,475,82,44
@@ -32,6 +32,6 @@ chat.title | asker | asker | 76,66,174,36
  | Asking |  | 46,177,47,20
  | 3 questions |  | 100,177,80,20
 BackButton | Agents |  | 16,62,44,44
- | asker, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | asker, work |  | 76,66,79,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

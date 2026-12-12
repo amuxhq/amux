@@ -1,65 +1,65 @@
 shell |  | agents | 0,62,402,778
 chat |  | quiet | 0,116,402,724
-chat.row.prompt | Read every crate's README and check their links. |  | 71,124,315,66
-chat.row.earlier-work | Earlier work | open | 16,202,370,44
-chat.row.prose | Starting with the journal and the store. | final | 16,261,370,33
-chat.prose.render |  | rendered | 16,261,370,21
-chat.row.run | Read 5 files | folded | 16,294,370,34
-chat.row.prose | Now the views every client shares. | final | 16,328,370,33
-chat.prose.render |  | rendered | 16,328,370,21
-chat.row.run | Read 5 files | folded | 16,361,370,34
-chat.row.prose | Next, the daemon and what it runs. | final | 16,395,370,33
-chat.prose.render |  | rendered | 16,395,370,21
-chat.row.run | Read 5 files | folded | 16,428,370,34
-chat.row.prose | Then the clients. | final | 16,462,370,33
-chat.prose.render |  | rendered | 16,462,370,21
-chat.row.run | Read 5 files | folded | 16,495,370,34
-chat.row.prose | The test harnesses come last. | final | 16,529,370,33
-chat.prose.render |  | rendered | 16,529,370,21
-chat.row.run | Read 5 files | folded | 16,562,370,34
-chat.row.prose | And the odds and ends. | final | 16,596,370,33
-chat.prose.render |  | rendered | 16,596,370,21
-chat.row.run | Read 5 files | folded | 16,629,370,34
-chat.row.prose | Every README is read; checking their links now. | final | 16,663,370,33
-chat.prose.render |  | rendered | 16,663,370,21
+chat.row.prompt | Read every crate's README and check their links. |  | 71,124,315,67
+chat.row.earlier-work | Earlier work | open | 16,203,370,44
+chat.row.prose | Starting with the journal and the store. | final | 16,262,370,33
+chat.prose.render |  | rendered | 16,262,370,21
+chat.row.run | Read 5 files | folded | 16,295,370,34
+chat.row.prose | Now the views every client shares. | final | 16,329,370,33
+chat.prose.render |  | rendered | 16,329,370,21
+chat.row.run | Read 5 files | folded | 16,362,370,34
+chat.row.prose | Next, the daemon and what it runs. | final | 16,396,370,33
+chat.prose.render |  | rendered | 16,396,370,21
+chat.row.run | Read 5 files | folded | 16,429,370,34
+chat.row.prose | Then the clients. | final | 16,463,370,33
+chat.prose.render |  | rendered | 16,463,370,21
+chat.row.run | Read 5 files | folded | 16,496,370,34
+chat.row.prose | The test harnesses come last. | final | 16,530,370,33
+chat.prose.render |  | rendered | 16,530,370,21
+chat.row.run | Read 5 files | folded | 16,563,370,34
+chat.row.prose | And the odds and ends. | final | 16,597,370,33
+chat.prose.render |  | rendered | 16,597,370,21
+chat.row.run | Read 5 files | folded | 16,630,370,34
+chat.row.prose | Every README is read; checking their links now. | final | 16,664,370,33
+chat.prose.render |  | rendered | 16,664,370,21
 chat.row.command | <volatile>
 chat.row.meta.volatile | <volatile>
 chat.live | <volatile>
 chat.toNewest | Go to newest | shown | 179,676,44,54
 chat.field | Queue a message |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.model | claude-fake-1 · Medium |  | 72,779,192,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.stop | Interrupt |  | 335,779,44,44
 chat.more | More |  | 351,66,26,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
-chat.title | quiet | quiet | 76,66,174,36
+chat.header | work | live | 76,66,75,36
+chat.title | quiet | quiet | 76,66,75,36
  | Go to newest |  | 179,676,44,44
  | Queue a message |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 72,779,179,44
+ | Claude, claude-fake-1 Medium |  | 72,779,192,44
  | Dictate |  | 291,779,44,44
  | Interrupt |  | 335,779,44,44
- | Read every crate's README and check their links. |  | 16,124,370,78
- | Earlier work | open | 16,202,370,44
- | Earlier work |  | 16,214,82,20
- | Read 5 files | folded | 16,294,370,34
- | Read 5 files |  | 46,294,82,20
- | Read 5 files | folded | 16,361,370,34
- | Read 5 files |  | 46,361,82,20
- | Read 5 files | folded | 16,428,370,34
- | Read 5 files |  | 46,428,82,20
- | Read 5 files | folded | 16,495,370,34
- | Read 5 files |  | 46,495,82,20
- | Read 5 files | folded | 16,562,370,34
- | Read 5 files |  | 46,562,82,20
- | Read 5 files | folded | 16,629,370,34
- | Read 5 files |  | 46,629,82,20
- | Check every README's links, scripts/check-links crates/*/README.md, <t> |  | 16,696,370,55
- | Check every README's links |  | 46,696,197,20
+ | Read every crate's README and check their links. |  | 16,124,370,79
+ | Earlier work | open | 16,203,370,44
+ | Earlier work |  | 16,215,82,20
+ | Read 5 files | folded | 16,295,370,34
+ | Read 5 files |  | 46,295,82,20
+ | Read 5 files | folded | 16,362,370,34
+ | Read 5 files |  | 46,362,82,20
+ | Read 5 files | folded | 16,429,370,34
+ | Read 5 files |  | 46,429,82,20
+ | Read 5 files | folded | 16,496,370,34
+ | Read 5 files |  | 46,496,82,20
+ | Read 5 files | folded | 16,563,370,34
+ | Read 5 files |  | 46,563,82,20
+ | Read 5 files | folded | 16,630,370,34
+ | Read 5 files |  | 46,630,82,20
+ | Check every README's links, scripts/check-links crates/*/README.md, <t> |  | 16,697,370,55
+ | Check every README's links |  | 46,697,197,20
  | <t> |  | 346,698,40,17
- | $ scripts/check-links crates/*/README.md |  | 46,719,340,18
+ | $ scripts/check-links crates/*/README.md |  | 46,720,340,18
 BackButton | Agents |  | 16,62,44,44
- | quiet, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | quiet, work |  | 76,66,75,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

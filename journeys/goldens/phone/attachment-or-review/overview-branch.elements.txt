@@ -10,20 +10,19 @@ chat.row.prose | I read the review. | final | 16,478,370,33
 chat.prose.render |  | rendered | 16,478,370,21
 chat.field | Reply |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.model | claude-fake-1 · Medium |  | 72,779,192,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
 chat.overview |  |  | 0,116,402,724
-chat.place | reviewer |  | 24,140,348,156
+chat.place | reviewer |  | 24,140,348,131
 chat.overview.branch | Branch | main | 91,254,31,17
-chat.overview.comparison |  | Uncommitted | 24,345,354,31
-chat.overview.file.deploy.sh | deploy.sh | +2 −1 | 24,386,354,19
-chat.overview.review | Review changes |  | 24,415,125,44
-chat.changes | +2 −1 | Uncommitted | 280,66,50,36
+chat.overview.file.deploy.sh | deploy.sh | +2 −1 | 24,320,354,19
+chat.overview.review | Review changes |  | 24,349,125,44
+chat.changes | +2 −1 |  | 280,66,50,36
 chat.more | More |  | 346,66,36,36
-chat.header | /p/t/a/n/d/work · desk | live | 86,66,170,36
-chat.title | reviewer | reviewer | 86,66,170,36
-chat.page.back | Back to the chat |  | 20,66,50,36
+chat.header | work | live | 80,66,102,36
+chat.title | reviewer | reviewer | 80,66,102,36
+chat.page.back | Back to the chat |  | 20,66,40,36
  | reviewer |  | 24,140,104,34
  | Device |  | 24,186,40,17
  | desk |  | 91,186,31,17
@@ -31,21 +30,15 @@ chat.page.back | Back to the chat |  | 20,66,50,36
  | /private/tmp/amux-phone-journey/net/desk/work |  | 91,211,281,34
  | Branch |  | 24,254,42,17
  | main |  | 75,238,63,49
- | Address |  | 24,279,49,17
- | reviewer/desk |  | 91,279,102,17
- | CHANGES, 1 file |  | 26,318,352,17
- | Uncommitted |  | 24,345,177,32
- | Uncommitted |  | 70,354,84,16
- | vs main |  | 201,345,177,32
- | vs main |  | 266,354,46,16
- | deploy.sh, +2, −1 |  | 24,386,354,19
- | Review changes |  | 24,426,125,21
+ | CHANGES, Since main · 1 file |  | 26,293,352,17
+ | deploy.sh, +2, −1 |  | 24,320,354,19
+ | Review changes |  | 24,360,125,21
  | Please check, Pasted text · 12 lines, against, Review · 1 comment |  | 16,124,370,295
  | Show all 12 lines |  | 94,330,99,26
  | Worked for <t> |  | 16,419,370,44
  | Worked for <t> |  | 16,431,93,20
  | Reply |  | 28,744,346,30
- | Back to the chat |  | 20,66,50,36
- | reviewer, /p/t/a/n/d/work · desk |  | 86,66,170,36
+ | Back to the chat |  | 20,66,40,36
+ | reviewer, work |  | 80,66,102,36
  | 1 file, 2 added, 1 removed |  | 292,76,34,17
  | More |  | 346,66,36,36

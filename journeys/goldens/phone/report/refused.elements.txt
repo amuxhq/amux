@@ -1,32 +1,33 @@
 shell |  | agents | 0,62,402,778
-home |  | ready | 0,198,402,593
-home.subtitle |  | Nothing needs you | 16,166,370,24
-home.callout.notifications | Get notified |  | 16,202,326,60
-home.callout.notifications.dismiss | Dismiss |  | 342,202,44,60
-home.row.<desk-work> | desk-work, Idle, desk, /private/tmp/amux-phone-journey/net/desk/work, <age> | idle | 16,270,370,89
-home.row.<desk-work>.age.volatile | <volatile>
-home.row.<desk-work>.second |  |  | 16,327,347,20
-home.newAgent | New Agent |  | 351,66,26,36
-home.accounts | Switch account | ada | 20,66,36,36
 report.screen |  | failed | 0,62,402,778
 report.frame |  | 0 marked | 80,116,242,526
 report.refusal | Not sent | amux.sh could not take this report | 16,687,301,20
 report.note | What went wrong? | The desk's agent is listed twice. | 16,721,370,88
 report.cancel | Cancel |  | 20,66,40,36
 report.send | Retry |  | 351,66,26,36
+home |  | ready | 0,198,402,593
+home.subtitle |  | Nothing needs you | 16,166,370,24
+home.callout.notifications | Get notified |  | 16,202,326,60
+home.callout.notifications.dismiss | Dismiss |  | 342,202,44,60
+home.row.<desk-work> | desk-work, Idle, work, <age> | idle | 16,270,370,82
+home.row.<desk-work>.age.volatile | <volatile>
+home.usage | Usage |  | 340,66,46,36
+home.accounts | Switch account | ada | 20,66,36,36
+home.newAgent | New Agent |  | 319,791,62,62
  | Drag a box around anything wrong. Each box takes a note. |  | 16,656,344,17
  | Not sent: amux.sh could not take this report |  | 16,687,301,20
  | Includes this screen and amux’s own logs, never your conversations. |  | 16,824,319,34
  | Cancel |  | 20,66,40,36
  | Report a Problem |  | 130,73,141,23
  | Retry |  | 351,66,26,36
+ | New Agent |  | 319,791,62,62
  | Get notified, When an agent needs you, Turn On |  | 16,202,326,60
  | Dismiss |  | 342,202,44,60
- | desk-work, Idle, desk, /private/tmp/amux-phone-journey/net/desk/work, <age> |  | 0,270,402,89
+ | desk-work, Idle, work, <age> |  | 0,270,402,82
  | Agents |  | 16,126,118,44
  | Nothing needs you |  | 16,170,129,20
  | Switch account | ada | 20,66,36,36
- | New Agent |  | 351,66,26,36
+ | Usage |  | 340,66,46,36
  | All |  | 16,198,123,36
  | All |  | 69,207,17,18
  | Needs you |  | 139,198,123,36

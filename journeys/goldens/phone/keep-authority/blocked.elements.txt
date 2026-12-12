@@ -12,7 +12,7 @@ chat.row.prose | Only this account reaches me. | final | 16,381,370,33
 chat.prose.render |  | rendered | 16,381,370,21
 chat.field | This phone is signed out · your draft is kept | Still there? | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.model | claude-fake-1 · Medium |  | 72,779,192,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
 chat.more | More |  | 351,66,26,36
@@ -20,7 +20,7 @@ chat.header | desk · this phone is signed out | detached | 76,66,227,36
 chat.title | guarded | guarded | 76,66,227,36
  | This phone is signed out · your draft is kept | Still there? | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 72,779,179,44
+ | Claude, claude-fake-1 Medium |  | 72,779,192,44
  | Dictate |  | 291,779,44,44
  | Send |  | 335,779,44,44 (disabled)
  | hello |  | 16,124,370,53

@@ -15,12 +15,12 @@ chat.queued.1.sendNow | Send Now |  | 304,670,40,44
 chat.queued.1.withdraw | Withdraw |  | 344,670,40,44
 chat.field | Queue a message |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.model | claude-fake-1 · Medium |  | 72,779,192,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.stop | Interrupt |  | 335,779,44,44
 chat.more | More |  | 351,66,26,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
-chat.title | worker | worker | 76,66,174,36
+chat.header | work | live | 76,66,90,36
+chat.title | worker | worker | 76,66,90,36
  | Also log the peak. |  | 58,612,130,21
  | queued |  | 58,634,45,17
  | Send Now |  | 304,610,40,44
@@ -31,15 +31,15 @@ chat.title | worker | worker | 76,66,174,36
  | Withdraw |  | 344,670,40,44
  | Queue a message |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 72,779,179,44
+ | Claude, claude-fake-1 Medium |  | 72,779,192,44
  | Dictate |  | 291,779,44,44
  | Interrupt |  | 335,779,44,44
  | Run the soak. |  | 16,124,370,53
  | Soak, scripts/soak --for <t>, <t> |  | 16,210,370,55
  | Soak |  | 46,210,36,20
- | <t> |  | 370,212,16,17
+ | <t> |  | 366,212,20,17
  | $ scripts/soak --for <t> |  | 46,233,340,18
 BackButton | Agents |  | 16,62,44,44
- | worker, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | worker, work |  | 76,66,90,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

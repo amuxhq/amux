@@ -9,8 +9,8 @@ ask.choice.1 | Always allow Bash In this project, from now on |  | 28,698,346,60
 ask.choice.0 | Allow |  | 28,770,169,44
 ask.deny | Deny… |  | 205,770,169,44
 chat.more | More |  | 351,66,26,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
-chat.title | decision-claude | decision-claude | 76,66,174,36
+chat.header | work | live | 76,66,159,36
+chat.title | decision-claude | decision-claude | 76,66,159,36
  | Wants to run a command |  | 62,608,190,21
  | More |  | 338,597,44,44
  | deploy --check |  | 26,640,348,51
@@ -22,6 +22,6 @@ chat.title | decision-claude | decision-claude | 76,66,174,36
  | Wants to run |  | 46,177,88,20
  | deploy --check |  | 141,178,110,18
 BackButton | Agents |  | 16,62,44,44
- | decision-claude, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | decision-claude, work |  | 76,66,159,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

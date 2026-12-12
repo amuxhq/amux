@@ -233,36 +233,30 @@ public struct AgentsHome: View {
                     accountMenu
                 }
             }
-            // Once a machine is paired: before then nothing has limits or
-            // activity to tell.
-            if scope == .fleet && !model.machines.isEmpty {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { actions(.openUsage) } label: { UsageGlyph(ring: usage?.ring) }
-                        .accessibilityLabel(UsageWords.glyph(usage))
-                        .identified("home.usage", label: UsageWords.glyph(usage))
-                }
-                // Bare: the ring is a reading first, and on glass of its own
-                // it stands as tall as the account and New Agent.
-                .sharedBackgroundVisibility(.hidden)
-            }
             if scope == .fleet && atWork > 0 && !filtering {
                 ToolbarItem(placement: .topBarTrailing) {
                     workingToggle
                 }
             }
-            if scope == .fleet && offersNewAgent {
+            // Once a machine is paired: before then nothing has limits or
+            // activity to tell.
+            if scope == .fleet && !model.machines.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { actions(.newAgent) } label: { Icon(.plus, fixed: true).foregroundStyle(design.onAccent.color) }
-                        .buttonStyle(.glassProminent)
-                        .tint(design.accent.color)
-                        .accessibilityLabel("New Agent")
-                        .identified("home.newAgent", label: "New Agent")
+                    Button { actions(.openUsage) } label: { UsageGlyph(ring: usage?.ring) }
+                        .accessibilityLabel(UsageWords.glyph(usage))
+                        .identified("home.usage", label: UsageWords.glyph(usage))
                 }
+                // Bare: the ring is a reading first, and on glass of its own
+                // it stands as tall as the account.
+                .sharedBackgroundVisibility(.hidden)
             }
         }
         .onAppear {
             covered = nil
-            actions(.refresh)
+            // The fleet alone. Settled is pushed under a large title, and a
+            // list redrawn as its page arrives leaves the title collapsed;
+            // the clock below brings its ages up to date.
+            if scope == .fleet { actions(.refresh) }
         }
         .onDisappear { covered = store.still() }
         // Signing in is offered once a machine has stood out of reach for a

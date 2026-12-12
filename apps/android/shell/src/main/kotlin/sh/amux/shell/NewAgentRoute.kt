@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import sh.amux.core.runtime.RuntimeFailure
 import sh.amux.core.runtime.Bridge
 import sh.amux.features.AttachChoice
 import androidx.compose.runtime.DisposableEffect
@@ -29,22 +30,23 @@ import sh.amux.features.NewAgentAction
 import sh.amux.features.NewAgentScreen
 
 /**
- * The new-agent screen's store, kept while the agent it started is made:
- * the screen goes as the person presses start, and comes back as they
- * left it, with the reason, if the agent is not made.
+ * The new-agent screens' stores, kept while the agents they started are
+ * made: the screen goes as the person presses start, and comes back as they
+ * left it, with the reason, if the agent is not made. Several starts can be
+ * under way, so each refused one waits its turn, oldest first.
  */
 internal class NewAgentHold(val scope: CoroutineScope) {
-    private var returning: Pair<NewAgentSource?, NewAgentStore>? = null
+    private val returning = ArrayDeque<Pair<NewAgentSource?, NewAgentStore>>()
 
     fun keep(source: NewAgentSource?, store: NewAgentStore) {
-        returning = source to store
+        returning.addLast(source to store)
     }
 
-    /** The store left for the screen to come back to, if it reads [source]. */
+    /** The oldest store left for the screen to come back to that reads [source]. */
     fun take(source: NewAgentSource?): NewAgentStore? {
-        val kept = returning
-        returning = null
-        return kept?.takeIf { it.first === source }?.second
+        val at = returning.indexOfFirst { it.first === source }
+        if (at < 0) return null
+        return returning.removeAt(at).second
     }
 }
 
@@ -99,13 +101,26 @@ internal fun NewAgentRoute(
     fun start() {
         val agent = store.start() ?: return
         val chat = Route.Conversation(agent)
+        var refused = false
         stores.awaitStart(agent, made = store::started) {
+            refused = true
             hold.keep(source, store)
             val shown = router.close(chat)
             if (shown || router.snapshot.topRoute == null) router.push(Route.NewAgent)
         }
-        router.pop()
-        router.push(chat)
+        // Its chat is opened before the route shows, so the route draws the
+        // first message from its first frame rather than an empty page.
+        hold.scope.launch {
+            val lease = try {
+                stores.acquireChat(agent)
+            } catch (_: RuntimeFailure) {
+                null
+            }
+            // A refusal that came first already brought the person back
+            // here, and one who went elsewhere meanwhile stays there.
+            if (!refused && router.close(Route.NewAgent)) router.push(chat)
+            lease?.release()
+        }
     }
 
     val context = LocalContext.current

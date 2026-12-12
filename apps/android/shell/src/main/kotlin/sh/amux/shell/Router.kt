@@ -115,10 +115,20 @@ class Router(
         return true
     }
 
-    /** Pops [route] only if it is currently on top of the active stack. */
+    /**
+     * Takes [route] away: popped when it is on top of the active stack, and
+     * true; otherwise taken out from under the pages above it, wherever it
+     * is, so going back never lands on it, and false.
+     */
     fun close(route: Route): Boolean {
-        if (_state.value.topRoute != route) return false
-        return pop()
+        if (_state.value.topRoute == route) return pop()
+        val before = _state.value
+        if (route !in before.agentsStack && route !in before.hostsStack) return false
+        _state.update { state ->
+            state.copy(agentsStack = state.agentsStack - route, hostsStack = state.hostsStack - route)
+        }
+        listener?.onRouteLeft(route)
+        return false
     }
 
     /** Clears the active tab's back stack. */

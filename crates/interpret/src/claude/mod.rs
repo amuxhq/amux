@@ -644,12 +644,10 @@ impl State {
     /// what it is about. Claude's own interactive interface does this by
     /// itself.
     fn ask_title(&mut self, emit: &mut Emit, prompt: &str) {
-        let prompt = prompt.trim();
-        if self.title_asked
-            || !self.shared.wants_title()
-            || prompt.is_empty()
-            || prompt.starts_with('/')
-        {
+        let Some(prompt) = crate::shared::titled_by(prompt) else {
+            return;
+        };
+        if self.title_asked || !self.shared.wants_title() {
             return;
         }
         self.title_asked = true;

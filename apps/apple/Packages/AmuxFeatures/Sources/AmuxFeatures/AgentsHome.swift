@@ -1250,20 +1250,28 @@ struct AgentRowView: View {
 
     /// The status the age gives way to, else the age.
     @ViewBuilder private func status(_ face: FleetCardFace) -> some View {
-        if let status = face.status {
-            HStack(spacing: 3) {
-                if let mark = status.mark {
-                    Icon(Self.symbol(mark), size: 13)
+        if let status = face.status, let mark = status.mark {
+            // A state that needs something is drawn, not said, as on the
+            // Mac: the icon names it, the colour says how urgent, and the
+            // third line says the rest.
+            Icon(Self.symbol(mark), size: 14)
+                .foregroundStyle(color(status.tone))
+                .frame(width: 22, height: 22)
+                .background {
+                    if mark == .needsYou { Circle().fill(color(status.tone).opacity(0.14)) }
                 }
-                Text(verbatim: status.text(at: now))
-                    .monospacedDigit()
-            }
-            .designFont(.caption, design)
-            .foregroundStyle(color(status.tone))
-            .lineLimit(1)
-            .fixedSize()
-            // A count moves with the clock: a compared screenshot masks it.
-            .reported("home.row.\(row.id).status.volatile")
+                .padding(.vertical, -3)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
+                .accessibilityLabel(status.word)
+        } else if let status = face.status {
+            Text(verbatim: status.text(at: now))
+                .monospacedDigit()
+                .designFont(.caption, design)
+                .foregroundStyle(color(status.tone))
+                .lineLimit(1)
+                .fixedSize()
+                // A count moves with the clock: a compared screenshot masks it.
+                .reported("home.row.\(row.id).status.volatile")
         } else {
             Text(verbatim: row.age(at: now))
                 .designFont(.caption, design)

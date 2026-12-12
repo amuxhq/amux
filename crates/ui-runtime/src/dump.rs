@@ -39,6 +39,9 @@ impl Structure for FleetMsg {
                 format!("HoldClose {} listing {listing}", hex(&agent.agent))
             }
             FleetMsg::DropClose(key) => format!("DropClose {}", hex(&key.agent)),
+            FleetMsg::StandIn(entry) => format!("StandIn {}", agent(entry)),
+            FleetMsg::StandInMade(key) => format!("StandInMade {}", hex(&key.agent)),
+            FleetMsg::DropStandIn(key) => format!("DropStandIn {}", hex(&key.agent)),
         }
     }
 }

@@ -151,7 +151,7 @@ private struct Footer: View {
 
     /// An agent its host is still making has no name yet.
     private var name: String {
-        let named = row?.name ?? chat.frame?.name ?? ""
+        let named = row?.card.name ?? chat.frame?.name ?? ""
         return named.isEmpty ? "agent" : named
     }
 

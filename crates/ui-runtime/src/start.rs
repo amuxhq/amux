@@ -143,7 +143,11 @@ impl Fleet {
             host: host.to_vec(),
             agent: request.agent_id.clone(),
         };
-        let agent = asked(host, &request);
+        let mut agent = asked(host, &request);
+        // Listed from the press, it sorts as an agent that started now.
+        let now_ms = inner.clock().now_ms();
+        agent.created_at_ms = now_ms;
+        agent.status_mut().phase_since_ms = now_ms;
         let drawn = (!first.is_blank())
             .then(|| inputs::prompt(agent.kind(), &first.text, first.attachments.clone()))
             .flatten()
@@ -180,7 +184,7 @@ impl Fleet {
 }
 
 /// The agent as the create asks for it, standing in for its row until the
-/// fleet lists it: what a chat draws of it meanwhile.
+/// fleet lists it: the row home lists and the chat draws meanwhile.
 fn asked(host: &[u8], request: &CreateAgentRequest) -> Agent {
     let mut agent = Agent {
         agent_id: request.agent_id.clone(),
@@ -230,7 +234,10 @@ impl Starting {
             .create(request)
             .await;
         let agent = match made {
-            Ok(agent) => agent,
+            Ok(agent) => {
+                self.fleet.made_start(&self.key);
+                agent
+            }
             Err(error) => {
                 let unsent = self.fleet.drafts().failed(&self.key, error.uncertain());
                 let (sent, files) = self.session.refuse(error.clone(), &first.input_id);

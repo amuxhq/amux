@@ -95,6 +95,7 @@ import sh.amux.uiview.Repository
 import sh.amux.uiview.SecondLine
 import sh.amux.uiview.SectionKind
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import sh.amux.words.FleetCardFace
@@ -894,26 +895,38 @@ private fun AgentListRow(
                     }
                 }
                 val status = face.status
-                if (status != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                val mark = status?.mark
+                if (status != null && mark != null) {
+                    // A state that needs something is drawn, not said, as on
+                    // the Mac: the icon names it, the colour says how urgent,
+                    // and the third line says the rest.
+                    val tone = toneColor(status.tone)
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .then(
+                                if (mark == FleetCardFace.Mark.NeedsYou) {
+                                    Modifier.background(tone.copy(alpha = 0.14f), CircleShape)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        status.mark?.let { mark ->
-                            Icon(
-                                icon = statusIcon(mark),
-                                contentDescription = null,
-                                tint = toneColor(status.tone),
-                                modifier = Modifier.size(12.dp),
-                            )
-                        }
-                        Text(
-                            text = status.text(now),
-                            style = typography.caption.copy(fontFeatureSettings = "tnum"),
-                            color = toneColor(status.tone),
-                            maxLines = 1,
+                        Icon(
+                            icon = statusIcon(mark),
+                            contentDescription = status.word,
+                            tint = tone,
+                            modifier = Modifier.size(14.dp),
                         )
                     }
+                } else if (status != null) {
+                    Text(
+                        text = status.text(now),
+                        style = typography.caption.copy(fontFeatureSettings = "tnum"),
+                        color = toneColor(status.tone),
+                        maxLines = 1,
+                    )
                 } else {
                     Text(
                         text = age,

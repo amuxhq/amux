@@ -39,7 +39,10 @@ data class FleetCardFace(
     /** Its provider's id and name, for the mark: none for a provider's subagent, which its parent names. */
     val provider: Pair<String, String>?,
 ) {
-    /** The glyph a status carries, which each client draws in its own icons. */
+    /**
+     * The glyph a status carries, which each client draws alone, in its own
+     * icons, with the status's word kept for the screen reader.
+     */
     enum class Mark { NeedsYou, Failed, Offline }
 
     /** What a run of words is coloured as. */

@@ -356,9 +356,18 @@ impl Inner {
     pub(crate) fn hold_starting(&self, key: AgentKey, session: Arc<Session>) {
         self.adopt(key.clone(), &session);
         self.drafts.hold(&key);
+        let agent = session.state().agent().clone();
         let slot = Slot::new();
         let _ = slot.session.set(session);
         self.sessions().insert(key, slot);
+        self.apply(FleetMsg::StandIn(Box::new(agent)));
+    }
+
+    /// The host made a starting agent: its stand-in stays until the
+    /// inventory lists the agent, but a relisting that leaves it out now
+    /// says it is gone.
+    pub(crate) fn made_start(&self, key: &AgentKey) {
+        self.apply(FleetMsg::StandInMade(key.clone()));
     }
 
     /// Whether a chat has `session` on `key`, on screen or parked: a parked
@@ -389,6 +398,7 @@ impl Inner {
     /// and a chat still showing it reads it as ended.
     pub(crate) fn forget_start(&self, key: &AgentKey) {
         self.sessions().remove(key);
+        self.apply(FleetMsg::DropStandIn(key.clone()));
     }
 
     /// Each agent's composer draft, a new agent's held until its start is
@@ -405,13 +415,14 @@ impl Inner {
             .filter_map(|(key, slot)| Some((key.clone(), slot.session.get()?.clone())))
             .collect();
         for (key, session) in held {
-            let (entry, host) = {
+            let (entry, listed, host) = {
                 let model = self.model();
                 let entry = model.state.agent(&key).cloned();
-                let host = entry
-                    .as_ref()
-                    .and_then(|entry| model.state.host(&entry.host_id).cloned());
-                (entry, host)
+                let listed = model.state.listed(&key).is_some();
+                // By the key, so a new agent's chat names its host from the
+                // press rather than once the agent is listed.
+                let host = model.state.host(&key.host).cloned();
+                (entry, listed, host)
             };
             let (same_entry, same_host) = {
                 let state = session.state();
@@ -420,7 +431,6 @@ impl Inner {
                     host.as_ref().is_none_or(|host| state.host() == Some(host)),
                 )
             };
-            let listed = entry.is_some();
             if !same_entry && let Some(entry) = entry {
                 session.set_entry(entry);
             }

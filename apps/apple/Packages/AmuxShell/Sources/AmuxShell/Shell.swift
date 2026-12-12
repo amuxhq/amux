@@ -646,7 +646,10 @@ private struct ChatPage: View {
     let agent: AgentKey
     let router: Router
     let stores: StoreBundle
+    /// A chat the stores already hold, as a new agent's is from the press,
+    /// is drawn from the page's first frame rather than after a placeholder.
     @State private var model: ChatModel?
+    @State private var opened = false
     @State private var failure: String?
     /// The composer's field, where what is picked goes in at the caret.
     @State private var field = DraftFieldHandle()
@@ -718,8 +721,16 @@ private struct ChatPage: View {
         .onDisappear { speech.stop() }
     }
 
+    init(agent: AgentKey, router: Router, stores: StoreBundle) {
+        self.agent = agent
+        self.router = router
+        self.stores = stores
+        _model = State(initialValue: stores.heldChat(agent))
+    }
+
     private func open() {
-        guard model == nil else { return }
+        guard !opened else { return }
+        opened = true
         listed = stores.fleet.row(agent) != nil
         do {
             model = try stores.chat(agent)

@@ -431,6 +431,26 @@ public enum NativeText {
             .replacingOccurrences(of: lineSeparator, with: "\n")
     }
 
+    /// Drawn text as it was written, its look kept: what a rich copy puts
+    /// on the pasteboard beside the words.
+    public static func asWritten(_ drawn: NSAttributedString) -> NSAttributedString {
+        let string = drawn.string as NSString
+        guard drawn.string.contains(joiner) || drawn.string.contains(lineSeparator)
+            || drawn.string.contains(breakable)
+        else { return drawn }
+        let out = NSMutableAttributedString(attributedString: drawn)
+        var at = string.length - 1
+        while at >= 0 {
+            switch string.character(at: at) {
+            case 0x2060, 0x200B: out.deleteCharacters(in: NSRange(location: at, length: 1))
+            case 0x2028: out.replaceCharacters(in: NSRange(location: at, length: 1), with: "\n")
+            default: break
+            }
+            at -= 1
+        }
+        return out
+    }
+
     /// `text` without the joiners that hold code spans together, for a
     /// table's cell too narrow for its longest span: the span may break
     /// where the text engine would, and after a `.` or a `:` too, which it

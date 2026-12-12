@@ -1724,7 +1724,9 @@ impl Home {
                             format!("Start one from {phone}: open amux there and tap +")
                         }
                         Some(ui_view::HomeCard::Trial { days }) => {
-                            format!("Try Pro free for {days} days: your agents on your phone, on any network")
+                            format!(
+                                "Try Pro free for {days} days: your agents on your phone, on any network"
+                            )
                         }
                         None => String::new(),
                     };

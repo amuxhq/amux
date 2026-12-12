@@ -2135,12 +2135,18 @@ async fn home_offers_a_trial_only_to_an_account_that_never_had_pro() {
     .await
     .unwrap();
 
-    net.set_tier("ada", net_harness::TierDecl::Pro).await.unwrap();
+    net.set_tier("ada", net_harness::TierDecl::Pro)
+        .await
+        .unwrap();
     assert_eq!(trial(&net).await, 0, "Pro already");
-    net.set_tier("ada", net_harness::TierDecl::Free).await.unwrap();
+    net.set_tier("ada", net_harness::TierDecl::Free)
+        .await
+        .unwrap();
     until("the desk to be Free again", || async {
         let now = tier(&net, "desk");
-        (now == Some(node::Tier::Free)).then_some(()).ok_or(format!("{now:?}"))
+        (now == Some(node::Tier::Free))
+            .then_some(())
+            .ok_or(format!("{now:?}"))
     })
     .await
     .unwrap();

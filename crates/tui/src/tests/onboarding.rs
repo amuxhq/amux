@@ -1380,7 +1380,9 @@ fn home_cards_try_it_from_the_phone_and_offer_the_trial() {
     );
     assert_eq!(
         home.key(&fleet, key(KeyCode::Char('x'))),
-        [FleetEffect::DismissCard(ui_view::HomeCard::Trial { days: 7 })]
+        [FleetEffect::DismissCard(ui_view::HomeCard::Trial {
+            days: 7
+        })]
     );
     let text = drawn(&mut home);
     assert!(!text.contains("Try Pro free for 7 days"), "{text}");

@@ -1,5 +1,5 @@
 shell |  | hosts | 0,62,402,778
-home |  | signed-out | 0,252,402,539
+home |  | signed-out | 0,198,402,593
 hosts |  | 1 reachable | 0,198,402,593
 hosts.row.<desk> | desk, macOS, connected, local | local | 16,204,370,68
 hosts.subtitle |  | 1 reachable | 16,166,370,24

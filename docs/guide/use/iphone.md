@@ -33,7 +33,7 @@ many there are; tap it to list them too, and tap it again to hide them. The
 app remembers your choice. Pinned agents, the one you have open, ones with
 a subagent that needs you, and search results always show.
 
-The ring at the top shows how much of your Claude, Codex or Antigravity limits
+The ring at the top right shows how much of your Claude, Codex or Antigravity limits
 is left. Tap it to open [Usage](usage.md).
 
 Cards above the list offer things to do, such as pairing a device it found
@@ -49,7 +49,7 @@ that can't reopen its conversation is the exception: settling it ends the
 conversation for good, so amux asks first, and a settled one takes no more
 messages (see [Other agents](other-agents.md)).
 
-Tap **+** to start an agent. Pick the device and the folder (your repositories
+Tap **+** at the bottom right to start an agent. Pick the device and the folder (your repositories
 come first, then folders your agents used lately, then ones you used with Claude
 Code or Codex, or type a path). Tap the pin beside a folder to keep it among that
 device's repositories, or tap it again to take it out. To clear a folder you no

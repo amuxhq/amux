@@ -1,5 +1,4 @@
 shell |  | agents | 0,62,402,778
-settled |  | signed-out | 0,174,402,666
 chat |  | helper | 0,116,402,724
 chat.row.prompt | Say hello. |  | 287,124,99,41
 chat.row.turn-line |  |  | 16,177,370,44

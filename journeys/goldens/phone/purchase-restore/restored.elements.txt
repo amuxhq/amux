@@ -1,5 +1,4 @@
 shell |  | agents | 0,62,402,778
-home |  | ready | 0,174,402,617
 paywall |  | entitled by App Store | 0,116,402,724
 paywall.title |  | Reach your agents anywhere | 16,124,225,68
 paywall.explanation |  | Pro relays connections when your phone and device aren’t on the same network. Devices on the same network connect without it. | 16,198,370,63

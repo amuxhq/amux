@@ -1,35 +1,35 @@
 shell |  | agents | 0,62,402,778
-home |  | signed-out | 0,252,402,539
-home.row.<tour> | tour, Working, Lint the store crate, work, <age> | working | 16,324,370,89
+home |  | signed-out | 0,198,402,593
+home.row.<tour> | tour, Working, Lint the store crate, work, <age> | working | 16,270,370,89
 home.row.<tour>.status.volatile | <volatile>
-home.row.<tour>.second |  |  | 16,381,129,20
-home.callout.notifications | Get notified |  | 16,256,326,60
-home.callout.notifications.dismiss | Dismiss |  | 342,256,44,60
-home.row.<quiet> | quiet, Idle, Every README is read; checking their links now., work, <age> | idle | 16,413,370,89
+home.row.<tour>.second |  |  | 16,327,129,20
+home.callout.notifications | Get notified |  | 16,202,326,60
+home.callout.notifications.dismiss | Dismiss |  | 342,202,44,60
+home.row.<quiet> | quiet, Idle, Every README is read; checking their links now., work, <age> | idle | 16,359,370,89
 home.row.<quiet>.age.volatile | <volatile>
-home.row.<quiet>.second |  |  | 16,470,330,20
+home.row.<quiet>.second |  |  | 16,416,330,20
 home.subtitle |  | Nothing needs you | 16,166,370,24
-home.newAgent | New Agent |  | 351,66,26,36
+home.usage | Usage |  | 340,66,46,36
 home.accounts | Switch account |  | 25,66,26,36
-home.usage | Usage |  | 72,66,46,36
-home.working | Hide agents at work | shown | 221,66,105,36
- | Get notified, When an agent needs you, Turn On |  | 16,256,326,60
- | Dismiss |  | 342,256,44,60
- | tour, Working, Lint the store crate, work, <age> |  | 0,324,402,89
- | quiet, Idle, Every README is read; checking their links now., work, <age> |  | 0,413,402,89
+home.working | Hide agents at work | shown | 219,66,105,36
+home.newAgent | New Agent |  | 319,791,62,62
+ | New Agent |  | 319,791,62,62
+ | Get notified, When an agent needs you, Turn On |  | 16,202,326,60
+ | Dismiss |  | 342,202,44,60
+ | tour, Working, Lint the store crate, work, <age> |  | 0,270,402,89
+ | quiet, Idle, Every README is read; checking their links now., work, <age> |  | 0,359,402,89
  | Agents |  | 16,126,118,44
  | Nothing needs you |  | 16,170,129,20
  | Switch account |  | 25,66,26,36
- | Usage |  | 72,66,46,36
- | Hide agents at work |  | 221,66,105,36
- | New Agent |  | 351,66,26,36
- | Search |  | 56,210,55,20
- | All |  | 16,252,123,36
- | All |  | 69,261,17,18
- | Needs you |  | 139,252,123,36
- | Needs you |  | 164,261,73,18
- | Working |  | 262,252,124,36
- | Working |  | 296,261,57,18
+ | Hide agents at work |  | 219,66,105,36
+ | Usage |  | 340,66,46,36
+ | All |  | 16,198,123,36
+ | All |  | 69,207,17,18
+ | Needs you |  | 139,198,123,36
+ | Needs you |  | 164,207,73,18
+ | Working |  | 262,198,124,36
+ | Working |  | 296,207,57,18
+ | Search |  | 16,198,370,0
  | Agents |  | 111,795,94,54
  | Agents |  | 140,830,35,12
  | Devices |  | 197,795,94,54

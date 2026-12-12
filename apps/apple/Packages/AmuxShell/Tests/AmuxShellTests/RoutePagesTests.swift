@@ -18,9 +18,8 @@ final class RoutePagesTests: XCTestCase {
     private func every() -> [Route] {
         let agent = AgentKey(host: machine, agent: UUID())
         // Subscribing is pushed from Agents here: pushed from Settings it
-        // opens inside its sheet, a presentation of its own whose elements
-        // never reach the root this test reads. The page is the same either
-        // way.
+        // opens inside its sheet, which this test does not raise. The page
+        // is the same either way.
         let routes: [Route] = [
             .conversation(agent), .changes(agent), .terminal(agent), .file(agent, FileLink(path: "src/a.rs")),
             .browser(agent, .link(URL(string: "http://localhost:5173/")!)), .host(machine),
@@ -38,25 +37,24 @@ final class RoutePagesTests: XCTestCase {
     func testEveryPushableRouteOpensABuiltPage() async throws {
         for route in every() {
             let router = Router()
-            var drawn: [IdentifiedElement] = []
+            let surfaces = SurfaceElements()
+            func drawn() -> Set<String> { Set(surfaces.stacked.joined().map(\.identifier)) }
             let shell = Shell(
                 router: router, accounts: AccountRegistry(), stores: StoreBundle(account: AccountId("pages")),
                 signIn: SignInStore(), paywall: PaywallStore(), deletion: DeletionStore()
             ) { _ in }
             let root = shell
                 .reportingIdentifiedElements()
-                .onPreferenceChange(IdentifiedElements.self) { elements in
-                    MainActor.assumeIsolated { drawn = elements }
-                }
+                .environment(\.surfaceElements, surfaces)
             let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
             window.rootViewController = UIHostingController(rootView: root)
             window.isHidden = false
             router.select(route.tab)
             try await Task.sleep(for: .milliseconds(300))
-            let before = Set(drawn.map(\.identifier))
+            let before = drawn()
             router.open(route)
             try await Task.sleep(for: .milliseconds(800))
-            let opened = Set(drawn.map(\.identifier)).subtracting(before)
+            let opened = drawn().subtracting(before)
             XCTAssertFalse(
                 opened.contains { $0.hasPrefix("page.") },
                 "\(route.name) opened a placeholder page: \(opened.sorted())")

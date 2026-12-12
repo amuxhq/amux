@@ -18,14 +18,14 @@ you.report | Report a Problem |  | 16,1731,370,117
 you.dump | Export Diagnostics |  | 16,1848,370,117
 you.help.caption |  |  | 16,1974,365,113
 you.close | Close |  | 342,82,40,36
+ | New Agent |  | 319,791,62,62
  | Get notified, When an agent needs you, Turn On |  | 16,229,326,86
  | Dismiss |  | 342,242,44,60
  | decision-claude, Idle, The deploy check passed., work, <age> |  | 0,323,402,200
  | Agents |  | 16,124,176,66
  | Nothing needs you |  | 16,194,154,24
  | Switch account |  | 21,66,33,36
- | Usage |  | 72,66,46,36
- | New Agent |  | 351,66,26,36
+ | Usage |  | 340,66,46,36
  | All |  | 16,225,123,36
  | All |  | 69,234,17,18
  | Needs you |  | 139,225,123,36

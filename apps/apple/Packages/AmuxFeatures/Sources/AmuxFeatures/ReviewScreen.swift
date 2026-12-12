@@ -495,8 +495,9 @@ public struct ReviewScreen: View {
     }
 }
 
-/// Isolated toolbar file-picker menu that observes `visibleFile.path` so
-/// scrolling past file heads never re-evaluates `ReviewScreen.body`.
+/// Isolated toolbar file-picker menu that builds its `UIMenu` lazily on open
+/// via `UIDeferredMenuElement.uncached`, so scrolling past file heads never
+/// re-evaluates SwiftUI or allocates `UIAction`s while the menu is closed.
 private struct ReviewFilesMenu: View {
     let heads: [ReviewFileHead]
     let visibleFile: IOSReviewVisibleFile
@@ -504,14 +505,16 @@ private struct ReviewFilesMenu: View {
     let jump: (String) -> Void
 
     var body: some View {
-        let reading = visibleFile.path ?? heads.first?.path
         MenuButton(
             name: String(localized: "Files"), identifier: "review.files",
-            items: heads.map { head in
-                MenuItem(
-                    title: head.path, subtitle: ReviewWords.fileSummary(head),
-                    chosen: head.path == reading
-                ) { jump(head.path) }
+            deferredItems: {
+                let reading = visibleFile.path ?? heads.first?.path
+                return heads.map { head in
+                    MenuItem(
+                        title: head.path, subtitle: ReviewWords.fileSummary(head),
+                        chosen: head.path == reading
+                    ) { jump(head.path) }
+                }
             }
         ) {
             Icon(.list, size: 22)

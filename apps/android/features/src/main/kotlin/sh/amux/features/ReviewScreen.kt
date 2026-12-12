@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -282,7 +283,7 @@ fun ReviewScreen(
                 ReviewTopBar(
                     header = header,
                     heads = sections.heads,
-                    reading = reading,
+                    reading = { reading },
                     scrolled = scrolled,
                     onBack = { onAction(ReviewAction.Back) },
                     onGoTo = { path -> goToFile(path) },
@@ -420,7 +421,7 @@ fun ReviewScreen(
 private fun ReviewTopBar(
     header: ReviewHeader?,
     heads: List<ReviewFileHead>,
-    reading: String?,
+    reading: () -> String?,
     scrolled: Boolean,
     onBack: () -> Unit,
     onGoTo: (String) -> Unit,
@@ -482,38 +483,44 @@ private fun ReviewTopBar(
                     onDismissRequest = { filesOpen = false },
                     containerColor = colors.raised,
                 ) {
-                    heads.forEach { head ->
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(
-                                        text = head.path,
-                                        style = AmuxTheme.typography.body,
-                                        color = colors.ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.StartEllipsis,
+                    if (filesOpen) {
+                        val current = reading()
+                        if (heads.size <= 12) {
+                            heads.forEach { head ->
+                                ReviewFileMenuItem(
+                                    head = head,
+                                    selected = head.path == current,
+                                    onClick = {
+                                        filesOpen = false
+                                        onGoTo(head.path)
+                                    },
+                                )
+                            }
+                        } else {
+                            val initialIndex = remember(heads, current) {
+                                current?.let { path -> heads.indexOfFirst { it.path == path }.takeIf { it >= 0 } } ?: 0
+                            }
+                            val menuListState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+                            LazyColumn(
+                                state = menuListState,
+                                modifier = Modifier
+                                    .width(280.dp)
+                                    .height(420.dp)
+                                    .testTag(ReviewTags.FILES_MENU),
+                            ) {
+                                items(count = heads.size, key = { heads[it].path }) { i ->
+                                    val head = heads[i]
+                                    ReviewFileMenuItem(
+                                        head = head,
+                                        selected = head.path == current,
+                                        onClick = {
+                                            filesOpen = false
+                                            onGoTo(head.path)
+                                        },
                                     )
-                                    val summary = fileSummary(head)
-                                    if (summary.isNotEmpty()) {
-                                        Text(
-                                            text = summary,
-                                            style = AmuxTheme.typography.caption,
-                                            color = colors.inkMuted,
-                                        )
-                                    }
                                 }
-                            },
-                            trailingIcon = if (head.path == reading) {
-                                { AmuxCheckMark() }
-                            } else {
-                                null
-                            },
-                            onClick = {
-                                filesOpen = false
-                                onGoTo(head.path)
-                            },
-                            modifier = Modifier.testTag(ReviewTags.filesItem(head.path)),
-                        )
+                            }
+                        }
                     }
                 }
             }
@@ -567,6 +574,43 @@ private fun ReviewTopBar(
             }
         }
     }
+}
+
+@Composable
+private fun ReviewFileMenuItem(
+    head: ReviewFileHead,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = AmuxTheme.colors
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(
+                    text = head.path,
+                    style = AmuxTheme.typography.body,
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.StartEllipsis,
+                )
+                val summary = remember(head) { fileSummary(head) }
+                if (summary.isNotEmpty()) {
+                    Text(
+                        text = summary,
+                        style = AmuxTheme.typography.caption,
+                        color = colors.inkMuted,
+                    )
+                }
+            }
+        },
+        trailingIcon = if (selected) {
+            { AmuxCheckMark() }
+        } else {
+            null
+        },
+        onClick = onClick,
+        modifier = Modifier.testTag(ReviewTags.filesItem(head.path)),
+    )
 }
 
 @Composable

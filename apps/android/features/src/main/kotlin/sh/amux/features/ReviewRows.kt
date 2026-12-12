@@ -93,6 +93,7 @@ object ReviewTags {
     const val BACK: String = "review.back"
     const val SUMMARY: String = "review.summary"
     const val FILES: String = "review.files"
+    const val FILES_MENU: String = "review.files.menu"
     const val MORE: String = "review.more"
     const val REFRESH: String = "review.refresh"
     const val DISCARD: String = "review.discard"

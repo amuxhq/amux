@@ -164,6 +164,36 @@ final class ReviewPerfTests: XCTestCase {
         record("selection tap/extend (20x)", "frame time", selTimes, "ms")
         record("selection tap/extend (20x)", "hitches (>50ms)", [Double(selHitches)], "count")
 
+        // 6. Files menu open + pick file jump (5x across the 120-file diff).
+        let filesButton = try XCTUnwrap(
+            Self.findControl(identifier: "review.files", in: window),
+            "could not locate review.files menu button")
+        let targetIndices = [60, 114, 12, 90, 0]
+        var fileJumpTimes: [Double] = []
+        var menuOpenTimes: [Double] = []
+        var previousOffset = scroll.contentOffset.y
+        for idx in targetIndices {
+            let path = String(format: "crates/module_%02d/src/file_%03d.rs", idx / 6, idx)
+            let tOpen = CACurrentMediaTime()
+            let actions = Self.resolveMenuActions(from: filesButton)
+            menuOpenTimes.append((CACurrentMediaTime() - tOpen) * 1000)
+
+            let action = try XCTUnwrap(
+                actions.first(where: { $0.title == path }),
+                "missing menu item for \(path) (got \(actions.count) items)")
+            let tJump = CACurrentMediaTime()
+            action.performWithSender(nil, target: nil)
+            Self.flushFrame(window)
+            fileJumpTimes.append((CACurrentMediaTime() - tJump) * 1000)
+            let nextOffset = scroll.contentOffset.y
+            XCTAssertNotEqual(nextOffset, previousOffset, "expected scroll offset to jump for \(path)")
+            previousOffset = nextOffset
+        }
+        let fileJumpHitches = fileJumpTimes.filter { $0 > 50.0 }.count
+        record("files menu resolve (5x)", "build time", menuOpenTimes, "ms")
+        record("file selector jump (5x)", "frame time", fileJumpTimes, "ms")
+        record("file selector jump (5x)", "hitches (>50ms)", [Double(fileJumpHitches)], "count")
+
         // Render Markdown report.
         var md = """
         ### iOS Review UI Benchmark (`AmuxFeaturesTests` / Simulator)
@@ -217,6 +247,28 @@ final class ReviewPerfTests: XCTestCase {
         }
         walk(root)
         return found.max(by: { $0.contentSize.height < $1.contentSize.height })
+    }
+
+    private static func findControl(identifier: String, in root: UIView) -> UIButton? {
+        if let btn = root as? UIButton, btn.accessibilityIdentifier == identifier {
+            return btn
+        }
+        for sub in root.subviews {
+            if let found = findControl(identifier: identifier, in: sub) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    /// Resolves a `UIButton`'s menu actions, supporting both eager `UIAction`
+    /// children and lazy `UIDeferredMenuElement` providers.
+    private static func resolveMenuActions(from button: UIButton) -> [UIAction] {
+        if let provider = button as? MenuPresentingButton, let elements = provider.resolveMenuElements?() {
+            return elements.compactMap { $0 as? UIAction }
+        }
+        guard let menu = button.menu else { return [] }
+        return menu.children.compactMap { $0 as? UIAction }
     }
 
     // MARK: - Deterministic 120-File Workload

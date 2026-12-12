@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -200,6 +202,30 @@ class ReviewPerfTest {
         record("selection tap/extend (20x)", "recompose + layout", selTimes, "ms")
         record("selection tap/extend (20x)", "total work", listOf(selTimes.sum()), "ms")
         record("selection tap/extend (20x)", "hitches (>50ms)", listOf(selTimes.count { it > 50.0 }.toDouble()), "count")
+
+        // 7. Files menu open + pick file jump (5x across the 120-file diff).
+        val targetIndices = listOf(60, 114, 12, 90, 0)
+        val menuOpenTimes = mutableListOf<Double>()
+        val fileJumpTimes = mutableListOf<Double>()
+        for (idx in targetIndices) {
+            val path = "crates/module_%02d/src/file_%03d.rs".format(idx / 6, idx)
+            val tOpen = System.nanoTime()
+            composeRule.onNodeWithTag(ReviewTags.FILES).performClick()
+            composeRule.waitForIdle()
+            menuOpenTimes += (System.nanoTime() - tOpen) / 1_000_000.0
+
+            composeRule.onNodeWithTag(ReviewTags.FILES_MENU).performScrollToIndex(idx)
+            composeRule.waitForIdle()
+
+            val tJump = System.nanoTime()
+            composeRule.onNodeWithTag(ReviewTags.filesItem(path)).performClick()
+            composeRule.waitForIdle()
+            fileJumpTimes += (System.nanoTime() - tJump) / 1_000_000.0
+        }
+        record("files menu open (5x)", "compose + layout", menuOpenTimes, "ms")
+        record("files menu open (5x)", "hitches (>50ms)", listOf(menuOpenTimes.count { it > 50.0 }.toDouble()), "count")
+        record("file selector jump (5x)", "dismiss + jump", fileJumpTimes, "ms")
+        record("file selector jump (5x)", "hitches (>50ms)", listOf(fileJumpTimes.count { it > 50.0 }.toDouble()), "count")
 
         // Render Markdown report.
         val sb = StringBuilder()

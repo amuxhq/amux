@@ -72,6 +72,12 @@ has **q**, **Space** and the arrows instead.
 Tap anywhere in the command you're typing to put the cursor there. Pinch to
 change the text size, and drag to scroll.
 
+## Change the text size
+
+On the Mac, press ⌘+ or ⌘- in a terminal, and ⌘0 for the usual size. On a
+phone, pinch. The size applies to every terminal on that device and is
+remembered; your other devices keep their own.
+
 ## Send output to your agent
 
 Each command has a small mark beside it, red if it failed. Right-click the

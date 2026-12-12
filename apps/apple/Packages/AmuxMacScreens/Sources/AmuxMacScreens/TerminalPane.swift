@@ -19,7 +19,7 @@ public struct TerminalPane: View {
     @State private var size: (cols: Int, rows: Int)?
     /// What this pane opened last, to leave it by.
     @State private var opening: Int?
-    @State private var fontSize = TerminalZoom.usual
+    @AppStorage(TerminalZoom.key) private var fontSize = TerminalZoom.usual
     @State private var renaming: String?
     @State private var name = ""
     /// A terminal to end whose command would stop with it, asked about.
@@ -46,7 +46,6 @@ public struct TerminalPane: View {
         }
         .onDisappear { if let opening { surface.leaveTerminal(opening) } }
         .onChange(of: header?.finished) { _, finished in if finished == true { close() } }
-        .onChange(of: header?.id) { _, id in fontSize = TerminalZoom.size(id) }
         .alert("End Terminal?", isPresented: endingShown, presenting: ending) { item in
             Button("Cancel", role: .cancel) { ending = nil }
             Button("End", role: .destructive) {
@@ -77,9 +76,9 @@ public struct TerminalPane: View {
     private var grid: some View {
         TerminalGrid(
             surface: surface, screen: surface.terminal, revision: surface.terminal?.revision ?? 0,
-            fontSize: fontSize, dark: scheme == .dark, focus: focus, focused: { focus = false },
+            fontSize: CGFloat(fontSize), dark: scheme == .dark, focus: focus, focused: { focus = false },
             sized: { cols, rows in sized(cols, rows) },
-            another: { open(nil, new: true) }, zoom: { fontSize = TerminalZoom.stepped(fontSize, $0, for: header?.id) }, openLink: openLink
+            another: { open(nil, new: true) }, zoom: { fontSize = TerminalZoom.stepped(fontSize, $0) }, openLink: openLink
         )
         .opacity(header?.connected == false ? 0.45 : 1)
         .overlay { if surface.terminal == nil { coming } }

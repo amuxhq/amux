@@ -1,5 +1,6 @@
 package sh.amux.shell
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -109,7 +110,11 @@ internal fun TerminalRoute(
         }
     }
 
+    // One size for every terminal on this phone, kept across launches.
+    val prefs = remember(context) { context.getSharedPreferences(TERMINAL_PREFS, Context.MODE_PRIVATE) }
+
     TerminalScreen(
+        textScale = remember(prefs) { prefs.getFloat(TEXT_SCALE, 1f) },
         state = TerminalScreenState(
             header = state.header,
             lines = state.lines,
@@ -179,6 +184,7 @@ internal fun TerminalRoute(
                         }
                     }
                 },
+                onTextScale = { prefs.edit().putFloat(TEXT_SCALE, it).apply() },
                 onTryAgain = { if (session != null) open(showing, false) else opens += 1 },
                 clipboard = { ShellPlatform.clipboardText(context) },
             )
@@ -187,3 +193,6 @@ internal fun TerminalRoute(
 }
 
 private fun TerminalLink.file(): FileLink = FileLink(path = target, line = line, lastLine = null)
+
+private const val TERMINAL_PREFS = "terminal"
+private const val TEXT_SCALE = "text-scale"

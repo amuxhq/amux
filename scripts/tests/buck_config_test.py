@@ -1,7 +1,8 @@
 """When a Mac's tree calls the build host out of reach (scripts/buck-config.py):
-only after it misses twice in a row, and never while `just premerge` has
-decided for it. A listener stands in for the build host's NativeLink, and a
-directory of the test's own for the answer the trees share."""
+only after it misses twice in a row, or for half a minute while NativeLink
+runs in front of it, and never while `just premerge` has decided for it. A
+listener stands in for the build host's NativeLink, and a directory of the
+test's own for the answer the trees share."""
 
 import importlib.util
 import os
@@ -28,14 +29,20 @@ class AnswersTest(unittest.TestCase):
     def setUp(self):
         cache = tempfile.TemporaryDirectory(prefix="buck-config-")
         self.addCleanup(cache.cleanup)
-        patch = mock.patch.object(buck_config, "REACHABLE", Path(cache.name) / "reachable")
-        patch.start()
-        self.addCleanup(patch.stop)
-        # The pause between the two tries, not waited for here.
+        self.serving = Path(cache.name) / "serving"
+        # The pauses between tries are not waited for: they move a clock of
+        # the test's own.
         self.sleeps = []
-        patch = mock.patch.object(buck_config.time, "sleep", self.sleeps.append)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for target, name, value in [
+            (buck_config, "REACHABLE", Path(cache.name) / "reachable"),
+            (buck_config, "SERVING", self.serving),
+            (buck_config, "workers_address_is_ours", lambda: True),
+            (buck_config.time, "sleep", self.sleeps.append),
+            (buck_config.time, "monotonic", lambda: sum(self.sleeps)),
+        ]:
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def listener(self) -> str:
         remote = socket.socket()
@@ -76,6 +83,33 @@ class AnswersTest(unittest.TestCase):
         self.assertFalse(buck_config.answers(self.closed_port()))
         self.assertEqual(self.sleeps, [1])
         self.assertEqual(buck_config.REACHABLE.read_text().split()[1], "no")
+
+    def test_a_remote_in_use_may_drop_out_for_some_seconds(self):
+        self.serving.write_text("remote\n")
+        url = self.listener()
+        real = buck_config.connects
+        back = lambda *address: sum(self.sleeps) >= 20 and real(*address)
+        with mock.patch.object(buck_config, "connects", back):
+            self.assertTrue(buck_config.answers(url))
+        self.assertEqual(sum(self.sleeps), 20)
+        self.assertEqual(buck_config.REACHABLE.read_text().split()[1], "yes")
+
+    def test_so_may_the_tailnet(self):
+        self.serving.write_text("remote\n")
+        with mock.patch.object(buck_config, "workers_address_is_ours", lambda: sum(self.sleeps) >= 20):
+            self.assertTrue(buck_config.answers(self.listener()))
+        self.assertEqual(sum(self.sleeps), 20)
+
+    def test_a_remote_in_use_is_given_up_on_after_half_a_minute(self):
+        self.serving.write_text("remote\n")
+        self.assertFalse(buck_config.answers(self.closed_port()))
+        self.assertEqual(sum(self.sleeps), 30)
+        self.assertEqual(buck_config.REACHABLE.read_text().split()[1], "no")
+
+    def test_a_remote_already_given_up_on_is_not_waited_for(self):
+        self.serving.write_text("local\n")
+        self.assertFalse(buck_config.answers(self.closed_port()))
+        self.assertEqual(self.sleeps, [1])
 
     def test_the_answer_is_remembered_rather_than_asked_again(self):
         url = self.closed_port()

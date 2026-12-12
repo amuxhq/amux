@@ -64,6 +64,9 @@ WORKER_CORES = NATIVELINK / "cores"
 SETTINGS = NATIVELINK / "settings.json"
 REACHABLE = NATIVELINK / "reachable"
 REACHABLE_SECONDS = 30
+# How long a remote that NativeLink runs in front of may go unanswering before
+# it counts as out of reach.
+PATIENCE_SECONDS = 30
 # Whether NativeLink is running in front of the remote (`remote`) or without
 # it (`local`); scripts/nativelink.py's start script writes it.
 SERVING = NATIVELINK / "serving"
@@ -159,8 +162,10 @@ def connects(host: str, port: int) -> bool:
 
 
 def answers(url: str) -> bool:
-    """Whether the remote's NativeLink takes a connection, remembered for a
-    while so a recipe's many Buck2 commands don't each wait on a timeout."""
+    """Whether the remote is in reach: the address its worker registers at
+    is this machine's, and its NativeLink takes a connection. Remembered for
+    a while so a recipe's many Buck2 commands don't each wait on a
+    timeout."""
     try:
         when, was = REACHABLE.read_text().split()
         if time.time() - float(when) < REACHABLE_SECONDS:
@@ -168,19 +173,23 @@ def answers(url: str) -> bool:
     except (OSError, ValueError):
         pass
     address = urlparse(url)
-    # A remote that doesn't take the connection gets a second try a moment
-    # later, and only a second miss counts as out of reach. Going offline
+    # A remote that misses gets a second try a moment later. While NativeLink
+    # runs in front of it, it gets PATIENCE_SECONDS of them: going offline
     # restarts NativeLink, and every tree's Buck2 daemon as it next runs a
-    # command, under whatever they were building, so one connection lost
-    # on the tailnet mustn't do it. A remote that is really gone costs the
-    # command that finds out about five seconds.
-    up = False
-    for attempt in range(2):
-        if attempt:
-            time.sleep(1)
-        if connects(address.hostname, address.port or 50051):
-            up = True
+    # command, under whatever they were building, so a tailnet that drops
+    # out for some seconds mustn't do it. A remote that is really gone costs
+    # that wait once; NativeLink then runs without it, and the commands after
+    # find out from two tries.
+    give_up = time.monotonic() + (PATIENCE_SECONDS if serving()[0] == "remote" else 0)
+    tries = 0
+    while True:
+        up = workers_address_is_ours() and connects(address.hostname, address.port or 50051)
+        tries += 1
+        if up or (tries >= 2 and time.monotonic() >= give_up):
             break
+        if tries == 2:
+            print(f"buck-config: {url} doesn't answer; trying for {PATIENCE_SECONDS} s before building without it", file=sys.stderr)
+        time.sleep(1)
     try:
         REACHABLE.write_text(f"{time.time()} {'yes' if up else 'no'}\n")
     except OSError:
@@ -219,7 +228,7 @@ def mode() -> str:
     url = remote()
     if url is None:
         return "solo builds-here" if builds_here() else "solo"
-    return "remote" if workers_address_is_ours() and answers(url) else "local"
+    return "remote" if answers(url) else "local"
 
 
 def builds_here() -> bool:

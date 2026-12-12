@@ -22,6 +22,7 @@ RELEASE_KEY_FINGERPRINTS = [
 # main's runs reach, so a build trusts it for the nightly channel alone and
 # never for stable (docs/RELEASE.md, "The nightly key").
 NIGHTLY_KEY_FINGERPRINTS = [
+    "70c6095e84c0bcb2bd6296aa3b2d85b58f45973cc2a010218eb443370bfa0b0a",
 ]
 
 def _linux_release_impl(ctx: AnalysisContext) -> list[Provider]:

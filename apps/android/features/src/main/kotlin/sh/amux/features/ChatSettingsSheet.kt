@@ -314,7 +314,7 @@ private fun EffortsSection(
         AmuxSectionHeader(
             title = stringResource(R.string.chat_settings_section_effort),
             trailing = if (picksEffort && defaultEffort != null) {
-                stringResource(R.string.chat_settings_default_effort, defaultEffort.value)
+                stringResource(R.string.chat_settings_default_effort, ChatWords.effort(defaultEffort.value))
             } else {
                 null
             },
@@ -323,7 +323,7 @@ private fun EffortsSection(
             AmuxSegmentedChoice(
                 options = efforts,
                 selected = efforts.firstOrNull { it.current },
-                label = { it.value },
+                label = { ChatWords.effort(it.value) },
                 onSelect = { effort -> if (!effort.current) onPick(effort.value) },
                 tag = { AskReviewTags.chatSettingsEffort(it.value) },
                 modifier = Modifier.padding(horizontal = Space.margin),
@@ -332,7 +332,7 @@ private fun EffortsSection(
             val current = efforts.firstOrNull { it.current }
             if (current != null) {
                 Text(
-                    text = current.value,
+                    text = ChatWords.effort(current.value),
                     style = AmuxTheme.typography.mono,
                     color = colors.ink,
                     modifier = Modifier

@@ -834,7 +834,7 @@ private struct ComposerModelChip: View {
     }
 
     /// The model in ink and its effort quieter after a space, as the Mac
-    /// says them ("Opus 5.5 high"); a permission or mode out of the usual
+    /// says them ("Opus 5.5 High"); a permission or mode out of the usual
     /// after a dot.
     private func chipWords(
         _ name: String, detail: String, unusual: [String], warns: Bool, after: Bool = false,

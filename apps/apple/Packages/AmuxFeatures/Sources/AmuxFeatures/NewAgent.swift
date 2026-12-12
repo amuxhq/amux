@@ -377,13 +377,13 @@ public struct NewAgent: View {
 
     private func effortPicker(_ view: SettingsView) -> some View {
         let items = view.efforts.map { effort in
-            MenuItem(title: effort.value, chosen: effort.current) {
+            MenuItem(title: ChatWords.effort(effort.value), chosen: effort.current) {
                 model.choose(.effort(effort.value))
             }
         }
         return picker(
             String(localized: "Effort"), id: "new-agent.effort",
-            current: view.efforts.first(where: \.current)?.value ?? unnamed, items: items)
+            current: view.efforts.first(where: \.current).map { ChatWords.effort($0.value) } ?? unnamed, items: items)
     }
 
     private func permissionPicker(_ view: SettingsView) -> some View {

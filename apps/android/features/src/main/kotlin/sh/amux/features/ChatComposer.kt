@@ -993,7 +993,7 @@ private fun ModelChip(
         buildAnnotatedString {
             var led = false
             // The model in ink and its effort quieter after a space, as the
-            // Mac says them ("Opus 5.5 high").
+            // Mac says them ("Opus 5.5 High").
             if (chip.model.isNotEmpty()) {
                 withStyle(SpanStyle(color = colors.ink)) { append(chip.model) }
                 led = true

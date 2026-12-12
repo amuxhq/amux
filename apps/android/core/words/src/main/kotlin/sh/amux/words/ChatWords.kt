@@ -1296,10 +1296,17 @@ object ChatWords {
             contextLeft(context),
         )
         val model = controls.model ?: ""
-        val detail = controls.effort ?: ""
+        val detail = controls.effort?.let(::effort) ?: ""
         if (model.isEmpty() && detail.isEmpty() && unusual.isEmpty()) return null
         return ControlsChip(model = model, detail = detail, unusual = unusual)
     }
+
+    /**
+     * An effort as a name beside the model's: "High", "XHigh". Providers list
+     * them in lower case, with no name of their own to show.
+     */
+    fun effort(value: String): String =
+        if (value == "xhigh") "XHigh" else value.replaceFirstChar { it.uppercaseChar() }
 
     /** A permission by the name the view gives it; unmatched Codex settings read Custom. */
     fun permission(choice: PermissionChoice): String =

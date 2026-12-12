@@ -2319,6 +2319,7 @@ impl App {
                     .map(|folder| OfferedFolder {
                         path: folder.path.clone(),
                         pinned: folder.kind() == wire::FolderKind::Pinned,
+                        last_used_ms: folder.last_used_ms,
                     })
                     .collect()
             })

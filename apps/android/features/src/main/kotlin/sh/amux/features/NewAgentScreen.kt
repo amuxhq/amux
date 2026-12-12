@@ -80,6 +80,7 @@ import sh.amux.wire.ByteKey
 import sh.amux.words.ChatWords
 import sh.amux.words.EMPTY_DRAFT
 import sh.amux.words.PlaceNames
+import sh.amux.words.likelyFolders
 
 /** Semantic test tags for [NewAgentScreen] and its picker / browser sheets. */
 object NewAgentTags {
@@ -203,7 +204,7 @@ data class NewAgentScreenState(
         }
 
     val likely: List<Directory>
-        get() = recent + repositories
+        get() = likelyFolders(recent, repositories)
 
     /** The chosen agent as the host lists it. */
     val chosenAgent: HostProvider?

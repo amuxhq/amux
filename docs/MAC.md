@@ -180,8 +180,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   list; Add Repository… on this Mac; and a typed path), New workspace as a switch of its own (a git worktree on a new branch today), and at the far end the
   permission. Folders that are repositories carry their tile. As the
   window narrows the chips give way to their icons, the folder last. The
-  recent folders sit under the strip as one line of chips, each with the
-  same removal on a right-click. Return starts
+  page starts on the folder an agent was last started in on that host,
+  pinned or not, and the next most recent sit under the strip as one line
+  of chips, each with the same removal on a right-click. Return starts
   the agent on the host the placeholder names with the message as its
   first prompt, and opens its chat at once ([Starting an
   agent](CLIENT.md#starting-an-agent)); with no

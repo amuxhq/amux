@@ -426,10 +426,12 @@ minutes) are skipped, which `just test` names at the end. When the host
 answers again it switches back. Each switch restarts NativeLink, which
 interrupts any build another tree has running at that moment, which is why
 it waits that long. A build rides out a shorter drop by itself: what needs
-the host waits, and a Linux action the host was running starts again. `just
-premerge` asks once, before it starts its recipes side by side, and tells
-them the answer (`AMUX_BUCK_MODE`), so none of them switches under the
-others. What the Mac's layer gained in between never reached the host; the
+the host waits, and a Linux action the host was running starts again. A
+command an agent runs in a macOS sandbox, which may refuse every connection
+off the Mac, doesn't ask the host: it goes by what NativeLink found as it
+started. `just premerge` asks once, before it starts its recipes side by
+side, and tells them the answer (`AMUX_BUCK_MODE`), so none of them switches
+under the others. What the Mac's layer gained in between never reached the host; the
 host's worker reads it from the Mac when a Linux action needs it.
 
 A Linux machine sends its actions to the NativeLink on its own loopback,

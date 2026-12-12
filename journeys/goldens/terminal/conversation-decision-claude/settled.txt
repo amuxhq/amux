@@ -1,5 +1,5 @@
 
-  decision-claude │ /tmp/journey/aj-xxxxxxxx/net/desk/work                               1 │ [Diff] │ [Home]
+  decision-claude │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                   [Diff] │ [Home]
 
 
 
@@ -29,6 +29,6 @@
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message decision-claude                                                                              │
-  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯
+  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
   shift+tab permission   ctrl+a more

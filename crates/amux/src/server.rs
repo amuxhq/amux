@@ -337,7 +337,7 @@ fn telemetry_to(
         endpoint,
         channel: match config.channel {
             settings::Channel::Stable => analytics::Channel::Stable,
-            settings::Channel::Preview => analytics::Channel::Preview,
+            settings::Channel::Nightly => analytics::Channel::Nightly,
         },
         gate,
     }

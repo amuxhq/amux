@@ -108,7 +108,6 @@ import sh.amux.uiview.AttachmentView
 import sh.amux.uiview.CommandMatch
 import sh.amux.uistate.Composer
 import sh.amux.uiview.ComposerView
-import sh.amux.uiview.ContextView
 import sh.amux.uiview.ControlsSummary
 import sh.amux.uistate.ExitCause
 import sh.amux.uiview.GroupState
@@ -224,7 +223,6 @@ data class ChatComposerState(
     /** The review's drafts the next message sends, while the agent's review holds any. */
     val reviewChip: ReviewChip? = null,
     val controls: ControlsSummary? = null,
-    val context: ContextView? = null,
     val settingsAvailable: Boolean = true,
     val usageLimitMessage: String? = null,
     val dictationEnabled: Boolean = false,
@@ -697,8 +695,8 @@ private fun StandardComposerCard(
         )
     }
 
-    val controlsChip = remember(state.controls, state.context) {
-        state.controls?.let { ChatWords.chip(it, context = state.context) }
+    val controlsChip = remember(state.controls) {
+        state.controls?.let(ChatWords::chip)
     }
 
     // At the largest text sizes the model's words get a row of their own:
@@ -993,7 +991,7 @@ private fun ModelChip(
         buildAnnotatedString {
             var led = false
             // The model in ink and its effort quieter after a space, as the
-            // Mac says them ("Opus 5.5 high").
+            // Mac says them ("Opus 5.5 High").
             if (chip.model.isNotEmpty()) {
                 withStyle(SpanStyle(color = colors.ink)) { append(chip.model) }
                 led = true

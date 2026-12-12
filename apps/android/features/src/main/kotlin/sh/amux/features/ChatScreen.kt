@@ -904,7 +904,6 @@ private fun ChatScreenContent(
                     overview = state.overview,
                     changesLoading = state.overviewChangesLoading,
                     changesError = state.overviewChangesError,
-                    context = state.frame?.context,
                     changeTotals = state.changes,
                     family = state.family,
                     nowMs = clock.nowMs(),
@@ -954,7 +953,6 @@ private fun ChatScreenContent(
             state = ChatSettingsState(
                 settings = currentSettings,
                 provider = state.frame?.provider?.name,
-                context = state.frame?.context,
             ),
             onChange = callbacks.onChangeSetting,
             onDismiss = { settingsOpen = false },

@@ -99,7 +99,10 @@ its turn after it finds the directory gone and answers `NOT_FOUND`.
 **The base** is found only when a person opens the review, by the rule
 `GetChanges` uses: the base branch the `Open` names, else the one the
 agent's worktree was made from, else the repository's default branch, and
-all changes run from where the branch left it. Where that rule would fall
+all changes run from where the branch left it: the last commit it shares
+with the base branch here or with origin's of the same name, whichever is
+later, so a local base nobody has pulled lately does not count what landed
+since as the agent's. Where that rule would fall
 back to HEAD (on the base branch with no upstream, or with no base branch
 found) the review runs from the commit it recorded when it began, so the
 agent's later commits stay in all changes; before the first commit, from the

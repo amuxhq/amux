@@ -491,9 +491,7 @@ struct ModelPicker: View {
         switch row {
         case .effort(let effort):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                // As the provider spells it, as every client names an
-                // effort: "xhigh", not "Xhigh".
-                Text(effort.value)
+                Text(ChatWords.effort(effort.value))
                 if effort.default {
                     Text("Default").font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
                 }

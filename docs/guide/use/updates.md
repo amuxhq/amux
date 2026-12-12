@@ -1,6 +1,6 @@
 ---
 title: Updates and channels
-description: How amux keeps itself up to date without interrupting your agents, and how to choose between stable and preview releases.
+description: How amux keeps itself up to date without interrupting your agents, and how to choose between stable and nightly builds.
 sidebar:
   order: 7
 ---
@@ -69,17 +69,34 @@ prompts you to update), update the extension at once: open
 There are two channels:
 
 - **stable**, which everyone is on unless they choose otherwise.
-- **preview**, which gets releases before stable does, for people who want
-  them early.
+- **nightly**, the newest build that passed all of amux's tests, published
+  every few hours when something changed. Stable releases are nightly builds
+  that have proven themselves.
+
+Nightly builds send usage counts and reports automatically: that is how a
+problem in one is found before it reaches stable. So nightly needs both
+turned on, and keeps them on while you follow it
+([What amux sends](../understand/what-amux-sends.md)).
+
+To follow nightly, turn on **Nightly builds** under **Help improve amux** in
+Settings, in the terminal app or the Mac app. If usage counts or reports are
+off, it asks before turning them on. From the command line:
 
 ```sh
-amux config set channel preview   # get releases early
+amux config set telemetry true
+amux config set auto_reports true
+amux config set channel nightly   # get nightly builds
 amux config set channel stable    # go back
 ```
 
+While you're on nightly, `amux config set telemetry false` and `amux config
+set auto_reports false` are refused; switch back to stable first. The Mac app
+follows the same channel as amux on that Mac, so it moves to nightly with
+it.
+
 The change applies at the next check, or at once with `amux update`. amux
-never installs an older version, so going back to stable keeps the preview
-release you have until stable passes it.
+never installs an older version, so going back to stable keeps the nightly
+build you have until stable passes it.
 
 New releases can reach devices gradually, so a device next to yours may
 update a little before or after it.

@@ -11,6 +11,8 @@ public struct TerminalPane: View {
     /// Takes the keyboard as it shows: the person asked for the terminal
     /// rather than came to an agent whose tools were left on it.
     @Binding var focus: Bool
+    /// The terminal asked for by its id, opened and lowered here.
+    @Binding var wanted: String?
     let openLink: (TerminalLink) -> Void
     /// Closes the terminal's tab, once its shell finished.
     let close: () -> Void
@@ -27,10 +29,12 @@ public struct TerminalPane: View {
 
     public init(
         surface: any TerminalSurface, focus: Binding<Bool> = .constant(false),
+        wanted: Binding<String?> = .constant(nil),
         openLink: @escaping (TerminalLink) -> Void = { _ in }, close: @escaping () -> Void = {}
     ) {
         self.surface = surface
         _focus = focus
+        _wanted = wanted
         self.openLink = openLink
         self.close = close
     }
@@ -45,6 +49,7 @@ public struct TerminalPane: View {
             if let header, header.exited { exited(header) }
         }
         .onDisappear { if let opening { surface.leaveTerminal(opening) } }
+        .onChange(of: wanted) { if size != nil { openWanted() } }
         .onChange(of: header?.finished) { _, finished in if finished == true { close() } }
         .alert("End Terminal?", isPresented: endingShown, presenting: ending) { item in
             Button("Cancel", role: .cancel) { ending = nil }
@@ -89,7 +94,13 @@ public struct TerminalPane: View {
     private func sized(_ cols: Int, _ rows: Int) {
         let first = size == nil
         size = (cols, rows)
-        if first { open(nil) } else { surface.resizeTerminal(cols: cols, rows: rows) }
+        if first { openWanted(elseLast: true) } else { surface.resizeTerminal(cols: cols, rows: rows) }
+    }
+
+    private func openWanted(elseLast: Bool = false) {
+        guard wanted != nil || elseLast else { return }
+        open(wanted)
+        wanted = nil
     }
 
     private func open(_ id: String?, new: Bool = false) {

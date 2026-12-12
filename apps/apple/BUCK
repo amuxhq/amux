@@ -289,7 +289,9 @@ amux_files(
 
 # The Mac app (docs/MAC.md). Built for this Mac's development configuration
 # unless a platform is named: //build/platforms:macos-shipping-release is
-# what `just mac release` signs with Developer ID.
+# what `just amux release` signs with Developer ID. Its version is always
+# 0.0.0: a release writes its own into a copy of the built app (docs/MAC.md),
+# so the build's cache never depends on a version number.
 _MAC_PACKAGES = [
     _PACKAGES + "AmuxCore:AmuxCore",
     _PACKAGES + "AmuxCore:AmuxPreview",

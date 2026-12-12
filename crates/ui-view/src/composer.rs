@@ -1,5 +1,5 @@
-//! Around the composer: context use, a sign-in problem, the composer's mode
-//! and tokens, the queued prompts and this client's unconfirmed inputs.
+//! Around the composer: a sign-in problem, the composer's mode and tokens,
+//! the queued prompts and this client's unconfirmed inputs.
 
 use serde::Serialize;
 use ui_state::{Activity, Composer, InputState, InputWhat, Refusal, SessionState, Waiting};
@@ -7,38 +7,6 @@ use wire::SignInState;
 
 use crate::segments::{ProsePart, Segment, prose_parts, segments};
 use crate::settings::CommandView;
-
-/// Context use from here on is near full, which a client may set apart.
-pub const CONTEXT_NEAR_FULL_PERCENT: u64 = 80;
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
-pub struct ContextView {
-    pub used_tokens: u64,
-    #[uniffi(default = None)]
-    pub window_tokens: Option<u64>,
-    #[uniffi(default = None)]
-    pub percent: Option<u64>,
-    /// At or past [`CONTEXT_NEAR_FULL_PERCENT`] of the window.
-    pub near_full: bool,
-}
-
-/// How much of its context window the agent uses, once it has said.
-pub fn context(state: &SessionState) -> Option<ContextView> {
-    let agent = state.agent_state();
-    agent.context.known.then(|| {
-        let percent = agent
-            .context
-            .window_tokens
-            .filter(|window| *window > 0)
-            .map(|window| agent.context.used_tokens * 100 / window);
-        ContextView {
-            used_tokens: agent.context.used_tokens,
-            window_tokens: agent.context.window_tokens,
-            percent,
-            near_full: percent.is_some_and(|percent| percent >= CONTEXT_NEAR_FULL_PERCENT),
-        }
-    })
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct SignInView {

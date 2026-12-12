@@ -1,5 +1,5 @@
 
-  limited │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                1 │ [Diff] │ [Home]
+  limited │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                    [Diff] │ [Home]
 
 
 
@@ -29,6 +29,6 @@
 
   ╭─ Usage limit reached · resets hh:mm ───────────────────────────────────────────────────────────────────╮
   │ › Message limited                                                                                      │
-  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯
+  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
   shift+tab permission   ctrl+a more

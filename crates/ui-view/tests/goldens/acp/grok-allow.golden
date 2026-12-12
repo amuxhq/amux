@@ -25,7 +25,7 @@
      6 thought:3 Thinking { text: "The shell command was blocked because the script contents are unknown.", open: false, duration_ms: Some(6955) }
      7 message:4 Prose { text: [Text("I am not allowed to run that command. The shell tool blocked it because the script contents are unknown, so I did not run it.")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 21277, window_tokens: Some(256000), percent: Some(8), near_full: false }) sign-in None
+== sign-in None
 == settings
   model  grok-4.7 "Grok 4.7" efforts=[xhigh,high,medium,low]
   model* grok-4.7-build-fast "Grok 4.7 Fast" efforts=[xhigh,high,medium,low]

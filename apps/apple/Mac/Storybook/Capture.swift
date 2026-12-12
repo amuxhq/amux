@@ -43,12 +43,14 @@ enum Capture {
         for story in stories {
             let shows = listed.first { $0.name == story.name }?.shows ?? ""
             index += "## \(story.name)\n\n\(shows)\n\n"
-            let sizes: [StorySize] = story.window != .main ? [.regular] : StorySize.allCases
+            // One with a size of its own is drawn at that.
+            let single = story.window != .main || story.size != nil
+            let sizes: [StorySize] = single ? [.regular] : StorySize.allCases
             for size in sizes {
                 for (name, appearance) in appearances {
-                    let file = story.window != .main
+                    let file = single
                         ? "\(story.name).\(name).png" : "\(story.name).\(size.rawValue).\(name).png"
-                    let key = "\(story.window)-\(size)-\(name)"
+                    let key = "\(story.window)-\(size)-\(story.size ?? .zero)-\(name)"
                     if empty[key] == nil {
                         empty[key] = await photograph(nil, story: story, size: size, appearance: appearance)
                     }
@@ -93,6 +95,10 @@ enum Capture {
             stage.contentView = NSView()
         }
         stage.orderBack(nil)
+        if let press = drawn?.press {
+            try? await Task.sleep(for: .milliseconds(400))
+            await stage.press(press)
+        }
         return await settled(stage)
     }
 

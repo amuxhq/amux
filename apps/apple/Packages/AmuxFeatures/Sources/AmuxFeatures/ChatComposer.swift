@@ -745,7 +745,7 @@ struct FootCard: View {
     }
 }
 
-/// Isolated model-and-context pill leaf so `model.context` updates do not
+/// The model pill is a leaf of its own, so a settings change does not
 /// invalidate `ComposerBox` or re-measure its `TextField`.
 private struct ComposerModelChip: View {
     @Environment(\.design) private var design
@@ -766,7 +766,7 @@ private struct ComposerModelChip: View {
     }
 
     private func pillWords(_ controls: ControlsSummary) -> (model: String, detail: String, unusual: [String])? {
-        if let chip = ChatWords.chip(controls, context: model.context) { return chip }
+        if let chip = ChatWords.chip(controls) { return chip }
         guard let settings = model.settings, let name = model.frame?.provider.name,
               settings.changeable.model || settings.changeable.effort
                 || settings.changeable.mode
@@ -834,7 +834,7 @@ private struct ComposerModelChip: View {
     }
 
     /// The model in ink and its effort quieter after a space, as the Mac
-    /// says them ("Opus 5.5 high"); a permission or mode out of the usual
+    /// says them ("Opus 5.5 High"); a permission or mode out of the usual
     /// after a dot.
     private func chipWords(
         _ name: String, detail: String, unusual: [String], warns: Bool, after: Bool = false,

@@ -50,7 +50,7 @@ public final class ReviewSession {
     public static let opening = ReviewPage(
         header: nil, banners: [], rows: [], empty: nil, toFetch: [], opening: true)
 
-    @ObservationIgnored public let source: ChatSource
+    @ObservationIgnored public private(set) var source: ChatSource
     /// The page as the runtime handed it last.
     public private(set) var page: ReviewPage
     /// Structured per-file sections kept in sync with `page.rows`, updated
@@ -326,6 +326,13 @@ public final class ReviewSession {
     @discardableResult
     public func refresh() -> Task<ReviewOutcome?, Never>? {
         reopen(base: nil, refresh: true)
+    }
+
+    /// The chat the page was opened on before it had opened itself: the
+    /// review is read there from now.
+    func connect(_ source: ChatSource) {
+        self.source = source
+        open()
     }
 
     private func reopen(base: String?, refresh: Bool) -> Task<ReviewOutcome?, Never>? {

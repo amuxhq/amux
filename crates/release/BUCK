@@ -1,4 +1,4 @@
-load("//build:release.bzl", "RELEASE_KEY_FINGERPRINTS")
+load("//build:release.bzl", "NIGHTLY_KEY_FINGERPRINTS", "RELEASE_KEY_FINGERPRINTS")
 load("//build:rust.bzl", "OPTIMISED", "TESTING", "amux_rust_library", "cargo_deps")
 load("//build/platforms:defs.bzl", "RUST_TARGET_TRIPLE")
 
@@ -20,12 +20,22 @@ _KEYS = _OVERRIDE_KEYS if _OVERRIDE_KEYS else select({
     }),
 })
 
+# The nightly key, trusted for the nightly channel alone (release::channel_keys).
+_NIGHTLY_KEYS = select({
+    "DEFAULT": "",
+    "root//build/constraints:shipping": select({
+        "DEFAULT": "",
+        "root//build/constraints:release": ",".join(NIGHTLY_KEY_FINGERPRINTS),
+    }),
+})
+
 amux_rust_library(
     deps = DEPS,
     features = FEATURES,
     env = {
         "AMUX_TARGET": RUST_TARGET_TRIPLE,
         "AMUX_RELEASE_KEY_FINGERPRINTS": _KEYS,
+        "AMUX_NIGHTLY_KEY_FINGERPRINTS": _NIGHTLY_KEYS,
     },
     rustc_flags = OPTIMISED,
 )

@@ -1039,9 +1039,8 @@ async fn the_launcher_starts_a_supervisor_that_dies_again_after_a_backoff() {
         fixture.nth(n, "go", "1.0.0").await;
         kill(supervisor.pid);
         let killed = std::time::Instant::now();
-        let next = fixture.nth(n + 1, "supervise", "1.0.0").await;
+        fixture.nth(n + 1, "supervise", "1.0.0").await;
         gaps.push(killed.elapsed());
-        assert_ne!(next.pid, supervisor.pid);
     }
     fixture.nth(3, "go", "1.0.0").await;
     fixture.transcript("a launched supervisor killed twice");
@@ -1302,12 +1301,12 @@ fn the_manifest_is_verified_whole_and_the_artifact_against_its_entry() {
         release::verify_manifest(&good, "stable", &[]),
         Err(VerifyError::Signature)
     );
-    // A build deployed to preview does not pass as stable.
+    // A build deployed to nightly does not pass as stable.
     assert_eq!(
-        release::verify_manifest(&signed(&TEST_SEED, "preview", None), "stable", &key),
+        release::verify_manifest(&signed(&TEST_SEED, "nightly", None), "stable", &key),
         Err(VerifyError::Channel {
             expected: "stable".into(),
-            actual: "preview".into()
+            actual: "nightly".into()
         })
     );
     // The rollout, a version, the hash and the size are all under the

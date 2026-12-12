@@ -117,10 +117,14 @@ public struct MainActions {
     public var dismissProblem: @MainActor () -> Void
     /// Takes the line saying why an agent opened away.
     public var dismissNote: @MainActor () -> Void
-    /// Whether the agent's folder is on this Mac, for Show in Finder.
+    /// Whether the agent's folder is on this Mac, to open or show here.
     public var reveals: @MainActor (AgentKey) -> Bool
     /// The agent's folder in Finder.
     public var reveal: @MainActor (AgentKey) -> Void
+    /// The app the person opens a folder in, by name.
+    public var folderApp: @MainActor () -> String
+    /// Opens the agent's folder in it.
+    public var openFolder: @MainActor (AgentKey) -> Void
     /// Stops trusting a paired device, by its id's bytes.
     public var unpair: @MainActor ([UInt8]) -> Void
 
@@ -140,6 +144,8 @@ public struct MainActions {
         dismissNote: @escaping @MainActor () -> Void = {},
         reveals: @escaping @MainActor (AgentKey) -> Bool = { _ in false },
         reveal: @escaping @MainActor (AgentKey) -> Void = { _ in },
+        folderApp: @escaping @MainActor () -> String = { "Finder" },
+        openFolder: @escaping @MainActor (AgentKey) -> Void = { _ in },
         unpair: @escaping @MainActor ([UInt8]) -> Void = { _ in }
     ) {
         self.openProfile = openProfile
@@ -157,6 +163,8 @@ public struct MainActions {
         self.dismissNote = dismissNote
         self.reveals = reveals
         self.reveal = reveal
+        self.folderApp = folderApp
+        self.openFolder = openFolder
         self.unpair = unpair
     }
 }
@@ -219,7 +227,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             let layout = ColumnLayout(
                 width: window.size.width - Metrics.rail - Metrics.gap,
                 sidebar: place.sidebar ? sidebarWidth + 1 : 0,
-                inspector: inspecting ? inspectorWidth + 1 : 0)
+                inspector: inspecting ? inspectorWidth + 1 : 0, wide: place.showsToolsWide)
             VStack(spacing: 0) {
                 titleRow(layout)
                     .frame(width: window.size.width - Metrics.gap, height: titleBar, alignment: .leading)
@@ -266,6 +274,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
         .transaction(value: place.agent) { $0.animation = nil }
         .animation(.snappy(duration: 0.2), value: place.sidebar)
         .animation(.snappy(duration: 0.2), value: place.toolsOpen)
+        .animation(.snappy(duration: 0.2), value: place.toolsWide)
         .alert("Rename agent", isPresented: isRenaming, presenting: renaming) { row in
             TextField("Name", text: $newName)
             Button("Rename") { actions.act(.rename(newName), row.card.agent) }
@@ -375,27 +384,33 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             }
             .padding(.leading, fullScreen ? 12 : Metrics.windowButtons)
             .frame(width: left, alignment: .leading)
-            chatToolbar()
-                .padding(.leading, 10)
-                .padding(.trailing, 6)
-                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            if layout.wide {
+                // Only as wide as its words: the tabs have the rest.
+                AtMost(width: 420) { chatToolbar(hidden: true) }
+                    .padding(.leading, 10)
+                    .padding(.trailing, 8)
+                    .layoutPriority(1)
+            } else {
+                chatToolbar(hidden: false)
+                    .padding(.leading, 10)
+                    .padding(.trailing, 6)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            }
             if content.updateReady {
                 Button("Restart to Update") { actions.restartToUpdate() }
                     .buttonStyle(AccentButtonStyle())
                     .padding(.trailing, 10)
             }
-            if inspecting {
+            if layout.wide {
+                Rectangle().fill(Palette.line).frame(width: 1, height: 16)
+                toolStrip.frame(maxWidth: .infinity)
+            } else if inspecting {
                 ToolColumn(layout: layout) {
                     Rectangle().fill(Palette.line).frame(height: 16)
                 } content: {
-                    ToolStrip(
-                        tabs: toolTabs, selected: place.tab, select: { place.select($0) },
-                        newTab: { place.show(.newTab) }
-                    ) { toolToggle }
-                    .padding(.trailing, Self.toggleInset)
+                    toolStrip
                 }
             } else {
-                terminalButton
                 toolToggle.padding(.trailing, Self.toggleInset)
             }
         }
@@ -408,6 +423,21 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// Puts the last button's glyph as far from the window's right edge as
     /// the window's buttons are from its left.
     private static var toggleInset: CGFloat { 4 }
+
+    private var toolStrip: some View {
+        ToolStrip(
+            tabs: toolTabs, selected: place.tab, select: { place.select($0) }, newTab: { place.show(.newTab) }
+        ) {
+            HStack(spacing: 2) {
+                BarButton(
+                    symbol: place.toolsWide ? .minimize2 : .maximize2,
+                    help: place.toolsWide ? "Show the chat (⇧⌥⌘I)" : "Expand tools (⇧⌥⌘I)"
+                ) { place.toolsWide.toggle() }
+                toolToggle
+            }
+        }
+        .padding(.trailing, Self.toggleInset)
+    }
 
     private var toolTabs: [ToolTabItem] {
         place.tabs.map { tab in
@@ -437,48 +467,14 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// The room the window's buttons, the sidebar toggle and history take.
     private static var leftCluster: CGFloat { Metrics.windowButtons + 3 * 28 + 2 * 6 + 8 }
 
-    /// Opens the workspace's terminal while the tool window is shut, where
-    /// the agent's device offers one.
-    @ViewBuilder private var terminalButton: some View {
-        if let terminals = content.opened?.terminals, terminals.offered {
-            // A command left running, its view closed, is in view here.
-            let running = terminals.terminals.first { $0.state == .running }
-            BarButton(
-                symbol: .terminal, help: running.map { "\($0.command) is running (⌃`)" } ?? "Terminal (⌃`)"
-            ) {
-                place.show(.terminal)
-            }
-            .overlay(alignment: .topTrailing) {
-                if running != nil {
-                    Circle().fill(Palette.accent).frame(width: 6, height: 6).padding(4)
-                }
-            }
-        }
-    }
-
-    /// Shows or hides the tool window. While it is hidden the open agent's
-    /// change counts stand beside it, and open its review.
+    /// Shows or hides the tool window.
     @ViewBuilder private var toolToggle: some View {
         if place.offersTools(
             native: ownAgent == nil, previews: content.opened?.previewDevice != nil,
             terminals: content.opened?.terminals?.offered == true) {
-            HStack(spacing: 2) {
-                if !inspecting, ownAgent != nil, let changes = content.opened?.changes, changes.files > 0 {
-                    Button { place.show(.review) } label: {
-                        ChangeCounts(changes: changes)
-                            .font(.ui(.meta))
-                            .padding(.horizontal, 8)
-                            .frame(height: 26)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(HoverButtonStyle())
-                    .help("Review changes")
-                    .accessibilityLabel("Review changes, \(changes.added) added, \(changes.removed) removed")
-                }
-                BarButton(
-                    symbol: .panelRight, help: inspecting ? "Hide tools (⌥⌘I)" : "Show tools (⌥⌘I)", active: inspecting
-                ) { place.toolsOpen.toggle() }
-            }
+            BarButton(
+                symbol: .panelRight, help: inspecting ? "Hide tools (⌥⌘I)" : "Show tools (⌥⌘I)", active: inspecting
+            ) { place.toolsOpen.toggle() }
         }
     }
 
@@ -506,9 +502,16 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                     .clipped()
                 ColumnEdge(width: width($storedSidebar), range: Metrics.sidebarRange)
             }
-            centre
-                .frame(minWidth: ColumnLayout.centre, maxWidth: .infinity)
-            if inspecting {
+            if layout.wide {
+                VStack(spacing: 0) {
+                    notices
+                    inspector.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                centre
+                    .frame(minWidth: ColumnLayout.centre, maxWidth: .infinity)
+            }
+            if inspecting, !layout.wide {
                 ToolColumn(layout: layout) {
                     ColumnEdge(width: width($storedInspector), range: Metrics.inspectorRange, trailing: true)
                 } content: {
@@ -548,17 +551,19 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// not this Mac. Else what the centre shows. What it can leave out goes
     /// as the room runs out — the repository's name, then the host — each
     /// only once the whole name would otherwise be cut, and the agent's
-    /// name truncates last.
-    @ViewBuilder private func chatToolbar() -> some View {
+    /// name truncates last. With the chat `hidden` behind the tools, the
+    /// name says when the agent needs the person.
+    @ViewBuilder private func chatToolbar(hidden: Bool) -> some View {
         if place.surface == .agents, let agent = place.agent, let row = content.row(agent) {
+            let waits = hidden && row.waitsOnYou
             HStack(spacing: 6) {
                 ViewThatFits(in: .horizontal) {
-                    agentPath(row, repository: true, host: true)
-                    agentPath(row, repository: false, host: true)
-                    agentPath(row, repository: false, host: false)
-                    agentPath(row, repository: false, host: false, truncating: true)
+                    agentPath(row, repository: true, host: true, waits: waits)
+                    agentPath(row, repository: false, host: true, waits: waits)
+                    agentPath(row, repository: false, host: false, waits: waits)
+                    agentPath(row, repository: false, host: false, truncating: true, waits: waits)
                 }
-                Spacer(minLength: 8)
+                if !hidden { Spacer(minLength: 8) }
             }
             .font(.ui(.row))
             .help("\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))")
@@ -578,7 +583,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// One variant of the open agent's path, for the toolbar to pick the
     /// fullest that fits; the last truncates the agent's name.
     private func agentPath(
-        _ row: FleetRow, repository: Bool, host: Bool, truncating: Bool = false
+        _ row: FleetRow, repository: Bool, host: Bool, truncating: Bool = false, waits: Bool
     ) -> some View {
         HStack(spacing: 6) {
             RepositoryTile(repository: row.card.repository, size: 16, native: row.native)
@@ -605,6 +610,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(row.name).fontWeight(.medium).lineLimit(1)
+                    if waits { Color.clear.frame(width: NeedsYouMark.size, height: 1).padding(.horizontal, 2) }
                     Icon(.chevronDown, size: 12).foregroundStyle(Palette.textTertiary)
                 }
                 .padding(.horizontal, 6)
@@ -616,6 +622,17 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             .menuIndicator(.hidden)
             .fixedSize(horizontal: !truncating, vertical: false)
             .layoutPriority(1)
+            // Over the room the menu's words leave it, so a click on it is
+            // its own.
+            .overlay(alignment: .trailing) {
+                if waits {
+                    Button { place.toolsWide = false } label: { NeedsYouMark().contentShape(Circle()) }
+                        .buttonStyle(.plain)
+                        .help("Waiting on you: show the chat")
+                        .accessibilityLabel("Waiting on you. Show the chat")
+                        .padding(.trailing, 6 + 12 + 4 + 2)
+                }
+            }
             .padding(.leading, -6)
             if host, row.card.agent.host != content.thisMac?.hostId {
                 Text(PlaceNames.host(row.hostName))
@@ -705,6 +722,21 @@ public struct EmptyCentre: View {
     }
 }
 
+/// Its content at the width it asks for, up to `width`.
+private struct AtMost: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let offered = ProposedViewSize(width: min(proposal.width ?? width, width), height: proposal.height)
+        return subviews.first?.sizeThatFits(offered) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(
+            at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 /// The tool column's hairline and what is past it. The title row and the
 /// window under it each draw theirs with this, so the short divider between
 /// the toolbars stands on the long one between the chat and the tools at
@@ -728,6 +760,8 @@ private struct ToolColumn<Edge: View, Content: View>: View {
 /// drops below a readable width. The window's least width fits the rail,
 /// the chat, and the narrowest tool window while it is open
 /// (`MainWindowSize.least`).
+/// A `wide` tool window has the chat's room too, and the sidebar stays
+/// beside it wherever both fit.
 /// `width` is the frame's room past the rail and the right-hand gap; the
 /// sidebar's and the tool column's widths include their hairlines.
 struct ColumnLayout {
@@ -738,12 +772,17 @@ struct ColumnLayout {
     let showsSidebar: Bool
     let sidebar: CGFloat
     let inspector: CGFloat
+    /// The tool window hides the chat.
+    let wide: Bool
 
-    init(width: CGFloat, sidebar: CGFloat, inspector: CGFloat) {
+    init(width: CGFloat, sidebar: CGFloat, inspector: CGFloat, wide: Bool = false) {
+        self.wide = wide && inspector > 0
+        let centre = self.wide ? 0 : Self.centre
         let least = inspector > 0 ? Self.narrowestInspector : 0
-        showsSidebar = sidebar > 0 && Self.narrowestSidebar + Self.centre + least <= width
-        self.sidebar = showsSidebar ? max(Self.narrowestSidebar, min(sidebar, width - Self.centre - least)) : 0
-        self.inspector = inspector > 0 ? max(least, min(inspector, width - self.sidebar - Self.centre)) : 0
+        showsSidebar = sidebar > 0 && Self.narrowestSidebar + centre + least <= width
+        self.sidebar = showsSidebar ? max(Self.narrowestSidebar, min(sidebar, width - centre - least)) : 0
+        let room = width - self.sidebar - centre
+        self.inspector = inspector > 0 ? max(least, self.wide ? room : min(inspector, room)) : 0
     }
 }
 
@@ -781,6 +820,8 @@ struct AgentMenu: View {
     var body: some View {
         let agent = row.card.agent
         if actions.reveals(agent) {
+            Button("Open in \(actions.folderApp())") { actions.openFolder(agent) }
+                .keyboardShortcut(menuBar ? KeyboardShortcut("o") : nil)
             Button("Show in Finder") { actions.reveal(agent) }
                 .keyboardShortcut(menuBar ? KeyboardShortcut("r", modifiers: [.option, .command]) : nil)
             Divider()
@@ -834,6 +875,9 @@ public struct AgentCommandItems: View {
         if let commands, let row = commands.row {
             AgentMenu(row: row, actions: commands.actions, edits: commands.edits, menuBar: true)
         } else {
+            Button("Open in Editor") {}
+                .keyboardShortcut("o")
+                .disabled(true)
             Button("Show in Finder") {}
                 .keyboardShortcut("r", modifiers: [.option, .command])
                 .disabled(true)

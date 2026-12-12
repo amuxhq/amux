@@ -5,8 +5,7 @@ import Quartz
 import SwiftUI
 
 /// An open agent: its chat down the reading width, and under it the ask it
-/// waits on or the composer. Where it works, its relatives and the tools
-/// that open its folder sit in the window's bar above, not over the chat.
+/// waits on or the composer, with its card beside them where there is room.
 public struct ChatPane: View {
     let chat: any ChatSurface
     /// The agent's row in the fleet: its name, host and place.
@@ -15,20 +14,48 @@ public struct ChatPane: View {
     /// The chat's feed as the app keeps it between visits, its rows laid
     /// out and the reader's place held; nil makes one for this screen.
     let feed: ChatFeedView?
+    /// What goes on around the chat; nil when there is nothing to say.
+    let card: ChatCard?
+    /// What the card opens the agent's folder in.
+    let apps: FolderApps
+    let cardActions: ChatCardActions
 
     public init(
-        chat: any ChatSurface, row: FleetRow?, feed: ChatFeedView? = nil, actions: AgentActions = AgentActions()
+        chat: any ChatSurface, row: FleetRow?, feed: ChatFeedView? = nil, actions: AgentActions = AgentActions(),
+        card: ChatCard? = nil, apps: FolderApps = FolderApps(), cardActions: ChatCardActions = ChatCardActions()
     ) {
         self.chat = chat
         self.row = row
         self.feed = feed
         self.actions = actions
+        self.card = card
+        self.apps = apps
+        self.cardActions = cardActions
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            Feed(chat: chat, feed: feed, host: host, actions: actions)
-            Footer(chat: chat, row: row, host: host, openReview: actions.openChanges)
+        GeometryReader { pane in
+            let column = ChatColumn(room: pane.size.width, card: card != nil)
+            VStack(spacing: 0) {
+                Feed(
+                    chat: chat, feed: feed, host: host, actions: actions, carded: card != nil,
+                    shift: column.shift(in: pane.size.width))
+                Footer(chat: chat, row: row, host: host, openReview: actions.openChanges)
+                    .frame(width: column.width)
+                    .padding(.leading, column.x)
+                    .padding(.bottom, 18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .overlay(alignment: .topTrailing) {
+                if let card, column.showsCard {
+                    ChatCardView(card: card, apps: apps, actions: cardActions)
+                        .equatable()
+                        .frame(maxHeight: max(0, pane.size.height - 2 * ChatColumn.inset), alignment: .top)
+                        .padding(ChatColumn.inset)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.12), value: column.showsCard)
         }
     }
 
@@ -42,13 +69,17 @@ private struct Feed: View {
     let feed: ChatFeedView?
     let host: String
     let actions: AgentActions
+    /// A card stands beside the rows, where there is room.
+    let carded: Bool
+    /// How far the rows' column is from the middle.
+    let shift: CGFloat
     @State private var openedSentReview: SentReviewChip.Sent?
 
     private var openChanges: @MainActor () -> Void { actions.openChanges }
 
     var body: some View {
         ChatFeed(
-            chat: chat, kept: feed, host: host,
+            chat: chat, kept: feed, host: host, carded: carded,
             actions: FeedActions(
                 openChanges: actions.openChanges,
                 openAgent: actions.openAgent,
@@ -63,7 +94,7 @@ private struct Feed: View {
                     .frame(height: 16)
                     .allowsHitTesting(false)
             }
-            .overlay(alignment: .bottom) { ToNewest(chat: chat) }
+            .overlay(alignment: .bottom) { ToNewest(chat: chat).offset(x: shift) }
             .quickLookPreview(Binding(get: { chat.previewed }, set: { chat.previewed = $0 }))
             // The chat outlives its pane for a while, so an attachment left
             // marked open would show again each time the chat comes back.
@@ -196,10 +227,6 @@ private struct Footer: View {
                 }
             }
         }
-        .frame(maxWidth: Metrics.reading)
-        .padding(.horizontal, Metrics.gutter)
-        .padding(.bottom, 18)
-        .frame(maxWidth: .infinity)
     }
 }
 

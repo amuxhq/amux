@@ -684,7 +684,6 @@ object Stories {
                     state = ChatSettingsState(
                         settings = F.claudeSettings(),
                         provider = chat.state.frame?.provider?.name,
-                        context = chat.state.frame?.context,
                     ),
                     onChange = {},
                     onDismiss = {},
@@ -2051,7 +2050,6 @@ object Stories {
     private fun overviewOf(state: ChatScreenState): ChatOverviewState = ChatOverviewState(
         subject = state.subject.toOverviewUi(),
         overview = state.overview,
-        context = state.frame?.context,
         changeTotals = state.changes,
         family = state.family,
         nowMs = NOW_MS,

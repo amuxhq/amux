@@ -8,8 +8,9 @@ premerge already tested comes back as cache hits rather than running again.
 On macOS four jobs build the iPhone app, build the Mac app, run the
 workspace's tests and run the terminal journeys through Buck2, on the runner itself, with a cache of
 their own kept between runs, and on Windows a job runs the workspace's tests.
-Those five run only when a change reaches what they alone test ([Which jobs
-a change runs](#which-jobs-a-change-runs)). Every job runs `just` recipes — the same recipes a
+A push or pull request runs the Linux gate alone; those five run in the full
+run, every six hours on main and by hand, which also publishes the nightly
+build ([The full run](#the-full-run)). Every job runs `just` recipes — the same recipes a
 developer runs locally, so a job's log names the command to reproduce it.
 [Build](BUILD.md) describes the recipes; [Testing](TESTING.md) describes
 the suites they run.
@@ -18,7 +19,7 @@ the suites they run.
 
 | Workflow | File | When | What |
 | --- | --- | --- | --- |
-| CI | [`ci.yml`](../.github/workflows/ci.yml) | Pushes to `main`; pull requests into `main`; by hand | The Linux gate on the build host's cache, the Apple apps and the macOS tests, and the Windows tests |
+| CI | [`ci.yml`](../.github/workflows/ci.yml) | Pushes to `main` and pull requests into `main`: the Linux gate. Every six hours on `main`, and by hand: the full run | The Linux gate on the build host's cache; in the full run also the Apple apps, the macOS tests and the Windows tests, and then the nightly build ([The full run](#the-full-run)) |
 | Nightly | [`nightly.yml`](../.github/workflows/nightly.yml) | Every night at 01:00 UTC; by hand | The protocol models, the C ABI's pointer checks, the sanitizers and a probe of the quarantined tests ([Nightlies](#nightlies)) |
 | iOS captures | [`ios-captures.yml`](../.github/workflows/ios-captures.yml) | By hand | The phone's store suite on the simulator, journeys and the accessibility audit |
 | Re-run jobs that never got a runner | [`rerun-unacquired.yml`](../.github/workflows/rerun-unacquired.yml) | A CI run ending | Asks once more for jobs GitHub never gave a runner (below) |
@@ -45,17 +46,19 @@ The Linux gate runs on every push, and needs nothing to tell it what a
 change can reach: Buck2 reruns only the tests and checks whose inputs
 changed, and takes the rest from the cache. The macOS and Windows jobs,
 through Buck2 too, rerun only what changed, but each still costs minutes of a
-runner the organisation has few of, so each runs only when the change
-reaches what it alone tests ([Which jobs a change runs](#which-jobs-a-change-runs)).
+runner the organisation has few of, and waiting on them held every push's
+run for 15 to 34 minutes while the Linux gate took one. So they run in the
+full run, every six hours, on main's newest commit ([The full run](#the-full-run)).
 
 CI on `main` judges the newest commit, not every commit. Each job of a
 push's run waits for the same job of the run before it, and a newer push
 takes the place of one still waiting; a job that has started is never
 stopped, so the macOS jobs always keep their store. The newer commit holds
 every change of the ones it skipped, so a burst of landings is judged once,
-at its end, rather than queuing an hour of runs: the organisation has five
-macOS runners and a run takes four. A newer push to a pull request's
-branch stops the run of the push before it, which it supersedes.
+at its end. The full run's jobs wait for each other the same way: the
+organisation has five macOS runners and a run takes four. A newer push to a
+pull request's branch stops the run of the push before it, which it
+supersedes.
 
 When GitHub is short of macOS runners, a job can wait about 15 minutes and
 end cancelled with "not acquired by Runner" without running a step. If those
@@ -69,13 +72,16 @@ takes seconds shares a job.
 
 | Job | Runner | Runs |
 | --- | --- | --- |
-| Which jobs this change runs | `ubuntu-latest` | `scripts/ci_jobs.py decide`: whether each of the last five jobs here runs, and why, in the run's summary ([Which jobs a change runs](#which-jobs-a-change-runs)) |
+| What this full run does | `ubuntu-latest` | In the full run only, `scripts/ci_green.py plan`: which jobs run, whether a nightly is published and at which version, and why, in the run's summary ([The full run](#the-full-run)) |
 | Linux gate | `ubuntu-latest`, its actions on the build host | `just premerge` through Buck2 on the build host's cache ([The Linux gate](#the-linux-gate)) |
 | Windows | `windows-latest`, its builds on the build host | `just check-windows` on the build host, then `just test-windows` on a Windows worker of the runner's own ([The Windows job](#the-windows-job)) |
 | iPhone app | `xcode-27`, building in Buck2 and testing on a worker of its own | `just ios simulator golden`, then through Buck2 every target under `apps/apple` but the Mac app's built, and the package suites and the hosted app suite run on the simulator ([The macOS jobs](#the-macos-jobs)) |
 | Mac app | `xcode-27`, the same | The Mac app, its storybook and screens built, and the Mac app's tests run on the runner |
 | macOS tests | `xcode-27`, the same | `just test //crates/... --exclude journey` through Buck2: every workspace test that isn't Linux-only, the system suites among them |
 | macOS journeys | `xcode-27`, the same | `just test //crates/testnet:terminal-journeys`: the terminal journeys, which take the whole worker |
+| Nightly build (Linux and Windows) | `ubuntu-latest`, its builds on the build host | In a full run that publishes, once the jobs a release needs passed: `xtask release build-nova`, the Linux and Windows release files ([Nightly builds](#nightly-builds)) |
+| Nightly build (macOS) | `xcode-27`, in the `nightly` environment | The same: `xtask release build-macos`, the Mac's amux and the Mac app, signed with Developer ID |
+| Publish the nightly | `ubuntu-latest`, in the `nightly` environment | `xtask release publish-nightly`: tag, prerelease and `nightly.json`, unless nothing changed |
 
 Every suite runs on Windows. A test is compiled out there only when it tests
 a feature Windows leaves out by choice (the wt backend, the browser's native host, SSH with a Windows machine at the far
@@ -125,112 +131,74 @@ The sanitizers run under Cargo, since they rebuild the standard library under
 their checks, which Buck2's Rust rules can't, and in the nightly rather than
 on a push ([Nightlies](#nightlies)).
 
-### Which jobs a change runs
+### The full run
 
-Five jobs are gated: the iPhone app, the Mac app, the macOS tests, the macOS
-journeys and Windows. A first job on Linux, `changes`
-([`scripts/ci_jobs.py`](../scripts/ci_jobs.py)), decides for each whether
-this change runs it, and the job's `if` reads the answer; a job the change
-doesn't reach shows as skipped. The rest of CI always runs.
+A push or pull request runs the Linux gate alone. Everything else runs in
+the full run: every six hours (`0 */6 * * *`) on main's newest commit, and
+by hand (`gh workflow run ci.yml --ref main`). Its first job, `plan`
+([`scripts/ci_green.py`](../scripts/ci_green.py)), decides what it does,
+and the other jobs' `if` reads the answer:
 
-A job runs when the change touches its territory: what that job alone
-exercises, which the Linux gate cannot vouch for. The territories are in
-[`build/ci-jobs.toml`](../build/ci-jobs.toml), and each changed file is
-judged in this order:
+- A scheduled run whose commit already has a full run (scheduled or by
+  hand) in which every one of the six jobs passed and the nightly was
+  published, or found unchanged, runs nothing, so a quiet main is not
+  judged again every six hours. Otherwise it runs all six,
+  each on the run's own commit (`github.sha`), and publishes a nightly
+  once they pass ([Nightly builds](#nightly-builds)).
+- A run by hand runs the jobs its `jobs` input names (`all`, or some of
+  `linux`, `windows`, `macos-tests`, `macos-journeys`, `mac-app`,
+  `iphone`), and publishes a nightly only when `publish_nightly` is set
+  and it runs on `main`, at `version` when that is given. `cold` starts the macOS jobs without
+  their kept stores, to time them cold.
 
-1. `everyone`: the build graph's shape (`Cargo.lock`'s third-party
-   entries, `third-party/`, the Rust and C++ rules and toolchains, the
-   platforms) and CI's own machinery (the actions, the Buck2 and NativeLink
-   scripts, the table itself). Every gated job runs.
-2. A job's `paths`, or for a file under its `contains_in`, a `contains`
-   substring in the file before or after the change. The phone's is
-   everything under `apps/apple` but the Mac app's, the Apple build rules,
-   the UniFFI bridge and bindgen crates (`app-bridge`, `uniffi-bindgen`) and
-   the iOS verification tools (`ios-tools`), and code only an iOS build compiles (code for iOS
-   and Android alike is the Android build's in the Linux gate). The macOS
-   tests and journeys own code only a Mac compiles, the root `justfile` and
-   the macOS worker's configuration; Windows owns code only Windows compiles
-   (`cfg(windows)`, `not(unix)` and the like), its toolchain, worker and
-   recipes, the launcher (`crates/launch`), the resources linked into each
-   Windows program (`crates/exe-resource`) and the install script it runs
-   (`install.ps1`). A module for one OS (`fs/windows.rs`,
-   `process/windows/`, `platform/macos.rs`) holds no `cfg` of its own, since
-   its parent's declaration carries it, so it is matched by its path: a file
-   or folder under `crates/` named `windows` or `macos`, or a file
-   `windows_*.rs` or `macos_*.rs` beside one.
-   A module for Linux alone is the Linux gate's. That job runs.
-3. `covered`: what the Linux gate exercises (every crate, the protocol, the
-   documentation, the scripts) or what no gated job uses. The Apple apps'
-   version numbers (`apps/apple/version.bzl`) are here too: both apps' are in
-   that one file and only their release recipes write it, so cutting one
-   app doesn't hold up the other's release. No gated job runs.
-4. Anything else is unclassified, and every gated job runs.
+Passed means `success`. A job that was skipped, cancelled, replaced by a
+newer run or never given a runner passed nothing, so a full run with one
+such job doesn't count, and the next scheduled run judges its commit again.
 
-Two files are read rather than matched. A `Cargo.lock` change that touches
-only workspace crates' entries (a version, a dependency between crates) is
-`covered`. In `.github/workflows/ci.yml` a changed line runs the job whose
-block holds it, every job that shares a block through a YAML anchor, every
-gated job when it is outside the jobs, and none when it is in another job's
-block.
+Releases ask for a full run that passed the commit they ship
+(`scripts/ci_green.py covered HEAD JOB...`): `just amux release` one run in
+which the Linux gate, Windows, the macOS tests, the macOS journeys and the
+Mac app all passed, `just ios release` one in which the iPhone app did.
+When there is none, the release says what the nearest run lacked;
+`gh workflow run ci.yml --ref main` starts one, and once it passes the
+release goes ahead. A rehearsal ships nothing and doesn't ask.
 
-Each job judges everything that changed since its newest successful run on
-main, which the decision reads from GitHub, not just the push: CI on main
-runs for the newest commit only, so a commit whose job a newer push took the
-place of never ran it, and a job that failed keeps running until it passes.
-That run's commit must be behind this one, or the job runs. A pull request
-is judged from main's last pass when the pull request contains it, else from
-where it left main. A run started by hand runs every job, and so does a
-decision that fails: a gated job runs unless `changes` said `false`, and
-`ci_jobs.py` answers `true` for every job when anything goes wrong deciding.
-`scripts/ci_jobs.py explain BASE HEAD` says what a change runs, locally.
+A change that stops Windows compiling is usually ordinary code calling a
+Unix API defined elsewhere, so every Windows target is type-checked in the
+landing gate (`just premerge` runs `just check-windows-types`, while the
+Windows job links them with `just check-windows`), and every Swift module of
+both Apple apps is compiled in a premerge on a Mac (`just apple-build`):
+what only the full run tests is the tests themselves, not whether the code
+builds.
 
-To classify a new file, add its path, or a glob, to the table it belongs
-in: a job's `paths` when only that job tests it, `covered` when the Linux gate
-does or nothing gated uses it, `everyone` when it shapes every build. Two
-checks hold the table to the tree. The scripts' unit tests
-(`//:script-tests-ci_jobs`) fail on a tracked file no table names, so a new
-directory gets a decision when it lands rather than running everything. And
-`just ci-jobs-check`, in premerge, asks Buck2 what each Apple app's graph
-reads that no Linux target compiles, and fails on any such file outside that
-app's `paths`: the Mac app's storybook reads `tests/stories.json`, which only
-the graph says. Those graphs configure only on a Mac, so off one, as on
-the landing host, the check says it skipped.
+Rejected: choosing the macOS and Windows jobs per push by the files a
+change touched, which CI did until the full run replaced it. A table of
+every tracked file's territory, checked against the Apple apps' build
+graphs, skipped about half of those jobs, and still left a deep change
+waiting half an hour for its macOS jobs on every push; the full run spends
+those runners once per six hours and keeps the push's run at the Linux
+gate's minute.
 
-The macOS and Windows jobs are skipped on a change far from them, such as
-one in `node` or `daemon-core`, though the phone embeds both: a change there
-is tested by the Linux gate, the terminal client and testnet, and should a
-behaviour only the phone's suites see break, the phone's job finds it at the
-next change near the phone, and a release finds it first (below). Two things
-keep a skipped job from hiding what only it catches. Every Windows target is
-type-checked in the landing gate (`just premerge` runs `just check-windows-types`,
-while CI's Windows job links them with `just check-windows`), since
-a change that stops Windows compiling is usually ordinary code calling a Unix
-API defined elsewhere, which no file territory can name. And each release
-asks that CI judged the commit it ships: `just ios release` refuses unless
-the iPhone app's last pass on main covers HEAD (`scripts/ci_jobs.py
---covered iphone`), `just mac release` the Mac app's, and `just amux release`
-the macOS tests', the macOS journeys' and Windows'. When one has not, it says
-which file it has not judged; `gh workflow run ci.yml --ref main` runs every
-gated job on main, and once they pass the release goes ahead. A rehearsal
-ships nothing and doesn't ask.
+### Nightly builds
 
-Replayed over main's last 400 commits, the table skips the phone's job on
-about half of them, the Mac app's on half, the macOS tests and journeys on
-two thirds and Windows on three fifths; a job that does nothing still takes
-six to nine minutes of a macOS runner to set up.
-
-Rejected: choosing jobs by what a change can reach, as
-`scripts/ci-affected.py` did before the gate moved to Buck2 (a job ran when
-the change touched a crate its tests are built from). Buck2's cache already
-reruns only what a change reaches, so that saved nothing the cache doesn't,
-and nearly every Rust change reaches the phone's bridge (32 of the 53
-crates): replayed over the same commits, it would skip the phone's job on a
-fifth of them.
+When a scheduled full run (or one by hand with `publish_nightly`) passes
+the Linux gate, Windows, the macOS tests, the macOS journeys and the Mac
+app, it publishes that commit as a nightly build; the iPhone app's job
+doesn't hold it up, since a nightly ships nothing of the phone's. Two jobs
+build it side by side: Linux and Windows on the build host, as the Linux
+gate builds, and the Mac's amux and the Mac app on a macOS runner, whose
+store is a cache of its own (`macos-release-store-*`), since the shipping
+build's fat-LTO bridge shares nothing with the other macOS jobs'. A third
+publishes it. The two that sign run in the repository's `nightly`
+environment, which only `main` reaches and which holds the nightly key and
+the Developer ID certificate; each secret is in the environment of the one
+step that uses it. What a nightly is, how it is signed and how it reaches
+machines is in [Release](RELEASE.md#nightly-builds).
 
 ### The Windows job
 
 The Windows job tests the workspace on `windows-latest` without compiling
-anything there, when the change reaches what only Windows tests. It joins
+anything there, in the full run. It joins
 the tailnet as the Linux gate does and runs `just check-windows` against the
 build host, whose Linux worker compiles and links every Windows binary with
 the Windows toolchain ([Windows builds](BUILD.md#windows-builds)); the
@@ -323,8 +291,8 @@ The models run one job each, the list read from the modules of their
 integration tests, because all of them one after another take longer than a
 hosted job's six hours on four cores; the checker explores depth first,
 which holds the path it is on rather than a whole frontier, so each fits the
-runner's 16 GB. None keeps a Rust cache: GitHub keeps 10 GB for the whole
-repository, which the per-push jobs need, and a night's compile is minutes
+runner's 16 GB. None keeps a Rust cache: GitHub keeps 25 GB for the whole
+repository, which the full run's jobs need, and a night's compile is minutes
 of jobs that run for hours.
 
 The quarantine probe builds its tests through Buck2, so like the Linux gate
@@ -341,19 +309,18 @@ what failed. A scheduled run that fails is mailed by GitHub. Run one
 anywhere with `scripts/nightly.py KIND`, inside `nix develop` as the job
 does, or start the workflow by hand (`gh workflow run nightly.yml`).
 
-The release build is checked when a release is cut, not nightly: `just
-amux release` builds and verifies all three platforms via Buck2 + NativeLink
-(macOS on the release Mac, Linux and Windows on the build host, which also
-warms them in NativeLink after each landing; [Release](RELEASE.md)), so a
-broken release build stops the release that would ship it. Two more nightly jobs
+The release build is not this workflow's: the full run builds it for every
+nightly build it publishes ([Nightly builds](#nightly-builds)), and `just
+amux release` for every stable release ([Release](RELEASE.md)), so a broken
+release build stops the release that would ship it. Two more nightly jobs
 were dropped, the workspace's tests run offline and every simulated story
 walked under 2000 seeds: a failing nightly reddens nothing anyone waits on,
-and what those two find, premerge and the per-push jobs find as well.
+and what those two find, premerge and the full run find as well.
 
 ### The macOS jobs
 
-Four jobs run what only a Mac can, side by side, each when the change
-reaches it ([Which jobs a change runs](#which-jobs-a-change-runs)); they
+Four jobs run what only a Mac can, side by side, in the full run ([The
+full run](#the-full-run)); they
 share their steps through a YAML anchor and set what differs as `JOB_*`
 variables: the iPhone app builds the
 bridge for the simulator, the Mac app the bridge for the Mac, the tests the
@@ -376,13 +343,13 @@ disk, and the job keeps it in GitHub's cache between runs
 A push therefore rebuilds and reruns only what its change reaches. Each
 job's CAS holds at most its `JOB_CAS_GIB`: 10 GiB for the iPhone app,
 whose cold build writes 5.8, 6 for the Mac app, 12 for the tests and 8 for
-the journeys (compressed, a store is about a fifth of that), so the four
-stores and the other jobs' caches fit in the 10 GB GitHub keeps for the
-repository; past
+the journeys, and 8 for the nightly's Mac build (compressed, a store is
+about a fifth of that), so the five stores and the other jobs' caches fit
+in the 25 GB the repository's cache is set to keep; past
 the cap the least recently used outputs go, and an action whose outputs
 went runs again. After saving, a job deletes its older stores
 (`scripts/ci_cache.py`): GitHub evicts the least recently used entry past
-10 GB, and an older store, just read by the run that restored it, could
+the cap, and an older store, just read by the run that restored it, could
 otherwise outlive another job's newer cache. A run that added nothing to its store,
 because every action and test came from it, keeps no new one: the job
 digests the store as restored and again once NativeLink has stopped
@@ -513,10 +480,10 @@ the lanes it does not belong to.
 
 | Lane | What it holds | Where it runs |
 | --- | --- | --- |
-| `fast` | Offline, credential-free tests with no wall-time settling: unit tests, spec suites, adapter replays, store and effect integration, renderer goldens | `just test` in the Linux gate and the macOS tests job, and `just test-windows` in the Windows job, on every push; the Apple suites in the iPhone app and Mac app jobs |
-| `system` | Real processes and transports with bounded deadlines: the built `amux` binary and its supervisor, the store on iOS | The desktop suites in the Linux gate and the macOS tests job on every push; `test-store-ios` in `just ios captures` |
+| `fast` | Offline, credential-free tests with no wall-time settling: unit tests, spec suites, adapter replays, store and effect integration, renderer goldens | `just test` in the Linux gate on every push; in the full run also the macOS tests job, `just test-windows` in the Windows job, and the Apple suites in the iPhone app and Mac app jobs |
+| `system` | Real processes and transports with bounded deadlines: the built `amux` binary and its supervisor, the store on iOS | The desktop suites in the Linux gate on every push, and in the macOS tests job in the full run; `test-store-ios` in `just ios captures` |
 | `tool` | The repository's own machinery: script contracts, source and dependency policy, the CI tooling, the shipping scope audit | The Rust side, the scripts' tests and the phone apps' lints, all Buck2 tests, in `just premerge` (`just script-tests`, `ios script-tests`, `ios lint`, `android script-tests` and `android lint` run each set alone), so in the Linux gate on every push; `ios scope-audit` on every app release's signed bundle |
-| `journey` | Complete client stories through the shared manifest, and the phone's accessibility sweep | The terminal journeys in the Linux gate and the macOS tests job, and the system journey inside `just test`, on every push; phone journeys and the accessibility sweep in iOS captures run by hand |
+| `journey` | Complete client stories through the shared manifest, and the phone's accessibility sweep | The terminal journeys and the system journey inside `just test` in the Linux gate on every push, and in the macOS journeys job in the full run; phone journeys and the accessibility sweep in iOS captures run by hand |
 | `qualification` | Real providers, real cloud accounts and measured performance | Never on an ordinary push: `just live`, `just perf` and the `just ios qa-*` recipes by hand, on machines that have the credentials or hardware; `just ios perf` by hand on the enrolled Mac, last in `just ios verify` |
 | `nightly` | Searches for faults rarer than a change should wait on: the protocol models | The Nightly workflow, every night on `main` ([Nightlies](#nightlies)); never on a push, a landing or `just premerge` |
 
@@ -537,8 +504,8 @@ extension's checks and its npm audit, the repository's checks, deny among
 them, the scripts' unit tests and the phone apps' lints. Each runs only when
 something it reads changed since it last passed, in this tree or any other on
 the machine. The few checks that stay scripts, because they read the whole
-checkout or query the build graph itself (`parity`,
-`shipping-check` and `ci-jobs-check`), Clippy, the build of every Windows
+checkout or query the build graph itself (`parity` and
+`shipping-check`), Clippy, the build of every Windows
 binary (`check-windows`) and, on a Mac, the compile of the Apple apps'
 Swift (`apple-build`), each a Buck2 build of its own, run at the same time
 as the tests ([`build/checks/premerge.py`](../build/checks/premerge.py)); each
@@ -597,7 +564,6 @@ The checks, by the recipe that runs each alone:
 | `parity` | `build/crates.bzl`, where Buck2 reads every crate's version and dependencies, is what the `Cargo.toml` files say, and every Cargo target has a Buck2 target ([`build/checks/parity.py`](../build/checks/parity.py)) |
 | `check-windows-types` | Every workspace library, binary and test type-checks (`[check]` rmeta only, no codegen or linking) for Windows — skipping the terminal client and tools built on it alone — on a Linux worker concurrently with `just test`; CI's Windows job runs full linking (`just check-windows`). Skipped, and named, with no Linux worker in reach |
 | `apple-build` | Every Swift module of the iPhone app, the Mac app, their packages and their test bundles compiles, in the configurations CI's Apple jobs build (generating UniFFI Swift bindings once from `macos-testing-dev`), with nothing linked or run (`--materializations none`: nothing comes back); runs right after the main test wave so its flags never stall `just test`; linking, bundling, assets, strings and Info.plist stay with CI's Apple jobs; on a Mac only, skipped and named elsewhere |
-| `ci-jobs-check` | What the Apple apps' build graphs read that no Linux target compiles is inside their territory in [`build/ci-jobs.toml`](../build/ci-jobs.toml) ([Which jobs a change runs](#which-jobs-a-change-runs)); on a Mac only |
 | `test` | Every workspace test, through Buck2: only the tests whose inputs changed since a passing run, in any tree on the machine, run again |
 
 ## Checking Windows from a Mac

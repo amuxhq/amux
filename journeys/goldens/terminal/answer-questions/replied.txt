@@ -1,5 +1,5 @@
 
-  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                  1 │ [Diff] │ [Home]
+  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                      [Diff] │ [Home]
 
     Add a settings screen.                                                                           hh:mm
 
@@ -29,6 +29,6 @@
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message asker                                                                                        │
-  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯
+  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
   shift+tab permission   ctrl+a more

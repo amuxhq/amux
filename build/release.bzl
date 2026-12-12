@@ -1,9 +1,9 @@
 """Release build constants and symbol-splitting rules (docs/RELEASE.md).
 
-The fingerprints of the release signing key and its offline backup live here
-so every shipping release build (amux, Mac app, iOS, Android) embeds them
-automatically and shares one Buck2 cache key, and `xtask` reads them from the
-tagged commit.
+The fingerprints of the release signing key, its offline backup and the
+nightly key live here so every shipping release build (amux, Mac app, iOS,
+Android) embeds them automatically and shares one Buck2 cache key, and
+`xtask` reads them from the tagged commit.
 """
 
 load("@toolchains//:nix.bzl", "NixToolchainInfo", "nix_tool")
@@ -15,6 +15,14 @@ load("@toolchains//:nix.bzl", "NixToolchainInfo", "nix_tool")
 RELEASE_KEY_FINGERPRINTS = [
     "bcd3ae3a452607ebed650bb3b45414bcd443db8bdf1171d18c40641445187ad9",
     "2d8ac8a7c90fa113db79521362a0248b5dc9ec8057fc4e76bd5897ec04dfbf34",
+]
+
+# The SHA-256 of the public half of the key CI signs nightly manifests with.
+# Its seed is a secret of the repository's `nightly` environment, which only
+# main's runs reach, so a build trusts it for the nightly channel alone and
+# never for stable (docs/RELEASE.md, "The nightly key").
+NIGHTLY_KEY_FINGERPRINTS = [
+    "70c6095e84c0bcb2bd6296aa3b2d85b58f45973cc2a010218eb443370bfa0b0a",
 ]
 
 def _linux_release_impl(ctx: AnalysisContext) -> list[Provider]:

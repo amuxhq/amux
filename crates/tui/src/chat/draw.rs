@@ -1356,20 +1356,6 @@ impl ChatView {
         if let Some((words, style)) = problem_words(state, self.reach, &host, theme) {
             right.push(Span::styled(words, style));
         }
-        if let Some(context) = ui_view::context(state) {
-            gap(&mut right);
-            let used = text::tokens(context.used_tokens);
-            let words = match context.window_tokens {
-                Some(window) => format!("{used} / {}", text::tokens(window)),
-                None => used,
-            };
-            let style = if context.near_full {
-                theme.warning()
-            } else {
-                theme.faint()
-            };
-            right.push(Span::styled(words, style));
-        }
         let diff_hovered = self.hover == Some(HeaderControl::Diff);
         let home_hovered = self.hover == Some(HeaderControl::Home);
         let home_style = if home_hovered {
@@ -1657,12 +1643,13 @@ pub(super) fn framed(
         push(&mut boxed, glyphs.down, edge, width);
         out.push(boxed);
     }
-    // "Opus (high) · accept edits": the model faint by its name, its
+    // "Opus (High) · accept edits": the model faint by its name, its
     // effort beside it, and the permission and mode, which Shift+Tab (or a
     // click) changes, in the reading ink; normal ones are left unsaid.
     let known = |fact: &Option<String>| fact.clone().filter(|fact| !fact.is_empty());
     let mut label: Vec<Span<'static>> = Vec::new();
-    match (known(&controls.model), known(&controls.effort)) {
+    let effort = known(&controls.effort).map(|effort| crate::setup::effort_name(&effort));
+    match (known(&controls.model), effort) {
         (Some(model), Some(effort)) => {
             label.push(Span::styled(format!("{model} ({effort})"), theme.faint()))
         }

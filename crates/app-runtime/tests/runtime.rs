@@ -2069,8 +2069,10 @@ async fn a_terminal_opens_on_a_chat_and_a_command_goes_to_the_composer() {
     })
     .await;
     assert!(!drawn.header.as_ref().unwrap().finished);
+    // PowerShell takes ⌃D as a character typed, and ends at `exit`.
+    let leave = if cfg!(windows) { "exit 1\r" } else { "\u{4}" };
     chat.press_terminal(TerminalKeyPress::Text {
-        text: "\u{4}".to_owned(),
+        text: leave.to_owned(),
     });
     drawn_until(
         &mut host,

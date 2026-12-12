@@ -29,7 +29,7 @@
      4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(10), outcome: Stopped, work: true, open: true, loading: false, unreachable: false, failed: false })
      5 t2 [Dismissed:  skipped=0] Ask(Questions { questions: [QuestionView { header: "Ship", question: "Ship it today?", header_runs: ["Ship"], question_runs: ["Ship it today?"], multi_select: false, options: [OptionView { label: "Yes", description: "Ship it today", preview: "", recommended: false, label_runs: ["Yes"], description_runs: ["Ship it today"] }, OptionView { label: "No", description: "Do…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context None sign-in None
+== sign-in None
 == settings
   model* unlisted claude-sonnet-5 "Sonnet 5" efforts=[]
   permission* unlisted "default" "default" unsettable

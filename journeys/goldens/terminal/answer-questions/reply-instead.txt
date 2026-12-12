@@ -1,5 +1,5 @@
 
-  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                  1 │ [Diff] │ [Home]
+  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                      [Diff] │ [Home]
 
 
     Worked for <t> ⌄
@@ -29,6 +29,6 @@
   │                                                                                                        │
   │   Skip                                                                                                 │
   │ › Reply instead: Let me see both palettes on the desk first.                                           │
-  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯
+  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
   enter send   esc clear   ctrl+x interrupt

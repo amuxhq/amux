@@ -144,14 +144,14 @@ impl Platform {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channel {
     Stable,
-    Preview,
+    Nightly,
 }
 
 impl Channel {
     pub fn as_str(self) -> &'static str {
         match self {
             Channel::Stable => "stable",
-            Channel::Preview => "preview",
+            Channel::Nightly => "nightly",
         }
     }
 }
@@ -247,10 +247,10 @@ mod tests {
     #[test]
     fn context_values_are_tokens() {
         assert_eq!(token(" 15.5 (Build 24F74)"), "15.5__build_24f74_");
-        let context = Context::detect("0.8.0", Channel::Preview);
+        let context = Context::detect("0.8.0", Channel::Nightly);
         let json = context.to_json();
         assert_eq!(json["version"], "0.8.0");
-        assert_eq!(json["channel"], "preview");
+        assert_eq!(json["channel"], "nightly");
         assert_eq!(json["arch"], std::env::consts::ARCH);
     }
 

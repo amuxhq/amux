@@ -19,22 +19,74 @@ struct ReviewPagePane: View {
     let review: any ReviewPageSurface
     @State private var discarding = false
     @State private var startingOver = false
+    /// The file at the top of the page, which the list of files lights.
+    @State var following = FollowedFile()
+    /// Imperative jump bridge from `ReviewFileList` to `ReviewFeedView`.
+    @State private var scrollController = ReviewScrollController()
+    /// The list of files has a column of its own wherever there is room for
+    /// one: the person's choice, the same in every review.
+    @AppStorage("reviewFileColumn") private var column = true
+    /// Whether the pane has room for that column.
+    @State private var roomy = false
+    /// The list floats over the code, in a pane without the room: for the
+    /// moment only, so it says nothing about the column.
+    @State private var floating = false
 
     var body: some View {
         let header = review.page.header
         let banners = review.page.banners
         let opening = review.page.opening
         let empty = review.page.empty
-        let hasRows = !review.sections.isEmpty
+        let sections = review.sections
+        let files = ReviewFiles(sections)
+        pane(
+            header: header,
+            banners: banners,
+            opening: opening,
+            empty: empty,
+            hasRows: !sections.isEmpty,
+            files: files.count > 1 ? files : nil
+        ) { go(to: $0) }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= ReviewFiles.room } action: { roomy in
+            self.roomy = roomy
+            if roomy { floating = false }
+        }
+    }
+
+    private func pane(
+        header: ReviewHeader?,
+        banners: [ReviewBanner],
+        opening: Bool,
+        empty: ReviewEmpty?,
+        hasRows: Bool,
+        files: ReviewFiles?,
+        open: @escaping @MainActor (ReviewFiles.File) -> Void
+    ) -> some View {
         VStack(spacing: 0) {
-            WindowBar(leading: 8) { bar(header: header, banners: banners, opening: opening) }
+            WindowBar(leading: 8) { bar(header: header, banners: banners, opening: opening, lists: files != nil) }
             if header != nil {
                 ForEach(Array(banners.enumerated()), id: \.offset) { _, banner in
                     BannerRow(banner: banner, act: { review.refresh() })
                 }
             }
-            content(header: header, banners: banners, opening: opening, empty: empty, hasRows: hasRows)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 0) {
+                content(header: header, banners: banners, opening: opening, empty: empty, hasRows: hasRows)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .topTrailing) {
+                        if floating, !roomy, let files {
+                            floatingList(files) { file in
+                                floating = false
+                                open(file)
+                            }
+                        }
+                    }
+                if column, roomy, let files {
+                    Rectangle().fill(Palette.line).frame(width: 1)
+                    ReviewFileList(files: files, following: following, open: open)
+                        .frame(width: ReviewFiles.column - 1)
+                        .frame(maxHeight: .infinity)
+                }
+            }
             if let notice = review.notice {
                 Text(notice)
                     .font(.ui(.meta))
@@ -61,14 +113,50 @@ struct ReviewPagePane: View {
         }
     }
 
+    // MARK: - The files
+
+    /// Brings a file's head to the top, its changes showing.
+    private func go(to file: ReviewFiles.File) {
+        following.hold(file.key)
+        if file.head.folded {
+            following.unfolding = true
+            review.toggleFile(file.head.path)
+        }
+        scrollController.scrollToFile(key: file.key)
+    }
+
+    /// The list over the code, gone with a click anywhere else.
+    private func floatingList(
+        _ files: ReviewFiles, open: @escaping @MainActor (ReviewFiles.File) -> Void
+    ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+        return ZStack(alignment: .topTrailing) {
+            Color.clear.contentShape(Rectangle()).onTapGesture { floating = false }
+            ReviewFileList(files: files, following: following, open: open)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: ReviewFiles.floating)
+                .background(shape.fill(Palette.card))
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Palette.line))
+                .elevation(.floating)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(8)
+            Button("Close") { floating = false }
+                .keyboardShortcut(.cancelAction)
+                .hidden()
+        }
+    }
+
     // MARK: - The bar
 
-    @ViewBuilder private func bar(header: ReviewHeader?, banners: [ReviewBanner], opening: Bool) -> some View {
+    @ViewBuilder private func bar(
+        header: ReviewHeader?, banners: [ReviewBanner], opening: Bool, lists: Bool
+    ) -> some View {
         if let header {
             ViewSwitch(header: header, show: { review.show($0) })
             Spacer(minLength: 6)
             if review.waiting > 0 { ProgressView().controlSize(.mini) }
-            if header.files > 0 { counts(header) }
+            if header.files > 0 { counts(header, lists: lists) }
             menu(header)
         } else if opening {
             // The tab above names the tool; nothing is open to say more.
@@ -101,17 +189,39 @@ struct ReviewPagePane: View {
         }
     }
 
-    private func counts(_ header: ReviewHeader) -> some View {
+    /// What changed, then how many files it is in, which shows or hides the
+    /// list of them where the page has more than one.
+    private func counts(_ header: ReviewHeader, lists: Bool) -> some View {
         HStack(spacing: 6) {
-            Text(ChatWords.files(Int(header.files))).foregroundStyle(Palette.textSecondary)
-            if header.added > 0 { Text("+\(header.added)").foregroundStyle(Palette.added) }
-            if header.removed > 0 { Text("−\(header.removed)").foregroundStyle(Palette.removed) }
+            HStack(spacing: 6) {
+                if header.added > 0 { Text("+\(header.added)").foregroundStyle(Palette.added) }
+                if header.removed > 0 { Text("−\(header.removed)").foregroundStyle(Palette.removed) }
+            }
+            .help(ChatWords.reviewCounts(header))
+            if lists {
+                let shown = roomy ? column : floating
+                Button {
+                    if roomy { column.toggle() } else { floating.toggle() }
+                } label: {
+                    HStack(spacing: 5) {
+                        Icon(.list, size: 14, optical: false)
+                        Text(ChatWords.files(Int(header.files)))
+                    }
+                    .foregroundStyle(shown ? Palette.text : Palette.textSecondary)
+                    .padding(.horizontal, 8)
+                    .frame(height: 26)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(HoverButtonStyle(active: shown))
+                .help(shown ? "Hide the files" : "Show the files")
+            } else {
+                Text(ChatWords.files(Int(header.files))).foregroundStyle(Palette.textSecondary)
+            }
         }
         .font(.ui(.meta))
         .monospacedDigit()
         .lineLimit(1)
         .fixedSize()
-        .help(ChatWords.reviewCounts(header))
     }
 
     private func menu(_ header: ReviewHeader) -> some View {
@@ -161,7 +271,7 @@ struct ReviewPagePane: View {
                 action: empty == .nothingSince ? ChatWords.reviewView(.all) : nil, act: { review.show(.all) })
                 .padding(24)
         } else {
-            ReviewScrollHost(review: review)
+            ReviewScrollHost(review: review, following: following, controller: scrollController)
                 .focusedValue(\.keepsAnswerKeys, true)
         }
     }

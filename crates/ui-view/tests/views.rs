@@ -869,12 +869,7 @@ fn authored(kind: Kind) -> String {
             }
         }
         let _ = writeln!(out, "  overview {:?}", overview(state, None));
-        let _ = writeln!(
-            out,
-            "  context {:?} sign-in {:?}",
-            context(state),
-            sign_in(state)
-        );
+        let _ = writeln!(out, "  sign-in {:?}", sign_in(state));
     };
     state.update(snapshot_of(
         kind,
@@ -1082,7 +1077,7 @@ fn unknown_renders_one_way() {
         let mut state = SessionState::new(agent(kind, Phase::Working), CAP);
         state.update(snapshot(kind, Phase::Starting, vec![], vec![]));
         assert_eq!(overview(&state, None), Overview::default());
-        assert_eq!((context(&state), sign_in(&state)), (None, None));
+        assert_eq!(sign_in(&state), None);
     }
 }
 

@@ -19,7 +19,7 @@
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2106), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 tool:call_11170335854778236926 Command { command: "./amux-make-file.sh amux-shell-denied.txt", description: "", state: Denied, exit_code: None, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(1) } run[..tool:call_11170335854778236926 x1 recent=0] decision=Decision { outcome: Denied, granted: None, note: None }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 9038, window_tokens: Some(1048576), percent: Some(0), near_full: false }) sign-in None
+== sign-in None
 == settings
   model  gemini-4-neon "Gemini 4 Neon" efforts=[low,medium,high]
   model  gemini-4-carbon "Gemini 4 Carbon" efforts=[low,medium,high]

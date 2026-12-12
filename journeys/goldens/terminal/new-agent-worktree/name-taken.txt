@@ -1,5 +1,5 @@
 
-  site-redesign-2 │ site-redesign-2 /tmp/journey/aj-xxxxxxxx/net/desk/data/worktrees/s…  1 │ [Diff] │ [Home]
+  site-redesign-2 │ site-redesign-2 /tmp/journey/aj-xxxxxxxx/net/desk/data/worktrees/site/…  [Diff] │ [Home]
 
 
 
@@ -29,6 +29,6 @@
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message site-redesign-2                                                                              │
-  ╰─────────────────────────────────────────────────────────────────────────────────────── Fable 5 (high) ─╯
+  ╰─────────────────────────────────────────────────────────────────────────────────────── Fable 5 (High) ─╯
 
   shift+tab permission   ctrl+a more

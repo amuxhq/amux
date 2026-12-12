@@ -984,7 +984,9 @@ untracked files included, and which base it used. It stores nothing. The
 base is one of three:
 
 - `head`: the uncommitted work alone, against HEAD.
-- `branch`: everything since the merge base with that branch.
+- `branch`: everything since the merge base with that branch, here or at
+  origin, whichever is later: a local base not pulled lately does not count
+  what landed since.
 - none: the default rule, which reviews share so the two never disagree
   about what an agent changed. An agent with a branch of its own counts
   everything on it since it left its base branch, commits and uncommitted

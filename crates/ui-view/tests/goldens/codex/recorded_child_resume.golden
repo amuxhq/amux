@@ -45,7 +45,7 @@
      8 call_143c126db12847ee8bce95540e5efcb9 [opens=sub-8bbf8e46] Subagent { description: "", continued: true, background: false, state: Succeeded, answer: "", duration_ms: None }
     10 msg_0153d73b4ee272bc016afa4b1abc3087d2b44221f7d6894266 Prose { text: [Text("SECOND_ANSWER")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 15715, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
+== sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
   model  gpt-6-astra "GPT-6-Astra" efforts=[low,medium,high,xhigh,max,ultra] default=medium

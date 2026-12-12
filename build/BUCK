@@ -147,13 +147,6 @@ amux_files(
     srcs = glob(["nativelink/**"]),
 )
 
-# Which gated CI job each file runs (scripts/ci_jobs.py), which its test
-# holds every tracked file to.
-amux_files(
-    name = "ci-jobs",
-    srcs = ["ci-jobs.toml"],
-)
-
 # The summary after a Buck2 command of where its time went, which its test
 # reads (the root BUCK's script tests).
 amux_files(

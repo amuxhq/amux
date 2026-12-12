@@ -1,5 +1,5 @@
 
-  tour │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                   1 │ [Diff] │ [Home]
+  tour │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                       [Diff] │ [Home]
 
     Soak the relay for an hour.                                                                      hh:mm
 
@@ -29,6 +29,6 @@
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message tour                                                                                         │
-  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯
+  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
   shift+tab permission   ctrl+a more

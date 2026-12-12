@@ -601,7 +601,8 @@ final class ChatWordsTests: XCTestCase {
         let summary = ControlsSummary(model: "Sonnet 5", effort: "high", permission: nil, mode: nil)
         let chip = ChatWords.chip(summary)
         XCTAssertEqual(chip?.model, "Sonnet 5")
-        XCTAssertEqual(chip?.detail, "high")
+        XCTAssertEqual(chip?.detail, "High")
+        XCTAssertEqual(ChatWords.effort("xhigh"), "XHigh")
         XCTAssertEqual(chip?.unusual, [])
         var unusual = summary
         unusual.permission = permission
@@ -613,16 +614,6 @@ final class ChatWordsTests: XCTestCase {
         custom.displayName = ""
         XCTAssertEqual(ChatWords.permission(custom), "Custom")
         XCTAssertNil(ChatWords.chip(ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil)))
-    }
-
-    func testAContextNearItsEndIsSaidOnTheModelPillAndOnlyThen() {
-        let summary = ControlsSummary(model: "Sonnet 5", effort: "high", permission: nil, mode: nil)
-        let full = ContextView(usedTokens: 184_000, windowTokens: 200_000, percent: 92, nearFull: true)
-        XCTAssertEqual(ChatWords.chip(summary, context: full)?.unusual, ["92% context"])
-        var roomy = full
-        roomy.nearFull = false
-        XCTAssertEqual(ChatWords.chip(summary, context: roomy)?.unusual, [])
-        XCTAssertEqual(ChatWords.contextUsed(full), "184k of 200k tokens")
     }
 
     /// A count of lines reads as one line or as many.

@@ -1042,19 +1042,19 @@ fn start_at_login_writes_and_removes_the_login_item() {
 fn config_set_changes_the_channel_and_keeps_the_rest() {
     let install = Install::new(
         true,
-        "# the desk in the study\nhost_name = \"desk\"\n\n[ui]\ncolor = \"ansi\" # for tmux\n",
+        "# the desk in the study\nhost_name = \"desk\"\nauto_reports = true\n\n[ui]\ncolor = \"ansi\" # for tmux\n",
     );
-    let output = install.amux(&["config", "set", "channel", "preview"]);
-    assert!(stdout(&output).contains("channel = \"preview\""));
+    let output = install.amux(&["config", "set", "channel", "nightly"]);
+    assert!(stdout(&output).contains("channel = \"nightly\""));
     assert_eq!(
         stdout(&install.amux(&["config", "get", "channel"])).trim(),
-        "preview"
+        "nightly"
     );
     let config = settings::InstallationConfig::from_file(&install.config).unwrap();
-    assert_eq!(config.channel, settings::Channel::Preview);
+    assert_eq!(config.channel, settings::Channel::Nightly);
     assert_eq!(config.host_name(), "desk");
     assert_eq!(config.ui.color, settings::ColorSetting::Ansi);
-    assert!(config.manifest_url().ends_with("/preview.json"));
+    assert!(config.manifest_url().ends_with("/nightly.json"));
     let text = std::fs::read_to_string(&install.config).unwrap();
     assert!(
         text.contains("# the desk in the study") && text.contains("# for tmux"),
@@ -1066,10 +1066,10 @@ fn config_set_changes_the_channel_and_keeps_the_rest() {
     assert_eq!(config.channel, settings::Channel::Stable);
 
     let refused = install
-        .command(&["config", "set", "channel", "nightly"])
+        .command(&["config", "set", "channel", "preview"])
         .output()
         .unwrap();
-    assert!(!refused.status.success());
+    assert!(!refused.status.success(), "no channel is called preview");
 }
 
 #[tokio::test(flavor = "multi_thread")]

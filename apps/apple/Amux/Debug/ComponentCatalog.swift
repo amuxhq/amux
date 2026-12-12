@@ -590,13 +590,11 @@ enum ComponentCatalog {
             composer("strip", height: 280, frame: ScriptedChat.frame(phase: .working, activity: CatalogFixtures.activity(.working, for: 94_000)),
                      strip: ScriptedChat.strip(
                         tasks: F.pairingTasks,
-                        context: ContextView(usedTokens: 168_000, windowTokens: 200_000, percent: 84, nearFull: true),
                         model: "opus 4.6", effort: "high", mode: "plan", background: 2)),
             // The strip once per provider kind, carrying the facts that
             // kind's interpreter reports: the renderer never sees the kind,
             // so these differ only in which facts are present.
             composer("strip-claude", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
-                context: ContextView(usedTokens: 30_513, windowTokens: 200_000, percent: 16, nearFull: false),
                 model: "claude-opus-5-5", effort: "low", mode: "plan",
                 failedServers: [ServerView(name: "claude.ai Google Drive", error: "", needsAuth: true)],
                 background: 3)),
@@ -606,7 +604,6 @@ enum ComponentCatalog {
                     TaskLine(subject: "Split the lexer", mark: .current),
                     TaskLine(subject: "Run the parser tests", mark: .todo),
                 ]),
-                context: ContextView(usedTokens: 16_447, windowTokens: 258_400, percent: 6, nearFull: false),
                 model: "gpt-5.6-luna", effort: "high", mode: "on-request",
                 failedServers: [ServerView(name: "docs", error: "connection refused", needsAuth: false)])),
             composer("plus", height: 360, frame: ScriptedChat.frame(kind: .claude),
@@ -884,8 +881,8 @@ enum ComponentCatalog {
 extension ComponentCatalog {
     // MARK: - Overview
 
-    /// What runs around a chat: background jobs, the changed files by
-    /// folder, a tool server that failed and the usage windows near a limit.
+    /// What runs around a chat: background jobs, the changed files by folder
+    /// and a tool server that failed.
     fileprivate static let overview: [ComponentExample] = {
         typealias F = CatalogFixtures
         return [

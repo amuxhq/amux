@@ -12,8 +12,10 @@ migrations in schema.rs, so:
   file can take, nullable or with a default. A build from before them, which
   a rollback starts, then still reads and writes the file.
 
-The baseline is the newest release tag behind HEAD, or a ref named on the
-command line. Releases before 0.11.0 predate the rules and are not checked
+The baseline is the newest release tag behind HEAD, stable (`v<version>`)
+or nightly (`nightly-v<version>`), or a ref named on the command line: a
+machine on the nightly channel has run a nightly's migrations, and moving
+to stable or rolling back must not change them under it. Releases before 0.11.0 predate the rules and are not checked
 against: 0.11.0 starts the store afresh, as one migration.
 
     store-check.py [REF]
@@ -33,6 +35,7 @@ import sys
 
 SCHEMA_FILE = "crates/store/src/schema.rs"
 FROZEN_SINCE = (0, 11, 0)
+RELEASE_TAGS = ("v[0-9]*", "nightly-v[0-9]*")
 
 
 def migrations(source):
@@ -123,9 +126,13 @@ def git(*args):
     ).stdout
 
 
+def tag_version(tag):
+    """The version a release tag names: `v1.2.3` or `nightly-v1.2.3`."""
+    return tuple(int(part) for part in tag.removeprefix("nightly-").removeprefix("v").split("."))
+
+
 def under_rule(tag):
-    version = tuple(int(part) for part in tag.removeprefix("v").split("."))
-    if version < FROZEN_SINCE:
+    if tag_version(tag) < FROZEN_SINCE:
         print(f"the newest release, {tag}, predates the rule from 0.11.0; nothing to check against")
         return False
     return True
@@ -144,7 +151,8 @@ def baseline(args):
         return tag, (directory / "schema.rs").read_text(encoding="utf-8")
     if args:
         return args[0], git("show", f"{args[0]}:{SCHEMA_FILE}")
-    tag = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*").strip()
+    matches = [word for pattern in RELEASE_TAGS for word in ("--match", pattern)]
+    tag = git("describe", "--tags", "--abbrev=0", *matches).strip()
     if not under_rule(tag):
         return None
     return tag, git("show", f"{tag}:{SCHEMA_FILE}")

@@ -35,7 +35,7 @@
      5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1523), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })
      6 msg_011Ch5daJiJG4hks2hEwv7E9:0 Prose { text: [Text("DONE")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 21761, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
+== sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
   model  fable "Fable 5.2" efforts=[low,medium,high,xhigh,max]

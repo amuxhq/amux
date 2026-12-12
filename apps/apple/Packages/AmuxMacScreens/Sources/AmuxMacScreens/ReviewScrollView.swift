@@ -241,6 +241,36 @@ struct ReviewLayoutIndex {
         return result
     }
 
+    /// Returns the file header row key (`f/...`) of the section at the top of
+    /// the viewport, matching the file list's active highlight.
+    func topFileKey(forViewportMinY viewportMinY: CGFloat) -> String? {
+        guard !sections.isEmpty else { return nil }
+        let clampedMinY = max(0, viewportMinY)
+        if let sIdx = sectionIndex(containing: clampedMinY),
+            let firstRow = sections[sIdx].rows.first,
+            case .file = firstRow.of
+        {
+            return firstRow.key
+        }
+        for sec in sections {
+            if let firstRow = sec.rows.first, case .file = firstRow.of {
+                return firstRow.key
+            }
+        }
+        return nil
+    }
+
+    /// Returns the document `y` of a file section identified by its header row
+    /// key (`f/...`).
+    func sectionTop(forKey fileKey: String) -> CGFloat? {
+        for sec in sections {
+            if sec.rows.first?.key == fileKey {
+                return sec.top
+            }
+        }
+        return nil
+    }
+
     /// Returns the sticky file header pinned at the top of the viewport (`viewportMinY`),
     /// pushed up smoothly as the section's bottom approaches.
     func stickyHeader(forViewportMinY viewportMinY: CGFloat) -> StickyHeader? {
@@ -1314,6 +1344,8 @@ final class ReviewFeedView: NSScrollView {
     private var lastRounds: UInt32 = 0
     private var lastDocWidth: CGFloat = 0
     private var observationGeneration: UInt64 = 0
+    private weak var following: FollowedFile?
+    private var programmaticScroll = false
 
     public init() {
         super.init(frame: .zero)
@@ -1355,7 +1387,8 @@ final class ReviewFeedView: NSScrollView {
         edgeScrollTask?.cancel()
     }
 
-    func show(_ review: any ReviewPageSurface) {
+    func show(_ review: any ReviewPageSurface, following: FollowedFile? = nil) {
+        self.following = following
         let switched = self.review !== review
         if switched {
             self.review = review
@@ -1364,6 +1397,13 @@ final class ReviewFeedView: NSScrollView {
             observe(generation: observationGeneration)
         }
         syncFromReview(force: switched)
+    }
+
+    /// Scrolls immediately to bring the file header with key `fileKey` to the
+    /// top of the viewport in O(F), prioritizing its fetch if still loading.
+    func scrollToFile(key fileKey: String) {
+        guard let targetY = layoutIndex.sectionTop(forKey: fileKey) else { return }
+        scrollTo(y: targetY, programmatic: true)
     }
 
     private func resetForNewReview() {
@@ -1487,6 +1527,18 @@ final class ReviewFeedView: NSScrollView {
         lastRounds = rounds
 
         if pageChanged || writerChanged || headerMetaChanged {
+            let visMinY = contentView.bounds.minY
+            // Hold the top visible row when scrolling below the top so background
+            // batches landing in earlier files never push the reader's file away.
+            let heldAnchor: (key: String, deltaY: CGFloat, oldTop: CGFloat)? = {
+                guard visMinY > 0, following?.unfolding != true,
+                    let loc = layoutIndex.row(atY: visMinY)
+                else { return nil }
+                let sec = layoutIndex.sections[loc.sectionIndex]
+                let rowTop = sec.top + sec.localTops[loc.localIndex]
+                return (sec.rows[loc.localIndex].key, visMinY - rowTop, rowTop)
+            }()
+
             let sections = review.sections
             let writerAfter = writing ? selected?.upperBound : nil
             let showNothingSince = empty == .nothingSince
@@ -1496,11 +1548,38 @@ final class ReviewFeedView: NSScrollView {
                 writerAfterGlobal: writerAfter,
                 forceRebuildAll: force || pageRev == 0)
             updateDocumentFrame()
+
+            if let following, following.unfolding, let held = following.held,
+                let targetY = layoutIndex.sectionTop(forKey: held)
+            {
+                let sec = layoutIndex.sections.first { $0.rows.first?.key == held }
+                if let sec, case .file(let head)? = sec.rows.first?.of, !head.folded {
+                    following.unfolding = false
+                    following.hold(held)
+                    scrollTo(y: targetY, programmatic: true)
+                }
+            } else if let heldAnchor,
+                let newLoc = layoutIndex.location(ofKey: heldAnchor.key)
+            {
+                let sec = layoutIndex.sections[newLoc.sectionIndex]
+                let newTop = sec.top + sec.localTops[newLoc.localIndex]
+                if abs(newTop - heldAnchor.oldTop) >= 0.5 {
+                    scrollTo(y: newTop + heldAnchor.deltaY, programmatic: true)
+                }
+            }
+
             syncOverlayAndHostedViews()
             document.setNeedsDisplay(contentView.bounds)
         } else if selectionChanged {
             invalidateSelectionDiff(old: oldSelected, new: selected)
             syncStickyHeader()
+
+        if let following {
+            let topKey = layoutIndex.topFileKey(forViewportMinY: visibleRect.minY)
+            if following.top != topKey {
+                following.top = topKey
+            }
+        }
         }
 
         if writing && !wasWriting {
@@ -1535,6 +1614,9 @@ final class ReviewFeedView: NSScrollView {
     }
 
     @objc private func clipBoundsChanged() {
+        if !programmaticScroll {
+            following?.moved()
+        }
         syncOverlayAndHostedViews()
     }
 
@@ -1725,6 +1807,13 @@ final class ReviewFeedView: NSScrollView {
         let maxY = visibleRect.maxY + Self.hostedOverscan
 
         syncStickyHeader()
+
+        if let following {
+            let topKey = layoutIndex.topFileKey(forViewportMinY: visibleRect.minY)
+            if following.top != topKey {
+                following.top = topKey
+            }
+        }
 
         var seenLoading: Set<String> = []
         var seenHosted: Set<String> = []
@@ -2197,28 +2286,46 @@ final class ReviewFeedView: NSScrollView {
         }
     }
 
-    private func scrollTo(y: CGFloat) {
+    private func scrollTo(y: CGFloat, programmatic: Bool = false) {
         let maxY = max(0, document.bounds.height - contentView.bounds.height)
         let clamped = min(maxY, max(0, y))
+        let wasProgrammatic = programmaticScroll
+        programmaticScroll = programmatic
         contentView.scroll(to: NSPoint(x: 0, y: clamped))
         reflectScrolledClipView(contentView)
+        programmaticScroll = wasProgrammatic
     }
 }
 
 // MARK: - SwiftUI Representable & Hosted Row Helpers
 
+/// Imperative jump handle bridging `ReviewFileList` clicks into `ReviewFeedView`
+/// without SwiftUI `ScrollViewReader` overhead.
+@MainActor
+final class ReviewScrollController {
+    weak var view: ReviewFeedView?
+
+    func scrollToFile(key: String) {
+        view?.scrollToFile(key: key)
+    }
+}
+
 /// SwiftUI bridge hosting `ReviewFeedView` inside `ReviewPagePane`.
 struct ReviewScrollHost: NSViewRepresentable {
     let review: any ReviewPageSurface
+    let following: FollowedFile
+    let controller: ReviewScrollController
 
     func makeNSView(context: Context) -> ReviewFeedView {
         let view = ReviewFeedView()
-        view.show(review)
+        controller.view = view
+        view.show(review, following: following)
         return view
     }
 
     func updateNSView(_ view: ReviewFeedView, context: Context) {
-        view.show(review)
+        controller.view = view
+        view.show(review, following: following)
     }
 }
 

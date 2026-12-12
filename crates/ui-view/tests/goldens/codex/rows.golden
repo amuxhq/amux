@@ -38,7 +38,7 @@
     11 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(0), outcome: Failed, work: true, open: true, loading: false, unreachable: false, failed: false }) attention closing[stream closed failed]
     12 error:turn-2 Error { error_kind: "other", message: "stream closed", attempts: 0, gave_up: true } attention
 == overview Overview { tasks: Some(TasksView { done: 1, total: 3, current: "Split the lexer", entries: [TaskLine { subject: "Read the parser", mark: Done }, TaskLine { subject: "Split the lexer", mark: Current }, TaskLine { subject: "Run the tests", mark: Todo }] }), jobs: [], failed_servers: [ServerView { name: "docs", error: "connection refused", needs_auth: false }], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 48000, window_tokens: Some(258400), percent: Some(18), near_full: false }) sign-in Some(SignInView { state: SignedOut, account: "", message: "", provider_name: "Codex", hint: "" })
+== sign-in Some(SignInView { state: SignedOut, account: "", message: "", provider_name: "Codex", hint: "" })
 == settings
   model* unlisted gpt-5.6-luna "GPT-5.6 Luna" efforts=[]
   permission* unlisted "default" "default" unsettable

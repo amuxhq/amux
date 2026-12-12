@@ -20,7 +20,7 @@ A card at the top right of each chat says what's going on around it:
 - **Background** is what the agent left running, such as a dev server or a
   watch, and for how long. Point at a row and click **Stop** to end that one
   and leave the agent working. A tool server that failed shows in red; click it
-  to read why.
+  to read why. One that needs you to sign in is listed too.
 - **Subagents** are the ones still going. One waiting for you comes first.
   Click a row to open its chat. They leave the list when they finish.
 - **Tools** are the [terminals](terminals.md) and [pages](previews.md) you

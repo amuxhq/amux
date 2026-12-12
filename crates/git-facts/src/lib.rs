@@ -669,40 +669,57 @@ async fn default_branch(cwd: &Path) -> Result<Option<String>, GitError> {
         .map(String::as_str)
         .chain(["main", "master"])
     {
-        if branch_ref(cwd, candidate).await?.is_some() {
+        if !branch_refs(cwd, candidate).await?.is_empty() {
             return Ok(Some(candidate.to_owned()));
         }
     }
     Ok(None)
 }
 
-/// The ref a base branch is read from: the local branch, else origin's,
-/// else a remote's branch named with its remote (`origin/main`), which is
-/// how the default rule reports an upstream. So every name the rule
-/// reports as the base can be asked for again and finds the same commit.
-async fn branch_ref(cwd: &Path, branch: &str) -> Result<Option<String>, GitError> {
+/// The refs a base branch is read from: the local branch and origin's, and
+/// with neither, a remote's branch named with its remote (`origin/main`),
+/// which is how the default rule reports an upstream. So every name the
+/// rule reports as the base can be asked for again and finds the same
+/// commit.
+async fn branch_refs(cwd: &Path, branch: &str) -> Result<Vec<String>, GitError> {
+    let mut found = Vec::new();
     for name in [
         format!("refs/heads/{branch}"),
         format!("refs/remotes/origin/{branch}"),
-        format!("refs/remotes/{branch}"),
     ] {
-        if answer(cwd, &["rev-parse", "--verify", "--quiet", &name])
-            .await?
-            .is_some()
-        {
-            return Ok(Some(name));
+        if exists(cwd, &name).await? {
+            found.push(name);
         }
     }
-    Ok(None)
+    let named = format!("refs/remotes/{branch}");
+    if found.is_empty() && exists(cwd, &named).await? {
+        found.push(named);
+    }
+    Ok(found)
+}
+
+async fn exists(cwd: &Path, name: &str) -> Result<bool, GitError> {
+    let found = answer(cwd, &["rev-parse", "--verify", "--quiet", name]).await?;
+    Ok(found.is_some())
 }
 
 /// Where HEAD left `base`: their merge base. None when the base does not
 /// exist or shares no history with HEAD.
+///
+/// The local branch and origin's are one base, and each may hold commits
+/// the other does not: a worktree is often made from what was just fetched
+/// while the local branch was last pulled days ago, and commits made on the
+/// local branch may not be pushed yet. HEAD left the base at the last
+/// commit it shares with either, which is what git answers for one commit
+/// against several.
 async fn fork_point(cwd: &Path, base: &str) -> Result<Option<String>, GitError> {
-    let Some(base) = branch_ref(cwd, base).await? else {
+    let refs = branch_refs(cwd, base).await?;
+    if refs.is_empty() {
         return Ok(None);
-    };
-    answer(cwd, &["merge-base", &base, "HEAD"]).await
+    }
+    let mut asked = vec!["merge-base", "HEAD"];
+    asked.extend(refs.iter().map(String::as_str));
+    answer(cwd, &asked).await
 }
 
 /// Where the default rule starts the changes of the commit checked out,

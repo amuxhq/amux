@@ -258,7 +258,7 @@ impl Setup {
             .map(|model| model.display_name.clone())
             .unwrap_or_else(|| waiting.to_owned());
         if let Some(effort) = view.efforts.iter().find(|effort| effort.current) {
-            model.push_str(&format!(" ({})", effort.value));
+            model.push_str(&format!(" ({})", effort_name(&effort.value)));
         }
         let permission = view
             .permissions
@@ -694,12 +694,24 @@ pub(crate) fn model_choices(view: &SettingsView) -> Vec<Choice> {
     newest.into_iter().chain(older).map(choice).collect()
 }
 
+/// An effort as a name beside the model's: "High", "XHigh". Providers list
+/// them in lower case, with no name of their own to show.
+pub(crate) fn effort_name(value: &str) -> String {
+    if value == "xhigh" {
+        return "XHigh".to_owned();
+    }
+    let mut rest = value.chars();
+    rest.next()
+        .map(|first| first.to_uppercase().chain(rest).collect())
+        .unwrap_or_default()
+}
+
 /// The current model's efforts.
 pub(crate) fn effort_choices(view: &SettingsView) -> Vec<Choice> {
     view.efforts
         .iter()
         .map(|effort| Choice {
-            label: effort.value.clone(),
+            label: effort_name(&effort.value),
             detail: String::new(),
             value: effort.value.clone(),
             current: effort.current,

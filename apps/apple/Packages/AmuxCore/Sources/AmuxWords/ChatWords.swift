@@ -1195,9 +1195,15 @@ public enum ChatWords {
         let unusual = [controls.permission.map(permission), controls.mode.map(mode), contextLeft(context)]
             .compactMap { $0 }
         let model = controls.model ?? ""
-        let detail = controls.effort ?? ""
+        let detail = controls.effort.map(effort) ?? ""
         if model.isEmpty && detail.isEmpty && unusual.isEmpty { return nil }
         return (model, detail, unusual)
+    }
+
+    /// An effort as a name beside the model's: "High", "XHigh". Providers
+    /// list them in lower case, with no name of their own to show.
+    public static func effort(_ value: String) -> String {
+        value == "xhigh" ? "XHigh" : value.prefix(1).uppercased() + value.dropFirst()
     }
 
     /// A permission by the name the view gives it; Codex settings no name

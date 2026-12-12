@@ -438,7 +438,7 @@ fn a_new_agent_starts_from_a_draft_with_its_first_prompt() {
         .offer(b"a", "claude", &[1; 32], &claude_offer());
     let screen = home_screen(&mut home, &fleet, theme());
     assert!(
-        screen.contains("Claude · Opus (high) · ask │ ~/work/amux"),
+        screen.contains("Claude · Opus (High) · ask │ ~/work/amux"),
         "{screen}"
     );
     // Enter on an empty draft does nothing.
@@ -488,7 +488,7 @@ fn a_new_agents_edge_keeps_its_model_and_permission_in_a_deep_folder_at_80_colum
         .find(|line| line.contains("╰") && line.contains("Claude"))
         .unwrap_or_else(|| panic!("no edge on\n{screen}"));
     assert!(
-        edge.contains("Opus (high)") && edge.contains("never ask"),
+        edge.contains("Opus (High)") && edge.contains("never ask"),
         "the edge names the model and the permission it will start with: {edge}"
     );
 }
@@ -710,7 +710,7 @@ fn a_new_agent_offers_what_its_host_offers() {
         .offer(b"a", "codex", &[2; 32], &codex_offer());
     let screen = home_screen(&mut home, &fleet, theme());
     assert!(
-        screen.contains("Codex · GPT-6.1 Sol (medium) · ask │ ~/work/amux"),
+        screen.contains("Codex · GPT-6.1 Sol (Medium) · ask │ ~/work/amux"),
         "{screen}"
     );
     assert!(screen.contains("shift+tab mode"), "{screen}");
@@ -721,7 +721,7 @@ fn a_new_agent_offers_what_its_host_offers() {
     );
     assert_eq!(
         choice_words(&mut home, &fleet, Item::Effort),
-        ["low", "medium ✓", "high", "xhigh"]
+        ["Low", "Medium ✓", "High", "XHigh"]
     );
     assert_eq!(
         choice_words(&mut home, &fleet, Item::Permission),
@@ -741,14 +741,14 @@ fn a_new_agent_offers_what_its_host_offers() {
     home.open_setup().unwrap().pick(Item::Model, "gpt-6-mini");
     assert_eq!(
         choice_words(&mut home, &fleet, Item::Effort),
-        ["low ✓", "high"]
+        ["Low ✓", "High"]
     );
     // Shift+Tab steps the mode, which the edge names once it is not the
     // normal one.
     home.key(&fleet, key(KeyCode::BackTab));
     let screen = home_screen(&mut home, &fleet, theme());
     assert!(
-        screen.contains("Codex · GPT-6 mini (low) · ask · plan │"),
+        screen.contains("Codex · GPT-6 mini (Low) · ask · plan │"),
         "{screen}"
     );
     let request = home.open_setup().unwrap().request(b"id".to_vec(), None);
@@ -817,7 +817,7 @@ fn a_new_claude_steps_the_permissions_that_still_ask() {
     );
     let screen = home_screen(&mut home, &fleet, theme());
     assert!(
-        screen.contains("Claude · Opus (high) · accept edits │"),
+        screen.contains("Claude · Opus (High) · accept edits │"),
         "{screen}"
     );
     assert!(screen.contains("shift+tab permission"), "{screen}");

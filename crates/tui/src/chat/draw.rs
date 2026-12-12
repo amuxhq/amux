@@ -1657,12 +1657,13 @@ pub(super) fn framed(
         push(&mut boxed, glyphs.down, edge, width);
         out.push(boxed);
     }
-    // "Opus (high) · accept edits": the model faint by its name, its
+    // "Opus (High) · accept edits": the model faint by its name, its
     // effort beside it, and the permission and mode, which Shift+Tab (or a
     // click) changes, in the reading ink; normal ones are left unsaid.
     let known = |fact: &Option<String>| fact.clone().filter(|fact| !fact.is_empty());
     let mut label: Vec<Span<'static>> = Vec::new();
-    match (known(&controls.model), known(&controls.effort)) {
+    let effort = known(&controls.effort).map(|effort| crate::setup::effort_name(&effort));
+    match (known(&controls.model), effort) {
         (Some(model), Some(effort)) => {
             label.push(Span::styled(format!("{model} ({effort})"), theme.faint()))
         }

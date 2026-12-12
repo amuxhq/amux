@@ -29,6 +29,6 @@
                        ╰──────────────────────────╯
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › What should the new agent work on?                                                                   │
-  ╰─── + Name │ Claude · Opus 4.1 (high) · ask │ /tmp/journey/aj-xxxxxxxx…x/desk/repositories/site │ desk ─╯
+  ╰─── + Name │ Claude · Opus 4.1 (High) · ask │ /tmp/journey/aj-xxxxxxxx…x/desk/repositories/site │ desk ─╯
 
   enter pick   ↑↓ move   esc back

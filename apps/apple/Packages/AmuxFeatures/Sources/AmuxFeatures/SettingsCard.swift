@@ -141,7 +141,7 @@ struct SettingsCard: View {
                 heading(String(localized: "EFFORT"))
                 Spacer(minLength: 6)
                 if picksEffort, let fallback = view.efforts.first(where: { $0.default }) {
-                    Text("Default \(fallback.value)")
+                    Text("Default \(ChatWords.effort(fallback.value))")
                         .designFont(.caption, design)
                         .foregroundStyle(design.inkFaint.color)
                 }
@@ -150,7 +150,7 @@ struct SettingsCard: View {
                 EffortAxis(efforts: view.efforts) { change(.effort($0)) }
             } else {
                 if let current = view.efforts.first(where: { $0.current }) {
-                    fact(current.value, id: "chat.settings.effort")
+                    fact(ChatWords.effort(current.value), id: "chat.settings.effort")
                 }
             }
         }
@@ -292,7 +292,7 @@ private struct EffortAxis: View {
                 Button {
                     if !effort.current { pick(effort.value) }
                 } label: {
-                    Text(effort.value)
+                    Text(ChatWords.effort(effort.value))
                         .designFont(.caption, design)
                         .foregroundStyle(effort.current ? design.ground.color : design.inkMuted.color)
                         .lineLimit(1)
@@ -311,7 +311,7 @@ private struct EffortAxis: View {
                 .buttonStyle(.amuxControl)
                 .accessibilityAddTraits(effort.current ? [.isSelected] : [])
                 .identified(
-                    "chat.settings.effort.\(effort.value)", label: effort.value,
+                    "chat.settings.effort.\(effort.value)", label: ChatWords.effort(effort.value),
                     value: effort.current ? "current" : nil)
                 .reclaimingThumbTarget(y: 7)
             }

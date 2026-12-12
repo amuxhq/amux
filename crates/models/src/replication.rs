@@ -18,13 +18,14 @@
 //! rebooting uncleanly) are the environment here. The inventory stream is
 //! opened once and never lost: following a host is the family model's.
 //!
-//! The agent works in turns: the origin opens a turn, commits keys into it
-//! and ends it, the end naming the turn's last item as its answer when the
-//! turn holds more than one (a turn of one item draws none: work the agent
-//! did on its own, with no prompt and no reply). The replica follows by
-//! outline entries, so a finished turn it was away for reaches it as its
-//! answer alone, or as its record, and it holds the turn as its outline; a
-//! turn it heard live it holds whole.
+//! The agent works in turns: the origin opens a turn, with its first key in
+//! the same step or on its own (its record is then written again when the
+//! first key comes), commits keys into it and ends it, the end naming the
+//! turn's last item as its answer when the turn holds more than one (a turn
+//! of one item draws none: work the agent did on its own, with no prompt and
+//! no reply). The replica follows by outline entries, so a finished turn it
+//! was away for reaches it as its answer alone, or as its record, and it
+//! holds the turn as its outline; a turn it heard live it holds whole.
 //!
 //! The replica's link to the origin is a resumed one, and the opening the
 //! replica asks for after the origin reboots rides it as early data: the
@@ -111,7 +112,8 @@ pub struct Replication {
 impl Replication {
     /// The bounds `just test` explores exhaustively: one key more than the
     /// cap, so a tail, a delta and a page each leave a row out, and one
-    /// turn.
+    /// turn. The agent's first snapshot takes one of the revisions; the
+    /// rest let a turn opened with its first key finish.
     pub const fn ci() -> Self {
         Self {
             keys: 2,
@@ -127,7 +129,8 @@ impl Replication {
 
     /// The larger bounds a nightly run explores: a third key, a cap of two,
     /// a fifth revision and a third message in flight. The fifth revision
-    /// lets a turn hold two items, so its end draws one and leaves one out.
+    /// lets a turn hold two items, so its end draws one and leaves one out,
+    /// and lets one opened on its own finish.
     pub const fn nightly() -> Self {
         Self {
             keys: 3,
@@ -254,6 +257,8 @@ struct Seen {
     open: Option<(u64, usize)>,
     /// The keys the origin holds in a finished turn, which never change.
     settled: Vec<&'static str>,
+    /// The keys the origin does not hold, one of which may open a turn.
+    absent: Vec<&'static str>,
 }
 
 #[derive(Clone)]
@@ -342,8 +347,8 @@ pub enum Action {
     /// The origin commits the key: a new key takes the next order, a held
     /// key keeps its order and takes the next revision.
     Commit { key: &'static str },
-    /// The origin opens the next turn.
-    OpenTurn,
+    /// The origin opens the next turn, with its first key or on its own.
+    OpenTurn { key: Option<&'static str> },
     /// The origin ends its unfinished turn, its last item its answer when
     /// it holds more than one.
     EndTurn,
@@ -423,6 +428,7 @@ impl Machine for Replication {
                 opened: 0,
                 open: None,
                 settled: Vec::new(),
+                absent: Vec::new(),
             },
             page: None,
             refused: None,
@@ -498,7 +504,15 @@ impl Machine for Replication {
                     .map(|&key| Action::Commit { key }),
             );
             match s.seen.open {
-                None if s.seen.opened < self.turns => out.push(Action::OpenTurn),
+                None if s.seen.opened < self.turns => {
+                    out.push(Action::OpenTurn { key: None });
+                    out.extend(
+                        KEYS[..self.keys]
+                            .iter()
+                            .filter(|key| s.seen.absent.contains(key))
+                            .map(|&key| Action::OpenTurn { key: Some(key) }),
+                    );
+                }
                 Some((_, items)) if items > 0 => out.push(Action::EndTurn),
                 _ => {}
             }
@@ -720,9 +734,10 @@ impl Transition<'_> {
     fn take(&mut self, action: &Action) -> Result<(), store::StoreError> {
         match action {
             Action::Commit { key } => self.commit(key)?,
-            Action::OpenTurn => {
+            Action::OpenTurn { key } => {
                 let id = self.next.seen.opened + 1;
                 self.commit_step(Step {
+                    items: key.iter().map(|key| self.item(key, id)).collect(),
                     turns: vec![Turn {
                         id,
                         started_at_ms: 1,
@@ -876,7 +891,6 @@ impl Transition<'_> {
     /// The agent commits the key at the origin, in the turn that holds it,
     /// or else the unfinished turn, or else loose.
     fn commit(&mut self, key: &str) -> Result<(), store::StoreError> {
-        let generation = self.next.generation;
         let open = self.next.seen.open.map_or(0, |(id, _)| id);
         let turn = self.slots.origin.read(&self.next.origin.store, |origin| {
             origin
@@ -885,15 +899,20 @@ impl Transition<'_> {
                 .map_or(open, |held| held.turn)
         });
         self.commit_step(Step {
-            items: vec![Item {
-                key: key.into(),
-                kind: wire::Kind::Codex as i32,
-                text: format!("{key} in generation {generation}"),
-                turn,
-                ..Default::default()
-            }],
+            items: vec![self.item(key, turn)],
             ..Default::default()
         })
+    }
+
+    /// The key as the origin's generation writes it, in `turn`.
+    fn item(&self, key: &str, turn: u64) -> Item {
+        Item {
+            key: key.into(),
+            kind: wire::Kind::Codex as i32,
+            text: format!("{key} in generation {}", self.next.generation),
+            turn,
+            ..Default::default()
+        }
     }
 
     /// The agent's step committed at the origin, and each record committed
@@ -1192,38 +1211,44 @@ impl Transition<'_> {
                 .is_some_and(|row| row.complete_from_order.is_some() && !row.exhausted)
         });
         let turns = self.model.turns;
-        let (opened, open, settled) = self.slots.origin.read(&next.origin.store, |origin| {
-            let held = turns_held(origin, turns);
-            let opened = held.iter().map(|(turn, _)| turn.id).max().unwrap_or(0);
-            let open = held
-                .iter()
-                .find(|(turn, _)| turn.ended_at_ms.is_none())
-                .map(|(turn, _)| {
-                    let items = origin
-                        .rows(&agent())
-                        .unwrap()
-                        .iter()
-                        .filter(|item| item.turn == turn.id)
-                        .count();
-                    (turn.id, items)
-                });
-            let finished: Vec<u64> = held
-                .iter()
-                .filter(|(turn, _)| turn.ended_at_ms.is_some())
-                .map(|(turn, _)| turn.id)
-                .collect();
-            let settled = KEYS
-                .iter()
-                .copied()
-                .filter(|key| {
-                    origin
-                        .get(&agent(), key)
-                        .unwrap()
-                        .is_some_and(|item| finished.contains(&item.turn))
-                })
-                .collect();
-            (opened, open, settled)
-        });
+        let (opened, open, settled, absent) =
+            self.slots.origin.read(&next.origin.store, |origin| {
+                let held = turns_held(origin, turns);
+                let opened = held.iter().map(|(turn, _)| turn.id).max().unwrap_or(0);
+                let open = held
+                    .iter()
+                    .find(|(turn, _)| turn.ended_at_ms.is_none())
+                    .map(|(turn, _)| {
+                        let items = origin
+                            .rows(&agent())
+                            .unwrap()
+                            .iter()
+                            .filter(|item| item.turn == turn.id)
+                            .count();
+                        (turn.id, items)
+                    });
+                let finished: Vec<u64> = held
+                    .iter()
+                    .filter(|(turn, _)| turn.ended_at_ms.is_some())
+                    .map(|(turn, _)| turn.id)
+                    .collect();
+                let settled = KEYS
+                    .iter()
+                    .copied()
+                    .filter(|key| {
+                        origin
+                            .get(&agent(), key)
+                            .unwrap()
+                            .is_some_and(|item| finished.contains(&item.turn))
+                    })
+                    .collect();
+                let absent = KEYS
+                    .iter()
+                    .copied()
+                    .filter(|key| origin.get(&agent(), key).unwrap().is_none())
+                    .collect();
+                (opened, open, settled, absent)
+            });
         next.seen = Seen {
             minted,
             origin_rows,
@@ -1231,6 +1256,7 @@ impl Transition<'_> {
             opened: opened.max(next.seen.opened),
             open,
             settled,
+            absent,
         };
     }
 }

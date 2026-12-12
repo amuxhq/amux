@@ -62,6 +62,8 @@ public struct Place: Equatable, Sendable {
     public var working: Bool
     /// The host open on the hosts surface, by its id's bytes.
     public var host: [UInt8]?
+    /// The devices put out of sight are listed, at the sidebar's foot.
+    public var showsIgnored = false
     /// The provider account open on the usage surface, by its key; none is
     /// the overview.
     public var account: [UInt8]?

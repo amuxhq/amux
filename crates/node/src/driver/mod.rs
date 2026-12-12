@@ -1593,12 +1593,7 @@ impl CoreThread {
                 }
             }
             ShellWork::PairWindow(status) => {
-                let open = status.active;
-                if self.window.publish(status)
-                    && let Some(edge) = runtime.edge()
-                {
-                    edge.advertise_pairing(open);
-                }
+                self.window.publish(status);
             }
             ShellWork::Pairing(event) => pairing::record(&event, runtime.analytics()),
         }

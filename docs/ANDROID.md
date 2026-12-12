@@ -335,7 +335,7 @@ until the runtime keeps it, and the app's words for each `AccountFailure`.
   `NsdManager` browses `_amux._udp.` while holding a
   `WifiManager.MulticastLock` (`CHANGE_WIFI_MULTICAST_STATE`). API 34's
   `NsdManager.ServiceInfoCallback` resolves addresses and TXT records
-  (`pair=1`) and feeds the full `Found` list into `runtime.discovered(...)`
+  (the host's id, name, platform and scope) and feeds the full `Found` list into `runtime.discovered(...)`
   guarded by a browse generation token. Stopping discovery publishes an empty
   set. Android needs no iOS-style local-network pre-permission prompt.
 - **Sign-in (`OAuthBrowser`):** Authorization code with PKCE in Chrome Custom

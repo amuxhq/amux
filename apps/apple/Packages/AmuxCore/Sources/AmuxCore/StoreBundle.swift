@@ -184,11 +184,11 @@ public final class StoreBundle {
         }
         if delta.hosts != nil {
             hosts.show(views)
+            sawDevices()
             usage.read()
             if !hosts.hosts.isEmpty { trusts?() }
             if !markedReconciled {
-                let trusted = views.filter { $0.trusted && !$0.local }
-                if !trusted.isEmpty, trusted.allSatisfy(\.current) {
+                if !hosts.hosts.isEmpty, hosts.hosts.allSatisfy(\.current) {
                     markedReconciled = true
                     Signposts.emitWhenPresented(.reconciled)
                 }
@@ -205,7 +205,7 @@ public final class StoreBundle {
             }
         }
         if delta.hosts != nil, listsEveryFolder { listEveryFolder() }
-        saw?(fleet.machines.filter(\.trusted).count, fleet.needYou)
+        saw?(fleet.machines.count, fleet.needYou)
         applied += 1
         keepSessions()
         if delta.hosts != nil, hosts.rosterBehind { Task { await refreshRoster() } }
@@ -404,7 +404,7 @@ public final class StoreBundle {
     public func pair(digits typed: String) -> Bool {
         pairing.enter(typed)
         guard let request = pairing.request else { return false }
-        begin(request, relayOnly: pairing.machine?.relayOnly ?? true)
+        begin(request, relayOnly: pairing.machine?.addrs.isEmpty ?? true)
         return true
     }
 
@@ -476,14 +476,36 @@ public final class StoreBundle {
         }
     }
 
-    /// Stops trusting a machine at once; the row leaves when the profile
-    /// confirms.
-    public func revoke(_ host: HostId) {
+    // MARK: - The device list
+
+    /// Stops trusting a device. Its row leaves the list when the profile
+    /// says so; what went wrong comes back to be said, since a person who
+    /// unpairs a lost phone has to know whether it worked.
+    public func unpair(_ host: HostId) async -> RuntimeFailure? {
+        guard let profile else { return RuntimeFailure(Bridge.stoppedReason) }
+        let outcome = await profile.unpair(hostId: host.bytes)
+        await refreshRoster()
+        if case .failure(let why) = outcome { return why }
+        return nil
+    }
+
+    /// Keeps a device nobody paired out of what is offered, or offers it
+    /// again.
+    public func ignore(_ host: HostId, _ ignored: Bool = true) {
         guard let profile else { return }
-        Task {
-            _ = await profile.unpair(hostId: host.bytes)
-            await refreshRoster()
-        }
+        Task { _ = await profile.setIgnored(hostId: host.bytes, ignored) }
+    }
+
+    /// The list came in front of somebody, or left: while it is, nothing on
+    /// it is new.
+    public func lookAtDevices(_ looking: Bool) {
+        hosts.look(looking)
+        sawDevices()
+    }
+
+    private func sawDevices() {
+        guard let profile, hosts.looking, hosts.anyNew else { return }
+        Task { _ = await profile.devicesSeen() }
     }
 
     // MARK: - Starting an agent

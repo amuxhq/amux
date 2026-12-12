@@ -278,6 +278,10 @@ impl Daemon {
                 self.change_trust_call(call, change, out);
                 Ok(())
             }
+            ClientRequest::SetIgnored { host, ignored } => {
+                self.set_ignored(call, host, ignored, out)
+            }
+            ClientRequest::DevicesSeen => self.devices_seen(call, out),
             ClientRequest::StartPairing { method, ttl_ms } => {
                 self.start_pairing(call, method, ttl_ms, out);
                 Ok(())
@@ -902,6 +906,7 @@ mod tests {
             standing: Some(wire::host_entry::Standing::Trusted(wire::Trusted {
                 reach: Some(wire::trusted::Reach::Here(wire::Here {})),
                 current: true,
+                ..Default::default()
             })),
             ..Default::default()
         };
@@ -940,7 +945,7 @@ mod tests {
             host: crate::HostId(*OTHER),
             name: "box".into(),
             addrs: Vec::new(),
-            pairing_open: false,
+            platform: wire::Platform::Unspecified,
         };
         assert_eq!(
             answers(step(

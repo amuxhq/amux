@@ -38,6 +38,12 @@ public struct MainContent {
     public var hosts: [HostView]
     /// This Mac, as the profile knows it.
     public var thisMac: HostView?
+    /// The devices running amux that nobody paired, and the ones put out of
+    /// sight.
+    public var ready: [HostView]
+    public var ignored: [HostView]
+    /// One of the devices is new, and nobody has looked.
+    public var newDevices: Bool
     /// How many setting-up steps the window offers to finish.
     public var toFinish: UInt32
     /// What home offers next, at the foot of the agent list.
@@ -64,7 +70,8 @@ public struct MainContent {
 
     public init(
         profiles: [ProfileView], profile: String? = nil, fleet: FleetContent = FleetContent(),
-        hosts: [HostView] = [], thisMac: HostView? = nil, toFinish: UInt32 = 0, offer: HomeCard? = nil,
+        hosts: [HostView] = [], thisMac: HostView? = nil, ready: [HostView] = [], ignored: [HostView] = [],
+        newDevices: Bool = false, toFinish: UInt32 = 0, offer: HomeCard? = nil,
         usage: UsagePage = UsagePage(), problem: String? = nil,
         note: String? = nil, signingIn: Bool = false, signInCode: String? = nil,
         updateReady: Bool = false,
@@ -77,6 +84,9 @@ public struct MainContent {
         self.fleet = fleet
         self.hosts = hosts
         self.thisMac = thisMac
+        self.ready = ready
+        self.ignored = ignored
+        self.newDevices = newDevices
         self.toFinish = toFinish
         self.offer = offer
         self.usage = usage
@@ -97,6 +107,11 @@ public struct MainContent {
     /// stands for it there.
     @MainActor public func row(_ agent: AgentKey) -> FleetRow? {
         fleet.row(agent) ?? member(agent)
+    }
+
+    /// A device on the list, this Mac among them, by its id's bytes.
+    public func device(_ id: [UInt8]) -> HostView? {
+        ([thisMac].compactMap { $0 } + hosts + ready + ignored).first { $0.hostId == id }
     }
 
     /// The sidebar's row for an agent: its own, else its family head's.
@@ -137,7 +152,12 @@ public struct MainActions {
     /// Opens the agent's folder in it.
     public var openFolder: @MainActor (AgentKey) -> Void
     /// Stops trusting a paired device, by its id's bytes.
-    public var unpair: @MainActor ([UInt8]) -> Void
+    public var unpair: Unpair
+    /// Keeps a device nobody paired out of what is offered, or (false)
+    /// offers it again.
+    public var ignore: @MainActor ([UInt8], Bool) -> Void
+    /// The device list came in front of somebody, or left.
+    public var lookAtDevices: @MainActor (Bool) -> Void
 
     public init(
         openProfile: @escaping @MainActor (String) -> Void = { _ in },
@@ -159,7 +179,9 @@ public struct MainActions {
         reveal: @escaping @MainActor (AgentKey) -> Void = { _ in },
         folderApp: @escaping @MainActor () -> String = { "Finder" },
         openFolder: @escaping @MainActor (AgentKey) -> Void = { _ in },
-        unpair: @escaping @MainActor ([UInt8]) -> Void = { _ in }
+        unpair: @escaping Unpair = { _ in nil },
+        ignore: @escaping @MainActor ([UInt8], Bool) -> Void = { _, _ in },
+        lookAtDevices: @escaping @MainActor (Bool) -> Void = { _ in }
     ) {
         self.openProfile = openProfile
         self.signIn = signIn
@@ -181,6 +203,8 @@ public struct MainActions {
         self.folderApp = folderApp
         self.openFolder = openFolder
         self.unpair = unpair
+        self.ignore = ignore
+        self.lookAtDevices = lookAtDevices
     }
 }
 
@@ -588,9 +612,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             // Also an agent still being made, which the fleet does not
             // list yet: its chat opened as it was sent for.
             Text("New Agent").font(.ui(.row, weight: .medium))
-        } else if place.surface == .hosts, let id = place.host,
-            let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
-        {
+        } else if place.surface == .hosts, let host = place.host.flatMap(content.device) {
             Text(PlaceNames.host(host.name)).font(.ui(.row, weight: .medium))
         } else if place.surface == .usage {
             Text(content.usage.account(place.account)?.providerName ?? "Overview").font(.ui(.row, weight: .medium))

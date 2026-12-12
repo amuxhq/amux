@@ -658,11 +658,20 @@ final class AppModel {
 
     func dismissNote() { note = nil }
 
-    /// Stops trusting a paired host, leaving its page.
-    func revoke(_ host: [UInt8]) {
-        if let id = HostId(bytes: host) { stores?.revoke(id) }
+    /// Stops trusting a paired device and leaves its page, or answers why it
+    /// is still paired.
+    func unpair(_ host: [UInt8]) async -> String? {
+        guard let id = HostId(bytes: host), let stores else { return "amux isn’t running" }
+        if let why = await stores.unpair(id) { return why.description }
         if place.host == host { place.host = nil }
+        return nil
     }
+
+    func ignore(_ host: [UInt8], _ ignored: Bool) {
+        if let id = HostId(bytes: host) { stores?.ignore(id, ignored) }
+    }
+
+    func lookAtDevices(_ looking: Bool) { stores?.lookAtDevices(looking) }
 
     /// An agent the person asked to settle when settling it cuts work short
     /// or ends a conversation nothing can reopen, so settling it waits for

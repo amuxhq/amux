@@ -1,5 +1,7 @@
 package sh.amux.core.runtime
 
+import sh.amux.fixtures.deviceFixture
+import sh.amux.uiview.DevicePlace
 import java.util.UUID
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -19,7 +21,6 @@ import sh.amux.uiview.FleetOnly
 import sh.amux.uiview.FleetRow
 import sh.amux.uiview.FleetSection
 import sh.amux.uiview.FleetView
-import sh.amux.uiview.HostGroup
 import sh.amux.appvalues.HostView
 import sh.amux.wire.Kind
 import sh.amux.uiview.Offline
@@ -39,24 +40,9 @@ class FleetStoreTest {
     private fun makeHost(
         id: HostId,
         name: String,
-        local: Boolean = false,
-        trusted: Boolean = true,
+        place: DevicePlace = DevicePlace.PAIRED,
         reach: Reach = Reach.Online(RouteKind.DIRECT),
-    ): HostView = HostView(
-        hostId = id.bytes,
-        link = 0uL,
-        name = name,
-        local = local,
-        trusted = trusted,
-        candidate = !trusted,
-        reach = reach,
-        group = if (local) HostGroup.THIS_DEVICE else standInGroup(reach, candidate = !trusted),
-        addrs = emptyList(),
-        relayOnly = false,
-        pairingOpen = false,
-        current = true,
-        providers = emptyList(),
-    )
+    ): HostView = deviceFixture(hostId = id.bytes, name = name, place = place, reach = reach)
 
     private fun makeRow(
         host: HostId,
@@ -122,7 +108,7 @@ class FleetStoreTest {
                 working = 3u,
             ),
             hosts = listOf(
-                makeHost(localHost, "Pixel", local = true),
+                makeHost(localHost, "Pixel", place = DevicePlace.THIS_DEVICE),
                 makeHost(hostA, "desk"),
                 makeHost(hostB, "mini", reach = Reach.Away),
             ),

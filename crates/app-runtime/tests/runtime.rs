@@ -15,7 +15,9 @@ use net_harness::{AgentDecl, FakeKind, Net, Topology};
 use provider_fakes::script::{Ask, Question, Step, Tool, ToolClass};
 use tokio::sync::mpsc;
 use ui_state::{AgentKey, InputState, PhaseView, Refusal};
-use ui_view::{AskBody, ChoiceOutcome, QuestionResponse, ReviewBanner, RowKind, SettingChange};
+use ui_view::{
+    AskBody, ChoiceOutcome, DevicePlace, QuestionResponse, ReviewBanner, RowKind, SettingChange,
+};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -252,7 +254,9 @@ async fn changes_wait_for_the_hosts_turn_and_rows_are_read_by_key() {
     assert_eq!(rows[0].card.name, "worker");
     let hosts = runtime.hosts();
     assert!(
-        hosts.iter().any(|host| host.local && host.name == "desk"),
+        hosts
+            .iter()
+            .any(|host| host.place == DevicePlace::ThisDevice && host.name == "desk"),
         "{hosts:?}"
     );
 

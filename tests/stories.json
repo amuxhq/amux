@@ -297,6 +297,36 @@
       "clients": ["phone", "terminal", "mac"]
     },
     {
+      "name": "hosts.ready",
+      "shows": "A device ready to pair, open in the centre: what it is, how it is reached, and what pairing would allow.",
+      "clients": ["mac"],
+      "why": "The terminal's devices window is one list and asks its questions on the row, as hosts.list shows. The phone's is the component example host.ready."
+    },
+    {
+      "name": "hosts.ignored",
+      "shows": "The ignored devices unfolded at the foot of the list, each with a way back.",
+      "clients": ["phone", "mac"],
+      "why": "The terminal folds ignored devices into one line and shows them in place."
+    },
+    {
+      "name": "hosts.unpaired",
+      "shows": "Devices this one cannot talk to yet or any more: one that has not heard about this device, one that dropped it, and one another device brought along.",
+      "clients": ["phone", "mac"],
+      "why": "The terminal's devices window is one list and asks its questions on the row, as hosts.list shows."
+    },
+    {
+      "name": "hosts.unpair",
+      "shows": "Asking before a device is unpaired, saying what stops working.",
+      "clients": ["mac"],
+      "why": "The terminal's devices window is one list and asks its questions on the row, as hosts.list shows. The phone asks in the system's own dialog."
+    },
+    {
+      "name": "hosts.unpair-failed",
+      "shows": "Unpairing that did not happen: why, and Try Again.",
+      "clients": ["mac"],
+      "why": "The terminal's devices window is one list and asks its questions on the row, as hosts.list shows. The phone says so in the system's own alert."
+    },
+    {
       "name": "hosts.empty",
       "shows": "Hosts with no other machine paired or found.",
       "clients": ["phone", "terminal", "mac"]

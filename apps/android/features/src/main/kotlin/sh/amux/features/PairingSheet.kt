@@ -54,13 +54,14 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.LocalAmuxPhotographed
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
-import sh.amux.uiview.HostGroup
+import sh.amux.uiview.DeviceLine
 import sh.amux.appvalues.HostView
 import sh.amux.appvalues.PendingPair
 import sh.amux.uiview.Reach
 import sh.amux.wire.RouteKind
 import sh.amux.uiview.RowState
 import sh.amux.words.Elapsed
+import sh.amux.words.label
 
 /**
  * M3 [ModalBottomSheet] presenting the two-step pairing flow (PIN code entry
@@ -235,14 +236,6 @@ private fun routeTitle(route: PairingRoute): String = when (route) {
 internal enum class PairingRoute { Local, Direct, Relayed, Ssh }
 
 /**
- * A candidate discovery found on this network, the only one that is Local:
- * not one only the relay reaches, nor one a paired device announced, which
- * has no address here.
- */
-internal fun HostView.foundHere(): Boolean =
-    candidate && !relayOnly && reach != Reach.Online(RouteKind.RELAY) && addrs.isNotEmpty()
-
-/**
  * The route under the machine's name in the sheet's header. Said because it
  * is the difference between a code that works with no account at all and
  * one carried across the relay: two machines of one name on two routes are
@@ -254,21 +247,16 @@ internal fun pairingRoute(state: PairingSheetState): PairingRoute? {
     // An invitation this phone cannot take up has no route.
     if (phase is PairingPhaseUi.NeedsAccount) return null
     val machine = state.machine ?: return null
-    // One only the relay reaches, or one the code reached across the relay.
-    if (machine.relayOnly || phase == PairingPhaseUi.NeedsSubscription) return PairingRoute.Relayed
-    if (machine.candidate) {
-        if (machine.foundHere()) return PairingRoute.Local
-        // One a paired device announced goes through that device, which is
-        // neither. Any other has no address here, so only the relay reaches
-        // it, which is also why a signed-out phone needs an account.
-        return if (machine.through == null) PairingRoute.Relayed else null
-    }
-    return when (machine.group) {
-        HostGroup.LOCAL -> PairingRoute.Local
-        HostGroup.DIRECT -> PairingRoute.Direct
-        HostGroup.RELAYED -> PairingRoute.Relayed
-        HostGroup.SSH -> PairingRoute.Ssh
-        HostGroup.THIS_DEVICE, HostGroup.ONLINE, HostGroup.CONNECTING, HostGroup.AWAY, HostGroup.OFFLINE -> null
+    if (phase == PairingPhaseUi.NeedsSubscription) return PairingRoute.Relayed
+    return when (machine.line) {
+        DeviceLine.Local, DeviceLine.Nearby -> PairingRoute.Local
+        DeviceLine.Direct -> PairingRoute.Direct
+        DeviceLine.Relayed, DeviceLine.NeedsPro -> PairingRoute.Relayed
+        DeviceLine.Ssh -> PairingRoute.Ssh
+        DeviceLine.OnAccount -> if (machine.addrs.isEmpty()) PairingRoute.Relayed else PairingRoute.Local
+        DeviceLine.ThisDevice, DeviceLine.Online, DeviceLine.Connecting, DeviceLine.Away, DeviceLine.Offline,
+        DeviceLine.NotYet, DeviceLine.SignedOut, DeviceLine.Unpaired, is DeviceLine.Through, DeviceLine.NotAround,
+        -> null
     }
 }
 
@@ -279,7 +267,7 @@ internal fun pairingRoute(state: PairingSheetState): PairingRoute? {
  */
 internal fun confirmingRoute(pending: PendingPair, machine: HostView?): PairingRoute? = when (pending.via) {
     RouteKind.DIRECT ->
-        if (machine != null && machine.hostId == pending.hostId && machine.foundHere()) {
+        if (machine != null && machine.hostId == pending.hostId && machine.addrs.isNotEmpty()) {
             PairingRoute.Local
         } else {
             PairingRoute.Direct
@@ -310,31 +298,21 @@ private fun PinEntryContent(
     }
 
     val machine = state.machine
-    val headline = if (machine != null && machine.hasOpenWindow) {
-        stringResource(R.string.pairing_headline_host, machine.name)
-    } else {
-        stringResource(R.string.pairing_headline_code)
-    }
+    val headline = stringResource(R.string.pairing_headline_code)
 
-    val instruction = if (machine != null && machine.hasOpenWindow) {
-        buildAnnotatedString {
-            append(stringResource(R.string.pairing_instruction_open, machine.name))
-        }
+    // One sentence with the command in it, so translation keeps its
+    // spaces; the command is then set in the code face where it falls.
+    val cmd = stringResource(R.string.pairing_instruction_command_literal)
+    val sentence = if (machine != null) {
+        stringResource(R.string.pairing_instruction_command_host, cmd, machine.name)
     } else {
-        // One sentence with the command in it, so translation keeps its
-        // spaces; the command is then set in the code face where it falls.
-        val cmd = stringResource(R.string.pairing_instruction_command_literal)
-        val sentence = if (machine != null) {
-            stringResource(R.string.pairing_instruction_command_host, cmd, machine.name)
-        } else {
-            stringResource(R.string.pairing_instruction_command_generic, cmd)
-        }
-        val at = sentence.indexOf(cmd)
-        buildAnnotatedString {
-            append(sentence)
-            if (at >= 0) {
-                addStyle(typography.monoSmall.toSpanStyle().copy(color = colors.ink), at, at + cmd.length)
-            }
+        stringResource(R.string.pairing_instruction_command_generic, cmd)
+    }
+    val at = sentence.indexOf(cmd)
+    val instruction = buildAnnotatedString {
+        append(sentence)
+        if (at >= 0) {
+            addStyle(typography.monoSmall.toSpanStyle().copy(color = colors.ink), at, at + cmd.length)
         }
     }
 

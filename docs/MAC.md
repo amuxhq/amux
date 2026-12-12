@@ -163,16 +163,24 @@ panel, repository tiles, rows, tabs, chips, cards).
   anywhere, the sidebar shown or not. New Agent is the first of them, and a
   place Back and Forward go through as they do chats.
 - **The devices sidebar** lists this Mac, then the machines the profile
-  trusts in the runtime's order (nearest route first, then away, then
-  offline, by name within each), each as a card with its kind's tile, its name and how this Mac
-  reaches it. Picking one opens its page in the centre: one line of its
-  reach, platform and amux version, which providers are signed in, its
+  trusts, then the ones **Ready to pair**, all in the runtime's order
+  ([CLIENT.md](CLIENT.md)), each as a card with its kind's tile, its name and
+  how this Mac reaches it or where it was found. Ignored machines fold into
+  one row at the foot, "Ignored 2", which opens to list each with Restore. A
+  machine nobody has looked at yet carries a dot, and so does the rail's
+  devices button until the list is opened in an active window; the rows keep
+  theirs until the list is left, so a person sees which ones the dot was for.
+  Picking one opens its page in the centre: one line of its
+  reach, platform and amux version, which providers are signed in, when it
+  was paired and last seen, its
   addresses (labelled, each copied from a button on hover), what being away
   or offline means for its agents, why the last try to reach it failed when
   one did, and the threads of work on it, each opening its chat. A paired
-  machine's page ends with Unpair <name>…, which unpairs it after a
-  confirmation; a card's right-click menu copies its address and unpairs
-  it too.
+  machine's page ends with Unpair <name>…, and a card's right-click menu
+  offers it too. Its sheet says what unpairing does, that the machine can no
+  longer reach this Mac, and stays up with the reason when it fails. A machine
+  that already unpaired this Mac has nothing left to lose and is removed
+  without asking.
 - **New Agent** is one page per profile, always there, drawn as the chat it
   is about to be: the composer stands where every chat has it, in the same
   column and with the same controls, and the empty space above asks "What

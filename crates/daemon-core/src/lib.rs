@@ -314,7 +314,7 @@ impl Daemon {
             } => self.refresh_due(link, out),
             Input::WantChannel { link, peer } => self.want_channel(link, peer, out),
             Input::ChannelClosed { channel } => self.channel_closed(channel),
-            Input::PlanChanged => self.plan_changed(out),
+            Input::Plan { pays } => self.plan_said(pays, out),
 
             Input::Started => {
                 self.trust_started(out);
@@ -378,6 +378,7 @@ impl Daemon {
                 id: TimerId::Accounts,
             } => self.accounts_due(out),
             Input::Candidates { found } => self.candidates_found(found, out),
+            Input::OwnProfiles { hosts } => self.own_profiles(hosts),
         }
     }
 

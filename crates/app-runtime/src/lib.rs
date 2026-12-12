@@ -38,7 +38,7 @@ use tokio::task::JoinHandle;
 pub use ui_runtime::{CHAT_CAP, OpenError};
 use ui_runtime::{Fleet, Window};
 use ui_state::AgentKey;
-use ui_view::{FamilyHeader, FleetCard, FleetView, Repository, SettleWarning};
+use ui_view::{DevicePlace, FamilyHeader, FleetCard, FleetView, Repository, SettleWarning};
 use values::{AgentAct, Directories, Directory, HostProvider, NewAgent, StartOutcome};
 pub use values::{FleetDelta, HostView};
 use wire::{DumpRequest, Filing};
@@ -247,37 +247,42 @@ impl AppRuntime {
         let dialling = self.dialling.lock().unwrap();
         ui_view::devices(&fleet, &self.local_host, &dialling)
             .into_iter()
-            .map(|host| HostView {
-                host_id: wire::ByteKey(host.host_id().to_vec()),
-                name: host.name().to_owned(),
-                local: host.host_id() == self.local_host,
-                trusted: host.trusted().is_some(),
-                candidate: host.candidate().is_some(),
-                reach: ui_view::reach(&fleet, &self.local_host, host.host_id()),
-                group: ui_view::host_group(&fleet, &self.local_host, &dialling, host.host_id()),
-                link: fleet.links(host.host_id()),
-                platform: Some(host.platform())
-                    .filter(|platform| *platform != wire::Platform::Unspecified),
-                version: host.version().map(str::to_owned),
-                last_dial_error: host
-                    .offline()
-                    .and_then(|offline| offline.last_dial_error.clone()),
-                addrs: host
-                    .candidate()
-                    .map(|candidate| candidate.addrs.clone())
-                    .unwrap_or_default(),
-                through: host
-                    .candidate()
-                    .filter(|candidate| !candidate.nearby())
-                    .and_then(|candidate| candidate.through_paired().next())
-                    .map(|through| through.name.clone()),
-                relay_only: host.candidate().is_some_and(wire::Candidate::relay_only),
-                pairing_open: host
-                    .candidate()
-                    .is_some_and(|candidate| candidate.pairing_open),
-                signed_in: host.account_signed_in(),
-                current: host.current(),
-                providers: host.providers.iter().map(HostProvider::from).collect(),
+            .map(|device| {
+                let host = device.entry;
+                let trusted = host
+                    .trusted()
+                    .filter(|_| device.place == DevicePlace::Paired);
+                HostView {
+                    host_id: wire::ByteKey(host.host_id().to_vec()),
+                    name: host.name().to_owned(),
+                    place: device.place,
+                    line: device.line,
+                    fresh: host.fresh,
+                    paired_at_ms: trusted
+                        .map(|trusted| trusted.paired_at_ms)
+                        .filter(|at| *at > 0),
+                    last_seen_ms: trusted
+                        .and_then(|trusted| trusted.last_seen_ms)
+                        .filter(|at| *at > 0),
+                    introduced_by: trusted
+                        .map(|trusted| trusted.introduced_by.clone())
+                        .filter(|name| !name.is_empty()),
+                    reach: ui_view::reach(&fleet, &self.local_host, host.host_id()),
+                    link: fleet.links(host.host_id()),
+                    platform: Some(host.platform())
+                        .filter(|platform| *platform != wire::Platform::Unspecified),
+                    version: host.version().map(str::to_owned),
+                    last_dial_error: host
+                        .offline()
+                        .and_then(|offline| offline.last_dial_error.clone()),
+                    addrs: host
+                        .candidate()
+                        .map(|candidate| candidate.addrs.clone())
+                        .unwrap_or_default(),
+                    signed_in: host.account_signed_in(),
+                    current: host.current(),
+                    providers: host.providers.iter().map(HostProvider::from).collect(),
+                }
             })
             .collect()
     }

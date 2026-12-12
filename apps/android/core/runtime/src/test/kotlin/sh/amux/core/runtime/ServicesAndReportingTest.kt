@@ -1,5 +1,6 @@
 package sh.amux.core.runtime
 
+import sh.amux.fixtures.deviceFixture
 import sh.amux.wire.ByteKey
 
 import java.io.File
@@ -39,7 +40,7 @@ class ServicesAndReportingTest {
             "hid" to hostId.toString().toByteArray(StandardCharsets.UTF_8),
             "name" to "desk".toByteArray(StandardCharsets.UTF_8),
             "scope" to "".toByteArray(StandardCharsets.UTF_8),
-            "pair" to "1".toByteArray(StandardCharsets.UTF_8),
+            "os" to "macos".toByteArray(StandardCharsets.UTF_8),
         )
         val ipv4 = InetAddress.getByName("192.168.1.10")
         val linkLocalV6 = InetAddress.getByName("fe80::1")
@@ -56,17 +57,17 @@ class ServicesAndReportingTest {
         val found = emissions.last().single()
         assertEquals(hostId.bytes, found.hostId)
         assertEquals("desk", found.name)
-        assertEquals(true, found.pairingOpen)
+        assertEquals("macos", found.os)
         assertEquals(listOf("192.168.1.10:41999", "[2001:db8:0:0:0:0:0:1]:41999"), found.addrs)
 
-        // Closing pairing window updates in place.
+        // A changed record updates in place.
         tracker.onServiceUpdated(
             serviceName = "desk (2)",
-            attributes = attrs + ("pair" to "0".toByteArray(StandardCharsets.UTF_8)),
+            attributes = attrs + ("os" to "linux".toByteArray(StandardCharsets.UTF_8)),
             addresses = listOf(ipv4),
             port = 41999,
         )
-        assertEquals(false, emissions.last().single().pairingOpen)
+        assertEquals("linux", emissions.last().single().os)
 
         // Losing service removes it and emits empty list.
         tracker.onServiceLost("desk (2)")
@@ -81,7 +82,7 @@ class ServicesAndReportingTest {
             "hid" to hostId.toString().toByteArray(StandardCharsets.UTF_8),
             "name" to "desk".toByteArray(StandardCharsets.UTF_8),
             "scope" to "".toByteArray(StandardCharsets.UTF_8),
-            "pair" to "1".toByteArray(StandardCharsets.UTF_8),
+            "os" to "macos".toByteArray(StandardCharsets.UTF_8),
         )
         val ipv4 = InetAddress.getByName("192.168.1.10")
 
@@ -160,21 +161,9 @@ class ServicesAndReportingTest {
         )
 
         val view = sh.amux.uiview.FleetView(sections = emptyList(), needYou = 0u, working = 0u)
-        val deskHost = sh.amux.appvalues.HostView(
+        val deskHost = deviceFixture(
             hostId = hostId.bytes,
-            link = 0uL,
             name = "desk",
-            local = false,
-            trusted = true,
-            candidate = false,
-            reach = sh.amux.uiview.Reach.Online(sh.amux.wire.RouteKind.DIRECT),
-            group = sh.amux.uiview.HostGroup.DIRECT,
-            addrs = emptyList(),
-            relayOnly = false,
-            pairingOpen = false,
-            current = true,
-            providers = emptyList(),
-            platform = sh.amux.wire.Platform.MACOS,
         )
 
         // Partial delta with only view is cached until hosts arrive.

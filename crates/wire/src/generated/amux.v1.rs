@@ -4676,6 +4676,13 @@ pub struct HostEntry {
     /// most a few dozen. Clients search it themselves.
     #[prost(message, repeated, tag = "7")]
     pub folders: ::prost::alloc::vec::Vec<Folder>,
+    /// New on this machine's device list and not looked at yet: a host to pair
+    /// with nearby or on the account, or one a paired host introduced. The
+    /// daemon decides, so every client draws the same dot; DevicesSeen clears
+    /// it. In an office, where more than three unpaired hosts are nearby, only
+    /// those on the account are new.
+    #[prost(bool, tag = "8")]
+    pub fresh: bool,
     /// What experiments say about the host, each entry keyed by an
     /// experiment's version and holding an encoded amux.experimental message.
     /// A build reads only the entries of the versions it implements and
@@ -4768,6 +4775,17 @@ pub struct Trusted {
     /// reads every trusted host current has reconciled with its fleet.
     #[prost(bool, tag = "5")]
     pub current: bool,
+    /// When it was paired, on this machine's clock; 0 when nobody kept it.
+    #[prost(int64, tag = "6")]
+    pub paired_at_ms: i64,
+    /// When a link of its own was last up, on this machine's clock. Absent
+    /// until the first since it was paired: the two have never connected. 0
+    /// when nobody kept the time.
+    #[prost(int64, optional, tag = "7")]
+    pub last_seen_ms: ::core::option::Option<i64>,
+    /// The paired host that introduced it, by name; empty for one paired here.
+    #[prost(string, tag = "8")]
+    pub introduced_by: ::prost::alloc::string::String,
     /// How the host reads from the daemon that lists it, from the outcome of
     /// opening a channel to it. A host whose route comes up keeps the reach it
     /// had until the first channel attempt on that route concludes.
@@ -4882,10 +4900,14 @@ pub struct Candidate {
     /// a paid account, and a paired host forwards on any plan.
     #[prost(message, repeated, tag = "2")]
     pub announced_by: ::prost::alloc::vec::Vec<Host>,
-    /// The host's discovery advertisement says a pairing window is open on it,
-    /// so a PIN or QR secret can succeed now.
+    /// The person ignores it: listed apart, whether or not it is around, and
+    /// never new.
     #[prost(bool, tag = "3")]
-    pub pairing_open: bool,
+    pub ignored: bool,
+    /// Only the cloud relay reaches it and this machine's account does not pay
+    /// for what the relay would carry, so pairing with it needs Pro.
+    #[prost(bool, tag = "4")]
+    pub needs_pro: bool,
 }
 impl ::prost::Name for Candidate {
     const NAME: &'static str = "Candidate";
@@ -15172,6 +15194,59 @@ impl ::prost::Name for UnpairResponse {
         "type.googleapis.com/amux.v1.UnpairResponse".into()
     }
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetIgnoredRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub host_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bool, tag = "2")]
+    pub ignored: bool,
+}
+impl ::prost::Name for SetIgnoredRequest {
+    const NAME: &'static str = "SetIgnoredRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SetIgnoredRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SetIgnoredRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetIgnoredResponse {}
+impl ::prost::Name for SetIgnoredResponse {
+    const NAME: &'static str = "SetIgnoredResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SetIgnoredResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SetIgnoredResponse".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DevicesSeenRequest {}
+impl ::prost::Name for DevicesSeenRequest {
+    const NAME: &'static str = "DevicesSeenRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.DevicesSeenRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.DevicesSeenRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DevicesSeenResponse {}
+impl ::prost::Name for DevicesSeenResponse {
+    const NAME: &'static str = "DevicesSeenResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.DevicesSeenResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.DevicesSeenResponse".into()
+    }
+}
 /// An SSH destination; `amux internal ssh-link` there joins the profile whose
 /// id is the peer's host id.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -15634,6 +15709,56 @@ pub mod profile_admin_service_client {
                 .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "Unpair"));
             self.inner.unary(req, path, codec).await
         }
+        /// Ignores a host this machine is not paired with, or stops ignoring it.
+        pub async fn set_ignored(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetIgnoredRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetIgnoredResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.ProfileAdminService/SetIgnored",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "SetIgnored"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// The person looked at the device list: nothing on it is new any more.
+        pub async fn devices_seen(
+            &mut self,
+            request: impl tonic::IntoRequest<super::DevicesSeenRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::DevicesSeenResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.ProfileAdminService/DevicesSeen",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "DevicesSeen"));
+            self.inner.unary(req, path, codec).await
+        }
         /// The one bundle format: this host's own state, scoped to what the
         /// request is for.
         pub async fn dump(
@@ -15866,6 +15991,22 @@ pub mod profile_admin_service_server {
             &self,
             request: tonic::Request<super::UnpairRequest>,
         ) -> std::result::Result<tonic::Response<super::UnpairResponse>, tonic::Status>;
+        /// Ignores a host this machine is not paired with, or stops ignoring it.
+        async fn set_ignored(
+            &self,
+            request: tonic::Request<super::SetIgnoredRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetIgnoredResponse>,
+            tonic::Status,
+        >;
+        /// The person looked at the device list: nothing on it is new any more.
+        async fn devices_seen(
+            &self,
+            request: tonic::Request<super::DevicesSeenRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::DevicesSeenResponse>,
+            tonic::Status,
+        >;
         /// The one bundle format: this host's own state, scoped to what the
         /// request is for.
         async fn dump(
@@ -16493,6 +16634,98 @@ pub mod profile_admin_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = UnpairSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.ProfileAdminService/SetIgnored" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetIgnoredSvc<T: ProfileAdminService>(pub Arc<T>);
+                    impl<
+                        T: ProfileAdminService,
+                    > tonic::server::UnaryService<super::SetIgnoredRequest>
+                    for SetIgnoredSvc<T> {
+                        type Response = super::SetIgnoredResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetIgnoredRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as ProfileAdminService>::set_ignored(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetIgnoredSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.ProfileAdminService/DevicesSeen" => {
+                    #[allow(non_camel_case_types)]
+                    struct DevicesSeenSvc<T: ProfileAdminService>(pub Arc<T>);
+                    impl<
+                        T: ProfileAdminService,
+                    > tonic::server::UnaryService<super::DevicesSeenRequest>
+                    for DevicesSeenSvc<T> {
+                        type Response = super::DevicesSeenResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::DevicesSeenRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as ProfileAdminService>::devices_seen(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = DevicesSeenSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

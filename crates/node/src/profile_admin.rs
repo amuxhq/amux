@@ -7,12 +7,12 @@ use wire::profile_admin_service_server::{ProfileAdminService, ProfileAdminServic
 use wire::{
     AbandonPairRequest, AbandonPairResponse, AnswerSignInOfferRequest, AnswerSignInOfferResponse,
     BeginPairRequest, BeginPairResponse, CancelPairingRequest, CancelPairingResponse,
-    ConfirmPairRequest, ConfirmPairResponse, ErrorCode, GetDeviceIdentityRequest,
-    GetDeviceIdentityResponse, ListPeersRequest, ListPeersResponse, OfferSignInRequest,
-    OfferSignInResponse, SignOutRequest, SignOutResponse, StartPairingRequest,
-    StartPairingResponse, SubscribePairingRequest, SubscribePairingResponse,
-    SubscribeSignInOffersRequest, SubscribeSignInOffersResponse, TrustSshPeerRequest,
-    TrustSshPeerResponse, UnpairRequest, UnpairResponse,
+    ConfirmPairRequest, ConfirmPairResponse, DevicesSeenRequest, DevicesSeenResponse, ErrorCode,
+    GetDeviceIdentityRequest, GetDeviceIdentityResponse, ListPeersRequest, ListPeersResponse,
+    OfferSignInRequest, OfferSignInResponse, SetIgnoredRequest, SetIgnoredResponse, SignOutRequest,
+    SignOutResponse, StartPairingRequest, StartPairingResponse, SubscribePairingRequest,
+    SubscribePairingResponse, SubscribeSignInOffersRequest, SubscribeSignInOffersResponse,
+    TrustSshPeerRequest, TrustSshPeerResponse, UnpairRequest, UnpairResponse,
 };
 
 use crate::ProfileId;
@@ -218,6 +218,25 @@ impl ProfileAdminService for ProfileAdmin {
         Ok(Response::new(UnpairResponse {
             peer: Some(self.edge()?.unpair(&host_id).await?),
         }))
+    }
+
+    async fn set_ignored(
+        &self,
+        request: Request<SetIgnoredRequest>,
+    ) -> Result<Response<SetIgnoredResponse>, Status> {
+        let request = request.into_inner();
+        self.edge()?
+            .set_ignored(&request.host_id, request.ignored)
+            .await?;
+        Ok(Response::new(SetIgnoredResponse {}))
+    }
+
+    async fn devices_seen(
+        &self,
+        _request: Request<DevicesSeenRequest>,
+    ) -> Result<Response<DevicesSeenResponse>, Status> {
+        self.edge()?.devices_seen().await?;
+        Ok(Response::new(DevicesSeenResponse {}))
     }
 
     async fn dump(

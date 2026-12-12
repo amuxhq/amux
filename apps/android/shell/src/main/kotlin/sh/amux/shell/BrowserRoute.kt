@@ -55,7 +55,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import sh.amux.appvalues.PreviewProblemKind
 import sh.amux.core.runtime.Bridge
 import sh.amux.core.runtime.HostId
-import sh.amux.core.runtime.online
+import sh.amux.words.online
 import sh.amux.core.runtime.ChatModel
 import sh.amux.core.runtime.StoreBundle
 import sh.amux.core.runtime.failureDescription

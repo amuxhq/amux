@@ -119,9 +119,8 @@ struct AppWindow: View {
 
     private func hostPage(_ host: HostView, id: [UInt8]) -> some View {
         HostPage(
-            host: host,
-            revoke: { model.revoke($0) }
-        )
+            host: host, now: model.stores?.fleet.orderedAt ?? Date(),
+            unpair: { await model.unpair($0) }, ignore: { model.ignore($0, $1) })
         .id(id)
     }
 
@@ -195,7 +194,7 @@ struct AppWindow: View {
     /// A host on the hosts surface, this Mac among them.
     private func host(_ id: [UInt8]) -> HostView? {
         guard let hosts = model.stores?.hosts else { return nil }
-        return ([hosts.local].compactMap { $0 } + hosts.hosts).first { $0.hostId == id }
+        return ([hosts.local].compactMap { $0 } + hosts.hosts + hosts.ready + hosts.ignored).first { $0.hostId == id }
     }
 
     private func launch(_ state: LaunchState) -> some View {
@@ -211,7 +210,8 @@ struct AppWindow: View {
             fleet: FleetContent(
                 sections: stores?.fleet.sections ?? [], loaded: stores?.fleet.loaded ?? false,
                 now: stores?.fleet.orderedAt ?? Date()),
-            hosts: stores?.hosts.hosts ?? [], thisMac: stores?.hosts.local,
+            hosts: stores?.hosts.hosts ?? [], thisMac: stores?.hosts.local, ready: stores?.hosts.ready ?? [],
+            ignored: stores?.hosts.ignored ?? [], newDevices: stores?.hosts.anyNew ?? false,
             toFinish: model.setup?.toFinish ?? 0, offer: model.offer, usage: model.usage, problem: model.problem, note: model.note,
             signingIn: model.signingIn, signInCode: model.signInCode?.userCode,
             updateReady: model.update != nil,
@@ -253,7 +253,8 @@ struct AppWindow: View {
             reveal: { agent in model.local(agent).map { model.reveal($0) } },
             folderApp: { model.folderApps.chosen.name },
             openFolder: { model.openFolder($0) },
-            unpair: { model.revoke($0) })
+            unpair: { await model.unpair($0) }, ignore: { model.ignore($0, $1) },
+            lookAtDevices: { model.lookAtDevices($0) })
     }
 }
 

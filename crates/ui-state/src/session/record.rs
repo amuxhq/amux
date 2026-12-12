@@ -499,6 +499,7 @@ fn host(host: HostEntry) -> HostEntry {
             ..Default::default()
         }),
         generation: host.generation,
+        fresh: host.fresh,
         providers: Vec::new(),
         standing: host.standing.map(|standing| match standing {
             Standing::Trusted(_) => Standing::Trusted(Default::default()),

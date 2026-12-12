@@ -183,7 +183,7 @@ public struct PlacePicker: View {
                         shown: shown == .device(device.host.hostId), online: device.online,
                         count: words.isEmpty ? nil : index.matches(words, on: device).filter { !$0.typed }.count
                     ) { show(.device(device.host.hostId)) }
-                    .help(device.host.local ? "This Mac" : "\(device.name): \(HostWords.reach(device.host))")
+                    .help(device.host.local ? "This Mac" : "\(device.name): \(DeviceWords.status(device.host, now: Date()))")
                 }
             }
             .padding(6)

@@ -73,6 +73,7 @@ internal fun AgentsRoute(
             fleet = fleet,
             hosts = hosts,
             registry = registry,
+            nowMs = stores.hosts.nowMs,
             offerNotifications = offerNotifications,
             signingIn = signingIn,
             scope = scope,

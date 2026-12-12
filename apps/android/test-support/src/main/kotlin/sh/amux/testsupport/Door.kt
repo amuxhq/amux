@@ -68,7 +68,7 @@ data class DoorFound(
     @SerialName("name") val name: String,
     @SerialName("addrs") val addrs: List<String>,
     @SerialName("scope") val scope: String = "",
-    @SerialName("pairing_open") val pairingOpen: Boolean = false,
+    @SerialName("os") val os: String = "",
 )
 
 /** A rectangle in density-independent pixels (dp) in screen coordinates. */

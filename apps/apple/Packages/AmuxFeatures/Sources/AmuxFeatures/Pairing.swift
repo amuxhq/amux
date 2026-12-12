@@ -111,32 +111,20 @@ extension View {
     }
 }
 
-/// A candidate discovery found on this network, the only one that is
-/// Local: not one only the relay reaches, nor one a paired machine
-/// announced, which has no address here.
-private func foundHere(_ machine: HostView) -> Bool {
-    machine.candidate && !machine.relayOnly && machine.reach != .online(.relay) && !machine.addrs.isEmpty
-}
-
 /// How this phone would reach the machine it is pairing with, for the bar
 /// under its name. Said because it is the difference between a code that
 /// works with no account at all and one carried across the relay: two
 /// machines of one name on two routes are otherwise one name.
 func pairingRoute(_ machine: HostView?) -> String? {
     guard let machine else { return nil }
-    if machine.candidate {
-        if foundHere(machine) { return String(localized: "Local") }
-        // One a paired machine announced goes through that machine, which
-        // is neither. Any other has no address here, so only the relay
-        // reaches it, which is also why a signed-out phone needs an account.
-        return machine.through == nil ? String(localized: "Relayed") : nil
-    }
-    switch machine.group {
-    case .local: return String(localized: "Local")
+    switch machine.line {
+    case .local, .nearby: return String(localized: "Local")
     case .direct: return String(localized: "Direct")
-    case .relayed: return String(localized: "Relayed")
+    case .relayed, .needsPro: return String(localized: "Relayed")
     case .ssh: return String(localized: "Over SSH")
-    case .thisDevice, .online, .connecting, .away, .offline: return nil
+    case .onAccount: return machine.addrs.isEmpty ? String(localized: "Relayed") : String(localized: "Local")
+    case .thisDevice, .online, .connecting, .away, .offline, .notYet, .signedOut, .unpaired, .through, .notAround:
+        return nil
     }
 }
 
@@ -287,14 +275,7 @@ public struct PairByCode: View {
         return String(localized: "Pair \(machine.name)")
     }
 
-    /// A machine whose pairing window raised this sheet is asked about by
-    /// name: the phone opened it, so it says what it is offering.
-    private var headline: String {
-        guard let machine = model.machine, machine.windowOpen else {
-            return String(localized: "Enter the code")
-        }
-        return String(localized: "Pair with \(machine.name)?")
-    }
+    private var headline: String { String(localized: "Enter the code") }
 
     private var heading: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -318,7 +299,6 @@ public struct PairByCode: View {
     private var instruction: Text {
         let command = Text(verbatim: "amux pair").font(design.font(.monoSmall))
         guard let machine = model.machine else { return Text("Run \(command) on the device to get one.") }
-        if machine.windowOpen { return Text("Enter the code amux shows on \(machine.name).") }
         return Text("Run \(command) on \(machine.name) to get one.")
     }
 
@@ -527,7 +507,7 @@ public struct PairConfirmation: View {
     /// machine discovery found here stays Local, as the bar said before the
     /// code was entered.
     private func confirmingRoute(_ peer: PendingPair) -> String? {
-        if peer.via == .direct, let machine = model.machine, machine.hostId == peer.hostId, foundHere(machine) {
+        if peer.via == .direct, let machine = model.machine, machine.hostId == peer.hostId, !machine.addrs.isEmpty {
             return String(localized: "Local")
         }
         return Self.route(peer.via)

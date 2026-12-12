@@ -424,28 +424,22 @@ public enum Stories {
 
     // MARK: - Hosts
 
+    /// The clock the stories' devices are read against.
+    private static func daysAgo(_ days: Double) -> Int64 {
+        Int64(FleetContent().now.addingTimeInterval(-86_400 * days).timeIntervalSince1970 * 1_000)
+    }
+
     private static func host(
-        _ number: UInt8, _ name: String, _ reach: Reach, platform: Platform = .macos, local: Bool = false
+        _ number: UInt8, _ name: String, _ reach: Reach = .online(.direct), platform: Platform = .macos,
+        place: DevicePlace = .paired, line: DeviceLine? = nil, fresh: Bool = false, paired: Double = 30,
+        seen: Double? = 1, introducedBy: String? = nil, addrs: [String] = []
     ) -> HostView {
-        HostView(
-            hostId: Array(repeating: number, count: 16),
-            name: name,
-            local: local,
-            trusted: true,
-            candidate: false,
-            reach: reach,
-            group: local ? .thisDevice : standInGroup(reach),
-            link: 0,
-            platform: platform,
-            version: "0.9.0",
-            lastDialError: nil,
-            addrs: [],
-            through: nil,
-            relayOnly: false,
-            pairingOpen: false,
-            signedIn: true,
-            current: true,
-            providers: agents)
+        .fixture(
+            Array(repeating: number, count: 16), name, place: place, line: line, fresh: fresh,
+            pairedAtMs: place == .paired ? daysAgo(paired) : nil,
+            lastSeenMs: place == .paired ? seen.map(daysAgo) : nil, introducedBy: introducedBy, reach: reach,
+            platform: platform, version: place == .ready || place == .ignored ? nil : "0.9.0", addrs: addrs,
+            signedIn: place == .paired ? true : nil, providers: place == .ready || place == .ignored ? [] : agents)
     }
 
     /// What a host offers: Claude and Codex, the built-in agents that speak
@@ -472,12 +466,18 @@ public enum Stories {
             capabilities: can)
     }
 
-    private static let thisMac = host(1, machine, .online(.direct), local: true)
+    private static let thisMac = host(1, machine, place: .thisDevice)
     private static let paired = [
         host(2, "build-box", .online(.direct), platform: .linux),
         host(3, "Ada’s iPhone", .online(.relay), platform: .ios),
         host(4, "studio.local", .offline(.plain)),
     ]
+
+    private static let ready = [
+        host(5, "mini", place: .ready, fresh: true),
+        host(6, "laptop", place: .ready, addrs: ["192.168.1.30:47821"]),
+    ]
+    private static let ignored = [host(10, "lab-3", platform: .linux, place: .ignored)]
 
     /// build-box, with what it says of itself.
     private static var buildBox: HostView {
@@ -496,6 +496,43 @@ public enum Stories {
             MainStory(
                 MainContent(profiles: [signedIn], fleet: busy, hosts: [buildBox] + paired.dropFirst(), thisMac: thisMac),
                 place: Place(surface: .hosts, host: buildBox.hostId))
+        },
+        Story("hosts.ready") {
+            MainStory(
+                MainContent(
+                    profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: ready, ignored: ignored,
+                    newDevices: true),
+                place: Place(surface: .hosts, host: ready[1].hostId))
+        },
+        Story("hosts.ignored") {
+            var place = Place(surface: .hosts)
+            place.showsIgnored = true
+            return MainStory(
+                MainContent(
+                    profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: [ready[0]],
+                    ignored: ignored),
+                place: place)
+        },
+        // The ways a paired device is out of reach: one that has not heard
+        // about this Mac yet, and one that dropped it.
+        Story("hosts.unpaired") {
+            let dropped = host(7, "old-studio", .offline(.revoked), seen: 40)
+            return MainStory(
+                MainContent(
+                    profiles: [signedIn], fleet: busy,
+                    hosts: paired + [
+                        host(8, "nova", .online(.relay), platform: .linux, fresh: true, introducedBy: machine),
+                        host(9, "winvm", .offline(.plain), platform: .windows, line: .notYet, seen: nil), dropped,
+                    ], thisMac: thisMac),
+                place: Place(surface: .hosts, host: dropped.hostId))
+        },
+        Story("hosts.unpair") {
+            UnpairSheet(host: paired[1], now: FleetContent().now, unpair: { _ in nil }, done: {})
+                .background(Color(nsColor: .windowBackgroundColor))
+        },
+        Story("hosts.unpair-failed") {
+            UnpairSheet(
+                host: paired[1], now: FleetContent().now, failure: "amux isn’t running", unpair: { _ in nil }, done: {})
         },
         Story("hosts.empty") {
             MainStory(MainContent(profiles: [work], thisMac: thisMac), place: Place(surface: .hosts))
@@ -2393,10 +2430,8 @@ private struct MainStory: View {
                 ChatPane(chat: chat, row: row, actions: actions, card: card(chat, row), apps: Self.apps)
             } else if place.surface == .agents, place.agent == nil {
                 NewAgentPage(surface: starting)
-            } else if place.surface == .hosts, let id = place.host,
-                let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
-            {
-                HostPage(host: host)
+            } else if place.surface == .hosts, let host = place.host.flatMap(content.device) {
+                HostPage(host: host, now: content.fleet.now)
             } else if place.surface == .usage {
                 UsagePane(
                     page: content.usage, account: place.account,
@@ -2439,19 +2474,4 @@ extension Capabilities {
     static let acp = Capabilities(
         stopsJob: false, resumable: true, sendsNow: false, images: true,
         passesUnknownCommands: true)
-}
-
-/// The group the runtime gives a host reached as `reach`, for fixtures: a
-/// host nobody paired reads Local when found nearby, else Relayed.
-private func standInGroup(_ reach: Reach, candidate: Bool = false, nearby: Bool = false) -> HostGroup {
-    if candidate { return nearby ? .local : .relayed }
-    switch reach {
-    case .online(.local): return .local
-    case .online(.direct): return .direct
-    case .online(.relay): return .relayed
-    case .online(.ssh): return .ssh
-    case .online(.unspecified): return .online
-    case .away: return .away
-    case .offline: return .offline
-    }
 }

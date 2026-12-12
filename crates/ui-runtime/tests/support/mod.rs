@@ -514,6 +514,20 @@ impl ProfileAdminService for FakeRuntime {
         unimplemented!("unpair")
     }
 
+    async fn set_ignored(
+        &self,
+        _: Request<wire::SetIgnoredRequest>,
+    ) -> Result<Response<wire::SetIgnoredResponse>, Status> {
+        unimplemented!("set_ignored")
+    }
+
+    async fn devices_seen(
+        &self,
+        _: Request<wire::DevicesSeenRequest>,
+    ) -> Result<Response<wire::DevicesSeenResponse>, Status> {
+        unimplemented!("devices_seen")
+    }
+
     async fn submit_report(
         &self,
         _: Request<wire::SubmitReportRequest>,

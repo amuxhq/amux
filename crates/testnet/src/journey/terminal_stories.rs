@@ -723,13 +723,14 @@ fn reach_host(journey: &mut TerminalJourney) -> Proved {
     let pane = journey.launch("terminal", "laptop", &[])?;
     journey.wait(&pane, at_home, "home")?;
     journey.keys(&pane, &["h"])?;
-    journey.wait_terms(&pane, &["desk", "found nearby · amux pair desk"])?;
+    journey.wait_terms(
+        &pane,
+        &["Ready to pair", "desk", "nearby", "amux pair desk"],
+    )?;
     journey.frame(&pane, "found-not-paired")?;
     let hosts = journey.launch("devices", "laptop", &["devices"])?;
     let listing = journey.wait_terms(&hosts, &["AMUX_EXIT_0"])?;
-    let found = [
-        "desk", &desk_id, "found", "nearby", "no:", "amux", "pair", "desk",
-    ];
+    let found = ["desk", &desk_id, "nearby", "no:", "amux", "pair", "desk"];
     if !listing
         .lines()
         .any(|line| line.split_whitespace().eq(found.iter().copied()))
@@ -759,7 +760,7 @@ fn reach_host(journey: &mut TerminalJourney) -> Proved {
         words.len() >= 3
             && words[0] == "laptop"
             && words[1] == laptop_id
-            && words.last() == Some(&"yes")
+            && words.last() == Some(&"today")
     });
     if !lists_laptop {
         return Err(format!(
@@ -771,7 +772,7 @@ fn reach_host(journey: &mut TerminalJourney) -> Proved {
     // The net's machines share one network, so the desk reads local.
     journey.wait(
         &pane,
-        |frame| !frame.contains("found nearby") && spaced(frame, "desk", "local"),
+        |frame| !frame.contains("Ready to pair") && spaced(frame, "desk", "local"),
         "the desk paired in the overlay",
     )?;
     journey.frame(&pane, "paired")?;
@@ -794,7 +795,7 @@ fn reach_host(journey: &mut TerminalJourney) -> Proved {
     journey.frame(&pane, "usable-chat")?;
     journey.quit_client(&pane)?;
     Ok(vec![
-        "the unpaired laptop listed the desk as found, with `amux pair desk`, and `amux devices` named it by its id"
+        "the unpaired laptop listed the desk as ready to pair, with `amux pair desk`, and `amux devices` named it by its id"
             .to_owned(),
         format!("the PIN the desk printed paired the laptop, which named desk {desk_id}"),
         control,

@@ -991,13 +991,13 @@ impl Driver for AndroidJourney {
     }
     /// What the phone's look for machines found: the served machine at its
     /// LAN listener, reached from the emulator through the Mac's host alias.
-    fn found(&mut self, host: &str, pairing_open: bool) -> Result<(), String> {
+    fn found(&mut self, host: &str) -> Result<(), String> {
         let found = json!([{
             "host_id": self.host_id(host),
             "name": host,
             "addrs": [format!("{EMULATOR_HOST_IP}:{}", self.host_lan_port(host)?)],
             "scope": self.topology["scope"].as_str().unwrap_or_default(),
-            "pairing_open": pairing_open,
+            "os": "linux",
         }]);
         self.app(json!({"kind": "discovered", "found": found}))?;
         self.record.actions.push(format!("discovered {found}"));

@@ -200,6 +200,12 @@ export_file(
 )
 
 export_file(
+    name = "HostFixtures.swift",
+    src = "Sources/AmuxFixtures/HostFixtures.swift",
+    visibility = ["PUBLIC"],
+)
+
+export_file(
     name = "StillTerminal.swift",
     src = "Sources/AmuxFixtures/StillTerminal.swift",
     visibility = ["PUBLIC"],

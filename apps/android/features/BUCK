@@ -17,6 +17,7 @@ amux_android_library(
         "//third-party/android:androidx-compose-material3",
     ],
     test_deps = [
+        "//apps/android/core/values:fixtures",
         "//apps/android/core/runtime:runtime",
         "//apps/android/test-support:test-support",
         "//third-party/android:androidx-compose-ui-test-junit4",

@@ -4,8 +4,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.launch
 import sh.amux.core.runtime.HostId
 import sh.amux.core.runtime.StoreBundle
 import sh.amux.features.HostPage
@@ -13,7 +18,7 @@ import sh.amux.features.HostPageAction
 import sh.amux.features.HostsAction
 import sh.amux.features.HostsTab
 
-/** The Computers tab: paired computers and the ones found nearby. */
+/** The Devices tab: the paired ones, the ones ready to pair, and the ignored. */
 @Composable
 internal fun HostsRoute(
     stores: StoreBundle,
@@ -21,18 +26,14 @@ internal fun HostsRoute(
     onAction: (ShellAction) -> Unit,
 ) {
     val hosts by stores.hosts.state.collectAsState()
-    // When each computer went offline is recorded as the host list moves, so
-    // the list is read again whenever the hosts change.
-    val state = remember(hosts) {
-        HostsMappers.toHostsTabState(
-            hosts = hosts,
-            wentOfflineAtMs = stores.hosts::wentOfflineAtMs,
-            nowMs = stores.hosts.nowMs,
-        )
+    val state = remember(hosts) { HostsMappers.toHostsTabState(hosts = hosts, nowMs = stores.hosts.nowMs) }
+    // Looked at only while it is really in front of somebody, which a
+    // composed screen is not while the app is away.
+    LifecycleResumeEffect(stores) {
+        stores.lookAtDevices(true)
+        onPauseOrDispose { stores.lookAtDevices(false) }
     }
-    val clock = rememberTickingClock(now = { stores.hosts.nowMs }, ticking = state.wentOfflineAtMs.isNotEmpty())
     HostsTab(
-        clock = clock,
         state = state,
         onAction = { action ->
             when (action) {
@@ -41,6 +42,9 @@ internal fun HostsRoute(
                 }
                 is HostsAction.Pair -> {
                     HostId.fromBytes(action.hostId)?.let { id -> presentPairing(stores, router, id) }
+                }
+                is HostsAction.Ignore -> {
+                    HostId.fromBytes(action.hostId)?.let { id -> stores.ignore(id, action.ignored) }
                 }
                 HostsAction.Subscribe -> {
                     router.push(Route.Paywall(Tab.Hosts))
@@ -51,7 +55,7 @@ internal fun HostsRoute(
     )
 }
 
-/** One computer's page: how it is reached, its providers, and pairing it again or unpairing it. */
+/** One device's page: how it stands with this phone, and pairing, ignoring or unpairing it. */
 @Composable
 internal fun HostRoute(
     host: HostId,
@@ -70,31 +74,42 @@ internal fun HostRoute(
         }
     }
 
-    val state = remember(host, hosts, offers) {
+    val routeScope = rememberCoroutineScope()
+    var unpairFailure by remember(host) { mutableStateOf<String?>(null) }
+    val state = remember(host, hosts, offers, unpairFailure) {
         HostsMappers.toHostPageState(
             hostId = host,
             hosts = hosts,
             offers = offers,
-            wentOfflineAtMs = stores.hosts.wentOfflineAtMs(host),
             nowMs = stores.hosts.nowMs,
+            unpairFailure = unpairFailure,
         )
     }
-    val clock = rememberTickingClock(now = { stores.hosts.nowMs }, ticking = state.wentOfflineAtMs != null)
     HostPage(
-        clock = clock,
         state = state,
         onAction = { action ->
             when (action) {
                 HostPageAction.Back -> router.pop()
-                is HostPageAction.PairAgain -> {
+                is HostPageAction.Pair -> {
                     HostId.fromBytes(action.hostId)?.let { id -> presentPairing(stores, router, id) }
                 }
-                is HostPageAction.Revoke -> {
+                is HostPageAction.Ignore -> {
                     HostId.fromBytes(action.hostId)?.let { id ->
-                        stores.revoke(id)
-                        router.pop()
+                        stores.ignore(id, action.ignored)
+                        if (action.ignored) router.pop()
                     }
                 }
+                // The page leaves once it is done, or stays to say why not.
+                is HostPageAction.Revoke -> {
+                    HostId.fromBytes(action.hostId)?.let { id ->
+                        routeScope.launch {
+                            stores.unpair(id)
+                                .onSuccess { router.pop() }
+                                .onFailure { unpairFailure = it.message.orEmpty() }
+                        }
+                    }
+                }
+                HostPageAction.DismissFailure -> unpairFailure = null
                 HostPageAction.Subscribe -> {
                     router.push(Route.Paywall(router.snapshot.tab))
                     onAction(ShellAction.Subscribe)

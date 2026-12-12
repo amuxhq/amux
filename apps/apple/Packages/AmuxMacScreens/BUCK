@@ -45,6 +45,7 @@ package_tests(
     deps = [
         ":AmuxMacScreens",
         "//apps/apple/Packages/AmuxCore:AmuxFeed",
+        "//apps/apple/Packages/AmuxCore:AmuxFixtures",
         "//apps/apple/Packages/AmuxCore:AmuxReview",
         "//apps/apple/Packages/AmuxCore:AmuxValues",
         "//apps/apple/Packages/AmuxCore:AmuxValuesArchive",

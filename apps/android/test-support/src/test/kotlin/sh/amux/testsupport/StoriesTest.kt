@@ -74,6 +74,8 @@ class StoriesTest {
         assertEquals(
             listOf(
                 "hosts.list",
+                "hosts.ignored",
+                "hosts.unpaired",
                 "hosts.empty",
                 "hosts.on-the-account-free",
                 "hosts.large-text",

@@ -29,7 +29,9 @@ the other device, `amux devices` lists the devices it can see, each with
 the command that pairs it:
 
 ```text
-desk   found nearby · amux pair desk
+DEVICE  ID                                    STATUS       PAIRED
+laptop  6a3f0c1e-5b7d-4f0a-9a51-2f7c1d0e8b42  this device
+desk    0d9e4b27-1c68-4e53-8f1b-7a2c5e9d3f60  nearby       no: amux pair desk
 ```
 
 Run that command and type the code. That's it.
@@ -75,18 +77,15 @@ macOS or Linux: amux can't be reached over SSH on a Windows machine.
 
 With [Pro](https://amux.sh/docs/account/plans-and-billing/), devices signed
 in to the same account reach each other through amux's relay, wherever they
-are. `amux devices` lists your account's other devices:
-
-```text
-studio   on your account · amux pair studio
-```
+are. `amux devices` lists your account's other devices as
+**on your account**.
 
 Run `amux pair studio`, and type the code that `amux pair` shows on the
-other device. Without Pro, `amux devices` still lists them, and says Pro
-pairs them.
+other device. Without Pro, `amux devices` still lists them, and says they
+need Pro.
 
 A device that one of your paired devices can see shows up as
-`through desk · amux pair studio`. Pair it the same way.
+**through desk**. Pair it the same way.
 
 ## Tailscale
 
@@ -124,7 +123,12 @@ how it's reached: `local` on the same network, `direct` across networks
 without the relay, `relayed` through amux's relay, or `ssh`, or why it
 can't be reached right now, such as `away` or `offline`.
 
-To unpair a device, run `amux unpair <name>`.
+To unpair a device, press **x** on it there, or run `amux unpair <name>`.
+
+A device you don't want to be offered, such as a colleague's on the office
+network, can be ignored: press **i** on it, or run `amux ignore <name>`.
+Nothing on this device offers it again until you restore it, with **i** again
+or `amux ignore --undo <name>`.
 
 To understand what pairing and the relay can and can't do, see
 [How amux works](../understand/how-amux-works.md).

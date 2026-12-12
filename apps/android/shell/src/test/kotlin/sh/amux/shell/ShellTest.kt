@@ -1,5 +1,8 @@
 package sh.amux.shell
 
+import sh.amux.fixtures.deviceFixture
+import sh.amux.uiview.DeviceLine
+import sh.amux.uiview.DevicePlace
 import sh.amux.wire.ByteKey
 
 import androidx.compose.runtime.Recomposer
@@ -132,7 +135,6 @@ import sh.amux.uiview.FleetView
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormProblem
 import sh.amux.uiview.FormValue
-import sh.amux.uiview.HostGroup
 import sh.amux.appvalues.HostView
 import sh.amux.appvalues.Identity
 import sh.amux.uistate.InputState
@@ -226,53 +228,6 @@ class ShellTest {
     }
 
     @Test
-    fun autoRaisesPairingForOpenWindowAndDeclinesOnDismiss() {
-        val router = Router()
-        val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
-        val stores = StoreBundle(account = AccountId("signed-out"), scope = shellScope)
-        val laptopId = HostId(UUID.fromString("44444444-4444-4444-4444-444444444444"))
-        val laptop = HostView(
-            hostId = laptopId.bytes,
-            link = 0uL,
-            name = "laptop",
-            local = false,
-            trusted = false,
-            candidate = true,
-            reach = Reach.Online(RouteKind.DIRECT),
-            group = HostGroup.LOCAL,
-            addrs = listOf("192.168.1.4:4433"),
-            relayOnly = false,
-            pairingOpen = true,
-            current = true,
-            providers = emptyList(),
-            platform = Platform.MACOS,
-        )
-        stores.hosts.show(listOf(laptop))
-        stores.fleet.show(FleetView(sections = emptyList(), needYou = 0u, working = 0u), hosts = listOf(laptop))
-
-        composeRule.setContent {
-            AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                Shell(
-                    router = router,
-                    accounts = accounts,
-                    stores = stores,
-                    deviceName = "Pixel 9",
-                )
-            }
-        }
-
-        composeRule.waitForIdle()
-        assertEquals(PairingModal.Code(laptopId), router.snapshot.pairing)
-        composeRule.onNodeWithTag(TestTags.PIN_SHEET).assertIsDisplayed()
-
-        // Closing the pairing sheet records declineWindow so it does not re-raise
-        composeRule.onNodeWithTag(TestTags.PAIRING_CLOSE).performClick()
-        composeRule.waitForIdle()
-        assertNull(router.snapshot.pairing)
-        assertTrue(laptopId in stores.hosts.snapshot.declinedWindows)
-    }
-
-    @Test
     fun addresslessQrInvitationUsesDiscoveredLanHostWithoutAccount() {
         val hostId = HostId(UUID.fromString("55555555-5555-5555-5555-555555555555"))
         val invitation = sh.amux.core.runtime.PairingInvitation(
@@ -290,25 +245,16 @@ class ShellTest {
             signedIn = false,
             signingIn = false,
             nowMs = 0L,
-            discovered = emptyList(),
+            found = emptyList(),
         )
         assertTrue(beforeDiscovery.phase is sh.amux.features.PairingPhaseUi.NeedsAccount)
 
         // Once local discovery finds that host (e.g. IPv6-only LAN), no account is needed.
-        val discoveredHost = HostView(
+        val discoveredHost = deviceFixture(
             hostId = hostId.bytes,
-            link = 0uL,
             name = "ipv6-desk",
-            local = false,
-            trusted = false,
-            candidate = true,
-            reach = Reach.Online(RouteKind.DIRECT),
-            group = HostGroup.LOCAL,
+            place = DevicePlace.READY,
             addrs = listOf("[2001:db8::1]:4433"),
-            relayOnly = false,
-            pairingOpen = true,
-            current = true,
-            providers = emptyList(),
             platform = Platform.LINUX,
         )
         val afterDiscovery = HostsMappers.toPairingSheetState(
@@ -317,7 +263,7 @@ class ShellTest {
             signedIn = false,
             signingIn = false,
             nowMs = 0L,
-            discovered = listOf(discoveredHost),
+            found = listOf(discoveredHost),
         )
         assertTrue(afterDiscovery.phase is sh.amux.features.PairingPhaseUi.Checking)
     }
@@ -369,21 +315,11 @@ class ShellTest {
         stores.fleet.show(FleetView(sections = emptyList(), needYou = 0u, working = 0u), hosts = emptyList())
 
         val hostId = HostId(UUID.fromString("66666666-6666-6666-6666-666666666666"))
-        val desk = HostView(
+        val desk = deviceFixture(
             hostId = hostId.bytes,
-            link = 0uL,
             name = "desk",
-            local = false,
-            trusted = false,
-            candidate = true,
-            reach = Reach.Online(RouteKind.DIRECT),
-            group = HostGroup.LOCAL,
+            place = DevicePlace.READY,
             addrs = listOf("192.168.1.9:4433"),
-            relayOnly = false,
-            pairingOpen = true,
-            current = true,
-            providers = emptyList(),
-            platform = Platform.MACOS,
         )
         val pending = sh.amux.appvalues.PendingPair(
             token = ByteKey.of(1, 2, 3, 4),
@@ -422,21 +358,10 @@ class ShellTest {
     fun opensConversationSendsPromptAnswersAskOpensSheetsAndReviewsDiff() {
         val hostId = HostId(UUID.fromString("77777777-7777-7777-7777-777777777777"))
         val agentKey = AgentKey(host = hostId.bytes, agent = ByteKey(ByteArray(16) { 9 }))
-        val desk = HostView(
+        val desk = deviceFixture(
             hostId = hostId.bytes,
-            link = 0uL,
             name = "desk",
-            local = false,
-            trusted = true,
-            candidate = false,
-            reach = Reach.Online(RouteKind.DIRECT),
-            group = HostGroup.DIRECT,
             addrs = listOf("192.168.1.9:4433"),
-            relayOnly = false,
-            pairingOpen = false,
-            current = true,
-            providers = emptyList(),
-            platform = Platform.MACOS,
         )
         val agentRow = FleetRow(
             card = FleetCard(
@@ -574,21 +499,11 @@ class ShellTest {
 
     private fun sampleDeskHost(uuid: String): Pair<HostId, HostView> {
         val hostId = HostId(UUID.fromString(uuid))
-        val desk = HostView(
+        val desk = deviceFixture(
             hostId = hostId.bytes,
-            link = 0uL,
             name = "desk",
-            local = false,
-            trusted = true,
-            candidate = false,
-            reach = Reach.Online(RouteKind.DIRECT),
-            group = HostGroup.DIRECT,
             addrs = listOf("192.168.1.9:4433"),
-            relayOnly = false,
-            pairingOpen = false,
-            current = true,
             providers = listOf(FixtureProviders.claude(true), FixtureProviders.codex(true)),
-            platform = Platform.MACOS,
         )
         return hostId to desk
     }
@@ -1088,10 +1003,10 @@ class ShellTest {
     }
 
     @Test
-    fun hostPageShowsRosterFingerprintPairsAgainAndRevokes() {
+    fun hostPageShowsRosterFingerprintPairsAgainAndSaysWhenUnpairingFails() {
         val (hostId, paired) = sampleDeskHost("dddddddd-dddd-dddd-dddd-dddddddddddd")
         // Unpaired from its side: the page then offers to pair again.
-        val desk = paired.copy(reach = Reach.Offline(Offline.REVOKED))
+        val desk = paired.copy(reach = Reach.Offline(Offline.REVOKED), line = DeviceLine.Unpaired)
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
         val stores = StoreBundle(account = AccountId("signed-out"), scope = shellScope)
@@ -1127,13 +1042,12 @@ class ShellTest {
         composeRule.onNodeWithTag(TestTags.PAIRING_CLOSE).performClick()
         composeRule.waitForIdle()
 
-        // Revoke requires confirmation dialog and pops back to HostsTab
+        // With no runtime attached nothing can be unpaired: the page stays
+        // and says so, rather than leaving as if it had worked.
         composeRule.onNodeWithTag(HostPageTags.REVOKE).performScrollTo().performClick()
-        composeRule.onNodeWithTag(HostPageTags.REVOKE_DIALOG).assertIsDisplayed()
-        composeRule.onNodeWithTag(HostPageTags.REVOKE_CONFIRM).performClick()
         composeRule.waitForIdle()
-        assertNull(router.snapshot.topRoute)
-        composeRule.onNodeWithTag(TestTags.HOSTS_SCREEN).assertIsDisplayed()
+        composeRule.onNodeWithTag(HostPageTags.REVOKE_FAILED).assertIsDisplayed()
+        assertEquals(Route.Host(hostId), router.snapshot.topRoute)
     }
 
     @Test

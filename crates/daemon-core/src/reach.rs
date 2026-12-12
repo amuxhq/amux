@@ -711,6 +711,16 @@ impl Daemon {
         let own_was = was.iter().any(Route::is_direct);
         let own_now = now.iter().any(Route::is_direct);
         let now_ms = self.timers.link_ms;
+        if own_now != own_was {
+            self.change_trust(
+                TrustChange::Linked {
+                    host: Uuid::from_bytes(host.0),
+                    at_ms: self.timers.now_ms as i64,
+                },
+                None,
+                out,
+            );
+        }
         if own_now && !own_was {
             let reaching = self.routing.reach.hosts.entry(host).or_default();
             reaching.linked_since_ms = Some(now_ms);

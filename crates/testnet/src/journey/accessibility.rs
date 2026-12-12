@@ -144,10 +144,11 @@ impl Walk {
     fn pairing(&mut self) -> Result<(), String> {
         let desk = self.journey.host_id("desk");
         self.journey.tab(Tab::Devices)?;
-        self.journey.wait_for(&[&format!("hosts.found.{desk}")])?;
+        let pair = format!("hosts.pair.{desk}");
+        self.journey.wait_for(&[&pair])?;
         let mut process = self.journey.amux("desk", &["pair"])?;
         let pin = printed_pin(&mut process)?;
-        // The open pairing window raises the keypad by itself.
+        self.journey.tap(&pair)?;
         self.journey.wait_for(&["pin.code"])?;
         self.journey.type_text("pin.code", &pin)?;
         self.journey.wait(

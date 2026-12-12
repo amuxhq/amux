@@ -27,7 +27,7 @@ final class SuspendResumeTests: XCTestCase {
     }
 
     private func trusts(_ coordinator: RuntimeCoordinator, _ host: [UInt8]) -> Bool {
-        coordinator.stores.fleet.machines.contains { $0.hostId == host && $0.trusted }
+        coordinator.stores.fleet.machines.contains { $0.hostId == host }
     }
 
     private func eventually(

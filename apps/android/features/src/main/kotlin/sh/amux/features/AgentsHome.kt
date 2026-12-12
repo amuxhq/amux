@@ -1166,23 +1166,6 @@ private fun SettledHeadRow(
 @Composable
 private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
     val items = mutableListOf<HomeCallout>()
-    for (host in state.discoveredHosts) {
-        val offer = rememberPairOffer(host = host, accountPro = state.accountPro)
-        val key = CalloutKey.pairOffer(host.hostId.toString())
-        items += HomeCallout(
-            id = key,
-            dismiss = HomeAction.Dismiss(key),
-            title = offer.title,
-            detail = offer.detail,
-            icon = pairOfferIcon(offer),
-            buttonLabel = offer.buttonLabel,
-            cardTestTag = TestTags.homeFound(host.hostId),
-            actionTestTag = if (offer.subscribe) TestTags.homeSubscribe(host.hostId) else TestTags.homePair(host.hostId),
-            action = if (offer.waiting) null else {
-                if (offer.subscribe) HomeAction.Subscribe else HomeAction.Pair(host.hostId)
-            },
-        )
-    }
     if (state.signedIn && state.relayTrouble != null) {
         val act = if (state.relay == RelayLink.SIGN_IN_AGAIN) HomeAction.SignIn else HomeAction.OpenHosts
         val key = CalloutKey.relayTrouble(state.relayTrouble)

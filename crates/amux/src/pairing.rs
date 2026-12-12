@@ -10,6 +10,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, anyhow, bail};
 use client::{Admin, Installation, RpcError};
 use futures_util::StreamExt as _;
+use ui_view::{DeviceLine, DevicePlace};
 use uuid::Uuid;
 use wire::pairing_error::Reason as PairingReason;
 use wire::pairing_status::Window;
@@ -21,13 +22,6 @@ use wire::{
 /// Where Pro is bought, for a host only the relay reaches.
 fn upgrade_url() -> String {
     format!("{}/account", settings::DEFAULT_CLOUD_URL)
-}
-
-/// Whether the profile's relay link is up on the free plan, which carries
-/// no connection between hosts: what makes a host only the relay reaches
-/// one this machine cannot pair with.
-pub fn on_free(profile: &wire::Profile) -> bool {
-    profile.tier() == Some(wire::Tier::Free)
 }
 
 /// What `amux pair <target>` names.
@@ -326,14 +320,17 @@ pub async fn cancel(admin: Admin) -> Result<()> {
 /// its person reads out, or with a host over SSH. A host only the relay
 /// reaches is refused before the PIN on the free plan, since no PIN gets a
 /// pairing through.
-pub async fn pair(admin: Admin, client: &client::Client, target: Target, free: bool) -> Result<()> {
+pub async fn pair(admin: Admin, client: &client::Client, target: Target) -> Result<()> {
     let (host_id, addrs) = match target {
         Target::Ssh(target) => return pair_over_ssh(admin, target).await,
         Target::Addr(addr) => (Vec::new(), vec![addr.to_string()]),
         Target::Found(name) => {
             let (hosts, _) = crate::verbs::inventory(client).await?;
             let host = candidate(&hosts, &name)?;
-            if free && host.candidate().is_some_and(wire::Candidate::relay_only) {
+            if host
+                .candidate()
+                .is_some_and(|candidate| candidate.needs_pro)
+            {
                 bail!("{}", needs_pro(host.name()));
             }
             (
@@ -541,102 +538,93 @@ pub async fn relay(profile: &wire::Profile) -> Result<()> {
     Ok(())
 }
 
-/// The trusted hosts and the hosts that could be paired: found nearby, or
-/// announced by the relay or a paired host.
-pub async fn hosts(client: &client::Client, free: bool) -> Result<()> {
-    let trusted = client.admin().list_peers().await.map_err(crate::refused)?;
+/// Every device this machine knows: the paired ones, those that could be
+/// paired, and those its person ignores.
+pub async fn hosts(client: &client::Client) -> Result<()> {
+    let own = own_identity(&client.admin()).await?;
     let (hosts, _) = crate::verbs::inventory(client).await?;
-    print!("{}", peer_table(&trusted, &hosts, free));
+    print!("{}", device_table(&own.host_id, hosts, &jiff::Zoned::now()));
     Ok(())
 }
 
-/// The PAIRED column of a host this machine cannot use until it pairs.
-fn pair_again(name: &str) -> String {
-    format!("no: {}", pair_command(name))
+/// Keeps a device nobody paired out of what every client offers here, or
+/// offers it again.
+pub async fn ignore(client: &client::Client, device: &str, undo: bool) -> Result<()> {
+    let (hosts, _) = crate::verbs::inventory(client).await?;
+    let host = candidate(&hosts, device)?;
+    client
+        .admin()
+        .set_ignored(host.host_id().to_vec(), !undo)
+        .await
+        .map_err(crate::refused)?;
+    if undo {
+        println!("{} can be paired again.", host.name());
+    } else {
+        println!(
+            "Ignoring {}. `amux ignore --undo {}` offers it again.",
+            host.name(),
+            quoted(host.name())
+        );
+    }
+    Ok(())
 }
 
-/// The command that pairs with the host of this name, quoted for a shell.
+/// The command that pairs with the device of this name.
 fn pair_command(name: &str) -> String {
+    format!("amux pair {}", quoted(name))
+}
+
+/// A device's name, quoted for a shell where it has spaces.
+fn quoted(name: &str) -> String {
     if name.contains(char::is_whitespace) {
-        format!("amux pair '{name}'")
+        format!("'{name}'")
     } else {
-        format!("amux pair {name}")
+        name.to_owned()
     }
 }
 
-fn peer_table(trusted: &[wire::Peer], hosts: &[HostEntry], free: bool) -> String {
+fn device_table(own: &[u8], hosts: Vec<HostEntry>, now: &jiff::Zoned) -> String {
+    let mut fleet = ui_state::FleetState::new();
+    for host in hosts {
+        fleet.update(ui_state::FleetMsg::Event(Box::new(wire::InventoryEvent {
+            of: Some(wire::inventory_event::Of::Host(host)),
+        })));
+    }
     let mut rows = vec![[
         "DEVICE".to_owned(),
         "ID".into(),
-        "REACHED".into(),
+        "STATUS".into(),
         "PAIRED".into(),
     ]];
-    let mut paired = trusted.to_vec();
-    paired.sort_by(|a, b| a.name.cmp(&b.name));
-    for peer in &paired {
-        let listed = hosts.iter().find(|host| host.host_id() == peer.host_id);
-        // Trust is each side's own: this machine still trusts a host that
-        // no longer trusts it, which only pairing again undoes.
-        let revoked = listed.is_some_and(|host| {
-            matches!(host.reach(), Some(wire::trusted::Reach::Offline(offline)) if offline.revoked)
-        });
-        let reached = match listed {
-            Some(_) if revoked => "unpaired this device",
-            Some(host) => match host.online() {
-                Some(wire::RouteKind::Relay) => "online, relayed",
-                Some(wire::RouteKind::Ssh) => "online, over SSH",
-                Some(wire::RouteKind::Local) => "online, local",
-                Some(_) => "online, direct",
-                // The daemon lists a host away only when the relay alone
-                // sees it and the account is on the free plan.
-                None if host.away() => "away: relayed connections need Pro",
-                None => "away",
-            },
-            None => "not listed",
-        };
-        let ssh = peer.ssh_target.as_ref().map(|target| target.target.clone());
-        rows.push([
-            peer.name.clone(),
-            host(&peer.host_id),
-            match ssh {
-                Some(target) => format!("{reached} (ssh {target})"),
-                None => reached.to_owned(),
-            },
-            if revoked {
-                pair_again(&peer.name)
-            } else {
-                "yes".to_owned()
-            },
-        ]);
-    }
-    let mut found = hosts
-        .iter()
-        .filter(|host| host.candidate().is_some())
-        .collect::<Vec<_>>();
-    found.sort_by(|a, b| a.name().cmp(b.name()));
-    for entry in found {
-        let Some(candidate) = entry.candidate() else {
-            continue;
-        };
-        let reached = if candidate.nearby() {
-            "found nearby".to_owned()
-        } else if let Some(through) = candidate.through_paired().next() {
-            format!("through {}", through.name)
-        } else {
-            "on your account, relayed".to_owned()
-        };
-        rows.push([
-            entry.name().to_owned(),
-            host(entry.host_id()),
-            reached,
-            if free && candidate.relay_only() {
+    for device in ui_view::devices(&fleet, own, &std::collections::HashSet::new()) {
+        let name = device.entry.name();
+        let paired = match device.place {
+            DevicePlace::ThisDevice => "".to_owned(),
+            // Trust is each side's own: this machine still trusts a host
+            // that no longer trusts it, which only pairing again undoes.
+            DevicePlace::Paired if device.line == DeviceLine::Unpaired => {
+                format!("no: {}", pair_command(name))
+            }
+            DevicePlace::Paired => device
+                .entry
+                .trusted()
+                .filter(|trusted| trusted.paired_at_ms > 0)
+                .and_then(|trusted| ui_view::day_words(trusted.paired_at_ms, now))
+                .unwrap_or_else(|| "yes".to_owned()),
+            DevicePlace::Ready if device.line == DeviceLine::NeedsPro => {
                 format!("no: relayed connections need Pro, {}", upgrade_url())
-            } else {
-                pair_again(entry.name())
-            },
+            }
+            DevicePlace::Ready => format!("no: {}", pair_command(name)),
+            DevicePlace::Ignored => "no: ignored".to_owned(),
+        };
+        rows.push([
+            name.to_owned(),
+            host(device.entry.host_id()),
+            ui_view::device_words(&device),
+            paired,
         ]);
     }
-    if rows.len() == 1 {
+    if rows.len() <= 2 {
         return "No paired devices, and none found nearby or announced. `amux pair` opens pairing \
                 mode here.\n"
             .to_owned();
@@ -913,140 +901,112 @@ mod tests {
         assert!(parse_duration("abc").is_err());
     }
 
-    #[test]
-    fn hosts_lists_trusted_hosts_then_hosts_found_nearby() {
-        let online = HostEntry::trusted_host(
-            vec![1; 16],
-            "studio",
-            wire::trusted::Reach::Online(wire::Online::via(wire::RouteKind::Relay)),
-        );
-        let nearby =
-            HostEntry::candidate_host(vec![2; 16], "den mac", vec!["192.168.1.9:4000".into()]);
-        let trusted = [wire::Peer {
-            host_id: vec![1; 16],
-            name: "studio".into(),
-            ..wire::Peer::default()
-        }];
-        let table = peer_table(&trusted, &[online, nearby], false);
-        let lines: Vec<&str> = table.lines().collect();
-        assert!(lines[0].starts_with("DEVICE"), "{table}");
-        assert!(lines[1].starts_with("studio"), "{table}");
-        assert!(lines[1].contains("online, relayed"), "{table}");
-        assert!(lines[2].starts_with("den mac"), "{table}");
-        assert!(lines[2].ends_with("no: amux pair 'den mac'"), "{table}");
+    fn paired(id: u8, name: &str, reach: wire::trusted::Reach) -> HostEntry {
+        HostEntry::trusted_host(vec![id; 16], name, reach)
     }
 
-    /// A host the daemon lists away is one the relay refused for the
-    /// account's free plan: the table says so, not a bare "away".
-    #[test]
-    fn a_peer_away_on_the_free_plan_names_the_plan() {
-        let away = HostEntry::trusted_host(
-            vec![1; 16],
-            "plap",
-            wire::trusted::Reach::Away(wire::Away {}),
-        );
-        let trusted = [wire::Peer {
-            host_id: vec![1; 16],
-            name: "plap".into(),
-            ..wire::Peer::default()
-        }];
-        let table = peer_table(&trusted, &[away], false);
-        assert!(
-            table.contains("away: relayed connections need Pro"),
-            "{table}"
-        );
-    }
-
-    /// A host that unpaired this machine is still trusted here, but the
-    /// table says it no longer trusts this machine and how to pair again,
-    /// not a bare "away" beside "yes".
-    #[test]
-    fn a_peer_that_no_longer_trusts_this_machine_says_to_pair_again() {
-        let revoked = HostEntry::trusted_host(
-            vec![1; 16],
-            "desk",
-            wire::trusted::Reach::Offline(wire::Offline {
-                revoked: true,
-                ..Default::default()
-            }),
-        );
-        let trusted = [wire::Peer {
-            host_id: vec![1; 16],
-            name: "desk".into(),
-            ..wire::Peer::default()
-        }];
-        let table = peer_table(&trusted, &[revoked], false);
-        let row = table.lines().nth(1).unwrap();
-        assert!(row.contains("unpaired this device"), "{table}");
-        assert!(row.ends_with("no: amux pair desk"), "{table}");
-    }
-
-    fn neighbor(name: &str, cloud_relay: bool) -> wire::Host {
-        wire::Host {
-            host_id: name.as_bytes().to_vec(),
-            name: name.into(),
-            capabilities: Some(wire::HostCapabilities { cloud_relay }),
-            ..wire::Host::default()
-        }
-    }
-
-    /// A host nobody paired that the neighbors `by` say they reach.
-    fn announced(name: &str, by: Vec<wire::Host>) -> HostEntry {
-        HostEntry {
-            standing: Some(wire::host_entry::Standing::Candidate(wire::Candidate {
-                announced_by: by,
-                ..wire::Candidate::default()
-            })),
-            ..HostEntry::candidate_host(vec![3; 16], name, Vec::new())
-        }
-    }
-
-    /// A host only the relay announces pairs on Pro; on the free plan the
-    /// table says Pro is what pairs it, and where to get it.
-    #[test]
-    fn a_host_only_the_relay_announces_names_pro_on_the_free_plan() {
-        let nova = announced("nova", vec![neighbor("s1", true)]);
-        let pro = peer_table(&[], std::slice::from_ref(&nova), false);
-        let row = pro.lines().nth(1).unwrap();
-        assert!(row.contains("on your account, relayed"), "{pro}");
-        assert!(row.ends_with("no: amux pair nova"), "{pro}");
-
-        let free = peer_table(&[], &[nova], true);
-        let row = free.lines().nth(1).unwrap();
-        assert!(
-            row.ends_with("no: relayed connections need Pro, https://amux.sh/account"),
-            "{free}"
-        );
-    }
-
-    /// A paired host announcing a host forwards a pairing on any plan, so
-    /// the table names it and the command, never Pro.
-    #[test]
-    fn a_host_a_paired_host_announces_pairs_through_it_on_any_plan() {
-        let nas = announced("nas", vec![neighbor("studio", false), neighbor("s1", true)]);
-        let table = peer_table(&[], &[nas], true);
-        let row = table.lines().nth(1).unwrap();
-        assert!(row.contains("through studio"), "{table}");
-        assert!(row.ends_with("no: amux pair nas"), "{table}");
+    /// The table's line for the device `name`.
+    fn row(hosts: Vec<HostEntry>, name: &str) -> String {
+        let now: jiff::Zoned = "2026-12-12T12:00[UTC]".parse().unwrap();
+        let mut hosts = hosts;
+        hosts.push(paired(9, "here", wire::trusted::Reach::Here(wire::Here {})));
+        let table = device_table(&[9; 16], hosts, &now);
+        assert!(table.starts_with("DEVICE"), "{table}");
+        table
+            .lines()
+            .find(|line| line.starts_with(name))
+            .unwrap_or_else(|| panic!("no {name}:\n{table}"))
+            .to_owned()
     }
 
     #[test]
-    fn a_free_relay_link_reads_as_the_free_plan() {
-        let profile = |tier: wire::Tier| wire::Profile {
-            cloud: Some(wire::CloudStanding {
-                standing: Some(wire::cloud_standing::Standing::SignedIn(wire::RelayLink {
-                    state: Some(wire::relay_link::State::Connected(wire::RelayConnected {
-                        tier: tier as i32,
-                    })),
-                })),
-            }),
-            ..wire::Profile::default()
+    fn a_paired_device_says_its_route_or_when_it_was_last_seen_and_the_day_it_was_paired() {
+        let online = wire::trusted::Reach::Online(wire::Online::via(wire::RouteKind::Relay));
+        let studio = row(vec![paired(1, "studio", online)], "studio");
+        assert!(studio.contains("relayed"), "{studio}");
+        assert!(studio.ends_with("yes"), "{studio}");
+
+        let day = |date: &str| {
+            let at: jiff::Zoned = format!("{date}T09:00[UTC]").parse().unwrap();
+            at.timestamp().as_millisecond()
         };
-        assert!(on_free(&profile(wire::Tier::Free)));
-        assert!(!on_free(&profile(wire::Tier::Pro)));
-        assert!(
-            !on_free(&wire::Profile::default()),
-            "unbound is not the free plan"
+        let mut phone = paired(
+            2,
+            "iPhone",
+            wire::trusted::Reach::Offline(wire::Offline::default()),
         );
+        if let Some(wire::host_entry::Standing::Trusted(trusted)) = &mut phone.standing {
+            trusted.paired_at_ms = day("2026-11-03");
+            trusted.last_seen_ms = Some(day("2020-11-06"));
+        }
+        let phone = row(vec![phone], "iPhone");
+        assert!(phone.contains("offline · seen 6 Nov 2020"), "{phone}");
+        assert!(phone.ends_with("3 Nov"), "{phone}");
+    }
+
+    /// The relay refused it for the account's free plan: the table says so,
+    /// not a bare "away".
+    #[test]
+    fn a_device_away_on_the_free_plan_names_the_plan() {
+        let away = wire::trusted::Reach::Away(wire::Away {});
+        let plap = row(vec![paired(1, "plap", away)], "plap");
+        assert!(plap.contains("relayed connections need Pro"), "{plap}");
+    }
+
+    /// A device that unpaired this machine is still trusted here, but the
+    /// table says it no longer trusts this machine and how to pair again.
+    #[test]
+    fn a_device_that_unpaired_this_one_says_to_pair_again() {
+        let revoked = wire::trusted::Reach::Offline(wire::Offline {
+            revoked: true,
+            ..Default::default()
+        });
+        let desk = row(vec![paired(1, "desk", revoked)], "desk");
+        assert!(desk.contains("unpaired this device"), "{desk}");
+        assert!(desk.ends_with("no: amux pair desk"), "{desk}");
+    }
+
+    fn candidate_with(name: &str, change: impl FnOnce(&mut wire::Candidate)) -> HostEntry {
+        let mut entry = HostEntry::candidate_host(vec![3; 16], name, Vec::new());
+        if let Some(wire::host_entry::Standing::Candidate(candidate)) = &mut entry.standing {
+            change(candidate);
+        }
+        entry
+    }
+
+    #[test]
+    fn a_device_ready_to_pair_names_the_command_that_pairs_it() {
+        let den = candidate_with("den mac", |den| den.addrs = vec!["192.168.1.9:4000".into()]);
+        let den = row(vec![den], "den mac");
+        assert!(den.contains("nearby"), "{den}");
+        assert!(den.ends_with("no: amux pair 'den mac'"), "{den}");
+
+        let nova = row(
+            vec![candidate_with("nova", |nova| nova.needs_pro = true)],
+            "nova",
+        );
+        assert!(
+            nova.ends_with("no: relayed connections need Pro, https://amux.sh/account"),
+            "{nova}"
+        );
+
+        let nas = candidate_with("nas", |nas| {
+            nas.announced_by = vec![wire::Host {
+                name: "studio".into(),
+                ..wire::Host::default()
+            }];
+        });
+        let nas = row(vec![nas], "nas");
+        assert!(nas.contains("through studio"), "{nas}");
+    }
+
+    #[test]
+    fn an_ignored_device_says_so() {
+        let work = row(
+            vec![candidate_with("work", |work| work.ignored = true)],
+            "work",
+        );
+        assert!(work.contains("not around"), "{work}");
+        assert!(work.ends_with("no: ignored"), "{work}");
     }
 }

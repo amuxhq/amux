@@ -243,15 +243,18 @@ a chat starts from that chat's agent, folder and host instead.
 
 ### Hosts
 
-`h`, or the leader then `h` from a chat, opens the devices window over home: every trusted host whatever its
-presence, in the order every client lists devices (this device, then nearest route first, then away, then offline, by name within each; `ui_view::devices`), with `this device`, how it is reached (`local` on a network both are on, `direct`, `relayed`, `ssh`) or why not (`offline · not signed in`, `offline ·
-this device is signed out`, `offline · unpaired this device`, `away` and the free plan's words when the relay
-refused the host for the plan). Hosts not yet trusted are listed faint, with where they were found and the command
-that pairs them: `found nearby · amux pair desk` for one local-network discovery sees, `through studio · amux pair
-desk` for one a paired host announces, and `on your account · relayed connections need Pro · amux pair desk` for
-one only the relay announces; a faint line
-says to pair another with `amux pair`. Esc, `q` or `h` closes it. Pairing, unpairing and signing in happen from the
-command line ([`amux pair`](#command-line-verbs) and friends); [How amux works](guide/understand/how-amux-works.md) explains hosts,
+`h`, or the leader then `h` from a chat, opens the devices window over home: this device, every paired host whatever
+its presence, the ones **Ready to pair** and, folded into one row, the ignored ones, in the order every client lists
+devices (`ui_view::devices`). Each says how it is reached (`local` on a network both are on, `direct`, `relayed`,
+`ssh`), why it is not (`offline · seen yesterday`, `offline · this device is signed out`, `unpaired this device`,
+`hasn’t connected yet`, `away` and the free plan's words when the relay refused the host for the plan), or where a
+host to pair was found (`on your account`, `nearby`, `through studio`, or `needs Pro` when only the relay reaches it
+on the free plan). One nobody has looked at yet has a dot, which closing the window clears on every client.
+
+Up and Down move the highlight, and the window's last line names what there is to do with the row under it: `i`
+ignores a device ready to pair and restores an ignored one, `x` unpairs a paired one after Enter confirms it, and
+Enter on the ignored row shows and hides them. A device ready to pair comes with the command that pairs it, `amux pair
+desk`. Esc, `q` or `h` closes the window. [How amux works](guide/understand/how-amux-works.md) explains hosts,
 pairing and the relay.
 
 ### The chat
@@ -762,7 +765,8 @@ these; the entries amux and service managers run are hidden from it and listed a
 | `amux rm <agent>` | Deletes an agent and its history; its children follow on their own hosts, a host that is away once it is back. |
 | `amux dump` | Writes this host's debug report, with an optional `--reason`, and prints its path; `--send` also sends it to the profile's amux account. See [DEBUGGING.md](DEBUGGING.md). |
 | `amux pair [target]` | Pairs with another host by name (one found nearby or announced by the relay or a paired host), an address, or `user@host` over SSH; on the free plan it refuses a host only the relay reaches before asking for the PIN, and says Pro pairs it. With no target this host opens pairing mode and shows a PIN with what the phone and another device do with it, or with `--qr` a QR code for the phone's camera: a link to amux.sh's pairing page, which opens the app, or the App Store when the app is not installed yet. It says when a device has proved the code and is confirming, and which one paired, as it happens. |
-| `amux devices` | Lists the paired hosts and the hosts that could be paired: found nearby, through a paired host, or on the account through the relay, which on the free plan says Pro pairs it. |
+| `amux devices` | Lists every device the window above does, with its id, how it stands with this one and the day it was paired, or the command that pairs it. |
+| `amux ignore <device>` | Stops offering to pair with a device, on every client of this machine; `--undo` offers it again. |
 | `amux unpair <host>` | Stops trusting a paired host, asking first unless `--force`. |
 | `amux tunnel <device> <port>` | Joins stdin and stdout to one TCP connection to `port` on the device's own loopback, through the link, for `ssh -o ProxyCommand='amux tunnel desk 22' desk`. The device is named by name or id, and must run the tunnels experiment; one that does not is answered with how to switch it on there. See [tunnels](TUNNELS.md). |
 | `amux forward <device> <port>` | Forwards a port on this machine's `127.0.0.1` to `port` on the device's loopback until interrupted: `--local-port N` (an error when it is taken), or else the same number when it is free, or else one the system picks, printed as `http://localhost:<local> forwards to localhost:<port> on <device>`. Each connection is printed on stderr as it opens or is refused, with the device's reason. |

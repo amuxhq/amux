@@ -200,7 +200,8 @@ enum Command {
         )]
         r#for: Option<std::time::Duration>,
     },
-    /// List the paired devices and the devices found nearby.
+    /// List the paired devices, the ones ready to pair and the ignored
+    /// ones.
     Devices,
     /// Join stdin and stdout to a TCP port on a paired device's loopback,
     /// for `ssh -o ProxyCommand='amux tunnel desk 22' desk`. Needs the
@@ -228,6 +229,13 @@ enum Command {
         /// under .localhost through it.
         #[arg(long)]
         socks: bool,
+    },
+    /// Stop offering to pair with a device, by name or id.
+    Ignore {
+        device: String,
+        /// Offer it again.
+        #[arg(long)]
+        undo: bool,
     },
     /// Unpair a paired device, by name or id.
     Unpair {
@@ -607,7 +615,7 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                     pairing::demo(admin, pin, ttl).await
                 } else if let Some(target) = target {
                     let target = pairing::Target::parse(&target)?;
-                    pairing::pair(admin, &client, target, pairing::on_free(&selected)).await
+                    pairing::pair(admin, &client, target).await
                 } else {
                     pairing::wait(admin, qr, print_link).await
                 }
@@ -615,7 +623,7 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
             Command::Devices => {
                 let selected = connect::profile(&config, profile).await?;
                 let client = connect::client_of(&selected).await?;
-                pairing::hosts(&client, pairing::on_free(&selected)).await
+                pairing::hosts(&client).await
             }
             Command::Tunnel { device, port } => {
                 let selected = connect::profile(&config, profile).await?;
@@ -636,6 +644,11 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                     }
                     _ => tunnels::socks(&client, &device, local_port).await,
                 }
+            }
+            Command::Ignore { device, undo } => {
+                let selected = connect::profile(&config, profile).await?;
+                let client = connect::client_of(&selected).await?;
+                pairing::ignore(&client, &device, undo).await
             }
             Command::Unpair { host, force } => {
                 let selected = connect::profile(&config, profile).await?;
@@ -980,6 +993,7 @@ mod tests {
                 "devices",
                 "tunnel",
                 "forward",
+                "ignore",
                 "unpair",
                 "login",
                 "logout",

@@ -206,11 +206,10 @@ pub(crate) trait Driver {
     fn settings(&mut self) -> Result<(), String>;
     /// Settings put away.
     fn close_settings(&mut self) -> Result<(), String>;
-    /// The phone's own look for machines on its network finds `host`, its
-    /// pairing window open or not. The iPhone's browser reports what the
+    /// The phone's own look for machines on its network finds `host`. The iPhone's browser reports what the
     /// launch let it, by itself; the emulator has no network a machine
     /// advertises on, so its driver says what was found.
-    fn found(&mut self, _host: &str, _pairing_open: bool) -> Result<(), String> {
+    fn found(&mut self, _host: &str) -> Result<(), String> {
         Ok(())
     }
     /// Whether the activity bar's motion is reduced, so a running turn can

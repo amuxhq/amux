@@ -115,6 +115,7 @@ import sh.amux.wire.Kind
 import sh.amux.uiview.LineKind
 import sh.amux.uiview.OpenedAgent
 import sh.amux.uistate.PhaseView
+import sh.amux.uiview.DevicePlace
 import sh.amux.uiview.Reach
 import sh.amux.wire.RouteKind
 import sh.amux.uiview.ProsePart
@@ -217,7 +218,7 @@ object Stories {
             title = "Busy fleet offering notifications",
             description = "The busy list with the offer to turn on notifications above it.",
         ) {
-            AgentsHome(state = StoryFleet.busy(nearby = false).copy(offerNotifications = true), onAction = {})
+            AgentsHome(state = StoryFleet.busy().copy(offerNotifications = true), onAction = {})
         },
         Story(
             id = "fleet.subagents",
@@ -276,18 +277,10 @@ object Stories {
             AgentsHome(state = StoryFleet.firstRun(found = listOf(StoryFleet.laptop, StoryFleet.studioFound)), onAction = {})
         },
         Story(
-            id = "fleet.first-run-window-open",
-            area = "Fleet",
-            title = "First run (pairing window open)",
-            description = "Nearby device advertising an open pairing window ready for one-tap pairing.",
-        ) {
-            AgentsHome(state = StoryFleet.firstRun(found = listOf(StoryFleet.laptopOpen)), onAction = {})
-        },
-        Story(
             id = "fleet.first-run-looking",
             area = "Fleet",
             title = "First run (looking)",
-            description = "Nothing paired and nothing found yet: looking on this network with two setup steps.",
+            description = "Nothing paired and nothing found after a few seconds: still looking, and how to pair by scanning a code instead.",
         ) {
             AgentsHome(state = StoryFleet.firstRun(found = emptyList()), onAction = {})
         },
@@ -306,7 +299,7 @@ object Stories {
             id = "fleet.first-run-signed-out",
             area = "Fleet",
             title = "First run (signed out)",
-            description = "Nothing paired on a phone with no account, offering Sign In below pairing steps.",
+            description = "Nothing paired on a phone with no account, offering Sign In below pairing.",
         ) {
             AgentsHome(state = StoryFleet.firstRun(found = emptyList(), accounts = 0), onAction = {})
         },
@@ -1024,9 +1017,25 @@ object Stories {
             id = "hosts.list",
             area = "Hosts",
             title = "Paired devices",
-            description = "Every paired device by how it is reached (direct, relayed, away, offline, unpaired this phone) with one found nearby.",
+            description = "Every paired device by how it is reached (direct, relayed, needs Pro, offline, unpaired this phone), with one ready to pair and one ignored.",
         ) {
             HostsTab(state = hostsTabState(F.machines), onAction = {})
+        },
+        Story(
+            id = "hosts.ignored",
+            area = "Hosts",
+            title = "Ignored devices",
+            description = "The ignored devices unfolded at the foot of the list, each with Restore.",
+        ) {
+            HostsTab(state = hostsTabState(listOf(F.deskHost) + F.ignoredDevices), onAction = {}, showsIgnored = true)
+        },
+        Story(
+            id = "hosts.unpaired",
+            area = "Hosts",
+            title = "Not connected yet",
+            description = "A device another one brought along, marked new, and one that has not heard about this phone yet.",
+        ) {
+            HostsTab(state = hostsTabState(F.unpairedDevices), onAction = {})
         },
         Story(
             id = "hosts.empty",
@@ -1058,9 +1067,9 @@ object Stories {
             id = "shell.agents",
             area = "Shell",
             title = "Agents tab in the app frame",
-            description = "The busy fleet as the app draws it: in the app's frame, with the tab bar that moves between Agents and Devices.",
+            description = "The busy fleet as the app draws it: in the app's frame, with the tab bar that moves between Agents and Devices, and the dot that says a device is new.",
         ) {
-            ShellFrame(tab = Tab.Agents, showsTabBar = true, onSelectTab = {}) {
+            ShellFrame(tab = Tab.Agents, showsTabBar = true, onSelectTab = {}, newDevices = true) {
                 AgentsHome(state = StoryFleet.busy(away = true), onAction = {})
             }
         },
@@ -1090,18 +1099,29 @@ object Stories {
             )
         },
 
+        Story(
+            id = "host.ready",
+            area = "Hosts",
+            title = "Device ready to pair",
+            description = "A device nobody paired, opened from its row: what it is, what pairing gives, Pair and Ignore.",
+        ) {
+            HostPage(state = HostPageState(host = F.nearbyLaptop, nowMs = NOW_MS), onAction = {})
+        },
+        Story(
+            id = "host.revoked",
+            area = "Hosts",
+            title = "Device that unpaired this phone",
+            description = "The page of a device that no longer trusts this phone: Pair Again, or remove it from the list.",
+        ) {
+            HostPage(state = HostPageState(host = F.oldLaptop, nowMs = NOW_MS), onAction = {})
+        },
+
         // --- Pairing -------------------------------------------------------
         pairingStory(
             "pair.code-empty",
             "Pairing code entry",
             "Six-digit code entry for a device found on this network, saying where to get the code.",
             PairingSheetState(machine = F.nearbyLaptop, nowMs = NOW_MS),
-        ),
-        pairingStory(
-            "pair.code-offered",
-            "Pairing code entry (window open)",
-            "Six-digit code entry for a device whose pairing window is open.",
-            PairingSheetState(machine = F.openLaptop, nowMs = NOW_MS),
         ),
         pairingStory(
             "pair.code-typing",
@@ -2137,12 +2157,13 @@ object Stories {
         )
     }
 
-    /** The hosts tab over [machines], paired ones listed and the rest offered. */
+    /** The Devices tab over [machines], each in the place it says it is in. */
     private fun hostsTabState(machines: List<sh.amux.appvalues.HostView>, pro: Boolean? = null): HostsTabState {
-        val (found, paired) = machines.partition { it.candidate }
+        val paired = machines.filter { it.place == DevicePlace.PAIRED }
         return HostsTabState(
             hosts = paired,
-            discovered = found,
+            ready = machines.filter { it.place == DevicePlace.READY },
+            ignored = machines.filter { it.place == DevicePlace.IGNORED },
             accountPro = pro,
             awayHostName = paired.firstOrNull { it.reach == Reach.Away }?.name,
             nowMs = NOW_MS,
@@ -2151,6 +2172,7 @@ object Stories {
 
     private fun newAgentState(): NewAgentScreenState = NewAgentScreenState(
         hosts = F.newAgentHosts,
+        nowMs = NOW_MS,
         selectedHostId = F.newAgentHosts.first().hostId,
         provider = "claude",
         availableProviders = F.newAgentHosts.first().providers,

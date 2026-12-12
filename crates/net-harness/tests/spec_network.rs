@@ -616,7 +616,7 @@ fn advert(net: &Net, host: &str, addr: std::net::SocketAddr, scope: &str) -> Adv
         name: host.to_owned(),
         addrs: vec![addr],
         scope: scope.to_owned(),
-        pairing_open: false,
+        platform: wire::Platform::here(),
     }
 }
 

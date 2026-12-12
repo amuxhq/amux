@@ -10,6 +10,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -19,10 +21,9 @@ import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.testsupport.DoorReading
-import sh.amux.testsupport.standInGroup
+import sh.amux.fixtures.deviceFixture
+import sh.amux.uiview.DevicePlace
 import sh.amux.appvalues.HostView
-import sh.amux.uiview.Offline
-import sh.amux.wire.Platform
 import sh.amux.uiview.Reach
 import sh.amux.wire.RouteKind
 
@@ -36,24 +37,13 @@ class HostsTabTest {
         index: Int,
         name: String,
         reach: Reach = Reach.Online(RouteKind.DIRECT),
-        trusted: Boolean = true,
-        candidate: Boolean = false,
-        pairingOpen: Boolean = false,
-    ): HostView = HostView(
+        place: DevicePlace = DevicePlace.PAIRED,
+    ): HostView = deviceFixture(
         hostId = ByteKey(ByteArray(16) { index.toByte() }),
-        link = 0uL,
         name = name,
-        local = false,
-        trusted = trusted,
-        candidate = candidate,
+        place = place,
         reach = reach,
-        group = standInGroup(reach, candidate, nearby = candidate),
-        addrs = if (candidate) listOf("192.168.1.$index:4433") else emptyList(),
-        relayOnly = false,
-        pairingOpen = pairingOpen,
-        current = true,
-        providers = emptyList(),
-        platform = Platform.MACOS,
+        addrs = if (place == DevicePlace.PAIRED) emptyList() else listOf("192.168.1.$index:4433"),
     )
 
     @Test
@@ -68,41 +58,50 @@ class HostsTabTest {
     }
 
     @Test
-    fun rendersFoundCardsAboveReachGroupedPairedHosts() {
-        val desk = host(1, "desk", Reach.Online(RouteKind.DIRECT))
-        val studio = host(2, "studio", Reach.Online(RouteKind.RELAY))
+    fun listsPairedThenReadyWithIgnoredFoldedAway() {
+        val desk = host(1, "desk")
         val away = host(3, "mini", Reach.Away)
-        val offline = host(4, "pi", Reach.Offline(Offline.PLAIN))
-        val foundOpen = host(5, "laptop", trusted = false, candidate = true, pairingOpen = true)
-        val foundClosed = host(6, "imac", trusted = false, candidate = true, pairingOpen = false)
+        val laptop = host(5, "laptop", place = DevicePlace.READY)
+        val work = host(6, "work", place = DevicePlace.IGNORED)
 
         val actions = mutableListOf<HostsAction>()
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 HostsTab(
-                    state = HostsTabState(
-                        hosts = listOf(desk, studio, away, offline),
-                        discovered = listOf(foundOpen, foundClosed),
-                    ),
+                    state = HostsTabState(hosts = listOf(desk, away), ready = listOf(laptop), ignored = listOf(work)),
                     onAction = { actions += it },
                 )
             }
         }
 
-        composeRule.onNodeWithTag(TestTags.hostsFound(foundOpen.hostId)).assertIsDisplayed()
-        composeRule.onNodeWithTag(TestTags.hostsFound(foundClosed.hostId)).assertIsDisplayed()
-        composeRule.onNodeWithTag(TestTags.hostsRow(desk.hostId)).assertIsDisplayed()
-        composeRule.onNodeWithTag(TestTags.hostsRow(studio.hostId)).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.hostsRow(away.hostId)).assertIsDisplayed()
-        composeRule.onNodeWithTag(TestTags.hostsRow(offline.hostId)).assertIsDisplayed()
-
-        composeRule.onNodeWithTag(TestTags.hostsPair(foundOpen.hostId)).performClick()
-        assertEquals(HostsAction.Pair(foundOpen.hostId), actions.last())
-
+        composeRule.onNodeWithTag(TestTags.hostsPair(laptop.hostId)).performClick()
+        assertEquals(HostsAction.Pair(laptop.hostId), actions.last())
+        composeRule.onNodeWithTag(TestTags.hostsRow(laptop.hostId)).performClick()
+        assertEquals(HostsAction.Open(laptop.hostId), actions.last())
         composeRule.onNodeWithTag(TestTags.hostsRow(desk.hostId)).performClick()
         assertEquals(HostsAction.Open(desk.hostId), actions.last())
         // Named by the device's id, as the journeys address it on every client.
         assertEquals("hosts.row.01010101-0101-0101-0101-010101010101", TestTags.hostsRow(desk.hostId))
+
+        composeRule.onNodeWithTag(TestTags.hostsRestore(work.hostId)).assertDoesNotExist()
+        composeRule.onNodeWithTag(TestTags.HOSTS_IGNORED).performClick()
+        composeRule.onNodeWithTag(TestTags.hostsRestore(work.hostId)).performClick()
+        assertEquals(HostsAction.Ignore(work.hostId, ignored = false), actions.last())
+    }
+
+    @Test
+    fun swipingAReadyDeviceIgnoresIt() {
+        val laptop = host(5, "laptop", place = DevicePlace.READY)
+        val actions = mutableListOf<HostsAction>()
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                HostsTab(state = HostsTabState(ready = listOf(laptop)), onAction = { actions += it })
+            }
+        }
+        composeRule.onNodeWithTag(TestTags.hostsRow(laptop.hostId)).performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertEquals(listOf<HostsAction>(HostsAction.Ignore(laptop.hostId, ignored = true)), actions)
     }
 
     /**
@@ -126,11 +125,11 @@ class HostsTabTest {
         composeRule.onNodeWithText("macOS · Direct").assertIsDisplayed()
         composeRule.onNodeWithText("macOS · Relayed").assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.hostsRow(desk.hostId))
-            .assertContentDescriptionContains("desk, macOS, connected, local")
+            .assertContentDescriptionContains("desk, macOS · Local")
         composeRule.onNodeWithTag(TestTags.hostsRow(studio.hostId))
-            .assertContentDescriptionContains("studio, macOS, connected, direct")
+            .assertContentDescriptionContains("studio, macOS · Direct")
         composeRule.onNodeWithTag(TestTags.hostsRow(build.hostId))
-            .assertContentDescriptionContains("build, macOS, connected, relayed")
+            .assertContentDescriptionContains("build, macOS · Relayed")
     }
 
     /**
@@ -149,9 +148,9 @@ class HostsTabTest {
 
         val row = composeRule.onNodeWithTag(TestTags.hostsRow(desk.hostId)).fetchSemanticsNode()
         assertEquals(
-            listOf("desk, macOS, connected, local"),
+            listOf("desk, macOS · Local"),
             row.config.getOrNull(SemanticsProperties.ContentDescription),
         )
-        assertEquals("desk, macOS, connected, local", DoorReading.label(row))
+        assertEquals("desk, macOS · Local", DoorReading.label(row))
     }
 }

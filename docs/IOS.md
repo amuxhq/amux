@@ -340,32 +340,30 @@ and the system's alert follows. The answer is kept in the app's defaults
 (`localNetworkExplained`). A profile that already trusts a machine counts as
 explained, so an existing install never sees the line.
 
-A machine running `amux pair` (or onboarding's pairing step) advertises an
-open pairing window: `pair=1` in its TXT record. `LocalDiscovery` reads it
-into `Found.pairing_open`, and a change of it alone is handed over without
-resolving again. A machine found with its window open is offered as "Pair
-with laptop?", and while the Agents list is empty or the Devices tab is in
-front, the phone raises the keypad for it by itself, so a first pairing is
-opening amux there and typing six digits here. Putting the keypad away is
-remembered for that window: the phone does not raise it again until the
-window closes and another opens. A machine found with no window open says
-"Open amux on laptop to pair" and has no button.
+The Devices tab lists the paired machines, then the ones **Ready to pair**,
+in the runtime's order, each saying in words of the phone's own what the
+runtime gave it as a place and a line ([CLIENT.md](CLIENT.md)): "macOS ·
+Local", "macOS · Direct", "macOS · over SSH", "macOS · Relayed", "macOS ·
+Nearby", "macOS · On your account". A row to pair has its Pair button at the
+end, or Get Pro when only the relay reaches it on the free plan. Swiping one
+left ignores it; ignored machines fold into one row at the foot that opens a
+list with Restore on each. While the phone is paired with nothing, home lists
+the same rows, so a first pairing starts where the app opens; once something is
+paired, home says nothing of machines found and the Devices tab carries a dot
+for new ones instead. Looking at the tab clears the dot, and the rows keep
+their marks until it is left.
 
-The Devices tab is one list of paired machines in the runtime's order (nearest
-route first, then those still being dialled, then away, then offline, by name
-within each), each saying how the phone reaches it from the group the runtime
-gave it (a row reads "macOS · Local", "macOS · Direct", "macOS · over SSH",
-"macOS · Relayed" or "macOS · connecting"). Coming forward, the phone dials
+Coming forward, the phone dials
 every machine again, and for up to 12 seconds tells the runtime which ones it
 is still waiting on and has not heard fail; the runtime lists those as
 connecting, by name among the relayed ones, so a machine that answers through
-the relay does not move. Machines found and not yet paired are offered as
-cards above it. Tapping a host opens its page: how the phone reaches it and,
+the relay does not move. Tapping a host opens its page: how the phone reaches it and,
 when it is away or offline, what that means for its agents; its platform,
-version, providers and addresses; that its last dial failed while it is
-offline (in words, not the dial's raw error); and its key's fingerprint in
-full. A host that unpaired this phone offers Pair Again, which opens
-pairing with that host.
+version, providers and addresses; when it was paired and last seen; that its
+last dial failed while it is offline (in words, not the dial's raw error); and
+its key's fingerprint in full. One not paired yet offers Pair and Ignore there.
+A host that unpaired this phone offers Pair Again, which opens pairing with
+that host.
 
 Pairing is a sheet raised over whichever tab asked for it. By code, it takes
 the six digits `amux pair` printed in the system's number pad (a code pasted

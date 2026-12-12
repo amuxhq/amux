@@ -69,3 +69,18 @@ To give them the whole window, click the expand button beside the tools button
 (⇧⌥⌘I), and again to bring the chat back. If the agent needs you while the
 chat is hidden, a mark appears beside its name; click it to see what it's
 asking.
+
+## Devices
+
+Click the devices button on the rail at the left to see this Mac, the devices
+you've paired and how this Mac reaches each one. Click a device for its
+details: when you paired it, when it was last connected, its addresses and the
+agents on it.
+
+**Ready to pair** lists devices running amux that you haven't paired yet. A dot
+on the devices button says a new one has turned up, and goes once you've
+looked. If one isn't yours, click it and then **Ignore**; it moves to
+**Ignored** at the foot of the list, where **Restore** brings it back.
+
+To unpair a device, click **Unpair** at the end of its page. It can no longer
+reach this Mac, and this Mac can no longer reach it, until you pair them again.

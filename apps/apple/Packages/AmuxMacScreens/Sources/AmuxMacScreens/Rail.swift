@@ -16,7 +16,10 @@ struct Rail: View {
         VStack(spacing: 8) {
             // Usage is a glyph to keep in sight, at the foot.
             ForEach([Surface.agents, .hosts]) { each in
-                RailButton(surface: each, selected: surface == each, badge: badge(each)) { surface = each }
+                RailButton(
+                    surface: each, selected: surface == each, badge: badge(each),
+                    new: each == .hosts && content.newDevices
+                ) { surface = each }
             }
             Spacer()
             UsageButton(page: content.usage, selected: surface == .usage, hover: glance) { surface = .usage }
@@ -51,6 +54,8 @@ private struct RailButton: View {
     let surface: Surface
     let selected: Bool
     let badge: Int
+    /// Something there is new and not looked at.
+    let new: Bool
     let action: () -> Void
     @State private var hovering = false
 
@@ -73,13 +78,19 @@ private struct RailButton: View {
                             .background(Capsule().fill(Palette.accent))
                             .overlay(Capsule().stroke(Palette.frame, lineWidth: 1.5))
                             .offset(x: -3, y: 3)
+                    } else if new {
+                        Circle().fill(Palette.accent)
+                            .frame(width: 8, height: 8)
+                            .overlay(Circle().stroke(Palette.frame, lineWidth: 1.5))
+                            .offset(x: -5, y: 5)
                     }
                 }
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help("\(surface.title) (⌘\((Surface.allCases.firstIndex(of: surface) ?? 0) + 1))")
-        .accessibilityLabel(badge > 0 ? "\(surface.title), \(badge) waiting for you" : surface.title)
+        .accessibilityLabel(
+            badge > 0 ? "\(surface.title), \(badge) waiting for you" : new ? "\(surface.title), new" : surface.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

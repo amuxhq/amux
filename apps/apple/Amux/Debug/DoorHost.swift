@@ -212,7 +212,7 @@ final class DoorHost {
             stores.fleet.rows.first { $0.name == named || "\($0.id)" == named }
         }
         let host = subject.flatMap { named in
-            (stores.hosts.hosts + stores.hosts.discovered).first {
+            (stores.hosts.hosts + stores.hosts.ready + stores.hosts.ignored).first {
                 $0.name == named || $0.id?.description == named
             }
         }

@@ -58,7 +58,8 @@ data class DiscoveryClaim(
     val host: HostId,
     val scope: String,
     val name: String?,
-    val pairingOpen: Boolean,
+    /** The system it runs, as it says so itself; empty when it does not. */
+    val os: String,
 )
 
 /**
@@ -122,7 +123,7 @@ class NsdDiscoveryTracker internal constructor(
             name = displayName,
             addrs = formattedAddrs,
             scope = claim.scope,
-            pairingOpen = claim.pairingOpen,
+            os = claim.os,
         )
         if (foundByService[serviceName] != next) {
             foundByService[serviceName] = next
@@ -167,12 +168,11 @@ class NsdDiscoveryTracker internal constructor(
             val host = HostId.parse(hidText) ?: return null
             val name = txtString(attributes, "name")?.takeIf { it.isNotEmpty() }
             val scope = txtString(attributes, "scope").orEmpty()
-            val pairingOpen = txtString(attributes, "pair") == "1"
             return DiscoveryClaim(
                 host = host,
                 scope = scope,
                 name = name,
-                pairingOpen = pairingOpen,
+                os = txtString(attributes, "os").orEmpty(),
             )
         }
 

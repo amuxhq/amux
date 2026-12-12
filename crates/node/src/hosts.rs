@@ -33,7 +33,9 @@ impl ProfileRuntime {
             standing: Some(wire::host_entry::Standing::Trusted(wire::Trusted {
                 reach: Some(wire::trusted::Reach::Here(wire::Here {})),
                 current: true,
+                ..Default::default()
             })),
+            fresh: false,
             folders: self.folders(),
             push_key: self
                 .push_key

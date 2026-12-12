@@ -1,18 +1,28 @@
 import AmuxValues
+import AmuxWords
 import Foundation
 import Observation
 
-/// The machines this phone knows: the ones it trusts, the ones it has found
-/// on this network and not paired, and this phone itself.
+/// The devices this one knows, as the shared list places them: itself, the
+/// ones it is paired with, the ones ready to pair, and the ones the person
+/// ignores.
 @MainActor
 @Observable
 public final class HostsStore {
-    /// Trusted machines, in the runtime's order: nearest route first, then
-    /// away, then offline, by name within each.
+    /// Paired devices, in the runtime's order: nearest route first, then
+    /// the ones out of reach, by name within each.
     public private(set) var hosts: [HostView] = []
-    /// Found or announced and never paired, nearest first, in the
-    /// runtime's order.
-    public private(set) var discovered: [HostView] = []
+    /// Running amux, not paired, and reachable to ask.
+    public private(set) var ready: [HostView] = []
+    /// Not paired, and put out of sight by the person, around or not.
+    public private(set) var ignored: [HostView] = []
+    /// Something on the list is new and the person has not looked: the dot.
+    public private(set) var anyNew = false
+    /// What was new when the list came on screen, or has turned up since,
+    /// still marked new until the person leaves it: looking clears the dot
+    /// at once, and a mark gone with it could never be read. Nil while the
+    /// list is not on screen.
+    @ObservationIgnored private var newWhileLooking: Set<HostId>?
     /// This phone, as the runtime lists it.
     public private(set) var local: HostView?
     /// This phone's identity and the machines it trusts, by fingerprint.
@@ -24,10 +34,6 @@ public final class HostsStore {
     public private(set) var networkExplained = true
     /// The account this profile is bound to, as the profile list carries it.
     public private(set) var account: AccountView?
-    /// The machines whose pairing window the person already put away: the
-    /// phone does not raise the same window again while it stays open.
-    public private(set) var declinedWindows: Set<HostId> = []
-
     /// The machines last read away, kept until each is reached or no longer
     /// listed: putting the app away drops every link, and coming back reads
     /// a machine unreached until the first dials end, which is no news about
@@ -60,7 +66,6 @@ public final class HostsStore {
     /// went may never be read.
     @ObservationIgnored private var linkedBefore: [HostId: UInt64] = [:]
     @ObservationIgnored private var patience: Task<Void, Never>?
-    @ObservationIgnored private var departures: [HostId: Date] = [:]
     @ObservationIgnored private let clock: @MainActor () -> Date
 
     /// How long a machine can read as connecting with no dial ending: past
@@ -138,56 +143,39 @@ public final class HostsStore {
 
     /// What the runtime lists now.
     public func show(_ views: [HostView]) {
-        local = views.first(where: \.local)
-        let trusted = views.filter { $0.trusted && !$0.local }
-        let known = Dictionary(
-            hosts.compactMap { host in host.id.map { ($0, host.online) } },
-            uniquingKeysWith: { _, last in last })
-        for host in trusted {
-            guard let id = host.id else { continue }
-            if host.online {
-                departures[id] = nil
-            } else if known[id] == true {
-                // Only a departure this phone watched has a time.
-                departures[id] = clock()
+        anyNew = views.contains(where: \.fresh)
+        var views = views
+        if var new = newWhileLooking {
+            new.formUnion(views.filter(\.fresh).compactMap(\.id))
+            newWhileLooking = new
+            for index in views.indices where views[index].id.map(new.contains) ?? false {
+                views[index].fresh = true
             }
         }
-        settle(trusted)
-        let listed = Set(trusted.compactMap(\.id))
-        departures = departures.filter { listed.contains($0.key) }
-        hosts = trusted
-        discovered = views.filter { $0.candidate && !$0.local }
-        let unreached = Set(trusted.filter { !$0.online }.compactMap(\.id))
+        local = views.first(where: \.local)
+        let paired = views.filter { $0.place == .paired }
+        settle(paired)
+        hosts = paired
+        ready = views.filter { $0.place == .ready }
+        ignored = views.filter { $0.place == .ignored }
+        let unreached = Set(paired.filter { !$0.online }.compactMap(\.id))
         heldAway = heldAway.intersection(unreached)
-            .union(trusted.filter { $0.group == .away }.compactMap(\.id))
-        // A window that closed is forgotten, so the next one the machine
-        // opens is offered again.
-        let open = Set(discovered.filter(\.windowOpen).compactMap(\.id))
-        declinedWindows.formIntersection(open)
+            .union(paired.filter { $0.line == .away }.compactMap(\.id))
+    }
+
+    /// The list is in front of somebody.
+    public var looking: Bool { newWhileLooking != nil }
+
+    /// The list came in front of somebody, or left.
+    public func look(_ looking: Bool) {
+        newWhileLooking = looking
+            ? Set((hosts + ready).filter(\.fresh).compactMap(\.id)) : nil
     }
 
     /// The first machine, in the list's order, the relay would reach if
     /// this account paid for it, as last read.
     public var awayHost: HostView? {
         hosts.first { host in host.id.map(heldAway.contains) ?? false }
-    }
-
-    /// The machine found nearby with a pairing window open that the phone
-    /// offers to pair with by itself, if there is one the person has not
-    /// put away.
-    public var windowToOffer: HostView? {
-        discovered.first { host in
-            guard host.windowOpen, let id = host.id else { return false }
-            return !declinedWindows.contains(id)
-        }
-    }
-
-    /// The person put away the pairing a machine's open window raised, or
-    /// one they opened for it: the phone does not raise it again until that
-    /// window closes and another opens.
-    public func declineWindow(_ id: HostId) {
-        guard discovered.contains(where: { $0.id == id && $0.windowOpen }) else { return }
-        declinedWindows.insert(id)
     }
 
     public func explainedNetwork(_ explained: Bool) {
@@ -205,22 +193,6 @@ public final class HostsStore {
     public var online: [HostView] { hosts.filter(\.online) }
     public var offline: [HostView] { hosts.filter { !$0.online } }
 
-    public func hosts(_ group: HostGroup) -> [HostView] {
-        hosts.filter { $0.group == group }
-    }
-
-    public func candidates(_ group: HostGroup) -> [HostView] {
-        discovered.filter { $0.group == group }
-    }
-
-    /// Trusted machines discovery can see that no route reaches.
-    public var foundButUnreachable: Set<HostId> {
-        let seen = Set(hosts.filter { !$0.addrs.isEmpty }.compactMap(\.id))
-        return Set(hosts.filter { $0.group == .offline && seen.contains($0.id!) }.compactMap(\.id))
-    }
-
-    public func wentOffline(_ id: HostId) -> Date? { departures[id] }
-
     public var devices: [PairedPeer] { roster?.peers ?? [] }
 
     /// Whether the roster is older than the machines: unread, or missing a
@@ -229,7 +201,7 @@ public final class HostsStore {
     public var rosterBehind: Bool {
         guard let roster else { return true }
         let known = Set(roster.peers.map(\.hostId))
-        return hosts.contains { $0.trusted && !known.contains($0.hostId) }
+        return hosts.contains { !known.contains($0.hostId) }
     }
 
     public func sawLocalNetwork(_ permission: LocalNetworkPermission) {
@@ -242,21 +214,10 @@ public final class HostsStore {
         hosts.first { $0.id == id } ?? local.flatMap { $0.id == id ? $0 : nil }
     }
 
-    /// A trusted host, or one found on this network.
+    /// Any other device on the list, paired or not.
     public func known(_ id: HostId) -> HostView? {
-        hosts.first { $0.id == id } ?? discovered.first { $0.id == id }
+        (hosts + ready + ignored).first { $0.id == id }
     }
-}
-
-extension HostView {
-    /// Found on this network with a pairing window open: a code typed now
-    /// can work. Only a machine's own advertisement says so, so one reached
-    /// through the relay or a paired machine never reads open.
-    public var windowOpen: Bool { candidate && pairingOpen && !addrs.isEmpty }
-
-    /// Found on this network with no pairing window open: a code typed now
-    /// can only fail, so the person is told to open amux there instead.
-    public var windowClosed: Bool { candidate && !pairingOpen && !addrs.isEmpty }
 }
 
 extension PairedPeer: Identifiable {

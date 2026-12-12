@@ -412,16 +412,7 @@ fn a_host_out_of_reach_while_this_machine_is_signed_out_names_this_machines_sign
         "{screen}"
     );
 
-    let screen: Vec<String> = crate::hosts::modal_rows(&fleet, b"laptop", theme())
-        .iter()
-        .map(|line| {
-            line.spans
-                .iter()
-                .map(|span| span.content.as_ref())
-                .collect()
-        })
-        .collect();
-    let screen = screen.join("\n");
+    let screen = devices_window(&fleet, b"laptop");
     assert!(
         screen.contains("offline · this device is signed out"),
         "{screen}"
@@ -478,16 +469,7 @@ fn a_host_away_on_the_free_plan_names_the_plan() {
         "{screen}"
     );
 
-    let rows: Vec<String> = crate::hosts::modal_rows(&fleet, b"laptop", theme())
-        .iter()
-        .map(|line| {
-            line.spans
-                .iter()
-                .map(|span| span.content.as_ref())
-                .collect()
-        })
-        .collect();
-    let rows = rows.join("\n");
+    let rows = devices_window(&fleet, b"laptop");
     assert!(
         rows.contains("away · relayed connections need Pro"),
         "{rows}"
@@ -532,24 +514,13 @@ fn a_host_that_revoked_trust_says_so_instead_of_not_signed_in() {
                 ..Default::default()
             })),
             current: false,
+            ..Default::default()
         }));
     }
     inventory(&mut fleet, desk);
 
-    let screen: Vec<String> = crate::hosts::modal_rows(&fleet, b"laptop", theme())
-        .iter()
-        .map(|line| {
-            line.spans
-                .iter()
-                .map(|span| span.content.as_ref())
-                .collect()
-        })
-        .collect();
-    let screen = screen.join("\n");
-    assert!(
-        screen.contains("offline · unpaired this device"),
-        "{screen}"
-    );
+    let screen = devices_window(&fleet, b"laptop");
+    assert!(screen.contains("unpaired this device"), "{screen}");
     assert!(!screen.contains("not signed in"), "{screen}");
 
     let mut state = chat(replies(1, 5));
@@ -645,75 +616,136 @@ pub(super) fn host(id: &[u8], name: &str, reads: Reads) -> wire::inventory_event
     })
 }
 
-/// A host nobody paired that the named neighbors announce, each with
-/// whether this machine admitted it as the cloud relay.
-fn announced(id: &[u8], name: &str, by: &[(&str, bool)]) -> wire::inventory_event::Of {
-    let by = by
-        .iter()
-        .map(|(name, relay)| wire::Host {
-            host_id: name.as_bytes().to_vec(),
-            name: (*name).to_owned(),
-            capabilities: Some(wire::HostCapabilities {
-                cloud_relay: *relay,
-            }),
-            ..wire::Host::default()
-        })
-        .collect();
-    wire::inventory_event::Of::Host(wire::HostEntry {
-        standing: Some(wire::host_entry::Standing::Candidate(wire::Candidate {
-            announced_by: by,
-            ..wire::Candidate::default()
-        })),
-        ..wire::HostEntry::candidate_host(id, name, Vec::new())
-    })
+/// The devices window as `local` reads it.
+fn devices_window(fleet: &FleetState, local: &[u8]) -> String {
+    window(&crate::devices::Devices::default(), fleet, local)
 }
 
-#[test]
-fn the_hosts_overlay_draws_trusted_hosts_and_candidates() {
-    let mut fleet = FleetState::new();
-    inventory(&mut fleet, host(b"a", "studio", Reads::Online));
-    inventory(&mut fleet, host(b"b", "laptop", Reads::Offline));
-    inventory(&mut fleet, host(b"c", "den mac", Reads::Candidate));
-    inventory(&mut fleet, announced(b"d", "nova", &[("s1.amux.sh", true)]));
-    inventory(
-        &mut fleet,
-        announced(b"e", "nas", &[("studio", false), ("s1.amux.sh", true)]),
-    );
-    let lines = crate::hosts::modal_rows(&fleet, b"a", theme());
-    let screen: Vec<String> = lines
+fn window(devices: &crate::devices::Devices, fleet: &FleetState, local: &[u8]) -> String {
+    devices
+        .draw(fleet, local, theme())
         .iter()
         .map(|line| {
             line.spans
                 .iter()
                 .map(|span| span.content.as_ref())
-                .collect()
+                .collect::<String>()
         })
-        .collect();
-    let screen = screen.join("\n");
-    let row = |name: &str| {
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn candidate(
+    id: &[u8],
+    name: &str,
+    change: impl FnOnce(&mut wire::Candidate),
+) -> wire::inventory_event::Of {
+    let mut entry = wire::HostEntry::candidate_host(id, name, Vec::new());
+    if let Some(wire::host_entry::Standing::Candidate(candidate)) = &mut entry.standing {
+        change(candidate);
+    }
+    wire::inventory_event::Of::Host(entry)
+}
+
+/// The window lists the paired devices, the ones ready to pair and, folded
+/// into one row, the ignored; keys act on the one under the highlight, which
+/// starts on the first there is to pair.
+#[test]
+fn the_devices_window_lists_every_device_and_acts_on_one() {
+    use crate::devices::{Devices, DevicesAct};
+    let mut fleet = FleetState::new();
+    inventory(&mut fleet, host(b"a", "studio", Reads::Online));
+    inventory(&mut fleet, host(b"b", "laptop", Reads::Offline));
+    inventory(&mut fleet, host(b"c", "den mac", Reads::Candidate));
+    inventory(
+        &mut fleet,
+        candidate(b"d", "nova", |nova| nova.needs_pro = true),
+    );
+    inventory(
+        &mut fleet,
+        candidate(b"e", "work", |work| work.ignored = true),
+    );
+    let mut devices = Devices::default();
+    let screen = window(&devices, &fleet, b"a");
+    let row = |screen: &str, name: &str| {
         screen
             .lines()
-            .find(|line| line.trim_start().starts_with(name))
+            .find(|line| line.trim_start_matches(['›', ' ']).starts_with(name))
             .unwrap_or_else(|| panic!("{name}\n{screen}"))
             .to_owned()
     };
-    assert!(row("laptop").ends_with("offline"), "{screen}");
-    assert!(row("studio").ends_with("this device"), "{screen}");
-    assert!(
-        row("den mac").ends_with("found nearby · amux pair 'den mac'"),
-        "{screen}"
+    assert!(row(&screen, "studio").ends_with("this device"), "{screen}");
+    assert!(row(&screen, "laptop").ends_with("offline"), "{screen}");
+    assert!(row(&screen, "den mac").starts_with("› "), "{screen}");
+    assert!(row(&screen, "den mac").ends_with("nearby"), "{screen}");
+    assert!(row(&screen, "nova").ends_with("needs Pro"), "{screen}");
+    assert!(screen.contains("amux pair 'den mac'"), "{screen}");
+    assert!(screen.contains("1 ignored"), "{screen}");
+    assert!(!screen.contains("work"), "{screen}");
+    let at = |words: &str| screen.find(words).unwrap();
+    assert!(at("laptop") < at("Ready to pair") && at("Ready to pair") < at("den mac"));
+
+    let mut press = |code| devices.key(&fleet, b"a", key(code));
+    assert_eq!(
+        press(KeyCode::Char('i')),
+        Some(DevicesAct::Ignore {
+            host: b"c".to_vec(),
+            ignored: true
+        })
     );
-    assert!(
-        row("nova").ends_with("on your account · relayed connections need Pro · amux pair nova"),
-        "{screen}"
+    // Unfolded, an ignored device is restored by the same key.
+    for code in [KeyCode::Down, KeyCode::Down, KeyCode::Enter, KeyCode::Down] {
+        assert_eq!(press(code), None);
+    }
+    assert_eq!(
+        press(KeyCode::Char('i')),
+        Some(DevicesAct::Ignore {
+            host: b"e".to_vec(),
+            ignored: false
+        })
     );
+    // Unpairing asks first.
+    for _ in 0..4 {
+        press(KeyCode::Up);
+    }
+    assert_eq!(press(KeyCode::Char('x')), None);
+    let asking = window(&devices, &fleet, b"a");
     assert!(
-        row("nas").ends_with("through studio · amux pair nas"),
-        "a paired host pairs it on any plan: {screen}"
+        asking.contains("Unpair laptop? It can no longer reach this device."),
+        "{asking}"
     );
-    let studio = screen.find("studio").unwrap();
-    let candidate = screen.find("den mac").unwrap();
-    assert!(studio < candidate, "trusted hosts come first");
+    assert_eq!(
+        devices.key(&fleet, b"a", key(KeyCode::Enter)),
+        Some(DevicesAct::Unpair {
+            host: b"b".to_vec()
+        })
+    );
+}
+
+/// A device nobody has looked at yet shows on home's top line and is marked
+/// in the window.
+#[test]
+fn a_new_device_shows_on_home_until_the_window_is_looked_at() {
+    let mut fleet = FleetState::new();
+    inventory(&mut fleet, host(b"a", "studio", Reads::Online));
+    let mut den = host(b"c", "den mac", Reads::Candidate);
+    if let wire::inventory_event::Of::Host(entry) = &mut den {
+        entry.fresh = true;
+    }
+    inventory(&mut fleet, den);
+    let mut home = crate::home::Home::new(crate::home::Place {
+        local_host: b"a".to_vec(),
+        ..Default::default()
+    });
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("• new device · h"), "{screen}");
+    assert_eq!(home.key(&fleet, key(KeyCode::Char('h'))), vec![]);
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("den mac •"), "{screen}");
+    assert_eq!(
+        home.key(&fleet, key(KeyCode::Esc)),
+        vec![crate::home::FleetEffect::DevicesSeen]
+    );
 }
 
 pub(super) fn agent_row(

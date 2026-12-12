@@ -20,7 +20,7 @@ class CalloutKeyTest {
 
     @Test
     fun anOfferPutAwayStaysAway() {
-        val offer = CalloutKey.pairOffer("7")
+        val offer = CalloutKey.subscribeOffer("desk")
         assertEquals(emptySet<String>(), CalloutKey.ended(setOf(offer), was = setOf(offer), now = emptySet()))
     }
 }

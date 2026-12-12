@@ -698,7 +698,7 @@ impl Machine for PresenceRouting {
             }
             Action::PlanHeard => {
                 next.untold = false;
-                (vec![Input::PlanChanged], Step::Other)
+                (vec![Input::Plan { pays: next.paid }], Step::Other)
             }
             Action::Rest => {
                 next.rested = true;

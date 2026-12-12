@@ -3,20 +3,25 @@ import AmuxWords
 import AppKit
 import SwiftUI
 
-/// One machine, opened from the hosts sidebar: how this Mac reaches it,
-/// what it is, and for a paired machine, stopping trusting it. Its agents
-/// are the fleet's, in the sidebar; a list of them here only repeated it.
+/// One device, opened from the sidebar: how this Mac stands with it, what it
+/// is, and what there is to do about that. Its agents are the fleet's, in
+/// the sidebar; a list of them here only repeated it.
 public struct HostPage: View {
     let host: HostView
-    let revoke: @MainActor ([UInt8]) -> Void
-    @State private var confirming = false
+    let now: Date
+    let unpair: Unpair
+    let ignore: @MainActor ([UInt8], Bool) -> Void
+    @State private var unpairing: HostView?
+    @State private var removal: String?
 
     public init(
-        host: HostView,
-        revoke: @escaping @MainActor ([UInt8]) -> Void = { _ in }
+        host: HostView, now: Date = Date(), unpair: @escaping Unpair = { _ in nil },
+        ignore: @escaping @MainActor ([UInt8], Bool) -> Void = { _, _ in }
     ) {
         self.host = host
-        self.revoke = revoke
+        self.now = now
+        self.unpair = unpair
+        self.ignore = ignore
     }
 
     public var body: some View {
@@ -30,7 +35,7 @@ public struct HostPage: View {
                         Text(summary).textSelection(.enabled)
                     }
                     .foregroundStyle(Palette.textSecondary)
-                    if let meaning = HostWords.meaning(host) {
+                    if let meaning = host.unpaired ? nil : DeviceWords.meaning(host) {
                         Text(meaning).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                     }
                     // Why the last try to reach it failed, in the dialler's
@@ -42,34 +47,7 @@ public struct HostPage: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                // Only an agent the host has asked says whether it is signed in.
-                let providers = host.providers.filter { !$0.provider.isEmpty && $0.signedIn != nil }
-                if !providers.isEmpty {
-                    group("Coding tools") {
-                        ForEach(providers, id: \.provider) { offered in
-                            let signedIn = offered.signedIn == true
-                            fact(offered.name, signedIn ? "Signed in" : "Not signed in", quiet: !signedIn)
-                        }
-                    }
-                }
-                if !host.addrs.isEmpty {
-                    group(host.addrs.count == 1 ? "Address" : "Addresses") {
-                        ForEach(host.addrs, id: \.self) { address in
-                            AddressLine(address: address)
-                        }
-                    }
-                }
-                if !host.local {
-                    Button("Unpair \(PlaceNames.host(host.name))…") { confirming = true }
-                        .buttonStyle(PillButtonStyle(destructive: true))
-                        .confirmationDialog(
-                            "Unpair \(PlaceNames.host(host.name))?", isPresented: $confirming
-                        ) {
-                            Button("Unpair", role: .destructive) { revoke(host.hostId) }
-                        } message: {
-                            Text("This Mac won’t connect to it anymore, and its agents leave your list. To undo this, pair again.")
-                        }
-                }
+                if host.unpaired { offered } else { known }
             }
             .font(.ui(.body))
             .frame(maxWidth: 620, alignment: .leading)
@@ -77,22 +55,78 @@ public struct HostPage: View {
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity)
         }
+        .asksToUnpair($unpairing, now: now, unpair: unpair)
+    }
+
+    /// One nobody paired: what pairing gives, and Ignore in plain sight.
+    private var offered: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Pair to see its agents here and start new ones on it.")
+                .font(.ui(.title))
+                .fixedSize(horizontal: false, vertical: true)
+            Button(host.place == .ignored ? "Restore" : "Ignore") {
+                ignore(host.hostId, host.place != .ignored)
+            }
+            .buttonStyle(PillButtonStyle())
+        }
+    }
+
+    @ViewBuilder private var known: some View {
+        // Only an agent the host has asked says whether it is signed in.
+        let providers = host.providers.filter { !$0.provider.isEmpty && $0.signedIn != nil }
+        if !providers.isEmpty {
+            group("Coding tools") {
+                ForEach(providers, id: \.provider) { offered in
+                    let signedIn = offered.signedIn == true
+                    fact(offered.name, signedIn ? "Signed in" : "Not signed in", quiet: !signedIn)
+                }
+            }
+        }
+        let paired = DeviceWords.paired(host, now: now), seen = DeviceWords.lastSeen(host, now: now)
+        if !host.local, paired != nil || seen != nil {
+            group("Device") {
+                if let paired { fact("Paired", paired) }
+                if let seen { fact("Last seen", seen) }
+                if let signedIn = host.signedIn {
+                    fact("amux account", signedIn ? "Signed in" : "Not signed in", quiet: !signedIn)
+                }
+            }
+        }
+        if !host.addrs.isEmpty {
+            group(host.addrs.count == 1 ? "Address" : "Addresses") {
+                ForEach(host.addrs, id: \.self) { address in
+                    AddressLine(address: address)
+                }
+            }
+        }
+        if host.line == .unpaired {
+            VStack(alignment: .leading, spacing: 8) {
+                // It is lost to both already, so there is nothing to ask.
+                Button("Remove \(PlaceNames.host(host.name))") {
+                    Task { removal = await unpair(host.hostId) }
+                }
+                .buttonStyle(PillButtonStyle())
+                if let removal { Text(removal).foregroundStyle(Palette.failure).textSelection(.enabled) }
+            }
+        } else if !host.local {
+            Button("Unpair \(PlaceNames.host(host.name))…") { unpairing = host }
+                .buttonStyle(PillButtonStyle(destructive: true))
+        }
     }
 
     /// Why the last try to reach an unreachable host failed, when one did.
     private var failure: String? {
-        guard !HostWords.online(host), !host.local, host.reach != .offline(.revoked),
+        guard !host.reach.online, host.place == .paired, host.line != .unpaired,
             let error = host.lastDialError, !error.isEmpty
         else { return nil }
         return error
     }
 
-    /// "Connected on this network · Linux · amux 0.9.0".
+    /// "Connected · Local · Linux · amux 0.9.0".
     private var summary: String {
-        var reach = HostWords.reach(host)
-        if failure != nil { reach += " · last try failed" }
         let version = host.version.map { "amux \($0)" }
-        return [reach, HostWords.platform(host), version].compactMap { $0 }.joined(separator: " · ")
+        return [DeviceWords.status(host, now: now), host.platform?.name, version]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     private func fact(_ label: String, _ value: String, quiet: Bool = false) -> some View {
@@ -190,30 +224,6 @@ struct Separated<Content: View>: View {
                     line
                 }
             }
-        }
-    }
-}
-
-extension HostWords {
-    static func platform(_ host: HostView) -> String? {
-        switch host.platform {
-        case .macos: "macOS"
-        case .linux: "Linux"
-        case .windows: "Windows"
-        case .ios: "iOS"
-        case .android: "Android"
-        case .unspecified, nil: nil
-        }
-    }
-
-    /// What being away or offline means for its agents.
-    static func meaning(_ host: HostView) -> String? {
-        switch host.reach {
-        case .online: nil
-        case .away:
-            "It’s online, but only a relayed connection reaches it from here, and relayed connections need Pro."
-        case .offline(.revoked): "It unpaired this Mac. Pair again to reach it."
-        case .offline: host.local ? nil : "Its agents’ status updates when it’s back online."
         }
     }
 }

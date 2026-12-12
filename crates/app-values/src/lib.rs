@@ -11,13 +11,14 @@ use std::path::PathBuf;
 
 pub use bridge::*;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 pub use terminal::*;
 use ui_state::{AgentKey, Connection, InputState, Key, PhaseView, Refusal};
 use ui_view::{
-    AskCard, ChatAgents, ComposerView, ControlsSummary, FleetView, HostGroup, OnboardingView,
-    Overview, PLACEHOLDER, QueuedRow, Reach, RefusedPrompt, Repository, ReviewAnchor, ReviewChip,
-    ReviewPage, ReviewPagePatch, ReviewView, Row, SentPrompt, SettingsView, SetupStep, SignInView,
-    Splice,
+    AskCard, ChatAgents, ComposerView, ControlsSummary, DeviceLine, DevicePlace, FleetView,
+    OnboardingView, Overview, PLACEHOLDER, QueuedRow, Reach, RefusedPrompt, Repository,
+    ReviewAnchor, ReviewChip, ReviewPage, ReviewPagePatch, ReviewView, Row, SentPrompt,
+    SettingsView, SetupStep, SignInView, Splice,
 };
 use wire::{BlobRef, Platform, RouteKind};
 
@@ -578,15 +579,25 @@ pub enum PageOutcome {
 pub struct HostView {
     pub host_id: wire::ByteKey,
     pub name: String,
-    /// This device.
-    pub local: bool,
-    pub trusted: bool,
-    /// Not paired: found nearby, or announced by the relay or a paired host.
-    pub candidate: bool,
+    /// Where a device list puts it.
+    pub place: DevicePlace,
+    /// What its row says of how it stands with this device.
+    pub line: DeviceLine,
+    /// New on the list, and not looked at yet.
+    #[uniffi(default = false)]
+    pub fresh: bool,
+    /// When this device paired with it; None when nobody kept it.
+    #[uniffi(default = None)]
+    pub paired_at_ms: Option<i64>,
+    /// When the two were last connected, when they have been and the time
+    /// was kept.
+    #[uniffi(default = None)]
+    pub last_seen_ms: Option<i64>,
+    /// The paired device that introduced it, by name.
+    #[uniffi(default = None)]
+    pub introduced_by: Option<String>,
     /// How this device reaches it now, and over which route.
     pub reach: Reach,
-    /// How a device list words its route and where it lists it.
-    pub group: HostGroup,
     /// How many links to it this device has read come up: one more each
     /// time it reads the host linked after reading it otherwise. Two
     /// listings that read it linked with the same count read the same
@@ -601,17 +612,6 @@ pub struct HostView {
     pub last_dial_error: Option<String>,
     /// Where discovery found it; what pairing dials.
     pub addrs: Vec<String>,
-    /// For a candidate no address reaches: the paired host announcing it,
-    /// which carries a pairing on any plan.
-    #[uniffi(default = None)]
-    pub through: Option<String>,
-    /// For a candidate: only the cloud relay reaches it, which carries a
-    /// pairing only on a paid plan.
-    pub relay_only: bool,
-    /// For a candidate: its network advertisement says a pairing window is
-    /// open on it, so a PIN can work now.
-    #[uniffi(default = false)]
-    pub pairing_open: bool,
     /// Whether it is signed in to an account: for this device, the account
     /// its profile is bound to, None while it was never bound; for another
     /// host, as its link handshake said, None until it has said.
@@ -1439,6 +1439,37 @@ pub struct Roster {
     pub peers: Vec<PairedPeer>,
 }
 
+impl Roster {
+    /// What the daemon says of this device and its peers.
+    pub fn new(identity: &wire::DeviceIdentity, peers: Vec<wire::Peer>) -> Self {
+        let mut peers: Vec<PairedPeer> = peers
+            .into_iter()
+            .map(|peer| PairedPeer {
+                fingerprint: fingerprint(&peer.pubkey),
+                host_id: wire::ByteKey(peer.host_id),
+                name: peer.name,
+            })
+            .collect();
+        peers.sort_by_key(|peer| peer.name.to_lowercase());
+        Self {
+            identity: Identity {
+                fingerprint: fingerprint(&identity.pubkey),
+                host_id: wire::ByteKey(identity.host_id.clone()),
+                name: identity.name.clone(),
+            },
+            peers,
+        }
+    }
+}
+
+/// A key as a person compares it: hex of its SHA-256.
+pub fn fingerprint(pubkey: &[u8]) -> String {
+    Sha256::digest(pubkey)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 /// A machine the phone's own browser found on the local network.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct Found {
@@ -1447,10 +1478,8 @@ pub struct Found {
     /// Resolved addresses as `ip:port`, IPv6 in brackets.
     pub addrs: Vec<String>,
     pub scope: String,
-    /// Its TXT record carries `pair=1`: a pairing window is open on it.
-    #[serde(default)]
-    #[uniffi(default = false)]
-    pub pairing_open: bool,
+    /// The operating system its TXT record names as `os`.
+    pub os: String,
 }
 
 /// One of this device's profiles, one per account it signed in to, and the

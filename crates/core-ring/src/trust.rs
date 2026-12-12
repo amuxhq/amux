@@ -52,6 +52,16 @@ pub struct TrustEntry {
     /// Kept here because a phone closes its links as it sleeps, which is
     /// when a push is due, and because forgetting the host then forgets this.
     pub push_key: Option<Vec<u8>>,
+    /// When it was paired; 0 when nobody kept it.
+    pub paired_at_ms: i64,
+    /// When a link of its own was last up; none until the first since it
+    /// was paired, which is how a host that has not learned of the pairing
+    /// yet is told from one that ended it.
+    pub last_seen_ms: Option<i64>,
+    /// The paired host that introduced it, by name, when one did.
+    pub introduced_by: Option<String>,
+    /// A person has looked at the device list since it was introduced.
+    pub seen: bool,
 }
 
 /// The paired hosts by id.
@@ -131,16 +141,10 @@ impl TrustStore {
                 let pubkey = host.0.repeat(PUBKEY_LEN / host.0.len());
                 (
                     Uuid::from_bytes(host.0),
+                    // Connected before, so its refusal means it unpaired.
                     TrustEntry {
-                        pubkey,
-                        name: Uuid::from_bytes(host.0).to_string(),
-                        on_account: false,
-                        direct: Vec::new(),
-                        ssh: None,
-                        signed_in: None,
-                        platform: wire::Platform::Unspecified,
-                        listed: Vec::new(),
-                        push_key: None,
+                        last_seen_ms: Some(0),
+                        ..TrustEntry::paired(pubkey, Uuid::from_bytes(host.0).to_string(), None)
                     },
                 )
             })
@@ -306,6 +310,31 @@ impl TrustStore {
         true
     }
 
+    /// `host_id` was paired at `now_ms`, again or for the first time: the
+    /// two have not connected since.
+    pub fn paired_at(&mut self, host_id: Uuid, now_ms: i64) {
+        if let Some(entry) = self.entries.get_mut(&host_id) {
+            entry.paired_at_ms = now_ms;
+            entry.last_seen_ms = None;
+        }
+    }
+
+    /// A link of `host_id`'s own is up, or was until now.
+    pub fn saw(&mut self, host_id: Uuid, now_ms: i64) -> bool {
+        let Some(entry) = self.entries.get_mut(&host_id) else {
+            return false;
+        };
+        entry.last_seen_ms.replace(now_ms) != Some(now_ms)
+    }
+
+    /// A person looked at the device list; false when it held no host they
+    /// had not seen.
+    pub fn look(&mut self, host_id: Uuid) -> bool {
+        self.entries
+            .get_mut(&host_id)
+            .is_some_and(|entry| !std::mem::replace(&mut entry.seen, true))
+    }
+
     fn other_host_for_pubkey(&self, host_id: Uuid, pubkey: &[u8]) -> Option<Uuid> {
         self.entries.iter().find_map(|(candidate_host_id, entry)| {
             (*candidate_host_id != host_id && entry.pubkey == pubkey).then_some(*candidate_host_id)
@@ -326,6 +355,10 @@ impl TrustEntry {
             platform: wire::Platform::Unspecified,
             listed: Vec::new(),
             push_key: None,
+            paired_at_ms: 0,
+            last_seen_ms: None,
+            introduced_by: None,
+            seen: true,
         };
         if let Some(reachability) = reachability {
             entry.reached(reachability);
@@ -391,6 +424,10 @@ pub enum TrustChange {
     /// The relay said `host` is on this profile's account, so a launch
     /// may reach it through the relay.
     OnTheAccount { host: Uuid },
+    /// A person has seen `host` on the device list since it was introduced.
+    Looked { host: Uuid },
+    /// A link of `host`'s own came up, or its last went down, at `at_ms`.
+    Linked { host: Uuid, at_ms: i64 },
 }
 
 impl TrustChange {
@@ -403,6 +440,8 @@ impl TrustChange {
             | TrustChange::Remember { host, .. }
             | TrustChange::PushKey { host, .. }
             | TrustChange::Restore { host, .. }
+            | TrustChange::Looked { host }
+            | TrustChange::Linked { host, .. }
             | TrustChange::OnTheAccount { host } => *host,
         }
     }

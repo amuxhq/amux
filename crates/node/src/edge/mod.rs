@@ -529,7 +529,7 @@ impl Edge {
                 name: host_name.clone(),
                 addrs,
                 scope: options.discovery_scope.clone(),
-                pairing_open: pair_mode.is_active(),
+                platform: wire::Platform::here(),
             };
             discovery
                 .advertise(advertised.clone())
@@ -697,28 +697,6 @@ impl Edge {
             std::net::IpAddr::V6(_) => Vec::new(),
         };
         (lan.port(), addrs)
-    }
-
-    /// Advertises again with the pairing window open or closed, so a phone
-    /// browsing nearby knows whether a PIN can work. The registration may
-    /// block on the system's responder, so it runs off the caller's task;
-    /// each run advertises the latest state, so a quick open and close
-    /// settle on the last.
-    pub(crate) fn advertise_pairing(&self, open: bool) {
-        let (advert, discovery) = (self.advert.clone(), self.discovery.clone());
-        if let Some(current) = advert.lock().unwrap().as_mut() {
-            current.pairing_open = open;
-        } else {
-            return;
-        }
-        tokio::task::spawn_blocking(move || {
-            let advert = advert.lock().unwrap();
-            if let Some(current) = advert.as_ref()
-                && let Err(error) = discovery.advertise(current.clone())
-            {
-                tracing::warn!(%error, open, "could not advertise the pairing window");
-            }
-        });
     }
 
     pub fn discovery_scope(&self) -> &str {
@@ -1334,12 +1312,10 @@ impl Drop for LoopbackLink {
     }
 }
 
-/// Follows the account's plan as the relay says it. The path machines are
-/// told whether it pays each time, since a free account punches no new
-/// path. The connections are told when it changes from one connected tier to
-/// another: what the relay carries changes with it, and hosts it refused
-/// or carried need not wait for a retry's backoff or a call to read as
-/// they now are.
+/// Follows the account's plan as the relay says it, telling the path
+/// machines and the core each time whether it pays: a free account punches
+/// no new path, and hosts the relay refused need not wait for a retry's
+/// backoff to read as they now are.
 fn follow_plan(
     status: &RuntimeStatus,
     connections: &Arc<ConnectionManager>,
@@ -1349,7 +1325,6 @@ fn follow_plan(
     let connections = Arc::downgrade(connections);
     let paths = Arc::downgrade(paths);
     tokio::spawn(async move {
-        let mut plan = None;
         while relay.changed().await.is_ok() {
             let Some(Relay::Connected { tier, .. }) = *relay.borrow_and_update() else {
                 continue;
@@ -1357,10 +1332,9 @@ fn follow_plan(
             let (Some(connections), Some(paths)) = (connections.upgrade(), paths.upgrade()) else {
                 return;
             };
-            paths.plan(tier == crate::Tier::Pro);
-            if plan.replace(tier).is_some_and(|before| before != tier) {
-                connections.plan_changed();
-            }
+            let pays = tier == crate::Tier::Pro;
+            paths.plan(pays);
+            connections.plan(pays);
         }
     })
 }

@@ -33,30 +33,9 @@ async fn status(
         .expect("a response holds a status")
 }
 
-/// Whether the candidate `host` shows on `on`'s inventory has its window
-/// open, once the inventory says `open`.
-async fn candidate_open(net: &Net, on: &str, host: &str, open: bool) {
-    let host = host_id(net, host);
-    let mut fleet = net.observe_inventory(on).await.unwrap();
-    fleet
-        .observe_until(
-            |events| {
-                net_harness::observe::inventory_hosts(events)
-                    .into_iter()
-                    .find(|row| row.host_id() == host.as_bytes())
-                    .and_then(|row| row.candidate().map(|candidate| candidate.pairing_open))
-                    == Some(open)
-            },
-            PATIENCE,
-        )
-        .await
-        .unwrap_or_else(|stuck| panic!("the candidate's window open {open}: {stuck}"));
-}
-
 /// The QR secret pairs, the PIN of the same window then pairs nothing, the
 /// QR code is the cloud's page, and the window's watchers hear the joiner
-/// confirming, then whom it paired. The laptop's inventory shows the desk's
-/// window open while it is, and closed after.
+/// confirming, then whom it paired.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_window_takes_the_qr_code_and_says_who_paired() {
     let net = Net::start(
@@ -67,7 +46,6 @@ async fn one_window_takes_the_qr_code_and_says_who_paired() {
     .await
     .unwrap();
     let desk = host_id(&net, "desk");
-    candidate_open(&net, "laptop", "desk", false).await;
 
     let mut statuses = admin(&net, "desk")
         .await
@@ -102,7 +80,6 @@ async fn one_window_takes_the_qr_code_and_says_who_paired() {
             .collect::<Vec<_>>()
     );
     assert_eq!(status(&mut statuses).await.window(), Window::Open);
-    candidate_open(&net, "laptop", "desk", true).await;
 
     let pending = begin_pair(
         &net,
@@ -155,7 +132,6 @@ async fn one_window_takes_the_pin_and_the_advertisement_follows_it() {
     .unwrap();
     let desk = host_id(&net, "desk");
     let started = start_pairing(&net, "desk", either_window()).await.unwrap();
-    candidate_open(&net, "tablet", "desk", true).await;
     let pending = begin_pair(
         &net,
         "laptop",
@@ -166,7 +142,6 @@ async fn one_window_takes_the_pin_and_the_advertisement_follows_it() {
     .await
     .expect("the PIN pairs");
     confirm_pair(&net, "laptop", pending.token).await.unwrap();
-    candidate_open(&net, "tablet", "desk", false).await;
     let refused = begin_pair(
         &net,
         "tablet",

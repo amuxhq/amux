@@ -9,13 +9,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import sh.amux.appvalues.AccountView
-import sh.amux.uiview.HostGroup
 import sh.amux.appvalues.HostView
+import sh.amux.uiview.DeviceLine
+import sh.amux.uiview.DevicePlace
 import sh.amux.uiview.Offline
 import sh.amux.appvalues.PairedPeer
 import sh.amux.appvalues.PairingWindowView
 import sh.amux.uiview.Reach
 import sh.amux.appvalues.Roster
+import sh.amux.words.local
+import sh.amux.words.online
 
 /** Delegate wired by [StoreBundle] for host management actions. */
 interface HostActions {
@@ -24,20 +27,32 @@ interface HostActions {
      * they change: the runtime groups and orders the machines by them.
      */
     fun dialling(hosts: Set<HostId>)
-    fun unpair(host: HostId)
     fun offerSignIn(host: HostView)
     suspend fun offerPairing(ttlSeconds: Long = 0L): Result<PairingWindowView>
 }
 
-/** Immutable UI snapshot of known, paired, and nearby hosts. */
+/**
+ * The devices this phone knows, as the shared list places them: itself, the
+ * ones it is paired with, the ones ready to pair, and the ones the person
+ * ignores.
+ */
 data class HostsState(
+    /**
+     * Paired devices, in the runtime's order: nearest route first, then the
+     * ones out of reach, by name within each.
+     */
     val hosts: List<HostView> = emptyList(),
-    val discovered: List<HostView> = emptyList(),
+    /** Running amux, not paired, and reachable to ask. */
+    val ready: List<HostView> = emptyList(),
+    /** Not paired, and put out of sight by the person, around or not. */
+    val ignored: List<HostView> = emptyList(),
+    /** Something on the list is new and the person has not looked: the dot. */
+    val anyNew: Boolean = false,
+    /** This phone, as the runtime lists it. */
     val local: HostView? = null,
     val roster: Roster? = null,
     val networkExplained: Boolean = true,
     val account: AccountView? = null,
-    val declinedWindows: Set<HostId> = emptySet(),
     val heldAway: Set<HostId> = emptySet(),
     /**
      * The machines still being dialled since the app came forward, none of
@@ -55,23 +70,6 @@ data class HostsState(
     val awayHost: HostView?
         get() = hosts.firstOrNull { host -> host.id?.let { it in heldAway } == true }
 
-    /** Nearby host with an open pairing window not yet dismissed by the user. */
-    val windowToOffer: HostView?
-        get() = discovered.firstOrNull { host ->
-            val id = host.id
-            host.windowOpen && id != null && id !in declinedWindows
-        }
-
-    /** Trusted hosts seen by discovery that currently have no live route. */
-    val foundButUnreachable: Set<HostId>
-        get() {
-            val seen = hosts.filter { it.addrs.isNotEmpty() }.mapNotNull { it.id }.toSet()
-            return hosts
-                .filter { it.group == HostGroup.OFFLINE && it.id in seen }
-                .mapNotNull { it.id }
-                .toSet()
-        }
-
     val devices: List<PairedPeer>
         get() = roster?.peers.orEmpty()
 
@@ -80,23 +78,19 @@ data class HostsState(
         get() {
             val currentRoster = roster ?: return true
             val known = currentRoster.peers.map { it.hostId }.toSet()
-            return hosts.any { it.trusted && it.hostId !in known }
+            return hosts.any { it.hostId !in known }
         }
-
-    fun hosts(group: HostGroup): List<HostView> = hosts.filter { it.group == group }
-
-    fun candidates(group: HostGroup): List<HostView> = discovered.filter { it.group == group }
 
     fun host(id: HostId): HostView? =
         hosts.firstOrNull { it.id == id } ?: local?.takeIf { it.id == id }
 
-    fun known(id: HostId): HostView? =
-        hosts.firstOrNull { it.id == id } ?: discovered.firstOrNull { it.id == id }
+    /** Any other device on the list, paired or not. */
+    fun known(id: HostId): HostView? = (hosts + ready + ignored).firstOrNull { it.id == id }
 }
 
 /**
- * Observable store of paired hosts, nearby discovered candidates, local
- * identity roster, and foreground link-settling state.
+ * Observable store of the device list, this phone's identity roster, and
+ * which machines are still being dialled since the app came forward.
  */
 class HostsStore(
     private val scope: CoroutineScope? = null,
@@ -123,7 +117,14 @@ class HostsStore(
      */
     private var linkedBefore: MutableMap<HostId, ULong> = mutableMapOf()
     private var patienceJob: Job? = null
-    private val departures = mutableMapOf<HostId, Long>()
+
+    /**
+     * What was new when the list came on screen, or has turned up since,
+     * still marked new until the person leaves it: looking clears the dot at
+     * once, and a mark gone with it could never be read. Null while the list
+     * is not on screen.
+     */
+    private var newWhileLooking: Set<HostId>? = null
 
     init {
         cameForward()
@@ -178,44 +179,38 @@ class HostsStore(
         if (after != before) actions?.dialling(after)
     }
 
-    /** Applies the latest host list from a fleet opening or delta. */
-    fun show(views: List<HostView>) {
-        val localHost = views.firstOrNull { it.local }
-        val trusted = views.filter { it.trusted && !it.local }
-        val previousOnline = buildMap {
-            for (host in _state.value.hosts) {
-                host.id?.let { put(it, host.online) }
-            }
-        }
-        val now = clock()
-        for (host in trusted) {
-            val id = host.id ?: continue
-            if (host.online) {
-                departures.remove(id)
-            } else if (previousOnline[id] == true) {
-                departures[id] = now
-            }
-        }
-        val listedIds = trusted.mapNotNull { it.id }.toSet()
-        departures.keys.retainAll(listedIds)
-
-        val nextConnecting = settle(trusted)
-        // The runtime lists devices in the order every client draws them.
-        val discovered = views.filter { it.candidate && !it.local }
-
-        val unreached = trusted.filter { !it.online }.mapNotNull { it.id }.toSet()
-        val awayNow = trusted.filter { it.group == HostGroup.AWAY }.mapNotNull { it.id }.toSet()
-        val openWindows = discovered.filter { it.windowOpen }.mapNotNull { it.id }.toSet()
-
+    /** What the runtime lists now. */
+    fun show(listed: List<HostView>) {
+        val marked = newWhileLooking?.let { it + listed.filter(HostView::fresh).mapNotNull { host -> host.id } }
+        newWhileLooking = marked
+        val views = if (marked == null) listed else listed.map { if (it.id in marked) it.copy(fresh = true) else it }
+        val paired = views.filter { it.place == DevicePlace.PAIRED }
+        val nextConnecting = settle(paired)
+        val unreached = paired.filter { !it.online }.mapNotNull { it.id }.toSet()
+        val awayNow = paired.filter { it.line == DeviceLine.Away }.mapNotNull { it.id }.toSet()
         showConnecting { current ->
             current.copy(
-                local = localHost,
-                hosts = trusted,
-                discovered = discovered,
+                local = views.firstOrNull { it.local },
+                hosts = paired,
+                ready = views.filter { it.place == DevicePlace.READY },
+                ignored = views.filter { it.place == DevicePlace.IGNORED },
+                anyNew = listed.any { it.fresh },
                 heldAway = (current.heldAway intersect unreached) union awayNow,
-                declinedWindows = current.declinedWindows intersect openWindows,
                 connecting = nextConnecting,
             )
+        }
+    }
+
+    /** The list is in front of somebody. */
+    val looking: Boolean
+        get() = newWhileLooking != null
+
+    /** The list came in front of somebody, or left. */
+    fun look(looking: Boolean) {
+        newWhileLooking = if (looking) {
+            (snapshot.hosts + snapshot.ready).filter { it.fresh }.mapNotNull { it.id }.toSet()
+        } else {
+            null
         }
     }
 
@@ -246,12 +241,6 @@ class HostsStore(
         return currentUnsettled - linkedBefore.keys
     }
 
-    /** Remembers that the user dismissed the auto-prompt for [id]'s current open window. */
-    fun declineWindow(id: HostId) {
-        if (_state.value.discovered.none { it.id == id && it.windowOpen }) return
-        _state.update { it.copy(declinedWindows = it.declinedWindows + id) }
-    }
-
     fun explainedNetwork(explained: Boolean) {
         _state.update { it.copy(networkExplained = explained) }
     }
@@ -262,12 +251,6 @@ class HostsStore(
 
     fun showAccount(account: AccountView?) {
         _state.update { it.copy(account = account) }
-    }
-
-    fun wentOfflineAtMs(id: HostId): Long? = departures[id]
-
-    fun unpair(host: HostId) {
-        actions?.unpair(host)
     }
 
     fun offerSignIn(host: HostView) {

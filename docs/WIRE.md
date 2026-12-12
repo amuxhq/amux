@@ -1261,7 +1261,13 @@ Its `standing` is one of two arms. A pairing candidate is `Candidate`,
 carrying the addresses discovery found it at and `announced_by`, the
 neighbors that announce it, nearest route first, each a `Host` whose
 `capabilities.cloud_relay` says whether this machine admitted that link as
-the cloud relay (which carries a pairing only for a paid account). A paired host is `Trusted`, whose
+the cloud relay. `needs_pro` says that only the cloud relay reaches it and this
+machine's account does not pay for what the relay would carry; `ignored`, that
+its person asked not to be offered it. A paired host is `Trusted`, with when it
+was paired (`paired_at_ms`), when the two last had a link (`last_seen_ms`,
+absent until their first) and the paired host that introduced it, if one did.
+Either may be `fresh`: new on the device list and not looked at
+([discovery](PROTOCOL.md#chapter-0-discovery)). A paired host's
 `reach` is one of four: `here` for this machine itself; `online` once a
 channel to it has opened on a route still listed, naming that route
 (`route`: `LOCAL` for a direct path on a network both machines are on, which

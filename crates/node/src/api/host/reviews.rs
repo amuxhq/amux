@@ -239,6 +239,10 @@ mod tests {
                     direct: "[]".to_owned(),
                     listed: "[]".to_owned(),
                     push_key: None,
+                    paired_at_ms: 0,
+                    last_seen_ms: None,
+                    introduced_by: None,
+                    seen: true,
                 })
                 .unwrap();
             drop(store);

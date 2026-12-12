@@ -24,9 +24,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use app_runtime::values::{
-    Bearer, BillingInterval, Found, Identity, PairedPeer, PaywallFrom, PendingPair, Roster,
-};
+use app_runtime::values::{Bearer, BillingInterval, Found, PaywallFrom, PendingPair};
 pub use app_runtime::values::{PairRequest, ProfileView, StartConfig, UsageEvent};
 use client::{Client, Clock, Installation, Surface};
 use node::{
@@ -35,7 +33,6 @@ use node::{
 };
 pub use node::{Cores, ProfileId};
 pub use phone::Phone;
-use sha2::{Digest, Sha256};
 use wire::installation_service_server::InstallationServiceServer;
 use wire::{
     BeginPairRequest, Empty, StartPairingRequest, begin_pair_request, start_pairing_request,
@@ -514,7 +511,7 @@ impl EmbeddedRuntime {
             token: wire::ByteKey(pending.token),
             host_id: wire::ByteKey(peer.host_id),
             name: peer.name,
-            fingerprint: fingerprint(&peer.pubkey),
+            fingerprint: app_runtime::values::fingerprint(&peer.pubkey),
             expires_at_ms: peer.expires_at_ms,
             via,
         })
@@ -558,30 +555,6 @@ impl EmbeddedRuntime {
         Ok(self.edge(profile)?.abandon_pair(token).await?)
     }
 
-    /// A profile's identity and the machines it trusts, sorted by name.
-    pub fn roster(&self, profile: ProfileId) -> Result<Roster, EmbeddedError> {
-        let edge = self.edge(profile)?;
-        let identity = edge.device_identity();
-        let mut peers: Vec<PairedPeer> = edge
-            .list_peers()?
-            .into_iter()
-            .map(|peer| PairedPeer {
-                fingerprint: fingerprint(&peer.pubkey),
-                host_id: wire::ByteKey(peer.host_id),
-                name: peer.name,
-            })
-            .collect();
-        peers.sort_by_key(|peer| peer.name.to_lowercase());
-        Ok(Roster {
-            identity: Identity {
-                fingerprint: fingerprint(&identity.pubkey),
-                host_id: wire::ByteKey(identity.host_id),
-                name: identity.name,
-            },
-            peers,
-        })
-    }
-
     /// Hands over the whole set the phone's own browser found on the local
     /// network to every profile; only the system may browse there.
     pub fn discovered(&self, found: Vec<Found>) {
@@ -597,7 +570,7 @@ impl EmbeddedRuntime {
                         .filter_map(|addr| addr.parse().ok())
                         .collect(),
                     scope: found.scope,
-                    pairing_open: found.pairing_open,
+                    platform: node::discovery::platform_of(&found.os),
                 })
             })
             .collect();
@@ -658,13 +631,6 @@ impl EmbeddedRuntime {
             .map_err(EmbeddedError::Relay)
     }
 
-    /// Stops trusting a paired machine, telling it so where it can be
-    /// reached.
-    pub async fn unpair(&self, profile: ProfileId, host_id: &[u8]) -> Result<(), EmbeddedError> {
-        self.edge(profile)?.unpair(host_id).await?;
-        Ok(())
-    }
-
     /// Stops serving and flushes the store; the installation is marked
     /// clean.
     pub async fn shutdown(self) -> io::Result<()> {
@@ -677,14 +643,6 @@ impl EmbeddedRuntime {
             None => Ok(()),
         }
     }
-}
-
-/// A key as a person compares it: hex of its SHA-256.
-fn fingerprint(pubkey: &[u8]) -> String {
-    Sha256::digest(pubkey)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 /// A client of a profile's node over its routes in memory, as the app

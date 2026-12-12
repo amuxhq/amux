@@ -609,7 +609,8 @@ impl HostEntry {
             }),
             standing: Some(host_entry::Standing::Trusted(Trusted {
                 reach: Some(reach),
-                current: false,
+                last_seen_ms: Some(0),
+                ..Trusted::default()
             })),
             ..Self::default()
         }

@@ -92,12 +92,10 @@ relay cannot read.
 A listening profile advertises `_amux._udp` through DNS-SD. Its SRV record
 names the ephemeral or configured QUIC port; its TXT record carries `hid` (the
 host id, hyphenated), `name` (the host's own
-name, which a renamed instance such as "desk (2)" does not change), `scope`
-(the discovery scope) and, only while a pairing window is open, `pair=1`. The
-host advertises again whenever its window opens or closes, so a phone that
-finds it knows whether a PIN can work now: a found candidate carries the flag
-as `Candidate.pairing_open`. Resolving it produces a name and socket-address
-dial hints. Browsing is a standing subscription: a goodbye or TTL expiry
+name, which a renamed instance such as "desk (2)" does not change), `os` (its
+platform, so a list can draw a machine nobody has paired yet as what it is)
+and `scope` (the discovery scope). Resolving it produces a name, a platform and
+socket-address dial hints. All of it is a claim, shown and never trusted. Browsing is a standing subscription: a goodbye or TTL expiry
 removes a result, while a fresh resolution updates its addresses. On iOS the
 app browses with `NWBrowser` and feeds the results in; `node` itself does
 not run mDNS there.
@@ -108,6 +106,30 @@ Real machines leave it empty; a worktree's daemon and a test network each set
 their own, so they never see a person's laptop or phone and never see each
 other.
 
+### What a device list offers
+
+A candidate is what a person could pair with; whether it is worth their
+attention is decided here, in the daemon, so every client shows the same mark
+(`HostEntry.fresh`):
+
+- A candidate nearby or on the account is new until the person looks at a
+  device list, which a client reports with `DevicesSeen`. One only a paired
+  host announces is listed and never new: the person did not bring it here.
+- In an office, where more than three unpaired hosts are nearby, only those on
+  the account are new. Ignored ones count towards the three, or ignoring one
+  neighbor would make the next one news.
+- A person can ignore a host (`SetIgnored`). It stays listed apart, around or
+  not, so ignoring can be undone.
+
+What was looked at or ignored is kept by host id in the store. Unpairing a host
+leaves it looked at, since the person has just had it in front of them.
+
+A paired host's entry carries when it was paired and when the two last had a
+link of their own (`last_seen_ms`). Absent means never since pairing, which a
+client words as not having connected yet rather than as offline. The time is
+written when the first link to a host comes up and when the last one ends, so a
+daemon killed with a link up leaves the moment that link came up.
+
 Discovery is **never trust or presence**. An unpaired result is only a pairing
 candidate, listed in the inventory as a host entry whose standing is
 `Candidate`, carrying the addresses pairing will dial. A neighbor announcing an
@@ -115,8 +137,8 @@ unpaired host makes it a candidate the same way ([chapter 3](#chapter-3-presence
 A result claiming a paired host's id is
 only a dial hint; the pinned handshake must still present that host's key. A
 paired host is online only after a link succeeds. Discovery is queried again
-at startup, after the machine wakes (a monotonic gap of more than 30 seconds),
-when a direct link ends, and when a pairing window opens.
+at startup, after the machine wakes (a monotonic gap of more than 30 seconds)
+and when a direct link ends.
 
 ## Chapter 1: Profiles, identity and trust
 
@@ -932,7 +954,9 @@ offers a paired host the profile's account and answers the offers paired
 hosts made it (`OfferSignIn`, `SubscribeSignInOffers`, `AnswerSignInOffer`,
 [link control](#link-control));
 reports this device's identity; records a peer an SSH exchange
-authenticated (`TrustSshPeer`); lists and unpairs peers; and
+authenticated (`TrustSshPeer`); lists and unpairs peers; ignores a host it is
+not paired with and takes word that the device list was looked at
+(`SetIgnored`, `DevicesSeen`, [chapter 0](#chapter-0-discovery)); and
 writes the profile's debug report and sends a person's report (`Dump`,
 `SubmitReport`, [chapter 8](#chapter-8-diagnostics)). The
 implementation is `crates/node/src/profile_admin.rs`.

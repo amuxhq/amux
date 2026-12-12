@@ -37,7 +37,8 @@ import sh.amux.uiview.FleetFilter
 import sh.amux.uiview.FleetOnly
 import sh.amux.uiview.FleetRow
 import sh.amux.uiview.FleetSection
-import sh.amux.uiview.HostGroup
+import sh.amux.fixtures.deviceFixture
+import sh.amux.uiview.DevicePlace
 import sh.amux.appvalues.HostView
 import sh.amux.wire.Kind
 import sh.amux.wire.Platform
@@ -56,23 +57,12 @@ class AgentsHomeTest {
 
     private val nowMs = 1_750_000_000_000L
 
-    private fun host(index: Int, name: String, trusted: Boolean = true, candidate: Boolean = false, pairingOpen: Boolean = false): HostView =
-        HostView(
-            hostId = ByteKey(ByteArray(16) { index.toByte() }),
-            link = 0uL,
-            name = name,
-            local = false,
-            trusted = trusted,
-            candidate = candidate,
-            reach = Reach.Online(RouteKind.DIRECT),
-            group = if (candidate) HostGroup.LOCAL else HostGroup.DIRECT,
-            addrs = if (candidate) listOf("192.168.1.$index:4433") else emptyList(),
-            relayOnly = false,
-            pairingOpen = pairingOpen,
-            current = true,
-            providers = emptyList(),
-            platform = Platform.MACOS,
-        )
+    private fun host(index: Int, name: String, place: DevicePlace = DevicePlace.PAIRED): HostView = deviceFixture(
+        hostId = ByteKey(ByteArray(16) { index.toByte() }),
+        name = name,
+        place = place,
+        addrs = if (place == DevicePlace.READY) listOf("192.168.1.$index:4433") else emptyList(),
+    )
 
     private fun row(
         index: Int,
@@ -254,12 +244,12 @@ class AgentsHomeTest {
     }
 
     @Test
-    fun firstRunHidesNewAgentFabAndOffersNearbyPair() {
-        val laptop = host(4, "laptop", trusted = false, candidate = true, pairingOpen = true)
+    fun firstRunHidesNewAgentFabAndOffersTheReadyDevice() {
+        val laptop = host(4, "laptop", DevicePlace.READY)
         val state = AgentsHomeState(
             loaded = true,
             machines = emptyList(),
-            discoveredHosts = listOf(laptop),
+            readyHosts = listOf(laptop),
             orderedAtMs = nowMs,
         )
         val actions = mutableListOf<HomeAction>()
@@ -271,7 +261,7 @@ class AgentsHomeTest {
 
         composeRule.onNodeWithTag(TestTags.HOME_EMPTY_FIRST_RUN).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.HOME_NEW_AGENT).assertDoesNotExist()
-        composeRule.onNodeWithTag(TestTags.homePair(laptop.hostId)).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(TestTags.hostsPair(laptop.hostId)).assertIsDisplayed().performClick()
         assertEquals(HomeAction.Pair(laptop.hostId), actions.last())
     }
 

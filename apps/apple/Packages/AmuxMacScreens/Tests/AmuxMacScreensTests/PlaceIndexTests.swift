@@ -1,3 +1,4 @@
+import AmuxFixtures
 import AmuxValues
 import XCTest
 
@@ -59,10 +60,6 @@ final class PlaceIndexTests: XCTestCase {
     private static func host(
         _ id: UInt8, _ name: String, _ platform: Platform, reach: Reach = .online(.direct), local: Bool = false
     ) -> HostView {
-        HostView(
-            hostId: [id], name: name, local: local, trusted: true, candidate: false, reach: reach,
-            group: local ? .thisDevice : reach == .online(.direct) ? .direct : .offline, link: 0, platform: platform,
-            version: "", lastDialError: nil, addrs: [], through: nil, relayOnly: false, pairingOpen: false, signedIn: true,
-            current: true, providers: [])
+        .fixture([id], name, place: local ? .thisDevice : .paired, reach: reach, platform: platform)
     }
 }

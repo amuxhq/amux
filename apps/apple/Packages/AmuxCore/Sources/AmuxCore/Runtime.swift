@@ -369,6 +369,14 @@ public final class Profile: @unchecked Sendable {
         Bridge.expectUnit(await ticketed { $0.unpair(hostId: hostId) })
     }
 
+    public func setIgnored(hostId: [UInt8], _ ignored: Bool) async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await ticketed { $0.setIgnored(hostId: hostId, ignored: ignored) })
+    }
+
+    public func devicesSeen() async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await ticketed { $0.devicesSeen() })
+    }
+
     public func roster() async -> Result<Roster, RuntimeFailure> {
         Bridge.expectRoster(await ticketed { $0.roster() })
     }

@@ -85,8 +85,11 @@ pub enum Input {
     ChannelClosed {
         channel: ChannelId,
     },
-    /// The account's plan changed: what the relay carries changed with it.
-    PlanChanged,
+    /// Whether the account pays for connections between its hosts, as the
+    /// relay last said: what it carries goes with it.
+    Plan {
+        pays: bool,
+    },
 
     /// The host's trust ended.
     HostForgotten {
@@ -187,6 +190,11 @@ pub enum Input {
     /// first.
     Candidates {
         found: Vec<crate::host_set::Candidate>,
+    },
+    /// The other profiles this machine runs, by their host ids: none is a
+    /// host to pair with, though each announces itself as one.
+    OwnProfiles {
+        hosts: Vec<HostId>,
     },
     /// A connection to the agent's process said Hello.
     AgentHello {
@@ -325,7 +333,8 @@ impl Input {
             Input::WantChannel { .. } => "WantChannel",
 
             Input::ChannelClosed { .. } => "ChannelClosed",
-            Input::PlanChanged => "PlanChanged",
+            Input::Plan { .. } => "Plan",
+            Input::OwnProfiles { .. } => "OwnProfiles",
 
             Input::HostForgotten { .. } => "HostForgotten",
             Input::Started => "Started",
@@ -870,7 +879,7 @@ mod tests {
                 expires_at_ms: 900_000,
                 fetched_at_ms: 300_000,
             },
-            Input::PlanChanged,
+            Input::Plan { pays: true },
             Input::ClientCall {
                 call: CallId(2),
                 request: ClientRequest::SubscribeSession {
@@ -973,7 +982,7 @@ mod tests {
                     host: HostId([4; 16]),
                     name: "box".into(),
                     addrs: vec!["10.0.0.4:7000".into()],
-                    pairing_open: false,
+                    platform: wire::Platform::Unspecified,
                 }],
             },
             Input::Timer {

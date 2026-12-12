@@ -102,7 +102,7 @@ final class RuntimeCoordinatorTests: XCTestCase {
         }
         runtime.discovered([Found(
             hostId: HostId(UUID()).bytes, name: "elsewhere", addrs: ["127.0.0.1:9"],
-            scope: "another-scope", pairingOpen: false)])
+            scope: "another-scope", os: "linux")])
         guard case .success(let trusting) = await runtime.trustingProfiles(hostId: HostId(UUID()).bytes),
               trusting.isEmpty else {
             return XCTFail("a profile trusts a machine nobody paired")

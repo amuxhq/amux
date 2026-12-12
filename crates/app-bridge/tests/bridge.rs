@@ -31,7 +31,7 @@ use provider_fakes::script::{Ask, Question, Step, Tool, ToolClass};
 use serde_json::{Value, json};
 use ui_state::{AgentKey, Attention};
 use ui_view::{
-    AskBody, AskCard, ChoiceOutcome, CommandView, FieldProblem, FleetView, FormField,
+    AskBody, AskCard, ChoiceOutcome, CommandView, DevicePlace, FieldProblem, FleetView, FormField,
     FormFieldKind, FormProblem, FormValue, HunkStart, LineKind, NewAgentChoices, NewAgentPick,
     Overview, PatchHunk, PatchLine, QuestionResponse, ReviewBanner, ReviewPage, ReviewView, Row,
     SentReviewRef, SetupRun, SetupStep,
@@ -613,7 +613,7 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_bridge() 
         name: "unreadable".into(),
         addrs: vec!["127.0.0.1:1".into()],
         scope: String::new(),
-        pairing_open: false,
+        os: "linux".into(),
     }]);
 
     // The desk's agent reaches the fleet from this device's own rows.
@@ -638,7 +638,7 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_bridge() 
         .expect("settle warning");
     assert_eq!(warning.background_jobs, 0, "{warning:?}");
     let hosts = phone.hosts(phone.fleet);
-    assert!(hosts[0].local, "{hosts:?}");
+    assert_eq!(hosts[0].place, DevicePlace::ThisDevice, "{hosts:?}");
     assert!(hosts.iter().any(|host| host.name == "desk"), "{hosts:?}");
     phone.started(phone.profile.directories(
         ByteKey(desk.host_id.as_bytes().to_vec()),
@@ -1717,13 +1717,13 @@ fn an_attached_app_lists_the_daemons_profiles_and_the_agents_of_one() {
         }
     }
 
-    // The roster is the hosted installation's own, which a daemon keeps.
+    // An attached app's device calls reach the daemon it attached to.
     let ticket = profile.roster();
     let answer = loop {
         let stepped = queue
             .stepped
             .recv_timeout(PATIENCE)
-            .expect("the roster's answer comes with a step");
+            .expect("an answer comes with a step");
         if let Some(answer) = stepped
             .answers
             .into_iter()
@@ -1732,10 +1732,66 @@ fn an_attached_app_lists_the_daemons_profiles_and_the_agents_of_one() {
             break answer.result;
         }
     };
-    assert!(
-        matches!(&answer, ActResult::Err(msg) if msg.contains("attached to amux")),
-        "{answer:?}"
-    );
+    let ActResult::Roster(roster) = answer else {
+        panic!("{answer:?}");
+    };
+    assert_eq!(roster.identity.name, "desk");
+    assert!(roster.peers.is_empty(), "{roster:?}");
+
+    drop(queue);
+    profile.shutdown();
+    runtime.stop();
+    tokio.block_on(net.shutdown()).unwrap();
+}
+
+/// An app attached to the daemon, as the Mac's is, unpairs a device there:
+/// the call goes to the daemon like any other client's, and the device
+/// leaves the list.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn an_attached_app_unpairs_a_device() {
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    let topology = Topology::new()
+        .host("desk")
+        .host("laptop")
+        .link("desk", "laptop");
+    let net = tokio.block_on(Net::start(topology)).unwrap();
+    let desk = net.host("desk").unwrap();
+    let laptop = net.host("laptop").unwrap().host_id.as_bytes().to_vec();
+    let runtime = attach(&desk.front_door).unwrap();
+    let queue = Queue::start(Arc::clone(&runtime));
+    let profile = runtime.open_profile(desk.profile.to_string()).unwrap();
+    let places = || -> Vec<(String, DevicePlace)> {
+        let hosts = profile.fleet_opening().unwrap().hosts.unwrap();
+        hosts
+            .into_iter()
+            .map(|host| (host.name, host.place))
+            .collect()
+    };
+    let deadline = Instant::now() + PATIENCE;
+    let until = |places: &dyn Fn() -> Vec<(String, DevicePlace)>, paired: bool| {
+        while places().contains(&("laptop".to_owned(), DevicePlace::Paired)) != paired {
+            assert!(Instant::now() < deadline, "{:?}", places());
+            let _ = queue.stepped.recv_timeout(Duration::from_millis(100));
+        }
+    };
+    until(&places, true);
+    let ticket = profile.unpair(ByteKey(laptop));
+    let answer = loop {
+        let stepped = queue
+            .stepped
+            .recv_timeout(PATIENCE)
+            .expect("an answer comes with a step");
+        let answered = stepped.answers.into_iter();
+        if let Some(answer) = answered.into_iter().find(|answer| answer.ticket == ticket) {
+            break answer.result;
+        }
+    };
+    assert!(matches!(answer, ActResult::Unit), "{answer:?}");
+    until(&places, false);
 
     drop(queue);
     profile.shutdown();

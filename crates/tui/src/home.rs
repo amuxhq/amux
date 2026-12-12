@@ -29,8 +29,8 @@ use wire::{Attachment, Said, Wants, attachment};
 
 use crate::chat::composer::editor_lines;
 use crate::clipboard::{Clip, ClipboardContent};
+use crate::devices::{Devices, DevicesAct};
 use crate::editor::Editor;
-use crate::hosts;
 use crate::setup::{Item as Setting, Pick, Picker, Setup};
 use crate::text::{self, pad_to, push};
 use crate::theme::Theme;
@@ -76,6 +76,14 @@ pub enum FleetEffect {
         folder: String,
         pinned: bool,
     },
+    /// Keeps a device out of what the list offers, or offers it again.
+    Ignore {
+        host: Vec<u8>,
+        ignored: bool,
+    },
+    Unpair(Vec<u8>),
+    /// The person looked at the device list.
+    DevicesSeen,
     /// Leave amux.
     Quit,
     /// Show the key help.
@@ -212,7 +220,7 @@ pub struct Draft {
 
 #[derive(Debug)]
 enum Overlay {
-    Hosts,
+    Devices(Devices),
     Rename {
         agent: AgentKey,
         editor: Editor,
@@ -432,10 +440,10 @@ impl Home {
         setup.take_folders(host, folders);
     }
 
-    /// The hosts modal, from a chat's `<leader> h`.
-    pub fn open_hosts(&mut self) {
+    /// The devices window, from home's `h` or a chat's `<leader> h`.
+    pub fn open_devices(&mut self) {
         self.draft.open = false;
-        self.overlay = Some(Overlay::Hosts);
+        self.overlay = Some(Overlay::Devices(Devices::default()));
     }
 
     /// The create call failed: the draft takes the person's settings back
@@ -819,7 +827,7 @@ impl Home {
             return self.draft_key(fleet, key);
         }
         if let Some(overlay) = self.overlay.take() {
-            return self.overlay_key(overlay, key);
+            return self.overlay_key(fleet, overlay, key);
         }
         let targets = self.targets_of(fleet);
         if self.filtering {
@@ -847,7 +855,7 @@ impl Home {
             }
             KeyCode::Esc => self.filter = None,
             KeyCode::Char('n') => self.open_draft(),
-            KeyCode::Char('h') => self.overlay = Some(Overlay::Hosts),
+            KeyCode::Char('h') => self.open_devices(),
             KeyCode::Char(SETTINGS_KEY) => return vec![FleetEffect::Settings],
             KeyCode::Char(USAGE_KEY) => return vec![FleetEffect::Usage],
             KeyCode::Char('r') => {
@@ -921,16 +929,27 @@ impl Home {
         }
     }
 
-    fn overlay_key(&mut self, overlay: Overlay, key: KeyEvent) -> Vec<FleetEffect> {
+    fn overlay_key(
+        &mut self,
+        fleet: &FleetState,
+        overlay: Overlay,
+        key: KeyEvent,
+    ) -> Vec<FleetEffect> {
         match overlay {
-            Overlay::Hosts => {
-                if !matches!(
-                    key.code,
-                    KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('h')
-                ) {
-                    self.overlay = Some(Overlay::Hosts);
-                }
-                vec![]
+            Overlay::Devices(mut devices) => {
+                let act = devices.key(fleet, &self.place.local_host, key);
+                let effect = match act {
+                    // Looked at once the window closes: what is new stays
+                    // marked while it is open.
+                    Some(DevicesAct::Close) => return vec![FleetEffect::DevicesSeen],
+                    Some(DevicesAct::Ignore { host, ignored }) => {
+                        Some(FleetEffect::Ignore { host, ignored })
+                    }
+                    Some(DevicesAct::Unpair { host }) => Some(FleetEffect::Unpair(host)),
+                    None => None,
+                };
+                self.overlay = Some(Overlay::Devices(devices));
+                effect.into_iter().collect()
             }
             Overlay::Rename { agent, mut editor } => match key.code {
                 KeyCode::Esc => vec![],
@@ -1164,7 +1183,7 @@ impl Home {
             }
             return effect;
         }
-        if matches!(self.overlay, Some(Overlay::Hosts)) {
+        if matches!(self.overlay, Some(Overlay::Devices(_))) {
             return vec![];
         }
         // A flyover is open: a click on a choice picks it, anywhere else
@@ -1372,11 +1391,11 @@ impl Home {
                 paint.set_cursor_position(at);
             }
         }
-        // Hosts, and asking before a stop or delete: modals over home.
+        // Devices, and asking before a stop or delete: modals over home.
         self.overlay_spots.clear();
         match &mut self.overlay {
-            Some(Overlay::Hosts) => {
-                let rows = hosts::modal_rows(fleet, &self.place.local_host, theme);
+            Some(Overlay::Devices(devices)) => {
+                let rows = devices.draw(fleet, &self.place.local_host, theme);
                 let inner = crate::panel::content_width(&rows)
                     .max(40)
                     .min(width.saturating_sub(8));
@@ -1539,7 +1558,7 @@ impl Home {
             [(one, _)] => parts.push((
                 format!(
                     "{one} unpaired this device · amux pair {}",
-                    crate::hosts::shell_target(one)
+                    crate::devices::shell_target(one)
                 ),
                 theme.warning(),
             )),
@@ -1559,6 +1578,11 @@ impl Home {
             [] => {}
             [one] => parts.push((format!("{one} away"), theme.muted())),
             many => parts.push((format!("{} devices away", many.len()), theme.muted())),
+        }
+        match crate::devices::fresh(fleet) {
+            0 => {}
+            1 => parts.push(("• new device · h".into(), theme.attention())),
+            many => parts.push((format!("• {many} new devices · h"), theme.attention())),
         }
         if working > 0 {
             parts.push((format!("{working} working"), theme.muted()));
@@ -2009,7 +2033,7 @@ impl Home {
             }
             // A modal carries its own keys.
             Some(Overlay::Confirm { .. }) => return (Laid::plain(line), None),
-            Some(Overlay::Hosts) => return (Laid::plain(line), None),
+            Some(Overlay::Devices(_)) => return (Laid::plain(line), None),
             None if footer.is_some() => {
                 // The app's words start with their own margin.
                 let footer = footer.unwrap_or_default();

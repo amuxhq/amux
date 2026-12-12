@@ -129,6 +129,23 @@ fn hosts_drafts_and_directories(
             ],
         )?;
     }
+    for (table, column) in [
+        ("trusted_hosts", "introduced_by"),
+        ("known_devices", "name"),
+    ] {
+        let mut read = tx.prepare(&format!(
+            "SELECT host_id, {column} FROM {table} WHERE {column} IS NOT NULL"
+        ))?;
+        let names = read
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<Vec<(Vec<u8>, String)>, _>>()?;
+        for (host, name) in names {
+            tx.execute(
+                &format!("UPDATE {table} SET {column} = ?2 WHERE host_id = ?1"),
+                params![host, redactor.text("", "host", &name)],
+            )?;
+        }
+    }
     let mut read = tx.prepare("SELECT agent_id, draft FROM drafts")?;
     let drafts = read
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?

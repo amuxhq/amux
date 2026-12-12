@@ -18,7 +18,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
-import sh.amux.testsupport.standInGroup
+import sh.amux.fixtures.deviceFixture
+import sh.amux.uiview.DevicePlace
 import sh.amux.appvalues.HostView
 import sh.amux.uiview.Offline
 import sh.amux.wire.Platform
@@ -41,21 +42,17 @@ class HostPageTest {
             FixtureProviders.codex(false),
         ),
         lastDialError: String? = null,
-    ): HostView = HostView(
+        place: DevicePlace = DevicePlace.PAIRED,
+    ): HostView = deviceFixture(
         hostId = ByteKey(ByteArray(16) { 7 }),
-        link = 0uL,
         name = "desk",
-        local = false,
-        trusted = true,
-        candidate = false,
+        place = place,
         reach = reach,
-        group = standInGroup(reach),
         addrs = addrs,
-        relayOnly = false,
-        pairingOpen = false,
-        current = true,
         providers = providers,
         lastDialError = lastDialError,
+        pairedAtMs = NOW_MS - DAY_MS,
+        lastSeenMs = NOW_MS - DAY_MS,
         platform = Platform.MACOS,
         version = "0.9.4",
     )
@@ -144,7 +141,6 @@ class HostPageTest {
                 HostPage(
                     state = HostPageState(
                         host = host(reach = Reach.Away, addrs = emptyList(), providers = emptyList()),
-                        accountPro = false,
                     ),
                     onAction = { actions += it },
                 )
@@ -169,8 +165,7 @@ class HostPageTest {
                             providers = emptyList(),
                             lastDialError = "connection refused",
                         ),
-                        wentOfflineAtMs = 10_000L,
-                        nowMs = 190_000L,
+                        nowMs = NOW_MS,
                     ),
                     onAction = {},
                 )
@@ -178,7 +173,9 @@ class HostPageTest {
         }
 
         composeRule.onNodeWithTag(HostPageTags.REACH).assertIsDisplayed()
-        composeRule.onNodeWithText("Offline for", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag(HostPageTags.REACH).assertTextEquals("Offline · seen yesterday")
+        composeRule.onNodeWithTag(HostPageTags.FACT_PAIRED).assertIsDisplayed()
+        composeRule.onNodeWithTag(HostPageTags.FACT_LAST_SEEN).assertIsDisplayed()
         composeRule.onNodeWithTag(HostPageTags.FACT_LAST_TRY).assertIsDisplayed()
         composeRule.onNodeWithText("Could not connect").assertIsDisplayed()
     }
@@ -189,12 +186,49 @@ class HostPageTest {
         val actions = mutableListOf<HostPageAction>()
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                HostPage(state = HostPageState(host = revoked), onAction = { actions += it })
+                HostPage(state = HostPageState(host = revoked, nowMs = NOW_MS), onAction = { actions += it })
             }
         }
 
         composeRule.onNodeWithTag(HostPageTags.PAIR_AGAIN).assertIsDisplayed().performClick()
-        assertEquals(HostPageAction.PairAgain(revoked.hostId), actions.single())
+        assertEquals(HostPageAction.Pair(revoked.hostId), actions.single())
+        // Nothing more is lost, so nothing is asked.
+        composeRule.onNodeWithTag(HostPageTags.REVOKE).performScrollTo().performClick()
+        assertEquals(HostPageAction.Revoke(revoked.hostId), actions.last())
+    }
+
+    @Test
+    fun aDeviceNobodyPairedIsPairedOrIgnored() {
+        val laptop = host(place = DevicePlace.READY)
+        val actions = mutableListOf<HostPageAction>()
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                HostPage(state = HostPageState(host = laptop, nowMs = NOW_MS), onAction = { actions += it })
+            }
+        }
+
+        composeRule.onNodeWithText("macOS · Nearby").assertIsDisplayed()
+        composeRule.onNodeWithTag(HostPageTags.PAIR).performClick()
+        composeRule.onNodeWithTag(HostPageTags.IGNORE).performClick()
+        assertEquals(
+            listOf(HostPageAction.Pair(laptop.hostId), HostPageAction.Ignore(laptop.hostId, ignored = true)), actions,
+        )
+        composeRule.onNodeWithTag(HostPageTags.REVOKE).assertDoesNotExist()
+    }
+
+    /** Somebody unpairing a lost phone has to know whether it worked. */
+    @Test
+    fun aFailedUnpairSaysWhy() {
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                HostPage(
+                    state = HostPageState(host = host(), nowMs = NOW_MS, unpairFailure = "nothing is running"),
+                    onAction = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag(HostPageTags.REVOKE_FAILED).assertIsDisplayed()
+        composeRule.onNodeWithText("It can still reach this phone. nothing is running").assertIsDisplayed()
     }
 
     /** A paired device reached directly on the network both are on reads Local. */
@@ -207,5 +241,10 @@ class HostPageTest {
         }
 
         composeRule.onNodeWithTag(HostPageTags.REACH).assertTextEquals("Connected · Local")
+    }
+
+    private companion object {
+        const val NOW_MS = 1_750_000_000_000L
+        const val DAY_MS = 86_400_000L
     }
 }

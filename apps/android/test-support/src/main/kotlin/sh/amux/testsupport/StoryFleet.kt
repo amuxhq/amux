@@ -15,7 +15,9 @@ import sh.amux.wire.Filing
 import sh.amux.uiview.FleetCard
 import sh.amux.uiview.FleetRow
 import sh.amux.uiview.FleetSection
-import sh.amux.uiview.HostGroup
+import sh.amux.fixtures.deviceFixture
+import sh.amux.uiview.DeviceLine
+import sh.amux.uiview.DevicePlace
 import sh.amux.appvalues.HostView
 import sh.amux.wire.Kind
 import sh.amux.wire.Platform
@@ -38,14 +40,11 @@ internal object StoryFleet {
     val desk = host(1, "desk", Platform.MACOS)
     val studio = host(2, "studio", Platform.MACOS)
     val pi = host(3, "garage-pi", Platform.LINUX)
-    val laptop = host(4, "laptop", Platform.MACOS, trusted = false, candidate = true)
-    val studioFound = host(5, "studio", Platform.MACOS, trusted = false, candidate = true)
+    val laptop = host(4, "laptop", Platform.MACOS, DeviceLine.Nearby)
+    val studioFound = host(5, "studio", Platform.MACOS, DeviceLine.Nearby)
 
     /** A machine on the account that only the relay reaches. */
-    val onTheAccount = host(6, "nova-test", Platform.LINUX, trusted = false, candidate = true, relayOnly = true)
-
-    /** The laptop with its pairing window open, as `amux pair` holds it. */
-    val laptopOpen = host(4, "laptop", Platform.MACOS, trusted = false, candidate = true, pairingOpen = true)
+    val onTheAccount = host(6, "nova-test", Platform.LINUX, DeviceLine.NeedsPro)
 
     val ada = AccountUi(id = "ada", name = "Ada", email = "ada@example.com", line = "3 devices", signedIn = true, selected = true)
     val lovelace = AccountUi(id = "ada-work", name = "Lovelace Labs", email = "ada@lovelace.dev", line = "2 devices", signedIn = true, selected = false)
@@ -53,15 +52,12 @@ internal object StoryFleet {
     /**
      * A day's agents.
      *
-     * @param nearby whether a machine this phone has not paired is on its
-     *   network, offering itself above the list.
      * @param subagents one of the migration's subagents waits on the
      *   person, and the migration's card speaks for it.
      */
     fun busy(
         away: Boolean = false,
         accounts: Int = 1,
-        nearby: Boolean = true,
         subagents: Boolean = false,
     ): AgentsHomeState {
         val studioReach: Reach = if (away) Reach.Away else Reach.Online(RouteKind.DIRECT)
@@ -119,7 +115,6 @@ internal object StoryFleet {
             needYou = 2,
             working = 3,
             machines = listOf(desk, studioHost, pi),
-            discoveredHosts = if (nearby) listOf(laptop) else emptyList(),
             orderedAtMs = NOW_MS,
             accounts = signedIn,
             selectedAccount = signedIn.firstOrNull { it.selected },
@@ -166,7 +161,8 @@ internal object StoryFleet {
         return AgentsHomeState(
             loaded = true,
             machines = emptyList(),
-            discoveredHosts = found,
+            readyHosts = found,
+            nowMs = NOW_MS,
             orderedAtMs = NOW_MS,
             accounts = signedIn,
             selectedAccount = signedIn.firstOrNull { it.selected },
@@ -174,33 +170,15 @@ internal object StoryFleet {
         )
     }
 
-    /** A machine; one nobody paired was found on this network unless only the relay reaches it. */
-    fun host(
-        index: Int,
-        name: String,
-        platform: Platform,
-        trusted: Boolean = true,
-        candidate: Boolean = false,
-        relayOnly: Boolean = false,
-        pairingOpen: Boolean = false,
-    ): HostView = HostView(
+    /** A paired machine, or one ready to pair that [ready] says how was found. */
+    fun host(index: Int, name: String, platform: Platform, ready: DeviceLine? = null): HostView = deviceFixture(
         hostId = ByteKey(ByteArray(16) { index.toByte() }),
-        link = 0uL,
         name = name,
-        local = false,
-        trusted = trusted,
-        candidate = candidate,
-        reach = Reach.Online(RouteKind.DIRECT),
-        group = if (!candidate) HostGroup.DIRECT else if (relayOnly) HostGroup.RELAYED else HostGroup.LOCAL,
-        addrs = if (candidate && !relayOnly) listOf("192.168.1.$index:4433") else emptyList(),
-        relayOnly = relayOnly,
-        pairingOpen = pairingOpen,
-        current = true,
-        providers = listOf(
-            FixtureProviders.claude(true),
-            FixtureProviders.codex(true),
-        ),
+        place = if (ready == null) DevicePlace.PAIRED else DevicePlace.READY,
+        addrs = if (ready == DeviceLine.Nearby) listOf("192.168.1.$index:4433") else emptyList(),
+        line = ready ?: DeviceLine.Direct,
         platform = platform,
+        providers = listOf(FixtureProviders.claude(true), FixtureProviders.codex(true)),
     )
 
     fun row(

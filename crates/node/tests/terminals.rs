@@ -803,6 +803,10 @@ async fn a_long_command_nobody_watched_is_pushed() {
             direct: "[]".to_owned(),
             listed: "[]".to_owned(),
             push_key: Some(vec![9; 32]),
+            paired_at_ms: 0,
+            last_seen_ms: None,
+            introduced_by: None,
+            seen: true,
         })
         .unwrap();
     let agent = agent_in(&install, "builder", &install.path("code"));

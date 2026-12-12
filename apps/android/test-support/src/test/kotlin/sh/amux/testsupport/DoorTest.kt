@@ -26,7 +26,7 @@ class DoorTest {
                         name = "desk",
                         addrs = listOf("10.0.2.2:53990"),
                         scope = "phone-reach",
-                        pairingOpen = true,
+                        os = "macos",
                     ),
                 ),
             ),

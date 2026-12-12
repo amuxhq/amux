@@ -1055,7 +1055,7 @@ internal object DoorHost {
                     name = entry.name,
                     addrs = entry.addrs,
                     scope = entry.scope,
-                    pairingOpen = entry.pairingOpen,
+                    os = entry.os,
                 ),
             )
         }
@@ -1072,7 +1072,7 @@ internal object DoorHost {
         val known = if (hostId != null) {
             stores.hosts.snapshot.known(hostId)
         } else {
-            (stores.hosts.snapshot.hosts + stores.hosts.snapshot.discovered)
+            stores.hosts.snapshot.run { hosts + ready + ignored }
                 .firstOrNull { it.name == host }
         }
         if (known == null) {
@@ -1196,7 +1196,7 @@ internal object DoorHost {
             }
         }
         val host = fixture?.let { named ->
-            (stores.hosts.snapshot.hosts + stores.hosts.snapshot.discovered).firstOrNull { h ->
+            stores.hosts.snapshot.run { hosts + ready + ignored }.firstOrNull { h ->
                 h.name == named || h.id?.toString() == named
             }
         }

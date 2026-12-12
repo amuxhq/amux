@@ -120,64 +120,48 @@ final class HostsStoreTests: XCTestCase {
         XCTAssertEqual(hosts.connecting, [], "not again until the app comes forward")
     }
 
-    func testHostsAreSplitIntoThisPhoneTrustedAndFound() {
+    func testDevicesAreSplitByTheirPlace() {
         let hosts = HostsStore()
         hosts.show([
-            Cards.host(phone, name: "phone", local: true),
+            Cards.host(phone, name: "phone", place: .thisDevice),
             Cards.host(studio, name: "studio"),
-            Cards.host(found, name: "found", trusted: false, candidate: true, addrs: ["10.0.0.9:7"]),
+            Cards.host(found, name: "found", place: .ready, addrs: ["10.0.0.9:7"]),
+            Cards.host(mini, name: "mini", place: .ignored),
         ])
         XCTAssertEqual(hosts.local?.name, "phone")
         XCTAssertEqual(hosts.hosts.map(\.name), ["studio"])
-        XCTAssertEqual(hosts.discovered.map(\.name), ["found"])
-        XCTAssertEqual(hosts.candidates(.local).map(\.name), ["found"])
+        XCTAssertEqual(hosts.ready.map(\.name), ["found"])
+        XCTAssertEqual(hosts.ignored.map(\.name), ["mini"])
         XCTAssertEqual(hosts.known(found)?.addrs, ["10.0.0.9:7"])
     }
 
-    /// A machine found nearby that opens a pairing window is offered by
-    /// itself; one put away is not offered again while that window stays
-    /// open, and is once it closes and another opens.
-    func testAnOpenWindowIsOfferedUntilPutAwayAndAgainWhenItReopens() {
+    /// Looking at the list clears the dot once the runtime has heard, and
+    /// what was new stays marked until the person leaves: a mark that went
+    /// with the dot could never be read.
+    func testWhatIsNewStaysMarkedWhileTheListIsOnScreen() {
         let hosts = HostsStore()
-        let closed = Cards.host(
-            found, name: "den", trusted: false, candidate: true, addrs: ["10.0.0.9:7"])
-        let open = Cards.host(
-            found, name: "den", trusted: false, candidate: true, addrs: ["10.0.0.9:7"],
-            pairingOpen: true)
-        hosts.show([closed])
-        XCTAssertTrue(closed.windowClosed)
-        XCTAssertNil(hosts.windowToOffer, "a code typed now could only fail")
+        hosts.show([Cards.host(studio, name: "studio"), Cards.host(found, name: "found", place: .ready, fresh: true)])
+        XCTAssertTrue(hosts.anyNew)
 
-        hosts.show([open])
-        XCTAssertTrue(open.windowOpen)
-        XCTAssertEqual(hosts.windowToOffer?.id, found)
+        hosts.look(true)
+        hosts.show([Cards.host(studio, name: "studio"), Cards.host(found, name: "found", place: .ready)])
+        XCTAssertFalse(hosts.anyNew)
+        XCTAssertEqual(hosts.ready.map(\.fresh), [true])
 
-        hosts.declineWindow(found)
-        XCTAssertNil(hosts.windowToOffer, "the same window is not raised again")
-        hosts.show([open])
-        XCTAssertNil(hosts.windowToOffer, "nor when the list moves")
-
-        hosts.show([closed])
-        hosts.show([open])
-        XCTAssertEqual(hosts.windowToOffer?.id, found, "a window opened again is offered")
-    }
-
-    /// Only a machine's own advertisement says its window is open, so one
-    /// reached through the relay or a paired machine is never offered by
-    /// itself, and a paired one has nothing to offer.
-    func testOnlyAWindowAdvertisedNearbyIsOffered() {
-        let hosts = HostsStore()
+        // One that turns up meanwhile is marked too, and stays so.
         hosts.show([
-            Cards.host(found, name: "nova", trusted: false, candidate: true, relayOnly: true,
-                       pairingOpen: true),
-            Cards.host(studio, name: "studio", pairingOpen: true),
+            Cards.host(studio, name: "studio", fresh: true), Cards.host(found, name: "found", place: .ready),
         ])
-        XCTAssertNil(hosts.windowToOffer)
-        hosts.declineWindow(found)
-        XCTAssertEqual(hosts.declinedWindows, [], "only an open window is put away")
+        XCTAssertTrue(hosts.anyNew)
+        hosts.show([Cards.host(studio, name: "studio"), Cards.host(found, name: "found", place: .ready)])
+        XCTAssertEqual(hosts.hosts.map(\.fresh), [true])
+
+        hosts.look(false)
+        hosts.show([Cards.host(studio, name: "studio"), Cards.host(found, name: "found", place: .ready)])
+        XCTAssertEqual(hosts.ready.map(\.fresh), [false])
     }
 
-    /// The runtime decides each host's group and the list's order; the
+    /// The runtime decides each device's place and the list's order; the
     /// store keeps that order rather than sorting again.
     func testHostsKeepTheRuntimesOrder() {
         let hosts = HostsStore()
@@ -189,19 +173,6 @@ final class HostsStoreTests: XCTestCase {
         XCTAssertEqual(hosts.hosts.map(\.name), ["mid", "Zed", "alpha"])
         XCTAssertTrue(Cards.host(reach: .online(.direct)).online)
         XCTAssertFalse(Cards.host(reach: .away).online)
-    }
-
-    func testOnlyADepartureThisPhoneWatchedHasATime() {
-        var clock = Date(timeIntervalSince1970: 1_000)
-        let hosts = HostsStore(clock: { clock })
-        hosts.show([Cards.host(studio, reach: .offline(.plain))])
-        XCTAssertNil(hosts.wentOffline(studio), "already gone when first seen")
-        hosts.show([Cards.host(studio)])
-        clock = Date(timeIntervalSince1970: 2_000)
-        hosts.show([Cards.host(studio, reach: .offline(.plain))])
-        XCTAssertEqual(hosts.wentOffline(studio), clock)
-        hosts.show([Cards.host(studio)])
-        XCTAssertNil(hosts.wentOffline(studio))
     }
 
     func testTheRosterAndThePermissionAreHeld() {
@@ -219,7 +190,7 @@ final class HostsStoreTests: XCTestCase {
     /// again until it has one for every trusted machine.
     func testTheRosterIsBehindUntilItKnowsEveryTrustedMachine() {
         let hosts = HostsStore()
-        hosts.show([Cards.host(studio), Cards.host(found, trusted: false, candidate: true)])
+        hosts.show([Cards.host(studio), Cards.host(found, place: .ready)])
         XCTAssertTrue(hosts.rosterBehind, "never read")
         let identity = Identity(hostId: phone.bytes, name: "phone", fingerprint: "ab")
         hosts.show(Roster(

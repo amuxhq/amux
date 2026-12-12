@@ -117,6 +117,7 @@ CRATES = {
             "//third-party/rust:base64",
             "//third-party/rust:clap",
             "//third-party/rust:futures-util",
+            "//third-party/rust:jiff",
             "//third-party/rust:qrcode",
             "//third-party/rust:semver",
             "//third-party/rust:serde",
@@ -235,7 +236,6 @@ CRATES = {
             "//crates/node:node",
             "//crates/os:os",
             "//crates/wire:wire",
-            "//third-party/rust:sha2",
             "//third-party/rust:thiserror",
             "//third-party/rust:tokio",
             "//third-party/rust:tonic",
@@ -295,6 +295,7 @@ CRATES = {
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
             "//third-party/rust:serde",
+            "//third-party/rust:sha2",
             "//third-party/rust:thiserror",
             "//third-party/rust:uniffi"
         ],

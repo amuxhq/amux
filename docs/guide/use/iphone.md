@@ -36,11 +36,11 @@ a subagent that needs you, and search results always show.
 The ring at the top right shows how much of your Claude, Codex or Antigravity limits
 is left. Tap it to open [Usage](usage.md).
 
-Cards above the list offer things to do, such as pairing a device it found
-or turning on notifications, or say something is wrong, such as a device
-being out of reach. Tap **✕** to put one away. An offer you put away stays
-away (pairing is still on the Devices tab, notifications in Settings); a
-notice stays away until the problem clears, and comes back if it returns.
+Cards above the list offer things to do, such as turning on notifications, or
+say something is wrong, such as a device being out of reach. Tap **✕** to put
+one away. An offer you put away stays away (notifications are still in
+Settings); a notice stays away until the problem clears, and comes back if it
+returns.
 
 Swipe a row right to pin it, or left to settle it: it stops if it's running,
 and asks first if that would cut work short. A settled agent can be un-settled
@@ -217,9 +217,17 @@ one, as in **macOS · Local**:
 - **Offline**: nothing reaches the device right now. Its agents stay in your
   list as they last were, and catch up when it's back.
 
-Devices found on your network that you haven't paired yet appear as cards
-above the list. Tap a device to see its details, including the fingerprint of
-its key. **Unpair This Device** stops the phone reaching it until you pair again.
+**Ready to pair**, below them, lists devices running amux that you haven't
+paired yet: ones on your network, ones signed in to your account, and ones a
+device you've paired can see. A dot on the Devices tab says a new one has
+turned up, and goes once you've looked. Tap **Pair** to pair one, or swipe it
+left to ignore it if it isn't yours. Ignored devices stay at the bottom of the
+list under **Ignored**, where **Restore** brings one back.
+
+Tap a device to see its details, including when you paired it, when your phone
+last reached it and the fingerprint of its key. **Unpair This Device** stops it reaching
+your phone, and your phone reaching it, until you pair again. If a device
+unpairs your phone, its page offers **Pair Again**.
 
 The first time the app looks for devices, iOS asks for permission to use
 your local network. If you said no, turn it back on in the iPhone's

@@ -242,10 +242,11 @@ fn q_and_question_mark_reach_an_open_fleet_overlay_first() {
     let help = key(KeyCode::Char('?'));
     assert_eq!(view.key(&fleet, help), vec![FleetEffect::Help]);
 
-    // The hosts overlay: q closes it, and the next q quits.
-    view.key(&fleet, key(KeyCode::Char('h')));
+    // The devices window: q closes it, having looked at what was new, and
+    // the next q quits.
+    assert_eq!(view.key(&fleet, key(KeyCode::Char('h'))), vec![]);
     assert!(fleet_screen(&mut view, &fleet).contains("studio"));
-    assert_eq!(view.key(&fleet, q), vec![]);
+    assert_eq!(view.key(&fleet, q), vec![FleetEffect::DevicesSeen]);
     assert_eq!(view.key(&fleet, q), vec![FleetEffect::Quit]);
 
     // New and confirm keep their overlay.

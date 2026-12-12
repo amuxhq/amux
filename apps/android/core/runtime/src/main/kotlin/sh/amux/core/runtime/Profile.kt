@@ -177,6 +177,12 @@ class Profile internal constructor(
     suspend fun unpair(hostId: ByteKey): Result<Unit> =
         Bridge.expectUnit(ticketed { it.unpair(hostId = hostId) })
 
+    suspend fun setIgnored(hostId: ByteKey, ignored: Boolean): Result<Unit> =
+        Bridge.expectUnit(ticketed { it.setIgnored(hostId = hostId, ignored = ignored) })
+
+    suspend fun devicesSeen(): Result<Unit> =
+        Bridge.expectUnit(ticketed { it.devicesSeen() })
+
     suspend fun roster(): Result<Roster> =
         Bridge.expectRoster(ticketed { it.roster() })
 

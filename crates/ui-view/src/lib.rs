@@ -19,6 +19,7 @@ mod ask_draft;
 mod changed_words;
 mod code;
 mod composer;
+mod devices;
 mod feed;
 mod file_link;
 mod file_page;
@@ -64,6 +65,9 @@ pub use composer::{
     draft_inks, draft_runs, pastes_as_attachment, prompts_underway, queue_rows, quote_block,
     quoted, refused_prompts, sign_in, untaken, untaken_by, untaken_file,
 };
+pub use devices::{
+    Device, DeviceLine, DevicePlace, FREE_PLAN_AWAY, day_words, device_words, devices,
+};
 pub use feed::{
     Feed, FeedCache, FeedChanges, FoldState, Splice, TurnToggle, earlier_work_id, feed,
     feed_changes, feed_with, settle_fold, toggle_turn, turn_line_id,
@@ -72,9 +76,9 @@ pub use file_link::{FileLink, file_path};
 pub use file_page::{FileBody, FilePage, file_page};
 pub use fleet::{
     ExitCause, FamilyHeader, FleetCard, FleetFilter, FleetOnly, FleetRow, FleetSection, FleetView,
-    HostGroup, LastStep, Offline, Reach, RowState, SecondLine, SectionKind, SessionLine,
-    SettleTurn, SettleWarning, devices, family_header, fleet_card, fleet_view, host_group, matches,
-    reach, session_line, settle_warning,
+    LastStep, Offline, Reach, RowState, SecondLine, SectionKind, SessionLine, SettleTurn,
+    SettleWarning, family_header, fleet_card, fleet_view, matches, reach, session_line,
+    settle_warning,
 };
 pub use form::{
     FieldProblem, FormField, FormFieldKind, FormProblem, FormValue, form_answer, form_fields,

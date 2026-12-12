@@ -112,6 +112,10 @@ fn a_full_entry() -> TrustEntry {
             addr: "192.0.2.7:7000".parse().unwrap(),
             source: crate::payload::Source::Listed,
         }],
+        paired_at_ms: 1_700_000_000_000,
+        last_seen_ms: Some(1_700_000_100_000),
+        introduced_by: Some("laptop".to_string()),
+        seen: false,
     }
 }
 

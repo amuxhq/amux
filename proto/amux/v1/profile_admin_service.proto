@@ -27,6 +27,10 @@ service ProfileAdminService {
   rpc TrustSshPeer(TrustSshPeerRequest) returns (TrustSshPeerResponse);
   rpc ListPeers(ListPeersRequest) returns (ListPeersResponse);
   rpc Unpair(UnpairRequest) returns (UnpairResponse);
+  // Ignores a host this machine is not paired with, or stops ignoring it.
+  rpc SetIgnored(SetIgnoredRequest) returns (SetIgnoredResponse);
+  // The person looked at the device list: nothing on it is new any more.
+  rpc DevicesSeen(DevicesSeenRequest) returns (DevicesSeenResponse);
   // The one bundle format: this host's own state, scoped to what the
   // request is for.
   rpc Dump(DumpRequest) returns (DumpResponse);
@@ -189,6 +193,17 @@ message UnpairRequest {
 message UnpairResponse {
   Peer peer = 1;
 }
+
+message SetIgnoredRequest {
+  bytes host_id = 1;
+  bool ignored = 2;
+}
+
+message SetIgnoredResponse {}
+
+message DevicesSeenRequest {}
+
+message DevicesSeenResponse {}
 
 // An SSH destination; `amux internal ssh-link` there joins the profile whose
 // id is the peer's host id.

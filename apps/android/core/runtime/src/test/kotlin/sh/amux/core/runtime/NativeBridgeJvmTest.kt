@@ -1,5 +1,6 @@
 package sh.amux.core.runtime
 
+import sh.amux.uiview.DevicePlace
 import java.nio.file.Files
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
@@ -174,7 +175,7 @@ class NativeBridgeJvmTest {
                         if (
                             event is FleetEvent.Fleet &&
                             !received.isDone &&
-                            event.delta.hosts?.any { it.name == "Desk Mac" && it.candidate && it.pairingOpen } == true
+                            event.delta.hosts?.any { it.name == "Desk Mac" && it.place == DevicePlace.READY } == true
                         ) {
                             received.complete(event.delta)
                         }
@@ -188,7 +189,7 @@ class NativeBridgeJvmTest {
                                     name = "Desk Mac",
                                     addrs = listOf("127.0.0.1:41999"),
                                     scope = "",
-                                    pairingOpen = true,
+                                    os = "macos",
                                 ),
                             ),
                         )
@@ -199,7 +200,7 @@ class NativeBridgeJvmTest {
                     assertNotNull("wake-driven FleetEvent.Fleet should carry updated hosts", hosts)
                     assertTrue(
                         "discovered host should appear in FleetEvent.Fleet delta",
-                        hosts!!.any { it.name == "Desk Mac" && it.candidate && it.pairingOpen },
+                        hosts!!.any { it.name == "Desk Mac" && it.place == DevicePlace.READY },
                     )
                 } finally {
                     loop.blocking {
@@ -375,7 +376,7 @@ class NativeBridgeJvmTest {
                                     name = "Stop Trigger Host",
                                     addrs = listOf("127.0.0.1:41998"),
                                     scope = "",
-                                    pairingOpen = true,
+                                    os = "macos",
                                 ),
                             ),
                         )
@@ -443,7 +444,7 @@ class NativeBridgeJvmTest {
                                     name = "Error Trigger Host",
                                     addrs = listOf("127.0.0.1:41997"),
                                     scope = "",
-                                    pairingOpen = true,
+                                    os = "macos",
                                 ),
                             ),
                         )

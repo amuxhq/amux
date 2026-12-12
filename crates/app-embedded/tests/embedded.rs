@@ -19,7 +19,7 @@ use node::SourcePolicy;
 use patience::{PATIENCE, until};
 use provider_fakes::script::Step;
 use ui_state::{AgentKey, Connection};
-use ui_view::FleetCard;
+use ui_view::{DevicePlace, FleetCard};
 use wire::{Empty, StartPairingRequest, start_pairing_request};
 
 fn text(text: &str) -> Step {
@@ -343,7 +343,8 @@ async fn a_phone_pairs_by_pin_and_reads_the_desks_agents_from_its_own_rows() {
         embedded.host_id(other).unwrap(),
         embedded.host_id(phone).unwrap()
     );
-    assert!(embedded.roster(other).unwrap().peers.is_empty());
+    let admin = app(&embedded, other).await.client().admin();
+    assert!(admin.list_peers().await.unwrap().is_empty());
     // Two profiles of one installation pair like any two hosts; each
     // trusts the other and nobody else.
     let link = embedded.offer_pairing(other).await.unwrap();
@@ -365,10 +366,16 @@ async fn a_phone_pairs_by_pin_and_reads_the_desks_agents_from_its_own_rows() {
     converse(&app, &net).await;
     let hosts = app.hosts();
     assert!(
-        hosts.iter().any(|host| host.name == "desk" && host.trusted),
+        hosts
+            .iter()
+            .any(|host| host.name == "desk" && host.place == DevicePlace::Paired),
         "{hosts:?}"
     );
-    assert!(hosts.iter().any(|host| host.local && host.name == "phone"));
+    assert!(
+        hosts
+            .iter()
+            .any(|host| host.place == DevicePlace::ThisDevice && host.name == "phone")
+    );
     // The desk lists the agents it runs, each named as it names them, so
     // the phone offers what the desk would start.
     let listed = hosts.iter().find(|host| host.name == "desk").unwrap();
@@ -414,14 +421,15 @@ async fn a_phone_pairs_by_pin_and_reads_the_desks_agents_from_its_own_rows() {
     embedded.list_sources(Some(phone));
     assert_eq!(embedded.source_policy(phone).unwrap(), SourcePolicy::Listed);
 
-    embedded
-        .unpair(phone, desk.host_id.as_bytes())
+    app.client()
+        .admin()
+        .unpair(desk.host_id.as_bytes().to_vec())
         .await
         .unwrap();
     eventually(&app, "the desk to leave the trusted hosts", || {
         !app.hosts()
             .iter()
-            .any(|host| host.name == "desk" && host.trusted)
+            .any(|host| host.name == "desk" && host.place == DevicePlace::Paired)
     })
     .await;
 
@@ -440,7 +448,7 @@ fn found(desk: node::HostId, addrs: Vec<String>) -> app_runtime::values::Found {
         name: "desk".into(),
         addrs,
         scope: String::new(),
-        pairing_open: false,
+        os: "linux".into(),
     }
 }
 
@@ -1135,14 +1143,11 @@ async fn a_phone_paired_with_a_signed_in_desk_takes_its_offered_account() {
     let app = app(&embedded, phone).await;
 
     let (pin, addrs) = pairing_pin(&net).await;
-    embedded.discovered(vec![app_runtime::values::Found {
-        pairing_open: true,
-        ..found(desk, addrs.clone())
-    }]);
-    eventually(&app, "the desk's window open", || {
+    embedded.discovered(vec![found(desk, addrs.clone())]);
+    eventually(&app, "the desk offered", || {
         app.hosts()
             .iter()
-            .any(|host| host.name == "desk" && host.candidate && host.pairing_open)
+            .any(|host| host.name == "desk" && host.place == DevicePlace::Ready)
     })
     .await;
     pair(

@@ -192,6 +192,14 @@ pub enum ClientRequest {
     },
     /// A change of the trust store, answered once it is on the drive.
     ChangeTrust(crate::trust::TrustChange),
+    /// Ignores a host not paired, or stops ignoring it; answered with
+    /// nothing once it is kept.
+    SetIgnored {
+        host: crate::HostId,
+        ignored: bool,
+    },
+    /// The person looked at the device list; answered with nothing.
+    DevicesSeen,
     /// Opens the pairing window for `ttl_ms`.
     StartPairing {
         method: crate::pairing::WindowMethod,

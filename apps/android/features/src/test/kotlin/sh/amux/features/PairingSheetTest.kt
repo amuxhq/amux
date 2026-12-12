@@ -18,7 +18,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
-import sh.amux.uiview.HostGroup
+import sh.amux.fixtures.deviceFixture
+import sh.amux.uiview.DeviceLine
+import sh.amux.uiview.DevicePlace
 import sh.amux.appvalues.HostView
 import sh.amux.appvalues.PendingPair
 import sh.amux.wire.Platform
@@ -31,21 +33,11 @@ class PairingSheetTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private val laptop = HostView(
+    private val laptop = deviceFixture(
         hostId = ByteKey(ByteArray(16) { 4 }),
-        link = 0uL,
         name = "laptop",
-        local = false,
-        trusted = false,
-        candidate = true,
-        reach = Reach.Online(RouteKind.DIRECT),
-        group = HostGroup.LOCAL,
+        place = DevicePlace.READY,
         addrs = listOf("192.168.1.4:4433"),
-        relayOnly = false,
-        pairingOpen = true,
-        current = true,
-        providers = emptyList(),
-        platform = Platform.MACOS,
     )
 
     @Test
@@ -139,31 +131,24 @@ class PairingSheetTest {
     }
 
     /**
-     * Local only for a candidate discovery found here: an address, not one
-     * only the relay reaches. A candidate with no address here reads Relayed,
-     * one a paired device announced reads no route, and a paired device reads
-     * the route of the group the runtime gave it.
+     * The route the sheet names is the one the device list read: Local for a
+     * device found here, on the account or not, Relayed for one with no
+     * address here, and none for one a paired device announced or one out of
+     * reach.
      */
     @Test
-    fun headerRouteSaysLocalOnlyForADeviceFoundHere() {
-        fun route(machine: HostView, phase: PairingPhaseUi = PairingPhaseUi.Entering) =
-            pairingRoute(PairingSheetState(phase = phase, machine = machine))
+    fun headerRouteFollowsTheDeviceList() {
+        fun route(line: DeviceLine, phase: PairingPhaseUi = PairingPhaseUi.Entering, addrs: List<String> = emptyList()) =
+            pairingRoute(PairingSheetState(phase = phase, machine = laptop.copy(line = line, addrs = addrs)))
 
-        assertEquals(PairingRoute.Local, route(laptop))
-        val announced = laptop.copy(addrs = emptyList(), reach = Reach.Online(RouteKind.UNSPECIFIED))
-        assertEquals(PairingRoute.Relayed, route(announced))
-        assertNull(route(announced.copy(through = "desk")))
-        assertEquals(PairingRoute.Relayed, route(laptop.copy(relayOnly = true, addrs = emptyList())))
-        assertEquals(PairingRoute.Relayed, route(laptop.copy(reach = Reach.Online(RouteKind.RELAY))))
-        assertEquals(PairingRoute.Relayed, route(laptop, PairingPhaseUi.NeedsSubscription))
-
-        // A paired device's route is the group the runtime gave it.
-        val paired = laptop.copy(candidate = false, trusted = true, addrs = emptyList(), group = HostGroup.DIRECT)
-        assertEquals(PairingRoute.Direct, route(paired))
-        assertEquals(PairingRoute.Local, route(paired.copy(group = HostGroup.LOCAL)))
-        assertEquals(PairingRoute.Ssh, route(paired.copy(group = HostGroup.SSH)))
-        assertEquals(PairingRoute.Relayed, route(paired.copy(group = HostGroup.RELAYED)))
-        assertNull(route(paired.copy(reach = Reach.Away, group = HostGroup.AWAY)))
+        assertEquals(PairingRoute.Local, route(DeviceLine.Nearby))
+        assertEquals(PairingRoute.Local, route(DeviceLine.OnAccount, addrs = laptop.addrs))
+        assertEquals(PairingRoute.Relayed, route(DeviceLine.OnAccount))
+        assertNull(route(DeviceLine.Through("desk")))
+        assertEquals(PairingRoute.Relayed, route(DeviceLine.Nearby, PairingPhaseUi.NeedsSubscription))
+        assertEquals(PairingRoute.Direct, route(DeviceLine.Direct))
+        assertEquals(PairingRoute.Ssh, route(DeviceLine.Ssh))
+        assertNull(route(DeviceLine.Away))
 
         val pending = PendingPair(
             token = ByteKey(ByteArray(16) { 7 }),

@@ -228,8 +228,9 @@ fn writes(input: &Input, copying: Option<JobId>) -> bool {
         | Input::WantChannel { .. }
         | Input::ChannelClosed { .. }
         | Input::ChannelAnswered { .. }
-        | Input::PlanChanged
+        | Input::Plan { .. }
         | Input::Candidates { .. }
+        | Input::OwnProfiles { .. }
         | Input::Dialling(_)
         | Input::NetworkChanged
         | Input::Listening(_)

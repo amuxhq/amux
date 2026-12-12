@@ -94,6 +94,10 @@ fn entry_to_row(entry: &TrustEntry, host_id: Uuid) -> TrustedHost {
         direct: serde_json::to_string(&entry.direct).expect("addresses serialize"),
         listed: serde_json::to_string(&entry.listed).expect("addresses serialize"),
         push_key: entry.push_key.clone(),
+        paired_at_ms: entry.paired_at_ms,
+        last_seen_ms: entry.last_seen_ms,
+        introduced_by: entry.introduced_by.clone(),
+        seen: entry.seen,
     }
 }
 
@@ -110,6 +114,10 @@ fn entry_from_row(row: &TrustedHost) -> Result<(Uuid, TrustEntry), String> {
         platform: wire::Platform::try_from(row.platform).unwrap_or_default(),
         listed: cached_addresses(host, "listed", &row.listed),
         push_key: row.push_key.clone(),
+        paired_at_ms: row.paired_at_ms,
+        last_seen_ms: row.last_seen_ms,
+        introduced_by: row.introduced_by.clone(),
+        seen: row.seen,
     };
     Ok((host, entry))
 }
@@ -236,6 +244,9 @@ impl Daemon {
     }
 
     fn start_trust_change(&mut self, queued: Queued, out: &mut Vec<Output>) {
+        if let TrustChange::Linked { host, at_ms } = queued.change {
+            return self.linked_at(host, at_ms);
+        }
         let mut staged = self.trust.store.clone();
         let changed = match &queued.change {
             TrustChange::Pair {
@@ -250,6 +261,7 @@ impl Daemon {
                     name.clone(),
                     reachability.clone(),
                 );
+                staged.paired_at(*host, self.timers.now_ms as i64);
                 // A host the relay claimed before this profile trusted it,
                 // as one on the account is from sign-in, is not claimed
                 // again when the pairing lands: the relay reaching it is
@@ -303,6 +315,12 @@ impl Daemon {
             } else {
                 TrustChanged::Unchanged
             }),
+            TrustChange::Looked { host } => Ok(if staged.look(*host) {
+                TrustChanged::Remembered
+            } else {
+                TrustChanged::Unchanged
+            }),
+            TrustChange::Linked { .. } => unreachable!("kept apart, above"),
             TrustChange::Restore { host, entry } => {
                 staged.restore(*host, entry.clone());
                 Ok(TrustChanged::Restored)
@@ -372,6 +390,20 @@ impl Daemon {
             changed: changed.map(|(host, changed)| (HostId(*host.as_bytes()), changed)),
         }));
         self.trusted_if_moved(self.trust.store.paired_hosts(), out);
+    }
+
+    /// A link of a paired host's own came up, or its last went down.
+    /// Written apart from the other facts of it: each of those publishes
+    /// every paired host to the handshakes and looks at its paths again,
+    /// and this moves each time a phone is put away.
+    fn linked_at(&mut self, host: Uuid, at_ms: i64) {
+        if !self.trust.store.saw(host, at_ms) {
+            return;
+        }
+        if let Err(error) = self.store.set_last_seen(host.as_bytes(), at_ms) {
+            tracing::warn!(%error, %host, "cannot keep when a host was last seen");
+        }
+        self.touched.host_set = true;
     }
 
     fn trust_change_ended(

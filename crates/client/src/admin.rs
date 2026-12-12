@@ -129,6 +129,23 @@ impl Admin {
         held(self.stub().unpair(request).await?.into_inner().peer)
     }
 
+    /// Ignores a device this profile is not paired with, or stops ignoring
+    /// it.
+    pub async fn set_ignored(&self, host_id: Vec<u8>, ignored: bool) -> Result<(), RpcError> {
+        self.stub()
+            .set_ignored(wire::SetIgnoredRequest { host_id, ignored })
+            .await?;
+        Ok(())
+    }
+
+    /// Says the person looked at the profile's device list.
+    pub async fn devices_seen(&self) -> Result<(), RpcError> {
+        self.stub()
+            .devices_seen(wire::DevicesSeenRequest {})
+            .await?;
+        Ok(())
+    }
+
     /// Offers the paired host `host_id` this profile's account.
     pub async fn offer_sign_in(&self, host_id: Vec<u8>) -> Result<(), RpcError> {
         self.stub()

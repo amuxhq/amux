@@ -223,6 +223,8 @@ public struct Shell: View {
             } label: {
                 tabLabel(.hosts)
             }
+            // A device to pair, or one another brought along, not looked at.
+            .badge(stores.hosts.anyNew ? Text(" ") : nil)
         }
         // A button of the app's own rather than a prominent tab: the system
         // moves the other tabs to the leading edge to make room for one.
@@ -317,26 +319,6 @@ public struct Shell: View {
                     .interactiveDismissDisabled()
             }
         }
-        // A machine nearby that opens its pairing window is offered by
-        // itself, where the person is looking for one: the first-run screen,
-        // an empty Agents list or the Hosts tab. Putting a code sheet away
-        // makes its machine the one to offer in the same update that records
-        // it declined, so the offer is raised on the next turn, once that
-        // decline is in, and only if a machine is still to be offered.
-        .onChange(of: windowToOffer, initial: true) { _, host in
-            guard host != nil else { return }
-            Task { @MainActor in
-                guard let host = windowToOffer else { return }
-                // The keypad's first frame already names the machine it offers.
-                stores.pairing.open(machine: stores.hosts.known(host))
-                router.pairing = .code(host)
-            }
-        }
-        // Putting a code sheet away puts that machine's window away: it is
-        // not raised again until the machine opens another.
-        .onChange(of: router.pairing) { before, now in
-            if case .code(let host)? = before, now == nil { stores.hosts.declineWindow(host) }
-        }
         .tint(design.accentColor)
         .reported("shell", value: router.tab.rawValue)
         // What the account buys is read again as the app comes to the front
@@ -372,25 +354,6 @@ public struct Shell: View {
     private var offering: SignInPrompt? {
         guard router.pairing == nil, !router.composing, router.tab != .you else { return nil }
         return stores.offers.prompt(hosts: stores.hosts)
-    }
-
-    /// The machine whose open pairing window to raise a code sheet for now:
-    /// only where the person is looking for a machine to pair, and only
-    /// while nothing else is up.
-    private var windowToOffer: HostId? {
-        guard router.pairing == nil, !router.composing, offering == nil else { return nil }
-        switch router.tab {
-        case .hosts:
-            guard router.hostsPath.isEmpty else { return nil }
-        case .agents:
-            let fleet = stores.fleet
-            guard router.agentsPath.isEmpty, fleet.loaded, fleet.rows.isEmpty,
-                  fleet.filter == FleetFilter(words: "", only: nil)
-            else { return nil }
-        case .you:
-            return nil
-        }
-        return stores.hosts.windowToOffer?.id
     }
 
     /// The surfaces a sign-in's question can be asked over.
@@ -440,16 +403,15 @@ public struct Shell: View {
         case .usage(let account):
             UsagePageHost(account: account, router: router, stores: stores)
         case .host(let host):
-            HostPage(model: stores.hosts, host: host) { action in
+            HostPage(
+                model: stores.hosts, host: host, unpair: { await stores.unpair($0)?.description }
+            ) { action in
                 switch action {
                 case .back: router.pop()
-                // The page is about a machine that is leaving the list, so
-                // it goes with it.
-                case .revoke(let host):
-                    stores.revoke(host)
+                case .pair(let host): router.pairing = .code(host)
+                case .ignore(let host, let ignored):
+                    stores.ignore(host, ignored)
                     router.pop()
-                case .pairAgain(let host):
-                    router.pairing = .code(host)
                 case .subscribe: actions(.subscribe)
                 }
             }
@@ -758,7 +720,7 @@ private struct ChatPage: View {
             cardPlace: card?.placeAndDevice ?? "",
             branch: card?.branch,
             reach: host?.reach ?? row?.hostReach ?? .offline(.plain),
-            connecting: host?.group == .connecting,
+            connecting: host?.line == .connecting,
             descendants: Int(card?.descendants ?? 0),
             backgroundJobs: Int(card?.backgroundJobs ?? 0),
             closeHeld: card?.closeHeld ?? false,
@@ -984,10 +946,8 @@ private struct HostsTabRoot: View {
             switch action {
             case .open(let host): router.open(.host(host))
             case .pair(let host): router.pairing = .code(host)
-            case .newAgent: router.composing = true
-            // Revoking goes nowhere: the list it happens on is the list it
-            // changes, and the machine leaves it when the runtime says so.
-            case .revoke(let host): stores.revoke(host)
+            case .ignore(let host, let ignored): stores.ignore(host, ignored)
+            case .looking(let looking): stores.lookAtDevices(looking)
             case .openSystemSettings: openSystemSettings()
             case .subscribe: actions(.subscribe)
             case .lookOnNetwork: actions(.lookOnNetwork)
@@ -1269,9 +1229,7 @@ private struct PairConfirmationPage: View {
     /// discovery is what finds it.
     private var unreachable: Bool {
         invitation.needsAnAccount
-            && !stores.hosts.discovered.contains {
-                $0.id == invitation.host && !$0.addrs.isEmpty
-            }
+            && stores.hosts.known(invitation.host)?.addrs.isEmpty ?? true
             && stores.hosts.account?.binding != .signedIn
     }
 

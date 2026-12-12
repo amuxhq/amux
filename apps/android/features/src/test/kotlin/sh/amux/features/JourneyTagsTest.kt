@@ -26,7 +26,8 @@ import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.testsupport.DoorReading
-import sh.amux.uiview.HostGroup
+import sh.amux.fixtures.deviceFixture
+import sh.amux.uiview.DevicePlace
 import sh.amux.appvalues.HostView
 import sh.amux.appvalues.PendingPair
 import sh.amux.wire.Platform
@@ -286,21 +287,11 @@ class JourneyTagsTest {
 
     @Test
     fun pairingConfirmTagsStandInTheMergedTree() {
-        val desk = HostView(
+        val desk = deviceFixture(
             hostId = ByteKey(ByteArray(16) { 4 }),
-            link = 0uL,
             name = "desk",
-            local = false,
-            trusted = false,
-            candidate = true,
-            reach = Reach.Online(RouteKind.DIRECT),
-            group = HostGroup.LOCAL,
+            place = DevicePlace.READY,
             addrs = listOf("192.168.1.4:4433"),
-            relayOnly = false,
-            pairingOpen = true,
-            current = true,
-            providers = emptyList(),
-            platform = Platform.MACOS,
         )
         val pending = PendingPair(
             token = ByteKey(ByteArray(16) { 7 }),
@@ -337,21 +328,11 @@ class JourneyTagsTest {
 
     @Test
     fun pinTagsStandInTheMergedTree() {
-        val desk = HostView(
+        val desk = deviceFixture(
             hostId = ByteKey(ByteArray(16) { 4 }),
-            link = 0uL,
             name = "desk",
-            local = false,
-            trusted = false,
-            candidate = true,
-            reach = Reach.Online(RouteKind.DIRECT),
-            group = HostGroup.LOCAL,
+            place = DevicePlace.READY,
             addrs = listOf("192.168.1.4:4433"),
-            relayOnly = false,
-            pairingOpen = true,
-            current = true,
-            providers = emptyList(),
-            platform = Platform.MACOS,
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
@@ -365,7 +346,7 @@ class JourneyTagsTest {
         composeRule.onNodeWithTag(TestTags.PIN_SHEET).assertExists()
         composeRule.onNodeWithTag(TestTags.PAIR_CONFIRM_SHEET).assertDoesNotExist()
         assertEquals("418", value(TestTags.PIN_SHEET))
-        assertEquals("Pair with desk?", value(TestTags.PIN_TITLE))
+        assertEquals("Enter the code", value(TestTags.PIN_TITLE))
         assertEquals("Code", label(TestTags.PIN_CODE))
         assertEquals("418", value(TestTags.PIN_CODE))
         composeRule.onNodeWithTag(TestTags.PIN_EXPIRY).assertExists()

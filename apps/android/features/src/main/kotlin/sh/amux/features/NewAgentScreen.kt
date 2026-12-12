@@ -72,7 +72,6 @@ import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
 import sh.amux.design.backdrop
-import sh.amux.uiview.HostGroup
 import sh.amux.uiview.NewAgentPick
 import sh.amux.uiview.SettingsView
 import sh.amux.wire.AgentNameProblem
@@ -81,6 +80,8 @@ import sh.amux.words.ChatWords
 import sh.amux.words.EMPTY_DRAFT
 import sh.amux.words.PlaceNames
 import sh.amux.words.likelyFolders
+import sh.amux.words.DeviceWords
+import sh.amux.words.online
 
 /** Semantic test tags for [NewAgentScreen] and its picker / browser sheets. */
 object NewAgentTags {
@@ -159,6 +160,7 @@ enum class NewAgentOfferUi {
 @Immutable
 data class NewAgentScreenState(
     val hosts: List<HostView> = emptyList(),
+    val nowMs: Long = 0L,
     val selectedHostId: ByteKey? = null,
     /** The chosen agent's id; null while the host lists none. */
     val provider: String? = null,
@@ -219,7 +221,7 @@ data class NewAgentScreenState(
         get() {
             val hostId = selectedHostId ?: return false
             val host = hosts.firstOrNull { it.hostId == hostId }
-            if (host != null && !host.isOnline) return false
+            if (host != null && !host.online) return false
             return provider != null && directory.isNotEmpty() && nameProblem == null && !starting
         }
 }
@@ -658,6 +660,7 @@ fun NewAgentScreen(
                 ActiveNewAgentPicker.Host -> {
                     HostPickerSheetContent(
                         hosts = state.hosts,
+                        nowMs = state.nowMs,
                         selectedHostId = state.selectedHostId,
                         onSelect = { hostId ->
                             activePicker = null
@@ -1373,6 +1376,7 @@ private fun DirectorySection(
 @Composable
 private fun HostPickerSheetContent(
     hosts: List<HostView>,
+    nowMs: Long,
     selectedHostId: ByteKey?,
     onSelect: (ByteKey) -> Unit,
     onDismiss: () -> Unit,
@@ -1400,14 +1404,14 @@ private fun HostPickerSheetContent(
                 hosts.forEachIndexed { index, host ->
                     if (index > 0) AmuxHairline()
                     val selected = host.hostId == selectedHostId
-                    val subtitle = hostPickerSubtitle(host)
+                    val subtitle = DeviceWords.line(host, nowMs)
                     AmuxRadioRow(
                         title = host.name,
                         detail = subtitle,
                         selected = selected,
                         warn = false,
-                        enabled = host.isOnline,
-                        onClick = { if (host.isOnline) onSelect(host.hostId) },
+                        enabled = host.online,
+                        onClick = { if (host.online) onSelect(host.hostId) },
                         modifier = Modifier.testTag(NewAgentTags.hostOption(host.name)),
                     )
                 }
@@ -1498,23 +1502,6 @@ private fun PickerSheetHeader(
     onDismiss: () -> Unit,
 ) {
     AmuxSheetHeader(title = title, onClose = onDismiss)
-}
-
-@Composable
-private fun hostPickerSubtitle(host: HostView): String = when (host.group) {
-    HostGroup.AWAY -> stringResource(R.string.new_agent_host_away)
-    HostGroup.CONNECTING -> stringResource(R.string.new_agent_host_connecting)
-    HostGroup.OFFLINE -> stringResource(R.string.new_agent_host_offline)
-    HostGroup.THIS_DEVICE, HostGroup.LOCAL, HostGroup.DIRECT, HostGroup.SSH, HostGroup.RELAYED, HostGroup.ONLINE -> {
-        val route = when (host.group) {
-            HostGroup.LOCAL -> stringResource(R.string.new_agent_host_local)
-            HostGroup.DIRECT -> stringResource(R.string.new_agent_host_direct)
-            HostGroup.SSH -> stringResource(R.string.new_agent_host_ssh)
-            HostGroup.RELAYED -> stringResource(R.string.new_agent_host_relayed)
-            else -> null
-        }
-        listOfNotNull(host.platform?.label, route).joinToString(" · ")
-    }
 }
 
 /**

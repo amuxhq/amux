@@ -73,6 +73,8 @@ object TestTags {
     const val HOSTS_LIST: String = "hosts.list"
     const val HOSTS_SUBTITLE: String = "hosts.subtitle"
     const val HOSTS_EMPTY: String = "hosts.empty"
+    const val HOSTS_READY: String = "hosts.ready"
+    const val HOSTS_IGNORED: String = "hosts.ignored"
     const val HOSTS_SUBSCRIBE_CARD: String = "hosts.subscribe.card"
     const val HOSTS_SUBSCRIBE: String = "hosts.subscribe"
     const val HOST_REVOKE_BUTTON: String = "host.revoke"
@@ -134,15 +136,12 @@ object TestTags {
     /** An agent's row, on the Agents list and on the Settled page alike. */
     fun homeRow(agent: ByteKey): String = "home.row.${uuidText(agent)}"
     fun homeFilter(kind: String): String = "home.filter.$kind"
-    fun homeFound(host: ByteKey): String = "home.found.${uuidText(host)}"
-    fun homePair(host: ByteKey): String = "home.pair.${uuidText(host)}"
-    fun homeSubscribe(host: ByteKey): String = "home.subscribe.${uuidText(host)}"
 
     /** An account in the switcher sheet, by its email as in Settings. */
     fun accountRow(email: String): String = "account.$email"
 
     fun hostsRow(host: ByteKey): String = "hosts.row.${uuidText(host)}"
-    fun hostsFound(host: ByteKey): String = "hosts.found.${uuidText(host)}"
+    fun hostsRestore(host: ByteKey): String = "hosts.restore.${uuidText(host)}"
     fun hostsPair(host: ByteKey): String = "hosts.pair.${uuidText(host)}"
     fun hostsSubscribe(host: ByteKey): String = "hosts.subscribe.${uuidText(host)}"
 }

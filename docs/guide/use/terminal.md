@@ -421,6 +421,7 @@ Everything the app does is also a command. Name an agent by its name, by
 | `amux rm <agent>` | Delete an agent, its history and its subagents; `--discard-changes` also removes a worktree that goes with it when it has uncommitted changes |
 | `amux pair [target]` | Pair with another device, or open this one for pairing ([Add another device](../get-started/add-another-computer.md)) |
 | `amux devices` | List what you've paired, and devices you could pair |
+| `amux ignore <device>` | Stop being offered a device you don't want to pair; `--undo` offers it again |
 | `amux unpair <device>` | Unpair a device or phone |
 | `amux forward <device> <port>` | Reach a port on a paired device's `localhost` from this one; `--socks` runs a proxy for a browser instead ([Previews](previews.md#from-the-terminal)) |
 | `amux tunnel <device> <port>` | Join this terminal to a port on a paired device's `localhost`, for ssh's `ProxyCommand` |

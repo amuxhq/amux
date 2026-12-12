@@ -21,20 +21,15 @@ internal fun presentPairing(stores: StoreBundle, router: Router, host: HostId) {
     router.presentPairing(PairingModal.Code(host))
 }
 
-/** Closes the pairing sheet, declining the window it was raised for and abandoning any pair underway. */
+/** Closes the pairing sheet, abandoning any pair underway. */
 internal fun dismissPairing(stores: StoreBundle, router: Router) {
-    val current = router.snapshot.pairing
-    if (current is PairingModal.Code) {
-        stores.hosts.declineWindow(current.host)
-    }
     stores.cancelPairing()
     router.dismissPairing()
 }
 
 /**
- * Pairing over every screen: the sheet itself, raising it on its own when a
- * nearby computer opens a pairing window, starting a pairing link once the
- * account it needs is signed in, and closing it once the computer trusts
+ * Pairing over every screen: the sheet itself, starting a pairing link once
+ * the account it needs is signed in, and closing it once the computer trusts
  * this phone.
  */
 @Composable
@@ -49,35 +44,15 @@ internal fun PairingHost(
 ) {
     val pairingState by stores.pairing.state.collectAsState()
     val profileReady by stores.profileReady.collectAsState()
-    val windowToOffer by stores.hosts.state.collectPart { it.windowToOffer?.id }
-    val discovered by stores.hosts.state.collectPart { it.discovered }
-    val fleetEmpty by stores.fleet.state.collectPart {
-        it.loaded && it.rows.isEmpty() && it.filter == FleetFilter(words = "", only = null)
-    }
+    val found by stores.hosts.state.collectPart { it.ready + it.ignored }
     var startedLinkKey by remember(stores) { mutableStateOf<String?>(null) }
-
-    // Open pairing on its own when a nearby computer advertises an open
-    // pairing window and the user is looking at an empty Agents screen or
-    // the Computers root tab.
-    val windowCandidate: HostId? = when {
-        reportOpen ||
-            routerState.pairing != null ||
-            routerState.accountSheetOpen ||
-            routerState.topRoute != null -> null
-        routerState.tab == Tab.Hosts || fleetEmpty -> windowToOffer
-        else -> null
-    }
-    LaunchedEffect(windowCandidate) {
-        val candidateId = windowCandidate ?: return@LaunchedEffect
-        presentPairing(stores, router, candidateId)
-    }
 
     // When a link pairing modal opens and the account is ready (or direct/discovered
     // addresses exist), begin authenticating the invitation once a live profile is attached.
     val activePairingModal = routerState.pairing
-    val linkNeedsAccount = remember(activePairingModal, discovered) {
+    val linkNeedsAccount = remember(activePairingModal, found) {
         activePairingModal is PairingModal.Link &&
-            HostsMappers.invitationNeedsAccount(activePairingModal.invitation, discovered)
+            HostsMappers.invitationNeedsAccount(activePairingModal.invitation, found)
     }
     LaunchedEffect(activePairingModal, signedIn, stores, profileReady, linkNeedsAccount) {
         when (activePairingModal) {
@@ -120,7 +95,7 @@ internal fun PairingHost(
         signedIn = signedIn,
         signingIn = signingIn,
         nowMs = stores.pairing.nowMs,
-        discovered = discovered,
+        found = found,
     )
     PairingModalSheet(
         state = sheetState,

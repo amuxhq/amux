@@ -180,17 +180,13 @@ public final class LocalDiscovery {
         let host: HostId
         let name: String
         let scope: String
+        let os: String
     }
 
     private struct Tracked {
         let claim: Claim
         let routes: [NWEndpoint]
         let attempt: Int
-        /// Whether its record says a pairing window is open on it. Kept
-        /// apart from the claim: a window opening or closing is the same
-        /// machine at the same address, so it is handed over without
-        /// resolving the machine again.
-        var pairing: Bool
         var next = 0
         var abandon: (@MainActor () -> Void)?
     }
@@ -218,23 +214,16 @@ public final class LocalDiscovery {
                   only?.contains(claimed.host) ?? true,
                   let name = claimed.name ?? Self.serviceName(of: sighting.endpoint)
             else { continue }
-            let claim = Claim(host: claimed.host, name: name, scope: claimed.scope)
+            let claim = Claim(host: claimed.host, name: name, scope: claimed.scope, os: claimed.os)
             if let current = tracked[sighting.endpoint],
-               current.claim == claim, current.routes == sighting.routes {
-                tracked[sighting.endpoint]?.pairing = claimed.pairing
-                found[sighting.endpoint]?.pairingOpen = claimed.pairing
-                continue
-            }
+               current.claim == claim, current.routes == sighting.routes { continue }
             tracked[sighting.endpoint]?.abandon?()
             if found[sighting.endpoint]?.hostId != claim.host.bytes {
                 found.removeValue(forKey: sighting.endpoint)
-            } else {
-                found[sighting.endpoint]?.pairingOpen = claimed.pairing
             }
             attempts += 1
             tracked[sighting.endpoint] = Tracked(
-                claim: claim, routes: sighting.routes, attempt: attempts,
-                pairing: claimed.pairing)
+                claim: claim, routes: sighting.routes, attempt: attempts)
             tryNextRoute(of: sighting.endpoint)
         }
         handOver(Array(found.values))
@@ -272,7 +261,7 @@ public final class LocalDiscovery {
             self.tracked[endpoint]?.abandon = nil
             self.found[endpoint] = Found(
                 hostId: entry.claim.host.bytes, name: entry.claim.name,
-                addrs: [address], scope: entry.claim.scope, pairingOpen: entry.pairing)
+                addrs: [address], scope: entry.claim.scope, os: entry.claim.os)
             self.handOver(Array(self.found.values))
         }
         if tracked[endpoint]?.attempt == attempt, tracked[endpoint]?.next == entry.next {
@@ -367,15 +356,13 @@ public final class LocalDiscovery {
     /// responder that meets a second "desk" on the network renames this
     /// instance "desk (2)", which is not what the machine is called.
     ///
-    /// `pair=1` says a pairing window is open on the machine, so a code
-    /// typed now can work; without it the person is told to open amux there
-    /// rather than handed a keypad that can only fail.
+    /// `os` is the system it runs, for the row it is listed on.
     nonisolated static func claim(
         from record: NWTXTRecord
-    ) -> (host: HostId, scope: String, name: String?, pairing: Bool)? {
+    ) -> (host: HostId, scope: String, name: String?, os: String)? {
         guard let hid = record["hid"], let host = HostId(hid) else { return nil }
         let name = record["name"].flatMap { $0.isEmpty ? nil : $0 }
-        return (host, record["scope"] ?? "", name, record["pair"] == "1")
+        return (host, record["scope"] ?? "", name, record["os"] ?? "")
     }
 
     /// The instance name a Bonjour endpoint carries: the machine's own,

@@ -8,10 +8,7 @@ import sh.amux.uiview.FleetSection
 import sh.amux.appvalues.HostView
 import sh.amux.appvalues.PendingPair
 import sh.amux.wire.ByteKey
-import sh.amux.wire.Platform
-import sh.amux.uiview.Reach
 import sh.amux.appvalues.RelayLink
-import sh.amux.wire.RouteKind
 import sh.amux.uiview.SectionKind
 import sh.amux.uiview.UsageView
 import sh.amux.words.atWork
@@ -22,25 +19,6 @@ enum class HomeScope {
     Fleet,
     Closed,
 }
-
-val HostView.isOnline: Boolean
-    get() = reach is Reach.Online
-
-val HostView.hasOpenWindow: Boolean
-    get() = candidate && pairingOpen && addrs.isNotEmpty()
-
-val HostView.hasClosedWindow: Boolean
-    get() = candidate && !pairingOpen && addrs.isNotEmpty()
-
-val Platform.label: String?
-    get() = when (this) {
-        Platform.MACOS -> "macOS"
-        Platform.LINUX -> "Linux"
-        Platform.WINDOWS -> "Windows"
-        Platform.IOS -> "iOS"
-        Platform.ANDROID -> "Android"
-        Platform.UNSPECIFIED -> null
-    }
 
 /** One account entry rendered in the top-bar avatar and account switcher sheet. */
 @Immutable
@@ -78,7 +56,9 @@ data class AgentsHomeState(
     val needYou: Int = 0,
     val working: Int = 0,
     val machines: List<HostView> = emptyList(),
-    val discoveredHosts: List<HostView> = emptyList(),
+    /** Devices ready to pair, offered here only while nothing is paired. */
+    val readyHosts: List<HostView> = emptyList(),
+    val nowMs: Long = 0L,
     val filter: FleetFilter = FleetFilter(words = "", only = null),
     val orderedAtMs: Long = 0L,
     val accounts: List<AccountUi> = emptyList(),
@@ -177,11 +157,10 @@ sealed interface HomeAction {
 @Immutable
 data class HostsTabState(
     val hosts: List<HostView> = emptyList(),
-    val discovered: List<HostView> = emptyList(),
+    val ready: List<HostView> = emptyList(),
+    val ignored: List<HostView> = emptyList(),
     val accountPro: Boolean? = null,
     val awayHostName: String? = null,
-    val foundButUnreachableIds: Set<ByteKey> = emptySet(),
-    val wentOfflineAtMs: Map<ByteKey, Long> = emptyMap(),
     val nowMs: Long = 0L,
 )
 
@@ -189,6 +168,8 @@ data class HostsTabState(
 sealed interface HostsAction {
     data class Open(val hostId: ByteKey) : HostsAction
     data class Pair(val hostId: ByteKey) : HostsAction
+    /** Keep a device nobody paired out of what is offered, or offer it again. */
+    data class Ignore(val hostId: ByteKey, val ignored: Boolean) : HostsAction
     data object Subscribe : HostsAction
 }
 

@@ -394,17 +394,18 @@ fn reviewed(chat: &Value, comment: &str) -> Result<(Value, String), String> {
 
 // --- acts ----------------------------------------------------------------
 
-/// The phone's browser finds `host`; once `amux pair` opens its pairing
-/// window the phone offers the keypad by itself, the PIN it printed is typed
-/// there and the machine it names is trusted.
+/// The phone's browser finds `host` and lists it as ready to pair; its Pair
+/// raises the keypad, the PIN `amux pair` printed there is typed and the
+/// machine it names is trusted.
 pub(super) fn pair_by_code<D: Driver>(journey: &mut D, host: &str) -> Result<(), String> {
     let host_id = journey.host_id(host);
     journey.tab(Tab::Devices)?;
-    journey.found(host, false)?;
-    journey.wait_for(&[&format!("hosts.found.{host_id}")])?;
+    journey.found(host)?;
+    let pair = format!("hosts.pair.{host_id}");
+    journey.wait_for(&[&pair])?;
     let mut pairing = journey.amux(host, &["pair"])?;
     let pin = printed_pin(&mut pairing)?;
-    journey.found(host, true)?;
+    journey.tap(&pair)?;
     journey.wait_for(&["pin.code"])?;
     journey.type_text("pin.code", &pin)?;
     journey.wait_for(&["pair-confirm.trust"])?;
@@ -593,19 +594,18 @@ fn reach_host<D: Driver>(journey: &mut D) -> Proved {
     }
     proved.extend(journey.self_checks()?);
 
-    // Unpaired: the phone's own browser finds the desk, and with no pairing
-    // window open there the fleet says where pairing starts.
-    journey.found("desk", false)?;
-    let found = format!("home.found.{desk}");
-    journey.wait_for(&[&found])?;
+    // Unpaired: the phone's own browser finds the desk, and a phone paired
+    // with nothing lists it on home, ready to pair.
+    journey.found("desk")?;
+    let pair = format!("hosts.pair.{desk}");
+    journey.wait_for(&[&pair])?;
     journey.screen("found-not-paired", &[])?;
 
-    // `amux pair` opens the desk's pairing window and the phone offers the
-    // keypad by itself. Six digits the desk printed, typed there, reach the
-    // desk's own name and key before anything is trusted.
+    // Pair raises the keypad. Six digits the desk printed, typed there,
+    // reach the desk's own name and key before anything is trusted.
     let mut pairing = journey.amux("desk", &["pair"])?;
     let pin = printed_pin(&mut pairing)?;
-    journey.found("desk", true)?;
+    journey.tap(&pair)?;
     journey.wait(
         |drawn| drawn.has("pin.code") && drawn.value("pin.title") == "Pair with desk?",
         "the keypad raised for the desk",
@@ -2877,7 +2877,7 @@ fn apart(drawn: &Drawn, names: &[&str]) -> Result<(), String> {
 
 fn local_network(journey: &mut PhoneJourney) -> Proved {
     let desk = journey.host_id("desk");
-    let offer = format!("hosts.found.{desk}");
+    let offer = format!("hosts.pair.{desk}");
     // Refused, the system's browser finds nothing, which the launch stands
     // in for by letting it report no machine.
     journey.launch(Launch {

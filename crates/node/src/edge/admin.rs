@@ -584,6 +584,21 @@ impl Edge {
         Ok(peer_entry_to_wire(host, &removed))
     }
 
+    /// Keeps a device this profile is not paired with out of what its
+    /// device list offers, or offers it again.
+    pub async fn set_ignored(&self, host_id: &[u8], ignored: bool) -> Result<(), Status> {
+        let host = daemon_core::HostId(*host_from_bytes("host_id", host_id)?.as_bytes());
+        self.ask(ClientRequest::SetIgnored { host, ignored })
+            .await?;
+        Ok(())
+    }
+
+    /// The person looked at the device list: nothing on it is new now.
+    pub async fn devices_seen(&self) -> Result<(), Status> {
+        self.ask(ClientRequest::DevicesSeen).await?;
+        Ok(())
+    }
+
     /// Binds the profile to an account, or signs a bound profile back in,
     /// and starts its cloud link.
     pub(crate) async fn bind_account(&self, record: AccountRecord) -> std::io::Result<()> {

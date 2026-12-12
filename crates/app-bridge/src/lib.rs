@@ -38,10 +38,10 @@ use app_values::{
     BridgeError, ChatDelta, ChatMoved, Draft, FleetDelta, FleetMoved, Found, InstallOptions,
     Installed, Lifecycle, MachineSettings, NewAgent, OnboardingAnswer, OnboardingMoved,
     OnboardingState, PairingMoved, PairingStatusView, PairingWindowView, PurchaseSource,
-    ReviewChange, ReviewChoice, ReviewOutcome, SettingsChange, SignInAnswer, SignInCodeView,
-    SignInOfferOutcome, SignInOfferView, SignInOffersMoved, Stepped, TerminalCaptureOf,
-    TerminalCopyOf, TerminalCursorRoom, TerminalHistoryLine, TerminalKeyPress, TerminalOutcome,
-    TerminalPoint, TerminalRowKey, TerminalSelection, UpdateCheck,
+    ReviewChange, ReviewChoice, ReviewOutcome, Roster, SettingsChange, SignInAnswer,
+    SignInCodeView, SignInOfferOutcome, SignInOfferView, SignInOffersMoved, Stepped,
+    TerminalCaptureOf, TerminalCopyOf, TerminalCursorRoom, TerminalHistoryLine, TerminalKeyPress,
+    TerminalOutcome, TerminalPoint, TerminalRowKey, TerminalSelection, UpdateCheck,
 };
 pub use client::Surface;
 use node::SourcePolicy;
@@ -1501,6 +1501,17 @@ impl AmuxProfile {
         guard.as_ref().map(f)
     }
 
+    /// An act on the profile's administration.
+    fn admin_act<F: Future<Output = ActResult> + Send + 'static>(
+        &self,
+        act: impl FnOnce(client::Admin) -> F,
+    ) -> u64 {
+        match self.with_inner(|inner| inner.app.client().admin()) {
+            Some(admin) => self.start_act(act(admin)),
+            None => 0,
+        }
+    }
+
     fn start_act<F>(&self, act: F) -> u64
     where
         F: Future<Output = ActResult> + Send + 'static,
@@ -1805,28 +1816,34 @@ impl AmuxProfile {
         self.start_act(async move { unit_result(admin.cancel_pairing().await) })
     }
 
+    // The devices. Each call is the profile's own administration, which the
+    // daemon serves the same whether this app hosts it or attached to one.
+
     pub fn unpair(&self, host_id: ByteKey) -> u64 {
-        let Some((embedded, id)) =
-            self.with_inner(|inner| (inner.shared.embedded().cloned(), inner.profile))
-        else {
-            return 0;
-        };
-        let Some(embedded) = embedded else {
-            return self.start_act(async { ActResult::Err(ATTACHED.into()) });
-        };
-        self.start_act(async move { unit_result(embedded.unpair(id, &host_id).await) })
+        self.admin_act(|admin| async move { unit_result(admin.unpair(host_id.0).await.map(drop)) })
+    }
+
+    /// Keeps a device nobody paired out of what is offered, or offers it
+    /// again.
+    pub fn set_ignored(&self, host_id: ByteKey, ignored: bool) -> u64 {
+        self.admin_act(move |admin| async move {
+            unit_result(admin.set_ignored(host_id.0, ignored).await)
+        })
+    }
+
+    /// The person looked at the device list: nothing on it is new now.
+    pub fn devices_seen(&self) -> u64 {
+        self.admin_act(|admin| async move { unit_result(admin.devices_seen().await) })
     }
 
     pub fn roster(&self) -> u64 {
-        let Some((embedded, id)) =
-            self.with_inner(|inner| (inner.shared.embedded().cloned(), inner.profile))
-        else {
-            return 0;
-        };
-        let Some(embedded) = embedded else {
-            return self.start_act(async { ActResult::Err(ATTACHED.into()) });
-        };
-        self.start_act(async move { map_result(embedded.roster(id), ActResult::Roster) })
+        self.admin_act(|admin| async move {
+            let roster = async {
+                let identity = admin.get_device_identity().await?;
+                Ok::<_, client::RpcError>(Roster::new(&identity, admin.list_peers().await?))
+            };
+            map_result(roster.await, ActResult::Roster)
+        })
     }
 
     /// Starts an agent and answers the key it is made under: its chat opens

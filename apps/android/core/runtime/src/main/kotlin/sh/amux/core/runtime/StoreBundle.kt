@@ -157,10 +157,6 @@ class StoreBundle(
                 profile?.dialling(hosts.map { it.bytes })
             }
 
-            override fun unpair(host: HostId) {
-                revoke(host)
-            }
-
             override fun offerSignIn(host: HostView) {
                 offerAccount(host)
             }
@@ -243,12 +239,13 @@ class StoreBundle(
         if (shouldShowHosts) {
             hostsShown = true
             hosts.show(hostViews)
+            sawDevices()
             usage.read()
             if (hosts.snapshot.hosts.isNotEmpty()) {
                 trusts?.invoke()
             }
         }
-        saw?.invoke(fleet.snapshot.machines.count { it.trusted }, fleet.snapshot.needYou)
+        saw?.invoke(fleet.snapshot.machines.size, fleet.snapshot.needYou)
         _applied.value += 1
         keepSessions()
         if (shouldShowHosts && hosts.snapshot.rosterBehind) {
@@ -470,7 +467,7 @@ class StoreBundle(
     fun pairDigits(typed: String): Boolean {
         pairing.enter(typed)
         val request = pairing.snapshot.request ?: return false
-        beginPair(request, relayOnly = pairing.snapshot.machine?.relayOnly ?: true)
+        beginPair(request, relayOnly = pairing.snapshot.machine?.addrs?.isEmpty() ?: true)
         return true
     }
 
@@ -575,12 +572,36 @@ class StoreBundle(
         }
     }
 
-    fun revoke(host: HostId) {
+    // --- The device list -----------------------------------------------------
+
+    /**
+     * Stops trusting a device. Its row leaves the list when the profile says
+     * so; what went wrong comes back to be said, since a person who unpairs a
+     * lost phone has to know whether it worked.
+     */
+    suspend fun unpair(host: HostId): Result<Unit> {
+        val activeProfile = profile ?: return Result.failure(RuntimeFailure("nothing is running"))
+        val outcome = activeProfile.unpair(hostId = host.bytes)
+        refreshRoster()
+        return outcome
+    }
+
+    /** Keeps a device nobody paired out of what is offered, or offers it again. */
+    fun ignore(host: HostId, ignored: Boolean = true) {
         val activeProfile = profile ?: return
-        scope.launch {
-            activeProfile.unpair(hostId = host.bytes)
-            refreshRoster()
-        }
+        scope.launch { activeProfile.setIgnored(hostId = host.bytes, ignored = ignored) }
+    }
+
+    /** The list came in front of somebody, or left: while it is, nothing on it is new. */
+    fun lookAtDevices(looking: Boolean) {
+        hosts.look(looking)
+        sawDevices()
+    }
+
+    private fun sawDevices() {
+        val activeProfile = profile ?: return
+        if (!hosts.looking || !hosts.snapshot.anyNew) return
+        scope.launch { activeProfile.devicesSeen() }
     }
 
     // --- Agents ------------------------------------------------------------

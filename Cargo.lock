@@ -136,6 +136,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "jiff",
  "journal",
  "libc",
  "log-file",
@@ -291,7 +292,6 @@ dependencies = [
  "patience",
  "provider-fakes",
  "settings",
- "sha2",
  "tempfile",
  "thiserror 2.0.20",
  "tokio",
@@ -337,6 +337,7 @@ name = "app-values"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "sha2",
  "thiserror 2.0.20",
  "ui-state",
  "ui-view",

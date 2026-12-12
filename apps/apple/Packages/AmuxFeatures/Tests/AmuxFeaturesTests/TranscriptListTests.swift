@@ -287,6 +287,117 @@ final class TranscriptListTests: XCTestCase {
         XCTAssertEqual(top("m29") ?? .nan, aboveTop, accuracy: 0.5, "closing moved the row above")
     }
 
+    /// A row's headline is one VoiceOver element, and what the row shows
+    /// under it is read as elements of its own, in order. A row read as one
+    /// element whole says its headline and never its plan, its output or
+    /// its answers.
+    func testVoiceOverReadsWhatARowShowsUnderItsHeadline() throws {
+        let plan = kind("plan", .ask(.plan(
+            title: "Move the journal", body: Markdown(words: "Copy it to the new store."),
+            verdict: .open, mode: "", modeName: "", note: nil, writing: false)))
+        XCTAssertEqual(try read(plan), [
+            "Plan proposed, Move the journal", "Move the journal\nCopy it to the new store.",
+        ])
+
+        let command = kind("cmd", .command(
+            command: "just fast", description: "", state: .succeeded, exitCode: 0, outputTrimmed: false,
+            outputTail: ["48 passed", "0 failed"], outputLines: 2, durationMs: nil))
+        XCTAssertEqual(try read(command), ["Ran, just fast"], "a folded row says more than it shows")
+        XCTAssertEqual(try read(command, opened: true), ["Ran, just fast", "48 passed\n0 failed"])
+
+        let question = QuestionView(
+            header: "Palette", question: "Which palette?", multiSelect: false, options: [], allowOther: true,
+            secret: false)
+        let replied = kind("q", .ask(.questions(
+            questions: [question], answers: [], skipped: 0, reply: "Show me both first.", resolution: .replied)))
+        XCTAssertEqual(try read(replied), ["Replied instead", "Replied: Show me both first."])
+    }
+
+    /// A prompt is read with what stands under it: how far it has got while
+    /// it is on its way, and why its turn ended where nothing came after it.
+    func testVoiceOverReadsWhatStandsUnderAPrompt() throws {
+        var prompt = kind("p", .prompt(text: [.text(Markdown(words: "Deploy it."))], steered: true))
+        XCTAssertEqual(try read(prompt), ["Deploy it., steered"])
+
+        prompt.kind = .prompt(text: [.text(Markdown(words: "Deploy it."))], steered: false)
+        prompt.closing = TurnClosing(words: "Claude exited", failed: true)
+        XCTAssertEqual(try read(prompt), ["Deploy it.", "Claude exited"])
+
+        let landing = FeedLanding(id: "chat.landing", text: [.text(Markdown(words: "Deploy it."))], state: "May not have arrived")
+        let list = drawn([], landings: [landing])
+        XCTAssertEqual(try read(list), ["Deploy it., May not have arrived"])
+    }
+
+    /// Steps in a run stand 30 points apart, under the 44 a thumb needs, so
+    /// each answers in the gaps around it: a touch between two goes to the
+    /// nearer one, and one on words that can be selected stays with them.
+    func testATouchInTheGapBetweenStepsGoesToTheNearerOne() throws {
+        let steps = ["a", "b"].map { id in
+            kind(id, .command(
+                command: id, description: "", state: .succeeded, exitCode: 0, outputTrimmed: false,
+                outputTail: ["out"], outputLines: 1, durationMs: nil))
+        }
+        let list = drawn([row("said", 0)] + steps)
+        let view = list.view
+        let lines = try steps.indices.map { index in
+            try XCTUnwrap((view.cellForItem(at: IndexPath(item: index + 1, section: 0)) as? IOSFeedCell)?.headlines.first)
+        }
+        let (first, second) = (
+            lines[0].convert(lines[0].bounds, to: view), lines[1].convert(lines[1].bounds, to: view))
+        XCTAssertLessThan(first.height, 44, "the step is drawn tall enough that nothing here is tried")
+        for line in lines { XCTAssertGreaterThanOrEqual(line.target.height, 44) }
+
+        let gap = (first.maxY + second.minY) / 2
+        func hit(_ y: CGFloat) -> UIView? { view.hitTest(CGPoint(x: 200, y: y), with: nil) }
+        XCTAssertIdentical(hit(first.midY), lines[0])
+        XCTAssertIdentical(hit(gap - 2), lines[0])
+        XCTAssertIdentical(hit(gap + 2), lines[1])
+        XCTAssertIdentical(hit(second.maxY + 8), lines[1])
+
+        let said = try XCTUnwrap(view.cellForItem(at: IndexPath(item: 0, section: 0)))
+        let words = said.convert(said.bounds, to: view)
+        XCTAssertFalse(hit(words.minY + 4) is IOSRowHeadline, "a touch on a message presses the step under it")
+    }
+
+    private func kind(_ id: String, _ kind: RowKind) -> Row {
+        var made = step(id, 1)
+        made.kind = kind
+        return made
+    }
+
+    private func drawn(_ rows: [Row], opened: Bool = false, landings: [FeedLanding] = []) -> FeedCoordinator {
+        let model = ChatModel(source: StubChat(rows: rows, hasOlder: false))
+        if opened { for row in rows { model.toggle(row.id) } }
+        let list = FeedCoordinator(model: model, environment: environment(), reported: ReportedElements())
+        list.view.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        list.update(
+            items: model.ids.map { .row($0) } + landings.map { .landing($0.id) }, notices: [],
+            landings: landings, environment: environment(),
+            revision: model.revision, toNewest: model.toNewest, insets: EdgeInsets())
+        list.view.layoutIfNeeded()
+        return list
+    }
+
+    /// What VoiceOver stops at in the one row drawn, in order, as it walks:
+    /// into containers, and never into an element.
+    private func read(_ row: Row, opened: Bool = false) throws -> [String] {
+        try read(drawn([row], opened: opened))
+    }
+
+    private func read(_ list: FeedCoordinator) throws -> [String] {
+        func walk(_ node: NSObject) -> [String] {
+            if let view = node as? UIView, view.isHidden || view.accessibilityElementsHidden { return [] }
+            // The system makes elements of words once something reads the
+            // screen, which nothing does here.
+            if let text = node as? UITextView { return [text.text] }
+            if let words = node as? UILabel { return [words.text ?? ""] }
+            if node.isAccessibilityElement { return [node.accessibilityLabel ?? ""] }
+            let children = node.accessibilityElements as? [NSObject] ?? (node as? UIView)?.subviews ?? []
+            return children.flatMap(walk)
+        }
+        return walk(try XCTUnwrap(list.view.cellForItem(at: IndexPath(item: 0, section: 0))))
+    }
+
     func testNewClosingWordsUnderAnAnswerMeasureItAgain() {
         // A chat read again whole can give a finished turn other closing
         // words, which its answer carries and draws under it. The answer's

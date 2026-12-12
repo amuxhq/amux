@@ -302,6 +302,9 @@ class IOSFeedCell: UICollectionViewCell {
 
     func layoutBody(width: CGFloat) {}
 
+    /// The lines in this cell a press acts on.
+    var headlines: [IOSRowHeadline] { [] }
+
     /// Collects `IdentifiedElement` entries for the driving door when
     /// `environment.reportsElements` is true (zero cost when false).
     func collectReportedElements(prefix: String?, includeGeometry: Bool, into out: inout [IdentifiedElement]) {}
@@ -1924,20 +1927,50 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
 
 // MARK: - 2. IOSFoldLineCell (TurnLine & EarlierWork)
 
+/// The line a row is named and pressed by. VoiceOver reads it as one element
+/// and nothing drawn inside it apart, so it holds only what its label says;
+/// what the row opens to stands beside it, an element of its own.
 @MainActor
-private final class IOSAccessibleTapView: UIControl {
-    var onActivate: (() -> Void)?
+final class IOSRowHeadline: UIControl {
+    /// What pressing the line does; nil for a line that only reads.
+    var onActivate: (() -> Void)? {
+        didSet { isUserInteractionEnabled = onActivate != nil }
+    }
+    /// What a touch does where that depends on the place it began, in this
+    /// view's coordinates; `onActivate` where nil.
+    var onTouch: ((CGPoint) -> Void)?
+    private var began = CGPoint.zero
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        addTarget(self, action: #selector(handleTap), for: .touchUpInside)
+        isAccessibilityElement = true
+        isUserInteractionEnabled = false
+        addTarget(self, action: #selector(touched), for: .touchUpInside)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
-    @objc private func handleTap() {
-        onActivate?()
+    /// Where a thumb reaches the line. One drawn under 44 points tall reaches
+    /// into the gaps around it, which leaves the chat drawn as close as it is
+    /// (see `FeedView.hitTest`).
+    var target: CGRect {
+        guard onActivate != nil else { return bounds }
+        return bounds.insetBy(dx: 0, dy: -max(0, (44 - bounds.height) / 2))
+    }
+
+    override var accessibilityFrame: CGRect {
+        get { UIAccessibility.convertToScreenCoordinates(target, in: self) }
+        set {}
+    }
+
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        began = touch.location(in: self)
+        return super.beginTracking(touch, with: event)
+    }
+
+    @objc private func touched() {
+        if let onTouch { onTouch(began) } else { onActivate?() }
     }
 
     override func accessibilityActivate() -> Bool {
@@ -1950,7 +1983,7 @@ private final class IOSAccessibleTapView: UIControl {
 @MainActor
 final class IOSFoldLineCell: IOSFeedCell {
     override var cellKind: IOSFeedCellKind { .foldLine }
-    private let buttonArea = IOSAccessibleTapView()
+    private let buttonArea = IOSRowHeadline()
     private let wordsLabel = UILabel()
     private let chevronView = UIImageView()
     private let stateLabel = UILabel()
@@ -2071,7 +2104,6 @@ final class IOSFoldLineCell: IOSFeedCell {
             closingView?.isHidden = true
         }
 
-        buttonArea.isAccessibilityElement = true
         buttonArea.accessibilityIdentifier = identifier
         buttonArea.accessibilityLabel = reportedLabel
         buttonArea.accessibilityValue = opens ? value : nil
@@ -2167,6 +2199,8 @@ final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
         bubble.addSubview(message)
         captionLabel.numberOfLines = 1
         captionLabel.textAlignment = .right
+        // The bubble says it.
+        captionLabel.accessibilityElementsHidden = true
         bodyView.addSubview(bubble)
         bodyView.addSubview(captionLabel)
     }
@@ -2239,11 +2273,12 @@ final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
             closingView?.isHidden = true
         }
 
-        bodyView.isAccessibilityElement = true
-        bodyView.accessibilityIdentifier = reportedIdentifier
-        bodyView.accessibilityLabel = steered
-            ? "\(ChatWords.spoken(of: segments)), \(String(localized: "steered"))"
-            : ChatWords.spoken(of: segments)
+        // The bubble is the element, with its caption: the turn's closing
+        // words under it are read beside it.
+        bubble.isAccessibilityElement = true
+        bubble.accessibilityIdentifier = reportedIdentifier
+        bubble.accessibilityLabel = [ChatWords.spoken(of: segments), captionLabel.text]
+            .compactMap { $0 }.joined(separator: ", ")
         // The message is read as one: what in it opens, or opens out, is
         // offered as its actions.
         var actions: [UIAccessibilityCustomAction] = []
@@ -2263,7 +2298,7 @@ final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
                 return true
             })
         }
-        bodyView.accessibilityCustomActions = actions
+        bubble.accessibilityCustomActions = actions
         setNeedsLayout()
     }
 
@@ -2716,10 +2751,13 @@ private struct IOSGridLineSpec {
     var still = false
 }
 
-/// One native UIKit grid line: SF Symbol glyph + vertical rail + `RowLine` header +
-/// optional note/quote/tail/detail/below view, with 44pt+ tap target when expandable.
+/// One native UIKit grid line: its headline (glyph, `RowLine` header, note and
+/// quote) on the vertical rail, and under it what the row opens to: a
+/// command's tail, a detail, or a view of the row's own. The headline is the
+/// button and what names the row; the rest is read, and pressed, on its own.
 @MainActor
-private final class IOSGridLineView: UIControl {
+private final class IOSGridLineView: UIView {
+    let headline = IOSRowHeadline()
     private let railView = UIView()
     private let glyphView = UIImageView()
     private let verbLabel = UILabel()
@@ -2744,9 +2782,6 @@ private final class IOSGridLineView: UIControl {
     private var idealVerbW: CGFloat = 0
     private var idealSubjectW: CGFloat = 0
     private var idealMetaW: CGFloat = 0
-    private var headerTapBottom: CGFloat = 0
-    /// The touch under way began on the file's name.
-    private var onFile = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -2759,12 +2794,8 @@ private final class IOSGridLineView: UIControl {
         metaLabel.numberOfLines = 1
         metaLabel.lineBreakMode = .byTruncatingTail
         addSubview(railView)
-        addSubview(glyphView)
-        addSubview(verbLabel)
-        addSubview(subjectLabel)
-        addSubview(metaLabel)
-        addSubview(chevronView)
-        addTarget(self, action: #selector(tapped), for: .touchUpInside)
+        addSubview(headline)
+        for part in [glyphView, verbLabel, subjectLabel, metaLabel, chevronView] { headline.addSubview(part) }
     }
 
     @available(*, unavailable)
@@ -2818,7 +2849,7 @@ private final class IOSGridLineView: UIControl {
         if spec.live != nil || spec.working {
             let dot = workingDot ?? {
                 let made = IOSWorkingDotView()
-                addSubview(made)
+                headline.addSubview(made)
                 workingDot = made
                 return made
             }()
@@ -2874,7 +2905,7 @@ private final class IOSGridLineView: UIControl {
         if let note = spec.note {
             let lbl = noteLabel ?? {
                 let l = makeUILabel(font: theme.monoSmallFont, color: theme.inkFaintColor, lines: 1)
-                addSubview(l)
+                headline.addSubview(l)
                 noteLabel = l
                 return l
             }()
@@ -2887,7 +2918,7 @@ private final class IOSGridLineView: UIControl {
         if let quote = spec.quote {
             let lbl = quoteLabel ?? {
                 let l = makeUILabel(font: theme.detailFont, color: theme.inkMutedColor, lines: 2)
-                addSubview(l)
+                headline.addSubview(l)
                 quoteLabel = l
                 return l
             }()
@@ -2981,17 +3012,22 @@ private final class IOSGridLineView: UIControl {
             }
         }
 
-        isAccessibilityElement = true
-        accessibilityIdentifier = "chat.row.\(spec.kind)"
-        accessibilityLabel = [spec.verb, spec.subject, spec.spokenNote ?? "", spec.meta.string, spec.quote ?? ""]
+        headline.onActivate = spec.opens ? { [weak self] in self?.spec?.toggle?() }
+            : spec.file != nil ? { [weak self] in self?.openFile() } : nil
+        headline.onTouch = spec.opens && spec.file != nil ? { [weak self] at in self?.touched(at: at) } : nil
+        headline.accessibilityIdentifier = "chat.row.\(spec.kind)"
+        headline.accessibilityLabel = [spec.verb, spec.subject, spec.spokenNote ?? "", spec.meta.string, spec.quote ?? ""]
             .filter { !$0.isEmpty }.joined(separator: ", ")
-        accessibilityValue = spec.value ?? (spec.opens ? (spec.open ? "open" : "folded") : nil)
-        accessibilityTraits = spec.opens || spec.file != nil ? .button : .staticText
-        accessibilityCustomActions = spec.opens && spec.file != nil
+        headline.accessibilityValue = spec.value ?? (spec.opens ? (spec.open ? "open" : "folded") : nil)
+        headline.accessibilityTraits = spec.opens || spec.file != nil ? .button : .staticText
+        headline.accessibilityCustomActions = spec.opens && spec.file != nil
             ? [UIAccessibilityCustomAction(name: String(localized: "Open File")) { [weak self] _ in
                 self?.openFile() ?? false
             }]
             : nil
+        // Read from the top down, whichever of them was made first.
+        let contents: [UIView?] = [tailTrimLabel, tailEarlierLabel, tailTextView, detailLabel, detailTextView, belowView]
+        accessibilityElements = [headline] + contents.compactMap { $0 }.filter { !$0.isHidden }
     }
 
     @discardableResult
@@ -3018,27 +3054,14 @@ private final class IOSGridLineView: UIControl {
         setNeedsLayout()
     }
 
-    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-        guard let spec, spec.opens || spec.file != nil else { return false }
-        let pt = touch.location(in: self)
-        onFile = spec.file != nil && (!spec.opens || subjectLabel.frame.insetBy(dx: -6, dy: -14).contains(pt))
-        return pt.y <= max(RowGrid.cell, headerTapBottom)
-    }
-
-    @objc private func tapped() {
-        guard let spec else { return }
-        if onFile {
+    /// A line that opens and names a file does what the touch was on: the
+    /// file's name, or the rest of the line.
+    private func touched(at point: CGPoint) {
+        if subjectLabel.frame.insetBy(dx: -6, dy: -14).contains(point) {
             openFile()
-        } else if spec.opens {
-            spec.toggle?()
+        } else {
+            spec?.toggle?()
         }
-    }
-
-    override func accessibilityActivate() -> Bool {
-        guard let spec else { return false }
-        guard spec.opens else { return openFile() }
-        spec.toggle?()
-        return true
     }
 
     private func headerHeight(forTextWidth textW: CGFloat) -> CGFloat {
@@ -3204,7 +3227,7 @@ private final class IOSGridLineView: UIControl {
             l.frame = CGRect(x: RowGrid.text, y: y, width: textW, height: qh)
             y += qh
         }
-        headerTapBottom = y
+        headline.frame = CGRect(x: 0, y: 0, width: w, height: y)
         if let tv = tailTextView, !tv.isHidden {
             y += 3
             if let l = tailTrimLabel, !l.isHidden {
@@ -3243,12 +3266,13 @@ private final class IOSGridLineView: UIControl {
         guard let spec else { return }
         makeReported(
             identifier: "chat.row.\(spec.kind)",
-            label: accessibilityLabel,
-            value: accessibilityValue,
-            view: self,
+            label: headline.accessibilityLabel,
+            value: headline.accessibilityValue,
+            view: headline,
             in: cell,
             prefix: prefix,
             includeGeometry: includeGeometry,
+            rect: headline.target,
             into: &out)
         if !metaLabel.isHidden {
             makeReported(
@@ -3445,10 +3469,6 @@ final class IOSGridCell: IOSFeedCell {
     override var cellKind: IOSFeedCellKind { .grid }
     private var lines: [IOSGridLineView] = []
     private var activeLineCount = 0
-    private var inlineProse: IOSProseBlockListView?
-    private var inlinePrompt: IOSPromptCell?
-    private var inlineFold: IOSFoldLineCell?
-    private var inlineRule: IOSRuleCell?
     private var closingView: IOSSelectableTextView?
 
     private var lastRow: Row?
@@ -3475,29 +3495,8 @@ final class IOSGridCell: IOSFeedCell {
             lines[i].isHidden = true
         }
         activeLineCount = 0
-        clearInlines()
         closingView?.isHidden = true
         lastRow = nil
-    }
-
-    private func clearInlines() {
-        if let p = inlineProse {
-            p.prepareForReuse()
-            p.removeFromSuperview()
-            inlineProse = nil
-        }
-        if let p = inlinePrompt {
-            p.removeFromSuperview()
-            inlinePrompt = nil
-        }
-        if let f = inlineFold {
-            f.removeFromSuperview()
-            inlineFold = nil
-        }
-        if let r = inlineRule {
-            r.removeFromSuperview()
-            inlineRule = nil
-        }
     }
 
     func configure(
@@ -3532,8 +3531,6 @@ final class IOSGridCell: IOSFeedCell {
         lastThemeKey = themeKey
         lastHighlighting = environment.codeHighlighting
         lastHost = environment.chatHost
-
-        clearInlines()
 
         var entries: [(spec: IOSGridLineSpec, below: (view: UIView, height: (CGFloat) -> CGFloat)?)] = []
 
@@ -3668,48 +3665,10 @@ final class IOSGridCell: IOSFeedCell {
         func accented(_ phase: CallPhase) -> Bool { row.attention && phase == .asking }
 
         switch row.kind {
-        case .prompt(let text, let steered):
-            let p = IOSPromptCell(frame: .zero)
-            p.configure(
-                segments: text, steered: steered, expanded: expanded, toggle: toggle,
-                attachmentRevision: lastAttachmentRevision, model: model, environment: environment, theme: theme)
-            bodyView.addSubview(p.bodyView)
-            inlinePrompt = p
-
-        case .prose(let parts, let streaming, let workingNote):
-            let allBlocks = parts.flatMap { part -> [ProseBlock] in
-                if case .text(let md) = part { return md.blocks }
-                return []
-            }
-            let p = IOSProseBlockListView()
-            p.configure(
-                blocks: allBlocks, streaming: streaming, muted: workingNote,
-                highlighting: environment.codeHighlighting, theme: theme)
-            bodyView.addSubview(p)
-            inlineProse = p
-
-        case .turnLine, .earlierWork:
-            let f = IOSFoldLineCell(frame: .zero)
-            f.configure(row: row, host: environment.chatHost, theme: theme) { [weak model] in
-                if let turn = row.foldedTurn { model?.toggleTurn(turn, at: row.id) }
-            }
-            bodyView.addSubview(f.bodyView)
-            inlineFold = f
-
-        case .compaction(let before, let after, let automatic, let idle):
-            let r = IOSRuleCell(frame: .zero)
-            r.configure(
-                kind: "compaction",
-                text: ChatWords.compaction(before: before, after: after, automatic: automatic, idle: idle),
-                theme: theme)
-            bodyView.addSubview(r.bodyView)
-            inlineRule = r
-
-        case .boundary(let kind, let cause):
-            let r = IOSRuleCell(frame: .zero)
-            r.configure(kind: "boundary", text: ChatWords.boundary(kind, cause: cause), theme: theme)
-            bodyView.addSubview(r.bodyView)
-            inlineRule = r
+        case .prompt, .prose, .turnLine, .earlierWork, .compaction, .boundary:
+            // A run holds only steps; each of these ends one and has a cell
+            // of its own.
+            break
 
         case .thinking(let text, let open, let durationMs):
             out.append((IOSGridLineSpec(
@@ -4067,10 +4026,6 @@ final class IOSGridCell: IOSFeedCell {
     override func preferredBodyHeight(forWidth width: CGFloat) -> CGFloat {
         var y: CGFloat = 0
         for i in 0..<activeLineCount { y += lines[i].preferredHeight(forWidth: width) }
-        if let prose = inlineProse { y += prose.preferredHeight(forWidth: width) + RowGrid.prose }
-        if let p = inlinePrompt { y += p.preferredBodyHeight(forWidth: width) }
-        if let f = inlineFold { y += f.preferredBodyHeight(forWidth: width) }
-        if let r = inlineRule { y += r.preferredBodyHeight(forWidth: width) }
         if let tv = closingView, !tv.isHidden { y += 6 + tv.measureHeight(forWidth: width) + 6 }
         return y
     }
@@ -4080,31 +4035,11 @@ final class IOSGridCell: IOSFeedCell {
         for i in 0..<activeLineCount {
             let line = lines[i]
             let h = line.preferredHeight(forWidth: width)
-            let frame = CGRect(x: 0, y: y, width: width, height: h)
-            if line.frame != frame { line.frame = frame } else { line.layoutSubviews() }
-            y += h
-        }
-        if let prose = inlineProse {
-            let ph = prose.preferredHeight(forWidth: width)
-            prose.frame = CGRect(x: 0, y: y, width: width, height: ph)
-            y += ph + RowGrid.prose
-        }
-        if let p = inlinePrompt {
-            let h = p.preferredBodyHeight(forWidth: width)
-            p.bodyView.frame = CGRect(x: 0, y: y, width: width, height: h)
-            p.layoutBody(width: width)
-            y += h
-        }
-        if let f = inlineFold {
-            let h = f.preferredBodyHeight(forWidth: width)
-            f.bodyView.frame = CGRect(x: 0, y: y, width: width, height: h)
-            f.layoutBody(width: width)
-            y += h
-        }
-        if let r = inlineRule {
-            let h = r.preferredBodyHeight(forWidth: width)
-            r.bodyView.frame = CGRect(x: 0, y: y, width: width, height: h)
-            r.layoutBody(width: width)
+            line.frame = CGRect(x: 0, y: y, width: width, height: h)
+            // Now, not on the next pass: the cell reports where its lines'
+            // headlines are as soon as it is laid out.
+            line.setNeedsLayout()
+            line.layoutIfNeeded()
             y += h
         }
         if let tv = closingView, !tv.isHidden {
@@ -4113,20 +4048,16 @@ final class IOSGridCell: IOSFeedCell {
         }
     }
 
+    override var headlines: [IOSRowHeadline] { lines.prefix(activeLineCount).map(\.headline) }
+
     override func accessibilityActivate() -> Bool {
-        for i in 0..<activeLineCount {
-            if lines[i].accessibilityActivate() { return true }
-        }
-        return false
+        headlines.contains { $0.accessibilityActivate() }
     }
 
     override func collectReportedElements(prefix: String?, includeGeometry: Bool, into out: inout [IdentifiedElement]) {
         for i in 0..<activeLineCount {
             lines[i].collectReported(in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
         }
-        if let p = inlinePrompt { p.collectReportedElements(prefix: prefix, includeGeometry: includeGeometry, into: &out) }
-        if let f = inlineFold { f.collectReportedElements(prefix: prefix, includeGeometry: includeGeometry, into: &out) }
-        if let r = inlineRule { r.collectReportedElements(prefix: prefix, includeGeometry: includeGeometry, into: &out) }
         if let closing = lastRow?.closing, let tv = closingView, !tv.isHidden {
             makeReported(
                 identifier: "chat.row.turn-detail", label: closing.words,
@@ -4135,8 +4066,8 @@ final class IOSGridCell: IOSFeedCell {
         // The step running now, for a reader to tell the agent is at work.
         if lastLive != nil, activeLineCount > 0 {
             makeReported(
-                identifier: "chat.live", label: lines[0].accessibilityLabel ?? "",
-                view: lines[0], in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
+                identifier: "chat.live", label: lines[0].headline.accessibilityLabel ?? "",
+                view: lines[0].headline, in: self, prefix: prefix, includeGeometry: includeGeometry, into: &out)
         }
     }
 }

@@ -180,6 +180,10 @@ enum VisibleTree {
         // otherwise report the last row it measured, at the list's origin.
         if let view = node as? UIView, view.isHidden || view.alpha == 0 { return }
         if let element = describe(node, in: window) { found.append(element) }
+        // VoiceOver reads an element whole and reaches nothing inside it.
+        // Words reported from in there would pass a journey on a screen that
+        // never says them aloud.
+        if node.isAccessibilityElement || isWords(node) { return }
         for child in children(of: node) {
             walk(child, in: window, into: &found, seen: &seen)
         }
@@ -244,14 +248,28 @@ enum VisibleTree {
     @MainActor
     private static func describe(_ node: NSObject, in window: UIWindow) -> VisibleElement? {
         let identifier = (node as? any UIAccessibilityIdentification)?.accessibilityIdentifier
-        let label = node.accessibilityLabel
+        let label = words(of: node)
         // A view that names nothing and says nothing is scaffolding; reporting
         // it would bury the elements a journey actually asserts on.
         guard let identifier, !identifier.isEmpty else {
-            guard let label, !label.isEmpty, node.isAccessibilityElement else { return nil }
+            guard let label, !label.isEmpty, node.isAccessibilityElement || isWords(node) else { return nil }
             return element(node, identifier: "", label: label, in: window)
         }
         return element(node, identifier: identifier, label: label, in: window)
+    }
+
+    /// Words that can be selected. The system hands VoiceOver their
+    /// paragraphs one by one, with nothing naming them; here they are one
+    /// element saying all of them.
+    @MainActor
+    private static func isWords(_ node: NSObject) -> Bool {
+        (node as? UITextView)?.isEditable == false
+    }
+
+    @MainActor
+    private static func words(of node: NSObject) -> String? {
+        guard isWords(node), (node.accessibilityLabel ?? "").isEmpty else { return node.accessibilityLabel }
+        return node.accessibilityValue
     }
 
     @MainActor
@@ -271,7 +289,7 @@ enum VisibleTree {
         return VisibleElement(
             identifier: identifier,
             label: label.flatMap { $0.isEmpty ? nil : $0 },
-            value: node.accessibilityValue.flatMap { $0.isEmpty ? nil : $0 },
+            value: node.accessibilityValue.flatMap { $0.isEmpty || $0 == label ? nil : $0 },
             frame: VisibleFrame(
                 x: frame.origin.x, y: frame.origin.y,
                 width: frame.width, height: frame.height),

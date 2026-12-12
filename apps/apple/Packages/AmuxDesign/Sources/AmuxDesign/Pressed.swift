@@ -80,6 +80,10 @@ public struct AmuxControlButtonStyle: ButtonStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         Giving(configuration: configuration)
+            // The whole frame answers a touch, as a row's does: a label laid
+            // out 44 pt tall around one line of text otherwise answers only
+            // on the text.
+            .contentShape(Rectangle())
     }
 
     private struct Giving: View {

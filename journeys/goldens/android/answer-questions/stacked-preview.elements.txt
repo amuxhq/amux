@@ -5,7 +5,7 @@ chat.row.<id> |  |  | 16,118,379,45
 chat.row.kind.prompt | Add a settings screen. |  | 16,118,379,32
 chat.row.toolu_fake<run>0000000000000003 |  |  | 16,163,379,28
 chat.row.kind.question | Asking, 3 questions |  | 16,163,379,28
-ask | 3 questions, More, Layout, Entry, Order, Review, How should the settings screen be laid out?, Sidebar, Sections on the left, the chosen one on the right., Stacked, One scrolling page, a heading per section., Something else…, Add a note, Next, Skip, Reply instead |  | 12,195,387,695
+ask | 3 questions |  | 12,195,387,695
 ask.more | More |  | 345,201,48,48
 ask.step.0 | Layout | selected | 28,259,65,33
 ask.step.1 | Entry |  | 98,259,56,33
@@ -21,8 +21,8 @@ ask.addNote.0 | Add a note |  | 28,701,91,40
 ask.next | Next |  | 28,767,173,44
 ask.skip | Skip |  | 210,767,173,44
 ask.reply | Reply instead |  | 28,830,112,40
-chat.topBar | Back, asker, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
+chat.topBar | <bar> | 
 nav.back | Back |  | 8,66,40,40
-chat.title | asker | asker | 56,62,299,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
-chat.more | More |  | 363,66,40,40
+chat.title | <bar> | asker
+chat.header | <bar> | live
+chat.more | <bar> | 

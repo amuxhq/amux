@@ -1,8 +1,8 @@
 shell |  | agents | 0,62,402,778
 chat |  | filer | 0,116,402,724
 chat.row.prompt | File the reconnect flake. |  | 182,124,204,41
-chat.row.run | Used 1 tool | folded | 16,177,370,30
-chat.row.form | linear needs details | folded | 16,207,370,34
+chat.row.run | Used 1 tool | folded | 16,165,370,44
+chat.row.form | linear needs details | folded | 16,195,370,44
 ask | linear needs details | open | 12,460,378,370
 ask.more | More |  | 338,468,44,44
 ask.field.title |  | Reconnect flake in e2e | 28,591,346,43
@@ -10,25 +10,19 @@ ask.field.team |  | FOX | 301,645,73,34
 ask.field.estimate |  | 3 | 28,715,346,43
 ask.submit | Submit |  | 28,770,169,44
 ask.choice.1 | Decline |  | 205,770,169,44
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,67,36
-chat.title | filer | filer | 76,66,67,36
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | filer
  | linear needs details |  | 62,480,150,21
  | More |  | 338,468,44,44
  | Linear needs a few details before it can create the issue. |  | 28,516,319,39
  | Title * |  | 28,567,39,20
  | Team * |  | 28,652,50,21
  | Team, FOX |  | 301,645,73,34
- | FOX |  | 312,652,33,20
  | Estimate |  | 28,692,60,20
  | Submit |  | 28,770,169,44
  | Decline |  | 205,770,169,44
- | File the reconnect flake. |  | 16,124,370,53
- | Used 1 tool | folded | 16,177,370,30
- | Used 1 tool |  | 46,177,75,20
- | linear needs details | folded | 16,207,370,34
- | linear needs details |  | 46,207,134,20
+ | File the reconnect flake. |  | 182,124,204,41
+ | Used 1 tool | folded | 16,177,370,20
+ | linear needs details | folded | 16,207,370,20
 BackButton | Agents |  | 16,62,44,44
- | filer, work |  | 76,66,67,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

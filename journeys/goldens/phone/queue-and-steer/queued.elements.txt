@@ -3,7 +3,7 @@ chat |  | worker | 0,116,402,724
 chat.row.prompt | Run the soak. |  | 258,124,128,41
 chat.row.prose | Starting the long run. | final | 16,177,370,33
 chat.prose.render |  | rendered | 16,177,370,21
-chat.row.command | Soak, scripts/soak --for <t>, <t> |  | 16,210,370,55
+chat.row.command | Soak, scripts/soak --for <t>, <t> |  | 16,210,370,41
 chat.row.meta.volatile | <volatile>
 chat.live | <volatile>
 chat.dock |  |  | 12,602,378,120
@@ -13,14 +13,14 @@ chat.queued.0.withdraw | Withdraw |  | 344,610,40,44
 chat.queued.1 | And email me. | queued | 12,662,378,60
 chat.queued.1.sendNow | Send Now |  | 304,670,40,44
 chat.queued.1.withdraw | Withdraw |  | 344,670,40,44
-chat.field | Queue a message |  | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · Medium |  | 72,779,192,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.stop | Interrupt |  | 335,779,44,44
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,90,36
-chat.title | worker | worker | 76,66,90,36
+chat.field | <bar> | 
+chat.attach | <bar> | closed
+chat.model | <bar> | 
+chat.dictate | <bar> | idle
+chat.stop | <bar> | 
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | worker
  | Also log the peak. |  | 58,612,130,21
  | queued |  | 58,634,45,17
  | Send Now |  | 304,610,40,44
@@ -29,17 +29,7 @@ chat.title | worker | worker | 76,66,90,36
  | queued |  | 58,695,45,17
  | Send Now |  | 304,670,40,44
  | Withdraw |  | 344,670,40,44
- | Queue a message |  | 28,744,346,30
- | Attach |  | 23,779,44,44
- | Claude, claude-fake-1 Medium |  | 72,779,192,44
- | Dictate |  | 291,779,44,44
- | Interrupt |  | 335,779,44,44
- | Run the soak. |  | 16,124,370,53
- | Soak, scripts/soak --for <t>, <t> |  | 16,210,370,55
- | Soak |  | 46,210,36,20
- | <t> |  | 366,212,20,17
- | $ scripts/soak --for <t> |  | 46,233,340,18
+ | Run the soak. |  | 258,124,128,41
+ | Starting the long run. |  | 16,177,370,21
+ | Soak, scripts/soak --for <t>, <t> |  | 16,210,370,41
 BackButton | Agents |  | 16,62,44,44
- | worker, work |  | 76,66,90,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

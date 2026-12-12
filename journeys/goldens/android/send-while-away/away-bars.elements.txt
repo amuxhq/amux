@@ -1,0 +1,10 @@
+chat.composer |  |  | 12,795,387,94
+chat.field | cabin is out of reach · your draft is kept | Check last night's backup. | 28,795,355,37
+chat.attach | Attach |  | 21,837,48,48
+chat.model | Chat Settings, claude-fake-1 · Medium, Claude |  | 76,837,194,48
+chat.dictate | Dictate |  | 294,837,48,48
+chat.send | Send |  | 342,837,48,48 (disabled)
+chat.topBar |  |  | 0,0,411,118
+chat.title | backups | backups | 56,62,299,48
+chat.header | cabin · away | detached | 56,89,89,17
+chat.more | More |  | 363,66,40,40

@@ -6,34 +6,22 @@ chat.row.turn-line:1 | Worked for <t> | folded | 16,177,370,44
 chat.row.prose | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. | final | 16,236,370,111
 chat.prose.render |  | rendered | 16,236,370,99
 chat.row.prompt | Run the store's checks. |  | 189,347,197,41
-chat.row.run | Ran 1 command | folded | 16,400,370,30
+chat.row.run | Ran 1 command | folded | 16,388,370,44
 chat.row.command | <volatile>
 chat.row.meta.volatile | <volatile>
 chat.live | <volatile>
-chat.field | Queue a message |  | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · Medium |  | 72,779,192,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.stop | Interrupt |  | 335,779,44,44
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,68,36
-chat.title | tour | tour | 76,66,68,36
- | Queue a message |  | 28,744,346,30
- | Attach |  | 23,779,44,44
- | Claude, claude-fake-1 Medium |  | 72,779,192,44
- | Dictate |  | 291,779,44,44
- | Interrupt |  | 335,779,44,44
- | How does the journal rotate its files? |  | 16,124,370,53
+chat.field | <bar> | 
+chat.attach | <bar> | closed
+chat.model | <bar> | 
+chat.dictate | <bar> | idle
+chat.stop | <bar> | 
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | tour
+ | How does the journal rotate its files? |  | 91,124,295,41
  | Worked for <t> | folded | 16,177,370,44
- | Worked for <t> |  | 16,189,93,20
- | Run the store's checks. |  | 16,347,370,53
- | Ran 1 command | folded | 16,400,370,30
- | Ran 1 command |  | 46,400,109,20
- | Lint the store crate, cargo clippy -p store -- -D warnings, <t> |  | 16,430,370,55
- | Lint the store crate |  | 46,430,130,20
- | <t> |  | 363,432,23,17
- | $ cargo clippy -p store -- -D warnings |  | 46,453,340,18
+ | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,236,370,99
+ | Run the store's checks. |  | 189,347,197,41
+ | Ran 1 command | folded | 16,400,370,20
+ | Lint the store crate, cargo clippy -p store -- -D warnings, <t> |  | 16,430,370,41
 BackButton | Agents |  | 16,62,44,44
- | tour, work |  | 76,66,68,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

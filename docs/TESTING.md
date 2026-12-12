@@ -478,8 +478,7 @@ terminal and the phone enact the same story each in their own way. The terminal 
 installation set up long ago (setting up dismissed), so its client opens on home;
 a story marked `first_run` keeps them new.
 
-The shared stories are `reach-host`, `conversation-decision-claude`,
-`conversation-decision-codex`, `leave-and-recover`, `manage-agent`, `attachment-or-review` and `keep-authority`.
+The shared stories are `reach-host`, `conversation-decision-claude`, `leave-and-recover`, `manage-agent`, `attachment-or-review` and `keep-authority`.
 The terminal has `first-run` of its own: a first `amux` walked through setting up, another machine pairing
 with the PIN it shows, a browser sign-in at the net's account service, quitting half way and resuming. The
 phone has its own besides (`account-sign-in`, `one-tap-sign-in`, `purchase-restore`, `report`, `accessibility`,
@@ -500,6 +499,10 @@ Both drivers serve the topology with `testnet serve` and drive the real client. 
 together: the action really happened through the UI; the hosts independently record the exact outcome (with a
 deliberately wrong expectation shown to fail the same check); and the screens reached compare with reviewed
 goldens.
+
+A phone runs a shared story only where its own screens differ by it. `conversation-decision-codex` is the
+terminal's alone: on a phone it draws the same screens as `conversation-decision-claude`, and Codex's asks,
+plans and answers are walked through there by `decide-plan-codex` and `tool-server-asks`.
 
 ## QA
 

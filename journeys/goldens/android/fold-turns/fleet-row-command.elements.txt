@@ -1,10 +1,11 @@
-shell | Agents, Devices |  | 0,0,411,923
-home | Agents, Nothing needs you, Hide agents at work, Search, Switch Account, New Agent |  | 0,0,411,818
+shell |  |  | 0,0,411,923
+home | Agents |  | 0,0,411,818
 home.list |  |  | 0,0,411,818
-home.row.<tour> | tour, Working, Lint the store crate, desk, /private/tmp/amux-android-journey/net/desk/work, <age>, Claude |  | 0,125,411,89
-home.row.<quiet> | quiet, Idle, Idle · desk, desk, /private/tmp/amux-android-journey/net/desk/work, <age>, Claude |  | 0,214,411,89
+home.row.<tour> | tour, Working, Lint the store crate, work, <age>, Claude |  | 0,125,411,90
+home.row.<quiet> | quiet, Idle, work, <age>, Claude |  | 0,215,411,82
 home.subtitle | Nothing needs you |  | 16,96,111,17
-home.working | Hide agents at work | selected | 227,64,84,48
+home.working | Hide agents at work | selected | 179,64,84,48
+home.usage | Usage |  | 267,68,40,40
 home.search.toggle | Search |  | 315,68,40,40
 home.accounts | Switch Account |  | 367,72,32,32
 home.newAgent | New Agent |  | 239,746,157,56

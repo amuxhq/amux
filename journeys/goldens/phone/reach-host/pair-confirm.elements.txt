@@ -15,13 +15,9 @@ pair.close | Close |  | 20,82,40,36
  | Agents |  | 16,126,118,44
  | Switch account |  | 25,66,26,36
  | Agents |  | 111,795,94,54
- | Agents |  | 140,830,35,12
  | Devices |  | 197,795,94,54
- | Devices |  | 224,830,40,12
  | Agents |  | 111,795,94,54
- | Agents |  | 141,830,35,12
  | Devices |  | 197,795,94,54
- | Devices |  | 225,830,39,12
  | Pair with desk? |  | 16,148,186,34
  | Local |  | 16,188,40,21
  | You’ll see its agents here and can start new ones, which run on that device as you. Pair only with your own devices. This invitation expires in <t>. |  | 16,223,354,59

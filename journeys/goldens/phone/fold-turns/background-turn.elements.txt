@@ -18,42 +18,32 @@ chat.row.turn-line | <volatile>
 chat.row.turn-line:6 | Worked for <t> | folded | 16,486,370,44
 chat.row.prose | The nightly build is running in the background; I'll say when it finishes. | final | 16,545,370,59
 chat.prose.render |  | rendered | 16,545,370,47
-chat.row.task | Background task finished: Run the nightly build | folded | 16,604,370,34
+chat.row.task | Background task finished: Run the nightly build | folded | 16,592,370,44
 chat.row.turn-line | <volatile>
 chat.row.turn-line:7 | Worked for <t> |  | 16,638,370,44
 chat.row.prose | The nightly build finished: all 214 tests passed. | final | 16,697,370,33
 chat.prose.render |  | rendered | 16,697,370,21
-chat.field | Reply |  | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · Medium |  | 72,779,192,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,68,36
-chat.title | tour | tour | 76,66,68,36
- | Reply |  | 28,744,346,30
- | Attach |  | 23,779,44,44
- | Claude, claude-fake-1 Medium |  | 72,779,192,44
- | Dictate |  | 291,779,44,44
- | Send |  | 335,779,44,44 (disabled)
- | Draft the release notes for 0.11. |  | 16,-47,370,53
- | Mention the store reset too. |  | 16,6,370,53
+chat.field | <bar> | 
+chat.attach | <bar> | closed
+chat.model | <bar> | 
+chat.dictate | <bar> | idle
+chat.send | <bar> |  (disabled)
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | tour
+ | Draft the release notes for 0.11. |  | 134,-47,252,41
+ | Mention the store reset too. |  | 156,6,230,41
  | Worked for <t> | folded | 16,59,370,44
- | Worked for <t> |  | 16,71,93,20
- | Soak the relay for an hour. |  | 16,177,370,53
+ | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,118,370,47
+ | Soak the relay for an hour. |  | 166,177,220,41
  | Stopped after <t> | folded | 16,230,370,44
- | Stopped after <t> |  | 16,242,112,20
- | Publish the notes. |  | 16,289,370,53
+ | Publish the notes. |  | 228,289,158,41
  | Failed after <t> | folded | 16,342,370,44
- | Failed after <t> |  | 16,354,96,20
- | Start the nightly build in the background. |  | 16,433,370,53
+ | Invalid API key · Please run /login |  | 16,406,370,20
+ | Start the nightly build in the background. |  | 60,433,326,41
  | Worked for <t> | folded | 16,486,370,44
- | Worked for <t> |  | 16,498,93,20
- | Background task finished: Run the nightly build | folded | 16,604,370,34
- | Background task finished: Run the nightly build |  | 46,604,320,20
+ | The nightly build is running in the background; I'll say when it finishes. |  | 16,545,370,47
+ | Background task finished: Run the nightly build | folded | 16,604,370,20
  | Worked for <t> |  | 16,638,370,44
- | Worked for <t> |  | 16,650,93,20
+ | The nightly build finished: all 214 tests passed. |  | 16,697,370,21
 BackButton | Agents |  | 16,62,44,44
- | tour, work |  | 76,66,68,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

@@ -1,27 +1,15 @@
 shell |  | agents | 0,62,402,778
 chat |  | signer | 0,116,402,724
 chat.blank | Nothing here yet. Write to the agent below to start. | shown | 16,124,370,56
-chat.foot.sign-in | Fake ACP Agent needs you to sign in | Signed out
-Run fake-acp login in the terminal on attic.
-Signed in elsewhere? Send a message to try again. | 12,568,378,154
-chat.field | Reply |  | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,84,36
-chat.title | signer | signer | 76,66,84,36
+chat.foot.sign-in | Fake ACP Agent needs you to sign in | Signed out\nRun fake-acp login in the terminal on attic.\nSigned in elsewhere? Send a message to try again. | 12,568,378,154
+chat.field | <bar> | 
+chat.attach | <bar> | closed
+chat.dictate | <bar> | idle
+chat.send | <bar> |  (disabled)
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | signer
  | Fake ACP Agent needs you to sign in |  | 60,584,279,21
- | Signed out
-Run fake-acp login in the terminal on attic.
-Signed in elsewhere? Send a message to try again. |  | 60,608,285,98
- | Reply |  | 28,744,346,30
- | Attach |  | 23,779,44,44
- | Dictate |  | 291,779,44,44
- | Send |  | 335,779,44,44 (disabled)
+ | Signed out\nRun fake-acp login in the terminal on attic.\nSigned in elsewhere? Send a message to try again. |  | 60,608,285,98
  | Nothing here yet. Write to the agent below to start. | shown | 16,124,370,56
- | Nothing here yet. Write to the agent below to start. |  | 16,142,370,20
 BackButton | Agents |  | 16,62,44,44
- | signer, work |  | 76,66,84,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

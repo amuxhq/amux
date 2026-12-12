@@ -3,19 +3,19 @@ chat |  |  | 0,0,411,923
 chat.feed |  |  | 0,118,411,673
 chat.row.<id> |  |  | 16,130,379,53
 chat.row.kind.prompt | Check the deployment once. |  | 16,130,379,40
-chat.row.turn-line:1 | Worked for <t> |  | 16,183,379,48
+chat.row.turn-line:1 |  |  | 16,183,379,48
 chat.row.turn-line | <volatile>
 chat.row.msg_fake<run>0000000000000005:0 |  |  | 16,231,379,33
 chat.row.kind.prose |  |  | 16,231,379,21
 markdown.root | The deploy check passed. |  | 16,231,379,21
-chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,795,387,94
-chat.field | Reply |  | 28,795,355,37
-chat.attach | Attach |  | 21,837,48,48
-chat.model | Chat Settings, claude-fake-1 · medium |  | 76,837,182,48
-chat.dictate | Dictate |  | 294,837,48,48
-chat.send | Send |  | 342,837,48,48 (disabled)
-chat.topBar | Back, decision-claude, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
+chat.composer | <bar> | 
+chat.field | <bar> | 
+chat.attach | <bar> | 
+chat.model | <bar> | 
+chat.dictate | <bar> | 
+chat.send | <bar> |  (disabled)
+chat.topBar | <bar> | 
 nav.back | Back |  | 8,66,40,40
-chat.title | decision-claude | decision-claude | 56,62,299,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
-chat.more | More |  | 363,66,40,40
+chat.title | <bar> | decision-claude
+chat.header | <bar> | live
+chat.more | <bar> | 

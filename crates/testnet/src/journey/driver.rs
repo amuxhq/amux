@@ -21,6 +21,7 @@ use net_harness::Binaries;
 use net_harness::door::{Control, Readiness};
 use serde_json::{Value, json};
 
+use super::golden::{self, Goldens};
 use super::phone::{AppError, Drawn, Launch, Printing};
 use super::{Record, door};
 
@@ -101,8 +102,34 @@ pub(crate) trait Driver {
             state["screen"].as_str(),
         ))
     }
-    /// What the app shows now, compared with its reviewed golden.
-    fn screen(&mut self, label: &str, volatile: &[&str]) -> Result<(), String>;
+    /// Where this run's screens are held.
+    fn goldens(&self) -> &Goldens;
+    /// Everything drawn where a person can see it, once the app holds still,
+    /// photographed as `label` for a person to look at.
+    fn look(&mut self, label: &str) -> Result<Vec<Value>, String>;
+    /// What the app shows now, compared with its reviewed golden: the words
+    /// of the elements named in `volatile`, which move with the run, and
+    /// those of the chat's header and composer left out.
+    fn screen(&mut self, label: &str, volatile: &[&str]) -> Result<(), String> {
+        let elements = self.look(label)?;
+        let drawn = golden::screen(&elements, volatile, &golden::names(self.ready()));
+        self.compare(label, &drawn)
+    }
+    /// The chat's header and composer as they are now, compared with their
+    /// reviewed golden: the one record of their words and places, so a story
+    /// takes it where they say something no other story's do.
+    fn bars(&mut self, label: &str) -> Result<(), String> {
+        let elements = self.look(label)?;
+        let drawn = golden::bars(&elements, &golden::names(self.ready()));
+        self.compare(label, &drawn)
+    }
+    fn compare(&mut self, label: &str, drawn: &str) -> Result<(), String> {
+        let rewritten = self.goldens().compare(label, drawn);
+        let actions = &mut self.record().actions;
+        actions.push(format!("captured {label}"));
+        actions.extend(rewritten?);
+        Ok(())
+    }
     /// A tap as a person makes one, on a control that is there and enabled.
     fn tap(&mut self, name: &str) -> Result<(), String>;
     /// Text typed into the field `name`, after what it holds.

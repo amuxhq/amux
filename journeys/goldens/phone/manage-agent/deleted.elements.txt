@@ -5,4 +5,3 @@ settled.empty | Nothing settled |  | 0,174,371,105
  | Swipe an agent left to settle it once you are done with it. |  | 16,240,339,39
  | Settled |  | 16,126,121,44
 BackButton | Agents |  | 16,62,44,44
- | Back |  | 16,73,44,23

@@ -7,9 +7,9 @@ chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,183,379,33
 chat.row.kind.prose |  |  | 16,183,379,21
 markdown.root | Starting the long run. |  | 16,183,379,21
 chat.row.toolu_fake<run>0000000000000003 |  |  | 16,216,379,54
-chat.row.kind.command | Soak, <t>, $ scripts/soak --for <t> |  | 16,216,379,54
+chat.row.kind.command |  |  | 16,216,379,54
 chat.live | <volatile>
-chat.composer | Queue a message, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Interrupt |  | 12,675,387,214
+chat.composer | <bar> | 
 chat.dock |  |  | 12,675,387,112
 chat.queued.0 | Also log the peak. | queued | 12,675,387,55
 chat.queued.0.sendNow | Send Now |  | 302,679,48,48
@@ -17,13 +17,13 @@ chat.queued.0.withdraw | Withdraw |  | 351,679,48,48
 chat.queued.1 | And email me. | queued | 12,732,387,55
 chat.queued.1.sendNow | Send Now |  | 302,736,48,48
 chat.queued.1.withdraw | Withdraw |  | 351,736,48,48
-chat.field | Queue a message |  | 28,795,355,37
-chat.attach | Attach |  | 21,837,48,48
-chat.model | Chat Settings, claude-fake-1 · medium |  | 76,837,182,48
-chat.dictate | Dictate |  | 294,837,48,48
-chat.stop | Interrupt |  | 342,837,48,48
-chat.topBar | Back, worker, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
+chat.field | <bar> | 
+chat.attach | <bar> | 
+chat.model | <bar> | 
+chat.dictate | <bar> | 
+chat.stop | <bar> | 
+chat.topBar | <bar> | 
 nav.back | Back |  | 8,66,40,40
-chat.title | worker | worker | 56,62,299,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
-chat.more | More |  | 363,66,40,40
+chat.title | <bar> | worker
+chat.header | <bar> | live
+chat.more | <bar> | 

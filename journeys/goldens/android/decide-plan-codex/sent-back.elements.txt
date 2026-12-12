@@ -1,34 +1,34 @@
 shell |  |  | 0,0,411,923
 chat |  |  | 0,0,411,923
 chat.feed |  |  | 0,118,411,651
-chat.row.prompt:<id> |  |  | 16,118,379,19
-chat.row.kind.prompt | Move the journal. |  | 16,118,379,6
-chat.row.turn-line:1 |  |  | 16,137,379,48
-chat.row.turn-line | Worked for <t> |  | 16,137,379,44
-chat.row.<id>-plan |  |  | 16,185,379,48
-chat.row.kind.plan | Plan approved, Move the journal |  | 16,185,379,48
-chat.row.prompt:<id> |  |  | 16,233,379,53
-chat.row.kind.prompt | Implement the plan. |  | 16,233,379,40
-chat.row.turn-line:2 |  |  | 16,285,379,48
-chat.row.turn-line | Worked for <t> |  | 16,285,379,44
-chat.row.msg_<run>0000000000000003 |  |  | 16,333,379,33
-chat.row.kind.prose |  |  | 16,333,379,21
-markdown.root | Moving the journal as planned. |  | 16,333,379,21
-chat.row.prompt:<id> |  |  | 16,366,379,53
-chat.row.kind.prompt | Rotate the logs. |  | 16,366,379,40
-chat.row.turn-line:3 |  |  | 16,419,379,48
-chat.row.turn-line | Worked for <t> |  | 16,419,379,44
-chat.row.<id>-plan |  |  | 16,467,379,58
-chat.row.kind.plan | Plan sent back, “Keep a month of logs, compressed.” |  | 16,467,379,58
-chat.row.prompt:<id> |  |  | 16,525,379,53
-chat.row.kind.prompt | Keep a month of logs, compressed. |  | 16,525,379,40
-chat.row.<id>-plan |  |  | 16,577,379,180
-chat.row.kind.plan | Plan proposed, Rotate the logs, 1., Rotate the daemon's log every night., 2., Compress rotated logs., 3., Delete logs older than a month. |  | 16,577,379,180
-ask | Plan ready, Approve, Send back… |  | 12,773,387,116
+chat.row.prompt:<id> |  |  | 16,118,379,30
+chat.row.kind.prompt | Move the journal. |  | 16,118,379,18
+chat.row.turn-line:1 |  |  | 16,149,379,48
+chat.row.turn-line | Worked for <t> |  | 16,149,379,44
+chat.row.<id>-plan |  |  | 16,197,379,48
+chat.row.kind.plan | Plan approved, Move the journal |  | 16,197,379,48
+chat.row.prompt:<id> |  |  | 16,245,379,53
+chat.row.kind.prompt | Implement the plan. |  | 16,245,379,40
+chat.row.turn-line:2 |  |  | 16,297,379,48
+chat.row.turn-line | Worked for <t> |  | 16,297,379,44
+chat.row.msg_<run>0000000000000003 |  |  | 16,345,379,33
+chat.row.kind.prose |  |  | 16,345,379,21
+markdown.root | Moving the journal as planned. |  | 16,345,379,21
+chat.row.prompt:<id> |  |  | 16,378,379,53
+chat.row.kind.prompt | Rotate the logs. |  | 16,378,379,40
+chat.row.turn-line:3 |  |  | 16,430,379,48
+chat.row.turn-line | Worked for <t> |  | 16,430,379,44
+chat.row.<id>-plan |  |  | 16,478,379,58
+chat.row.kind.plan | Plan sent back, “Keep a month of logs, compressed.” |  | 16,478,379,58
+chat.row.prompt:<id> |  |  | 16,536,379,53
+chat.row.kind.prompt | Keep a month of logs, compressed. |  | 16,536,379,40
+chat.row.<id>-plan |  |  | 16,589,379,168
+chat.row.kind.plan | Plan proposed, Rotate the logs, 1., Rotate the daemon's log every night., 2., Compress rotated logs., 3., Delete logs older than a month. |  | 16,589,379,168
+ask | Plan ready |  | 12,773,387,116
 ask.approve | Approve |  | 28,827,173,44
 ask.choice.1 | Send back… |  | 210,827,173,44
-chat.topBar | Back, planner-codex, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
+chat.topBar | <bar> | 
 nav.back | Back |  | 8,66,40,40
-chat.title | planner-codex | planner-codex | 56,62,299,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
-chat.more | More |  | 363,66,40,40
+chat.title | <bar> | planner-codex
+chat.header | <bar> | live
+chat.more | <bar> | 

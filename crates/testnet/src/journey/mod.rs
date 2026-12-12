@@ -14,6 +14,7 @@ mod common;
 mod device;
 mod driver;
 mod frame;
+mod golden;
 mod perf;
 mod phone;
 mod phone_acp;

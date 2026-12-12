@@ -14,45 +14,33 @@
 //! differs. The accessibility audit and the performance suite drive the app
 //! through the same driver.
 
-use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{LazyLock, OnceLock, mpsc};
+use std::sync::{OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 use net_harness::Binaries;
 use net_harness::door::{Control, Readiness};
-use regex::Regex;
 use serde_json::{Value, json};
 
 use super::device::Phone;
 use super::driver::{Client, Driver, Tab};
-use super::{Record, Story, door, line_diff, root};
+use super::golden::{Goldens, identifier};
+use super::{Record, Story, door, root};
 use crate::ctl::session::pin_in;
 
 pub(crate) const BUNDLE_ID: &str = "sh.amux.app";
 /// The pinned simulator kind every phone journey runs on.
 const SIMULATOR: &str = "golden";
-/// A surface a view reports under a name ending here holds text that moves
-/// with the run (an age, a scratch path); its words are left out of the
-/// geometry.
-const VOLATILE: &str = ".volatile";
-/// This phone's own name and key, which change with the leased simulator
-/// and every fresh install.
-const OWN_IDENTITY: [&str; 2] = ["you.name", "you.fingerprint"];
 /// One fixed place, so every path the phone draws (an agent's working
 /// directory, an ask's scope) is the same on every run and every machine.
 /// Short: daemons bind Unix sockets under it. Journeys in other checkouts
 /// wait for it on the lock.
 pub(crate) const SCRATCH_DIR: &str = "/tmp/amux-phone-journey";
 const SCRATCH_LOCK: &str = "/tmp/amux-phone-journey.lock";
-/// How far a line with masked words may move sideways or change width:
-/// "Worked 9s" is narrower than "Worked 12s", and trailing text moves its
-/// left edge.
-const MASKED_SLACK: i64 = 16;
 /// The tabs' roots by the name the door gives the tab on screen. A tab
 /// somebody has been to is kept and still reports its elements while another
 /// tab, or a page pushed over it, is on screen; one never reached for is not
@@ -64,71 +52,6 @@ const PAGES: [&str; 3] = ["chat", "pin", "pair-confirm"];
 /// reconciliation that took longer than its round trips can be read from
 /// their side too; a caller's own filter wins.
 const RUST_LOG: &str = "info,link_layer::link=debug,node::services::reachability=debug,link_layer::routing=debug,node::sources=debug,link_layer::dispatcher=debug,node::edge::peer=debug";
-
-fn regex(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("a valid pattern")
-}
-
-/// Relative ages move with the clock.
-static AGE: LazyLock<Regex> = LazyLock::new(|| regex(r"\b(just now|\d+[smhd] ago)\b"));
-/// A key made fresh with every install: whole, as sixteen groups of four
-/// hex digits, or shortened to its ends.
-static KEY: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"\b[0-9a-f]{4}(?: [0-9a-f]{4}){15}\b|\b[0-9a-f]{4}…[0-9a-f]{4}\b"));
-/// The leased simulator's name, which the phone shows as its own: which of
-/// the pool's devices a run is given is not the run's to choose.
-static DEVICE: LazyLock<Regex> = LazyLock::new(|| regex(r"\bamux-[a-z]+-\d+\b"));
-/// Durations measured on the run's own clock, and countdowns.
-static DURATION: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"\b\d+m \d+s\b|\b\d+(?:\.\d+)?(?:ms|s|m|h)\b"));
-/// When a usage limit resets: a time of day on the run's wall clock, or a
-/// weekday.
-static RESETS: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"\bresets (?:\d{1,2}:\d{2}(?:\s?[AP]M)?|[A-Z][a-z]{2})"));
-static UUID: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"));
-/// Words `normalize` masked, whose drawn width still follows what they said.
-static MASKED: LazyLock<Regex> = LazyLock::new(|| regex(r"<(?:age|key|device|t|time)>"));
-
-/// The served net's scratch suffixes (`aj-` or `testnet` and up to eight
-/// word characters ending a word) as `x`s, keeping every width.
-fn mask_scratch(text: &str) -> String {
-    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    while at < text.len() {
-        let rest = &text[at..];
-        let head = ["aj-", "testnet"]
-            .into_iter()
-            .find(|head| rest.starts_with(head));
-        if let Some(head) = head {
-            let tail = &rest[head.len()..];
-            let run = tail.len() - tail.trim_start_matches(word).len();
-            if (1..=8).contains(&run) {
-                out.push_str(head);
-                out.push_str(&"x".repeat(run));
-                at += head.len() + run;
-                continue;
-            }
-        }
-        let next = rest.chars().next().expect("not at the end");
-        out.push(next);
-        at += next.len_utf8();
-    }
-    out
-}
-
-/// Ages, keys, the phone's own name, durations, reset times and the served
-/// net's scratch suffixes, masked as the terminal driver masks ages and
-/// scratch paths.
-pub(crate) fn normalize(text: &str) -> String {
-    let text = AGE.replace_all(text, "<age>");
-    let text = KEY.replace_all(&text, "<key>");
-    let text = DEVICE.replace_all(&text, "<device>");
-    let text = DURATION.replace_all(&text, "<t>");
-    let text = RESETS.replace_all(&text, "resets <time>");
-    mask_scratch(&text)
-}
 
 /// What a driven launch is told: its door, the net's discovery scope and
 /// the machines its browser may report, loopback direct links and, when the
@@ -188,14 +111,6 @@ fn launch_arguments(
     arguments
 }
 
-fn identifier(element: &Value) -> &str {
-    element["identifier"].as_str().unwrap_or_default()
-}
-
-fn is_volatile(identifier: &str, named: &[&str]) -> bool {
-    identifier.ends_with(VOLATILE) || named.contains(&identifier)
-}
-
 /// What is drawn, without what a pushed page covers: the tab roots, and the
 /// chat under a terminal or a preview. They are still laid out underneath,
 /// where nobody can see them, and keep changing (a fleet re-sorting behind a
@@ -250,118 +165,6 @@ fn on_screen(identifier: &str, screen: Option<&str>) -> bool {
         .iter()
         .find(|(tab, _)| *tab == screen)
         .is_some_and(|(_, tab_root)| *tab_root == root)
-}
-
-fn number(value: &Value) -> f64 {
-    value.as_f64().unwrap_or_default()
-}
-
-/// Every id the net made this run, as the name it was declared by; any
-/// other id as `<id>`.
-fn named_ids(text: &str, ids: &BTreeMap<String, String>) -> String {
-    UUID.replace_all(text, |found: &regex::Captures| {
-        format!("<{}>", ids.get(&found[0]).map_or("id", String::as_str))
-    })
-    .into_owned()
-}
-
-/// Whether an element can be acted on: a missing `enabled` means it can,
-/// and a null one that it cannot.
-fn enabled(element: &Value) -> bool {
-    match element.get("enabled") {
-        None => true,
-        Some(Value::Bool(enabled)) => *enabled,
-        Some(Value::Null) => false,
-        Some(_) => true,
-    }
-}
-
-/// One line per element: its name, its words and where it is drawn, in
-/// whole points. Volatile surfaces keep their place and lose their words;
-/// ids read as the names the topology gave them.
-fn geometry(elements: &[Value], named: &[&str], ids: &BTreeMap<String, String>) -> String {
-    let mut lines = Vec::new();
-    for element in elements {
-        let name = identifier(element);
-        if is_volatile(name, named) {
-            // Its size follows its words (a duration's width), so only that
-            // it is drawn is recorded.
-            lines.push(named_ids(&format!("{name} | <volatile>"), ids));
-            continue;
-        }
-        let frame = &element["frame"];
-        let place: Vec<String> = ["x", "y", "width", "height"]
-            .iter()
-            .map(|key| (number(&frame[key]).round_ties_even() as i64).to_string())
-            .collect();
-        let words = normalize(&format!(
-            "{} | {}",
-            element["label"].as_str().unwrap_or_default(),
-            element["value"].as_str().unwrap_or_default()
-        ));
-        let state = if enabled(element) { "" } else { " (disabled)" };
-        lines.push(named_ids(
-            &format!("{name} | {words} | {}{state}", place.join(",")),
-            ids,
-        ));
-    }
-    lines.join("\n") + "\n"
-}
-
-fn same_line(approved: &str, drawn: &str) -> bool {
-    if approved == drawn {
-        return true;
-    }
-    if !MASKED.is_match(approved) {
-        return false;
-    }
-    let parts = |line: &str| -> Option<(String, String, Vec<i64>)> {
-        let (words, place) = line.rsplit_once(" | ").unwrap_or(("", line));
-        let (frame, state) = place.split_once(' ').unwrap_or((place, ""));
-        let numbers: Vec<i64> = frame
-            .split(',')
-            .map(|value| value.parse().ok())
-            .collect::<Option<_>>()?;
-        (numbers.len() == 4).then(|| (words.to_owned(), state.to_owned(), numbers))
-    };
-    let (Some((words, state, frame)), Some((drawn_words, drawn_state, drawn_frame))) =
-        (parts(approved), parts(drawn))
-    else {
-        return false;
-    };
-    (words, state) == (drawn_words, drawn_state)
-        && (frame[1], frame[3]) == (drawn_frame[1], drawn_frame[3])
-        && (frame[0] - drawn_frame[0]).abs() <= MASKED_SLACK
-        && (frame[2] - drawn_frame[2]).abs() <= MASKED_SLACK
-}
-
-/// Whether two geometry records hold the same lines, in any order.
-///
-/// Each line carries its own frame, so the order says nothing about where
-/// anything is drawn; it is the order SwiftUI reduced the screen's reports
-/// in and the system walked its accessibility tree, and both move between
-/// runs of one build. An exact line is matched before a near one, so a near
-/// match never takes the line another needed exactly.
-fn same_geometry(approved: &str, drawn: &str) -> bool {
-    let mut left: Vec<&str> = drawn.lines().collect();
-    let mut near = Vec::new();
-    for line in approved.lines() {
-        match left.iter().position(|candidate| *candidate == line) {
-            Some(at) => {
-                left.remove(at);
-            }
-            None => near.push(line),
-        }
-    }
-    for line in near {
-        match left.iter().position(|candidate| same_line(line, candidate)) {
-            Some(at) => {
-                left.remove(at);
-            }
-            None => return false,
-        }
-    }
-    left.is_empty()
 }
 
 /// What is drawn by name, in drawing order; a name drawn again (every
@@ -634,10 +437,7 @@ pub(crate) struct PhoneJourney {
     /// simulator.
     pub phone: Option<Phone>,
     pub output: PathBuf,
-    /// Where this run's screens' element geometry is compared, and whether
-    /// geometry that no longer matches is rewritten there instead.
-    goldens: PathBuf,
-    pub update: bool,
+    goldens: Goldens,
     /// Whether every launch turns the app's reduce-transparency setting on,
     /// so each frosted surface is drawn flat. The render server finishes
     /// glass after the app has drawn, on its own schedule, and a photograph
@@ -774,11 +574,12 @@ impl PhoneJourney {
             Target::Simulator(udid) => (udid.clone(), None),
             Target::Phone(phone) => (phone.udid.clone(), Some(phone.clone())),
         };
+        // The goldens are the simulator's screen; a phone's is another size.
+        let goldens = Goldens::new(&output, phone.is_none().then_some(setup.goldens));
         Ok(PhoneJourney {
             udid,
             phone,
-            goldens: setup.goldens,
-            update: std::env::var("UPDATE_JOURNEY_GOLDENS").is_ok_and(|value| value == "1"),
+            goldens,
             flat: true,
             build: setup.app,
             output,
@@ -1061,81 +862,22 @@ impl PhoneJourney {
 
     // --- screens ---------------------------------------------------------
 
-    /// What the phone shows now, compared with its reviewed golden: the
-    /// door's element geometry, with `volatile` elements' words left out.
-    /// The display is photographed beside it for a person to look at and is
-    /// never compared. With updating on, geometry that differs is rewritten
-    /// instead; geometry that matches is left alone, so a near match never
-    /// churns.
-    pub(crate) fn screen(&mut self, label: &str, volatile: &[&str]) -> Result<(), String> {
+    /// Everything drawn where a person can see it, once the app holds still,
+    /// photographed as `label`.
+    fn look(&mut self, label: &str) -> Result<Vec<Value>, String> {
         self.app(json!({"kind": "settle"}))?;
         let state = self.query()?;
         let screen = state["screen"].as_str();
+        // The simulator's tools cannot photograph a phone.
+        if self.phone.is_none() {
+            self.steady_display(&self.goldens.picture(label)?)?;
+        }
         // A tab not on screen still reports what it holds, and its bar's
         // items come and go from that report while it is hidden.
-        let elements: Vec<Value> = uncovered(elements_of(&state))
+        Ok(uncovered(elements_of(&state))
             .into_iter()
             .filter(|element| on_screen(identifier(element), screen))
-            .collect();
-        let actual = self.output.join("actual");
-        std::fs::create_dir_all(&actual).map_err(|error| error.to_string())?;
-        if self.phone.is_none() {
-            self.steady_display(&actual.join(format!("{label}.png")))?;
-        }
-        let named: Vec<&str> = volatile.iter().copied().chain(OWN_IDENTITY).collect();
-        let mut ids: BTreeMap<String, String> = self
-            .ready
-            .hosts
-            .iter()
-            .map(|host| (host.host_id.to_string(), host.name.clone()))
-            .collect();
-        ids.extend(
-            self.ready
-                .agents
-                .iter()
-                .map(|agent| (agent.id.to_string(), agent.name.clone())),
-        );
-        let drawn = geometry(&elements, &named, &ids);
-        std::fs::write(actual.join(format!("{label}.elements.txt")), &drawn)
-            .map_err(|error| error.to_string())?;
-        self.record.actions.push(format!("captured {label}"));
-        // The goldens are the simulator's screen; a phone's is another size,
-        // and the simulator's tools cannot photograph it.
-        if self.phone.is_some() {
-            return Ok(());
-        }
-        if self.update && std::env::var_os("CI").is_some() {
-            return Err("rewriting goldens is refused in CI".to_owned());
-        }
-        let expected = self.goldens.join(format!("{label}.elements.txt"));
-        let differs = if !expected.exists() {
-            Some(format!(
-                "missing golden {}; review a rewritten one",
-                expected.display()
-            ))
-        } else {
-            let approved = std::fs::read_to_string(&expected).map_err(|error| error.to_string())?;
-            (!same_geometry(&approved, &drawn)).then(|| {
-                format!(
-                    "geometry differs: {}\n{}",
-                    expected.display(),
-                    line_diff(&approved, &drawn)
-                )
-            })
-        };
-        match differs {
-            Some(differs) if self.update => {
-                std::fs::create_dir_all(&self.goldens).map_err(|error| error.to_string())?;
-                std::fs::write(&expected, &drawn).map_err(|error| error.to_string())?;
-                self.record.actions.push(format!(
-                    "rewrote {label}: {}",
-                    differs.lines().next().unwrap_or_default()
-                ));
-                Ok(())
-            }
-            Some(differs) => Err(differs),
-            None => Ok(()),
-        }
+            .collect())
     }
 
     /// The display once two photographs a moment apart agree, so a picture
@@ -1296,8 +1038,11 @@ impl Driver for PhoneJourney {
     fn app_within(&self, request: Value, timeout: Duration) -> Result<Value, AppError> {
         ask(self.door(), &request, timeout)
     }
-    fn screen(&mut self, label: &str, volatile: &[&str]) -> Result<(), String> {
-        PhoneJourney::screen(self, label, volatile)
+    fn goldens(&self) -> &Goldens {
+        &self.goldens
+    }
+    fn look(&mut self, label: &str) -> Result<Vec<Value>, String> {
+        PhoneJourney::look(self, label)
     }
     fn tap(&mut self, name: &str) -> Result<(), String> {
         PhoneJourney::tap(self, name)
@@ -1530,8 +1275,6 @@ pub(crate) mod tests {
     use super::*;
 
     pub(crate) const DESK: &str = "d6e6b93c-114e-4d20-b29a-6fac10bfb78d";
-    const AGENT: &str = "082210b9-b56d-4557-b77b-5303f1eca198";
-
     pub(crate) fn element(identifier: &str, frame: [f64; 4], label: Option<&str>) -> Value {
         json!({
             "identifier": identifier,
@@ -1625,117 +1368,6 @@ pub(crate) mod tests {
         assert!(on_screen("chat.row.turn-end", Some("chat")));
         assert!(on_screen("hosts.fact.identity", Some("hosts")));
         assert!(on_screen("hosts.fact.identity", None));
-    }
-
-    #[test]
-    fn geometry_names_ids_and_drops_volatile_words() {
-        let mut row = element(
-            &format!("home.row.{AGENT}"),
-            [0.0, 100.4, 390.0, 60.0],
-            Some("desk-work, Idle, desk, 34s ago"),
-        );
-        row["value"] = json!("idle");
-        let mut send = element("chat.send", [350.0, 700.0, 44.0, 44.0], Some("Send"));
-        send["enabled"] = json!(false);
-        let elements = [
-            row,
-            element(
-                &format!("home.row.{AGENT}.age.volatile"),
-                [340.0, 104.0, 30.0, 14.0],
-                None,
-            ),
-            element(
-                "hosts.fact.identity",
-                [16.0, 500.0, 358.0, 44.0],
-                Some("Identity, amux-iphone-1 · af8c…5013"),
-            ),
-            send,
-            element(
-                "home.row.11111111-2222-3333-4444-555555555555",
-                [0.0, 0.0, 1.0, 1.0],
-                None,
-            ),
-        ];
-        let ids = BTreeMap::from([(AGENT.to_owned(), "desk-work".to_owned())]);
-        let drawn = geometry(&elements, &["hosts.fact.identity"], &ids);
-        assert_eq!(
-            drawn.lines().collect::<Vec<_>>(),
-            [
-                "home.row.<desk-work> | desk-work, Idle, desk, <age> | idle | 0,100,390,60",
-                "home.row.<desk-work>.age.volatile | <volatile>",
-                "hosts.fact.identity | <volatile>",
-                "chat.send | Send |  | 350,700,44,44 (disabled)",
-                "home.row.<id> |  |  | 0,0,1,1",
-            ]
-        );
-    }
-
-    #[test]
-    fn scratch_paths_keep_their_width() {
-        assert_eq!(
-            normalize("/tmp/aj-Ab3dE9_x/testnetC80HLF/desk/work"),
-            "/tmp/aj-xxxxxxxx/testnetxxxxxx/desk/work"
-        );
-    }
-
-    #[test]
-    fn keys_and_the_leased_device_name_are_masked() {
-        let whole = ["d326", "50ce", "ef5c", "7836"].repeat(4).join(" ");
-        assert_eq!(
-            normalize(&format!("Fingerprint | {whole}")),
-            "Fingerprint | <key>"
-        );
-        assert_eq!(
-            normalize("Identity, amux-iphone-1 · 9ab9…c45d"),
-            "Identity, <device> · <key>"
-        );
-        assert_eq!(normalize("Name, amux-small-2"), "Name, <device>");
-        assert_eq!(
-            normalize("/tmp/amux-phone-journey/net"),
-            "/tmp/amux-phone-journey/net"
-        );
-    }
-
-    #[test]
-    fn masked_words_may_change_their_width() {
-        let approved = " | Worked <t> |  | 16,271,69,16\nchat.send | Send |  | 335,779,44,44\n";
-        assert!(same_geometry(approved, &approved.replace("69,16", "71,16")));
-        assert!(!same_geometry(
-            approved,
-            &approved.replace("16,271", "16,280")
-        ));
-        assert!(!same_geometry(
-            approved,
-            &approved.replace("69,16", "99,16")
-        ));
-        assert!(!same_geometry(
-            approved,
-            &approved.replace("44,44", "46,44")
-        ));
-        assert!(!same_geometry(
-            approved,
-            &format!("{approved} | Worked <t> |  | 16,271,69,16\n")
-        ));
-    }
-
-    #[test]
-    fn geometry_is_compared_without_its_order() {
-        let approved = "home.accounts | Switch account |  | 19,69,30,30\nhome.newAgent | New Agent |  | 338,62,44,44\n";
-        let swapped = "home.newAgent | New Agent |  | 338,62,44,44\nhome.accounts | Switch account |  | 19,69,30,30\n";
-        let moved = "home.newAgent | New Agent |  | 338,63,44,44\nhome.accounts | Switch account |  | 19,69,30,30\n";
-        assert!(same_geometry(approved, swapped));
-        assert!(!same_geometry(approved, moved));
-    }
-
-    #[test]
-    fn durations_and_countdowns_are_masked() {
-        assert_eq!(normalize("Worked 1ms · $0.00"), "Worked <t> · $0.00");
-        assert_eq!(
-            normalize("expires in 4m. 1m 4s, 1.2s"),
-            "expires in <t>. <t>, <t>"
-        );
-        assert_eq!(normalize("5 minutes of work"), "5 minutes of work");
-        assert_eq!(normalize("resets 9:41 PM"), "resets <time>");
     }
 
     #[test]

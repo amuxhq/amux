@@ -13,25 +13,24 @@
 //! beside its geometry for human inspection; `UPDATE_JOURNEY_GOLDENS=1` rewrites
 //! geometry goldens that differ (refused in CI).
 
-use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufRead as _, BufReader};
 use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
-use std::sync::{LazyLock, OnceLock, mpsc};
+use std::sync::{OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use net_harness::Binaries;
 use net_harness::door::{Control, Readiness};
-use regex::Regex;
 use serde_json::{Value, json};
 
 use super::driver::{Client, Driver, Tab};
-use super::phone::{AppError, Launch, ask, normalize, run_within};
+use super::golden::{Goldens, enabled};
+use super::phone::{AppError, Launch, ask, run_within};
 use super::phone_stories::{Tell, shared};
-use super::{Record, door, line_diff, root};
+use super::{Record, door, root};
 
 const PACKAGE_ID: &str = "sh.amux.android";
 const ACTIVITY: &str = "sh.amux.android/.MainActivity";
@@ -41,28 +40,6 @@ const EMULATOR_HOST_IP: &str = "10.0.2.2";
 const SCRATCH_DIR: &str = "/tmp/amux-android-journey";
 const SCRATCH_LOCK: &str = "/tmp/amux-android-journey.lock";
 const RUST_LOG: &str = "info,link_layer::link=debug,node::services::reachability=debug,link_layer::routing=debug,node::sources=debug,link_layer::dispatcher=debug,node::edge::peer=debug";
-
-/// A surface whose name ends here holds text that moves with the run (an age,
-/// a scratch path); its words and moving frame are left out of geometry checks.
-const VOLATILE: &str = ".volatile";
-/// This phone's own name, key, and app version, which move with the install or build.
-const OWN_IDENTITY: [&str; 3] = ["you.name", "you.fingerprint", "you.version"];
-/// Horizontal slack in dp allowed on lines containing masked values whose drawn
-/// width follows what they said (e.g., `"Worked <t>"`, `"<age>"`).
-const MASKED_SLACK: i64 = 16;
-
-static UUID: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-        .expect("valid uuid pattern")
-});
-static PROMPT_HEX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\bprompt:[0-9a-f]{32}\b").expect("valid prompt hex pattern"));
-static FAKE_ROW_RUN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(toolu_fake|msg_fake|msg_|exec-|call_)[0-9a-f]{8}([0-9a-f]{16})\b")
-        .expect("valid fake row id pattern")
-});
-static MASKED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"<(?:age|key|device|t|time|id)>").expect("valid masked pattern"));
 
 /// The stories the Android app tells: every shared phone story, then its
 /// own.
@@ -405,8 +382,7 @@ pub(super) struct AndroidJourney {
     serial: String,
     apk: PathBuf,
     output: PathBuf,
-    goldens: PathBuf,
-    update: bool,
+    goldens: Goldens,
     topology: Value,
     binaries: Binaries,
     _lock: File,
@@ -416,7 +392,6 @@ pub(super) struct AndroidJourney {
     host_port: u16,
     reversed_cloud_port: u16,
     door_token: String,
-    extra_ids: BTreeMap<String, String>,
 }
 
 impl AndroidJourney {
@@ -434,7 +409,6 @@ impl AndroidJourney {
         )
         .map_err(|error| named(&error))?;
         let output = root.join("target/journeys/android").join(story_id);
-        let goldens = root.join("journeys/goldens/android").join(story_id);
         let _ = std::fs::remove_dir_all(&output);
         std::fs::create_dir_all(&output).map_err(|error| error.to_string())?;
         let lock = File::create(SCRATCH_LOCK).map_err(|error| error.to_string())?;
@@ -509,13 +483,13 @@ impl AndroidJourney {
             .actions
             .push(format!("ready control={} serial={serial}", ready.control));
 
+        let approved = root.join("journeys/goldens/android").join(story_id);
         Ok(Self {
             adb: adb.to_path_buf(),
             serial: serial.to_owned(),
             apk: apk.to_path_buf(),
+            goldens: Goldens::new(&output, Some(approved)),
             output,
-            goldens,
-            update: std::env::var("UPDATE_JOURNEY_GOLDENS").is_ok_and(|value| value == "1"),
             topology,
             binaries,
             _lock: lock,
@@ -525,7 +499,6 @@ impl AndroidJourney {
             host_port: 0,
             reversed_cloud_port: 0,
             door_token: String::new(),
-            extra_ids: BTreeMap::new(),
         })
     }
 
@@ -697,69 +670,16 @@ impl AndroidJourney {
 
     // --- screens & geometry goldens --------------------------------------
 
-    fn screen(&mut self, label: &str, volatile: &[&str]) -> Result<(), String> {
+    /// Everything drawn, once the app holds still, photographed as `label`.
+    fn look(&mut self, label: &str) -> Result<Vec<Value>, String> {
         self.app(json!({"kind": "settle"}))?;
-        let state = self.query()?;
-        let elements = state["elements"].as_array().map_or(&[][..], Vec::as_slice);
-        validate_element_frames(elements)?;
-
-        let actual = self.output.join("actual");
-        std::fs::create_dir_all(&actual).map_err(|error| error.to_string())?;
-        let png_path = actual.join(format!("{label}.png"));
-        self.capture_png(&png_path)?;
-
-        let named: Vec<&str> = volatile.iter().copied().chain(OWN_IDENTITY).collect();
-        let mut ids: BTreeMap<String, String> = self
-            .ready
-            .hosts
-            .iter()
-            .map(|host| (host.host_id.to_string(), host.name.clone()))
-            .collect();
-        ids.extend(
-            self.ready
-                .agents
-                .iter()
-                .map(|agent| (agent.id.to_string(), agent.name.clone())),
-        );
-        ids.extend(self.extra_ids.clone());
-
-        let drawn = format_elements(elements, &named, &ids);
-        std::fs::write(actual.join(format!("{label}.elements.txt")), &drawn)
-            .map_err(|error| error.to_string())?;
-        self.record.actions.push(format!("captured {label}"));
-
-        if self.update && std::env::var_os("CI").is_some() {
-            return Err("rewriting goldens is refused in CI".to_owned());
-        }
-        let expected = self.goldens.join(format!("{label}.elements.txt"));
-        let differs = if !expected.exists() {
-            Some(format!(
-                "missing golden {}; review a rewritten one",
-                expected.display()
-            ))
-        } else {
-            let approved = std::fs::read_to_string(&expected).map_err(|error| error.to_string())?;
-            (!same_geometry(&approved, &drawn)).then(|| {
-                format!(
-                    "geometry differs: {}\n{}",
-                    expected.display(),
-                    line_diff(&approved, &drawn)
-                )
-            })
+        let mut state = self.query()?;
+        let Value::Array(elements) = state["elements"].take() else {
+            return Ok(Vec::new());
         };
-        match differs {
-            Some(differs) if self.update => {
-                std::fs::create_dir_all(&self.goldens).map_err(|error| error.to_string())?;
-                std::fs::write(&expected, &drawn).map_err(|error| error.to_string())?;
-                self.record.actions.push(format!(
-                    "rewrote {label}: {}",
-                    differs.lines().next().unwrap_or_default()
-                ));
-                Ok(())
-            }
-            Some(differs) => Err(differs),
-            None => Ok(()),
-        }
+        validate_element_frames(&elements)?;
+        self.capture_png(&self.goldens.picture(label)?)?;
+        Ok(elements)
     }
 
     fn capture_png(&self, path: &Path) -> Result<(), String> {
@@ -897,29 +817,6 @@ fn build_start_config(
     obj
 }
 
-fn element_enabled(element: &Value) -> bool {
-    match element.get("enabled") {
-        None => true,
-        Some(Value::Bool(enabled)) => *enabled,
-        Some(Value::Null) => false,
-        Some(_) => true,
-    }
-}
-
-fn is_volatile(identifier: &str, named: &[&str]) -> bool {
-    identifier.ends_with(VOLATILE) || named.contains(&identifier)
-}
-
-fn named_ids(text: &str, ids: &BTreeMap<String, String>) -> String {
-    let text = UUID.replace_all(text, |found: &regex::Captures| {
-        format!("<{}>", ids.get(&found[0]).map_or("id", String::as_str))
-    });
-    let text = PROMPT_HEX.replace_all(&text, "prompt:<id>");
-    FAKE_ROW_RUN
-        .replace_all(&text, "${1}<run>${2}")
-        .into_owned()
-}
-
 fn validate_element_frames(elements: &[Value]) -> Result<(), String> {
     for element in elements {
         let name = element["identifier"].as_str().unwrap_or_default();
@@ -939,97 +836,6 @@ fn validate_element_frames(elements: &[Value]) -> Result<(), String> {
     Ok(())
 }
 
-fn format_elements(
-    elements: &[Value],
-    volatile: &[&str],
-    ids: &BTreeMap<String, String>,
-) -> String {
-    let mut lines = Vec::new();
-    for element in elements {
-        let name = element["identifier"].as_str().unwrap_or_default();
-        if is_volatile(name, volatile) {
-            lines.push(named_ids(&format!("{name} | <volatile>"), ids));
-            continue;
-        }
-        let frame = &element["frame"];
-        let coords: Vec<String> = ["x", "y", "width", "height"]
-            .iter()
-            .map(|key| {
-                (frame[key].as_f64().unwrap_or_default().round_ties_even() as i64).to_string()
-            })
-            .collect();
-        let label = element["label"]
-            .as_str()
-            .unwrap_or_default()
-            .replace('\n', "\\n");
-        let value = element["value"]
-            .as_str()
-            .unwrap_or_default()
-            .replace('\n', "\\n");
-        let words = normalize(&format!("{label} | {value}"));
-        let state = if element_enabled(element) {
-            ""
-        } else {
-            " (disabled)"
-        };
-        lines.push(named_ids(
-            &format!("{name} | {words} | {}{state}", coords.join(",")),
-            ids,
-        ));
-    }
-    lines.join("\n") + "\n"
-}
-
-fn same_line(approved: &str, drawn: &str) -> bool {
-    if approved == drawn {
-        return true;
-    }
-    if !MASKED.is_match(approved) {
-        return false;
-    }
-    let parts = |line: &str| -> Option<(String, String, Vec<i64>)> {
-        let (words, place) = line.rsplit_once(" | ").unwrap_or(("", line));
-        let (frame, state) = place.split_once(' ').unwrap_or((place, ""));
-        let numbers: Vec<i64> = frame
-            .split(',')
-            .map(|value| value.parse().ok())
-            .collect::<Option<_>>()?;
-        (numbers.len() == 4).then(|| (words.to_owned(), state.to_owned(), numbers))
-    };
-    let (Some((words, state, frame)), Some((drawn_words, drawn_state, drawn_frame))) =
-        (parts(approved), parts(drawn))
-    else {
-        return false;
-    };
-    (words, state) == (drawn_words, drawn_state)
-        && (frame[1], frame[3]) == (drawn_frame[1], drawn_frame[3])
-        && (frame[0] - drawn_frame[0]).abs() <= MASKED_SLACK
-        && (frame[2] - drawn_frame[2]).abs() <= MASKED_SLACK
-}
-
-fn same_geometry(approved: &str, drawn: &str) -> bool {
-    let mut left: Vec<&str> = drawn.lines().collect();
-    let mut near = Vec::new();
-    for line in approved.lines() {
-        match left.iter().position(|candidate| *candidate == line) {
-            Some(at) => {
-                left.remove(at);
-            }
-            None => near.push(line),
-        }
-    }
-    for line in near {
-        match left.iter().position(|candidate| same_line(line, candidate)) {
-            Some(at) => {
-                left.remove(at);
-            }
-            None => return false,
-        }
-    }
-    left.is_empty()
-}
-
-/// The Android app on the pinned emulator, as a phone story drives it.
 impl Driver for AndroidJourney {
     const CLIENT: Client = Client::Android;
 
@@ -1124,12 +930,15 @@ impl Driver for AndroidJourney {
         ask(self.door(), &request, timeout)
             .map_err(|error| redact_app_error(error, &self.door_token))
     }
-    fn screen(&mut self, label: &str, volatile: &[&str]) -> Result<(), String> {
-        AndroidJourney::screen(self, label, volatile)
+    fn goldens(&self) -> &Goldens {
+        &self.goldens
+    }
+    fn look(&mut self, label: &str) -> Result<Vec<Value>, String> {
+        AndroidJourney::look(self, label)
     }
     fn tap(&mut self, name: &str) -> Result<(), String> {
         self.wait_within(
-            |drawn| drawn.get(name).is_some_and(element_enabled),
+            |drawn| drawn.get(name).is_some_and(enabled),
             &format!("{name} there to tap"),
             Duration::from_secs(15),
         )?;
@@ -1242,27 +1051,6 @@ mod tests {
     }
 
     #[test]
-    fn normalizes_provider_fake_row_run_prefixes_and_prompt_hashes() {
-        let ids = BTreeMap::new();
-        assert_eq!(
-            named_ids("chat.row.toolu_fakefe2b46590000000000000003", &ids),
-            "chat.row.toolu_fake<run>0000000000000003"
-        );
-        assert_eq!(
-            named_ids("chat.row.msg_faked8a327b90000000000000002:0", &ids),
-            "chat.row.msg_fake<run>0000000000000002:0"
-        );
-        assert_eq!(
-            named_ids("chat.row.exec-717f5db50000000000000003", &ids),
-            "chat.row.exec-<run>0000000000000003"
-        );
-        assert_eq!(
-            named_ids("chat.row.prompt:9c03555191344a4f9bb93eb812ed5d3c", &ids),
-            "chat.row.prompt:<id>"
-        );
-    }
-
-    #[test]
     fn parses_emulator_serial_summary() {
         let output = "android (amux-android-1): emulator-5554 (booted, animations=0)\n";
         assert_eq!(
@@ -1317,50 +1105,5 @@ mod tests {
         let gated = build_start_config(&ready, "phone-authority", true, Some("10.0.2.2:6"));
         assert_eq!(gated["relay_quic"], "10.0.2.2:6");
         assert!(gated.get("relay_tcp").is_none());
-    }
-
-    #[test]
-    fn geometry_normalizes_volatile_ids_and_allows_masked_slack() {
-        let elements = [
-            json!({
-                "identifier": "chat.row.turn-end",
-                "label": "Worked for 3s",
-                "value": null,
-                "enabled": true,
-                "frame": {"x": 16.0, "y": 271.0, "width": 69.0, "height": 16.0}
-            }),
-            json!({
-                "identifier": "you.fingerprint",
-                "label": "abcd ef01",
-                "value": null,
-                "enabled": true,
-                "frame": {"x": 0.0, "y": 0.0, "width": 100.0, "height": 20.0}
-            }),
-            json!({
-                "identifier": "chat.send",
-                "label": "Send",
-                "value": null,
-                "enabled": false,
-                "frame": {"x": 350.0, "y": 700.0, "width": 48.0, "height": 48.0}
-            }),
-        ];
-        assert!(validate_element_frames(&elements).is_ok());
-        let formatted = format_elements(&elements, &OWN_IDENTITY, &BTreeMap::new());
-        assert_eq!(
-            formatted.lines().collect::<Vec<_>>(),
-            [
-                "chat.row.turn-end | Worked for <t> |  | 16,271,69,16",
-                "you.fingerprint | <volatile>",
-                "chat.send | Send |  | 350,700,48,48 (disabled)",
-            ]
-        );
-        assert!(same_geometry(
-            &formatted,
-            &formatted.replace("69,16", "73,16")
-        ));
-        assert!(!same_geometry(
-            &formatted,
-            &formatted.replace("48,48", "52,48")
-        ));
     }
 }

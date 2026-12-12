@@ -1,0 +1,10 @@
+chat.composer |  |  | 12,795,387,94
+chat.field | Reply |  | 28,795,355,37
+chat.attach | Attach |  | 21,837,48,48
+chat.model | Chat Settings, claude-fake-1 · Medium, Claude |  | 76,837,194,48
+chat.dictate | Dictate |  | 294,837,48,48
+chat.send | Send |  | 342,837,48,48 (disabled)
+chat.topBar |  |  | 0,0,411,118
+chat.title | desk-work | desk-work | 56,62,299,48
+chat.header | work | live | 56,89,30,17
+chat.more | More |  | 363,66,40,40

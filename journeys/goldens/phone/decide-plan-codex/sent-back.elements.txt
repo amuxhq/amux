@@ -1,48 +1,41 @@
 shell |  | agents | 0,62,402,778
 chat |  | planner-codex | 0,116,402,724
-chat.row.prompt | Move the journal. |  | 16,25,370,40
-chat.prose.render |  | rendered | 245,35,127,20
-chat.row.turn-line:1 | Worked for <t> | folded | 16,76,370,44
-chat.row.turn-line |  |  | 16,76,370,44
-chat.row.plan | Plan approved, Move the journal | folded | 16,123,370,44
-chat.row.prompt | Implement the plan. |  | 16,169,370,40
-chat.prose.render |  | rendered | 225,179,147,20
-chat.row.turn-line:2 | Worked for <t> | folded | 16,221,370,44
-chat.row.turn-line |  |  | 16,221,370,44
-chat.row.prose | Moving the journal as planned. | final | 16,279,370,20
-chat.prose.render |  | rendered | 16,279,370,20
-chat.row.prompt | Rotate the logs. |  | 16,311,370,40
-chat.prose.render |  | rendered | 258,321,114,20
-chat.row.turn-line:3 | Worked for <t> | folded | 16,363,370,44
-chat.row.turn-line |  |  | 16,363,370,44
-chat.row.plan | Plan sent back, Keep a month of logs, compressed. | folded | 16,409,370,65
-chat.row.prompt | Keep a month of logs, compressed. |  | 16,477,370,40
-chat.prose.render |  | rendered | 116,487,256,20
-chat.row.plan | Plan proposed, Rotate the logs |  | 16,528,370,160
-chat.prose.render |  | rendered | 58,567,316,109
+chat.row.prompt | Move the journal. |  | 232,7,154,41
+chat.row.turn-line |  |  | 16,60,370,44
+chat.row.turn-line:1 | Worked for <t> |  | 16,60,370,44
+chat.row.plan | Plan approved, Move the journal | folded | 16,107,370,44
+chat.row.prompt | Implement the plan. |  | 212,153,174,41
+chat.row.turn-line |  |  | 16,206,370,44
+chat.row.turn-line:2 | Worked for <t> |  | 16,206,370,44
+chat.row.prose | Moving the journal as planned. | final | 16,265,370,33
+chat.prose.render |  | rendered | 16,265,370,21
+chat.row.prompt | Rotate the logs. |  | 243,298,143,41
+chat.row.turn-line |  |  | 16,351,370,44
+chat.row.turn-line:3 | Worked for <t> |  | 16,351,370,44
+chat.row.plan | Plan sent back, Keep a month of logs, compressed. | folded | 16,410,370,44
+chat.row.prompt | Keep a month of logs, compressed. |  | 103,467,283,41
+chat.row.plan | Plan proposed, Rotate the logs |  | 16,520,370,20
 ask | Plan ready | open | 12,702,378,128
 ask.more | More |  | 338,710,44,44
 ask.approve | Approve |  | 28,770,169,44
 ask.choice.1 | Send back… |  | 205,770,169,44
-chat.more | More |  | 350,66,28,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,165,36
-chat.title | planner-codex | planner-codex | 76,66,165,36
- | Plan ready |  | 62,722,79,20
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | planner-codex
+ | Plan ready |  | 62,722,82,21
  | More |  | 338,710,44,44
  | Approve |  | 28,770,169,44
  | Send back… |  | 205,770,169,44
- | Move the journal. |  | 16,25,370,40
- | Worked for <t> |  | 16,76,370,45
- | Plan approved, Move the journal |  | 16,123,370,44
- | Implement the plan. |  | 16,169,370,40
- | Worked for <t> |  | 16,221,370,45
- | Moving the journal as planned. |  | 16,279,370,20
- | Rotate the logs. |  | 16,311,370,40
- | Worked for <t> |  | 16,363,370,45
- | Plan sent back, “Keep a month of logs, compressed.” |  | 16,409,370,65
- | Keep a month of logs, compressed. |  | 16,477,370,40
- | Plan proposed, Rotate the logs, Rotate the logs, 1., Rotate the daemon's log every night., 2., Compress rotated logs., 3., Delete logs older than a month. |  | 16,528,370,160
+ | Move the journal. |  | 232,7,154,41
+ | Worked for <t> |  | 16,60,370,44
+ | Plan approved, Move the journal | folded | 16,119,370,20
+ | Implement the plan. |  | 212,153,174,41
+ | Worked for <t> |  | 16,206,370,44
+ | Moving the journal as planned. |  | 16,265,370,21
+ | Rotate the logs. |  | 243,298,143,41
+ | Worked for <t> |  | 16,351,370,44
+ | Plan sent back, Keep a month of logs, compressed. | folded | 16,410,370,43
+ | Keep a month of logs, compressed. |  | 103,467,283,41
+ | Plan proposed, Rotate the logs |  | 16,520,370,20
+ | Rotate the logs\n	1.	Rotate the daemon's log every night.\n	2.	Compress rotated logs.\n	3.	Delete logs older than a month. |  | 58,555,316,117
 BackButton | Agents |  | 16,62,44,44
- | planner-codex, /p/t/a/n/d/work · desk |  | 76,66,165,36
- | More |  | 350,66,28,36
- | Back |  | 16,73,44,23

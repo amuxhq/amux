@@ -1,12 +1,7 @@
 shell |  | agents | 0,62,402,511
+terminal.switcher | work |  | 72,66,256,36
 terminal |  | connected | 0,116,402,457
-terminal.grid | Terminal | work $ git status --short
- M deploy.sh
-?? check.sh
-work $ sh ./check.sh
-case one ok
-case two FAILED
-work $ | 0,120,402,405
+terminal.grid | Terminal | work $ git status --short\n M deploy.sh\n?? check.sh\nwork $ sh ./check.sh\ncase one ok\ncase two FAILED\nwork $ | 0,120,402,405
 terminal.key.tab | Tab |  | 8,529,52,40
 terminal.key.right | Right arrow |  | 64,529,52,40
 terminal.key.up | Up arrow |  | 119,529,52,40
@@ -15,14 +10,7 @@ terminal.key.escape | Escape |  | 231,529,52,40
 terminal.key.control | Control |  | 287,529,52,40
 terminal.key.keyboard | Hide keyboard |  | 342,529,52,40
 terminal.more | More |  | 351,66,26,36
-terminal.switcher | work |  | 72,66,256,36
- | Terminal | work $ git status --short
- M deploy.sh
-?? check.sh
-work $ sh ./check.sh
-case one ok
-case two FAILED
-work $ | 0,120,402,405
+ | Terminal | work $ git status --short\n M deploy.sh\n?? check.sh\nwork $ sh ./check.sh\ncase one ok\ncase two FAILED\nwork $ | 0,120,402,405
  | Tab |  | 6,527,56,44
  | Right arrow |  | 62,527,56,44
  | Up arrow |  | 117,527,56,44
@@ -33,4 +21,3 @@ work $ | 0,120,402,405
 BackButton | Back |  | 16,62,44,44
  | work |  | 72,66,256,36
  | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

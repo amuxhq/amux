@@ -13,13 +13,9 @@ pair.close | Close |  | 20,82,40,36
  | Agents |  | 16,126,118,44
  | Switch account |  | 25,66,26,36
  | Agents |  | 111,795,94,54
- | Agents |  | 140,830,35,12
  | Devices |  | 197,795,94,54
- | Devices |  | 224,830,40,12
  | Agents |  | 111,795,94,54
- | Agents |  | 141,830,35,12
  | Devices |  | 197,795,94,54
- | Devices |  | 225,830,39,12
  | Pair with desk? |  | 16,148,186,34
  | Enter the code amux shows on desk. |  | 16,190,268,21
  | Code | empty | 16,253,370,22

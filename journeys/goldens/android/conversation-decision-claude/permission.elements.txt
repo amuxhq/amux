@@ -5,14 +5,14 @@ chat.row.<id> |  |  | 16,130,379,53
 chat.row.kind.prompt | Check the deployment once. |  | 16,130,379,40
 chat.row.toolu_fake<run>0000000000000003 |  |  | 16,183,379,36
 chat.row.kind.command | Wants to run, deploy --check |  | 16,183,379,36
-ask | Wants to run a command, More, Always allow Bash, In this project, from now on, Allow, Deny… |  | 12,656,387,234
+ask | Wants to run a command |  | 12,656,387,234
 ask.more | More |  | 345,662,48,48
 ask.subject | deploy --check |  | 40,720,331,18
 ask.choice.1 | Always allow Bash, In this project, from now on |  | 28,758,355,55
 ask.choice.0 | Allow |  | 28,827,173,44
 ask.deny | Deny… |  | 210,827,173,44
-chat.topBar | Back, decision-claude, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
+chat.topBar | <bar> | 
 nav.back | Back |  | 8,66,40,40
-chat.title | decision-claude | decision-claude | 56,62,299,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
-chat.more | More |  | 363,66,40,40
+chat.title | <bar> | decision-claude
+chat.header | <bar> | live
+chat.more | <bar> | 

@@ -70,12 +70,11 @@ object DoorReading {
     ) {
         if (maxDepth <= 0) return
         for (child in node.children) {
-            out.addAll(parts(child))
             // A tagged descendant is an element of its own and speaks for
-            // its own subtree.
-            if (child.config.getOrNull(SemanticsProperties.TestTag).isNullOrEmpty()) {
-                collectDescendantText(child, out, maxDepth - 1)
-            }
+            // itself and its own subtree.
+            if (!child.config.getOrNull(SemanticsProperties.TestTag).isNullOrEmpty()) continue
+            out.addAll(parts(child))
+            collectDescendantText(child, out, maxDepth - 1)
         }
     }
 }

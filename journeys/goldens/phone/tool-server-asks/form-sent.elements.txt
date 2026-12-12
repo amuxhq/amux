@@ -5,23 +5,15 @@ chat.row.turn-line | <volatile>
 chat.row.turn-line:1 | Worked for <t> | folded | 16,177,370,44
 chat.row.prose | Filed it in Linear. | final | 16,236,370,33
 chat.prose.render |  | rendered | 16,236,370,21
-chat.field | Reply |  | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · Medium |  | 72,779,192,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,67,36
-chat.title | filer | filer | 76,66,67,36
- | Reply |  | 28,744,346,30
- | Attach |  | 23,779,44,44
- | Claude, claude-fake-1 Medium |  | 72,779,192,44
- | Dictate |  | 291,779,44,44
- | Send |  | 335,779,44,44 (disabled)
- | File the reconnect flake. |  | 16,124,370,53
+chat.field | <bar> | 
+chat.attach | <bar> | closed
+chat.model | <bar> | 
+chat.dictate | <bar> | idle
+chat.send | <bar> |  (disabled)
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | filer
+ | File the reconnect flake. |  | 182,124,204,41
  | Worked for <t> | folded | 16,177,370,44
- | Worked for <t> |  | 16,189,93,20
+ | Filed it in Linear. |  | 16,236,370,21
 BackButton | Agents |  | 16,62,44,44
- | filer, work |  | 76,66,67,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

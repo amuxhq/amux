@@ -12,7 +12,7 @@ review.commentOn | Comment on 1 line |  | 199,780,175,44
 review.summary | Since main, 1 file · +2 −1 |  | 76,66,140,36
 review.files | Files |  | 294,66,36,36
 review.more | More |  | 346,66,36,36
- | Cancel |  | 44,792,51,21
+ | Cancel |  | 28,780,83,44
  | Comment on 1 line |  | 199,780,175,44
  | deploy.sh | Open | 0,132,402,44
  | Line 1 |  | 0,176,402,27
@@ -25,4 +25,3 @@ BackButton | Back |  | 16,62,44,44
  | Since main, 1 file · +2 −1 |  | 76,66,140,36
  | Files |  | 294,66,36,36
  | More |  | 346,66,36,36
- | Back |  | 16,73,44,23

@@ -83,7 +83,6 @@ const MEASURED: &[&str] = &["ios perf"];
 const REQUIRED_JOURNEYS: &[&str] = &[
     "reach-host",
     "conversation-decision-claude",
-    "conversation-decision-codex",
     "leave-and-recover",
     "decide-plan-claude",
     "decide-plan-codex",

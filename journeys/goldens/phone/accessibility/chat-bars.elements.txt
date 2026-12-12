@@ -1,0 +1,15 @@
+chat.field | Reply |  | 28,621,346,55
+chat.model | claude-fake-1 · Medium |  | 28,681,264,98
+chat.attach | Attach | closed | 23,779,44,44
+chat.dictate | Dictate | idle | 291,779,44,44
+chat.send | Send |  | 335,779,44,44 (disabled)
+chat.more | More |  | 351,66,26,36
+chat.header | work | live | 76,66,174,36
+chat.title | decision-claude | decision-claude | 76,66,174,36
+ | Reply |  | 28,621,346,55
+ | Claude, claude-fake-1 Medium |  | 28,681,264,98
+ | Attach |  | 23,779,44,44
+ | Dictate |  | 291,779,44,44
+ | Send |  | 335,779,44,44 (disabled)
+ | decision-claude, work |  | 76,66,174,36
+ | More |  | 351,66,26,36

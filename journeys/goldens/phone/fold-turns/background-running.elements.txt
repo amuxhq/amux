@@ -23,36 +23,27 @@ chat.row.turn-line:6 | Worked for <t> | folded | 16,612,370,44
 chat.row.prose | The nightly build is running in the background; I'll say when it finishes. | final | 16,671,370,59
 chat.prose.render |  | rendered | 16,671,370,47
 chat.grip | Agent Info | shown | 378,542,24,76
-chat.field | Reply |  | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · Medium |  | 72,779,192,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,68,36
-chat.title | tour | tour | 76,66,68,36
+chat.field | <bar> | 
+chat.attach | <bar> | closed
+chat.model | <bar> | 
+chat.dictate | <bar> | idle
+chat.send | <bar> |  (disabled)
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | tour
  | Agent Info |  | 378,542,24,76
- | Reply |  | 28,744,346,30
- | Attach |  | 23,779,44,44
- | Claude, claude-fake-1 Medium |  | 72,779,192,44
- | Dictate |  | 291,779,44,44
- | Send |  | 335,779,44,44 (disabled)
  | Worked for <t> | folded | 16,-39,370,44
- | Worked for <t> |  | 16,-27,93,20
- | Draft the release notes for 0.11. |  | 16,79,370,53
- | Mention the store reset too. |  | 16,132,370,53
+ | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,20,370,47
+ | Draft the release notes for 0.11. |  | 134,79,252,41
+ | Mention the store reset too. |  | 156,132,230,41
  | Worked for <t> | folded | 16,185,370,44
- | Worked for <t> |  | 16,197,93,20
- | Soak the relay for an hour. |  | 16,303,370,53
+ | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,244,370,47
+ | Soak the relay for an hour. |  | 166,303,220,41
  | Stopped after <t> | folded | 16,356,370,44
- | Stopped after <t> |  | 16,368,112,20
- | Publish the notes. |  | 16,415,370,53
+ | Publish the notes. |  | 228,415,158,41
  | Failed after <t> | folded | 16,468,370,44
- | Failed after <t> |  | 16,480,96,20
- | Start the nightly build in the background. |  | 16,559,370,53
+ | Invalid API key · Please run /login |  | 16,532,370,20
+ | Start the nightly build in the background. |  | 60,559,326,41
  | Worked for <t> | folded | 16,612,370,44
- | Worked for <t> |  | 16,624,93,20
+ | The nightly build is running in the background; I'll say when it finishes. |  | 16,671,370,47
 BackButton | Agents |  | 16,62,44,44
- | tour, work |  | 76,66,68,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

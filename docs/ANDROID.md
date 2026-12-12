@@ -542,8 +542,10 @@ ones. Like [the iPhone app](IOS.md#journeys), journeys verify both
 host-recorded backend outcomes and reviewed element geometry goldens under
 `journeys/goldens/android/<story>/` (with screenshots saved beside them under
 `target/journeys/android/<story>/actual/` for review, never pixel-diffed).
-`UPDATE_JOURNEY_GOLDENS=1` rewrites differing geometry for review before
-committing.
+The chat's header and composer are recorded whole only where a story takes
+`bars`, as on the iPhone. An element says its own words, else those inside it
+that no other named element says. `UPDATE_JOURNEY_GOLDENS=1` rewrites
+differing geometry for review before committing.
 
 ## Checks only a phone can make
 

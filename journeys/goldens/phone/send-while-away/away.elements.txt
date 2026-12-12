@@ -1,22 +1,13 @@
 shell |  | agents | 0,62,402,778
 chat |  | backups | 0,116,402,724
 chat.away | cabin is away. This chat fills in when it is back. | plain | 16,124,370,56
-chat.field | cabin is out of reach · your draft is kept | Check last night's backup. | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · Medium |  | 72,779,192,44
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.send | Send |  | 335,779,44,44 (disabled)
-chat.more | More |  | 351,66,26,36
-chat.header | cabin · away | detached | 76,66,125,36
-chat.title | backups | backups | 76,66,125,36
- | cabin is out of reach · your draft is kept | Check last night's backup. | 28,744,346,30
- | Attach |  | 23,779,44,44
- | Claude, claude-fake-1 Medium |  | 72,779,192,44
- | Dictate |  | 291,779,44,44
- | Send |  | 335,779,44,44 (disabled)
+chat.field | <bar> | Check last night's backup.
+chat.attach | <bar> | closed
+chat.model | <bar> | 
+chat.dictate | <bar> | idle
+chat.send | <bar> |  (disabled)
+chat.more | <bar> | 
+chat.header | <bar> | detached
+chat.title | <bar> | backups
  | cabin is away. This chat fills in when it is back. | plain | 16,124,370,56
- | cabin is away. This chat fills in when it is back. |  | 16,142,370,20
 BackButton | Agents |  | 16,62,44,44
- | backups, cabin · away |  | 76,66,125,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

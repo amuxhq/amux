@@ -10,13 +10,9 @@ pair.close | Close |  | 20,82,40,36
  | Agents |  | 16,126,118,44
  | Switch account | ada | 20,66,36,36
  | Agents |  | 111,795,94,54
- | Agents |  | 140,830,35,12
  | Devices |  | 197,795,94,54
- | Devices |  | 224,830,40,12
  | Agents |  | 111,795,94,54
- | Agents |  | 141,830,35,12
  | Devices |  | 197,795,94,54
- | Devices |  | 225,830,39,12
  | Relayed connections need Pro |  | 16,148,231,21
  | Pro relays connections when this phone and desk aren’t on the same network. Devices on this network connect without it. |  | 16,172,370,34
  | Subscribe |  | 16,218,370,44

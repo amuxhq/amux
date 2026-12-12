@@ -179,13 +179,26 @@ final class DoorHost {
             composition?.readNotifications()
             return granted ? .ack : .error("iOS gave no provisional notification authorization")
         case .awaitBackground(let seconds):
-            return await until(seconds, "the app in the background") {
-                UIApplication.shared.applicationState == .background
-                    && self.composition?.runtime.active == false
-            }
+            return await background(within: seconds)
+        case .awaitSuspended(let seconds):
+            guard held != .invalid else { return .error("nothing holds the app awake: holdBackground first") }
+            let away = await background(within: seconds)
+            guard case .ack = away else { return away }
+            // The runtime takes the moments of the app's life in order, so
+            // this returns once the suspending the app itself began is done.
+            // A runtime suspended twice is suspended.
+            await composition?.runtime.suspending()
+            return .ack
         case .push(let path): return await push(from: path)
         case .bench(let action, let agent, let count, let seconds):
             return await bench(action, agent: agent, count: count, seconds: seconds)
+        }
+    }
+
+    private func background(within seconds: Double) async -> DoorReply {
+        await until(seconds, "the app in the background") {
+            UIApplication.shared.applicationState == .background
+                && self.composition?.runtime.active == false
         }
     }
 

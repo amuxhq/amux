@@ -1,7 +1,7 @@
 shell |  | agents | 0,62,402,778
 chat |  | asker | 0,116,402,724
 chat.row.prompt | Add a settings screen. |  | 197,124,189,41
-chat.row.question | Asking, 3 questions |  | 16,177,370,34
+chat.row.question | Asking, 3 questions |  | 16,177,370,20
 ask | 3 questions | open | 12,419,378,411
 ask.more | More |  | 338,427,44,44
 ask.step.0 |  | answered | 28,475,82,44
@@ -13,9 +13,9 @@ ask.review.1 |  | answered | 28,605,346,43
 ask.review.2 |  | skipped | 28,659,346,43
 ask.send | Send answers |  | 28,714,346,44
 ask.reply | Reply instead |  | 28,770,124,44
-chat.more | More |  | 351,66,26,36
-chat.header | work | live | 76,66,79,36
-chat.title | asker | asker | 76,66,79,36
+chat.more | <bar> | 
+chat.header | <bar> | live
+chat.title | <bar> | asker
  | 3 questions |  | 62,438,90,21
  | More |  | 338,427,44,44
  | Layout |  | 28,475,82,44
@@ -26,12 +26,7 @@ chat.title | asker | asker | 76,66,79,36
  | Entry · Where should the screen open from?, “From the help panel” |  | 28,605,346,43
  | Order · Which section should come first?, Skipped |  | 28,659,346,43
  | Send answers |  | 28,714,346,44
- | Reply instead |  | 28,782,124,21
- | Add a settings screen. |  | 16,124,370,53
- | Asking, 3 questions |  | 16,177,370,34
- | Asking |  | 46,177,47,20
- | 3 questions |  | 100,177,80,20
+ | Reply instead |  | 28,770,124,44
+ | Add a settings screen. |  | 197,124,189,41
+ | Asking, 3 questions |  | 16,177,370,20
 BackButton | Agents |  | 16,62,44,44
- | asker, work |  | 76,66,79,36
- | More |  | 351,66,26,36
- | Back |  | 16,73,44,23

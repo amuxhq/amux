@@ -7,15 +7,15 @@ chat.row.toolu_fake<run>0000000000000003 |  |  | 16,183,379,36
 chat.row.run | Used 1 tool |  | 16,183,379,36
 chat.row.ask:<id> |  |  | 16,219,379,48
 chat.row.kind.form | linear needs details |  | 16,219,379,48
-ask | linear needs details, More, Linear needs a few details before it can create the issue., Title *, One line, as it will read in the backlog., Team *, Estimate, Submit, Decline |  | 12,443,387,446
+ask | linear needs details, Linear needs a few details before it can create the issue., Title *, One line, as it will read in the backlog., Team *, Estimate |  | 12,443,387,446
 ask.more | More |  | 345,450,48,48
 ask.field.title | Title * |  | 28,598,355,46
 ask.field.team | Team * |  | 28,681,355,48
 ask.field.estimate | Estimate |  | 28,766,355,46
 ask.submit | Submit |  | 28,827,173,44 (disabled)
 ask.choice.1 | Decline |  | 210,827,173,44
-chat.topBar | Back, filer, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
+chat.topBar | <bar> | 
 nav.back | Back |  | 8,66,40,40
-chat.title | filer | filer | 56,62,299,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
-chat.more | More |  | 363,66,40,40
+chat.title | <bar> | filer
+chat.header | <bar> | live
+chat.more | <bar> | 

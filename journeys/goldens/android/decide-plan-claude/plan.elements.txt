@@ -3,15 +3,15 @@ chat |  |  | 0,0,411,923
 chat.feed |  |  | 0,118,411,587
 chat.row.<id> |  |  | 16,130,379,53
 chat.row.kind.prompt | Move the journal. |  | 16,130,379,40
-chat.row.toolu_fake<run>0000000000000006 |  |  | 16,183,379,180
-chat.row.kind.plan | Plan proposed, Move the journal, 1., Copy the journal to the new store., 2., Point the daemon at it., 3., Delete the old journal. |  | 16,183,379,180
-ask | Plan ready, More, Switch to Accept edits, As the work starts, Approve, Send back… |  | 12,709,387,181
+chat.row.toolu_fake<run>0000000000000006 |  |  | 16,183,379,168
+chat.row.kind.plan | Plan proposed, Move the journal, 1., Copy the journal to the new store., 2., Point the daemon at it., 3., Delete the old journal. |  | 16,183,379,168
+ask | Plan ready |  | 12,709,387,181
 ask.more | More |  | 345,715,48,48
 ask.plan.auto | Switch to Accept edits, As the work starts |  | 28,765,355,48
 ask.approve | Approve |  | 28,827,173,44
 ask.choice.2 | Send back… |  | 210,827,173,44
-chat.topBar | Back, planner, /p/t/a/n/d/work · desk, Open agent info, More |  | 0,0,411,118
+chat.topBar | <bar> | 
 nav.back | Back |  | 8,66,40,40
-chat.title | planner | planner | 56,62,299,48
-chat.header | /p/t/a/n/d/work · desk | live | 56,89,137,17
-chat.more | More |  | 363,66,40,40
+chat.title | <bar> | planner
+chat.header | <bar> | live
+chat.more | <bar> | 

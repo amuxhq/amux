@@ -82,6 +82,7 @@ final class ChatCardTests: XCTestCase {
     }
 
     private let server = ServerView(name: "linear", error: "connection refused", needsAuth: false)
+    private let signedOut = ServerView(name: "drive", error: "", needsAuth: true)
 
     private func child(_ number: UInt8, _ state: RowState, family: Attention) -> FleetCard {
         FleetCard(
@@ -172,6 +173,17 @@ final class ChatCardTests: XCTestCase {
         XCTAssertEqual(
             try XCTUnwrap(card(overview: overview(jobs: [job(.shell)], servers: [server]))).urgent(.background), .server)
         XCTAssertNil(try XCTUnwrap(card(overview: overview(jobs: [job(.shell)]))).urgent(.background))
+    }
+
+    /// A server only waiting to be signed in to is listed, but is no alarm.
+    func testAServerNeedingSignInIsListedBelowAFailureWithoutAlarm() throws {
+        let alone = try XCTUnwrap(card(overview: overview(servers: [signedOut])))
+        XCTAssertEqual(alone.sections, [.background])
+        XCTAssertEqual(alone.count(.background), "")
+        XCTAssertNil(alone.urgent(.background))
+        let both = try XCTUnwrap(card(overview: overview(servers: [signedOut, server])))
+        XCTAssertEqual(both.servers.map(\.name), ["linear", "drive"])
+        XCTAssertEqual(both.urgent(.background), .server)
     }
 
     private func terminal(

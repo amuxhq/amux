@@ -1229,7 +1229,9 @@ there as from that agent, and the agent's own host is never asked to check
 it: the rules about an agent caller are the owner's, so they hold the same
 for an agent here and for one of a paired host.
 
-- `CreateAgent` makes the caller the child's parent. One of this host's
+- `CreateAgent` makes the caller the child's parent, or with `top_level` makes
+  an agent with none, whose row says who asked for it (`started_by`); what
+  follows holds for both. One of this host's
   agents that names no folder starts its child where it works itself; on
   another host it names one. The create may choose the child's mind, its
   authority and its isolation, and nothing else:

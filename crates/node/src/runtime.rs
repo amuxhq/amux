@@ -1204,9 +1204,9 @@ impl ProfileRuntime {
 
     /// Creates an agent on this host for `caller`: its row, its directory
     /// and `spec.1`, its tools socket, and its process. The parent is the
-    /// calling agent and a person's agent has none, so no request can name
-    /// another. One of this host's agents that names no folder starts its
-    /// child where it works itself; an agent of another host has no folder
+    /// calling agent, unless it asks for an agent with none, and a person's
+    /// agent has none, so no request can name another. One of this host's
+    /// agents that names no folder starts its child where it works itself; an agent of another host has no folder
     /// here to start from, so it must name one. A host that runs no agents
     /// refuses every create, and the kind is this host's own word, from the
     /// provider. A create for an agent that has already exited, or is
@@ -1234,21 +1234,21 @@ impl ProfileRuntime {
             16 => Uuid::from_slice(&request.agent_id).expect("sixteen bytes"),
             n => return Err(RegistryError::BadId(n)),
         };
-        let (works_here, parent) = match caller {
-            Caller::Person { .. } => (None, None),
-            Caller::Agent { agent, .. } if agent.host == self.host() => (Some(agent.agent), None),
-            Caller::Agent { agent, .. } => {
+        let by = match caller {
+            Caller::Person { .. } => None,
+            Caller::Agent { agent, .. } => Some(*agent),
+        };
+        let works_here = match by {
+            None => None,
+            Some(agent) if agent.host == self.host() => Some(agent.agent),
+            Some(_) => {
                 if request.folder.is_empty() {
                     let here = self
                         .edge()
                         .map_or_else(|| format!("host {}", self.host()), |edge| edge.host_name());
                     return Err(RegistryError::NoFarFolder(here));
                 }
-                let parent = AgentRef {
-                    host_id: agent.host.as_bytes().to_vec(),
-                    agent_id: agent.agent.as_bytes().to_vec(),
-                };
-                (None, Some(parent))
+                None
             }
         };
         // What an agent may not name is refused as its own, before whether
@@ -1261,7 +1261,7 @@ impl ProfileRuntime {
         // An ACP agent's model as its session names it, a person's start
         // and an agent's alike.
         self.name_acp_model(kind, &mut request).await?;
-        // What an agent asked for its subagent, settled against its own
+        // What an agent asked for the agent it starts, settled against its own
         // row and this host's offers ([`crate::delegation`]).
         let delegated = match caller {
             Caller::Agent {
@@ -1294,8 +1294,8 @@ impl ProfileRuntime {
         }
         let provider = request.provider.clone();
         let asked = request.settings().clone();
-        // A subagent's model and effort are its parent's picks, never kept
-        // as the person's.
+        // The model and effort an agent picks for one it starts are never
+        // kept as the person's.
         let picked = match delegated {
             Some(_) => None,
             None => spec::picked_at_creation(
@@ -1325,7 +1325,7 @@ impl ProfileRuntime {
         if folder.is_empty()
             && let Some(caller) = works_here
         {
-            // One of this host's agents spawning here starts its child
+            // One of this host's agents starting another here starts it
             // where it works itself.
             folder = self
                 .agent(caller)
@@ -1338,13 +1338,21 @@ impl ProfileRuntime {
             Some(chat) => Some(self.continued(&provider, &folder, chat).await?),
             None => None,
         };
-        let parent = match works_here {
-            Some(caller) => Some(AgentRef {
-                host_id: self.host().as_bytes().to_vec(),
-                agent_id: caller.as_bytes().to_vec(),
-            }),
-            None => parent,
+        let (parent, started_by) = match by {
+            Some(agent) if request.top_level => (None, Some(agent)),
+            parent => (parent, None),
         };
+        // The calling agent is the parent: the incarnation its host stated
+        // is the one the child first hears from.
+        let parent_incarnation = match parent {
+            Some(_) => caller.incarnation().unwrap_or(0),
+            None => 0,
+        };
+        let named = |agent: crate::api::CallingAgent| AgentRef {
+            host_id: agent.host.as_bytes().to_vec(),
+            agent_id: agent.agent.as_bytes().to_vec(),
+        };
+        let parent = parent.map(named);
 
         let given = request.name.filter(|name| !name.is_empty());
         let given_name = given.is_some();
@@ -1410,9 +1418,8 @@ impl ProfileRuntime {
             workspace,
             recent,
             spec,
-            // The calling agent is the parent: the incarnation its host
-            // stated is the one the child first hears from.
-            parent_incarnation: caller.incarnation().unwrap_or(0),
+            parent_incarnation,
+            started_by: started_by.map(named),
             waiting,
         };
         // A waiting agent starts no process, so nothing writes its spec but

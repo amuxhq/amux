@@ -253,6 +253,9 @@ pub struct Create {
     /// what an exited copy of the parent's row is judged against. 0 with no
     /// parent.
     pub parent_incarnation: u32,
+    /// The agent that asked for this one, when it is not its parent.
+    #[serde(default, with = "codec::optional")]
+    pub started_by: Option<wire::AgentRef>,
     /// Made to wait, stopped and with no process, until something is
     /// written to it: a chat brought in from outside amux, whose copy is
     /// made by the first process. Never with a new workspace.

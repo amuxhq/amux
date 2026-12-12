@@ -58,14 +58,32 @@ the screen. Both are what a cold launch's first frame is made of, and
 building both tabs and every row for a launch that showed one tab and
 ten rows was most of its time.
 
+The tabs are the bottom page of one stack, `PageStack`, and every page is
+pushed over them: it covers the tab bar, New Agent and the list's title bar,
+and a swipe back uncovers them together. That stack is a
+`UINavigationController`. SwiftUI's `.toolbar(.hidden, for: .tabBar)` brings
+the bar back only after the swipe has ended, and a tab's `NavigationStack`
+inside another SwiftUI stack loses its title bar, so each tab keeps a SwiftUI
+stack for its title bar alone and nothing is pushed on it. The `Router` still
+holds a path per tab, and the stack shows the one of the tab it is over. New
+Agent is a button of the app's own laid beside the tab bar (`NewAgentButton`),
+since the system moves the tabs to the leading edge for a prominent tab.
+
+UIKit moves the tabs' view to slide it, and the list's title bar lays itself
+out afresh when it is moved: with the list at its top, a search field left
+open folds away and a small title is large again. A list scrolled further
+keeps its place. Holding the field open through `hidesSearchBarWhenScrolling`
+does not work, since SwiftUI sets it back.
+
 The fleet is the system's `List`, for the system's row actions: a row
 swiped left settles (or, once settled, un-settles, beside Delete), swiped
 right pins, and held offers the same with Rename. The settled agents sit
 behind one row at the list's foot, on a page of their own; a search finds
 them under the rest, and the narrowings (needs you, working, a host) are the
-search field's scopes. The usage glyph is a button at the bar's leading end, and
-pushes `UsageScreen`: what is left of each provider account, then what the
-agents used, with an account's own page pushed from its row. Pushed pages keep the system's back button, chevron
+search field's scopes. The usage glyph is a button at the bar's trailing
+end, after the Working toggle, and pushes `UsageScreen`: what is left of each
+provider account, then what the agents used, with an account's own page
+pushed from its row. Pushed pages keep the system's back button, chevron
 only, so its edge swipe follows the finger and can be changed mid-way.
 
 `Composition` builds one `RuntimeCoordinator` per process. The coordinator
@@ -703,7 +721,8 @@ A sheet is a presentation of its own, and SwiftUI hands what a sheet's
 views declare up only as far as the sheet. So every surface that can be on
 top, the tabs and each sheet, carries `surface()`, which hands its
 elements to the door as well as drawing the report over the top one; a
-named element is looked for on the top surface first.
+named element is looked for on the top surface first. A page the stack holds
+is hosted apart too and carries `page()`, which hands up its elements alone.
 
 Two gestures have no in-process way in: drawing a box on a report, and
 swiping back from the screen's edge. They have no accessibility action
@@ -852,9 +871,8 @@ At accessibility text sizes the phone reflows rather than cuts:
 - A settings row (`FieldRow`) puts its value under its label and wraps it.
   The Appearance control goes under its label, one choice under another if
   it must, and never breaks a word.
-- The Agents header puts the account disc and New Agent on a line above the
-  title, with the subtitle's facts one to a line. A row's second line keeps
-  two lines, and its place keeps one line and loses its middle.
+- An agent's row gives its second line two lines, and its place keeps one
+  line and loses its middle.
 - New Agent is a sheet with the system's bar, so its title and Cancel need
   nothing of their own; its rows are settings rows, and its last row always
   scrolls clear of the Start bar, whose height it measures.

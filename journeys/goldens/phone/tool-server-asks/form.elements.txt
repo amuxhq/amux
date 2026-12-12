@@ -11,8 +11,8 @@ ask.field.estimate |  |  | 28,716,346,42
 ask.submit | Submit |  | 28,770,169,44 (disabled)
 ask.choice.1 | Decline |  | 205,770,169,44
 chat.more | More |  | 351,66,26,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
-chat.title | filer | filer | 76,66,174,36
+chat.header | work | live | 76,66,67,36
+chat.title | filer | filer | 76,66,67,36
  | linear needs details |  | 62,481,150,21
  | More |  | 338,469,44,44
  | Linear needs a few details before it can create the issue. |  | 28,517,319,39
@@ -31,6 +31,6 @@ chat.title | filer | filer | 76,66,174,36
  | linear needs details | folded | 16,207,370,34
  | linear needs details |  | 46,207,134,20
 BackButton | Agents |  | 16,62,44,44
- | filer, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | filer, work |  | 76,66,67,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

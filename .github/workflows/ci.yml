@@ -4,7 +4,9 @@ name: CI
 # passed already. The full run, every job on Linux, Windows and macOS, runs
 # every six hours on main's newest commit and when started by hand
 # (docs/CI.md, "The full run"); releases ask for one that passed
-# (scripts/ci_green.py).
+# (scripts/ci_green.py). GitHub starts a schedule many hours late, so a
+# timer on the build host starts each six-hourly run through the API, as
+# `scheduled`; the schedule here is what's left if that stops.
 on:
   push:
     branches: [main]
@@ -14,6 +16,10 @@ on:
     - cron: "0 */6 * * *"
   workflow_dispatch:
     inputs:
+      scheduled:
+        description: "Run as the schedule does: everything, publishing a nightly, or nothing if main's commit has had that already"
+        type: boolean
+        default: false
       jobs:
         description: "The full run's jobs to run: all, or some of linux, windows, macos-tests, macos-journeys, mac-app, iphone, comma-separated"
         type: string
@@ -40,9 +46,11 @@ permissions:
 # job's own concurrency): CI on main judges the newest commit, which holds
 # every change of the ones it skipped. A full run whose job was replaced so
 # didn't pass every job, so the next scheduled run judges its commit again.
+# Scheduled runs go one at a time, whoever started them: the second then
+# finds the commit the first passed, and runs nothing.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || (github.event_name == 'schedule' || inputs.scheduled) && 'scheduled' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -88,6 +96,7 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_SCHEDULED: ${{ inputs.scheduled }}
           INPUT_JOBS: ${{ inputs.jobs }}
           INPUT_PUBLISH_NIGHTLY: ${{ inputs.publish_nightly }}
           INPUT_VERSION: ${{ inputs.version }}
@@ -98,7 +107,7 @@ jobs:
     # One running and one waiting per job on main: a newer push takes the
     # place of a waiting one (the workflow's concurrency says why).
     concurrency:
-      group: linux-${{ github.event_name }}-${{ github.ref }}
+      group: linux-${{ inputs.scheduled && 'schedule' || github.event_name }}-${{ github.ref }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     # Every push and pull request; in a full run, when it is among the jobs.
@@ -181,7 +190,7 @@ jobs:
     # One running and one waiting per job on main: a newer push takes the
     # place of a waiting one (the workflow's concurrency says why).
     concurrency:
-      group: windows-${{ github.event_name }}-${{ github.ref }}
+      group: windows-${{ inputs.scheduled && 'schedule' || github.event_name }}-${{ github.ref }}
       cancel-in-progress: false
     runs-on: windows-latest
     timeout-minutes: 60
@@ -336,7 +345,7 @@ jobs:
     # queued nine macOS jobs, each behind the last. A running job finishes
     # and keeps its store.
     concurrency:
-      group: macos-iphone-${{ github.event_name }}-${{ github.ref }}
+      group: macos-iphone-${{ inputs.scheduled && 'schedule' || github.event_name }}-${{ github.ref }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -572,7 +581,7 @@ jobs:
     # queued nine macOS jobs, each behind the last. A running job finishes
     # and keeps its store.
     concurrency:
-      group: macos-mac-${{ github.event_name }}-${{ github.ref }}
+      group: macos-mac-${{ inputs.scheduled && 'schedule' || github.event_name }}-${{ github.ref }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -605,7 +614,7 @@ jobs:
     # queued nine macOS jobs, each behind the last. A running job finishes
     # and keeps its store.
     concurrency:
-      group: macos-tests-${{ github.event_name }}-${{ github.ref }}
+      group: macos-tests-${{ inputs.scheduled && 'schedule' || github.event_name }}-${{ github.ref }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -642,7 +651,7 @@ jobs:
     # queued nine macOS jobs, each behind the last. A running job finishes
     # and keeps its store.
     concurrency:
-      group: macos-journeys-${{ github.event_name }}-${{ github.ref }}
+      group: macos-journeys-${{ inputs.scheduled && 'schedule' || github.event_name }}-${{ github.ref }}
       cancel-in-progress: false
     permissions:
       contents: read

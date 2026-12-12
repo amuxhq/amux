@@ -134,8 +134,8 @@ on a push ([Nightlies](#nightlies)).
 ### The full run
 
 A push or pull request runs the Linux gate alone. Everything else runs in
-the full run: every six hours (`0 */6 * * *`) on main's newest commit, and
-by hand (`gh workflow run ci.yml --ref main`). Its first job, `plan`
+the full run: every six hours on main's newest commit, and by hand
+(`gh workflow run ci.yml --ref main`). Its first job, `plan`
 ([`scripts/ci_green.py`](../scripts/ci_green.py)), decides what it does,
 and the other jobs' `if` reads the answer:
 
@@ -150,6 +150,14 @@ and the other jobs' `if` reads the answer:
   `iphone`), and publishes a nightly only when `publish_nightly` is set
   and it runs on `main`, at `version` when that is given. `cold` starts the macOS jobs without
   their kept stores, to time them cold.
+
+A timer on the build host starts the six-hourly run, as a run by hand with
+the `scheduled` input, which makes it a scheduled run in everything above.
+GitHub's own schedule (`0 */6 * * *`) does the same and stays only for when
+that timer stops: GitHub promises no start time, and started this
+repository's schedules 7 to 17 hours late on most days of November and
+December 2026. Scheduled runs go one at a time, whoever started them, so a
+late one finds its commit passed and runs nothing.
 
 Passed means `success`. A job that was skipped, cancelled, replaced by a
 newer run or never given a runner passed nothing, so a full run with one
@@ -274,8 +282,9 @@ running beside it. Nothing walks thousands of seeds on a schedule
 ### Nightlies
 
 What no push or landing waits for runs every night on `main`, at 01:00 UTC,
-in the Nightly workflow on GitHub's hosted runners: the protocol models,
-the sanitizers, fuzzing, and a probe of the
+in the Nightly workflow on GitHub's hosted runners, started by a timer on
+the build host ([why not GitHub's schedule](#the-full-run)): the protocol
+models, the sanitizers, fuzzing, and a probe of the
 quarantined tests. They look for faults rarer than a change should wait on,
 and the models alone run for hours. Each job runs
 [`scripts/nightly.py`](../scripts/nightly.py) with its kind, inside the
@@ -305,8 +314,8 @@ realizes on the runner first.
 
 Every job runs to its end whatever the others do, and every step of a kind
 runs whichever failed before it; the job's last line names the kind and
-what failed. A scheduled run that fails is mailed by GitHub. Run one
-anywhere with `scripts/nightly.py KIND`, inside `nix develop` as the job
+what failed. GitHub mails a run that fails to whoever's token started it.
+Run one anywhere with `scripts/nightly.py KIND`, inside `nix develop` as the job
 does, or start the workflow by hand (`gh workflow run nightly.yml`).
 
 The release build is not this workflow's: the full run builds it for every

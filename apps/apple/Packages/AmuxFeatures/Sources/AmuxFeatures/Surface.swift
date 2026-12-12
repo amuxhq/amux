@@ -13,6 +13,14 @@ extension View {
     public func surface() -> some View {
         modifier(Surface())
     }
+
+    /// Marks a page a UIKit stack holds. What it names stops at the
+    /// controller it is hosted in, as a sheet's does, so it is handed to the
+    /// driver here while the page is on screen. The report is not: it is
+    /// drawn by the surface the stack is on, over the page's bar too.
+    public func page() -> some View {
+        modifier(Page())
+    }
 }
 
 /// What each surface on screen has named, as the driver reads it.
@@ -76,9 +84,26 @@ private struct Surface: ViewModifier {
     }
 }
 
+private struct Page: ViewModifier {
+    @Environment(\.surfaceElements) private var elements
+    @State private var surface = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(HandsUpElements(to: elements, from: surface))
+            .onAppear { elements?.enter(surface) }
+            .onDisappear { elements?.leave(surface) }
+    }
+}
+
 /// Hands a surface's named elements to the driver and stops them there, so
 /// a surface that is not a sheet is not read twice, once here and once at
 /// the root.
+///
+/// Read as a view is drawn rather than by `onPreferenceChange`: in a page a
+/// UIKit stack hosts, SwiftUI stops calling that partway through a quick run
+/// of changes, and the last of them, the one the page rests on, is never
+/// heard of.
 private struct HandsUpElements: ViewModifier {
     let to: SurfaceElements?
     let from: UUID
@@ -87,8 +112,10 @@ private struct HandsUpElements: ViewModifier {
     func body(content: Content) -> some View {
         if let to {
             content
-                .onPreferenceChange(IdentifiedElements.self) { elements in
-                    Task { @MainActor in to.update(from, elements) }
+                .backgroundPreferenceValue(IdentifiedElements.self) { elements in
+                    // A turn later, once the surface's `onAppear` has run.
+                    let _ = Task { @MainActor in to.update(from, elements) }
+                    Color.clear
                 }
                 .transformPreference(IdentifiedElements.self) { $0 = [] }
         } else {

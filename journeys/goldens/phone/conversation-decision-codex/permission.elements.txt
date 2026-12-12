@@ -9,8 +9,8 @@ ask.choice.1 | Allow for this session |  | 28,708,346,50
 ask.choice.0 | Allow |  | 28,770,169,44
 ask.deny | Deny… |  | 205,770,169,44
 chat.more | More |  | 351,66,26,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
-chat.title | decision-codex | decision-codex | 76,66,174,36
+chat.header | work | live | 76,66,154,36
+chat.title | decision-codex | decision-codex | 76,66,154,36
  | Wants to run a command |  | 62,587,190,21
  | More |  | 338,576,44,44
  | deploy --check |  | 26,619,348,51
@@ -23,6 +23,6 @@ chat.title | decision-codex | decision-codex | 76,66,174,36
  | Wants to run |  | 46,177,88,20
  | deploy --check |  | 141,178,110,18
 BackButton | Agents |  | 16,62,44,44
- | decision-codex, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | decision-codex, work |  | 76,66,154,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

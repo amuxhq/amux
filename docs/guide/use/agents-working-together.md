@@ -33,6 +33,8 @@ amux gives every agent a small set of tools:
 - **Start a subagent**: a new Claude, Codex or other agent with a task, on this
   device or another one you've paired, with the model and effort the task
   needs, in its own worktree if it asks for one.
+- **Start an agent for you**, when you ask for one that's yours rather than
+  its own subagent. See [An agent of your own](#an-agent-of-your-own).
 - **Settle its own subagents**, and only its own.
 - **Say what it's working on**, so you and the other agents can find the
   right one to ask.
@@ -98,6 +100,21 @@ device.
 What an agent is working on is what it said it's working on, or else the
 title of its conversation. It's never your prompt, since every agent can read
 the fleet.
+
+## An agent of your own
+
+Ask an agent for a new agent of your own and it starts one that stands by
+itself in your agent list, as if you'd started it:
+
+> Start a separate agent in its own worktree to plan the search rewrite, and
+> tell it what we've found so far.
+
+It isn't a subagent. It works with you, not for the agent that started it: it
+doesn't report back, it stays when that agent is settled or deleted, and that
+agent can't settle it. The two can still message each other by name. It starts
+with the task it was given and nothing else of the conversation, and never with
+more permission than the agent that started it, though you can change that
+yourself.
 
 ## Claude's and Codex's own subagents
 

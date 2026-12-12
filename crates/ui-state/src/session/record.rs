@@ -478,6 +478,7 @@ fn agent(agent: Agent) -> Agent {
         // An experiment's entry may name folders; none is kept.
         experimental: Default::default(),
         parent_incarnation: agent.parent_incarnation,
+        started_by: agent.started_by,
     }
 }
 

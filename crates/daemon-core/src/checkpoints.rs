@@ -444,6 +444,7 @@ mod tests {
             call: CallId(u64::from(agent.0[0])),
             request: ClientRequest::CreateAgent(Box::new(Create {
                 parent_incarnation: 0,
+                started_by: None,
                 waiting: None,
                 agent,
                 folder: "/src".into(),

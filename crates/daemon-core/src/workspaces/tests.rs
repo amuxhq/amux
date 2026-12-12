@@ -88,6 +88,7 @@ fn planned(path: &str, name: &str) -> Planned {
 fn create(agent: AgentId, name: Option<&str>, new_workspace: bool, folder: &str) -> ClientRequest {
     ClientRequest::CreateAgent(Box::new(Create {
         parent_incarnation: 0,
+        started_by: None,
         waiting: None,
         agent,
         folder: folder.into(),

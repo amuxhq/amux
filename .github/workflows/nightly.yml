@@ -2,14 +2,14 @@
 # models, the sanitizers, fuzzing, and a probe of the quarantined tests. They
 # look for faults rarer than a change should wait on, and the models alone
 # run for hours. Each job runs one kind of scripts/nightly.py, which says
-# what each runs; the same command reproduces a job anywhere. A failed scheduled run is mailed to whoever
-# GitHub notifies for this workflow.
+# what each runs; the same command reproduces a job anywhere. A timer on the
+# build host starts it every night at 01:00 UTC, done, models included,
+# before a European morning; GitHub starts a schedule many hours late, and
+# one here would run the models a second time each day. GitHub mails a
+# failed run to whoever's token started it.
 name: Nightly
 
 on:
-  schedule:
-    # 01:00 UTC: done, models included, before a European morning.
-    - cron: "0 1 * * *"
   workflow_dispatch:
 
 permissions:

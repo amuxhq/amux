@@ -20,8 +20,8 @@ ask.reply | Reply instead |  | 24,725,132,45
 ask.choice.0 | Allow |  | 28,770,169,44
 ask.deny | Deny… |  | 205,770,169,44
 chat.more | More |  | 351,66,26,36
-chat.header | /p/t/a/n/d/r/work · desk | live | 76,66,184,36
-chat.title | tester | tester | 76,66,184,36
+chat.header | work | live | 76,66,83,36
+chat.title | tester | tester | 76,66,83,36
  | Wants to run a command |  | 62,586,190,21
  | More |  | 338,574,44,44
  | rm -rf build |  | 26,617,348,51
@@ -40,6 +40,6 @@ chat.title | tester | tester | 76,66,184,36
  | Wants to run |  | 46,467,88,20
  | rm -rf build |  | 141,468,94,18
 BackButton | Agents |  | 16,62,44,44
- | tester, /p/t/a/n/d/r/work · desk |  | 76,66,184,36
+ | tester, work |  | 76,66,83,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

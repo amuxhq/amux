@@ -3,10 +3,14 @@ only `success` passes, every job a release relies on must pass in one run,
 a scheduled run of a commit already judged runs nothing, and a nightly's
 version is the patch after the highest release of either kind."""
 
+import contextlib
 import importlib.util
+import io
+import os
 import re
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 ROOT = SCRIPTS.parent
@@ -109,6 +113,21 @@ class Plan(unittest.TestCase):
         with self.assertRaises(SystemExit):
             ci_green.plan("workflow_dispatch", {"version": "0.11", "publish_nightly": "true"}, False, [])
         ci_green.plan("workflow_dispatch", {"version": "0.11"}, False, [])
+
+    def test_a_run_started_as_scheduled_plans_as_the_schedule_does(self):
+        env = {"GITHUB_EVENT_NAME": "workflow_dispatch", "INPUT_SCHEDULED": "true", "INPUT_JOBS": "all", "GITHUB_REF": "refs/heads/main"}
+        judged = {**full(), ci_green.PUBLISHED: "success"}
+        for runs, ran in [([("workflow_dispatch", judged)], "false"), ([], "true")]:
+            said = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch.object(ci_green, "git", return_value=""),
+                mock.patch.object(ci_green, "runs_at", return_value=runs),
+                contextlib.redirect_stdout(said),
+            ):
+                ci_green.plan_in_ci()
+            self.assertIn(f"macos_tests={ran}", said.getvalue())
+            self.assertIn(f"publish={ran}", said.getvalue())
 
     def test_a_push_has_no_full_run(self):
         with self.assertRaises(SystemExit):

@@ -2771,12 +2771,13 @@ final class MacGridCell: MacFeedCell {
 
         case .child(let action, let name, let hostName, let kind, let state, let result):
             let verb: String = switch (action, state) {
-            case (.start, .failed): "Couldn’t start"
+            case (.start, .failed), (.startTopLevel, .failed): "Couldn’t start"
             case (.stop, .failed): "Couldn’t stop"
-            case (.start, _): ChatWords.verb(state, row, wants: "Wants to start", doing: "Starting", done: "Started")
+            case (.start, _), (.startTopLevel, _): ChatWords.verb(state, row, wants: "Wants to start", doing: "Starting", done: "Started")
             case (.stop, _): ChatWords.verb(state, row, wants: "Wants to stop", doing: "Stopping", done: "Stopped")
             }
-            let who = name.isEmpty ? "a subagent" : name
+            let who = !name.isEmpty ? name
+                : action == .startTopLevel ? "an agent" : "a subagent"
             if let opened {
                 let standing = opened.standing
                 let text = [ChatWords.meta([kind], row, verbPhase: state, note: false), standing.words]
@@ -2792,7 +2793,7 @@ final class MacGridCell: MacFeedCell {
                     toggle: { openAgent(opened.agent) }))
             } else {
                 specs.append(MacGridLineSpec(
-                    glyph: glyph(state, action == .start ? .userPlus : .userMinus),
+                    glyph: glyph(state, action == .stop ? .userMinus : .userPlus),
                     accented: accented(state), failed: state == .failed, rail: rail, verb: verb,
                     subject: hostName.isEmpty ? who : "\(who) on \(hostName)",
                     meta: ChatWords.meta([kind], row, verbPhase: state, note: false),

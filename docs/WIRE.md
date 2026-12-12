@@ -1167,7 +1167,7 @@ ended, absent while it runs), `incarnation`, `parent_incarnation` (for an
 agent with a parent, the newest incarnation of the parent that has spoken to
 it, which its reports are for and which
 [the family rule](PROTOCOL.md#the-family-rule) weighs a parent's exit
-against), `filing`, `native`, `status` and `descendants`. `status` is the `AgentStatus` of the agent's newest
+against), `started_by` (the agent that asked for one with no parent), `filing`, `native`, `status` and `descendants`. `status` is the `AgentStatus` of the agent's newest
 snapshot: its phase (idle, written by its host, once its process has gone),
 `phase_since_ms` (on the origin host's
 clock; the row's creation time until its first snapshot), `working_on`,

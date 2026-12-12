@@ -32,7 +32,8 @@ import "amux/v1/session.proto";
 //   It files its children only as closed.
 
 service AgentService {
-  // Makes an agent on this host. An agent that calls is its parent.
+  // Makes an agent on this host. An agent that calls is its parent, unless
+  // it asks for one with none (CreateAgentRequest.top_level).
   rpc CreateAgent(CreateAgentRequest) returns (CreateAgentResponse);
   rpc RenameAgent(RenameAgentRequest) returns (RenameAgentResponse);
   // Sets the agent's filing: open, pinned or closed. Closing a live agent
@@ -102,11 +103,11 @@ message CreateAgentRequest {
   // starts its later agents of this provider on them too.
   bool remember_model = 9;
   bool remember_effort = 10;
-  // Start the agent from a copy of its parent's conversation, with
+  // Start the agent from a copy of the calling agent's conversation, with
   // initial_prompt as its next prompt. Refused with INVALID_ARGUMENT from
   // a person, who has no conversation to copy; refused for a calling agent
-  // on a host other than the parent's, of a provider other than the
-  // parent's, and for a provider that cannot fork
+  // on a host other than its own, of a provider other than its own, and
+  // for a provider that cannot fork
   // (AgentCapabilities.forks).
   bool fork = 11;
   // Start the agent on a copy of a chat a person had outside amux, in the
@@ -119,9 +120,15 @@ message CreateAgentRequest {
     // host finds; refused when there is none.
     Empty newest_session = 13;
   }
+  // From an agent: make an agent of the person's own, with no parent, rather
+  // than a child. It reports to nobody, and lives on when the caller is
+  // closed or deleted; Agent.started_by says who asked for it. Everything
+  // else a calling agent may ask for, and its permission's limit, is as for
+  // a child. A person's agent is always one, whatever this says.
+  bool top_level = 14;
   // No host: the call's address is the host. No parent: an agent that
-  // calls is the parent, a person's agent has none, and a create is
-  // refused when the calling agent has exited or gone.
+  // calls is the parent unless top_level, a person's agent has none, and a
+  // child is refused when the calling agent has exited or gone.
 }
 
 message CreateAgentResponse {

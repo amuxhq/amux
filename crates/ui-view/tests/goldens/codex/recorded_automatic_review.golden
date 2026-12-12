@@ -16,7 +16,7 @@
      5 review:9c47dc8f-be63-4075-8c2c-535253234ab0 AutoReview { status: Approved, status_word: "approved", risk: "low", rationale: "Auto-review returned a low-risk allow decision.", subject: "exec-7885f783-3150-41fe-8f91-81bcff3c1e54" }
      6 msg_09ec161390ef28f8016ae5d7a492f48191be9002c539a8d6d6 Prose { text: [Text("HTTP/2 200")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 15125, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
+== sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
   model  gpt-6-astra "GPT-6-Astra" efforts=[low,medium,high,xhigh,max,ultra] default=medium

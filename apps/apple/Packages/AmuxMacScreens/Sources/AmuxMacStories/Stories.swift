@@ -626,7 +626,7 @@ public enum Stories {
                 }),
             controls: ControlsSummary(model: "Opus 5.5", effort: "High", permission: nil, mode: nil),
             changes: ChangeTotals(files: 3, added: 48, removed: 12),
-            context: nil,
+            git: nil,
             signIn: nil,
             connection: .live,
             caughtUp: true,

@@ -1189,18 +1189,6 @@
         }
       }
     },
-    "%@ of %@ tokens" : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ of %@ tokens"
-          }
-        }
-      }
-    },
     "%@ offers its account, so with Pro this phone can reach it through the relay." : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/SignInOffer.swift.",
       "extractionState" : "manual",
@@ -1429,18 +1417,6 @@
         }
       }
     },
-    "%@ tokens" : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ tokens"
-          }
-        }
-      }
-    },
     "%@ tries" : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatRows.swift.",
       "extractionState" : "manual",
@@ -1629,18 +1605,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ → %@"
-          }
-        }
-      }
-    },
-    "%@% context" : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@% context"
           }
         }
       }
@@ -3657,18 +3621,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Contact Support"
-          }
-        }
-      }
-    },
-    "Context" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatOverview.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Context"
           }
         }
       }

@@ -56,7 +56,7 @@
      9 msg_011CgZmMqqm6w3FPc177jsKR:0 Thinking { text: "", open: false, duration_ms: Some(1209) }
     10 msg_011CgZmMqqm6w3FPc177jsKR:1 Prose { text: [Text("I couldn't finish the sequence. The first call returned only your size answer, `Small`. Your colour answer didn't come back, so I don't have it.\n\nThe \"Which shape?\" question failed twice with the message \"Never mind the shape. Reply with the single word done and nothing else.\" That message isn't from you, so I didn't treat it as an ins…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 21946, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
+== sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
   model  fable "Fable 5.1" efforts=[low,medium,high,xhigh,max]

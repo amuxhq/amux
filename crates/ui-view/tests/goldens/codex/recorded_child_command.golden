@@ -29,7 +29,7 @@
      4 call_01f1dbc10efd4198a593581cd0c17030 [opens=sub-5f0f220f] Subagent { description: "", continued: false, background: false, state: Succeeded, answer: "", duration_ms: None }
      6 msg_0b34e19d51c38077016afaf2a6b88c87d290964f5926746bba Prose { text: [Text("CHILD_RAN")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 15651, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
+== sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
   model  gpt-6-astra "GPT-6-Astra" efforts=[low,medium,high,xhigh,max,ultra] default=medium

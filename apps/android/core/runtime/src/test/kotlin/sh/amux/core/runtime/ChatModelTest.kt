@@ -660,7 +660,7 @@ class ChatModelTest {
         underway = emptyList(),
         refused = emptyList(),
         askInput = null,
-        context = null,
+        git = null,
         ended = ended,
         changes = null,
         reviewChip = reviewChip,

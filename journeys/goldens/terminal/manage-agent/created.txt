@@ -1,5 +1,5 @@
 
-  Fake session title │ /tmp/journey/aj-xxxxxxxx/net/desk/work                            1 │ [Diff] │ [Home]
+  Fake session title │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                [Diff] │ [Home]
 
 
 

@@ -1,5 +1,5 @@
 
-  lead │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                   1 │ [Diff] │ [Home]
+  lead │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                       [Diff] │ [Home]
   2 subagents · 1 needs you
 
 

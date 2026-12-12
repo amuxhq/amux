@@ -455,7 +455,7 @@ private struct ComposerModelChip: View {
         let picks = settings.map {
             $0.changeable.model || $0.changeable.effort || $0.changeable.mode
         } ?? false
-        if let chip = ChatWords.chip(chat.frame?.controls ?? empty, context: chat.context)
+        if let chip = ChatWords.chip(chat.frame?.controls ?? empty)
             ?? (picks ? (model: "", detail: "", unusual: []) : nil)
         {
             let glyph = chat.frame.flatMap { ProviderMark.glyph($0.provider.provider) }

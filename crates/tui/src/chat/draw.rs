@@ -1356,20 +1356,6 @@ impl ChatView {
         if let Some((words, style)) = problem_words(state, self.reach, &host, theme) {
             right.push(Span::styled(words, style));
         }
-        if let Some(context) = ui_view::context(state) {
-            gap(&mut right);
-            let used = text::tokens(context.used_tokens);
-            let words = match context.window_tokens {
-                Some(window) => format!("{used} / {}", text::tokens(window)),
-                None => used,
-            };
-            let style = if context.near_full {
-                theme.warning()
-            } else {
-                theme.faint()
-            };
-            right.push(Span::styled(words, style));
-        }
         let diff_hovered = self.hover == Some(HeaderControl::Diff);
         let home_hovered = self.hover == Some(HeaderControl::Home);
         let home_style = if home_hovered {

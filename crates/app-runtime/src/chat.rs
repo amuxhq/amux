@@ -19,8 +19,8 @@ use crate::delta::Sent;
 use crate::review::ReviewSession;
 use crate::terminal::{TerminalSession, TerminalsFollow, reaching};
 use crate::values::{
-    ActOutcome, AskMoved, ChatDelta, ChatFrame, CommandOutcome, Draft, LiveMoved, PageOutcome,
-    ProviderLabel, ReviewChange, ReviewOutcome, SendOutcome,
+    ActOutcome, AskMoved, BranchView, ChatDelta, ChatFrame, CommandOutcome, Draft, LiveMoved,
+    PageOutcome, ProviderLabel, ReviewChange, ReviewOutcome, SendOutcome,
 };
 
 /// The terminal open on a chat, or on its way.
@@ -1132,6 +1132,17 @@ struct Views {
     live: Option<ui_view::LiveRow>,
 }
 
+/// The branch `git` is on, with its base unless that is the branch itself.
+fn branch(git: &wire::Git) -> BranchView {
+    BranchView {
+        name: git.branch.clone(),
+        base: git
+            .base_branch
+            .clone()
+            .filter(|base| git.branch.as_ref() != Some(base)),
+    }
+}
+
 pub(crate) fn frame(state: &SessionState, ended: Option<String>) -> ChatFrame {
     let agent = state.agent();
     let phase = state.phase();
@@ -1152,7 +1163,7 @@ pub(crate) fn frame(state: &SessionState, ended: Option<String>) -> ChatFrame {
         composer: ui_view::composer(state),
         controls: ui_view::controls(state),
         changes: ui_view::change_totals(state),
-        context: ui_view::context(state),
+        git: agent.git().map(branch),
         sign_in: ui_view::sign_in(state),
         connection: state.connection(),
         caught_up: state.caught_up(),
@@ -1286,6 +1297,23 @@ mod tests {
 
     use super::*;
     use crate::values::{DraftAttachment, DraftPart};
+
+    /// A base is said only where it is another branch than the agent's own.
+    #[test]
+    fn a_branch_names_its_base_unless_it_is_the_base() {
+        let on = |name: Option<&str>, base: Option<&str>| {
+            let view = branch(&wire::Git {
+                branch: name.map(str::to_owned),
+                base_branch: base.map(str::to_owned),
+                ..wire::Git::default()
+            });
+            (view.name, view.base)
+        };
+        let some = |name: &str| Some(name.to_owned());
+        assert_eq!(on(Some("fix"), Some("main")), (some("fix"), some("main")));
+        assert_eq!(on(Some("main"), Some("main")), (some("main"), None));
+        assert_eq!(on(None, Some("main")), (None, some("main")));
+    }
 
     /// A send with the review puts its attachment after the draft's words
     /// and attachments, each in its place; with no drafts there is nothing

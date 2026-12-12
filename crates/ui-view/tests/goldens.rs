@@ -6,11 +6,11 @@
 //! fleet row under the agent from its start, its snapshots' phases and its
 //! end, as the daemon makes it. Each frame records where the ask card and
 //! the composer moved, in the agent's chat and in each subagent's, and how
-//! the agents its rows open stand in the fleet; the rows, the overview,
-//! the context and the settings are recorded once, as the fixture leaves
-//! them, the agent's first and then each subagent's own chat. The rows'
-//! streaming rules are held by the session spec and the views tests, not
-//! frame by frame here.
+//! the agents its rows open stand in the fleet; the rows, the overview
+//! and the settings are recorded once, as the fixture leaves them, the
+//! agent's first and then each subagent's own chat. The rows' streaming
+//! rules are held by the session spec and the views tests, not frame by
+//! frame here.
 //!
 //! Beside each, `<fixture>.feed.golden` holds the fixture's feed as it
 //! ends: folded, and with every finished turn opened, for the agent and
@@ -31,8 +31,8 @@ use interpret::codex::Codex;
 use interpret::{Interpreter, Replayed, replay};
 use ui_state::{FleetMsg, FleetState, InputOutcome, Msg, SessionState};
 use ui_view::{
-    FoldState, ask_card, chat_agents, composer, context, feed, overview, prompts_underway,
-    queue_rows, refused_prompts, settings, sign_in,
+    FoldState, ask_card, chat_agents, composer, feed, overview, prompts_underway, queue_rows,
+    refused_prompts, settings, sign_in,
 };
 use wire::{Kind, SessionEvent, session_event};
 
@@ -441,12 +441,7 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> (String, String) {
         let _ = writeln!(out, "  {}", describe_row(&row));
     }
     let _ = writeln!(out, "== overview {:?}", overview(&state, None));
-    let _ = writeln!(
-        out,
-        "== context {:?} sign-in {:?}",
-        context(&state),
-        sign_in(&state)
-    );
+    let _ = writeln!(out, "== sign-in {:?}", sign_in(&state));
     describe_settings(&mut out, &state);
     for agent in &started {
         let sub = &subs[agent];

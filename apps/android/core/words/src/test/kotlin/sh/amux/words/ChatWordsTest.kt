@@ -24,7 +24,6 @@ import sh.amux.uiview.Choice
 import sh.amux.uiview.ChoiceOutcome
 import sh.amux.uiview.CommandView
 import sh.amux.uistate.Composer
-import sh.amux.uiview.ContextView
 import sh.amux.uiview.ControlsSummary
 import sh.amux.uiview.Decision
 import sh.amux.uiview.DecisionView
@@ -789,17 +788,6 @@ class ChatWordsTest {
         val custom = permission.copy(custom = true, value = "", displayName = "")
         assertEquals("Custom", ChatWords.permission(custom))
         assertNull(ChatWords.chip(ControlsSummary(effort = null, mode = null, model = null, permission = null)))
-    }
-
-    @Test
-    fun aContextNearItsEndIsSaidOnTheModelPillAndOnlyThen() {
-        val summary = ControlsSummary(effort = "high", mode = null, model = "Sonnet 5", permission = null)
-        val full = ContextView(usedTokens = 184_000uL, nearFull = true, percent = 92uL, windowTokens = 200_000uL)
-        assertEquals(listOf("92% context"), ChatWords.chip(summary, context = full)?.unusual)
-        val roomy = full.copy(nearFull = false)
-        assertEquals(emptyList<String>(), ChatWords.chip(summary, context = roomy)?.unusual)
-        assertEquals("184k of 200k tokens", ChatWords.contextUsed(full))
-        assertEquals("184k tokens", ChatWords.contextUsed(full.copy(windowTokens = null)))
     }
 
     @Test

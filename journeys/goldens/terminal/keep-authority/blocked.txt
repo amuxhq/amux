@@ -1,5 +1,5 @@
 
-  guarded │ /tmp/journey/aj-xxxxxxxx/net/desk/…  desk away · this device is signed out │ 1 │ [Diff] │ [Home]
+  guarded │ /tmp/journey/aj-xxxxxxxx/net/desk/work…  desk away · this device is signed out │ [Diff] │ [Home]
 
 
 

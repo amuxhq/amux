@@ -64,7 +64,6 @@ object AskReviewTags {
     const val OVERVIEW_STOP_DIALOG: String = "chat.overview.stop.dialog"
     const val OVERVIEW_STOP_CONFIRM: String = "chat.overview.stop"
     const val OVERVIEW_STOP_CANCEL: String = "chat.overview.stop-cancel"
-    const val OVERVIEW_CONTEXT: String = "chat.overview.context"
     const val OVERVIEW_REVIEW: String = "chat.overview.review"
     const val OVERVIEW_CHANGES_LOADING: String = "chat.overview.changes.loading"
     const val OVERVIEW_CHANGES_ERROR: String = "chat.overview.changes.error"
@@ -79,7 +78,6 @@ object AskReviewTags {
     // Chat settings
     const val CHAT_SETTINGS_SHEET: String = "chat.settings"
     const val CHAT_SETTINGS_CLOSE: String = "chat.settings.close"
-    const val CHAT_SETTINGS_CONTEXT: String = "chat.settings.context"
 
     fun chatSettingsModel(value: String): String = "chat.settings.model.$value"
     const val CHAT_SETTINGS_OLDER_MODELS: String = "chat.settings.older-models"

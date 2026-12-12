@@ -43,7 +43,7 @@
      8 toolu_01Vnr5yexLueaaubqEN22fpG Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[..toolu_01Vnr5yexLueaaubqEN22fpG x1 recent=0]
      9 msg_011CgZkUNeU6TPE1LSEGsDwC:0 Prose { text: [Text("The last line the background shell printed was `tick 3`.\n\nI started the loop in the background, waited with `sleep 8`, and then read the output file. The file ends with `tick 3`, followed by the harness's `[exited with code 0]` marker, which the shell did not print itself.")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 21667, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
+== sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
   model  fable "Fable 5.1" efforts=[low,medium,high,xhigh,max]

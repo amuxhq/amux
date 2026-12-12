@@ -1575,7 +1575,7 @@ class ShellTest {
             underway = emptyList(),
             refused = emptyList(),
             askInput = null,
-            context = null,
+            git = null,
             ended = null,
             changes = changes,
             signIn = null,

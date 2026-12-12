@@ -110,7 +110,7 @@ class ChatScreenTest {
         underway = emptyList(),
         refused = emptyList(),
         askInput = null,
-        context = null,
+        git = null,
         ended = ended,
         changes = null,
         signIn = null,

@@ -25,7 +25,8 @@ use serde::Serialize;
 use ui_state::{Fold, Held, ItemClass, Key, SessionState};
 
 use crate::rows::{
-    CallPhase, ExploreVerb, Placement, RowKind, StepTally, kind_of, subject_of, tally_step,
+    CallPhase, ChildAction, ExploreVerb, Placement, RowKind, StepTally, kind_of, subject_of,
+    tally_step,
 };
 
 /// How many of a run's newest steps say how many steps follow them: the
@@ -504,6 +505,10 @@ impl Counting {
                 ExploreVerb::List => counts.lists += 1,
                 ExploreVerb::Fetch => counts.fetches += 1,
             },
+            RowKind::Child {
+                action: ChildAction::StartTopLevel,
+                ..
+            } => counts.other += 1,
             RowKind::Subagent { .. } | RowKind::Child { .. } => counts.subagents += 1,
             // Bookkeeping and amux's own look around draw nothing, so
             // they did nothing the person would count.

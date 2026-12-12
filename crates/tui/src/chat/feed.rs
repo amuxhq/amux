@@ -1612,9 +1612,11 @@ fn step_words(row: &Row, opened: Option<&OpenedAgent>) -> (String, String, Strin
             ..
         } => {
             let verb = match (action, state) {
-                (ChildAction::Start, CallPhase::Failed) => "Could not start",
+                (ChildAction::Start | ChildAction::StartTopLevel, CallPhase::Failed) => {
+                    "Could not start"
+                }
                 (ChildAction::Stop, CallPhase::Failed) => "Could not stop",
-                (ChildAction::Start, _) => {
+                (ChildAction::Start | ChildAction::StartTopLevel, _) => {
                     call_verb(*state, ["Wants to start", "Starting", "Started"])
                 }
                 (ChildAction::Stop, _) => {
@@ -1623,10 +1625,10 @@ fn step_words(row: &Row, opened: Option<&OpenedAgent>) -> (String, String, Strin
             };
             // "Started payment-tests on build · Codex": the machine only
             // when it is another one.
-            let mut subject = if name.is_empty() {
-                "a subagent".to_owned()
-            } else {
-                name.clone()
+            let mut subject = match (name.as_str(), action) {
+                ("", ChildAction::StartTopLevel) => "an agent".to_owned(),
+                ("", _) => "a subagent".to_owned(),
+                (name, _) => name.to_owned(),
             };
             if !host.is_empty() {
                 subject.push_str(&format!(" on {host}"));

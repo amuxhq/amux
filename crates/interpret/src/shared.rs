@@ -2613,9 +2613,9 @@ pub(crate) fn first_string(arguments: &serde_json::Value) -> String {
         .to_owned()
 }
 
-/// What a call to amux's own tool that starts or stops a subagent says of
-/// it, from the arguments the tool was given and what it has answered so
-/// far. None for any other tool.
+/// What a call to amux's own tool that starts an agent or stops a subagent
+/// says of it, from the arguments the tool was given and what it has
+/// answered so far. None for any other tool.
 pub(crate) fn amux_subagent(
     tool: &str,
     arguments: &serde_json::Value,
@@ -2623,6 +2623,7 @@ pub(crate) fn amux_subagent(
 ) -> Option<wire::AmuxSubagentCall> {
     let action = match tool {
         wire::START_TOOL => wire::AmuxSubagentAction::Start,
+        wire::START_TOP_LEVEL_TOOL => wire::AmuxSubagentAction::StartTopLevel,
         wire::STOP_TOOL => wire::AmuxSubagentAction::Stop,
         _ => return None,
     };
@@ -3146,6 +3147,9 @@ mod tests {
         let named = json!({"name": "mine", "agent": "claude"});
         let call = amux_subagent(wire::START_TOOL, &named, r#"{"name":"other"}"#).unwrap();
         assert_eq!(call.name, "mine");
+        let own = amux_subagent(wire::START_TOP_LEVEL_TOOL, &named, "").unwrap();
+        assert_eq!(own.action(), wire::AmuxSubagentAction::StartTopLevel);
+        assert_eq!((&*own.name, &*own.provider), ("mine", "claude"));
         let stop = amux_subagent(wire::STOP_TOOL, &json!({"name": "mine"}), "").unwrap();
         assert_eq!(stop.action(), wire::AmuxSubagentAction::Stop);
         assert_eq!((&*stop.name, &*stop.provider), ("mine", ""));

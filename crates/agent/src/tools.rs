@@ -1,14 +1,14 @@
 //! amux's tool server: `amux internal mcp <dir>`, which the harness spawns from the
 //! install path and speaks MCP to over stdio.
 //!
-//! Its identity is its agent's directory. Four fleet tools (list_agents,
-//! list_hosts, message_agent, stop_subagent) dial the daemon at `<dir>/tools.sock`, the socket the
-//! daemon listens on for this agent alone, so whoever answers knows the
+//! Its identity is its agent's directory. Five fleet tools (list_agents,
+//! list_hosts, message_agent, start_agent, stop_subagent) dial the daemon at
+//! `<dir>/tools.sock`, the socket the daemon listens on for this agent alone, so whoever answers knows the
 //! caller is this agent from the connection, and nothing in a request
 //! claims an id. What the tools read (the fleet, and the agent or host a
 //! name means) the daemon answers from what it holds. What they do (a
-//! message, a stop) is addressed to the host that owns the agent it acts
-//! on, by that host's id as the call's authority: the daemon answers a
+//! message, a new agent, a stop) is addressed to the host that owns the agent
+//! it acts on, by that host's id as the call's authority: the daemon answers a
 //! call for its own host and passes any other on, unread, to the host it
 //! names, which applies every rule about the caller against its own row.
 //!
@@ -17,7 +17,9 @@
 //! agent process makes the create, addressed to that host, on the same
 //! socket ([`create`]): an agent waits for the children it asked for, and
 //! this way its process knows of each one before any daemon does, even one
-//! made on another host. The other two never reach the daemon:
+//! made on another host. An agent start_agent makes is nobody's child, so
+//! nothing waits for it and its create goes straight to the daemon. The
+//! other two never reach the daemon:
 //! set_working_on returns ok and is observed by the interpreter as the provider's
 //! tool-call fact, and attach_file writes the file into `<dir>/blobs/` and
 //! returns the element the model puts in its reply. Nothing here writes
@@ -87,12 +89,14 @@ const PROTOCOL_VERSION: &str = "2025-06-18";
 /// agents is what the server is for. stop_subagent is wanted only after a
 /// start, when the agent already has the tools; set_working_on has the
 /// provider's own title to fall back on; list_hosts is named in
-/// start_subagent's description.
-pub(crate) const TOOLS: [Tool; 7] = [
+/// start_subagent's description, and so is start_agent, which is wanted only
+/// when the person asks for an agent of their own.
+pub(crate) const TOOLS: [Tool; 8] = [
     Tool::new(wire::START_TOOL, true, true),
     Tool::new(wire::MESSAGE_TOOL, true, true),
     Tool::new(wire::AGENTS_TOOL, true, true),
     Tool::new(wire::ATTACH_TOOL, false, true),
+    Tool::new(wire::START_TOP_LEVEL_TOOL, true, false),
     Tool::new(wire::STOP_TOOL, true, false),
     Tool::new(wire::HOSTS_TOOL, true, false),
     Tool::new(wire::WORKING_ON_TOOL, true, false),
@@ -129,18 +133,19 @@ const AGENTS: &str = "List the amux fleet: every agent the person has not settle
 name, provider (the agent program it runs: claude, codex or an ACP agent's id), host, whether \
 it is live, what it is doing, what it declared it is working on (else its conversation's title), \
 its model, effort, permission (by its provider's own value) and branch when known, its \
-parent, and which one is you.";
+parent, the agent that started it when that is not its parent, and which one is you.";
 const HOSTS: &str = "List the hosts this fleet trusts: each one's name, whether it is online, \
 which one is this host, and the agents each offers to start, with the models and efforts each \
 takes, the permissions it can start on by its own values with how each behaves, its \
 defaults, and whether it can fork your conversation; and your own permission. \
-start_subagent picks from this.";
+start_subagent and start_agent pick from this.";
 const SEND: &str = "Send a message to another amux agent by name. It answers once the \
 recipient's provider has the message, or says why it could not. A message to one of your own \
 subagents continues it, whether it is working or has finished: that is how you give it more \
 work. A subagent that was stopped is started again only by its parent. When a message reaches \
 you from an amux agent, reply with this tool to that agent's name.";
-const SPAWN: &str = "Start a subagent: a child agent that does a task and reports back to you. \
+const SPAWN: &str = "Start a subagent: a child agent that does a task and reports back to you \
+(for an agent of the person's own, which they asked for, use start_agent). \
 Unlike your provider's own subagents, it shows in the person's fleet, can be claude, codex or \
 another agent a host offers (list_hosts lists them with their models, efforts and \
 permissions), can run on another paired host, and outlives your turn. It works in your working \
@@ -158,6 +163,15 @@ main conversation of the amux agent these tools belong to (a provider subagent o
 calls this starts the child for that agent, and fork copies that agent's conversation, not \
 the provider subagent's). Do not poll or wait for it. A later message_agent to it continues \
 it.";
+const START_TOP_LEVEL: &str = "Start an agent of the person's own: one at the top level of their \
+fleet, with no tie to you. Use it only when the person asks for a new or separate agent to work \
+with themselves; to hand off work whose result you need, use start_subagent. It does not report \
+to you, stop_subagent does not reach it, and it stays when you are settled or deleted; either of \
+you can message the other by name with message_agent. It starts with nothing of your \
+conversation, so task says all it needs to know. The rest is as start_subagent: the same agents, \
+hosts, models, efforts and permissions, as list_hosts lists them, and a permission never wider \
+than yours, which it gets when none is named. new_workspace starts it in a new git worktree on a \
+branch named after it. Tell the person the name it answers with.";
 const STOP: &str = "Stop one of your own subagents now, done with it: its turn is \
 cancelled, it ends, and so do the agents it started. Its history stays, and a later \
 message_agent from you starts it again.";
@@ -174,8 +188,8 @@ its path instead. Returns an amux attachment element; put that element in your r
 /// search for it would use, and stay short, since Claude caps them.
 const INSTRUCTIONS: &str = "amux runs a fleet of coding agents, and you are one. Use these \
 tools to work with other agents: start a subagent of any provider a host offers, with the \
-model, effort, permission and workspace the task needs (start_subagent); message another \
-agent, or reply to one that messaged you (message_agent); stop a subagent (stop_subagent); \
+model, effort, permission and workspace the task needs (start_subagent); start an agent of \
+the person's own when they ask for one (start_agent); message another agent, or reply to one that messaged you (message_agent); stop a subagent (stop_subagent); \
 list the agents in the fleet (list_agents) and the hosts they run on with what each offers \
 (list_hosts); set what you are working on (set_working_on); and attach a file to your reply \
 (attach_file).";
@@ -334,6 +348,7 @@ impl Server {
             wire::HOSTS_TOOL => self.hosts().await,
             wire::MESSAGE_TOOL => self.send(arguments).await,
             wire::START_TOOL => self.spawn(arguments).await,
+            wire::START_TOP_LEVEL_TOOL => self.start(arguments).await,
             wire::STOP_TOOL => self.stop(arguments).await,
             wire::WORKING_ON_TOOL => status(arguments),
             wire::ATTACH_TOOL => self.attach(arguments),
@@ -396,6 +411,9 @@ impl Server {
                 }
                 if let Some(parent) = &agent.parent {
                     row["parent"] = json!(agent_name(parent));
+                }
+                if let Some(starter) = &agent.started_by {
+                    row["started_by"] = json!(agent_name(starter));
                 }
                 if agent.agent_id == self.me {
                     row["you"] = json!(true);
@@ -513,12 +531,47 @@ impl Server {
         Ok(json!({ "id": interpret::to_hex(&request.id) }).to_string())
     }
 
-    /// Asked of the agent process, which asks the child's host. The parent
-    /// is not in the request: the host sets it from the caller, this agent,
-    /// as it sets a message's sender.
-    /// The host also holds the permission to the caller's own: what is
-    /// checked here is only what can be said better here.
+    /// A child's create is asked of the agent process, which asks the
+    /// child's host.
     async fn spawn(&self, arguments: &Value) -> Answer {
+        let fork = flag(arguments, "fork")?;
+        let (host, request) = self.create_of(arguments).await?;
+        let request = CreateAgentRequest { fork, ..request };
+        let made = match agent_sock::spawn(&self.dir, &host, &request).await {
+            Ok(made) => made,
+            Err(agent_sock::AskError::NotListening(_)) => return Err(NOT_TAKING_SPAWNS.into()),
+            Err(agent_sock::AskError::Lost(error)) => {
+                return Err(Refusal(format!(
+                    "this agent's process went away before confirming the new agent ({error}); it may have asked the daemon for it, so the call was not made again"
+                )));
+            }
+        };
+        let mut answer = made_words(made, &request)?;
+        if fork {
+            answer["forked"] = json!(true);
+        }
+        answer["next"] = json!(NEXT);
+        Ok(answer.to_string())
+    }
+
+    /// An agent of the person's own is nobody's child, so the agent process
+    /// has nothing to wait for and the create goes straight to its host.
+    async fn start(&self, arguments: &Value) -> Answer {
+        let (host, request) = self.create_of(arguments).await?;
+        let request = CreateAgentRequest {
+            top_level: true,
+            ..request
+        };
+        let (made, _) = create(&self.dir, &host, request.clone()).await;
+        Ok(made_words(made, &request)?.to_string())
+    }
+
+    /// The host a start's arguments name, by id (none for this agent's own),
+    /// and the create they ask of it. The caller is not in it: the host
+    /// knows this agent from the call, as it knows a message's sender, and
+    /// holds the permission to this agent's own. What is checked here is only
+    /// what can be said better here.
+    async fn create_of(&self, arguments: &Value) -> Result<(Vec<u8>, CreateAgentRequest), Refusal> {
         let provider = required(arguments, "agent")?;
         let model = optional(arguments, "model");
         let effort = optional(arguments, "effort");
@@ -531,13 +584,12 @@ impl Server {
             Some(name) => Some(self.resolve_host(&name).await?),
             None => None,
         };
-        // One of the child provider's own permissions, which its host
-        // checks against what that provider offers and holds to this
-        // agent's own, as this agent's host states it on the call. Left out,
-        // the host gives the child the same as this agent's.
+        // One of the provider's own permissions, which the host checks
+        // against what that provider offers and holds to this agent's own,
+        // as this agent's host states it on the call. Left out, the host
+        // gives it the same as this agent's.
         let permission = optional(arguments, "permission");
         let new_workspace = flag(arguments, "new_workspace")?;
-        let fork = flag(arguments, "fork")?;
         let folder = optional(arguments, "cwd").unwrap_or_else(|| match host {
             // A named host may be this one or another, and the host decides:
             // this agent's directory here, a refusal asking for a folder
@@ -566,39 +618,10 @@ impl Server {
                 experimental: Default::default(),
             }),
             new_workspace,
-            fork,
             ..CreateAgentRequest::default()
         };
         let host = host.map_or_else(Vec::new, |host| host.as_bytes().to_vec());
-        let agent = match agent_sock::spawn(&self.dir, &host, &request).await {
-            Ok(Spawned::Created(response)) => response.agent.ok_or(NO_AGENT)?,
-            Ok(Spawned::Refused(why)) => return Err(Refusal(why)),
-            Err(agent_sock::AskError::NotListening(_)) => return Err(NOT_TAKING_SPAWNS.into()),
-            Err(agent_sock::AskError::Lost(error)) => {
-                return Err(Refusal(format!(
-                    "this agent's process went away before confirming the new agent ({error}); it may have asked the daemon for it, so the call was not made again"
-                )));
-            }
-        };
-        let mut answer = json!({
-            "name": agent.name,
-            "id": interpret::to_hex(&agent.agent_id),
-            "provider": kind_word(&agent),
-        });
-        if !agent.folder.is_empty() {
-            answer["cwd"] = json!(agent.folder);
-        }
-        settings_into(&mut answer, agent.settings());
-        // A new workspace's branch is named after the agent, as its host
-        // made it.
-        if new_workspace {
-            answer["branch"] = json!(agent.name);
-        }
-        if fork {
-            answer["forked"] = json!(true);
-        }
-        answer["next"] = json!(NEXT);
-        Ok(answer.to_string())
+        Ok((host, request))
     }
 
     /// A real stop, as a person's close: the child ends now, filed away as
@@ -769,6 +792,29 @@ impl Server {
     }
 }
 
+/// What a start answers of the agent `request` made, or why there is none.
+fn made_words(made: Spawned, request: &CreateAgentRequest) -> Result<Value, Refusal> {
+    let agent = match made {
+        Spawned::Created(response) => response.agent.ok_or(NO_AGENT)?,
+        Spawned::Refused(why) => return Err(Refusal(why)),
+    };
+    let mut answer = json!({
+        "name": agent.name,
+        "id": interpret::to_hex(&agent.agent_id),
+        "provider": kind_word(&agent),
+    });
+    if !agent.folder.is_empty() {
+        answer["cwd"] = json!(agent.folder);
+    }
+    settings_into(&mut answer, agent.settings());
+    // A new workspace's branch is named after the agent, as its host made
+    // it.
+    if request.new_workspace {
+        answer["branch"] = json!(agent.name);
+    }
+    Ok(answer)
+}
+
 /// Stores the file at `path` in the blob directory of the agent in `dir`
 /// under its hash, as the attachment named `name` that refers to it: an
 /// image where the bytes are one a provider reads natively, else a file.
@@ -870,14 +916,14 @@ fn status(arguments: &Value) -> Answer {
     }
 }
 
-/// The agent process's half of a spawn: makes the child its tool server
-/// asked the process for, addressed to the host the ask names by id (this
-/// one when it names none) on the socket of the agent in `dir`, under the
+/// Makes an agent: the child the tool server asked its agent process for, or
+/// the agent with no parent it makes itself. The create is addressed to the
+/// host the ask names by id (this one when it names none) on the socket of the agent in `dir`, under the
 /// rule of any call that acts. The daemon passes a create for another host
-/// on to it, so the answer comes from the child's own host, which makes the
-/// caller, this agent, its parent. The answer is the tool server's, in the
-/// words the model reads; beside it, what the agent's core is to hear of
-/// the child.
+/// on to it, so the answer comes from the child's own host, which knows
+/// the caller, this agent, from the call. The answer is the tool server's, in
+/// the words the model reads; beside it, what the agent's core is to hear of
+/// a child.
 pub(crate) async fn create(
     dir: &Path,
     host_id: &[u8],
@@ -1261,7 +1307,7 @@ fn rpc_error(id: Value, code: i64, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
-/// The seven tools as MCP lists them. A tool Claude lists without a tool
+/// The tools as MCP lists them. A tool Claude lists without a tool
 /// search carries Claude's `anthropic/alwaysLoad` metadata; other
 /// providers ignore it.
 fn definitions() -> Value {
@@ -1274,19 +1320,25 @@ fn definitions() -> Value {
         })
     };
     let read_only = json!({ "readOnlyHint": true });
+    // What a start of either kind takes.
+    let start = json!({
+        "agent": { "type": "string", "description": "The agent to start: claude, codex, or the id of another agent the host offers (list_hosts lists them)." },
+        "task": { "type": "string", "description": "What it is to do: its first message." },
+        "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "maxLength": wire::AGENT_NAME_MOST, "description": "Lowercase letters, digits and hyphens; one is chosen when omitted." },
+        "host": { "type": "string", "description": "A trusted host's name; this host when omitted." },
+        "cwd": { "type": "string", "description": "A path on the host it runs on; required when that is another host." },
+        "model": { "type": "string", "description": "A model the agent offers on that host, as list_hosts names it; the host's default when omitted." },
+        "effort": { "type": "string", "description": "An effort the model takes, as list_hosts names it; the host's default when omitted." },
+        "permission": { "type": "string", "description": "How much it may do without asking: one of the agent's own permissions, as list_hosts names them. When omitted, yours for your own provider (refused if its model or host does not offer yours), else the widest that does no more than yours; never wider than yours." },
+        "new_workspace": { "type": "boolean", "description": "Start it in a new git worktree of cwd's repository, on a branch named after it." },
+    });
+    let mut child = start.clone();
+    child["task"]["description"] =
+        json!("What it is to do: its first message, or with fork its next one.");
+    child["fork"] = json!({ "type": "boolean", "description": "Start it from a copy of your conversation, with task as its next message. Only for your own provider, on this host." });
     let mut tools = json!([
-        { "name": wire::START_TOOL, "description": SPAWN, "inputSchema": object(json!({
-            "agent": { "type": "string", "description": "The agent to start: claude, codex, or the id of another agent the host offers (list_hosts lists them)." },
-            "task": { "type": "string", "description": "What it is to do: its first message, or with fork its next one." },
-            "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "maxLength": wire::AGENT_NAME_MOST, "description": "Lowercase letters, digits and hyphens; one is chosen when omitted." },
-            "host": { "type": "string", "description": "A trusted host's name; this host when omitted." },
-            "cwd": { "type": "string", "description": "A path on the host the child runs on; required when that is another host." },
-            "model": { "type": "string", "description": "A model the agent offers on that host, as list_hosts names it; the host's default when omitted." },
-            "effort": { "type": "string", "description": "An effort the model takes, as list_hosts names it; the host's default when omitted." },
-            "permission": { "type": "string", "description": "How much it may do without asking: one of the agent's own permissions, as list_hosts names them. When omitted, yours for your own provider (refused if its model or host does not offer yours), else the widest that does no more than yours; never wider than yours." },
-            "new_workspace": { "type": "boolean", "description": "Start it in a new git worktree of cwd's repository, on a branch named after it." },
-            "fork": { "type": "boolean", "description": "Start it from a copy of your conversation, with task as its next message. Only for your own provider, on this host." },
-          }), &["agent", "task"]) },
+        { "name": wire::START_TOOL, "description": SPAWN,
+          "inputSchema": object(child, &["agent", "task"]) },
         { "name": wire::MESSAGE_TOOL, "description": SEND, "inputSchema": object(json!({
             "to": { "type": "string", "description": "The recipient agent's name." },
             "text": { "type": "string" },
@@ -1297,6 +1349,8 @@ fn definitions() -> Value {
             "path": { "type": "string" },
             "name": { "type": "string", "description": "The name viewers see; the file's own name when omitted." },
           }), &["path"]) },
+        { "name": wire::START_TOP_LEVEL_TOOL, "description": START_TOP_LEVEL,
+          "inputSchema": object(start, &["agent", "task"]) },
         { "name": wire::STOP_TOOL, "description": STOP, "inputSchema": object(json!({
             "name": { "type": "string" },
           }), &["name"]) },

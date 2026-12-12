@@ -286,11 +286,11 @@ internal fun ChildRowView(
     onOpenAgent: (AgentKey) -> Unit,
 ) {
     val verb = when {
-        kind.action == ChildAction.START && kind.state == CallPhase.FAILED ->
-            stringResource(R.string.chat_row_child_could_not_start)
         kind.action == ChildAction.STOP && kind.state == CallPhase.FAILED ->
             stringResource(R.string.chat_row_child_could_not_stop)
-        kind.action == ChildAction.START -> ChatWords.verb(
+        kind.state == CallPhase.FAILED ->
+            stringResource(R.string.chat_row_child_could_not_start)
+        kind.action != ChildAction.STOP -> ChatWords.verb(
             phase = kind.state,
             row = row,
             wants = stringResource(R.string.chat_row_child_wants_start),
@@ -305,7 +305,12 @@ internal fun ChildRowView(
             done = stringResource(R.string.chat_row_child_stopped),
         )
     }
-    val who = kind.name.ifEmpty { stringResource(R.string.chat_row_child_fallback_name) }
+    val who = kind.name.ifEmpty {
+        stringResource(
+            if (kind.action == ChildAction.START_TOP_LEVEL) R.string.chat_row_agent_fallback_name
+            else R.string.chat_row_child_fallback_name,
+        )
+    }
     val subject = if (kind.host.isEmpty()) who else stringResource(R.string.chat_row_child_on_host, who, kind.host)
 
     if (opened != null) {
@@ -330,7 +335,7 @@ internal fun ChildRowView(
             modifier = Modifier.testTag(ChatRowTags.CHILD_OPEN_AGENT),
         )
     } else {
-        val defaultGlyph = if (kind.action == ChildAction.START) AmuxIcon.UserPlus else AmuxIcon.UserMinus
+        val defaultGlyph = if (kind.action == ChildAction.STOP) AmuxIcon.UserMinus else AmuxIcon.UserPlus
         GridRow(
             kindTag = "child",
             glyph = callGlyph(kind.state, defaultGlyph),

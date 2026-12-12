@@ -804,6 +804,10 @@ pub fn to_wire(row: &AgentRow) -> Agent {
         // wrote it, a replica's as its origin sent it.
         experimental: row.experimental.clone(),
         parent_incarnation: row.parent_incarnation,
+        started_by: row.started_by.as_ref().map(|agent| AgentRef {
+            host_id: agent.host.clone(),
+            agent_id: agent.agent.clone(),
+        }),
     }
 }
 

@@ -170,6 +170,9 @@ pub struct AgentRow {
     /// are for this incarnation. An own row's only rises (a write never
     /// lowers it); a replica's is its origin's. 0 with no parent.
     pub parent_incarnation: u32,
+    /// The agent that started this one with no parent, when an agent did.
+    /// The registry owns it; a replica copies its origin's.
+    pub started_by: Option<AgentKey>,
 }
 
 impl AgentRow {
@@ -247,6 +250,7 @@ impl AgentRow {
             experimental: std::collections::BTreeMap::new(),
             provider: String::new(),
             parent_incarnation: 0,
+            started_by: None,
         }
     }
 

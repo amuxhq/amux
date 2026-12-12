@@ -346,4 +346,9 @@ CREATE TABLE host_providers (
   providers           BLOB    NOT NULL   -- amux.v1.HostEntry holding providers alone
 ) STRICT;
 "#,
+    // 3: the agent that started an agent with no parent, when an agent did.
+    r#"
+ALTER TABLE agents ADD COLUMN started_by_host BLOB;
+ALTER TABLE agents ADD COLUMN started_by_id BLOB;
+"#,
 ];

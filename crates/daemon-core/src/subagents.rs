@@ -482,6 +482,7 @@ mod tests {
         fn live(&mut self, agent: AgentId, name: &str, parent: Option<AgentId>) {
             let (_, out) = self.call(ClientRequest::CreateAgent(Box::new(Create {
                 parent_incarnation: u32::from(parent.is_some()),
+                started_by: None,
                 waiting: None,
                 agent,
                 folder: "/src".into(),
@@ -739,6 +740,7 @@ mod tests {
         rig.host_writes(&[starts(SUB, &["s1"])]);
         let (_, out) = rig.call(ClientRequest::CreateAgent(Box::new(Create {
             parent_incarnation: 1,
+            started_by: None,
             waiting: None,
             agent: CHILD,
             folder: "/src".into(),

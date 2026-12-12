@@ -2763,14 +2763,14 @@ impl ::prost::Name for ClaudeToolCall {
         "type.googleapis.com/amux.v1.ClaudeToolCall".into()
     }
 }
-/// A call to amux's own tool that starts or stops a subagent, read by the
+/// A call to amux's own tool that starts an agent or stops a subagent, read by the
 /// interpreter from the call's arguments and answer, so that no client
 /// reads either. Every provider's call carries the same message.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AmuxSubagentCall {
     #[prost(enumeration = "AmuxSubagentAction", tag = "1")]
     pub action: i32,
-    /// The subagent's name: as the call gave it, else the one amux chose,
+    /// The agent's name: as the call gave it, else the one amux chose,
     /// which the start's answer names. Empty until then.
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
@@ -4118,6 +4118,8 @@ pub enum AmuxSubagentAction {
     Unspecified = 0,
     Start = 1,
     Stop = 2,
+    /// It started an agent with no parent, which is no subagent of the caller's.
+    StartTopLevel = 3,
 }
 impl AmuxSubagentAction {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4129,6 +4131,7 @@ impl AmuxSubagentAction {
             Self::Unspecified => "AMUX_SUBAGENT_ACTION_UNSPECIFIED",
             Self::Start => "AMUX_SUBAGENT_ACTION_START",
             Self::Stop => "AMUX_SUBAGENT_ACTION_STOP",
+            Self::StartTopLevel => "AMUX_SUBAGENT_ACTION_START_TOP_LEVEL",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4137,6 +4140,7 @@ impl AmuxSubagentAction {
             "AMUX_SUBAGENT_ACTION_UNSPECIFIED" => Some(Self::Unspecified),
             "AMUX_SUBAGENT_ACTION_START" => Some(Self::Start),
             "AMUX_SUBAGENT_ACTION_STOP" => Some(Self::Stop),
+            "AMUX_SUBAGENT_ACTION_START_TOP_LEVEL" => Some(Self::StartTopLevel),
             _ => None,
         }
     }
@@ -5061,6 +5065,12 @@ pub struct Agent {
     /// with no parent.
     #[prost(uint32, tag = "17")]
     pub parent_incarnation: u32,
+    /// The agent that started this one with no parent
+    /// (CreateAgentRequest.top_level). It says only where the agent came from:
+    /// the two are not a family, and the agent named may be long gone. Absent
+    /// on a child, whose parent started it, and on a person's agent.
+    #[prost(message, optional, tag = "18")]
+    pub started_by: ::core::option::Option<AgentRef>,
     /// What experiments say about the agent, each entry keyed by an
     /// experiment's version (e.g. "workspaces/1") and holding an encoded
     /// amux.experimental message. A build reads and writes only the entries of
@@ -7694,14 +7704,25 @@ pub struct CreateAgentRequest {
     pub remember_model: bool,
     #[prost(bool, tag = "10")]
     pub remember_effort: bool,
-    /// Start the agent from a copy of its parent's conversation, with
+    /// Start the agent from a copy of the calling agent's conversation, with
     /// initial_prompt as its next prompt. Refused with INVALID_ARGUMENT from
     /// a person, who has no conversation to copy; refused for a calling agent
-    /// on a host other than the parent's, of a provider other than the
-    /// parent's, and for a provider that cannot fork
+    /// on a host other than its own, of a provider other than its own, and
+    /// for a provider that cannot fork
     /// (AgentCapabilities.forks).
     #[prost(bool, tag = "11")]
     pub fork: bool,
+    /// From an agent: make an agent of the person's own, with no parent, rather
+    /// than a child. It reports to nobody, and lives on when the caller is
+    /// closed or deleted; Agent.started_by says who asked for it. Everything
+    /// else a calling agent may ask for, and its permission's limit, is as for
+    /// a child. A person's agent is always one, whatever this says.
+    ///
+    /// No host: the call's address is the host. No parent: an agent that
+    /// calls is the parent unless top_level, a person's agent has none, and a
+    /// child is refused when the calling agent has exited or gone.
+    #[prost(bool, tag = "14")]
+    pub top_level: bool,
     /// Start the agent on a copy of a chat a person had outside amux, in the
     /// same provider: amux never writes the chat named here. A person's only;
     /// refused with INVALID_ARGUMENT for a provider that cannot fork.
@@ -8065,7 +8086,8 @@ pub mod agent_service_client {
             self.inner = self.inner.max_encoding_message_size(limit);
             self
         }
-        /// Makes an agent on this host. An agent that calls is its parent.
+        /// Makes an agent on this host. An agent that calls is its parent, unless
+        /// it asks for one with none (CreateAgentRequest.top_level).
         pub async fn create_agent(
             &mut self,
             request: impl tonic::IntoRequest<super::CreateAgentRequest>,
@@ -8284,7 +8306,8 @@ pub mod agent_service_server {
     /// Generated trait containing gRPC methods that should be implemented for use with AgentServiceServer.
     #[async_trait]
     pub trait AgentService: std::marker::Send + std::marker::Sync + 'static {
-        /// Makes an agent on this host. An agent that calls is its parent.
+        /// Makes an agent on this host. An agent that calls is its parent, unless
+        /// it asks for one with none (CreateAgentRequest.top_level).
         async fn create_agent(
             &self,
             request: tonic::Request<super::CreateAgentRequest>,

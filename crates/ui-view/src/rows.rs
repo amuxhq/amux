@@ -116,7 +116,7 @@ pub enum RowKind {
         files: Vec<FileRow>,
         state: CallPhase,
     },
-    /// amux's own call that starts or stops a subagent: "Started
+    /// amux's own call that starts an agent or stops a subagent: "Started
     /// payment-tests on build · Codex". `host` is empty for the caller's own
     /// host, and `kind` empty when the call does not say it.
     Child {
@@ -563,6 +563,9 @@ pub(crate) fn phase_of(kind: &RowKind) -> Option<CallPhase> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum ChildAction {
     Start,
+    /// It started an agent with no parent, which is no subagent of this
+    /// chat's.
+    StartTopLevel,
     Stop,
 }
 
@@ -901,6 +904,11 @@ fn amux_call_tally(server: &str, tool: &str, denied: bool) -> Option<StepTally> 
             StepTally::Denied
         } else {
             StepTally::Subagent
+        }),
+        wire::START_TOP_LEVEL_TOOL => Some(if denied {
+            StepTally::Denied
+        } else {
+            StepTally::Other
         }),
         _ => None,
     }
@@ -1719,8 +1727,8 @@ fn claude_tool(
 }
 
 /// amux's own calls that a person reads better as what they did than as
-/// a tool call: a subagent started or stopped. Listing the fleet or the hosts
-/// is the agent looking around, and hidden. None for any other call.
+/// a tool call: an agent started, or a subagent stopped. Listing the fleet
+/// or the hosts is the agent looking around, and hidden. None for any other call.
 fn amux_call(
     session: &SessionState,
     server: &str,
@@ -1738,6 +1746,7 @@ fn amux_call(
     let subagent = subagent?;
     let action = match subagent.action() {
         wire::AmuxSubagentAction::Start => ChildAction::Start,
+        wire::AmuxSubagentAction::StartTopLevel => ChildAction::StartTopLevel,
         wire::AmuxSubagentAction::Stop => ChildAction::Stop,
         wire::AmuxSubagentAction::Unspecified => return None,
     };

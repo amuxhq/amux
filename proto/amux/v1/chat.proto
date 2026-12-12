@@ -90,12 +90,12 @@ message ClaudeToolCall {
   AmuxSubagentCall amux_subagent = 15;
 }
 
-// A call to amux's own tool that starts or stops a subagent, read by the
+// A call to amux's own tool that starts an agent or stops a subagent, read by the
 // interpreter from the call's arguments and answer, so that no client
 // reads either. Every provider's call carries the same message.
 message AmuxSubagentCall {
   AmuxSubagentAction action = 1;
-  // The subagent's name: as the call gave it, else the one amux chose,
+  // The agent's name: as the call gave it, else the one amux chose,
   // which the start's answer names. Empty until then.
   string name = 2;
   // The host the call named for it to run on; empty for the caller's own.
@@ -110,6 +110,8 @@ enum AmuxSubagentAction {
   AMUX_SUBAGENT_ACTION_UNSPECIFIED = 0;
   AMUX_SUBAGENT_ACTION_START = 1;
   AMUX_SUBAGENT_ACTION_STOP = 2;
+  // It started an agent with no parent, which is no subagent of the caller's.
+  AMUX_SUBAGENT_ACTION_START_TOP_LEVEL = 3;
 }
 
 // What a Claude call was asked to do, read once by the interpreter from the

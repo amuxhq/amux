@@ -711,7 +711,7 @@ impl Mcp {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_server_lists_the_seven_tools() {
+async fn the_server_lists_its_tools() {
     let mut mcp = Mcp::start().await;
     let listed = mcp.request("tools/list", json!({})).await;
     let names = listed["result"]["tools"]
@@ -727,6 +727,7 @@ async fn the_server_lists_the_seven_tools() {
             "message_agent",
             "list_agents",
             "attach_file",
+            "start_agent",
             "stop_subagent",
             "list_hosts",
             "set_working_on"
@@ -783,6 +784,10 @@ async fn agents_lists_the_fleet_read_to_caught_up_and_marks_you() {
     let reviewer = &mut fleet.agents[1];
     assert_eq!(reviewer.name, "reviewer");
     reviewer.exit = Some(wire::IncarnationEnd::provider_exited(Some(1), None));
+    reviewer.started_by = Some(wire::AgentRef {
+        host_id: HERE.to_vec(),
+        agent_id: ME.to_vec(),
+    });
     let _daemon = Daemon::listen(&mcp.dir, fleet.clone());
     let listed = mcp.ok("list_agents", json!({})).await;
     assert_eq!(
@@ -794,7 +799,7 @@ async fn agents_lists_the_fleet_read_to_caught_up_and_marks_you() {
               "branch": "parser" },
             { "name": "reviewer", "id": interpret::to_hex(&REVIEWER), "provider": "codex",
               "host": "Studio", "live": true, "phase": "idle",
-              "working_on": "Reviewing the lexer" },
+              "working_on": "Reviewing the lexer", "started_by": "lead" },
             { "name": "helper", "id": interpret::to_hex(&CHILD), "provider": "opencode",
               "host": "laptop", "live": false, "phase": "idle", "exit_cause": "finished",
               "parent": "lead" },
@@ -1153,6 +1158,51 @@ async fn a_spawn_goes_through_the_agent_process_which_asks_the_daemon_once() {
         [Spawn::Requested, Spawn::Unconfirmed]
     );
     assert_eq!(severed.calls().len(), 1, "asked once");
+}
+
+/// An agent of the person's own is asked of the daemon directly: the agent
+/// process hears of no child to wait for, and the answer tells of no report.
+/// It takes what a subagent does but a copy of the conversation, and answers
+/// the same of the agent made.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_of_the_persons_own_is_made_with_no_parent() {
+    let mut mcp = Mcp::start().await;
+    let fleet = fleet();
+    let _daemon = Daemon::listen(&mcp.dir, fleet.clone());
+    let started = mcp
+        .ok(
+            "start_agent",
+            json!({ "agent": "codex", "task": "Plan it.", "name": "planner", "host": "studio",
+                    "cwd": "~/src/app", "model": "gpt-6-luna", "effort": "high",
+                    "new_workspace": true }),
+        )
+        .await;
+    let calls = fleet.calls();
+    let [Call::ResolveHost(_), Call::Create(addressed, asked)] = calls.as_slice() else {
+        panic!("the host resolved, then one create, got {calls:?}");
+    };
+    assert_eq!(*addressed, to(STUDIO));
+    assert!(asked.top_level && asked.new_workspace && !asked.fork);
+    assert_eq!(asked.folder, "~/src/app");
+    assert_eq!(
+        asked.initial_prompt.clone().unwrap().prompt.unwrap().text,
+        "Plan it."
+    );
+    assert_eq!(
+        started,
+        json!({ "name": "planner", "id": interpret::to_hex(&asked.agent_id), "provider": "codex",
+                "cwd": "~/src/app", "model": "gpt-6-luna", "effort": "high",
+                "branch": "planner" })
+    );
+    assert_eq!(*mcp.spawns.lock().unwrap(), []);
+
+    mcp.ok("start_subagent", json!({ "agent": "codex", "task": "x" }))
+        .await;
+    let calls = fleet.calls();
+    assert!(
+        matches!(calls.last(), Some(Call::Create(_, child)) if !child.top_level),
+        "a subagent is a child: {calls:?}"
+    );
 }
 
 /// With no daemon the agent process says so, as the tool server does for

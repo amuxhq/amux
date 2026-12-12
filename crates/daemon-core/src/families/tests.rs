@@ -152,6 +152,7 @@ impl Rig {
 fn create(agent: AgentId, name: &str, parent: Option<AgentId>) -> ClientRequest {
     ClientRequest::CreateAgent(Box::new(Create {
         parent_incarnation: u32::from(parent.is_some()),
+        started_by: None,
         waiting: None,
         agent,
         folder: "/src".into(),
@@ -257,6 +258,7 @@ fn a_far_parents_exit_stops_only_a_child_engaged_no_later_than_it() {
         let mut rig = rig();
         let (call, out) = rig.call(ClientRequest::CreateAgent(Box::new(Create {
             parent_incarnation: heard,
+            started_by: None,
             waiting: None,
             agent: CHILD,
             folder: "/src".into(),

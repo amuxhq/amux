@@ -1586,12 +1586,7 @@ impl CoreThread {
             ShellWork::Sourcing { agent, open } => runtime.sourcing(agent, open),
             ShellWork::Hosts { entries } => runtime.hosts_published(entries),
             ShellWork::ReplicaDropped { agent } => runtime.replica_dropped(&agent),
-            ShellWork::Trust { store, changed } => {
-                *self.trust.write().unwrap() = *store;
-                if let Some((host, changed)) = changed {
-                    Self::trust_changed(runtime, uuid::Uuid::from_bytes(host.0), changed);
-                }
-            }
+            ShellWork::Trust { store, .. } => *self.trust.write().unwrap() = *store,
             ShellWork::PairWindow(status) => {
                 let open = status.active;
                 if self.window.publish(status)
@@ -1601,31 +1596,6 @@ impl CoreThread {
                 }
             }
             ShellWork::Pairing(event) => pairing::record(&event, runtime.analytics()),
-        }
-    }
-
-    /// What follows a trust change on the drive: for a host forgotten, the
-    /// tickets and tokens it gave this profile's dials, which nothing would
-    /// dial it with again.
-    fn trust_changed(
-        runtime: &ProfileRuntime,
-        host: uuid::Uuid,
-        changed: daemon_core::trust::TrustChanged,
-    ) {
-        if !matches!(changed, daemon_core::trust::TrustChanged::Removed(_)) {
-            return;
-        }
-        let profile = runtime.dir();
-        for kept in [crate::CLIENT_TICKETS_DIR, crate::CLIENT_TOKENS_DIR] {
-            let path = profile.join(kept).join(host.to_string());
-            let removed = match std::fs::metadata(&path) {
-                Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&path),
-                Ok(_) => std::fs::remove_file(&path),
-                Err(_) => Ok(()),
-            };
-            if let Err(error) = removed {
-                tracing::warn!(%error, path = %path.display(), "cannot remove a forgotten host's file");
-            }
         }
     }
 

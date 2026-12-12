@@ -10,6 +10,8 @@
 # started by hand.
 name: rustls bump
 
+# The build host starts it at 06:30 UTC. The schedule, which GitHub starts
+# hours late, is what's left if that stops; a second run finds nothing to do.
 on:
   schedule:
     - cron: '30 6 * * *'

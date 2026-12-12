@@ -17,7 +17,9 @@ release asks for a run in which every job it relies on passed. Passed is
 nothing.
 
 A scheduled run whose commit already has a full run that passed every job
-runs nothing, so main judged once is not judged again every six hours.
+runs nothing, so main judged once is not judged again every six hours. A
+run started with the `scheduled` input is one: the build host's timer starts
+them so, since GitHub starts a schedule many hours late.
 """
 
 import json
@@ -197,7 +199,7 @@ def plan(event: str, inputs: dict[str, str], already_green: bool, tags: list[str
 
 
 def plan_in_ci() -> int:
-    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    event = "schedule" if os.environ.get("INPUT_SCHEDULED") == "true" else os.environ.get("GITHUB_EVENT_NAME", "")
     inputs = {
         "jobs": os.environ.get("INPUT_JOBS", ""),
         "publish_nightly": os.environ.get("INPUT_PUBLISH_NIGHTLY", ""),

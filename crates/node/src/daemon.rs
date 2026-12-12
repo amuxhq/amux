@@ -161,9 +161,14 @@ impl Installation {
     /// repositories, remembered picks, name and the ACP agents it knows. Only
     /// what changed since they were last applied moves, so what an embedder
     /// gave a host at start stands until the person changes that setting.
-    pub(crate) fn apply(&self, config: &settings::InstallationConfig) {
+    ///
+    /// The settings are read here, with `applied` held to the end, and not
+    /// given by the caller: a caller that read them before another's change
+    /// and applied them after it would put the older ones back for good.
+    pub(crate) fn apply(&self) {
+        let mut last = self.applied.lock().unwrap();
+        let config = &self.settings.current();
         let (repositories, renamed, new_agent, agents) = {
-            let mut last = self.applied.lock().unwrap();
             let new_agent = (last.new_agent != config.new_agent).then(|| config.new_agent.clone());
             // The next spawn or resume starts an agent's program as the
             // config says it now; a running one keeps the one it started.
@@ -260,8 +265,8 @@ fn follow_settings(installation: std::sync::Weak<Installation>) -> JoinHandle<()
             let Some(installation) = installation.upgrade() else {
                 return;
             };
-            if let Some(config) = installation.settings.reread() {
-                installation.apply(&config);
+            if installation.settings.reread().is_some() {
+                installation.apply();
             }
         }
     })
@@ -705,7 +710,7 @@ pub async fn start(
                 return;
             };
             match installation.settings.remember(&picked) {
-                Ok(Some(config)) => installation.apply(&config),
+                Ok(Some(_)) => installation.apply(),
                 Ok(None) => {}
                 Err(error) => tracing::warn!(%error, "keeping a new agent default"),
             }
@@ -717,8 +722,8 @@ pub async fn start(
             let Some(installation) = pinner.upgrade() else {
                 return Ok(());
             };
-            if let Some(config) = installation.settings.pin(path, pinned)? {
-                installation.apply(&config);
+            if installation.settings.pin(path, pinned)?.is_some() {
+                installation.apply();
             }
             Ok(())
         },

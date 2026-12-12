@@ -146,8 +146,8 @@ impl HostSettings {
     /// settings in force.
     pub(crate) fn reread(&self) -> Option<InstallationConfig> {
         let path = self.file.as_ref()?;
-        let now = stamp(path);
         let mut held = self.held.lock().unwrap();
+        let now = stamp(path);
         if now == held.stamp {
             return None;
         }

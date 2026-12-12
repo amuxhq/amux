@@ -929,6 +929,9 @@ private final class MacTableBlockView: NSView {
     func configure(alignments: [TableAlign], header: [[InlineRun]], rows: [[[InlineRun]]]) {
         if let last = lastData, last.0 == alignments && last.1 == header && last.2 == rows { return }
         lastData = (alignments, header, rows)
+        // Measured for the rows it held: one more than it measured has no
+        // height to be placed at.
+        cached = nil
         for cell in self.header { cell.view.removeFromSuperview() }
         for row in self.rows { for cell in row { cell.view.removeFromSuperview() } }
         for rule in rowRules { rule.removeFromSuperview() }

@@ -2203,7 +2203,7 @@ final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
         captionLabel.textColor = theme.inkFaintColor
         if let landing {
             captionLabel.text = landing.state
-            hasCaption = true
+            hasCaption = landing.state != nil
             reportedIdentifier = landing.id
             reportedLabel = ChatWords.text(of: segments)
             reportedValue = landing.state

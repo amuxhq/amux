@@ -315,12 +315,14 @@ internal fun ChatTranscriptList(
                         onCopyCode = callbacks.onCopyCode,
                     )
                 }
-                Text(
-                    text = stateText,
-                    style = AmuxTheme.typography.caption,
-                    color = colors.inkFaint,
-                    modifier = Modifier.padding(bottom = Space.s),
-                )
+                if (stateText != null) {
+                    Text(
+                        text = stateText,
+                        style = AmuxTheme.typography.caption,
+                        color = colors.inkFaint,
+                        modifier = Modifier.padding(bottom = Space.s),
+                    )
+                }
             }
         }
 

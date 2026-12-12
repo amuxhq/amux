@@ -698,11 +698,11 @@ struct FeedNotice: Hashable, Sendable {
 }
 
 /// A prompt of this client's on its way, drawn at the feed's end as it
-/// will stand once the agent has it, with how it is on its way under it.
+/// will stand once the agent has it, with what keeps it under it.
 struct FeedLanding: Hashable, Sendable {
     let id: String
     let text: [ProsePart]
-    let state: String
+    let state: String?
 }
 
 /// What stands at the bottom of a chat, one thing at a time: a card about

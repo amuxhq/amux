@@ -216,8 +216,8 @@ impl InstallationService for FrontDoor {
         // is in force for the client asking now, not only at the next poll.
         let reread = installation.clone();
         tokio::task::spawn_blocking(move || {
-            if let Some(config) = reread.settings.reread() {
-                reread.apply(&config);
+            if reread.settings.reread().is_some() {
+                reread.apply();
             }
         })
         .await
@@ -246,7 +246,7 @@ impl InstallationService for FrontDoor {
                 .map_err(|error| failed(ErrorCode::Internal, error.to_string()))?
                 .map_err(|error| status(error.to_wire()))?
         };
-        installation.apply(&config);
+        installation.apply();
         Ok(Response::new(UpdateSettingsResponse {
             settings: Some(crate::host_settings::to_wire(
                 &config,

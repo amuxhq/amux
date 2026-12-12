@@ -198,8 +198,8 @@ fn permission(
         Some(asked) => match placed(asked) {
             Some(reach) if reach <= most => Ok(Some(asked.to_owned())),
             Some(_) => Err(not_yours(format!(
-                "permission {asked} is wider than yours, {mine}: a subagent gets at most your \
-                 own; {}",
+                "permission {asked} is wider than yours, {mine}: an agent you start gets at \
+                 most your own; {}",
                 narrower()
             ))),
             None if most == Reach::Unrestricted => Ok(Some(asked.to_owned())),
@@ -226,8 +226,7 @@ fn permission(
             Reach::Unrestricted => Ok(None),
             _ => Err(not_yours(format!(
                 "{child} on {host} has no permission amux can compare with yours, {mine}, so \
-                 nothing could hold it to yours: only an agent that may do anything starts it \
-                 as a subagent"
+                 nothing could hold it to yours: only an agent that may do anything starts it"
             ))),
         },
         None => widest(most).map(Some).ok_or_else(|| {
@@ -259,20 +258,20 @@ fn uncompared(
     };
     if child != parent.provider {
         return Err(not_yours(format!(
-            "{yours} with a {child} permission, so nothing could hold a {child} subagent to \
-             yours: start a {} subagent instead, which gets your own permission",
+            "{yours} with a {child} permission, so nothing could hold a {child} agent to \
+             yours: start a {} agent instead, which gets your own permission",
             parent.provider
         )));
     }
     match (asked, parent.permission) {
         (Some(asked), Some(mine)) if asked == mine => Ok(Some(mine.to_owned())),
         (Some(asked), _) => Err(not_yours(format!(
-            "{yours}, so a {child} subagent gets exactly your own; {asked} is refused: leave \
+            "{yours}, so a {child} agent you start gets exactly your own; {asked} is refused: leave \
              permission out"
         ))),
         (None, Some(mine)) if takes(mine) => Ok(Some(mine.to_owned())),
         (None, Some(mine)) => Err(refused(format!(
-            "{yours}, so a {child} subagent gets exactly your own, and {child} on {host} does \
+            "{yours}, so a {child} agent you start gets exactly your own, and {child} on {host} does \
              not offer {mine}"
         ))),
         (None, None) => Ok(None),
@@ -300,13 +299,13 @@ fn not_the_same(
         (Some(models), Some(model)) => {
             let models: Vec<&str> = models.iter().map(String::as_str).collect();
             format!(
-                "your own permission, {mine}, cannot be given to a {child} subagent on {model}: \
+                "your own permission, {mine}, cannot be given to a {child} agent on {model}: \
                  {child} on {host} offers {mine} only on {}; name one of those models",
                 list(&models)
             )
         }
         _ => format!(
-            "your own permission, {mine}, cannot be given to a {child} subagent: {child} on \
+            "your own permission, {mine}, cannot be given to a {child} agent: {child} on \
              {host} does not offer it"
         ),
     };
@@ -329,7 +328,7 @@ fn not_the_same(
 pub(crate) fn only_picks(request: &CreateAgentRequest) -> Result<(), RegistryError> {
     if request.remember_model || request.remember_effort {
         return Err(not_yours(
-            "an agent's picks for a subagent are never kept as the person's",
+            "an agent's picks for one it starts are never kept as the person's",
         ));
     }
     if request.continue_from.is_some() {
@@ -339,7 +338,7 @@ pub(crate) fn only_picks(request: &CreateAgentRequest) -> Result<(), RegistryErr
     }
     if !request.args.is_empty() || request.settings().mode.is_some() {
         return Err(not_yours(
-            "a subagent's provider arguments and mode are the person's to choose; its \
+            "an agent's provider arguments and mode are the person's to choose; its \
              permission is asked for by one of its provider's own values",
         ));
     }
@@ -650,7 +649,7 @@ impl ProfileRuntime {
                 if parent.host != self.host() {
                     return Err(refused(
                         "fork copies your conversation, which lives on your own host: start \
-                         the subagent there, or leave fork out",
+                         the agent there, or leave fork out",
                     ));
                 }
                 let parent_row = self
@@ -678,7 +677,7 @@ impl ProfileRuntime {
         if provider != theirs {
             return Err(refused(format!(
                 "fork copies your conversation, which only {} can read: start a {theirs} \
-                 subagent, or leave fork out",
+                 agent, or leave fork out",
                 wire::agents::name_or_id(theirs),
             )));
         }
@@ -940,7 +939,7 @@ mod tests {
         assert!(matches!(refused, RegistryError::Delegation(_)), "{refused}");
         assert!(
             refused.to_string().contains(
-                "your own permission, auto, cannot be given to a claude subagent on haiku: \
+                "your own permission, auto, cannot be given to a claude agent on haiku: \
                  claude on laptop offers auto only on sonnet or claude-sonnet-5; name one of \
                  those models, or ask for a narrower permission by name: default or \
                  acceptEdits"
@@ -972,7 +971,7 @@ mod tests {
         .to_string();
         assert!(
             refused.contains(
-                "your own permission, bypassPermissions, cannot be given to a claude subagent: \
+                "your own permission, bypassPermissions, cannot be given to a claude agent: \
                  claude on laptop does not offer it; ask for a narrower permission by name: \
                  default or acceptEdits"
             ),
@@ -1065,8 +1064,7 @@ mod tests {
         assert!(
             refused.to_string().contains(
                 "opencode on laptop has no permission amux can compare with yours, auto, so \
-                 nothing could hold it to yours: only an agent that may do anything starts it \
-                 as a subagent"
+                 nothing could hold it to yours: only an agent that may do anything starts it"
             ),
             "{refused}"
         );
@@ -1216,8 +1214,8 @@ mod tests {
         let wider = wider.to_string();
         assert!(
             wider.contains(
-                "permission bypassPermissions is wider than yours, acceptEdits: a subagent gets \
-                 at most your own; the widest claude permission you can give is acceptEdits"
+                "permission bypassPermissions is wider than yours, acceptEdits: an agent you start \
+                 gets at most your own; the widest claude permission you can give is acceptEdits"
             ),
             "{wider}"
         );
@@ -1232,8 +1230,8 @@ mod tests {
         .to_string();
         assert!(
             across.contains(
-                "permission default is wider than yours, acceptEdits: a subagent gets at most \
-                 your own; the widest codex permission you can give is read-only"
+                "permission default is wider than yours, acceptEdits: an agent you start \
+                 gets at most your own; the widest codex permission you can give is read-only"
             ),
             "{across}"
         );
@@ -1319,7 +1317,7 @@ mod tests {
         assert!(
             other.to_string().contains(
                 "your own permission, anything, is not one amux can compare, so a my-agent \
-                 subagent gets exactly your own; else is refused: leave permission out"
+                 agent you start gets exactly your own; else is refused: leave permission out"
             ),
             "{other}"
         );
@@ -1334,7 +1332,7 @@ mod tests {
         assert!(
             missing.to_string().contains(
                 "your own permission, dontAsk, is not one amux can compare, so a claude \
-                 subagent gets exactly your own, and claude on laptop does not offer dontAsk"
+                 agent you start gets exactly your own, and claude on laptop does not offer dontAsk"
             ),
             "{missing}"
         );
@@ -1343,14 +1341,14 @@ mod tests {
             (
                 mine,
                 "your own permission, anything, is not one amux can compare with a codex \
-                 permission, so nothing could hold a codex subagent to yours: start a my-agent \
-                 subagent instead, which gets your own permission",
+                 permission, so nothing could hold a codex agent to yours: start a my-agent \
+                 agent instead, which gets your own permission",
             ),
             (
                 grok,
                 "amux knows no permission of yours, as Grok runs you, to compare with a codex \
-                 permission, so nothing could hold a codex subagent to yours: start a grok \
-                 subagent instead, which gets your own permission",
+                 permission, so nothing could hold a codex agent to yours: start a grok \
+                 agent instead, which gets your own permission",
             ),
             (
                 unstated,

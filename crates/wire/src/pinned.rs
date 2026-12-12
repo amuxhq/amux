@@ -19,6 +19,7 @@ fn the_strings_outside_protobuf_have_not_changed() {
     assert_eq!(crate::MESSAGE_TOOL, "message_agent");
     assert_eq!(crate::ATTACH_TOOL, "attach_file");
     assert_eq!(crate::START_TOOL, "start_subagent");
+    assert_eq!(crate::START_TOP_LEVEL_TOOL, "start_agent");
     assert_eq!(crate::STOP_TOOL, "stop_subagent");
     assert_eq!(crate::AGENTS_TOOL, "list_agents");
     assert_eq!(crate::HOSTS_TOOL, "list_hosts");

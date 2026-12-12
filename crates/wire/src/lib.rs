@@ -821,6 +821,8 @@ pub const MESSAGE_TOOL: &str = "message_agent";
 pub const ATTACH_TOOL: &str = "attach_file";
 /// amux's tool that starts a child agent.
 pub const START_TOOL: &str = "start_subagent";
+/// amux's tool that starts an agent of the person's own, with no parent.
+pub const START_TOP_LEVEL_TOOL: &str = "start_agent";
 /// amux's tool that stops one of the caller's children.
 pub const STOP_TOOL: &str = "stop_subagent";
 /// amux's tools that list the fleet and the trusted hosts.

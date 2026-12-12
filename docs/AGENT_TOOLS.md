@@ -2,14 +2,14 @@
 
 *For developers changing the tools amux gives agents, how agents message each other, or how parent and child agents behave.*
 
-Every agent, of every kind, gets the same seven tools from amux's MCP tool
+Every agent, of every kind, gets the same tools from amux's MCP tool
 server. With them an agent can list the fleet and its hosts, message another
 agent, start a subagent of any kind on any paired host with the model,
-effort, permission and workspace the work needs, stop its own subagents,
-say what it is working on, and show a person a file it made. What
+effort, permission and workspace the work needs, start an agent of the
+person's own when they ask for one, stop its own subagents, say what it is working on, and show a person a file it made. What
 the tools read, the agent's daemon answers from what it holds; what they do
 is addressed to the host that owns the agent it acts on, which sets every
-message's sender and every child's parent from who called. No daemon has
+message's sender and every new agent's parent or starter from who called. No daemon has
 kind-specific code for any of it: the recipient's own agent
 process decides how a message reaches its provider.
 
@@ -47,10 +47,11 @@ a deferred tool by its name alone until it searches. Four tools carry
 Claude's `anthropic/alwaysLoad` metadata in their `_meta`, so Claude lists
 them without a search: `start_subagent`, `message_agent`, `list_agents` and
 `attach_file`. An agent that never loads `attach_file` names a picture
-or a document where it should show it. The other three stay deferred:
+or a document where it should show it. The others stay deferred:
 `stop_subagent` is needed only after a start, when the agent has the tools
 already; `set_working_on` has the conversation's title to fall back on; and
-`list_hosts` is named in `start_subagent`'s description. Other providers
+`list_hosts` and `start_agent`, wanted only when the person asks for an agent
+of their own, are named in `start_subagent`'s description. Other providers
 ignore the metadata. The names say what each tool reaches and does, since a
 deferred tool is often known by its name alone.
 
@@ -74,9 +75,9 @@ addressed to another host there as from this agent. Every rule about an
 agent caller is applied by the host that answers, against its own row;
 [the protocol](PROTOCOL.md#the-tools-socket) describes them.
 
-Five tools are fleet tools; two never reach the daemon. Four of the five
-(`list_agents`, `list_hosts`, `message_agent`, `stop_subagent`) dial the
-daemon themselves. The fifth, `start_subagent`, asks its own agent process, which asks the daemon for it: the agent
+Six tools are fleet tools; two never reach the daemon. Five of the six
+(`list_agents`, `list_hosts`, `message_agent`, `start_agent`,
+`stop_subagent`) dial the daemon themselves. The sixth, `start_subagent`, asks its own agent process, which asks the daemon for it: the agent
 process listens on `<dir>/private/agent.sock` for its tool server alone,
 takes the `CreateAgentRequest` the tool server would have sent and the id of
 the host it is for, makes that call on `<dir>/tools.sock` itself, addressed
@@ -106,19 +107,20 @@ A fleet call that cannot connect redials with backoff (50 ms doubling to
 update. With no daemon after that, the call answers `amux daemon isn't
 running`. Reads (`list_agents`, `list_hosts`, the catalogues they read, and
 resolving a name) also redial when the connection drops under them. A call
-the daemon acts on (`message_agent`, `start_subagent`, `stop_subagent`) is
+the daemon acts on (`message_agent`, `start_subagent`, `start_agent`, `stop_subagent`) is
 made at most once: if the daemon goes away after the call went
 out, the tool answers that the daemon went away before confirming, that it
 may have taken the call, and that the call was not made again. The agent
 process makes a spawn's call under the same rule.
 
-## The seven tools
+## The tools
 
 | Tool | Arguments | Answer | Reaches |
 | --- | --- | --- | --- |
 | `list_agents` | none | `{"agents": [...]}`, one row per agent the person has not settled | `InventoryService.SubscribeInventory`, read to `CaughtUp` |
 | `list_hosts` | none | `{"hosts": [...]}`, the trusted hosts and what each offers | the same inventory, then `HostService.GetCatalogue` addressed to each host that can answer |
 | `start_subagent` | `agent`, `task`, `name?`, `host?`, `cwd?`, `model?`, `effort?`, `permission?`, `new_workspace?`, `fork?` | the child's name, id and settings, and a `next` line | `ResolveHost` for a named host, then `CreateAgent` addressed to it, made by the agent process |
+| `start_agent` | as `start_subagent`, but no `fork` | the agent's name, id and settings | `ResolveHost` for a named host, then `CreateAgent` with `top_level` addressed to it |
 | `message_agent` | `to`, `text` | `{"id": "<envelope id>"}` once the recipient has the message | `ResolveAgent`, then `SendMessage` addressed to the recipient's host |
 | `stop_subagent` | `name` | `{}` once the child has ended | `ResolveAgent`, then `SetFiling` (closed) addressed to the child's host |
 | `set_working_on` | `working_on`: a string, or null | `ok` | nothing |
@@ -143,7 +145,8 @@ an ACP agent's id such as `opencode`), `host` (the host's name), `live`, and
 known, `working_on`, `model`, `effort`, `permission`, `branch`, `exit_cause`
 (how an exited agent ended: the cause's name, then its own words when it has
 any, as `finished`, `stopped` or `provider_exited: exit code 1`), `parent`
-(the parent's name), and `you: true` on the caller's own row.
+(the parent's name), `started_by` (the name of the agent that made it with
+`start_agent`), and `you: true` on the caller's own row.
 
 `working_on` is what the agent declared with `set_working_on`, else the title
 its provider gave the conversation, else absent. It is never a prompt: a
@@ -235,8 +238,8 @@ What a parent may choose is kept in three kinds, because they differ:
   no more than the parent's (below). A child is never wider than its parent:
   a wider one is refused with `PERMISSION_DENIED`, in words naming the
   parent's permission and the widest the child may have (`permission
-  bypassPermissions is wider than yours, acceptEdits: a subagent gets at most
-  your own; the widest claude permission you can give is acceptEdits`). A
+  bypassPermissions is wider than yours, acceptEdits: an agent you start gets
+  at most your own; the widest claude permission you can give is acceptEdits`). A
   value the provider does not offer is refused naming the ones it does. The
   child's host takes the parent's provider and permission from the caller
   header, which the parent's own host fills from the parent's row, never
@@ -257,7 +260,7 @@ What a parent may choose is kept in three kinds, because they differ:
   what its parent does unasked: the refusal names the models that take the
   parent's permission where only some do, and the narrower ones the parent
   may name instead (`your own permission, auto, cannot be given to a claude
-  subagent on haiku: claude on laptop offers auto only on sonnet; name one
+  agent on haiku: claude on laptop offers auto only on sonnet; name one
   of those models, or ask for a narrower permission by name: default or
   acceptEdits`). A narrower one named is started on. The ceiling
   binds only the parent's request: the person can change the child's
@@ -356,6 +359,28 @@ finishes, its report arriving as a new message, and that it should not poll
 or wait. The answer comes once the child's process says hello, before its
 provider has started, so it reports the model the host resolved;
 `list_agents` shows the one the provider reports once it is known.
+
+### start_agent
+
+Starts an agent of the person's own: one at the top level of their fleet,
+for when they ask an agent to make them another rather than to hand off part
+of its own work. It takes what `start_subagent` takes except `fork`, settled
+by the same rules: the same hosts and folders, models and efforts, the same
+limit on the permission and the same default. What differs is that the two
+are no [family](#families):
+
+- The agent has no parent. It stands in the fleet by itself, lives on when
+  the one that started it is settled or deleted, and is not one-shot.
+- It reports to nobody, so the answer has no `next`, and its own process
+  asks the daemon for it directly: the agent process is told only of
+  children, which are what it waits for.
+- `stop_subagent` does not reach it. Either agent messages the other by
+  name, as any two in the fleet do.
+
+`CreateAgentRequest.top_level` asks for it, and the new agent's row says who
+did (`Agent.started_by`), which `list_agents` shows. It is a tool of its own
+rather than an argument of `start_subagent` because an agent picks a tool by
+its name and description, and the two are wanted in different situations.
 
 ### message_agent
 
@@ -545,8 +570,8 @@ parent edge: it talks to its user, and the daemon knows who that is.
 
 ![Spawn returns once the child's process has started and said hello. The first prompt is the first input in the child's queue. The child is one-shot because it has a parent: it exits when its turn ends with an empty queue and no accepted message pending, and the parent hears "finished" from the daemon, once, through the outbox. A parent's later send resumes the child with that message as its prompt.](figures/spawn-sequence.svg)
 
-**Spawn.** A `CreateAgent` an agent makes makes that agent the parent, on
-whichever host the create is addressed to. The call is the agent process's,
+**Spawn.** A `CreateAgent` an agent makes makes that agent the parent, unless
+it asks for an agent with none ([`start_agent`](#start_agent)), on whichever host the create is addressed to. The call is the agent process's,
 made for its tool server's `start_subagent` ([the tool server](#the-tool-server)).
 The child's host writes the child's row first, so a crash leaves a row the next
 start marks exited rather than a directory nothing lists; then the directory

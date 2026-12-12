@@ -115,6 +115,7 @@ pub fn create(name: &str, spec: wire::AgentSpec) -> ClientRequest {
         recent: None,
         // A parent its spec names makes the create in its first life.
         parent_incarnation: u32::from(spec.parent.is_some()),
+        started_by: None,
         waiting: None,
         spec,
     }))

@@ -438,6 +438,7 @@ impl SimNet {
             recent: None,
             spec,
             parent_incarnation,
+            started_by: None,
             waiting: None,
         };
         match &decl.journal {

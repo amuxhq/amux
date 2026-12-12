@@ -115,7 +115,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             composer: ComposerView(mode: mode, activity: activity),
             controls: ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil),
             changes: nil,
-            context: nil,
+            git: nil,
             signIn: nil,
             connection: .live,
             caughtUp: caughtUp,
@@ -134,7 +134,6 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     public struct Surroundings: Sendable {
         public var overview: Overview
         public var controls: ControlsSummary
-        public var context: ContextView?
         public var signIn: SignInView?
         public var totals: ChangeTotals?
         /// What the overview lists once it asks for the changed files.
@@ -144,7 +143,6 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         func applied(to frame: ChatFrame) -> ChatFrame {
             var frame = frame
             frame.controls = controls
-            frame.context = context
             frame.signIn = signIn
             frame.changes = totals
             return frame
@@ -152,7 +150,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     }
 
     public static func strip(
-        tasks: TasksView? = nil, context: ContextView? = nil, model: String? = nil,
+        tasks: TasksView? = nil, model: String? = nil,
         effort: String? = nil, mode: String? = nil, limit: LimitReached? = nil,
         failedServers: [ServerView] = [], signIn: SignInView? = nil, background: UInt32? = nil,
         totals: ChangeTotals? = nil, changes: Changes? = nil
@@ -172,7 +170,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
                 effort: effort,
                 permission: mode.flatMap(Self.unusual),
                 mode: nil),
-            context: context, signIn: signIn, totals: totals, changes: changes)
+            signIn: signIn, totals: totals, changes: changes)
     }
 
     /// A permission by its provider value as the controls summary carries

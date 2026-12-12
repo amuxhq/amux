@@ -154,14 +154,16 @@ pub enum Updates {
     Manual,
 }
 
-/// Which release manifest the supervisor follows. Preview is for people who
-/// asked for builds ahead of stable, so it is never the default.
+/// Which release manifest the supervisor follows. Nightly is main's newest
+/// build that passed CI's full run, for people who asked for it, so it is
+/// never the default; it sends usage counts and reports
+/// ([`InstallationConfig::nightly_needs`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Channel {
     #[default]
     Stable,
-    Preview,
+    Nightly,
 }
 
 /// Local-network discovery.
@@ -538,7 +540,7 @@ impl InstallationConfig {
     pub fn channel_name(&self) -> &'static str {
         match self.channel {
             Channel::Stable => "stable",
-            Channel::Preview => "preview",
+            Channel::Nightly => "nightly",
         }
     }
 
@@ -550,7 +552,69 @@ impl InstallationConfig {
             self.channel_name()
         )
     }
+
+    /// The settings nightly builds need that this config has off, by key;
+    /// empty on stable. A nightly is judged by the usage counts and reports
+    /// the machines running it send, so the nightly channel is for an
+    /// install that sends both. A file edited by hand into breaking this
+    /// still reads: only a change through `amux config` or a settings
+    /// screen is refused ([`Self::nightly_refusal`]).
+    pub fn nightly_needs(&self) -> Vec<&'static str> {
+        if self.channel != Channel::Nightly {
+            return Vec::new();
+        }
+        [
+            ("telemetry", self.telemetry),
+            ("auto_reports", self.auto_reports),
+        ]
+        .into_iter()
+        .filter(|(_, on)| !on)
+        .map(|(key, _)| key)
+        .collect()
+    }
+
+    /// Why a change of the keys `changed` that leaves this config must be
+    /// refused, in words that say what to do instead: turning nightly on
+    /// with either setting off, or either off while on nightly.
+    pub fn nightly_refusal(&self, changed: &[&str]) -> Option<String> {
+        let needs = self.nightly_needs();
+        if needs.is_empty() || !changed.iter().any(|key| NIGHTLY_KEYS.contains(key)) {
+            return None;
+        }
+        let off: Vec<&str> = needs
+            .iter()
+            .copied()
+            .filter(|key| changed.contains(key))
+            .collect();
+        // A change that turns nothing the channel needs off (turning one of
+        // them on, say) only brings the file nearer to what nightly needs.
+        if !changed.contains(&"channel") && off.is_empty() {
+            return None;
+        }
+        Some(if changed.contains(&"channel") {
+            let commands: Vec<String> = needs
+                .iter()
+                .map(|key| format!("`amux config set {key} true`"))
+                .collect();
+            format!(
+                "nightly builds send usage counts and reports, so the nightly channel needs {} \
+                 on; turn {} on first ({})",
+                needs.join(" and "),
+                if needs.len() == 1 { "it" } else { "them" },
+                commands.join(", ")
+            )
+        } else {
+            format!(
+                "nightly builds send usage counts and reports, so {} stays on while the channel \
+                 is nightly; switch to stable first (`amux config set channel stable`)",
+                off.join(" and ")
+            )
+        })
+    }
 }
+
+/// The keys nightly's rule is about ([`InstallationConfig::nightly_needs`]).
+pub const NIGHTLY_KEYS: [&str; 3] = ["channel", "telemetry", "auto_reports"];
 
 /// Whether `key` is an agent's remembered pick, `new_agent.<id>.model` or
 /// `new_agent.<id>.effort`: Claude's and Codex's are among
@@ -909,6 +973,47 @@ mod tests {
         assert!(config.validate().is_err());
     }
 
+    /// Nightly needs usage counts and reports on: turning it on without
+    /// them, or either off while on it, is refused, saying what to do; a
+    /// file that breaks the rule still reads, and a change elsewhere in it
+    /// is not refused for it.
+    #[test]
+    fn nightly_needs_telemetry_and_auto_reports() {
+        let nightly = |text: &str| installation(&format!("channel = \"nightly\"\n{text}")).unwrap();
+        assert!(nightly("auto_reports = true\n").nightly_needs().is_empty());
+        assert_eq!(nightly("").nightly_needs(), ["auto_reports"]);
+        let both_off = nightly("telemetry = false\n");
+        assert_eq!(both_off.nightly_needs(), ["telemetry", "auto_reports"]);
+        assert!(
+            installation("telemetry = false\n")
+                .unwrap()
+                .nightly_needs()
+                .is_empty()
+        );
+
+        let why = both_off.nightly_refusal(&["channel"]).unwrap();
+        assert!(why.contains("telemetry and auto_reports"), "{why}");
+        assert!(
+            why.contains("`amux config set telemetry true`, `amux config set auto_reports true`"),
+            "{why}"
+        );
+        let why = nightly("auto_reports = true\ntelemetry = false\n")
+            .nightly_refusal(&["telemetry"])
+            .unwrap();
+        assert!(why.contains("telemetry stays on"), "{why}");
+        assert!(why.contains("`amux config set channel stable`"), "{why}");
+        assert_eq!(both_off.nightly_refusal(&["ui.theme"]), None);
+        assert_eq!(
+            nightly("telemetry = true\n").nightly_refusal(&["telemetry"]),
+            None,
+            "turning one on is a step towards what nightly needs"
+        );
+        assert_eq!(
+            nightly("auto_reports = true\n").nightly_refusal(&["channel"]),
+            None
+        );
+    }
+
     #[test]
     fn supervisor_updates_channel_and_keep_awake_parse_and_default() {
         let defaults = installation("").unwrap();
@@ -918,11 +1023,11 @@ mod tests {
         assert!(defaults.telemetry);
 
         let set = installation(
-            "supervisor = false\nchannel = \"preview\"\nkeep_awake = false\ntelemetry = false\n",
+            "supervisor = false\nchannel = \"nightly\"\nkeep_awake = false\ntelemetry = false\n",
         )
         .unwrap();
         assert!(!set.supervisor);
-        assert_eq!(set.channel, Channel::Preview);
+        assert_eq!(set.channel, Channel::Nightly);
         assert!(!set.keep_awake);
         assert!(!set.telemetry);
 

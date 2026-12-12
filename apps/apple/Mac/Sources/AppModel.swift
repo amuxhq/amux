@@ -45,6 +45,7 @@ final class AppModel {
             // A note says why an agent opened; another agent makes it old.
             note = nil
             showChat(place.agent, leaving: oldValue.agent)
+            showIfWaiting()
             // Leaving the new-agent page leaves what was typed there; what
             // was sent comes back if its host refuses it (`returned`).
             if place.agent != nil { starting = nil }
@@ -60,6 +61,12 @@ final class AppModel {
     @ObservationIgnored private var recent: [(agent: AgentKey, chat: MacChat, feed: ChatFeedView)] = []
     /// How many chats keep their feed.
     static let keptFeeds = 6
+    /// The editors on this Mac, looked for again each time the app comes
+    /// forward: one may have been installed or deleted since.
+    private var editors = FolderApps.installed()
+    /// The app the person last picked to open a folder in.
+    private var pickedApp = UserDefaults.standard.string(forKey: pickedAppKey)
+    private static let pickedAppKey = "folderApp"
     /// The new-agent page's store, while the page is open.
     var starting: MacNewAgent?
     /// A start its host refused, kept until the new-agent page opens with it.
@@ -514,6 +521,30 @@ final class AppModel {
     func openChat(_ agent: AgentKey) {
         place.surface = .agents
         place.agent = agent
+        showIfWaiting()
+    }
+
+    /// What the card beside the open agent's chat says; nil when there is
+    /// nothing to.
+    func card(_ agent: AgentKey) -> ChatCard? {
+        guard let chat = chat?.model, let frame = chat.frame else { return nil }
+        let row = row(agent)
+        let titles = browserTitles
+        return ChatCard(
+            git: frame.git, folder: row?.workingDirectory ?? "", here: isLocal(agent),
+            native: row?.native == true, changes: frame.changes, overview: chat.overview,
+            family: family(agent), terminals: chat.terminals?.terminals ?? [],
+            previews: place.tabs.compactMap { tab in
+                guard case .browser(let id) = tab, let title = titles[id] else { return nil }
+                return (id, title)
+            })
+    }
+
+    /// Tools left at full width hide the chat, so an agent opened while it
+    /// waits on the person has its chat shown: the question is there.
+    private func showIfWaiting() {
+        guard place.toolsWide, let agent = place.agent, row(agent)?.waitsOnYou == true else { return }
+        place.toolsWide = false
     }
 
     /// The host did not make the agent: the person is back on the page it
@@ -552,10 +583,33 @@ final class AppModel {
         stores?.hosts.local?.hostId == agent.host
     }
 
-    /// Opens a text file here in the app the person chose for its kind, when
-    /// that app edits text, and in their text editor otherwise: a script's own
-    /// app may be a terminal, which would run what an agent wrote.
+    /// What an agent's folder here opens in.
+    var folderApps: FolderApps {
+        FolderApps(
+            editors: editors, picked: pickedApp,
+            open: { [weak self] folder, app in self?.open(folder, in: app) },
+            pick: { [weak self] app in
+                self?.pickedApp = app.id
+                UserDefaults.standard.set(app.id, forKey: Self.pickedAppKey)
+            })
+    }
+
+    /// Opens the agent's folder in the app the person uses.
+    func openFolder(_ agent: AgentKey) {
+        if let folder = local(agent) { open(folder, in: folderApps.chosen) }
+    }
+
+    private func open(_ path: String, in app: FolderApp) {
+        NSWorkspace.shared.open(
+            [URL(filePath: path)], withApplicationAt: app.url, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// Opens a text file here in the editor the person opens folders in.
+    /// With none, the app they chose for its kind, when that app edits text,
+    /// and their text editor otherwise: a script's own app may be a terminal,
+    /// which would run what an agent wrote.
     func openInEditor(_ path: String) {
+        if let editor = folderApps.editor { return open(path, in: editor) }
         let workspace = NSWorkspace.shared
         let file = URL(filePath: path)
         let editors = workspace.urlsForApplications(toOpen: .plainText)
@@ -871,7 +925,10 @@ final class AppModel {
         let center = NotificationCenter.default
         _ = center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) {
             [weak self] _ in
-            MainActor.assumeIsolated { self?.idle.front(true, at: .now) }
+            MainActor.assumeIsolated {
+                self?.idle.front(true, at: .now)
+                self?.editors = FolderApps.installed()
+            }
         }
         _ = center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) {
             [weak self] _ in

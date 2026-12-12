@@ -22,7 +22,7 @@
      3 exec-e8a96244-1e5d-45bf-b154-9414de3b3672 Command { command: "touch decided.txt", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[..exec-e8a96244-1e5d-45bf-b154-9414de3b3672 x1 recent=0] decision=Decision { outcome: Allowed, granted: None, note: None }
      4 msg_0c9764642eac2b57016ae5d6f026c88191b803dbbb065fc0de Prose { text: [Text("done")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 15483, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
+== sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
   model  gpt-6-astra "GPT-6-Astra" efforts=[low,medium,high,xhigh,max,ultra] default=medium

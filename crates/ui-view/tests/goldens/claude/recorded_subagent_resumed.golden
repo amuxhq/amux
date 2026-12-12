@@ -60,7 +60,7 @@
     11 msg_011Ch6cV27v9yApcQiLGZ57y:0 Thinking { text: "", open: false, duration_ms: Some(1222) }
     12 msg_011Ch6cV27v9yApcQiLGZ57y:1 Prose { text: [Text("The agent was stopped before it finished, so it wasn't running when I checked. The BACK message reached it and resumed it, but its reply hasn't arrived yet.\n\nDONE")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 24340, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
+== sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
   model  fable "Fable 5.2" efforts=[low,medium,high,xhigh,max]

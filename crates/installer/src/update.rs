@@ -1,12 +1,11 @@
 //! The Mac app's own updates, apart from amux's.
 //!
-//! amux updates itself through its supervisor; the Mac app is a client and
-//! versions on its own. Its feed is `<releases_url>/mac-<channel>.json`:
-//! the same signed manifest as amux's, with one target, [`TARGET`], whose
-//! artifact is the zipped app. A daemon looks itself up by its triple, so a
-//! Mac feed served in amux's place holds nothing a daemon would install.
+//! amux updates itself through its supervisor; the Mac app is a client of
+//! it, released with it under the same version. Its feed is amux's,
+//! `<releases_url>/<channel>.json`, which names the zipped app beside the
+//! Mac's amux under [`TARGET`].
 //!
-//! [`check`] reads the feed for the installation's channel, downloads a
+//! [`check`] reads the manifest for the installation's channel, downloads a
 //! newer app to `<dir>/<version>.zip` once the manifest verifies, keeps it
 //! only when its size and hash are the manifest's, unpacks it to
 //! `<dir>/<version>/Amux.app` and answers that path. The app swaps it in
@@ -21,8 +20,9 @@ use std::path::{Path, PathBuf};
 
 use crate::{Error, config, fetch, io, manifest};
 
-/// The Mac app's entry in its feed's manifest.
-pub const TARGET: &str = "mac-app";
+/// The Mac app's entry in the manifest, beside the Mac's amux
+/// ([`release::beside_key`]).
+pub const TARGET: &str = "aarch64-apple-darwin/amux-mac";
 /// The app's bundle, as its zip holds it and as the update is staged.
 pub const BUNDLE: &str = "Amux.app";
 /// Written beside a staged version once it is whole, holding the digest of
@@ -50,20 +50,11 @@ pub struct Staged {
     pub app: PathBuf,
 }
 
-/// The installation's Mac feed: `mac-<channel>.json` beside amux's own.
-pub fn feed_url(config: &settings::InstallationConfig) -> String {
-    format!(
-        "{}/mac-{}.json",
-        config.releases_url.trim_end_matches('/'),
-        config.channel_name()
-    )
-}
-
 /// The newer app the feed names, staged, or `None` when the running one is
-/// current or the feed has no Mac build.
+/// current or the manifest names no app.
 pub async fn check(options: &Options) -> Result<Option<Staged>, Error> {
     let config = config(options.config.as_deref())?;
-    let url = feed_url(&config);
+    let url = config.manifest_url();
     let client = fetch::client(&url)?;
     let manifest = manifest(&client, &url, config.channel_name()).await?;
     // Nothing newer: whatever is staged has been swapped in, or is older
@@ -179,19 +170,10 @@ mod tests {
     }
 
     #[test]
-    fn the_mac_feed_sits_beside_amuxs_on_the_installations_channel() {
-        let mut config = settings::InstallationConfig {
-            releases_url: "https://amux.sh/releases/".into(),
-            ..Default::default()
-        };
+    fn the_app_is_named_beside_the_macs_amux() {
         assert_eq!(
-            feed_url(&config),
-            "https://amux.sh/releases/mac-stable.json"
-        );
-        config.channel = settings::Channel::Preview;
-        assert_eq!(
-            feed_url(&config),
-            "https://amux.sh/releases/mac-preview.json"
+            TARGET,
+            release::beside_key("aarch64-apple-darwin", "amux-mac")
         );
     }
 }

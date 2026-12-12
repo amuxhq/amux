@@ -67,6 +67,9 @@ const SOURCES: &[&str] = &[
     "The dialler retries a dropped link with backoff capped at 30 s and gives up at the link's deadline. The cap is `MAX_BACKOFF` in dial.rs.",
     "Two things on the test.",
     "Both done: the dial names its host in the error, and the wait for the link to settle is bounded by `SETTLE`, so a link that never settles fails the test instead of hanging it.",
+    // The chat beside the Mac storybook's cards.
+    "Can the card list the subagents too, and the commands the agent leaves running? Maybe make each part collapsible.",
+    "Yes. Both already exist in data every app shares, along with the agent's task list, and each background job can be stopped on its own.\n\nThe phone's overview shows both; the Mac shows neither yet, so the card becomes the Mac's overview.",
     // The Mac storybook's tour of how turns end.
     "How does the journal rotate its files?",
     "I'll start at the journal crate's entry point.",

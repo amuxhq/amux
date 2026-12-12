@@ -165,7 +165,7 @@ class TheNumbersReachingTheProject(unittest.TestCase):
         # The failure this rules out: a renamed or restructured setting leaves
         # the text untouched, the write succeeds, and the release tags numbers
         # the built app does not carry.
-        text = 'MAC_VERSION = "0.0.1"\n'
+        text = 'VERSION = "0.0.1"\n'
         with self.project(text) as written:
             with self.assertRaises(recipe.Refusal) as refused:
                 recipe.write_numbers("1.2.3", 44)

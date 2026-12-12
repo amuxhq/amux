@@ -8,7 +8,7 @@ unless a platform is named (`--target-platforms`), and the apps pick theirs
 (apps/apple/BUCK).
 """
 
-load("//apps/apple:version.bzl", "BUILD_NUMBER", "MAC_VERSION", "MARKETING_VERSION")
+load("//apps/apple:version.bzl", "BUILD_NUMBER", "MARKETING_VERSION")
 load("//build:apple.bzl", "apple_binary", "apple_bundle", "apple_xctest", "swift_library")
 
 # The configurations the apps are built in (build/platforms/BUCK).
@@ -118,7 +118,7 @@ def mac_build(release, dev):
     })
 
 def mac_values(app_name):
-    """The Mac app's name and numbers, as its Info.plist names them
-    (apps/apple/version.bzl)."""
-    version = read_root_config("apple", "mac_version", MAC_VERSION)
-    return {"APP_NAME": app_name, "MARKETING_VERSION": version, "CURRENT_PROJECT_VERSION": version}
+    """The Mac app's name and numbers, as its Info.plist names them. Every
+    build is 0.0.0: a release writes its version into a copy before signing
+    (crates/xtask/src/mac.rs), so the build never depends on one."""
+    return {"APP_NAME": app_name, "MARKETING_VERSION": "0.0.0", "CURRENT_PROJECT_VERSION": "0.0.0"}

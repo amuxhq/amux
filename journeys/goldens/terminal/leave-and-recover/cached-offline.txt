@@ -1,5 +1,5 @@
 
-  keeper │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk       desk away · not current │ 1 │ [Diff] │ [Home]
+  keeper │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk           desk away · not current │ [Diff] │ [Home]
 
 
 
@@ -29,6 +29,6 @@
 
   ╭─ desk is away ─────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Keep this draft through the outage.                                                                  │
-  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯
+  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
   enter can't send until its device is back

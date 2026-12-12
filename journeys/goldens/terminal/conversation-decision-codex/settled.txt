@@ -1,5 +1,5 @@
 
-  decision-codex │ /tmp/journey/aj-xxxxxxxx/net/desk/work                         2 / 258k │ [Diff] │ [Home]
+  decision-codex │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                    [Diff] │ [Home]
 
 
 
@@ -29,6 +29,6 @@
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message decision-codex                                                                               │
-  ╰──────────────────────────────────────────────────────────────────────────────────── gpt-fake (medium) ─╯
+  ╰──────────────────────────────────────────────────────────────────────────────────── gpt-fake (Medium) ─╯
 
   shift+tab mode   ctrl+a more

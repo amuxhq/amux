@@ -24,6 +24,17 @@ private final class ReviewChat: ChatSource, @unchecked Sendable {
     var choices: [ReviewChoice] = []
     var anchorsAsked: [[Int]] = []
     var closes = 0
+    /// The size of each terminal asked to open.
+    var terminals: [[Int]] = []
+    /// The model read the chat's opening.
+    var opened = false
+
+    func openTerminal(
+        _ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool
+    ) async -> TerminalOutcome? {
+        terminals.append([cols, rows])
+        return nil
+    }
 
     func openReview(baseBranch: String?, refresh: Bool) async -> ReviewOutcome? {
         opens.append((baseBranch, refresh))
@@ -61,7 +72,8 @@ private final class ReviewChat: ChatSource, @unchecked Sendable {
     // The chat around the review, which these tests do not read.
 
     func opening() -> ChatDelta {
-        ChatDelta(
+        opened = true
+        return ChatDelta(
             chat: 0,
             keys: .reload([]),
             rows: [],
@@ -444,6 +456,49 @@ final class ReviewSessionTests: XCTestCase {
         let session = ReviewSession(source: ReviewChatClosing())
         _ = await session.startOver()?.value
         XCTAssertEqual(session.notice, "This chat is closed.")
+    }
+
+    /// A chat come back to with its review or terminal left open is drawn
+    /// while it is still opening; both are asked of the chat once it opens,
+    /// and a review read before the chat's opening arrives in that opening.
+    func testWhatAPageAskedForBeforeTheChatOpenedIsAskedOfTheChat() async {
+        let model = ChatModel()
+        let session = model.openReviewPage()
+        XCTAssertEqual(session.page, ReviewSession.opening)
+        model.openTerminal(nil, new: false, cols: 80, rows: 24, dark: true)
+        model.resizeTerminal(cols: 100, rows: 30)
+        await Task.yield()
+        XCTAssertNil(session.notice)
+        XCTAssertNil(model.terminalProblem)
+
+        let chat = ReviewChat()
+        let page = P.page([P.file("src/lib.rs")])
+        chat.open = page
+        model.connect(chat)
+        _ = await session.latest?.value
+        XCTAssertEqual(chat.opens.map(\.refresh), [false])
+        XCTAssertTrue(model.reviewPage === session)
+        await until { session.page == page && !chat.terminals.isEmpty }
+        XCTAssertEqual(chat.terminals, [[100, 30]])
+    }
+
+    /// Left before the chat opened, neither is asked for.
+    func testWhatWasLeftBeforeTheChatOpenedIsNotAskedFor() async {
+        let model = ChatModel()
+        model.openReviewPage()
+        let opening = model.openTerminal(nil, new: false, cols: 80, rows: 24, dark: true)
+        model.closeReviewPage()
+        model.leaveTerminal(opening)
+        let chat = ReviewChat()
+        model.connect(chat)
+        await until { chat.opened }
+        XCTAssertTrue(chat.opens.isEmpty)
+        XCTAssertTrue(chat.terminals.isEmpty)
+    }
+
+    private func until(_ holds: () -> Bool) async {
+        for _ in 0..<500 where !holds() { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(holds())
     }
 
     func testTheReviewIsWordedTheSameOnEveryApp() {

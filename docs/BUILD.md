@@ -95,7 +95,7 @@ run through Buck2 on the build host ([CI](CI.md#the-linux-gate)).
 | `just full-debug` | A debugger reads the binary's debug information from Cargo's `target/` (a dSYM on Apple targets); a Buck2 build made on a worker leaves its objects in the cache, not on this machine |
 | `just perf`, `just perf-profile`, `just relay-curve` | The desktop baselines in `perf/baselines` were measured on Cargo's release build, and Instruments reads its symbols from `target/release`; building them another way moves the numbers, so it waits for a new baseline |
 | `just ios tools`, `just test-store-ios`, `just env`, `just qa` | testnet and the binaries its nets start are built into `target/debug`, where testnet's phone driver and the scripts behind `env` and `qa` look for them; `test-store-ios` cross-compiles the store's test binaries for the simulator and runs them on the leased device, which no NativeLink worker has |
-| `just amux release`, `just amux deploy`, `just amux release-key`, `just mac release`, `just mac deploy` | They run xtask, the release tool, with `cargo run`. A Buck2 build of a tool is a testing build by default, with the test features on, and xtask links the `release` crate, whose `test-key` feature makes a binary trust a test key a release tool must never carry; Cargo builds it with none |
+| `just amux release`, `just amux deploy`, `just amux release-key`, `just amux pull-nightly` | They run xtask, the release tool, with `cargo run`. A Buck2 build of a tool is a testing build by default, with the test features on, and xtask links the `release` crate, whose `test-key` feature makes a binary trust a test key a release tool must never carry; Cargo builds it with none |
 
 `just fmt` runs rustfmt over the checkout in place, which builds nothing.
 
@@ -645,7 +645,7 @@ each run in the checkout with its output kept and printed when it fails:
 
 | Check | Why it isn't a Buck2 test |
 | --- | --- |
-| `parity`, `shipping-check`, `ci-jobs-check` | Queries of Buck2's own graph (`uquery`, `cquery`), which no action of that graph can make; `parity` reads Cargo's side from `//:cargo-metadata` |
+| `parity`, `shipping-check` | Queries of Buck2's own graph (`uquery`, `cquery`), which no action of that graph can make; `parity` reads Cargo's side from `//:cargo-metadata` |
 | `lint` | Clippy is Buck2 actions, cached like the tests, but a build of each target's clippy output, which `buck2 test` doesn't build, so it is a `buck2 build` beside the test run |
 | `lint-linux` | On Windows only: `just lint` for Linux's build, on a Linux worker. Windows' own lint leaves out every `cfg(unix)` item, so a warning only Linux's build has would otherwise reach the land; with no Linux worker in reach it is skipped and named |
 | `check-windows-types` | Every Windows library, binary and test target's `[check]` (`.rmeta`) action on a Linux worker, cached like the tests and using Buck2's default `deferred` mode so it runs beside `just test` without a daemon state-sync barrier; full Windows linking runs in CI (`just check-windows`). With no Linux worker in reach it is skipped and named |

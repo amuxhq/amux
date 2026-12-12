@@ -22,7 +22,8 @@ off:
 - **On a Mac or Linux machine:** turn off **Send usage counts** in the terminal
   app's Settings, or run `amux config set telemetry false`. amux
   stops sending at once, and nothing it records while off is sent later.
-  `amux status` says whether it's on.
+  `amux status` says whether it's on. A machine on nightly builds keeps
+  usage counts on: switch it back to stable first (below).
 - **On the iPhone:** turn off **Share Usage** in **Settings**. The app's App
   Store privacy label lists what it collects.
 - **On Android:** turn off **Share Usage** under **This Phone** in
@@ -88,7 +89,7 @@ app, forgets them.
 | `os_version` | The operating system's version: the product version on macOS and iOS, the Android release, the kernel release on Linux, and on Windows its version and build, such as `10.0.26100.2605`. |
 | `arch` | The processor architecture, such as `aarch64`. |
 | `version` | amux's version. |
-| `channel` | The release channel the device follows: `stable` or `preview`. |
+| `channel` | The release channel the device follows: `stable` or `nightly`. |
 
 ## The events
 
@@ -147,6 +148,19 @@ automatically when amux catches one of its own bugs, if you turned on
 automatic reports. Automatic reports are off unless you turn them on: setting
 up asks, and you can change it later with **Send reports automatically** in
 Settings, **Send Automatic Reports** on iPhone and Android, or `amux config set auto_reports true`.
+
+## Nightly builds
+
+A machine that follows nightly builds sends both usage counts and automatic
+reports: nightly builds are amux's newest, and what they send is how a
+problem in one is found before it reaches stable. So turning on **Nightly
+builds** in Settings turns both on, after asking, and `amux config set
+channel nightly` is refused until both are on. While the machine is on
+nightly, both stay on: Settings shows them locked, and `amux config set
+telemetry false` or `amux config set auto_reports false` is refused. Turn
+**Nightly builds** off, or run `amux config set channel stable`, and both
+stay on until you turn them off yourself. `DO_NOT_TRACK` still stops usage
+counts on a nightly machine that amux starts with it set.
 
 A report you send yourself includes the screen you froze to report it, as
 you saw it, with your marks and your note. On both iPhone and Android, taking a

@@ -67,7 +67,7 @@ final class StageWindow: NSWindow {
         host.view.layoutSubtreeIfNeeded()
         let content: CGSize =
             switch story.window {
-            case .main: CGSize(width: size.points.width, height: story.height ?? size.points.height)
+            case .main: story.size ?? CGSize(width: size.points.width, height: story.height ?? size.points.height)
             case .settings: Self.settingsSize
             case .sheet: Self.sheetSize
             case .setup: SetupWindowSize.size
@@ -75,5 +75,18 @@ final class StageWindow: NSWindow {
         setContentSize(
             CGSize(width: max(content.width, contentMinSize.width), height: max(content.height, contentMinSize.height)))
         setFrameTopLeftPoint(NSPoint(x: left, y: top))
+    }
+
+    /// Presses at `point`, from the window's top left, by events handed to
+    /// this window alone: the Mac's own pointer stays where it is.
+    func press(_ point: CGPoint) async {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: point.x, y: frame.height - point.y), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+            if let event { sendEvent(event) }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 }

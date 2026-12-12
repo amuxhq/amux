@@ -15,7 +15,7 @@
      4 exec-dbed62bb-c8a0-4478-88d7-c763627a150f Explore { verb: WebSearch, subject: "capital city of Australia", state: Succeeded, result: "" } run[..exec-dbed62bb-c8a0-4478-88d7-c763627a150f x1 recent=0]
      5 msg_0376c45f89b1dbae016ae5d77d89f88191bccb309f6fbc69c2 Prose { text: [Text("Canberra")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 19426, window_tokens: Some(475000), percent: Some(4), near_full: false }) sign-in None
+== sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
   model  gpt-6-astra "GPT-6-Astra" efforts=[low,medium,high,xhigh,max,ultra] default=medium

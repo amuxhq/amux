@@ -25,7 +25,6 @@ import sh.amux.appvalues.CommandOutcome
 import sh.amux.uistate.Composer
 import sh.amux.uiview.ComposerView
 import sh.amux.uistate.Connection
-import sh.amux.uiview.ContextView
 import sh.amux.uiview.ControlsSummary
 import sh.amux.uiview.Decision
 import sh.amux.appvalues.Draft
@@ -106,18 +105,16 @@ class ScriptedChat(
     keptDraft: Draft? = null,
 ) : OpenChat {
 
-    /** Facts around a chat's rows: controls, context, sign-in, change totals, and overview. */
+    /** Facts around a chat's rows: controls, sign-in, change totals, and overview. */
     data class Surroundings(
         val overview: Overview,
         val controls: ControlsSummary,
-        val context: ContextView? = null,
         val signIn: SignInView? = null,
         val totals: ChangeTotals? = null,
         val changes: Changes? = null,
     ) {
         internal fun appliedTo(frame: ChatFrame): ChatFrame = frame.copy(
             controls = controls,
-            context = context,
             signIn = signIn,
             changes = totals,
         )
@@ -793,7 +790,7 @@ class ScriptedChat(
             underway = underway,
             refused = refused,
             askInput = null,
-            context = null,
+            git = null,
             ended = ended,
             changes = null,
             reviewChip = reviewChip,
@@ -802,7 +799,6 @@ class ScriptedChat(
 
         fun strip(
             tasks: TasksView? = null,
-            context: ContextView? = null,
             model: String? = null,
             effort: String? = null,
             mode: String? = null,
@@ -836,7 +832,6 @@ class ScriptedChat(
                     model = model,
                     permission = mode?.let(::unusualPermission),
                 ),
-                context = context,
                 signIn = signIn,
                 totals = totals,
                 changes = changes,

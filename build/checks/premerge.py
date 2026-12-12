@@ -45,9 +45,6 @@ GRAPH_CHECKS = [
     "parity",
     # What ships carries no test crate or feature: a query of the configured graph.
     "shipping-check",
-    # Which gated CI job a change runs: that the Apple apps' graphs read
-    # nothing only they test outside their globs in build/ci-jobs.toml.
-    "ci-jobs-check",
 ]
 
 SCRIPTS = [
@@ -60,8 +57,8 @@ SCRIPTS = [
 
 # Every Windows library, binary and test binary, type-checked (`[check]` rmeta
 # only, no codegen or linking) on a Linux worker: CI runs Windows' tests only
-# when a change reaches what only Windows tests (build/ci-jobs.toml), so a
-# change that stops Windows compiling is caught here instead, for every change.
+# in its scheduled full runs, every six hours (docs/CI.md), so a change that
+# stops Windows compiling is caught here instead, for every change.
 # Uses Buck2's default `deferred` materialization mode so it runs concurrently
 # with `just test` and `just lint` without a daemon state-sync stall; CI's
 # Windows job runs full linking (`just check-windows`). With no Linux worker in
@@ -78,9 +75,9 @@ LINUX_LINT = ("lint-linux", ["lint", "--target-platforms", "root//build/platform
 
 # Every Swift module of the iPhone app and the Mac app, their packages and
 # their test bundles, compiled but not linked or run (`just apple-build`):
-# CI builds the apps only for a change it judges theirs (build/ci-jobs.toml),
-# and a change to the Rust or the protocol beneath them can break their
-# Swift without touching a file of theirs. Runs immediately after the main
+# CI builds the apps only in its scheduled full runs (docs/CI.md), and a
+# change to the Rust or the protocol beneath them can break their Swift
+# without touching a file of theirs. Runs immediately after the main
 # test/lint wave so its `-c amux.uniffi_swift_host=true` and `--materializations
 # none` flags never serialize Buck2's daemon against `just test`, and so
 # `macos-testing-dev` is already warm for `uniffi-swift`. Off a Mac those
@@ -100,7 +97,7 @@ def main(patterns: list[str]) -> int:
         [*PY, str(ROOT / "scripts/buck-config.py"), "decide"],
         cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, check=True,
     ).stdout.strip()
-    # Prevent parallel `git` calls (`just`, `inputs.py`, `ci_jobs.py`) from
+    # Prevent parallel `git` calls (`just`, `inputs.py`) from
     # refreshing `.git/index`, which otherwise forces Buck2 to serialize
     # concurrent `cquery`/`uquery` checks behind long-running test builds.
     # AMUX_FLAKE_LOG_ACTIVE=1 avoids double-recording when `just test` runs

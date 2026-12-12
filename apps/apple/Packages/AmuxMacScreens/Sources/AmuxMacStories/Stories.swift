@@ -25,6 +25,11 @@ public struct Story: Identifiable, Sendable {
     /// A main window's height at every size, for a screen whose whole
     /// content is the point: a feed of everything prose can hold.
     public let height: CGFloat?
+    /// A main window's one size, for a screen whose width is the point.
+    public let size: CGSize?
+    /// Where to press once the screen is drawn, from the window's top left,
+    /// for what only a press shows.
+    public let press: CGPoint?
     private let build: @MainActor @Sendable () -> AnyView
 
     public var id: String { name }
@@ -35,12 +40,19 @@ public struct Story: Identifiable, Sendable {
     @MainActor public func view() -> AnyView { build() }
 
     init(
-        _ name: String, window: Window = .main, height: CGFloat? = nil,
+        _ name: String, window: Window = .main, height: CGFloat? = nil, size: CGSize? = nil, press: CGPoint? = nil,
+        remembering: [String: Any] = [:],
         _ build: @escaping @MainActor @Sendable () -> some View
     ) {
         self.name = name
         self.window = window
         self.height = height
+        self.size = size
+        self.press = press
+        nonisolated(unsafe) let remembering = remembering
+        let build: @MainActor @Sendable () -> AnyView = {
+            AnyView(build().defaultAppStorage(StillDefaults(remembering)))
+        }
         self.build = {
             switch window {
             case .main: AnyView(build().frame(
@@ -48,6 +60,25 @@ public struct Story: Identifiable, Sendable {
             case .settings, .sheet, .setup: AnyView(build())
             }
         }
+    }
+}
+
+/// What the app remembers of the person's choices, as a story has it:
+/// nothing but what the story says, read from nowhere and kept nowhere.
+private final class StillDefaults: UserDefaults {
+    private var held: [String: Any]
+
+    init(_ held: [String: Any]) {
+        self.held = held
+        super.init(suiteName: nil)!
+    }
+
+    override func object(forKey name: String) -> Any? { held[name] }
+
+    override func set(_ value: Any?, forKey name: String) {
+        willChangeValue(forKey: name)
+        held[name] = value
+        didChangeValue(forKey: name)
     }
 }
 
@@ -61,7 +92,8 @@ public struct ListedStory: Decodable, Sendable {
 public enum Stories {
     /// Every story, in the list's order.
     public static let all: [Story] = [
-        launch, setup, fleet, hosts, usage, newAgent, chat, turns, reviews, tools, terminals, settings,
+        launch, setup, fleet, hosts, usage, newAgent, chat, cards, turns, reviews, fileLists, tools, wideTools,
+        terminals, settings,
     ].flatMap { $0 }
 
     /// The list's Mac stories, in its order.
@@ -626,7 +658,7 @@ public enum Stories {
                 }),
             controls: ControlsSummary(model: "Opus 5.5", effort: "High", permission: nil, mode: nil),
             changes: ChangeTotals(files: 3, added: 48, removed: 12),
-            context: nil,
+            git: BranchView(name: card.branch, base: card.branch == "main" ? nil : "main"),
             signIn: nil,
             connection: .live,
             caughtUp: true,
@@ -1050,6 +1082,189 @@ public enum Stories {
                     chat.page = StillReviewPage(page: firstLook())
                     return chat
                 }())
+        },
+    ]
+
+    // MARK: - The chat's card
+
+    /// The agent whose chat the card's stories stand beside.
+    private static var builder: FleetRow {
+        row(card(40, "Mac app UI improvements", on: machine, .working, ago: 18, branch: "grand-falcon"),
+            .lastSaid("The card lists subagents now."))
+    }
+
+    private static func builders(_ state: FleetCard? = nil) -> MainContent {
+        var open = builder
+        if let state { open = row(state, .said(.ask(key: "a", wants: .run(command: "just premerge"), why: "", more: 0))) }
+        return MainContent(
+            profiles: [signedIn],
+            fleet: FleetContent(sections: [
+                FleetSection(
+                    kind: .live, families: 4, foldedByDefault: false,
+                    rows: [
+                        row(card(41, "Paper cuts with apps", on: machine, .idle, ago: 240),
+                            .lastSaid("An Opus reviewer is now going through it.")),
+                        open,
+                        row(card(42, "Antigravity resume not loading", on: machine, .idle, ago: 40),
+                            .lastSaid("Yes. Making the copy straight away.")),
+                        row(card(43, "GPT 6.2 delegation and permissions", on: machine, .idle, ago: 300),
+                            .lastSaid("The Linux and Windows release is out.")),
+                    ]),
+                settled,
+            ]),
+            hosts: paired, thisMac: thisMac)
+    }
+
+    private static let cardRows: [Row] = [
+        r("r1", .prompt(
+            text: text("Can the card list the subagents too, and the commands the agent leaves running? Maybe make each part collapsible."),
+            steered: false)),
+        line(1, ms: 182_000),
+        r("r9", .prose(text: text("""
+            Yes. Both already exist in data every app shares, along with the agent's task list, and each \
+            background job can be stopped on its own.
+
+            The phone's overview shows both; the Mac shows neither yet, so the card becomes the Mac's overview.
+            """), streaming: false, workingNote: false)),
+    ]
+
+    private static func todo(_ done: Int, _ subjects: [String], doing: String = "") -> TasksView {
+        TasksView(
+            done: UInt32(done), total: UInt32(subjects.count), current: doing,
+            entries: subjects.enumerated().map { at, subject in
+                TaskLine(subject: subject, mark: at < done ? .done : at == done && !doing.isEmpty ? .current : .todo)
+            })
+    }
+
+    private static let cardTasks = [
+        "Read the Mac chat surface", "Find what the overview already carries", "Write the card view",
+        "Fold sections and remember the fold", "Move the counts out of the title bar",
+    ]
+
+    private static func job(
+        _ command: String, minutes: Int64, kind: BackgroundKind = .shell, stop: JobStop = .offered(key: "job")
+    ) -> JobRow {
+        JobRow(step: nil, command: command, startedAtMs: nowMs - minutes * 60_000 - 5_000, kind: kind, stop: stop)
+    }
+
+    private static func helper(
+        _ number: UInt8, _ name: String, _ attention: Attention, agent: HostProvider = agents[0], exit: ExitCause? = nil,
+        reach: Reach = .online(.direct), state: RowState? = nil
+    ) -> FleetCard {
+        var helper = card(
+            number, name, on: machine, attention, exit: exit, branch: name, reach: reach, state: state, agent: agent)
+        helper.topLevel = false
+        return helper
+    }
+
+    private static let watchedTest = job("just test //crates/ui-view:", minutes: 4)
+
+    /// The card with every section in it.
+    private static func fullCard(servers: [ServerView] = []) -> ChatCard? {
+        aCard(
+            changes: ChangeTotals(files: 12, added: 340, removed: 85),
+            overview: Overview(
+                tasks: todo(2, cardTasks, doing: "Writing the card view"),
+                jobs: [watchedTest, job("Watching CI on #812", minutes: 12, kind: .monitor)], failedServers: servers),
+            children: [
+                helper(51, "quiet-heron", .working), helper(52, "Explore the store code", .working),
+                helper(50, "tidy-wren", .needsYou, agent: agents[1]),
+            ],
+            terminals: [
+                TerminalStills.item("npm", state: .running, command: "npm run dev"),
+                TerminalStills.item("Terminal 2", id: "a2"),
+            ],
+            previews: ["localhost:5173"])
+    }
+
+    private static func aCard(
+        git: BranchView? = BranchView(name: "grand-falcon", base: "main"), folder: String = "/src/amux",
+        here: Bool = true, changes: ChangeTotals? = nil, overview: Overview? = nil, parent: FleetCard? = nil,
+        children: [FleetCard] = [], terminals: [TerminalItem] = [], previews: [String] = []
+    ) -> ChatCard? {
+        ChatCard(
+            git: git, folder: home(folder), here: here, native: false, changes: changes, overview: overview,
+            family: FamilyHeader(parent: parent, children: children, attention: .working, needYou: 0),
+            terminals: terminals, previews: previews.map { (id: UUID(), title: $0) })
+    }
+
+    /// The chat with `card` beside it, in a window this wide.
+    private static func cardStory(
+        _ name: String, width: CGFloat = 1280, height: CGFloat = 820, folded: String = "",
+        _ card: @escaping @MainActor @Sendable () -> ChatCard?
+    ) -> Story {
+        Story(
+            name, size: CGSize(width: width, height: height), remembering: ["foldedCardSections": folded]
+        ) {
+            MainStory(
+                builders(), place: Place(agent: builder.card.agent),
+                chat: StillChat(rows: cardRows, frame: frame(builder.card, .idle), settings: claude), beside: card())
+        }
+    }
+
+    private static let cards = [
+        cardStory("card.wide", width: 1840, height: 900) { fullCard() },
+        cardStory("card.laptop", width: 1512) { fullCard() },
+        cardStory("card.first-size") { fullCard() },
+        // A little under the narrowest window that fits both.
+        cardStory("card.no-room", width: 1240) { fullCard() },
+        cardStory("card.folded", folded: "tasks,subagents") { fullCard() },
+        cardStory("card.folded-all", folded: "tasks,background,subagents,tools") {
+            fullCard(servers: [ServerView(name: "linear-server", error: "connection refused", needsAuth: false)])
+        },
+        // Each section with something wrong or finished in it.
+        cardStory("card.trouble") {
+            aCard(
+                changes: ChangeTotals(files: 1, added: 18, removed: 3),
+                overview: Overview(
+                    tasks: todo(
+                        1,
+                        ["Read the store schema", "Move the review drafts onto the host", "Re-record the goldens"],
+                        doing: "Moving the review drafts onto the host so every client sees the same comments"),
+                    jobs: [
+                        job("just test //crates/ui-view:", minutes: 4, stop: .stopping),
+                        job("cargo build --release", minutes: 1),
+                    ],
+                    failedServers: [ServerView(name: "linear-server", error: "connection refused", needsAuth: false)]),
+                children: [
+                    helper(53, "payment-tests", .exited, agent: agents[1], exit: .failed("the build failed")),
+                    helper(54, "Check Windows build", .working, reach: .away, state: .hostAway),
+                    helper(51, "quiet-heron", .working),
+                    // Finished, so it has left the list.
+                    helper(55, "Read the pairing spec", .exited, exit: .finished),
+                ],
+                terminals: [
+                    TerminalStills.item("just", command: "just fast", exit: 101),
+                    TerminalStills.item("npm", command: "npm run build", exit: 0, id: "a2"),
+                ])
+        },
+        // One command run twice: the agent's, which Stop ends, and the
+        // person's, which they end in its terminal.
+        cardStory("card.same-command") {
+            aCard(
+                overview: Overview(tasks: nil, jobs: [watchedTest], failedServers: []),
+                children: [helper(51, "quiet-heron", .working)],
+                terminals: [TerminalStills.item("just", state: .running, command: "just test //crates/ui-view:")])
+        },
+        cardStory("card.subagent") {
+            aCard(
+                git: BranchView(name: "quiet-heron", base: "grand-falcon"),
+                changes: ChangeTotals(files: 2, added: 18, removed: 3),
+                overview: Overview(tasks: todo(5, cardTasks), jobs: [], failedServers: []),
+                parent: card(41, "Paper cuts with apps", on: machine, .working),
+                children: [helper(50, "tidy-wren", .working, agent: agents[1])])
+        },
+        cardStory("card.empty") { aCard(git: BranchView(name: "swift-otter", base: "main")) },
+        cardStory("card.base-branch") { aCard(git: BranchView(name: "main", base: nil)) },
+        cardStory("card.outside-git") { aCard(git: nil, folder: "/scratch") },
+        cardStory("card.elsewhere") { aCard(here: false, changes: ChangeTotals(files: 12, added: 340, removed: 85)) },
+        // Outside git on another device: no card until there is a section
+        // to show.
+        cardStory("card.elsewhere-outside-git") { aCard(git: nil, folder: "/notes", here: false) },
+        cardStory("card.elsewhere-section") {
+            aCard(
+                git: nil, folder: "/notes", here: false,
+                children: [helper(50, "tidy-wren", .working, agent: agents[1])])
         },
     ]
 
@@ -1570,14 +1785,14 @@ public enum Stories {
 
     private static func fileHead(
         _ path: String, added: UInt32, removed: UInt32, flags: [ReviewFileFlag] = [], folded: Bool = false,
-        changedSinceLast: Bool = false, comments: UInt32 = 0
+        changedSinceLast: Bool = false, comments: UInt32 = 0, status: FileStatus = .modified
     ) -> ReviewRow {
         ReviewRow(
             key: "f/\(path)",
             of: .file(ReviewFileHead(
                 path: path,
                 oldPath: nil,
-                status: .modified,
+                status: status,
                 added: added,
                 removed: removed,
                 binary: false,
@@ -1810,6 +2025,14 @@ public enum Stories {
                 enabled: false, applying: false),
         ])
 
+    /// On nightly builds, which keep usage counts and reports on.
+    private static var nightlySettings: MachineSettings {
+        var settings = machineSettings
+        settings.autoReports = true
+        settings.nightly = true
+        return settings
+    }
+
     /// Suspension just switched on, while amux restarts to run it.
     private static var applyingSettings: MachineSettings {
         var settings = machineSettings
@@ -1863,6 +2086,106 @@ public enum Stories {
                 MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
                 place: Place(agent: flaky.card.agent, tool: .file), chat: readingAFile())
         },
+    ]
+
+    // MARK: - The review's files
+
+    private static let session = "crates/relay/src/session.rs"
+
+    /// A review long enough to want its list of files: one the page folds,
+    /// one deleted, one new, one commented on, in five folders.
+    private static var eightFiles: ReviewPage {
+        let unsettled = "crates/relay/src/sleep.rs"
+        let settled = "crates/relay/tests/settled.rs"
+        let protocolPage = "docs/PROTOCOL.md"
+        let testing = "docs/TESTING.md"
+        return ReviewPage(
+            header: header(view: .all, files: 8, added: 150, removed: 67, drafts: 1, sent: 0, allFiles: 8),
+            banners: [],
+            rows: [
+                fileHead("Cargo.lock", added: 12, removed: 4, flags: [.lockfile], folded: true),
+                fileHead(link, added: 31, removed: 0),
+                hunkHead(link, old: 119, new: 119, against: base, scope: ["impl Link"]),
+                kept(link, 119, 119, ""),
+                kept(link, 120, 120, "    /// Resolves once the relay acknowledged the hello."),
+                put(link, 121, "    pub async fn settled(&self) {"),
+                put(link, 122, "        self.hello.wait().await"),
+                put(link, 123, "    }"),
+                put(link, 124, ""),
+                put(link, 125, "    /// Whether the hello has been acknowledged, without waiting."),
+                put(link, 126, "    pub fn is_settled(&self) -> bool {"),
+                put(link, 127, "        self.hello.is_set()"),
+                put(link, 128, "    }"),
+                kept(link, 121, 129, "}"),
+                fileHead(session, added: 22, removed: 9),
+                hunkHead(session, old: 64, new: 64, against: base, scope: ["async fn open"]),
+                kept(session, 64, 64, "    let link = relay.dial(&host).await?;"),
+                cut(session, 65, "    tokio::time::sleep(SETTLE).await;"),
+                put(session, 65, "    link.settled().await;"),
+                kept(session, 66, 66, "    let session = Session::over(link);"),
+                kept(session, 67, 67, "    Ok(session)"),
+                kept(session, 68, 68, "}"),
+                fileHead(unsettled, added: 0, removed: 46, folded: true, status: .deleted),
+                fileHead(test, added: 14, removed: 6, comments: 1),
+                hunkHead(test, old: 38, new: 38, against: base, scope: ["async fn reconnect_after_cut"]),
+                kept(test, 38, 38, "    let relay = Relay::start().await;"),
+                kept(test, 39, 39, "    let link = relay.dial(&host).await?;"),
+                cut(test, 40, "    // Give the hello time to land."),
+                cut(test, 41, "    tokio::time::sleep(Duration::from_millis(50)).await;"),
+                put(test, 40, "    link.settled().await;"),
+                kept(test, 42, 41, "    relay.cut(&link);"),
+                kept(test, 43, 42, "    let back = link.reconnected().await?;"),
+                fileHead(settled, added: 58, removed: 0, status: .added),
+                hunkHead(settled, old: 0, new: 1, against: base, scope: []),
+                put(settled, 1, "use relay::Link;"),
+                put(settled, 2, ""),
+                put(settled, 3, "#[tokio::test]"),
+                put(settled, 4, "async fn settles_once_acknowledged() {"),
+                fileHead(protocolPage, added: 9, removed: 2),
+                hunkHead(protocolPage, old: 88, new: 88, against: base, scope: []),
+                put(protocolPage, 88, "A link is settled once the relay acknowledged its hello."),
+                fileHead(testing, added: 4, removed: 0),
+                hunkHead(testing, old: 12, new: 12, against: base, scope: []),
+                put(testing, 12, "Wait on `settled()`, never on a sleep."),
+            ],
+            empty: nil,
+            toFetch: [],
+            opening: false)
+    }
+
+    /// The eight files' review beside the chat, or with the window to
+    /// itself.
+    private static func fileListStory(
+        _ name: String, wide: Bool, waiting: Bool = false, remembering: [String: Any] = [:], press: CGPoint? = nil,
+        _ page: @escaping @MainActor @Sendable () -> ReviewPage = { eightFiles }
+    ) -> Story {
+        Story(name, size: MainWindowSize.first, press: press, remembering: remembering) {
+            MainStory(
+                builders(waiting ? card(40, "Mac app UI improvements", on: machine, .needsYou, branch: "grand-falcon") : nil),
+                place: {
+                    var place = Place(agent: builder.card.agent, sidebar: wide, tool: .review)
+                    place.show(.terminal)
+                    place.select(.review)
+                    place.toolsWide = wide
+                    return place
+                }(),
+                chat: {
+                    let chat = StillChat(rows: cardRows, frame: frame(builder.card, .idle), settings: claude)
+                    chat.page = StillReviewPage(page: page())
+                    return chat
+                }(),
+                terminal: StillTerminal(TerminalStills.running), previewDevice: StillPreviews.device)
+        }
+    }
+
+    private static let fileLists = [
+        fileListStory("review.files", wide: true),
+        fileListStory("review.files-hidden", wide: true, remembering: ["reviewFileColumn": false]),
+        fileListStory("review.files-floating", wide: false, press: CGPoint(x: 1198, y: 70)),
+    ]
+
+    private static let wideTools = [
+        fileListStory("tools.wide-needs-you", wide: true, waiting: true),
     ]
 
     private static let tools = [
@@ -1922,6 +2245,11 @@ public enum Stories {
                 repositories: pinnedFolders)
                 .defaultScrollAnchor(.bottom)
         },
+        Story("settings.nightly", window: .settings) {
+            SettingsScreen(
+                state: .ready(nightlySettings), account: SettingsAccount(profile: signedIn),
+                repositories: pinnedFolders)
+        },
     ]
 }
 
@@ -1947,7 +2275,7 @@ private struct MainStory: View {
         var opened = content
         if place.surface == .agents, place.agent != nil {
             opened.opened = OpenAgentBar(
-                changes: chat?.changes, family: family, file: chat?.file?.name,
+                family: family, file: chat?.file?.name,
                 terminals: terminal?.terminals, terminal: terminal?.terminal?.header?.item,
                 previewDevice: previewDevice, browserTitles: pages.mapValues { $0.blank ? "Browser" : $0.title.isEmpty ? $0.label : $0.title },
                 actions: actions)
@@ -1971,8 +2299,26 @@ private struct MainStory: View {
             previewDevice: { previewDevice })
     }
 
+    /// The card beside the chat, as the app makes it from what it holds.
+    private func card(_ chat: StillChat, _ row: FleetRow?) -> ChatCard? {
+        if let beside { return beside }
+        guard let frame = chat.frame, let row else { return nil }
+        return ChatCard(
+            git: frame.git, folder: row.workingDirectory, here: row.card.agent.host == content.thisMac?.hostId,
+            native: row.native, changes: frame.changes, overview: chat.overview, family: family,
+            terminals: terminal?.terminals?.terminals ?? [],
+            previews: pages.sorted { $0.key.uuidString < $1.key.uuidString }.map {
+                (id: $0.key, title: $0.value.title.isEmpty ? $0.value.label : $0.value.title)
+            })
+    }
+
+    /// The editors on the Mac drawing the story stand in for the person's.
+    private static let apps = FolderApps(editors: FolderApps.installed())
+
     let content: MainContent
     let chat: StillChat?
+    /// The card a story gives, in place of the one made from the rest.
+    let beside: ChatCard??
     let family: FamilyHeader?
     let terminal: StillTerminal?
     /// The browser tabs open beside the chat.
@@ -1985,8 +2331,9 @@ private struct MainStory: View {
     init(
         _ content: MainContent, place: Place = Place(), chat: StillChat? = nil, family: FamilyHeader? = nil,
         starting: StillNewAgent? = nil, cards: [HomeCard] = [], terminal: StillTerminal? = nil,
-        pages: [UUID: PreviewPage] = [:], previewDevice: String? = nil
+        pages: [UUID: PreviewPage] = [:], previewDevice: String? = nil, beside: ChatCard?? = .none
     ) {
+        self.beside = beside
         _starting = State(initialValue: starting ?? Stories.starting())
         _cards = State(initialValue: cards)
         self.content = content
@@ -2001,7 +2348,8 @@ private struct MainStory: View {
     var body: some View {
         MainScreen(content: opened, place: $place) {
             if place.surface == .agents, let chat, let agent = place.agent {
-                ChatPane(chat: chat, row: content.row(agent), actions: actions)
+                let row = content.row(agent)
+                ChatPane(chat: chat, row: row, actions: actions, card: card(chat, row), apps: Self.apps)
             } else if place.surface == .agents, place.agent == nil {
                 NewAgentPage(surface: starting, cards: cards, dismissCard: { card in cards.removeAll { $0 == card } })
             } else if place.surface == .hosts, let id = place.host,
@@ -2030,7 +2378,7 @@ private struct MainStory: View {
                     if let page = pages[id] { PreviewPane(page: page).id(id) }
                 case .newTab, nil:
                     ToolsPage(
-                        reviews: true, changes: chat.changes, terminals: terminal?.terminals, device: previewDevice,
+                        reviews: true, terminals: terminal?.terminals, device: previewDevice,
                         openReview: { place.show(.review) }, openTerminal: { place.show(.terminal) }, openBrowser: {})
                 }
             }

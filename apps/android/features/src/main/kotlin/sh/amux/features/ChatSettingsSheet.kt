@@ -39,7 +39,6 @@ import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.uiview.CommandView
-import sh.amux.uiview.ContextView
 import sh.amux.uiview.EffortChoice
 import sh.amux.uiview.ModeChoice
 import sh.amux.uiview.ModelChoice
@@ -54,12 +53,11 @@ data class ChatSettingsState(
     val settings: SettingsView,
     /** The agent's program as its host names it, for the permissions heading. */
     val provider: String? = null,
-    val context: ContextView? = null,
 )
 
 /**
  * M3 [ModalBottomSheet] presenting chat model, effort, permission, mode,
- * context usage, and available slash commands.
+ * and available slash commands.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,7 +92,6 @@ fun ChatSettingsSheetContent(
     modifier: Modifier = Modifier,
     onSelectCommand: ((CommandView) -> Unit)? = null,
 ) {
-    val colors = AmuxTheme.colors
     val view = state.settings
     val shownModes = if (view.changeable.mode) {
         view.modes.filter { !it.unlisted || it.current }
@@ -152,34 +149,6 @@ fun ChatSettingsSheetContent(
                 changeable = view.changeable.mode,
                 onPick = { onChange(SettingChange.Mode(it)) },
             )
-        }
-
-        // Context meter
-        val context = state.context
-        if (context != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(AskReviewTags.CHAT_SETTINGS_CONTEXT),
-            ) {
-                AmuxSectionHeader(
-                    title = stringResource(R.string.chat_settings_section_context),
-                    trailing = ChatWords.contextLeft(context),
-                )
-                AmuxPanel(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Space.margin),
-                    // How full the context is reads in ink: it is information,
-                    // and the accent is kept for what needs the person.
-                    borderColor = colors.hairline,
-                ) {
-                    ContextMeterBlock(
-                        context = context,
-                        modifier = Modifier.padding(Space.m),
-                    )
-                }
-            }
         }
 
         // Available slash commands
@@ -314,7 +283,7 @@ private fun EffortsSection(
         AmuxSectionHeader(
             title = stringResource(R.string.chat_settings_section_effort),
             trailing = if (picksEffort && defaultEffort != null) {
-                stringResource(R.string.chat_settings_default_effort, defaultEffort.value)
+                stringResource(R.string.chat_settings_default_effort, ChatWords.effort(defaultEffort.value))
             } else {
                 null
             },
@@ -323,7 +292,7 @@ private fun EffortsSection(
             AmuxSegmentedChoice(
                 options = efforts,
                 selected = efforts.firstOrNull { it.current },
-                label = { it.value },
+                label = { ChatWords.effort(it.value) },
                 onSelect = { effort -> if (!effort.current) onPick(effort.value) },
                 tag = { AskReviewTags.chatSettingsEffort(it.value) },
                 modifier = Modifier.padding(horizontal = Space.margin),
@@ -332,7 +301,7 @@ private fun EffortsSection(
             val current = efforts.firstOrNull { it.current }
             if (current != null) {
                 Text(
-                    text = current.value,
+                    text = ChatWords.effort(current.value),
                     style = AmuxTheme.typography.mono,
                     color = colors.ink,
                     modifier = Modifier

@@ -1,5 +1,5 @@
 
-  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                  1 │ [Diff] │ [Home]
+  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                      [Diff] │ [Home]
 
 
 
@@ -29,6 +29,6 @@
   │                        │   Palette  terminal                                                           │
   │   Skip                 │                                                                               │
   │   Reply instead  esc   │                                                                               │
-  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯
+  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
   enter choose   ←/→ questions   tab note   ctrl+x interrupt

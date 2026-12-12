@@ -27,7 +27,7 @@ independent:
 | --- | --- | --- | --- |
 | `supervisor` | `true`, `false` | `true` | Whether the daemon runs under `amux supervise`. A host whose service manager runs `amux daemon` directly sets it `false`. |
 | `updates` | `"auto"`, `"manual"` | `auto` with a supervisor, `manual` without | Whether the supervisor installs releases on its own hourly check. |
-| `channel` | `"stable"`, `"preview"` | `stable` | Which release manifest the supervisor follows. |
+| `channel` | `"stable"`, `"nightly"` | `stable` | Which release manifest the supervisor follows. Nightly needs `telemetry` and `auto_reports` on ([What amux sends](guide/understand/what-amux-sends.md#nightly-builds)). |
 | `keep_awake` | `true`, `false` | `true` | Whether amux keeps the machine awake: on power whenever it runs, on battery while an agent works. Read again as it changes. |
 | `start_at_login` | `true`, `false` | `false` | Whether a login item starts the supervisor at login ([login items](#login-items)). |
 | `releases_url` | URL | `https://amux.sh/releases` | Where the channel manifests live. |
@@ -375,7 +375,7 @@ fail; the quiet before a restart starts over once it reads again.
 
 Each channel is one manifest at `<releases_url>/<channel>.json`:
 `https://amux.sh/releases/stable.json` or
-`https://amux.sh/releases/preview.json` by default. [Release](RELEASE.md)
+`https://amux.sh/releases/nightly.json` by default. [Release](RELEASE.md)
 describes the manifest's format, how releases are signed, and what is and is
 not set up for publishing them.
 
@@ -384,7 +384,7 @@ not set up for publishing them.
 `updates` value. A check runs only while the daemon is activated and no update
 is in progress; otherwise `amux update` is told to try again shortly. The
 supervisor re-reads the config before every check, so `amux config set
-channel preview` (or `stable`) takes effect at the next check without a restart.
+channel nightly` (or `stable`) takes effect at the next check without a restart.
 
 **What it installs.** The manifest names one build per target triple. The
 supervisor installs it only when all of these hold:
@@ -402,9 +402,10 @@ date: 1.2.0 is running and the channel names 1.2.0.`, a rollout that has not
 reached this host, a rolled-back build, or a channel with no build for this
 target.
 
-Because semver orders a prerelease below its release, a machine that moves
-from `preview` to `stable` lands on the stable build of the same release as
-soon as stable names a version above the one running.
+Nightly and stable share one sequence of plain versions, and a stable release
+is always above every nightly before it, so a machine that moves from
+`nightly` to `stable` keeps its nightly build until stable names a version
+above it, and then takes that.
 
 **The swap.** The manifest's signature is verified against the key compiled
 into the running binary, and its channel against the one followed, before

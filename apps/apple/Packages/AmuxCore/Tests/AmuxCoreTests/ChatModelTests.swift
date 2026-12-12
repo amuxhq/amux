@@ -509,7 +509,7 @@ private func frame(
         composer: ComposerView(mode: mode, activity: nil),
         controls: ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil),
         changes: nil,
-        context: nil,
+        git: nil,
         signIn: nil,
         connection: .live,
         caughtUp: caughtUp,

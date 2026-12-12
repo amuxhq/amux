@@ -25,7 +25,7 @@
      6 exec-00b283e3-d856-4428-9728-56149bc36992 Explore { verb: Search, subject: "grep -n VALUE config.txt", state: Succeeded, result: "1:VALUE=1" } run[..exec-00b283e3-d856-4428-9728-56149bc36992 x3 recent=0]
      7 msg_055a36b02660a1c6016ae5d749c2448191b0a301f6d562d2b8 Prose { text: [Text("DONE")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 15616, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
+== sign-in None
 == settings
   model* gpt-6.1-sol "GPT-6.1-Sol" efforts=[low,medium,high,xhigh,max,ultra] default=low
   model  gpt-6-astra "GPT-6-Astra" efforts=[low,medium,high,xhigh,max,ultra] default=medium

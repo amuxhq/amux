@@ -43,7 +43,8 @@ link opens in your browser, as before.
 - **On the Mac**, the page opens in a tab beside the chat. To open one
   yourself, show the tools (⌥⌘I), pick **Browser** and type a port (`5173`)
   or an address (`localhost:3000/admin`). **+** after the last tab opens
-  another.
+  another. The [chat's card](mac.md#the-chats-card) lists the pages you have
+  open.
 - **On your iPhone or Android phone**, the page opens over the chat. Type a
   port or an address into the field at the top to go somewhere else on the
   device. To go back a page, swipe from the edge or use the menu on an

@@ -336,11 +336,10 @@ public final class ChatModel: TerminalSurface {
     @ObservationIgnored private var cells: [String: RowCell] = [:]
     /// The full latest frame, always current for direct reads.
     @ObservationIgnored private var latestFrame: ChatFrame?
-    /// The latest frame with fast-moving streaming fields (`composer.activity`
-    /// and `context`) cleared, so views observing `frame` (headers, composers,
-    /// footers) do not invalidate on every streaming activity or token-count
-    /// tick. Views that display activity or context observe `activity` /
-    /// `context` directly.
+    /// The latest frame with its fast-moving field (`composer.activity`)
+    /// cleared, so views observing `frame` (headers, composers, footers) do
+    /// not invalidate on every step of a streaming activity. Views that
+    /// display activity observe `activity` directly.
     private var staticFrame: ChatFrame?
     public var frame: ChatFrame? {
         _ = staticFrame
@@ -348,8 +347,6 @@ public final class ChatModel: TerminalSurface {
     }
     /// What the agent is doing right now, tracked separately from `frame`.
     public private(set) var activity: Activity?
-    /// The context-window usage, tracked separately from `frame`.
-    public private(set) var context: ContextView?
     public private(set) var ask: AskCard?
     /// Interactive ask reducer draft kept on the head ask so leaving the chat
     /// and coming back loses none of it, until that ask closes.
@@ -435,6 +432,10 @@ public final class ChatModel: TerminalSurface {
     @ObservationIgnored private var overviewShown = false
     /// Whether the opening is in; deltas before it wait in `early`.
     @ObservationIgnored private var openingIn = true
+    /// The model has no chat to act on yet. A page drawn meanwhile, such as
+    /// a review or a terminal left open beside the chat, asks for its own
+    /// as it shows, which waits here for the chat.
+    @ObservationIgnored private var stillOpening = false
     @ObservationIgnored private var early: [ChatDelta] = []
     /// The latest read of rows away from the main actor, for a test to
     /// wait on.
@@ -478,6 +479,7 @@ public final class ChatModel: TerminalSurface {
     public init(loadingHintAfter: Duration = ChatModel.loadingHintDelay) {
         source = Unopened()
         openingIn = false
+        stillOpening = true
         waitForRows(loadingHintAfter)
     }
 
@@ -486,12 +488,22 @@ public final class ChatModel: TerminalSurface {
     public func connect(_ source: ChatSource) {
         self.source = source
         if followingTerminals { source.followTerminals() }
+        askForWhatWaited()
         readOpening(of: source)
     }
 
     /// The chat could not be opened; the screen says why.
     public func failedToOpen(_ failure: RuntimeFailure) {
         notice = failure.description
+        askForWhatWaited()
+    }
+
+    /// What a page asked for before the chat opened, asked of the chat now;
+    /// of one that could not open, so the page says so.
+    private func askForWhatWaited() {
+        stillOpening = false
+        reviewPage?.connect(source)
+        if let ask = terminalAsked { open(terminal: ask) }
     }
 
     /// The runtime builds the rows it hands over, parsing their markdown,
@@ -508,6 +520,7 @@ public final class ChatModel: TerminalSurface {
         if case .reload(let keys)? = opening.keys { hold(keys: keys) }
         fill(opening.rows)
         show(opening)
+        if let page = opening.review { reviewPage?.apply(page) }
         if let list = opening.terminals { terminals = list }
         if let moved = opening.terminal { terminalMoved(moved) }
         openingIn = true
@@ -819,10 +832,8 @@ public final class ChatModel: TerminalSurface {
             }
             self.latestFrame = frame
             if self.activity != frame.composer.activity { self.activity = frame.composer.activity }
-            if self.context != frame.context { self.context = frame.context }
             var stripped = frame
             stripped.composer.activity = nil
-            stripped.context = nil
             if self.staticFrame != stripped { self.staticFrame = stripped }
             if sentChip != nil, frame.reviewChip != sentChip { sentChip = nil }
         }
@@ -1408,8 +1419,29 @@ public final class ChatModel: TerminalSurface {
         let opening = terminalOpenings
         terminalProblem = nil
         if id == nil || terminal?.header?.id != id { terminal = nil }
+        let ask = TerminalAsk(id: id, new: new, cols: cols, rows: rows, dark: dark)
+        if stillOpening { terminalAsked = ask } else { open(terminal: ask) }
+        return opening
+    }
+
+    /// A terminal as a page asked to open it.
+    private struct TerminalAsk {
+        var id: String?
+        var new: Bool
+        var cols: Int
+        var rows: Int
+        var dark: Bool
+    }
+
+    /// The terminal asked for while the chat was still opening.
+    @ObservationIgnored private var terminalAsked: TerminalAsk?
+
+    private func open(terminal ask: TerminalAsk) {
+        terminalAsked = nil
+        let opening = terminalOpenings
         Task {
-            let outcome = await source.openTerminal(id, new: new, cols: cols, rows: rows, dark: dark)
+            let outcome = await source.openTerminal(
+                ask.id, new: ask.new, cols: ask.cols, rows: ask.rows, dark: ask.dark)
             guard opening == terminalOpenings, terminalWanted else { return }
             switch outcome {
             case .failed(let reason)?: terminalProblem = reason
@@ -1417,7 +1449,6 @@ public final class ChatModel: TerminalSurface {
             default: break
             }
         }
-        return opening
     }
 
     public func leaveTerminal(_ opening: Int) {
@@ -1431,6 +1462,7 @@ public final class ChatModel: TerminalSurface {
 
     private func letGoOfTerminal(onPurpose: Bool) {
         terminalWanted = false
+        terminalAsked = nil
         source.closeTerminal(onPurpose: onPurpose)
         terminal = nil
         terminalProblem = nil
@@ -1483,7 +1515,11 @@ public final class ChatModel: TerminalSurface {
         source.wheelTerminal(up: up, line: line, column: column)
     }
     public func focusTerminal(_ focused: Bool) { source.focusTerminal(focused) }
-    public func resizeTerminal(cols: Int, rows: Int) { source.resizeTerminal(cols: cols, rows: rows) }
+    public func resizeTerminal(cols: Int, rows: Int) {
+        terminalAsked?.cols = cols
+        terminalAsked?.rows = rows
+        source.resizeTerminal(cols: cols, rows: rows)
+    }
     public func raiseTerminal() { source.raiseTerminal() }
     public func terminalAppearance(dark: Bool) { source.terminalAppearance(dark: dark) }
     public func copyTerminal(_ of: TerminalCopyOf) async -> String? {
@@ -1506,7 +1542,7 @@ public final class ChatModel: TerminalSurface {
     public func openReviewPage() -> ReviewSession {
         let page = reviewPage.flatMap { $0.closed ? nil : $0 } ?? ReviewSession(source: source)
         reviewPage = page
-        page.open()
+        if !stillOpening { page.open() }
         return page
     }
 

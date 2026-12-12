@@ -29,6 +29,6 @@
                   ╰──────────────────────────╯
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › What should the new agent work on?                                                                   │
-  ╰─────── + Name │ Claude · claude-fake-1 (medium) · ask │ /tmp/journey/aj-xxxxxxxx/net/desk/work │ desk ─╯
+  ╰─────── + Name │ Claude · claude-fake-1 (Medium) · ask │ /tmp/journey/aj-xxxxxxxx/net/desk/work │ desk ─╯
 
   enter pick   ↑↓ move   esc back

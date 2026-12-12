@@ -232,6 +232,9 @@ struct FleetSidebar: View {
         )
         .onTapGesture {
             place.open(row.card.agent, browsing: false)
+            // Its question is in the chat, so the chat shows, the one
+            // already open included.
+            if row.waitsOnYou { place.toolsWide = false }
             listFocused = true
         }
         .contextMenu { AgentMenu(row: row, actions: actions, edits: edits) }
@@ -403,6 +406,11 @@ extension Place {
         settled = false
         finding = true
     }
+}
+
+extension FleetRow {
+    /// The agent itself waits on the person, rather than one it started.
+    public var waitsOnYou: Bool { card.state == .needsYou && !memberAsks }
 }
 
 extension EnvironmentValues {

@@ -78,6 +78,10 @@ message Settings {
   // PinFolder, the one way to change them. The host's entry offers only
   // those that exist, as places to start an agent.
   repeated string repositories = 7;
+  // The supervisor follows the nightly channel, main's newest build that
+  // passed CI, rather than stable. Nightly builds send usage counts and
+  // reports, so while it is on, telemetry and auto_reports are too.
+  bool nightly = 8;
 }
 
 // A feature whose shape is still moving, shipped outside amux.v1's
@@ -114,6 +118,11 @@ message UpdateSettingsRequest {
   // is. The daemon restarts itself to apply it, as `applying` shows until
   // it has.
   optional ExperimentList experiments = 6;
+  // Follow the nightly channel, or stable. Refused (INVALID_ARGUMENT) when
+  // the settings it leaves have nightly on and telemetry or auto_reports
+  // off: a client turning nightly on sends both as true with it, and one
+  // turning either off while nightly is on is refused the same way.
+  optional bool nightly = 7;
 }
 
 message UpdateSettingsResponse {

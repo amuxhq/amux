@@ -866,6 +866,67 @@ async fn a_branch_moved_up_to_its_base_does_not_count_the_bases_commits() {
     assert_eq!(row.on_branch, row.uncommitted);
 }
 
+/// A worktree made from what was just fetched, in a repository whose local
+/// base branch was last pulled a while ago, shows only its own work: what
+/// the local branch has yet to pull is not the agent's. Local commits not
+/// pushed yet are the base's as well.
+#[tokio::test]
+async fn a_base_behind_origins_does_not_count_what_it_has_yet_to_pull() {
+    let repo = repository();
+    let dir = repo.path();
+    let remote = tempfile::tempdir().unwrap();
+    git(remote.path(), &["init", "-q", "--bare", "-b", "main"]);
+    git(
+        dir,
+        &["remote", "add", "origin", &remote.path().to_string_lossy()],
+    );
+    write(dir, "landed.txt", 7);
+    git(dir, &["add", "landed.txt"]);
+    git(dir, &["commit", "-q", "-m", "landed by someone else"]);
+    git(dir, &["push", "-q", "origin", "main"]);
+    git(dir, &["reset", "-q", "--hard", "HEAD~1"]);
+    git(dir, &["switch", "-q", "-c", "feat", "origin/main"]);
+    let fetched = head_of(dir);
+    write(dir, "draft.txt", 1);
+
+    let default = Base::Default {
+        recorded_branch: Some("main".into()),
+    };
+    let found = changes(dir, &default).await.unwrap();
+    assert_eq!(
+        found.base,
+        UsedBase {
+            branch: Some("main".into()),
+            upstream: None,
+            commit: fetched.clone(),
+        }
+    );
+    let paths: Vec<_> = found.files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, ["draft.txt"]);
+    let named = changes(dir, &Base::Branch("main".into())).await.unwrap();
+    assert_eq!(named, found, "asked for by the name it was reported by");
+    let review = git_facts::compare::base_for_review(dir, Some("main"), None, None)
+        .await
+        .unwrap();
+    assert_eq!(review, found.base);
+    let row = facts(dir, Some("main")).await.unwrap().unwrap();
+    assert_eq!(row.on_branch, totals(1, 1, 0));
+
+    // The other way round: a local base ahead of origin's.
+    git(dir, &["switch", "-q", "main"]);
+    git(dir, &["merge", "-q", "--ff-only", "origin/main"]);
+    write(dir, "unpushed.txt", 5);
+    git(dir, &["add", "unpushed.txt"]);
+    git(dir, &["commit", "-q", "-m", "on main, not pushed yet"]);
+    let ahead = head_of(dir);
+    git(dir, &["switch", "-q", "feat"]);
+    git(dir, &["merge", "-q", "--ff-only", "main"]);
+    let found = changes(dir, &default).await.unwrap();
+    assert_eq!(found.base.commit, ahead);
+    let paths: Vec<_> = found.files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, ["draft.txt"]);
+}
+
 /// Deleted files are read for their headers from their base side, each
 /// only to the header window: several large ones, below the large-file
 /// size, are each flagged by their own first lines.

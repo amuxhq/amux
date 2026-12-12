@@ -388,7 +388,7 @@ amux_script_tests(
         "client_kind_check": {"deps": _CLIENT_KIND_SOURCES},
         "bootstrap_guard": {"deps": ["toolchains//:bootstrap-guard.py"]},
         "check_inputs": {"deps": ["//build:check-inputs"]},
-        "ci_jobs": {"srcs": [".github/workflows/ci.yml"], "deps": ["//build:ci-jobs", "//build:tracked"]},
+        "ci_green": {"srcs": [".github/workflows/ci.yml"]},
         "env": {"deps": [":environments"]},
         "icon": {"deps": ["//apps/apple:release-files"]},
         "nativelink": {"deps": ["//build:nativelink"]},

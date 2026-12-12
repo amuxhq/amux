@@ -205,6 +205,20 @@ impl Sources {
         self.ready.contains_key(&host)
     }
 
+    /// The session a page of `agent`'s history is asked of `host` under:
+    /// the host's once its inventory has caught up, or the agent's own
+    /// source's once that has. A source opens with the inventory and may
+    /// catch up first, and its copy then reads as current, so what lies
+    /// below it must be reachable too. Before either, the copy may be of a
+    /// generation the origin has left, which a page must not join.
+    fn page_session(&self, host: HostId, agent: &AgentKey) -> Option<u64> {
+        self.ready.get(&host).copied().or_else(|| {
+            let source = self.open.get(&Key::from(agent))?;
+            matches!(source.feeding, Feeding::Streaming { catch_up: None, .. })
+                .then_some(source.session)
+        })
+    }
+
     pub fn policy(&self) -> SourcePolicy {
         self.policy
     }
@@ -1498,9 +1512,9 @@ impl Daemon {
     // --- pages below the block -----------------------------------------------------
 
     /// Asks a replica's origin, for a client's page, for what `asked`
-    /// names, up to `limit`, while the replica's host is ready. When the
-    /// origin cannot be asked what was asked comes back, to be answered
-    /// with what is held.
+    /// names, up to `limit`, while [`Sources::page_session`] has a session
+    /// to ask under. When the origin cannot be asked what was asked comes
+    /// back, to be answered with what is held.
     pub(crate) fn ask_page(
         &mut self,
         call: CallId,
@@ -1512,7 +1526,7 @@ impl Daemon {
         let Some(host) = HostId::from_slice(&agent.host) else {
             return Err(asked);
         };
-        let Some(&session) = self.sources.ready.get(&host) else {
+        let Some(session) = self.sources.page_session(host, agent) else {
             return Err(asked);
         };
         let agent_id = agent.agent.clone();
@@ -2975,6 +2989,78 @@ mod tests {
                 call: CallId(60),
                 status: Status::Failed(CallError::NoTurn(1)),
             }]
+        );
+    }
+
+    /// A host's link comes back and the agent's source catches up before
+    /// the host's listing does: the copy is current, so a turn opened from
+    /// it is asked of the origin. Until the source catches up it is not.
+    #[test]
+    fn list_items_is_asked_of_the_owner_once_the_copy_caught_up_before_the_listing() {
+        let mut daemon = daemon();
+        let (inventory, _) = outline_copy(&mut daemon);
+        step(
+            &mut daemon,
+            Input::PeerAnswer {
+                call: inventory,
+                answer: Answer::Ended,
+            },
+        );
+        let followed = step(
+            &mut daemon,
+            Input::Timer {
+                id: TimerId::Follow(HostId(PEER)),
+            },
+        );
+        let source = calls(&followed)
+            .into_iter()
+            .find_map(|(call, request)| {
+                matches!(request, PeerRequest::FollowSession(_)).then_some(call)
+            })
+            .expect("the remembered agent's source opens with the listing");
+        let read = |daemon: &mut Daemon, call| {
+            step(
+                daemon,
+                Input::ClientCall {
+                    call: CallId(call),
+                    request: ClientRequest::ListItems(wire::ListItemsRequest {
+                        agent_id: THEIRS.to_vec(),
+                        turn: 2,
+                        page_size: 50,
+                        ..wire::ListItemsRequest::default()
+                    }),
+                },
+            )
+        };
+        step(
+            &mut daemon,
+            session(
+                source,
+                session_event::Of::Opening(Opening { generation: 3 }),
+            ),
+        );
+        assert_eq!(
+            read(&mut daemon, 60),
+            vec![Output::EndCall {
+                call: CallId(60),
+                status: Status::Failed(CallError::OriginUnreachable),
+            }]
+        );
+        step(
+            &mut daemon,
+            session(
+                source,
+                session_event::Of::CaughtUp(CaughtUp { revision: 13 }),
+            ),
+        );
+        assert!(!daemon.sources().ready(HostId(PEER)));
+        let out = read(&mut daemon, 61);
+        assert!(
+            matches!(
+                calls(&out).as_slice(),
+                [(_, PeerRequest::ListItems(request))] if request.turn == 2
+            ),
+            "the origin is asked: {out:?}"
         );
     }
 

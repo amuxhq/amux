@@ -25,7 +25,7 @@
      6 thought:2 Thinking { text: "The tool was cancelled because it asked for input.", open: false, duration_ms: Some(3234) }
      7 message:3 Prose { text: [Text("The call was cancelled before it returned a word. The tool result was:\n\n[grok] MCP server \"spec\" asked the user for input while this call was running and it was cancelled without an answer. Do not assume the requested action was performed; tell the user and ask before retrying.\nelicitation cancel\n\nShould I call `ask_the_operator` again with kiwi?")], stre…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
-== context Some(ContextView { used_tokens: 21479, window_tokens: Some(256000), percent: Some(8), near_full: false }) sign-in None
+== sign-in None
 == settings
   model  grok-4.7 "Grok 4.7" efforts=[xhigh,high,medium,low]
   model* grok-4.7-build-fast "Grok 4.7 Fast" efforts=[xhigh,high,medium,low]

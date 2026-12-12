@@ -66,7 +66,7 @@ final class CaughtUpSession: OpenChat, @unchecked Sendable {
             composer: ComposerView(mode: .send, activity: nil),
             controls: ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil),
             changes: nil,
-            context: nil,
+            git: nil,
             signIn: nil,
             connection: .live,
             caughtUp: current,

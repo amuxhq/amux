@@ -144,6 +144,9 @@ private struct AppCommands: Commands {
             Button(model.place.showsTools ? "Hide Tools" : "Show Tools") { model.place.toolsOpen.toggle() }
                 .keyboardShortcut("i", modifiers: [.option, .command])
                 .disabled(!ready || !model.offersTools)
+            Button(model.place.showsToolsWide ? "Show Chat" : "Expand Tools") { model.place.toolsWide.toggle() }
+                .keyboardShortcut("i", modifiers: [.shift, .option, .command])
+                .disabled(!ready || !model.place.showsTools)
             Button(model.place.showsTerminal ? "Hide Terminal" : "Terminal") {
                 if model.place.showsTerminal { model.place.toolsOpen = false } else { model.place.show(.terminal) }
             }

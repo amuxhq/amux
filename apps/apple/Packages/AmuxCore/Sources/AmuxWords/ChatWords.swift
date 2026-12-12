@@ -944,22 +944,6 @@ public enum ChatWords {
 
     // MARK: - Around the composer
 
-    /// "92% context", while the context is near its end: said on the model
-    /// pill, because it is the session's standing rather than news.
-    public static func contextLeft(_ context: ContextView?) -> String? {
-        guard let context, context.nearFull, let percent = context.percent else { return nil }
-        return String(localized: "\(percent)% context")
-    }
-
-    /// "184k of 200k tokens", or the tokens alone where the window is not
-    /// known.
-    public static func contextUsed(_ context: ContextView) -> String {
-        guard let window = context.windowTokens else {
-            return String(localized: "\(tokens(context.usedTokens)) tokens")
-        }
-        return String(localized: "\(tokens(context.usedTokens)) of \(tokens(window)) tokens")
-    }
-
     /// "… 1,204 earlier lines": above the tail of a step's output, opened,
     /// what of it is not shown. The list never shows output; the opened
     /// step shows how it ended.
@@ -1186,18 +1170,20 @@ public enum ChatWords {
 
     /// The model chip's words, from the controls the view sums up: the
     /// model by the one name the view gives it, its effort, and the
-    /// permission and mode only while they are not the agent's normal ones,
-    /// and the context while it is near its end. Nil when nothing is
-    /// reported.
-    public static func chip(_ controls: ControlsSummary, context: ContextView? = nil)
-        -> (model: String, detail: String, unusual: [String])?
-    {
-        let unusual = [controls.permission.map(permission), controls.mode.map(mode), contextLeft(context)]
-            .compactMap { $0 }
+    /// permission and mode only while they are not the agent's normal ones.
+    /// Nil when nothing is reported.
+    public static func chip(_ controls: ControlsSummary) -> (model: String, detail: String, unusual: [String])? {
+        let unusual = [controls.permission.map(permission), controls.mode.map(mode)].compactMap { $0 }
         let model = controls.model ?? ""
-        let detail = controls.effort ?? ""
+        let detail = controls.effort.map(effort) ?? ""
         if model.isEmpty && detail.isEmpty && unusual.isEmpty { return nil }
         return (model, detail, unusual)
+    }
+
+    /// An effort as a name beside the model's: "High", "XHigh". Providers
+    /// list them in lower case, with no name of their own to show.
+    public static func effort(_ value: String) -> String {
+        value == "xhigh" ? "XHigh" : value.prefix(1).uppercased() + value.dropFirst()
     }
 
     /// A permission by the name the view gives it; Codex settings no name

@@ -216,7 +216,7 @@ right of the top line.
 `n`, `+ New Agent`, or the leader then `n` from a chat start a new agent, with the composer first. Type what the new
 agent should work on and Enter starts it and opens its chat at once, the message drawn as sent while the host makes
 the agent; a host that refuses brings back the draft with why (Ctrl+Enter starts it and stays home). The composer's bottom edge is the settings:
-`+ Name │ Claude · Opus (high) · ask │ ~/source/amux │ laptop`, that is the name (named automatically
+`+ Name │ Claude · Opus (High) · ask │ ~/source/amux │ laptop`, that is the name (named automatically
 unless given one), the agent with its model, effort and permission (and Codex's mode when it is not the default),
 the folder and the host. `ctrl+s` then a letter opens one in a small panel rising from its place on the edge: `n`
 name, `m` model, `e` effort, `p` permission and mode, `d` folder, `h` host, `a` agent (every agent the host offers, by name: Claude, Codex and the ACP agents set up there); clicking an item

@@ -1,5 +1,5 @@
 
-  planner-codex │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                   2 / 258k │ [Diff] │ [Home]
+  planner-codex │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                              [Diff] │ [Home]
 
     Worked for <t>
 
@@ -29,6 +29,6 @@
   │                                                                                                        │
   │ › 1. Yes, implement this plan                                                                          │
   │   2. No, keep planning  esc · tab to add a note                                                        │
-  ╰──────────────────────────────────────────────────────────────────── gpt-fake (medium) · custom · plan ─╯
+  ╰──────────────────────────────────────────────────────────────────── gpt-fake (Medium) · custom · plan ─╯
 
   enter choose   ctrl+a more

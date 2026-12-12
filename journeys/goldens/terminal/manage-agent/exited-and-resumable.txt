@@ -1,5 +1,5 @@
 
-  helper │ /tmp/journey/aj-xxxxxxxx/net/desk/work                              settled │ 1 │ [Diff] │ [Home]
+  helper │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                  settled │ [Diff] │ [Home]
 
 
 
@@ -29,6 +29,6 @@
 
   ╭─ Enter resumes ────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message helper                                                                                       │
-  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯
+  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
   enter resume   ctrl+a more

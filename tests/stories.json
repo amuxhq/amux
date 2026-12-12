@@ -153,9 +153,15 @@
     },
     {
       "name": "onboarding.home-cards",
-      "shows": "Home after setup: try starting an agent from the phone just paired, and the Pro trial once an agent has run.",
+      "shows": "Home after setup: start an agent from the phone just paired. The terminal lists the Pro trial beside it.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
+    },
+    {
+      "name": "onboarding.trial",
+      "shows": "The Pro trial, offered beside the chat of the first agent to finish a turn.",
+      "clients": ["mac"],
+      "why": "The terminal's offer is a row on home, in onboarding.home-cards; the phone offers Pro where it is needed."
     },
     {
       "name": "fleet.first-run",
@@ -404,6 +410,12 @@
       "why": "The phones and the terminal draw a draft's attachments as composer examples: one piece of a screen, not a screen."
     },
     {
+      "name": "new-agent.draft",
+      "shows": "Another agent's chat open while a message waits on New Agent: the sidebar's first row holds its words and says it is a draft.",
+      "clients": ["mac"],
+      "why": "Only the Mac keeps its way to New Agent beside an open chat."
+    },
+    {
       "name": "new-agent.picker",
       "shows": "The agent picker open: the providers, the chosen one's newest models with what each is for and its default marked, its older models folded under one row, and its efforts.",
       "clients": ["mac"],
@@ -411,7 +423,7 @@
     },
     {
       "name": "new-agent.browsing",
-      "shows": "Choosing the folder a new agent starts in: recent ones, and a typed path.",
+      "shows": "Choosing the folder a new agent starts in: recent ones, and a typed path; on the Mac, on every device at once.",
       "clients": ["phone", "terminal", "mac"]
     },
     {

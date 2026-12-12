@@ -16,16 +16,16 @@ final class KeyRouting: XCTestCase {
 
     func testTheOpenAgentStaysListedWhileItWorks() {
         let fleet = FleetContent(sections: [Self.section([Self.row(1, .idle), Self.row(2, .working), Self.row(3, .idle)])])
-        let away = SidebarOrder(fleet: fleet, place: Place(), searching: false, selected: Self.key(1))
+        let away = SidebarOrder(fleet: fleet, place: Place(agent: Self.key(1)), searching: false, selected: Self.key(1))
         XCTAssertEqual(away.rows.map(\.card.agent), [Self.key(1), Self.key(3)], "an agent at work is left out")
         XCTAssertEqual(away.working.count, 1)
         let open = SidebarOrder(fleet: fleet, place: Place(agent: Self.key(2)), searching: false, selected: Self.key(2))
         XCTAssertEqual(
             open.rows.map(\.card.agent), [Self.key(1), Self.key(2), Self.key(3)], "but not while it is the one open")
-        XCTAssertEqual(open.step(1), Self.key(3), "and the arrows go on from it")
-        XCTAssertEqual(open.step(-1), Self.key(1))
-        XCTAssertEqual(away.step(1), Self.key(3), "past the agents left out")
-        XCTAssertEqual(SidebarOrder(fleet: fleet, place: Place(), searching: false, selected: nil).step(1), Self.key(1))
+        XCTAssertEqual(open.step(1), .agent(Self.key(3)), "and the arrows go on from it")
+        XCTAssertEqual(open.step(-1), .agent(Self.key(1)))
+        XCTAssertEqual(away.step(1), .agent(Self.key(3)), "past the agents left out")
+        XCTAssertEqual(SidebarOrder(fleet: fleet, place: Place(), searching: false, selected: nil).step(1), .agent(Self.key(1)))
     }
 
     /// Down from the search goes into what it found and leaves the keys
@@ -525,23 +525,31 @@ final class KeyRouting: XCTestCase {
 
     // MARK: - Keys
 
-    // MARK: - The folder chooser
+    // MARK: - The place picker
 
-    func testTheFolderChoosersArrowsAndReturnPickAFolder() {
+    func testThePlacePickersArrowsAndReturnPickAFolderOnAnyDevice() {
         let surface = Stories.starting()
-        let folders = surface.repositories + surface.recent + surface.history
-        XCTAssertGreaterThan(folders.count, 1)
-        XCTAssertNotEqual(surface.directory, folders[1].path)
+        let index = PlaceIndex(devices: surface.places)
         var done = 0
-        let stage = staged(DirectoryChooser(surface: surface) { done += 1 }, size: CGSize(width: 400, height: 420))
+        let stage = staged(PlacePicker(surface: surface) { done += 1 }, size: CGSize(width: 560, height: 420))
         defer { close(stage) }
         spin(0.4)
         send(stage.window, Self.down)
         spin()
         send(stage.window, Self.return)
         spin()
-        XCTAssertEqual(surface.directory, folders[1].path, "↓ then Return picks the second folder")
+        XCTAssertEqual(surface.directory, index.recent[1].directory.path, "↓ then Return picks the second recent folder")
+        XCTAssertEqual(surface.machine, index.recent[1].host, "on the device it is on")
         XCTAssertEqual(done, 1)
+        // Right goes across to the devices, this Mac first.
+        send(stage.window, Self.right)
+        spin()
+        send(stage.window, Self.down)
+        spin()
+        send(stage.window, Self.return)
+        spin()
+        XCTAssertEqual(surface.machine, surface.places[0].host.hostId)
+        XCTAssertEqual(surface.directory, surface.places[0].repositories[1].path, "its second repository")
     }
 
     private struct Key {
@@ -564,6 +572,7 @@ final class KeyRouting: XCTestCase {
     private static let tab = Key(characters: "\t", code: 48)
     private static let up = Key(characters: "\u{F700}", code: 126, modifiers: [.function, .numericPad])
     private static let down = Key(characters: "\u{F701}", code: 125, modifiers: [.function, .numericPad])
+    private static let right = Key(characters: "\u{F703}", code: 124, modifiers: [.function, .numericPad])
     private static let left = Key(characters: "\u{F702}", code: 123, modifiers: [.function, .numericPad])
 
     private static func typed(_ character: String) -> Key {

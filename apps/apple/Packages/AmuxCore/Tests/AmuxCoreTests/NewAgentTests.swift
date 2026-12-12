@@ -257,11 +257,68 @@ final class NewAgentTests: XCTestCase {
             hostId: Cards.desk.bytes, provider: "codex", folder: "/src/x", name: "fixer",
             model: "gpt-6-astra", effort: "high", permission: nil, mode: "plan", newWorktree: true)
         store.open(on: Cards.desk)
+        store.machineOffers(offered)
         store.choose(directory: "/src/other")
         store.choose(provider: "claude")
         store.bringBack(RefusedStart(agent: Cards.key(9), reason: "the host is busy", asked: asked))
         XCTAssertEqual(store.request, asked)
         XCTAssertEqual(store.failure, "the host is busy")
+    }
+
+    /// A screen that stays open between agents is on the same folder for the
+    /// next, with the agent it was started as and that agent's own settings.
+    func testTheNextAgentStaysWhereTheLastWasStarted() {
+        let store = opened()
+        store.choose(directory: "/src/x")
+        store.choose(provider: "codex")
+        store.offered(.success(codex), for: "codex", asked: store.askingOffer(for: "codex"))
+        store.choose(.model("gpt-6-astra"))
+        store.choose(.permission("auto"))
+        store.newWorktree = true
+        store.starts(Cards.key(1))
+        store.next()
+        XCTAssertEqual(
+            store.request,
+            NewAgent(
+                hostId: Cards.desk.bytes, provider: "codex", folder: "/src/x", name: "",
+                model: nil, effort: nil, permission: nil, mode: nil, newWorktree: true))
+    }
+
+    /// A screen open for days is not moved to another agent because one got
+    /// to work, nor loses its choices while its host has nothing to say.
+    func testTheAgentStandsWhileTheScreenIsOpen() {
+        let store = opened()
+        store.choose(directory: "/src/x")
+        store.remember([Cards.row(1, "a", minutesAgo: 3, kind: .codex)])
+        XCTAssertEqual(store.provider, "codex")
+        store.offered(.success(codex), for: "codex", asked: store.askingOffer(for: "codex"))
+        store.choose(.model("gpt-6-astra"))
+        store.remember([Cards.row(2, "b", minutesAgo: 1, kind: .claude)])
+        store.machineOffers([])
+        XCTAssertFalse(store.ready, "no host says it can run it")
+        store.machineOffers(offered)
+        XCTAssertEqual(store.request?.provider, "codex")
+        XCTAssertEqual(store.request?.model, "gpt-6-astra")
+        _ = store.askingOffer(for: "codex")
+        XCTAssertNotNil(store.settings, "what it offered stands while it is asked again")
+    }
+
+    /// Every host's folders are held at once, for a chooser that lists them
+    /// together; a change to one leaves the others.
+    func testEachHostsFoldersAreHeldApart() {
+        let store = opened()
+        let other = HostId(UUID())
+        store.listed(.success(listed), asked: store.asking())
+        let web = Directory(path: "/srv/web", name: "web", repository: nil)
+        store.listed(
+            .success(Directories(recent: [web], repositories: [], history: [])), asked: store.asking(other, quietly: true))
+        XCTAssertEqual(store.directory, "/src/amux", "another host's folders do not move the page")
+        XCTAssertEqual(store.folders[other]?.recent, [web])
+        store.pinned(web, true, at: other)
+        XCTAssertEqual(store.folders[other]?.repositories, [web])
+        XCTAssertEqual(store.repositories, listed.repositories)
+        store.point(at: other)
+        XCTAssertEqual(store.directory, "/srv/web", "listed already, so it is on its folder at once")
     }
 
     /// A second agent started before the host answers the first: a refusal
@@ -315,6 +372,7 @@ final class NewAgentTests: XCTestCase {
     func testTheChoicesComeFromTheHostsCatalogueAndGoInTheRequest() {
         let store = NewAgentStore()
         store.open(on: Cards.desk)
+        store.machineOffers(offered)
         store.choose(directory: "/src/x")
         store.choose(provider: "codex")
         let asked = store.askingOffer(for: "codex")

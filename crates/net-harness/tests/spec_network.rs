@@ -2111,6 +2111,49 @@ async fn an_agent_created_from_a_paired_device_finishes_the_first_agent_step() {
     net.shutdown().await.unwrap();
 }
 
+/// Home offers a Free account the trial the account service says it can
+/// start, once an agent has finished a turn, and stops offering it for good
+/// once the account has had Pro.
+#[tokio::test(flavor = "multi_thread")]
+async fn home_offers_a_trial_only_to_an_account_that_never_had_pro() {
+    let mut topology = Topology::new()
+        .relay(&["ada"])
+        .host_decl(relay_host("desk", "ada"));
+    topology.relay.as_mut().unwrap().accounts[0].tier = net_harness::TierDecl::Free;
+    let mut net = Net::start(topology).await.unwrap();
+    let trial = async |net: &Net| net.onboarding("desk").await.unwrap().0.trial_days;
+    assert_eq!(tier(&net, "desk"), Some(node::Tier::Free));
+    assert_eq!(trial(&net).await, 0, "no agent has finished a turn");
+
+    net.spawn(net_harness::AgentDecl::new("worker", "desk").prompt("Hello."))
+        .await
+        .unwrap();
+    until("home to offer the trial", || async {
+        let days = trial(&net).await;
+        (days == 7).then_some(()).ok_or(format!("{days} days"))
+    })
+    .await
+    .unwrap();
+
+    net.set_tier("ada", net_harness::TierDecl::Pro)
+        .await
+        .unwrap();
+    assert_eq!(trial(&net).await, 0, "Pro already");
+    net.set_tier("ada", net_harness::TierDecl::Free)
+        .await
+        .unwrap();
+    until("the desk to be Free again", || async {
+        let now = tier(&net, "desk");
+        (now == Some(node::Tier::Free))
+            .then_some(())
+            .ok_or(format!("{now:?}"))
+    })
+    .await
+    .unwrap();
+    assert_eq!(trial(&net).await, 0, "its Pro ended: no second trial");
+    net.shutdown().await.unwrap();
+}
+
 /// A sign-in that names no profile on an installation of one unbound
 /// profile signs that profile in without asking, though it holds an agent
 /// and a paired host: they are already the person's. With more than one

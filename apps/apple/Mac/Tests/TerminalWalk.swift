@@ -187,7 +187,7 @@ final class TerminalWalk: XCTestCase {
         let starting = try XCTUnwrap(model.starting)
         try await until("New Agent lists \(provider)") { starting.agents.contains { $0.provider == provider } }
         starting.choose(provider: provider)
-        starting.choose(directory: folder.path)
+        starting.choose(directory: folder.path, on: try XCTUnwrap(starting.machine))
         try await until("what \(provider) offers") { starting.offer == .offered }
         starting.message = Draft(words: "Get the folder ready", attachments: [])
         starting.start()

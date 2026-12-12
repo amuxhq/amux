@@ -89,7 +89,7 @@ final class AcpAgentWalk: XCTestCase {
         XCTAssertEqual(names.prefix(2), ["Claude", "Codex"], "Claude and Codex lead")
         XCTAssertEqual(names.suffix(2), ["Helper", "Sleepy"], "the config's agents close, in its order")
         starting.choose(provider: "sleepy")
-        starting.choose(directory: daemon.home.appending(path: "src/amux").path)
+        starting.choose(directory: daemon.home.appending(path: "src/amux").path, on: try XCTUnwrap(starting.machine))
         try await stage.keep("mac-new-agent-signed-out")
 
         // Helper starts on its own defaults, having listed no models yet,
@@ -116,7 +116,7 @@ final class AcpAgentWalk: XCTestCase {
         try await until("New Agent lists Helper") { page.agents.contains { $0.provider == "helper" } }
         let nowhere = daemon.home.appending(path: "src/nowhere").path
         page.choose(provider: "helper")
-        page.choose(directory: nowhere)
+        page.choose(directory: nowhere, on: try XCTUnwrap(page.machine))
         page.message = Draft(words: "Look around", attachments: [])
         page.start()
         XCTAssertNotNil(model.place.agent, "its chat opens at the press")
@@ -138,7 +138,7 @@ final class AcpAgentWalk: XCTestCase {
         let starting = try XCTUnwrap(model.starting)
         try await until("New Agent lists \(provider)") { starting.agents.contains { $0.provider == provider } }
         starting.choose(provider: provider)
-        starting.choose(directory: folder.path)
+        starting.choose(directory: folder.path, on: try XCTUnwrap(starting.machine))
         try await until("what \(provider) offers") { starting.offer == .offered }
         if starting.agents.first(where: { $0.provider == provider })?.signedIn != false {
             XCTAssertEqual(starting.settings?.models, [], "nothing listed before its first conversation")

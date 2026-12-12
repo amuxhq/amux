@@ -547,9 +547,9 @@ private address, or when the client itself runs over SSH, signing in first
 and pairing through the account works where a code on the same network
 can't. The subscription also carries `paired_phone`, the trusted phone's
 name; `first_agent`, the first agent a paired device started here and which
-device did; `trial_offer`, whether home offers the trial (signed in on the
-free plan, an agent here has finished a turn, and the person hasn't
-dismissed it); and `recent_chats`, how many Claude Code and Codex chats from
+device did; `trial_days`, how many days of Pro home offers to try free (signed
+in on the free plan to an account that has never subscribed, an agent here has
+finished a turn, and the person hasn't dismissed it; 0 for no offer); and `recent_chats`, how many Claude Code and Codex chats from
 the last two weeks each repository has. To offer to bring them in, add up the
 repositories the person has ticked, stopping at ten; they arrive once a step
 has been `shown`.

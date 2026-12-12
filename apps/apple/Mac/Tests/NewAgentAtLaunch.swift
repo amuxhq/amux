@@ -27,8 +27,6 @@ final class NewAgentAtLaunch: XCTestCase {
 
         let model = AppModel()
         await model.start()
-        // As the window's first frame asks for it, with the profile opening.
-        model.prepareNewAgent()
         let page = try XCTUnwrap(model.starting)
         XCTAssertNil(page.machine, "the page is there before this Mac is listed")
         page.message = Draft(words: "Fix the build", attachments: [])
@@ -38,7 +36,7 @@ final class NewAgentAtLaunch: XCTestCase {
         try await until("its agents") { page.agents.contains { $0.provider == "helper" } }
         page.choose(provider: "helper")
         try await until("what one offers") { page.offer == .offered }
-        try await until("its folders") { page.listing == .ready }
+        try await until("its folders") { page.places.first?.listing == .ready }
         XCTAssertTrue(model.starting === page)
         XCTAssertEqual(page.message.words, "Fix the build", "what was written stays")
         model.setup?.close()

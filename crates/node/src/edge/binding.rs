@@ -69,6 +69,9 @@ pub struct UserInfo {
     pub email: Option<String>,
     /// The profile picture's URL, where the account has one.
     pub picture: Option<String>,
+    /// The free trial of Pro the account can start; none once it has had
+    /// Pro.
+    pub trial_days: Option<u32>,
 }
 
 #[derive(Debug, thiserror::Error)]

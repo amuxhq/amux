@@ -448,7 +448,7 @@ final class ReviewPerf: XCTestCase {
         let starting = try XCTUnwrap(builder.starting)
         try await until("New Agent lists reviewer") { starting.agents.contains { $0.provider == "reviewer" } }
         starting.choose(provider: "reviewer")
-        starting.choose(directory: folder.path)
+        starting.choose(directory: folder.path, on: try XCTUnwrap(starting.machine))
         try await until("reviewer offered") { starting.offer == .offered }
         starting.message = Draft(words: "Ready", attachments: [])
         starting.start()

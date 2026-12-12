@@ -52,8 +52,9 @@ struct AmuxMacApp: App {
     }
 }
 
-/// Applies a staged update as the app quits, however it quits, and closes
-/// a pairing window setting up holds open first.
+/// Keeps what is written to a new agent and applies a staged update as the
+/// app quits, however it quits, and closes a pairing window setting up holds
+/// open first.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var model: AppModel?
 
@@ -85,7 +86,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        MainActor.assumeIsolated { Self.model?.applyUpdate() }
+        MainActor.assumeIsolated {
+            Self.model?.keepDraft()
+            Self.model?.applyUpdate()
+        }
     }
 }
 
@@ -119,7 +123,7 @@ private struct AppCommands: Commands {
                 openWindow(id: AppWindow.id)
             }
             .keyboardShortcut("n")
-            .disabled(!ready || (main != nil && model.place.surface == .agents && model.place.agent == nil))
+            .disabled(!ready)
         }
         // Find reaches the agents' search from anywhere, bringing the
         // sidebar back to show it.
@@ -191,8 +195,9 @@ private struct AppCommands: Commands {
 
     private func exists(_ agent: AgentKey) -> Bool { model.row(agent) != nil }
 
-    /// Opens the agent `by` rows on from the open one in the sidebar's
-    /// order: the rows it lists, the search's or the settled ones included.
+    /// Opens what is `by` rows on from the row lit in the sidebar, in its
+    /// order: the New Agent page, then the agents it lists, the search's or
+    /// the settled ones included.
     private func step(_ by: Int) {
         guard let fleet = model.stores?.fleet else { return }
         let selected = model.place.agent.flatMap { fleet.row($0) != nil ? $0 : model.head(of: $0) }
@@ -201,6 +206,6 @@ private struct AppCommands: Commands {
             searching: !fleet.filter.words.isEmpty, selected: selected)
         guard let next = order.step(by) else { return }
         model.place.surface = .agents
-        model.place.agent = next
+        model.place.agent = next.agent
     }
 }

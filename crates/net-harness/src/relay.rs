@@ -718,16 +718,21 @@ impl Cloud {
             "/api/me" => match bearer.filter(|account| self.signed_in(account)) {
                 Some(account) => {
                     let state = self.state.lock().unwrap();
-                    let tier = match state.accounts.get(&account).map(|a| a.tier) {
-                        Some(Tier::Pro) => "pro",
-                        _ => "free",
+                    let known = &state.accounts[&account];
+                    let tier = match known.tier {
+                        Tier::Pro => "pro",
+                        Tier::Free => "free",
                     };
+                    // Only an account that never had Pro can try it.
+                    let trial_days =
+                        (known.tier == Tier::Free && known.lapsed_ms.is_none()).then_some(7);
                     json(serde_json::json!({
                         "sub": account,
                         "name": account,
                         "email": format!("{account}@example.com"),
                         "picture": state.pictures.get(&account),
                         "tier": tier,
+                        "trial_days": trial_days,
                     }))
                 }
                 None => status(401, serde_json::json!({})),

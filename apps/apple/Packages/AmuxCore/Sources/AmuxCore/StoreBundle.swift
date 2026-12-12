@@ -77,6 +77,8 @@ public final class StoreBundle {
     @ObservationIgnored private(set) var applyingHeld: Task<Void, Never>?
     /// How long what moved waits for the launch's first frame at most.
     public static let firstFrameHold: Duration = .milliseconds(250)
+    /// A chooser lists every device's folders together.
+    @ObservationIgnored private var listsEveryFolder = false
     /// Home's sections and the hosts as the fleet last stood.
     @ObservationIgnored private var listed: (view: FleetView, hosts: [HostView])?
 
@@ -198,10 +200,11 @@ public final class StoreBundle {
             askOffers(on: machine)
             // The host's entry carries its folders: a pin, or an agent made
             // somewhere new, moves them.
-            if delta.hosts != nil, !newAgent.searchesTheMachine {
+            if delta.hosts != nil, !listsEveryFolder, !newAgent.searchesTheMachine {
                 listDirectories(on: machine, matching: "", quietly: true)
             }
         }
+        if delta.hosts != nil, listsEveryFolder { listEveryFolder() }
         saw?(fleet.machines.filter(\.trusted).count, fleet.needYou)
         applied += 1
         keepSessions()
@@ -498,15 +501,22 @@ public final class StoreBundle {
         guard newAgent.machine != host else { return }
         newAgent.point(at: host)
         newAgent.machineOffers(hosts.host(host)?.providers ?? [])
-        listDirectories(on: host, matching: "")
+        listDirectories(on: host, matching: "", quietly: newAgent.listing != .none)
         askOffers(on: host)
+    }
+
+    /// New Agent is back in front of the person, as they left it: what its
+    /// host offers to run is asked again, since it stays open for days.
+    public func refreshNewAgent() {
+        guard let host = newAgent.machine else { return }
+        askOffers(on: host, again: true)
     }
 
     /// Asks the host what each agent it lists offers there, for the
     /// screen's model, effort, permission and mode choices: each once, as
     /// the host lists it.
-    private func askOffers(on host: HostId) {
-        for provider in newAgent.unasked {
+    private func askOffers(on host: HostId, again: Bool = false) {
+        for provider in again ? newAgent.agents.map(\.provider) : newAgent.unasked {
             let asked = newAgent.askingOffer(for: provider)
             guard let profile else {
                 newAgent.offered(
@@ -520,18 +530,19 @@ public final class StoreBundle {
         }
     }
 
-    /// Pins a folder among the chosen host's repositories, or unpins it.
-    public func pin(_ directory: Directory, _ on: Bool) {
-        guard let host = newAgent.machine, let profile else { return }
-        newAgent.pinned(directory, on)
+    /// Pins a folder among the chosen host's repositories, or `host`'s, or
+    /// unpins it.
+    public func pin(_ directory: Directory, _ on: Bool, at host: HostId? = nil) {
+        guard let host = host ?? newAgent.machine, let profile else { return }
+        newAgent.pinned(directory, on, at: host)
         Task { took(await profile.pinFolder(hostId: host.bytes, path: directory.path, pinned: on), on: host) }
     }
 
-    /// Takes a folder off the chosen host's recent ones, until an agent
-    /// starts there again.
-    public func remove(_ directory: Directory) {
-        guard let host = newAgent.machine, let profile else { return }
-        newAgent.removed(directory)
+    /// Takes a folder off the recent ones of the chosen host, or `host`,
+    /// until an agent starts there again.
+    public func remove(_ directory: Directory, at host: HostId? = nil) {
+        guard let host = host ?? newAgent.machine, let profile else { return }
+        newAgent.removed(directory, at: host)
         Task { took(await profile.removeFolder(hostId: host.bytes, path: directory.path), on: host) }
     }
 
@@ -540,7 +551,17 @@ public final class StoreBundle {
     private func took(_ change: Result<Nothing, RuntimeFailure>, on host: HostId) {
         guard case .failure(let failure) = change else { return }
         newAgent.foldersRefused(failure.description)
-        listDirectories(on: host, matching: "")
+        listDirectories(on: host, matching: "", quietly: true)
+    }
+
+    /// Lists the folders of every device, for a chooser that offers them
+    /// together, and keeps them listed as the devices' entries move.
+    public func listEveryFolder() {
+        listsEveryFolder = true
+        for host in [hosts.local].compactMap({ $0 }) + hosts.hosts {
+            guard let id = host.id else { continue }
+            listDirectories(on: id, matching: "", quietly: true)
+        }
     }
 
     public func searchDirectories() {
@@ -551,7 +572,7 @@ public final class StoreBundle {
     /// Lists the host's folders. Quietly keeps what is shown until the
     /// answer, for a list moved under a chooser already open.
     private func listDirectories(on host: HostId, matching query: String, quietly: Bool = false) {
-        let asked = quietly ? newAgent.askingQuietly() : newAgent.asking()
+        let asked = newAgent.asking(host, quietly: quietly)
         guard let profile else {
             newAgent.listed(.failure(RuntimeFailure("nothing is running")), asked: asked)
             return
@@ -624,6 +645,12 @@ public final class StoreBundle {
     public func bringBack(_ refused: RefusedStart) {
         if let host = HostId(bytes: refused.asked.hostId) { point(at: host) }
         newAgent.bringBack(refused)
+    }
+
+    /// New Agent as `asked` describes it: where and with what it was left.
+    public func restore(_ asked: NewAgent) {
+        if let host = HostId(bytes: asked.hostId) { point(at: host) }
+        newAgent.restore(asked)
     }
 
     // MARK: - Agents

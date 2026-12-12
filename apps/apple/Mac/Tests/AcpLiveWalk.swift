@@ -74,7 +74,7 @@ final class AcpLiveWalk: XCTestCase {
         let starting = try XCTUnwrap(model.starting)
         try await until("New Agent lists \(agent)") { starting.agents.contains { $0.provider == agent } }
         starting.choose(provider: agent)
-        starting.choose(directory: daemon.home.appending(path: "src/amux").path)
+        starting.choose(directory: daemon.home.appending(path: "src/amux").path, on: try XCTUnwrap(starting.machine))
         try await until("what \(agent) offers", within: 60) { starting.offer == .offered }
         starting.message = Draft(words: "Run the shell command `ls` in the current folder with your shell tool, then reply with just the word done.", attachments: [])
         starting.start()

@@ -553,13 +553,26 @@ Mac and the iPhone exactly as the rows are placed:
   The runtime hands a whole `ReviewPage` on open or view switch and
   incremental `ReviewPagePatch` deltas on batches, folds, and edits; clients
   can also call `prioritize_review_files` to preempt background fetching for
-  files currently visible in the viewport. Swift's `ReviewSession` keeps
-  per-file sections with monotonic revisions, and the Mac's `ReviewFeedView`
-  renders visible code lines, hunk headers, and file headers directly on a
-  virtualized AppKit `NSScrollView` with an O(log F) per-file layout index,
-  CoreText glyph/line caching, a pinned sticky file header, and SwiftUI
-  hosting only for visible interactive rows (gaps, comments, and the comment
-  writer).
+  files currently visible in the viewport.
+  - **Mac** (`ReviewScrollView.swift`, `ReviewFiles.swift`) uses virtualized
+    AppKit `NSScrollView`s with O(log F) per-file layout, viewport-sized 8-bit
+    opaque `CALayer` canvases (`RGBA8Uint` with pre-blended washes, avoiding
+    AppKit's tiled `NSViewBackingLayer` / `ARGB16F` software compositing on
+    wide Retina XDR panes), CoreText glyph/line caching, a pinned sticky file
+    header, and SwiftUI hosting only for visible interactive rows (gaps,
+    comments, and the comment writer).
+  - **iOS** (`Leaves/ReviewScrollView.swift`, `ReviewScreen.swift`) uses the
+    same virtualized `UIScrollView` + O(log F) `IOSReviewLayoutIndex` +
+    viewport-sized 8-bit opaque `CALayer` CoreText canvas + pinned sticky
+    header architecture, with `UIHostingController` only for visible `above`
+    content, gaps, and comments, plus viewport-prioritized fetching.
+  - **Android** (`ReviewScreen.kt`, `ReviewRows.kt`, `ReviewSession.kt`) uses
+    an O(F) `ReviewSectionIndex` driving sectioned Compose `LazyColumn`
+    `stickyHeader` + `items(count = ...)` intervals (~F intervals instead of N
+    per-row `item` calls), decoupled selection observation, single-`BasicText`
+    code rows with native `drawBehind` gutter drawing and precomputed syntax
+    `SpanStyle` tables, O(F) single-file patch splicing with lazy row maps, and
+    viewport-prioritized fetching.
 - **What each client draws** is on its own page: the terminal's keys and
   layout ([terminal](TERMINAL.md#the-review-page)), the Mac's tool window
   ([Mac](MAC.md#the-main-window)), and the iPhone's line selection

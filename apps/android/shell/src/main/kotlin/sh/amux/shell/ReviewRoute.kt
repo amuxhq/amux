@@ -86,5 +86,6 @@ private fun act(session: ReviewSession, router: Router, action: ReviewAction) {
         is ReviewAction.Comment -> session.comment(action.text)
         is ReviewAction.Reword -> session.reword(action.id, action.text)
         is ReviewAction.Delete -> session.delete(action.id)
+        is ReviewAction.Prioritize -> session.prioritize(action.paths)
     }
 }

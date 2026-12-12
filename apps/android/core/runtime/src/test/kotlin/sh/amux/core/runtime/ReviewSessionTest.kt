@@ -66,6 +66,7 @@ internal class ReviewChat : ChatSource {
     var anchors: Map<Pair<Int, Int>, ReviewAnchor> = emptyMap()
     val opens = mutableListOf<Pair<String?, Boolean>>()
     val fetches = mutableListOf<List<String>>()
+    val prioritized = mutableListOf<List<String>>()
     val contexts = mutableListOf<ReviewContextAsk>()
     val edits = mutableListOf<List<ReviewChange>>()
     val choices = mutableListOf<ReviewChoice>()
@@ -80,6 +81,10 @@ internal class ReviewChat : ChatSource {
     override suspend fun reviewFiles(paths: List<String>): ReviewOutcome? {
         fetches += paths
         return filesAnswer ?: answering
+    }
+
+    override fun prioritizeReviewFiles(paths: List<String>) {
+        prioritized += paths
     }
 
     override suspend fun reviewContext(ask: ReviewContextAsk): ReviewOutcome? {
@@ -514,5 +519,28 @@ class ReviewSessionTest {
         val session = session(chat)
         session.startOver()?.join()
         assertEquals("This chat is closed.", session.notice)
+    }
+
+    @Test
+    fun prioritizeReordersPendingFilesAndDeduplicatesMatchingPrefixes() = runTest {
+        val chat = ReviewChat()
+        val session = session(chat)
+        session.apply(
+            p.page(
+                listOf(p.file("a.rs"), p.file("b.rs"), p.file("c.rs")),
+                toFetch = listOf("a.rs", "b.rs", "c.rs"),
+            ),
+        )
+        // Already at the front of the active fetch order -> no-op.
+        session.prioritize(listOf("a.rs"))
+        assertTrue(chat.prioritized.isEmpty())
+
+        // Jumping to c.rs promotes it ahead of a.rs and b.rs.
+        session.prioritize(listOf("c.rs"))
+        assertEquals(listOf(listOf("c.rs", "a.rs", "b.rs")), chat.prioritized)
+
+        // Calling again with the same front does not churn the stream.
+        session.prioritize(listOf("c.rs"))
+        assertEquals(1, chat.prioritized.size)
     }
 }

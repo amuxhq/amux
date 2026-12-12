@@ -736,29 +736,19 @@ async fn fork_point(cwd: &Path, base: &str) -> Result<Option<String>, GitError> 
 /// upstream would count `base`'s commits since it was pushed as the
 /// agent's.
 async fn branch_base(cwd: &Path, base: &str) -> Result<Option<UsedBase>, GitError> {
-    Ok(branch_base_with_head(cwd, base, None)
+    Ok(branch_base_with_head(cwd, base)
         .await?
         .map(|(used, _)| used))
 }
 
 /// [`branch_base`], also returning the symbolic ref checked out at `HEAD` so
-/// callers that need both do not spawn `symbolic-ref HEAD` twice. When
-/// `known_ref` is given, skips re-verifying the branch ref.
+/// callers that need both do not spawn `symbolic-ref HEAD` twice.
 async fn branch_base_with_head(
     cwd: &Path,
     base: &str,
-    known_ref: Option<&str>,
 ) -> Result<Option<(UsedBase, Option<String>)>, GitError> {
-    let base_ref = match known_ref {
-        Some(r) => r.to_owned(),
-        None => match branch_ref(cwd, base).await? {
-            Some(r) => r,
-            None => return Ok(None),
-        },
-    };
-    let merge_args = ["merge-base", base_ref.as_str(), "HEAD"];
     let (fork, checked_out) = tokio::try_join!(
-        answer(cwd, &merge_args),
+        fork_point(cwd, base),
         answer(cwd, &["symbolic-ref", "--quiet", "HEAD"]),
     )?;
     let Some(fork) = fork else {

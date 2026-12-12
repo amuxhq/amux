@@ -118,8 +118,8 @@ struct ReviewPagePane: View {
     /// Brings a file's head to the top, its changes showing.
     private func go(to file: ReviewFiles.File) {
         following.hold(file.key)
+        following.unfolding = file.head.folded
         if file.head.folded {
-            following.unfolding = true
             review.toggleFile(file.head.path)
         }
         scrollController.scrollToFile(key: file.key)
@@ -132,9 +132,8 @@ struct ReviewPagePane: View {
         let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
         return ZStack(alignment: .topTrailing) {
             Color.clear.contentShape(Rectangle()).onTapGesture { floating = false }
-            ReviewFileList(files: files, following: following, open: open)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(width: ReviewFiles.floating)
+            ReviewFileList(files: files, following: following, onCard: true, open: open)
+                .frame(width: ReviewFiles.floating, height: min(files.contentHeight, 480))
                 .background(shape.fill(Palette.card))
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(Palette.line))

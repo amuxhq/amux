@@ -21,6 +21,10 @@ import SwiftUI
 /// them with the next message; Done goes back there.
 public struct ReviewScreen: View {
     @Environment(\.design) private var design
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.reportsIdentifiedElements) private var reportsElements
+    @Environment(\.reportedIdentifierPrefix) private var reportedPrefix
+    @Environment(\.reportsIdentifiedElementGeometry) private var reportsGeometry
     let session: ReviewSession
     /// Back to the chat, where the chip sends the drafts.
     let done: () -> Void
@@ -29,18 +33,15 @@ public struct ReviewScreen: View {
     @State private var editing: ReviewCommentRow?
     @State private var note = ""
     @State private var asking: Asking?
-    /// Where the lines are and where a finger drawing a selection is; read
-    /// on every movement and scrolled frame, so it is not observed.
-    @State private var drawing = Drawing()
-    /// Set while a selection is drawn, so the list runs under a finger held
-    /// at its top or bottom edge.
-    @State private var position = ScrollPosition()
-    /// Counts the selections drawn, so each start is felt.
-    @State private var started = 0
-    /// A row to bring to the top.
-    @State private var target: String?
-    /// Files whose rows are on screen, so the file menu ticks the one read.
-    @State private var visible: Set<String> = []
+    /// Imperative scroll handle for jumping from the file menu, title tap, and
+    /// keeping commented lines visible above the comment sheet.
+    @State private var scrollController = IOSReviewScrollController()
+    /// Observed only by the toolbar `files` menu so scrolling past file headers
+    /// never re-evaluates `ReviewScreen.body`.
+    @State private var visibleFile = IOSReviewVisibleFile()
+    /// Driving-door elements reported by visible canvas rows when enabled.
+    @State private var reported = ReportedElements()
+    @State private var footHeight: CGFloat = 0
     @State private var screenWidth: CGFloat?
 
     public init(
@@ -71,20 +72,13 @@ public struct ReviewScreen: View {
     private var page: ReviewPage { session.page }
 
     public var body: some View {
-        ScrollViewReader { proxy in
-            ZStack(alignment: .bottom) {
-                Ground()
-                content
-                foot.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { drawing.foot = $0 }
-                if writing || editing != nil { sheet(proxy) }
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
-            .onChange(of: target) { _, key in
-                guard let key else { return }
-                proxy.scrollTo(key, anchor: .top)
-                target = nil
-            }
+        ZStack(alignment: .bottom) {
+            Ground()
+            content
+            foot.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footHeight = $0 }
+            if writing || editing != nil { sheet }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
         .backBar()
         .toolbar { bar }
         .confirmationDialog(
@@ -147,7 +141,7 @@ public struct ReviewScreen: View {
     /// −4". A tap goes back to the top, as tapping a bar does.
     private var title: some View {
         Button {
-            target = Self.top
+            scrollController.scrollToTop()
         } label: {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Review")
@@ -186,21 +180,11 @@ public struct ReviewScreen: View {
     /// Every file, to jump to one: its name and what it changed, the one
     /// being read ticked.
     private var files: some View {
-        let heads = fileHeads
-        let reading = heads.first { visible.contains($0.path) }?.path
-        return MenuButton(
-            name: String(localized: "Files"), identifier: "review.files",
-            items: heads.map { head in
-                MenuItem(
-                    title: head.path, subtitle: ReviewWords.fileSummary(head),
-                    chosen: head.path == reading
-                ) { target = "f/\(head.path)" }
-            }
-        ) {
-            Icon(.list, size: 22)
-                .foregroundStyle(design.ink.color)
-                .frame(width: 36, height: 36)
-        }
+        ReviewFilesMenu(
+            heads: fileHeads,
+            visibleFile: visibleFile,
+            design: design,
+            jump: { path in scrollController.scrollToFile(path: path) })
     }
 
     /// Refreshing, and the two that delete, each asked first.
@@ -229,7 +213,20 @@ public struct ReviewScreen: View {
     }
 
     private var fileHeads: [ReviewFileHead] {
-        page.rows.compactMap { if case .file(let head) = $0.of { head } else { nil } }
+        session.fileSections.map(\.head)
+    }
+
+    private var hasAbove: Bool {
+        (page.header?.views.count ?? 0) > 1 || !page.banners.isEmpty || page.empty != nil
+    }
+
+    private var aboveSignature: UInt64 {
+        var hasher = Hasher()
+        hasher.combine(page.header?.view)
+        hasher.combine(page.header?.views)
+        hasher.combine(page.banners)
+        hasher.combine(page.empty)
+        return UInt64(bitPattern: Int64(hasher.finalize()))
     }
 
     // MARK: - The page
@@ -241,39 +238,31 @@ public struct ReviewScreen: View {
         if page.header == nil && page.banners.isEmpty {
             PagePlaceholder(.waiting(ChatWords.reviewOpening), identifier: "review")
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    above.id(Self.top)
-                    ForEach(ReviewSections(page.rows).all) { section in
-                        Section {
-                            ForEach(section.rows, id: \.self) { index in row(index) }
-                        } header: {
-                            if let head = section.head { fileHead(head) }
-                        }
-                    }
-                }
-                .padding(.bottom, 120)
-                .coordinateSpace(.named(Self.space))
-                .onPreferenceChange(RowFrames.self) { drawing.frames = $0 }
-                .gesture(DiffSelection(
-                    hold: Self.hold, space: Self.space,
-                    began: { drawing.end(); press($0) }, moved: press, ended: drawing.end))
-            }
-            .scrollPosition($position)
-            // A file's name stays pinned under the bar while its lines pass;
-            // with the bar's soft edge the lines showed through around the
-            // bar's glass, and the name read as floating over them. A hard
-            // edge closes the bar's band, the system's way for a list with
-            // pinned headers.
-            .scrollEdgeEffectStyle(.hard, for: .top)
-            .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, geometry in
-                drawing.scroll = geometry
-            }
-            .sensoryFeedback(.selection, trigger: started)
-            .scrollDismissesKeyboard(.interactively)
-            // Pulling down is Refresh: a new snapshot even with drafts
-            // waiting, which a plain open would leave on theirs.
-            .refreshable { _ = await session.refresh()?.value }
+            let theme = IOSFeedTheme.of(design: design, dynamicTypeSize: dynamicTypeSize)
+            let env = ReviewHostEnvironment(
+                design: design,
+                dynamicTypeSize: dynamicTypeSize,
+                reportsElements: reportsElements,
+                reportedPrefix: reportedPrefix,
+                reportsGeometry: reportsGeometry)
+            IOSReviewScrollHost(
+                session: session,
+                theme: theme,
+                env: env,
+                hasAbove: hasAbove,
+                aboveSignature: aboveSignature,
+                footHeight: footHeight,
+                controller: scrollController,
+                visibleFile: visibleFile,
+                reported: reported,
+                onTapLine: { tap($0) },
+                onCommentOnFile: { commentOnFile($0) },
+                onEditComment: { comment in
+                    note = comment.text
+                    editing = comment
+                },
+                buildAbove: { AnyView(above) })
+                .preference(key: IdentifiedElements.self, value: reported.elements)
         }
     }
 
@@ -325,38 +314,7 @@ public struct ReviewScreen: View {
         .identified("review.empty", label: ChatWords.reviewEmpty(empty), value: empty.rawValue)
     }
 
-    // MARK: - Rows
-
-    private func fileHead(_ index: Int) -> some View {
-        let row = page.rows[index]
-        guard case .file(let head) = row.of else { return AnyView(EmptyView()) }
-        let selected = session.isSelected(index)
-        return AnyView(
-            ReviewFileHeadRow(
-                head: head, selected: selected, marksSince: page.header?.view == .all
-            ) {
-                session.toggleFile(head.path)
-            }
-            .id(row.key)
-            .contextMenu {
-                Button { commentOnFile(index) } label: {
-                    Label(String(localized: "Comment on the File"), icon: .messageSquareText)
-                }
-                Button { session.toggleFile(head.path) } label: {
-                    Label(head.folded ? String(localized: "Open") : String(localized: "Fold"),
-                          icon: head.folded ? .chevronDown : .chevronRight)
-                }
-            }
-            .accessibilityAction(named: Text("Comment on the File")) { commentOnFile(index) }
-            .identified(
-                "review.file", label: head.path,
-                value: [head.folded ? "folded" : "open", selected ? "selected" : nil]
-                    .compactMap { $0 }.joined(separator: " "))
-            .onScrollVisibilityChange(threshold: 0.01) { shown in
-                if shown { visible.insert(head.path) } else { visible.remove(head.path) }
-            }
-        )
-    }
+    // MARK: - Selection & Comment Actions
 
     /// A file's head held for a comment: the selection is the head alone,
     /// which the page reads as the whole file.
@@ -364,58 +322,6 @@ public struct ReviewScreen: View {
         session.select(index)
         note = ""
         writing = true
-    }
-
-    @ViewBuilder
-    private func row(_ index: Int) -> some View {
-        let row = page.rows[index]
-        switch row.of {
-        case .file:
-            EmptyView()
-        case .comment(let comment):
-            Button {
-                if comment.folded {
-                    session.toggleComment(comment.id)
-                } else {
-                    note = comment.text
-                    editing = comment
-                }
-            } label: {
-                ReviewCommentCard(comment: comment)
-            }
-            .buttonStyle(.amuxPush)
-            .id(row.key)
-            .accessibilityHint(comment.folded ? "Opens the comment" : "Edits the comment")
-            .identified("review.comment", label: comment.text, value: ReviewWords.commentValue(comment))
-        case .hunk(let hunk):
-            ReviewHunkBand(hunk: hunk).id(row.key)
-        case .line(let line):
-            let selected = session.isSelected(index)
-            ReviewCodeLineRow(line: line, selected: selected)
-                .background(GeometryReader { geometry in
-                    Color.clear.preference(
-                        key: RowFrames.self, value: [index: geometry.frame(in: .named(Self.space))])
-                })
-                .id(row.key)
-                .onTapGesture { tap(index) }
-                .accessibilityAction(named: Text("Select line")) { tap(index) }
-                // One identifier per line, its row's key, so each line can be
-                // reached on its own, as VoiceOver reaches it.
-                .identified(
-                    "review.line.\(row.key)", label: line.text,
-                    value: [line.commented ? "commented" : nil, selected ? "selected" : nil]
-                        .compactMap { $0 }.joined(separator: " "))
-        case .gap(let gap):
-            ReviewGapRow(gap: gap) { session.moreContext($0) }.id(row.key)
-        case .loading:
-            ReviewNote(text: String(localized: "Loading…"), loading: true)
-                .id(row.key)
-                .identified("review.loading", label: String(localized: "Loading…"))
-        case .noLines(_, let why):
-            ReviewNote(text: ChatWords.reviewNoLines(why))
-                .id(row.key)
-                .identified("review.noLines", label: ChatWords.reviewNoLines(why))
-        }
     }
 
     /// A tap on a line: it stretches a selection begun in its file to it,
@@ -433,14 +339,27 @@ public struct ReviewScreen: View {
         }
     }
 
-    /// The two rows are under one file's head.
+    /// The two rows are under one file's head, checked in O(log F).
     private func sameFile(_ one: Int, _ other: Int) -> Bool {
-        let head = { (index: Int) -> Int? in
-            page.rows[...min(index, page.rows.count - 1)].lastIndex {
-                if case .file = $0.of { true } else { false }
+        let sections = session.fileSections
+        func sectionOf(_ index: Int) -> Int? {
+            var lo = 0
+            var hi = sections.count - 1
+            while lo <= hi {
+                let mid = (lo + hi) >> 1
+                let sec = sections[mid]
+                if index < sec.rowOffset {
+                    hi = mid - 1
+                } else if index >= sec.rowOffset + sec.rows.count {
+                    lo = mid + 1
+                } else {
+                    return mid
+                }
             }
+            return nil
         }
-        return head(one) == head(other)
+        guard let a = sectionOf(one), let b = sectionOf(other) else { return false }
+        return a == b
     }
 
     /// How long a line is held before the finger draws a selection from
@@ -449,77 +368,6 @@ public struct ReviewScreen: View {
     /// held at its top or bottom edge. A swipe moves before the hold is up,
     /// so it scrolls.
     static let hold: Double = 0.3
-
-    /// The held finger at a place in the list.
-    private func press(_ point: CGPoint) {
-        guard let scroll = drawing.scroll else { return }
-        drawing.finger = point.y - scroll.contentOffset.y
-        reach(point.y)
-        if drawing.running == nil, edgeSpeed() != 0 { run() }
-    }
-
-    private func start(_ index: Int) {
-        drawing.file = SelectionDrag.file(of: index, in: page.rows)
-        drawing.reached = index
-        session.select(index)
-        started += 1
-    }
-
-    /// The finger at a height in the list: the line under it starts the
-    /// selection, or stretches it within the file it began in.
-    private func reach(_ y: CGFloat) {
-        if let file = drawing.file {
-            guard let index = SelectionDrag.line(at: y, in: drawing.frames, within: file),
-                  index != drawing.reached
-            else { return }
-            drawing.reached = index
-            session.extend(to: index)
-        } else {
-            guard let index = SelectionDrag.line(at: y, in: drawing.frames, within: nil) else { return }
-            start(index)
-        }
-    }
-
-    /// How fast the list runs under the finger, from where it is between
-    /// the bar and the page's foot.
-    private func edgeSpeed() -> CGFloat {
-        guard let finger = drawing.finger, let scroll = drawing.scroll, drawing.file != nil else { return 0 }
-        return SelectionDrag.speed(
-            at: finger, top: scroll.contentInsets.top,
-            bottom: scroll.containerSize.height - scroll.contentInsets.bottom - drawing.foot)
-    }
-
-    /// Runs the list under a finger held at an edge, a frame at a time,
-    /// stretching the selection to the line that comes under it, until the
-    /// finger leaves the edge, the list ends or the finger lifts.
-    private func run() {
-        drawing.running = Task { @MainActor in
-            // The offset is kept here rather than read back: the list
-            // reports where it went a frame later than it is told.
-            var at = drawing.scroll?.contentOffset.y ?? 0
-            var last = ContinuousClock.now
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(16))
-                let speed = edgeSpeed()
-                guard speed != 0, let finger = drawing.finger, let scroll = drawing.scroll else { break }
-                let now = ContinuousClock.now
-                let elapsed = (now - last).components
-                last = now
-                let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) * 1e-18
-                let lowest = -scroll.contentInsets.top
-                let highest = max(
-                    lowest, scroll.contentSize.height - scroll.containerSize.height + scroll.contentInsets.bottom)
-                let offset = min(highest, max(lowest, at + speed * seconds))
-                guard offset != at else { break }
-                at = offset
-                // The list is asked for a place measured from the top of
-                // what it shows under the bar, not for its offset.
-                position.scrollTo(y: offset + scroll.contentInsets.top)
-                reach(finger + offset)
-            }
-            drawing.running = nil
-        }
-    }
 
     // MARK: - The foot
 
@@ -602,7 +450,7 @@ public struct ReviewScreen: View {
 
     // MARK: - Writing a comment
 
-    private func sheet(_ proxy: ScrollViewProxy) -> some View {
+    private var sheet: some View {
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.25)
                 .ignoresSafeArea()
@@ -636,7 +484,7 @@ public struct ReviewScreen: View {
             // The lines being written about stay in sight above the sheet.
             let key = editing.map { "c/" + ReviewWords.hex($0.id) }
                 ?? session.selected.flatMap { page.rows.indices.contains($0.upperBound) ? page.rows[$0.upperBound].key : nil }
-            if let key { proxy.scrollTo(key, anchor: .init(x: 0.5, y: 0.3)) }
+            if let key { scrollController.scrollToRow(key: key, anchorFraction: 0.3) }
         }
     }
 
@@ -644,6 +492,32 @@ public struct ReviewScreen: View {
         note = ""
         writing = false
         editing = nil
+    }
+}
+
+/// Isolated toolbar file-picker menu that observes `visibleFile.path` so
+/// scrolling past file heads never re-evaluates `ReviewScreen.body`.
+private struct ReviewFilesMenu: View {
+    let heads: [ReviewFileHead]
+    let visibleFile: IOSReviewVisibleFile
+    let design: Design
+    let jump: (String) -> Void
+
+    var body: some View {
+        let reading = visibleFile.path ?? heads.first?.path
+        MenuButton(
+            name: String(localized: "Files"), identifier: "review.files",
+            items: heads.map { head in
+                MenuItem(
+                    title: head.path, subtitle: ReviewWords.fileSummary(head),
+                    chosen: head.path == reading
+                ) { jump(head.path) }
+            }
+        ) {
+            Icon(.list, size: 22)
+                .foregroundStyle(design.ink.color)
+                .frame(width: 36, height: 36)
+        }
     }
 }
 
@@ -679,43 +553,6 @@ struct ReviewSections {
         }
         close()
         all = groups
-    }
-}
-
-/// The frame each drawn line has in the list, by row index. Only drawn lines
-/// report, which are the only ones a finger is on.
-private struct RowFrames: PreferenceKey {
-    static let defaultValue: [Int: CGRect] = [:]
-    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
-        value.merge(nextValue()) { $1 }
-    }
-}
-
-/// What a finger drawing a selection needs on every movement and every
-/// scrolled frame. Held by reference and not observed, so neither redraws
-/// the page.
-@MainActor
-final class Drawing {
-    /// Each drawn line's frame in the list, by row index.
-    var frames: [Int: CGRect] = [:]
-    var scroll: ScrollGeometry?
-    /// The height of the page's foot over the bottom of the list.
-    var foot: CGFloat = 0
-    /// The finger's height in the list's visible frame, while it draws.
-    var finger: CGFloat?
-    /// The rows of the file the selection began in.
-    var file: Range<Int>?
-    /// The line the selection reaches now.
-    var reached: Int?
-    /// The list running under a finger held at an edge.
-    var running: Task<Void, Never>?
-
-    func end() {
-        running?.cancel()
-        running = nil
-        finger = nil
-        file = nil
-        reached = nil
     }
 }
 

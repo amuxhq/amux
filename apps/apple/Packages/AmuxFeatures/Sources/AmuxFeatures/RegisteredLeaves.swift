@@ -94,4 +94,14 @@ public enum RegisteredLeaves: String, CaseIterable, Sendable {
     /// one grid of cells, and draws a screen that changes many times a
     /// second. SwiftUI takes text only through a text field.
     case terminalGridView
+    /// Built, and measured by `AmuxFeaturesTests.ReviewPerfTests` on a 120-file,
+    /// 18,635-row diff in the iOS Simulator: SwiftUI `ScrollView` + `LazyVStack`
+    /// + per-line `GeometryReader` preferences dropped 40/40 frames on smooth
+    /// scroll (1,443 ms total work, 6 hitches), froze 562 ms median (930 ms max)
+    /// on large jumps, and stalled 114 ms (533 ms max) on file folds. The leaf
+    /// is a virtualized `UIScrollView` with an O(log F) per-file layout index
+    /// and a viewport-sized 8-bit CoreText canvas, cutting smooth scroll to
+    /// 1/40 frames over 16.7 ms (248 ms total, 0 hitches), large jumps to
+    /// 8.4 ms (66.9x faster), and file folds to 7.7 ms (14.8x faster).
+    case reviewScrollView
 }

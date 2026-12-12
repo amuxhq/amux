@@ -79,8 +79,14 @@ class ReviewSession(
     private var from: String? = null
     private var to: String? = null
 
-    /** Each row's index in the page, by key. */
+    /** Each row's index in the page, by key; populated lazily only while a selection is active. */
     private var places: Map<String, Int> = emptyMap()
+    private var placesValid = false
+
+    /** Per-file row ranges for O(F) incremental patch splicing. */
+    private data class SectionSpan(val path: String, var start: Int, var count: Int)
+    private var sectionSpans: MutableList<SectionSpan> = mutableListOf()
+    private var sectionIndexByPath: HashMap<String, Int> = HashMap()
 
     /**
      * The files asked for, each as the comparison (the commits and view) and
@@ -91,12 +97,15 @@ class ReviewSession(
      */
     private val asked = mutableSetOf<Asked>()
 
+    /** Most recent active fetch order so we never churn streams already delivering visible files next. */
+    private var activeFetchOrder: List<String> = emptyList()
+
     /** The newest act, so a test can wait for its answer rather than guess how long the host takes. */
     internal var latest: Job? = null
         private set
 
     init {
-        placeRows()
+        rebuildSectionSpans()
     }
 
     private inline fun update(change: (ReviewSessionState) -> ReviewSessionState) {
@@ -113,7 +122,9 @@ class ReviewSession(
     internal fun apply(page: ReviewPage) {
         val unreachable = ReviewBanner.Unreachable in this.page.banners
         update { it.copy(page = page) }
-        placeRows()
+        rebuildSectionSpans()
+        placesValid = false
+        activeFetchOrder = emptyList()
         // The host answers again: what failed to come from it is asked for
         // once more.
         if (unreachable && ReviewBanner.Unreachable !in page.banners) asked.clear()
@@ -126,28 +137,30 @@ class ReviewSession(
         val currentRows = this.page.rows
         val nextRows = if (patch.files.isEmpty()) {
             currentRows
-        } else {
-            val byPath = HashMap<String, List<ReviewRow>>(patch.files.size)
-            for (file in patch.files) byPath[file.path] = file.rows
-            val rebuilt = ArrayList<ReviewRow>(currentRows.size)
-            var i = 0
-            while (i < currentRows.size) {
-                val of = currentRows[i].of
-                if (of is ReviewRowOf.File) {
-                    val path = of.v1.path
-                    var end = i + 1
-                    while (end < currentRows.size && currentRows[end].of !is ReviewRowOf.File) {
-                        end += 1
-                    }
-                    val replacement = byPath[path]
-                    if (replacement != null) {
-                        rebuilt.addAll(replacement)
-                    } else {
-                        val delta = rebuilt.size - i
-                        val head = of.v1
-                        if (delta != 0 && head.outline.isNotEmpty()) {
-                            val shiftedHead = head.copy(
-                                outline = head.outline.map { entry ->
+        } else if (patch.files.size == 1 && sectionSpans.isNotEmpty()) {
+            val file = patch.files[0]
+            val secIdx = sectionIndexByPath[file.path]
+            if (secIdx != null) {
+                val span = sectionSpans[secIdx]
+                val oldStart = span.start
+                val oldEnd = oldStart + span.count
+                val delta = file.rows.size - span.count
+                val rebuilt = ArrayList<ReviewRow>(currentRows.size + delta)
+                rebuilt.addAll(currentRows.subList(0, oldStart))
+                rebuilt.addAll(file.rows)
+                if (delta == 0) {
+                    rebuilt.addAll(currentRows.subList(oldEnd, currentRows.size))
+                } else {
+                    span.count = file.rows.size
+                    var prevEnd = oldEnd
+                    for (idx in (secIdx + 1) until sectionSpans.size) {
+                        val s = sectionSpans[idx]
+                        val headRow = currentRows[s.start]
+                        val of = headRow.of
+                        if (of is ReviewRowOf.File && of.v1.outline.isNotEmpty()) {
+                            if (s.start > prevEnd) rebuilt.addAll(currentRows.subList(prevEnd, s.start))
+                            val shiftedHead = of.v1.copy(
+                                outline = of.v1.outline.map { entry ->
                                     val row = entry.row
                                     if (row == null) entry
                                     else {
@@ -156,19 +169,21 @@ class ReviewSession(
                                     }
                                 },
                             )
-                            rebuilt.add(currentRows[i].copy(of = ReviewRowOf.File(shiftedHead)))
-                            for (j in (i + 1) until end) rebuilt.add(currentRows[j])
-                        } else {
-                            for (j in i until end) rebuilt.add(currentRows[j])
+                            rebuilt.add(headRow.copy(of = ReviewRowOf.File(shiftedHead)))
+                            prevEnd = s.start + 1
                         }
+                        s.start += delta
                     }
-                    i = end
-                } else {
-                    rebuilt.add(currentRows[i])
-                    i += 1
+                    if (prevEnd < currentRows.size) {
+                        rebuilt.addAll(currentRows.subList(prevEnd, currentRows.size))
+                    }
                 }
+                rebuilt
+            } else {
+                spliceMultiFile(currentRows, patch)
             }
-            rebuilt
+        } else {
+            spliceMultiFile(currentRows, patch)
         }
         val nextPage = ReviewPage(
             header = patch.header,
@@ -179,16 +194,98 @@ class ReviewSession(
             opening = patch.opening,
         )
         update { it.copy(page = nextPage) }
-        placeRows()
+        if (patch.files.size > 1 || (patch.files.size == 1 && sectionIndexByPath[patch.files[0].path] == null)) {
+            rebuildSectionSpans()
+        }
+        placesValid = false
+        if (nextPage.toFetch.isEmpty()) {
+            activeFetchOrder = emptyList()
+        } else if (activeFetchOrder.isNotEmpty()) {
+            val wanted = nextPage.toFetch.toHashSet()
+            activeFetchOrder = activeFetchOrder.filter { it in wanted }
+        }
         if (unreachable && ReviewBanner.Unreachable !in nextPage.banners) asked.clear()
         if (from != null) resolve()
         fetchWanted()
     }
 
-    private fun placeRows() {
-        val placed = HashMap<String, Int>(page.rows.size)
-        page.rows.forEachIndexed { index, row -> placed.putIfAbsent(row.key, index) }
-        places = placed
+    private fun spliceMultiFile(currentRows: List<ReviewRow>, patch: ReviewPagePatch): List<ReviewRow> {
+        val byPath = HashMap<String, List<ReviewRow>>(patch.files.size)
+        for (file in patch.files) byPath[file.path] = file.rows
+        val rebuilt = ArrayList<ReviewRow>(currentRows.size)
+        var i = 0
+        while (i < currentRows.size) {
+            val of = currentRows[i].of
+            if (of is ReviewRowOf.File) {
+                val path = of.v1.path
+                var end = i + 1
+                while (end < currentRows.size && currentRows[end].of !is ReviewRowOf.File) {
+                    end += 1
+                }
+                val replacement = byPath[path]
+                if (replacement != null) {
+                    rebuilt.addAll(replacement)
+                } else {
+                    val delta = rebuilt.size - i
+                    val head = of.v1
+                    if (delta != 0 && head.outline.isNotEmpty()) {
+                        val shiftedHead = head.copy(
+                            outline = head.outline.map { entry ->
+                                val row = entry.row
+                                if (row == null) entry
+                                else {
+                                    val shifted = row.toInt() + delta
+                                    entry.copy(row = if (shifted >= 0) shifted.toUInt() else null)
+                                }
+                            },
+                        )
+                        rebuilt.add(currentRows[i].copy(of = ReviewRowOf.File(shiftedHead)))
+                        for (j in (i + 1) until end) rebuilt.add(currentRows[j])
+                    } else {
+                        for (j in i until end) rebuilt.add(currentRows[j])
+                    }
+                }
+                i = end
+            } else {
+                rebuilt.add(currentRows[i])
+                i += 1
+            }
+        }
+        return rebuilt
+    }
+
+    private fun rebuildSectionSpans() {
+        val rows = page.rows
+        val spans = ArrayList<SectionSpan>(64)
+        val index = HashMap<String, Int>(64)
+        var i = 0
+        while (i < rows.size) {
+            val of = rows[i].of
+            if (of is ReviewRowOf.File) {
+                var end = i + 1
+                while (end < rows.size && rows[end].of !is ReviewRowOf.File) {
+                    end += 1
+                }
+                index[of.v1.path] = spans.size
+                spans.add(SectionSpan(path = of.v1.path, start = i, count = end - i))
+                i = end
+            } else {
+                i += 1
+            }
+        }
+        sectionSpans = spans
+        sectionIndexByPath = index
+    }
+
+    private fun ensurePlaces(): Map<String, Int> {
+        if (!placesValid) {
+            val rows = page.rows
+            val placed = HashMap<String, Int>(rows.size)
+            rows.forEachIndexed { index, row -> placed.putIfAbsent(row.key, index) }
+            places = placed
+            placesValid = true
+        }
+        return places
     }
 
     // --- Opening -----------------------------------------------------------
@@ -224,6 +321,9 @@ class ReviewSession(
             .filter { it !in asked }
         if (keys.isEmpty()) return
         asked += keys
+        if (activeFetchOrder.isEmpty()) {
+            activeFetchOrder = page.toFetch
+        }
         latest = scope.launch {
             when (val outcome = source.reviewFiles(keys.map { it.path })) {
                 // Fetched for whichever view the runtime showed when they
@@ -247,6 +347,31 @@ class ReviewSession(
         val view: ReviewView,
         val path: String,
     )
+
+    /**
+     * Reorders pending unfetched files so files currently visible (or just
+     * jumped to) stream before files scrolled past. No-op when the active
+     * fetch order already has these files at the front.
+     */
+    fun prioritize(visiblePaths: List<String>) {
+        if (closed || visiblePaths.isEmpty() || page.toFetch.isEmpty()) return
+        val wanted = page.toFetch.toHashSet()
+        val front = ArrayList<String>(visiblePaths.size)
+        val seen = HashSet<String>(visiblePaths.size)
+        for (p in visiblePaths) {
+            if (p in wanted && seen.add(p)) front.add(p)
+        }
+        if (front.isEmpty()) return
+        val currentOrder = activeFetchOrder.ifEmpty { page.toFetch }
+        if (currentOrder.size >= front.size && currentOrder.subList(0, front.size) == front) return
+        val ordered = ArrayList<String>(page.toFetch.size)
+        ordered.addAll(front)
+        for (p in page.toFetch) {
+            if (p !in seen) ordered.add(p)
+        }
+        activeFetchOrder = ordered
+        source.prioritizeReviewFiles(ordered)
+    }
 
     /** Loads the lines one of a gap's asks names; the gap says it is loading until they arrive. */
     fun moreContext(ask: ReviewContextAsk): Job? = act(changing = false) { it.reviewContext(ask) }
@@ -296,8 +421,9 @@ class ReviewSession(
      * the runtime says they are; a row that left the page ends it.
      */
     private fun resolve() {
-        val first = from?.let(places::get)
-        val last = to?.let(places::get)
+        val map = ensurePlaces()
+        val first = from?.let(map::get)
+        val last = to?.let(map::get)
         if (first == null || last == null) {
             clearSelection()
             return

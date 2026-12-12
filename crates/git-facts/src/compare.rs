@@ -105,7 +105,7 @@ pub async fn base_for_review(
             commit: began(),
         });
     };
-    let (mut used, checked_out) = branch_base_with_head(cwd, branch, None)
+    let (mut used, checked_out) = branch_base_with_head(cwd, branch)
         .await?
         .ok_or_else(|| GitError::NoForkPoint(branch.clone()))?;
     // `branch_base` runs from HEAD exactly when the base branch itself is

@@ -145,15 +145,14 @@ struct ReviewLayoutIndex {
         return anyChanged
     }
 
-    /// Updates cached width; invalidates variable-height measurements when width changes.
+    /// Updates cached width while retaining measured comment heights as initial
+    /// estimates so cards whose height does not change across a resize never
+    /// clip back to `defaultCommentHeight`.
     mutating func setWidth(_ width: CGFloat) -> Bool {
         let rounded = width.rounded()
         guard rounded > 0, rounded != lastWidth else { return false }
         lastWidth = rounded
-        guard !measuredHeights.isEmpty else { return false }
-        measuredHeights.removeAll(keepingCapacity: true)
-        rebuildAllOffsets()
-        return true
+        return false
     }
 
     /// Records an exact measured height for a variable-height row (e.g. a comment card).
@@ -588,6 +587,12 @@ private struct ResolvedReviewColors {
     let removedNS: NSColor
     let addedWash: CGColor
     let removedWash: CGColor
+    let contextHover: CGColor
+    let addedHover: CGColor
+    let removedHover: CGColor
+    let contextSelected: CGColor
+    let addedSelected: CGColor
+    let removedSelected: CGColor
     let addedMark: CGColor
     let removedMark: CGColor
     let syntaxNS: [TokenKind: NSColor]
@@ -595,11 +600,29 @@ private struct ResolvedReviewColors {
     let hunkEllipsisLine: CTLine
     let metaEllipsisLine: CTLine
 
+    /// Composites a translucent foreground over an opaque sRGB base into a
+    /// fully opaque `CGColor` so CoreGraphics fills hit fast opaque blits
+    /// instead of floating-point alpha-compositing across wide panes.
+    private static func blendOpaque(over base: NSColor, foreground: NSColor, alphaOverride: CGFloat? = nil) -> NSColor {
+        guard let b = base.usingColorSpace(.sRGB), let f = foreground.usingColorSpace(.sRGB) else {
+            return base
+        }
+        let a = max(0, min(1, alphaOverride ?? f.alphaComponent))
+        let inv = 1 - a
+        return NSColor(
+            srgbRed: f.redComponent * a + b.redComponent * inv,
+            green: f.greenComponent * a + b.greenComponent * inv,
+            blue: f.blueComponent * a + b.blueComponent * inv,
+            alpha: 1)
+    }
+
     init(isDark: Bool) {
         self.isDark = isDark
-        self.content = Palette.nsContent.cgColor
-        self.line = Palette.nsLine.cgColor
-        self.hover = Palette.nsHover.cgColor
+        let baseNS = Palette.nsContent.usingColorSpace(.sRGB) ?? Palette.nsContent
+        self.content = baseNS.cgColor
+        self.line = Self.blendOpaque(over: baseNS, foreground: Palette.nsLine).cgColor
+        let hoverNS = Self.blendOpaque(over: baseNS, foreground: Palette.nsHover)
+        self.hover = hoverNS.cgColor
         self.selected = Palette.nsAccent.withAlphaComponent(0.14).cgColor
         self.textNS = NSColor(cgColor: Palette.nsText.cgColor) ?? Palette.nsText
         self.text = textNS.cgColor
@@ -612,10 +635,19 @@ private struct ResolvedReviewColors {
         self.added = addedNS.cgColor
         self.removedNS = NSColor(cgColor: Palette.nsRemoved.cgColor) ?? Palette.nsRemoved
         self.removed = removedNS.cgColor
-        self.addedWash = Palette.nsAdded.withAlphaComponent(PatchText.wash).cgColor
-        self.removedWash = Palette.nsRemoved.withAlphaComponent(PatchText.wash).cgColor
-        self.addedMark = Palette.nsAdded.withAlphaComponent(0.26).cgColor
-        self.removedMark = Palette.nsRemoved.withAlphaComponent(0.26).cgColor
+
+        let addedWashNS = Self.blendOpaque(over: baseNS, foreground: Palette.nsAdded, alphaOverride: PatchText.wash)
+        let removedWashNS = Self.blendOpaque(over: baseNS, foreground: Palette.nsRemoved, alphaOverride: PatchText.wash)
+        self.addedWash = addedWashNS.cgColor
+        self.removedWash = removedWashNS.cgColor
+        self.contextHover = hoverNS.cgColor
+        self.addedHover = Self.blendOpaque(over: addedWashNS, foreground: Palette.nsHover).cgColor
+        self.removedHover = Self.blendOpaque(over: removedWashNS, foreground: Palette.nsHover).cgColor
+        self.contextSelected = Self.blendOpaque(over: baseNS, foreground: Palette.nsAccent, alphaOverride: 0.14).cgColor
+        self.addedSelected = Self.blendOpaque(over: addedWashNS, foreground: Palette.nsAccent, alphaOverride: 0.14).cgColor
+        self.removedSelected = Self.blendOpaque(over: removedWashNS, foreground: Palette.nsAccent, alphaOverride: 0.14).cgColor
+        self.addedMark = Self.blendOpaque(over: addedWashNS, foreground: Palette.nsAdded, alphaOverride: 0.26).cgColor
+        self.removedMark = Self.blendOpaque(over: removedWashNS, foreground: Palette.nsRemoved, alphaOverride: 0.26).cgColor
 
         var map: [TokenKind: NSColor] = [:]
         for kind in [
@@ -1088,6 +1120,14 @@ private final class ReviewStickyHeaderView: NSView {
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        wantsLayer = true
+        layer?.isOpaque = true
+        layer?.contentsFormat = .RGBA8Uint
+    }
 
     func configure(
         file: ReviewFileHead, rowIndex: Int, rowKey: String, view: ReviewView?, rounds: UInt32, selected: Bool
@@ -1153,6 +1193,7 @@ private final class ReviewLoadingCell: NSView {
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -1187,18 +1228,118 @@ private final class ReviewLoadingCell: NSView {
     }
 }
 
-// MARK: - Single-Canvas Document View
+// MARK: - Viewport-Sized 8-Bit CoreText Canvas & Document Container
 
-/// Single flipped canvas inside `ReviewFeedView` that draws every visible code
-/// line, hunk band, inline file header, and no-lines row directly into its
-/// `CGContext` for `dirtyRect` only — zero per-line `NSView`s, zero subview
-/// churn during scrolling/scrubbing.
+/// Single viewport-sized `CALayer`-backed canvas pinned to the visible rect of
+/// `ReviewFeedView`.
+///
+/// Using a plain 8-bit `RGBA8Uint` opaque `CALayer` sized to the visible
+/// viewport (rather than letting AppKit tile a 350,000+ pt `NSViewBackingLayer`)
+/// avoids `CGDisplayList` tiling replay, `ARGB16F` extended-range promotion,
+/// and multi-screen `preparedContentRect` overdraw during wide-pane scrolling,
+/// scrubbing, and file jumps.
+private final class ReviewCanvasLayer: CALayer {
+    nonisolated(unsafe) weak var owner: ReviewCanvasView?
+
+    override func draw(in ctx: CGContext) {
+        nonisolated(unsafe) let unsafeOwner = owner
+        nonisolated(unsafe) let unsafeCtx = ctx
+        MainActor.assumeIsolated {
+            unsafeOwner?.drawLayer(in: unsafeCtx)
+        }
+    }
+}
+
+@MainActor
+private final class ReviewCanvasView: NSView {
+    var onDraw: ((CGContext, NSRect, Bool) -> Void)?
+
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    override func makeBackingLayer() -> CALayer {
+        let layer = ReviewCanvasLayer()
+        layer.owner = self
+        layer.isOpaque = true
+        layer.contentsFormat = .RGBA8Uint
+        layer.isGeometryFlipped = true
+        layer.needsDisplayOnBoundsChange = false
+        layer.actions = [
+            "position": NSNull(),
+            "bounds": NSNull(),
+            "contents": NSNull(),
+            "frame": NSNull(),
+        ]
+        return layer
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        syncBackingScale()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        syncBackingScale()
+        layer?.setNeedsDisplay()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        layer?.setNeedsDisplay()
+    }
+
+    private func syncBackingScale() {
+        guard let layer else { return }
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+        if layer.contentsScale != scale {
+            layer.contentsScale = scale
+        }
+        layer.isOpaque = true
+        layer.contentsFormat = .RGBA8Uint
+    }
+
+    func drawLayer(in ctx: CGContext) {
+        let localClip = ctx.boundingBoxOfClipPath
+        guard !localClip.isEmpty else { return }
+        let originY = frame.minY
+        let dirtyInDoc = CGRect(
+            x: localClip.minX,
+            y: localClip.minY + originY,
+            width: localClip.width,
+            height: localClip.height)
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            ctx.saveGState()
+            ctx.translateBy(x: 0, y: -originY)
+            onDraw?(ctx, dirtyInDoc, isDark)
+            ctx.restoreGState()
+        }
+    }
+}
+
+/// Lightweight full-height flipped document container inside `ReviewFeedView`.
+/// Does not draw itself (zero tiled backing store for 350,000+ pt diffs);
+/// owns the viewport-sized `canvas`, rare hosted views, sticky header container,
+/// and pointer/context-menu hit testing in document coordinates.
 @MainActor
 private final class ReviewDocumentView: NSView {
+    let canvas = ReviewCanvasView(frame: .zero)
     let hostedContainer = FlippedContainerView()
     let stickyContainer = FlippedContainerView()
 
-    var onDraw: ((CGContext, NSRect, Bool) -> Void)?
     var onMouseMovedY: ((CGFloat) -> Void)?
     var onMouseExited: (() -> Void)?
     var onMouseDown: ((CGFloat, NSEvent.ModifierFlags) -> Void)?
@@ -1210,9 +1351,11 @@ private final class ReviewDocumentView: NSView {
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        addSubview(canvas)
         addSubview(hostedContainer)
         addSubview(stickyContainer)
     }
@@ -1224,14 +1367,6 @@ private final class ReviewDocumentView: NSView {
         super.layout()
         if hostedContainer.frame != bounds { hostedContainer.frame = bounds }
         if stickyContainer.frame != bounds { stickyContainer.frame = bounds }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            onDraw?(ctx, dirtyRect, isDark)
-        }
     }
 
     override func updateTrackingAreas() {
@@ -1349,18 +1484,20 @@ final class ReviewFeedView: NSScrollView {
 
     public init() {
         super.init(frame: .zero)
-        drawsBackground = false
+        drawsBackground = true
+        backgroundColor = Palette.nsContent
         hasVerticalScroller = true
         hasHorizontalScroller = false
         autohidesScrollers = true
         scrollerStyle = .overlay
         verticalScrollElasticity = .allowed
-        contentView.drawsBackground = false
+        contentView.drawsBackground = true
+        contentView.backgroundColor = Palette.nsContent
         contentView.postsBoundsChangedNotifications = true
         documentView = document
         document.stickyContainer.addSubview(stickyHeaderView)
 
-        document.onDraw = { [weak self] ctx, dirtyRect, isDark in
+        document.canvas.onDraw = { [weak self] ctx, dirtyRect, isDark in
             self?.drawCanvas(in: ctx, dirtyRect: dirtyRect, isDark: isDark)
         }
         document.onMouseMovedY = { [weak self] y in self?.handleHover(atY: y) }
@@ -1452,7 +1589,9 @@ final class ReviewFeedView: NSScrollView {
             _ = layoutIndex.setWidth(width)
             updateDocumentFrame()
             syncOverlayAndHostedViews()
-            document.setNeedsDisplay(contentView.bounds)
+            invalidateCanvas()
+        } else {
+            syncCanvasFrame()
         }
     }
 
@@ -1461,7 +1600,7 @@ final class ReviewFeedView: NSScrollView {
         resolvedColors = nil
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         lineCache.syncAppearance(isDark)
-        document.setNeedsDisplay(contentView.bounds)
+        invalidateCanvas()
         stickyHeaderView.needsDisplay = true
     }
 
@@ -1569,17 +1708,10 @@ final class ReviewFeedView: NSScrollView {
             }
 
             syncOverlayAndHostedViews()
-            document.setNeedsDisplay(contentView.bounds)
+            invalidateCanvas()
         } else if selectionChanged {
             invalidateSelectionDiff(old: oldSelected, new: selected)
             syncStickyHeader()
-
-        if let following {
-            let topKey = layoutIndex.topFileKey(forViewportMinY: visibleRect.minY)
-            if following.top != topKey {
-                following.top = topKey
-            }
-        }
         }
 
         if writing && !wasWriting {
@@ -1587,6 +1719,31 @@ final class ReviewFeedView: NSScrollView {
         } else if !writing && wasWriting {
             window?.makeFirstResponder(self)
         }
+    }
+
+    private func syncCanvasFrame() {
+        let visible = contentView.bounds
+        guard visible.width > 0, visible.height > 0 else { return }
+        if document.canvas.frame != visible {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            document.canvas.frame = visible
+            CATransaction.commit()
+            document.canvas.layer?.setNeedsDisplay()
+        }
+    }
+
+    private func invalidateCanvas(inDocRect docRect: NSRect? = nil) {
+        syncCanvasFrame()
+        guard let docRect else {
+            document.canvas.layer?.setNeedsDisplay()
+            return
+        }
+        let canvasFrame = document.canvas.frame
+        let clipped = docRect.intersection(canvasFrame)
+        guard !clipped.isNull, !clipped.isEmpty else { return }
+        let local = clipped.offsetBy(dx: -canvasFrame.minX, dy: -canvasFrame.minY)
+        document.canvas.layer?.setNeedsDisplay(local)
     }
 
     private func invalidateSelectionDiff(old: ClosedRange<Int>?, new: ClosedRange<Int>?) {
@@ -1598,7 +1755,7 @@ final class ReviewFeedView: NSScrollView {
             else { return }
             let rect = CGRect(x: 0, y: topFrame.minY, width: width, height: botFrame.maxY - topFrame.minY)
             let clipped = rect.intersection(vis)
-            if !clipped.isNull { document.setNeedsDisplay(clipped) }
+            if !clipped.isNull { invalidateCanvas(inDocRect: clipped) }
         }
         if let old { invalidate(old) }
         if let new { invalidate(new) }
@@ -1611,20 +1768,24 @@ final class ReviewFeedView: NSScrollView {
         if document.frame != target {
             document.frame = target
         }
+        syncCanvasFrame()
     }
 
     @objc private func clipBoundsChanged() {
         if !programmaticScroll {
             following?.moved()
         }
+        syncCanvasFrame()
         syncOverlayAndHostedViews()
     }
 
     // MARK: - Single-Canvas CoreText Drawing
 
     private func drawCanvas(in ctx: CGContext, dirtyRect: NSRect, isDark: Bool) {
-        guard let review else { return }
         let colors = self.colors(isDark: isDark)
+        ctx.setFillColor(colors.content)
+        ctx.fill(dirtyRect)
+        guard let review else { return }
         let width = document.bounds.width
         let selected = review.selected
         let hovered = hoveredGlobalRow
@@ -1671,24 +1832,29 @@ final class ReviewFeedView: NSScrollView {
         key: String, sectionRevision: UInt64, line: ReviewCodeLine, in frame: CGRect,
         selected: Bool, hovered: Bool, colors: ResolvedReviewColors, ctx: CGContext
     ) {
-        // 1. Background wash.
-        switch line.kind {
-        case .added:
-            ctx.setFillColor(colors.addedWash)
-            ctx.fill(frame)
-        case .removed:
-            ctx.setFillColor(colors.removedWash)
-            ctx.fill(frame)
-        case .context:
-            break
-        }
-
-        // 2. Selection / hover overlay.
+        // 1. Single opaque line background (combining diff wash + selection/hover).
+        let bg: CGColor?
         if selected {
-            ctx.setFillColor(colors.selected)
-            ctx.fill(frame)
+            switch line.kind {
+            case .added: bg = colors.addedSelected
+            case .removed: bg = colors.removedSelected
+            case .context: bg = colors.contextSelected
+            }
         } else if hovered {
-            ctx.setFillColor(colors.hover)
+            switch line.kind {
+            case .added: bg = colors.addedHover
+            case .removed: bg = colors.removedHover
+            case .context: bg = colors.contextHover
+            }
+        } else {
+            switch line.kind {
+            case .added: bg = colors.addedWash
+            case .removed: bg = colors.removedWash
+            case .context: bg = nil
+            }
+        }
+        if let bg {
+            ctx.setFillColor(bg)
             ctx.fill(frame)
         }
 
@@ -1996,7 +2162,7 @@ final class ReviewFeedView: NSScrollView {
         if layoutIndex.setMeasuredHeight(height, forKey: key, inSection: loc.sectionIndex) {
             updateDocumentFrame()
             syncOverlayAndHostedViews()
-            document.setNeedsDisplay(contentView.bounds)
+            invalidateCanvas()
         }
     }
 
@@ -2004,7 +2170,7 @@ final class ReviewFeedView: NSScrollView {
         if layoutIndex.setWriterHeight(height) {
             updateDocumentFrame()
             syncOverlayAndHostedViews()
-            document.setNeedsDisplay(contentView.bounds)
+            invalidateCanvas()
         }
     }
 
@@ -2012,7 +2178,7 @@ final class ReviewFeedView: NSScrollView {
         if layoutIndex.setNothingSinceHeight(height) {
             updateDocumentFrame()
             syncOverlayAndHostedViews()
-            document.setNeedsDisplay(contentView.bounds)
+            invalidateCanvas()
         }
     }
 
@@ -2083,10 +2249,10 @@ final class ReviewFeedView: NSScrollView {
         hoveredGlobalRow = next
         let width = document.bounds.width
         if let old, let rect = layoutIndex.frame(ofGlobalRow: old, width: width) {
-            document.setNeedsDisplay(rect)
+            invalidateCanvas(inDocRect: rect)
         }
         if let next, let rect = layoutIndex.frame(ofGlobalRow: next, width: width) {
-            document.setNeedsDisplay(rect)
+            invalidateCanvas(inDocRect: rect)
         }
     }
 
@@ -2094,7 +2260,7 @@ final class ReviewFeedView: NSScrollView {
         guard let old = hoveredGlobalRow else { return }
         hoveredGlobalRow = nil
         if let rect = layoutIndex.frame(ofGlobalRow: old, width: document.bounds.width) {
-            document.setNeedsDisplay(rect)
+            invalidateCanvas(inDocRect: rect)
         }
     }
 
@@ -2202,7 +2368,7 @@ final class ReviewFeedView: NSScrollView {
                 self.scrollTo(y: nextY)
                 self.reachLine(atY: nextY + pointer, inSection: secIdx)
             }
-            self?.edgeScrollTask = nil
+            if !Task.isCancelled { self?.edgeScrollTask = nil }
         }
     }
 

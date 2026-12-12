@@ -84,7 +84,7 @@ final class ReviewPerf: XCTestCase {
         }
         model.setup?.close()
 
-        let stage = Stage(AppWindow(model: model), size: CGSize(width: 1280, height: 860))
+        let stage = Stage(AppWindow(model: model), size: CGSize(width: 1440, height: 860))
         defer { stage.close() }
         stage.window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
         stage.window.appearance = NSAppearance(named: .aqua)
@@ -119,6 +119,12 @@ final class ReviewPerf: XCTestCase {
             try await measureOpen(name: "open review (warm)", model: model, meter: meter, recordStats: false)
         }
 
+        // Expand the Review pane to full width so the file selector column is
+        // visible beside the diff (the normal wide-review layout).
+        model.place.toolsWide = true
+        try await Task.sleep(for: .milliseconds(350))
+        try await quiet(meter)
+
         // Locate the Review pane's NSScrollView (not the chat feed).
         let reviewScroll = try XCTUnwrap(
             Self.findReviewScrollView(in: stage.window, excluding: model.feed),
@@ -140,7 +146,17 @@ final class ReviewPerf: XCTestCase {
         // 5. Big instant scrollbar jumps (0% -> 50% -> 95% -> 10% -> 75%).
         try await measureJumps(reviewScroll, meter: meter)
 
-        // 6. Folding and unfolding a file with the full diff loaded.
+        // 6. Clicking files in the file selector sidebar (verifying instant jumps).
+        if let fileListScroll = Self.findFileListScrollView(
+            in: stage.window, excluding: [model.feed, reviewScroll].compactMap { $0 }
+        ) {
+            try await measureFileSelectorJumps(
+                window: stage.window, reviewScroll: reviewScroll, fileListScroll: fileListScroll, meter: meter)
+        } else {
+            XCTFail("could not find the review file selector's NSScrollView")
+        }
+
+        // 7. Folding and unfolding a file with the full diff loaded.
         if let firstPath {
             try await measureToggleFold(firstPath, model: model, meter: meter, repeats: 5)
         }
@@ -284,6 +300,66 @@ final class ReviewPerf: XCTestCase {
         }
     }
 
+    private func measureFileSelectorJumps(
+        window: NSWindow, reviewScroll: NSScrollView, fileListScroll: NSScrollView, meter: MainThreadMeter
+    ) async throws {
+        Self.scrollTo(reviewScroll, fraction: 0)
+        try await quiet(meter)
+        // Pick 5 distant regions across the 120-file selector column.
+        let targets: [CGFloat] = [0.50, 0.90, 0.15, 0.72, 0.0]
+        var jumps = 0
+        for target in targets {
+            Self.scrollTo(fileListScroll, fraction: target)
+            try await Task.sleep(for: .milliseconds(60))
+            try await quiet(meter)
+
+            let rectInWindow = fileListScroll.convert(fileListScroll.bounds, to: nil)
+            let clickX = rectInWindow.midX
+            let beforeY = reviewScroll.documentVisibleRect.minY
+
+            // Try offsets near midY (if a folder heading sits right at midY, step by 14 pt).
+            var jumped = false
+            for dy in [CGFloat(0), -14, 14, -28, 28] {
+                let clickPt = NSPoint(x: clickX, y: rectInWindow.midY + dy)
+                let moved = FirstFrame { abs(reviewScroll.documentVisibleRect.minY - beforeY) > 500 }
+                meter.start()
+                let began = MainThreadMeter.now
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    if let event = NSEvent.mouseEvent(
+                        with: type, location: clickPt, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil,
+                        eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+                    {
+                        window.sendEvent(event)
+                    }
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                try await Task.sleep(for: .milliseconds(60))
+                if moved.at != nil {
+                    try await quiet(meter)
+                    let span = meter.stop()
+                    moved.stop()
+                    let name = "file selector jump"
+                    add(name, "time to jumped frame", "ms", ((moved.at ?? began) - began) * 1000)
+                    add(name, "settled", "ms", span.settled * 1000)
+                    add(name, "longest main-thread stretch", "ms", span.longest * 1000)
+                    add(name, "main-thread busy", "ms", span.allBusy * 1000)
+                    add(name, "missed frame time", "ms", span.missed * 1000)
+                    add(name, "hitches (>50ms)", "count", Double(span.hitches))
+                    jumps += 1
+                    jumped = true
+                    break
+                } else {
+                    _ = meter.stop()
+                    moved.stop()
+                }
+            }
+            XCTAssertTrue(jumped, "clicking file selector at fraction \(target) should jump the diff")
+        }
+        XCTAssertEqual(jumps, targets.count)
+    }
+
     private func measureToggleFold(
         _ path: String, model: AppModel, meter: MainThreadMeter, repeats: Int
     ) async throws {
@@ -328,6 +404,22 @@ final class ReviewPerf: XCTestCase {
         return found
             .filter { $0.bounds.width > 200 && $0.bounds.height > 200 }
             .max { ($0.documentView?.bounds.height ?? 0) < ($1.documentView?.bounds.height ?? 0) }
+    }
+
+    private static func findFileListScrollView(in window: NSWindow, excluding: [NSScrollView]) -> NSScrollView? {
+        guard let root = window.contentView else { return nil }
+        var found: [NSScrollView] = []
+        func walk(_ view: NSView) {
+            if let sv = view as? NSScrollView, !excluding.contains(where: { $0 === sv }) {
+                found.append(sv)
+            }
+            for child in view.subviews { walk(child) }
+        }
+        walk(root)
+        // The file selector column is ~247 pt wide on the trailing edge of the Review pane.
+        return found
+            .filter { $0.bounds.width >= 180 && $0.bounds.width <= 320 && $0.bounds.height > 200 }
+            .max { $0.convert($0.bounds, to: nil).maxX < $1.convert($1.bounds, to: nil).maxX }
     }
 
     private static func scrollTo(_ scroll: NSScrollView, fraction: CGFloat) {

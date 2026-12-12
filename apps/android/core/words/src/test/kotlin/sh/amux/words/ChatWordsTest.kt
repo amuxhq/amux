@@ -669,7 +669,7 @@ class ChatWordsTest {
         assertEquals("queued from worker", ChatWords.queued(queued.copy(fromAgent = "worker")))
         assertEquals("may not have arrived", ChatWords.underway(Underway.MayNotHaveArrived, host = "Studio"))
         assertEquals("waiting for Studio\u2026", ChatWords.underway(Underway.Sending(waiting = true), host = "Studio"))
-        assertEquals("sending", ChatWords.underway(Underway.Sending(waiting = false), host = "Studio"))
+        assertEquals(null, ChatWords.underway(Underway.Sending(waiting = false), host = "Studio"))
     }
 
     @Test

@@ -789,15 +789,18 @@ object ChatWords {
     fun queued(row: QueuedRow): String = when {
         row.steered -> "steered"
         row.fromAgent != null -> "queued from ${row.fromAgent}"
-        else -> "queued"
+        else -> QUEUED
     }
 
+    const val QUEUED: String = "queued"
+
     /**
-     * How a prompt of this client's is on its way: sending, waiting for its
-     * host while the link is down, or perhaps never arrived.
+     * What keeps a prompt of this client's on its way: its host while the
+     * link is down, or that it perhaps never arrived. Null while nothing
+     * does: it reads as sent, and only trouble is worth a word.
      */
-    fun underway(underway: Underway, host: String): String = when (underway) {
-        is Underway.Sending -> if (underway.waiting) "waiting for $host\u2026" else "sending"
+    fun underway(underway: Underway, host: String): String? = when (underway) {
+        is Underway.Sending -> if (underway.waiting) "waiting for $host\u2026" else null
         Underway.MayNotHaveArrived -> "may not have arrived"
     }
 

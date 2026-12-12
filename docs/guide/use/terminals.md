@@ -40,7 +40,8 @@ and iPhone, rename it. Agents that share a workspace share its terminals.
 
 A terminal keeps running when you leave it. Close its tab on the Mac while
 it's waiting at its prompt and it ends; close it while a command runs and the
-command carries on, with a dot on the terminal button until it's done.
+command carries on, with a dot on the terminal button until it's done. ⌃D at
+the prompt, or `exit`, ends it and closes its tab or page.
 
 End the terminals you're done with before you switch the experiment off, or
 before you delete the last agent working in a folder of your own. Either
@@ -70,6 +71,12 @@ has **q**, **Space** and the arrows instead.
 
 Tap anywhere in the command you're typing to put the cursor there. Pinch to
 change the text size, and drag to scroll.
+
+## Change the text size
+
+On the Mac, press ⌘+ or ⌘- in a terminal, and ⌘0 for the usual size. On a
+phone, pinch. The size applies to every terminal on that device and is
+remembered; your other devices keep their own.
 
 ## Send output to your agent
 

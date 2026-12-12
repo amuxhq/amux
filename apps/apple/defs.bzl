@@ -8,7 +8,7 @@ unless a platform is named (`--target-platforms`), and the apps pick theirs
 (apps/apple/BUCK).
 """
 
-load("//apps/apple:version.bzl", "BUILD_NUMBER", "MARKETING_VERSION")
+load("//apps/apple:version.bzl", "BUILD_NUMBER", "MAC_VERSION", "MARKETING_VERSION")
 load("//build:apple.bzl", "apple_binary", "apple_bundle", "apple_xctest", "swift_library")
 
 # The configurations the apps are built in (build/platforms/BUCK).
@@ -106,3 +106,19 @@ def ios_versions():
         "MARKETING_VERSION": read_root_config("apple", "marketing_version", MARKETING_VERSION),
         "CURRENT_PROJECT_VERSION": read_root_config("apple", "build_number", BUILD_NUMBER),
     }
+
+def mac_build(release, dev):
+    """What differs between the Mac app's builds. Only a release is Amux. Any
+    other is an app of its own, "amux dev", with its own icon, window places
+    and settings, so it runs beside the installed Amux and is never mistaken
+    for it."""
+    return select({
+        "DEFAULT": dev,
+        "root//build/constraints:release": release,
+    })
+
+def mac_values(app_name):
+    """The Mac app's name and numbers, as its Info.plist names them
+    (apps/apple/version.bzl)."""
+    version = read_root_config("apple", "mac_version", MAC_VERSION)
+    return {"APP_NAME": app_name, "MARKETING_VERSION": version, "CURRENT_PROJECT_VERSION": version}

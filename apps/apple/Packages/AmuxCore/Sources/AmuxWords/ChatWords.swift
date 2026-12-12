@@ -663,11 +663,12 @@ public enum ChatWords {
         return String(localized: "queued")
     }
 
-    /// How a prompt of this client's is on its way: sending, waiting for
-    /// its host while the link is down, or perhaps never arrived.
-    public static func underway(_ underway: Underway, host: String) -> String {
+    /// What keeps a prompt of this client's on its way: its host while the
+    /// link is down, or that it perhaps never arrived. Nil while nothing
+    /// does: it reads as sent, and only trouble is worth a word.
+    public static func underway(_ underway: Underway, host: String) -> String? {
         switch underway {
-        case .sending(waiting: false): String(localized: "sending")
+        case .sending(waiting: false): nil
         case .sending(waiting: true): String(localized: "waiting for \(host)…")
         case .mayNotHaveArrived: String(localized: "may not have arrived")
         }

@@ -1,5 +1,6 @@
 package sh.amux.shell
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,11 +44,12 @@ import sh.amux.words.OpenableLink
  */
 @Composable
 internal fun TerminalRoute(
-    agent: AgentKey,
-    asked: String?,
+    route: Route.Terminal,
     stores: StoreBundle,
     router: Router,
 ) {
+    val agent = route.agent
+    val asked = route.id
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var opens by remember { mutableIntStateOf(0) }
@@ -97,7 +99,22 @@ internal fun TerminalRoute(
 
     LaunchedEffect(session, dark) { session?.appearance(dark) }
 
+    // The page goes with its shell, whether ⌃D ended it here, another device
+    // did or the menu's End did: by its route, since End's answer may have
+    // taken it away already.
+    val finished = state.header?.finished == true
+    LaunchedEffect(finished) {
+        if (finished) {
+            session?.close()
+            router.close(route)
+        }
+    }
+
+    // One size for every terminal on this phone, kept across launches.
+    val prefs = remember(context) { context.getSharedPreferences(TERMINAL_PREFS, Context.MODE_PRIVATE) }
+
     TerminalScreen(
+        textScale = remember(prefs) { prefs.getFloat(TEXT_SCALE, 1f) },
         state = TerminalScreenState(
             header = state.header,
             lines = state.lines,
@@ -163,10 +180,11 @@ internal fun TerminalRoute(
                     scope.launch {
                         when (val ended = session?.end(id)) {
                             is TerminalOutcome.Failed -> notice = ended.reason
-                            else -> router.pop()
+                            else -> router.close(route)
                         }
                     }
                 },
+                onTextScale = { prefs.edit().putFloat(TEXT_SCALE, it).apply() },
                 onTryAgain = { if (session != null) open(showing, false) else opens += 1 },
                 clipboard = { ShellPlatform.clipboardText(context) },
             )
@@ -175,3 +193,6 @@ internal fun TerminalRoute(
 }
 
 private fun TerminalLink.file(): FileLink = FileLink(path = target, line = line, lastLine = null)
+
+private const val TERMINAL_PREFS = "terminal"
+private const val TEXT_SCALE = "text-scale"

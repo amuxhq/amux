@@ -227,6 +227,7 @@ public enum TerminalStills {
             id: item.id, item: item, cols: cols, rows: UInt32(max(24, lines.count)), cursor: exited ? nil : cursor,
             title: "", altScreen: false, mouse: false, password: false, bracketedPaste: true, sizedHere: true,
             sizedFor: "", views: 1, scrollback: 0, connected: true, exited: exited, exitCode: exit,
+            finished: false,
             keys: [.tab, .right, .up, .controlC, .escape, .control, .keyboard], control: .off)
         return TerminalDelta(
             header: header, full: true,

@@ -465,13 +465,14 @@ private fun ChatDockCard(
                 val preview = remember(prompt.text) { ChatWords.text(prompt.text) }
                 val lost = prompt.underway is Underway.MayNotHaveArrived
                 val statusWord = remember(prompt.underway, state.host) {
-                    ChatWords.underway(prompt.underway, host = state.host)
+                    // On its way to the queue, it reads as queued already.
+                    ChatWords.underway(prompt.underway, host = state.host) ?: ChatWords.QUEUED
                 }
                 DockTrayRow(
                     text = preview,
                     state = statusWord,
                     warn = lost,
-                    icon = if (lost) AmuxIcon.CircleAlert else AmuxIcon.Send,
+                    icon = if (lost) AmuxIcon.CircleAlert else AmuxIcon.Clock,
                     modifier = Modifier.testTag(ChatComposerTags.underwayRow(index)),
                 ) {
                     if (lost) {

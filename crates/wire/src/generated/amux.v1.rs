@@ -4722,6 +4722,11 @@ pub struct Folder {
     /// The working tree the folder is in; absent outside Git.
     #[prost(message, optional, tag = "5")]
     pub checkout: ::core::option::Option<Checkout>,
+    /// When an agent was last started there, pinned or not, on the host's
+    /// clock: a new agent's setup starts on the folder used last. Absent when
+    /// none was, or when its person took the folder off the recent ones since.
+    #[prost(int64, optional, tag = "6")]
+    pub last_used_ms: ::core::option::Option<i64>,
 }
 impl ::prost::Name for Folder {
     const NAME: &'static str = "Folder";

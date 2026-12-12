@@ -135,6 +135,10 @@ pub struct TerminalHeader {
     /// The shell exited, with this status.
     pub exited: bool,
     pub exit_code: Option<i32>,
+    /// The shell exited after it had started, with ⌃D or `exit`: the view
+    /// closes with it. One that failed as it started keeps its last
+    /// screen, which says why.
+    pub finished: bool,
     /// What the key row shows.
     pub keys: Vec<TerminalRowKey>,
     /// How ⌃ on the key row stands.

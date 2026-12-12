@@ -209,15 +209,12 @@ public final class NewAgentStore {
 
     public func listed(_ result: Result<Directories, RuntimeFailure>, asked number: Int) {
         guard number == asked else { return }
-        // Where an agent worked last, repository or not, is what is prefilled.
-        let last: Directory?
         switch result {
         case .success(let directories):
             repositories = directories.repositories
             // As the host says it, though it be none: its person can have
             // taken every folder off, where the fleet's agents still are.
             let lately = directories.recent
-            last = lately.first
             // A folder that is a repository is listed once, among the repositories.
             let chosen = Set(repositories.map(\.path))
             recent = lately.filter { !chosen.contains($0.path) }
@@ -229,13 +226,12 @@ public final class NewAgentStore {
             listing = .ready
         case .failure:
             recent = machine.flatMap { worked[$0] } ?? []
-            last = recent.first
             repositories = []
             history = []
             capped = false
             listing = .unavailable
         }
-        if directory.isEmpty, let first = last ?? repositories.first {
+        if directory.isEmpty, let first = likely.first {
             directory = first.path
         }
     }
@@ -376,10 +372,13 @@ public final class NewAgentStore {
         }
     }
 
-    /// Where an agent is most likely wanted, for the chips under the chosen
-    /// directory: where agents worked lately, then the repositories.
+    /// Where an agent is most likely wanted, for the directory to start on
+    /// and the chips under it: where agents were started lately, a
+    /// repository or not, then the repositories none was.
     public var likely: [Directory] {
-        recent + repositories
+        let all = recent + repositories
+        return all.filter { $0.lastUsedMs != nil }.sorted { ($0.lastUsedMs ?? 0) > ($1.lastUsedMs ?? 0) }
+            + all.filter { $0.lastUsedMs == nil }
     }
 
     /// Whether a search has to ask the host, because the list it gave was cut.

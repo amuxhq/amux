@@ -145,13 +145,10 @@ class NewAgentStoreTest {
     )
 
     private val sampleDirectories = Directories(
-        recent = listOf(
-            Directory(path = "/src/relay", name = "relay"),
-            Directory(path = "/src/scratch", name = "scratch"),
-        ),
+        recent = listOf(Directory(path = "/src/scratch", name = "scratch", lastUsedMs = 1)),
         repositories = listOf(
             Directory(path = "/src/web", name = "web"),
-            Directory(path = "/src/relay", name = "relay"),
+            Directory(path = "/src/relay", name = "relay", lastUsedMs = 2),
         ),
         history = listOf(
             Directory(path = "/src/notes", name = "notes"),

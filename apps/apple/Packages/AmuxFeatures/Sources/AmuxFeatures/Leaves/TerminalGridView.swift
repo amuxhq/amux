@@ -66,8 +66,12 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     static let gutter: CGFloat = 10
     /// The smallest and largest text a pinch reaches.
     private static let sizes: ClosedRange<CGFloat> = 7...24
-    /// The text size last pinched to, kept while the app runs.
-    private static var chosen: CGFloat?
+    /// The text size last pinched to, remembered for every terminal on this
+    /// phone.
+    private static var chosen: CGFloat? {
+        get { (UserDefaults.standard.object(forKey: "terminal.textSize") as? Double).map { CGFloat($0) } }
+        set { UserDefaults.standard.set(newValue.map(Double.init), forKey: "terminal.textSize") }
+    }
 
     var surface: (any TerminalSurface)?
     var sized: (Int, Int) -> Void = { _, _ in }

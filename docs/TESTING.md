@@ -228,7 +228,7 @@ A crate's tests are two Buck2 test targets: `unit`, the tests in its library, an
 whose modules are the crate's suites (`tests/integration.rs` declares one per suite, so the crate links its tests
 once rather than once a suite). `just test //crates/<crate>:` runs both, and a name filter runs one suite of the
 binary: `scripts/buck2 run //crates/node:integration -- ^store::`. A suite that must be the only one in its process
-under every runner, not only Buck2's and nextest (the sanitizers and the iOS store run use one process per binary),
+under every runner, not only Buck2's and nextest (the iOS store run uses one process per binary),
 keeps a test target of its own: app-embedded's `runtime_log`, whose log is the process's one trace subscriber, and
 the live lane's harnessless targets. Nothing lists the suites a second time: a test target Buck2 knows is one
 `just test` runs.
@@ -251,8 +251,7 @@ process each agent's lock names (`agent_dir::lock_holder`), whether or not their
 its hosts' agents folders (`profiles/*/agents/*` of each host's data directory) and follows no symbolic link or
 junction there, so a link in a workspace to another installation never leads it to that installation's agents.
 `testnet ctl down`, ending the agents of a net whose process has crashed, looks in the same folders of each host in
-the net's root, so another installation kept in a workspace is never taken for the net's. The
-sanitizers run under `cargo test`.
+the net's root, so another installation kept in a workspace is never taken for the net's.
 
 The runner sets `AMUX_TEST_RUNNER=1` for every test. On Windows, test support that starts amux processes (the
 `amux` suites' `support::amux_binary`, and `net_harness::Net::start`, the tests' net) calls
@@ -262,8 +261,8 @@ open windows there, where Buck runs tests in a non-interactive task. The test ne
 driving a net by hand. Run them with `just test-windows`.
 
 CI runs them through Buck2 too: the Linux gate on the build host, the macOS jobs on the runner, the Windows job on a
-Windows worker of its own ([CI](CI.md)). What still tests under Cargo (the models' nightly run, `just sim`, `just
-coverage`; not the sanitizers, which use `cargo test`) runs under [cargo-nextest](https://nexte.st), configured in
+Windows worker of its own ([CI](CI.md)). What still tests under Cargo (the models' nightly run, the sanitizers, `just
+sim`, `just coverage`) runs under [cargo-nextest](https://nexte.st), configured in
 [`.config/nextest.toml`](../.config/nextest.toml) to the same bounds (`brew install cargo-nextest`; the Nix dev shell
 has it), whose setup script ([`scripts/test-binaries.sh`](../scripts/test-binaries.sh)) builds the binaries the tests
 start before any test runs.

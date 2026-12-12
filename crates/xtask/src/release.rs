@@ -244,16 +244,7 @@ pub(crate) fn may_release(
     if *wanted <= current {
         return Err(format!("{wanted} is not above the newest release, {latest}").into());
     }
-    let descends = Command::new("git")
-        .args([
-            "merge-base",
-            "--is-ancestor",
-            &format!("{latest}^{{commit}}"),
-            commit,
-        ])
-        .current_dir(root)
-        .status()?;
-    if !descends.success() {
+    if !holds(root, commit, &format!("{latest}^{{commit}}"))? {
         return Err(format!(
             "{commit} does not descend from {latest}, the newest release: a release is cut from \
              main at or after it"
@@ -261,6 +252,15 @@ pub(crate) fn may_release(
         .into());
     }
     Ok(())
+}
+
+/// Whether `commit`'s history has `older` in it, itself included.
+fn holds(root: &Path, commit: &str, older: &str) -> Result<bool, Box<dyn std::error::Error>> {
+    Ok(Command::new("git")
+        .args(["merge-base", "--is-ancestor", older, commit])
+        .current_dir(root)
+        .status()?
+        .success())
 }
 
 /// Parses `<sha256>  <name>` lines from a tag message or `checksums.txt`.
@@ -480,7 +480,8 @@ fn build_for_mac(version: &str, out: &Path) -> Result<(), Box<dyn std::error::Er
 
 /// Publishes CI's build of `commit` as the nightly `version`: gathers the
 /// files the build jobs made (`--from`, each with its `unstamped.txt`),
-/// and unless every program is the newest release's, tags
+/// and unless the newest release holds that commit already (a stable one cut
+/// while the nightly built) or has the same programs, tags
 /// `nightly-v<version>` on the commit, creates its GitHub Release as a
 /// prerelease, and signs `nightly.json` over it with the nightly key from
 /// `AMUX_NIGHTLY_SEED`, uploading it to the release. amux.sh fetches it
@@ -550,9 +551,18 @@ fn publish_nightly(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::erro
     }
     write_unstamped_map(&out, &unstamped)?;
 
+    // A release may have been cut since this run chose its version, over an
+    // hour ago. One that holds this commit leaves nothing to publish. One
+    // cut behind it took the version, which `may_release` refuses: the next
+    // full run publishes this commit at a version above it.
+    git(&root, &["fetch", "--quiet", "--tags", "origin"])?;
     let mut list = vec!["tag", "--list"];
     list.extend(TAG_PATTERNS);
     if let Some((latest, _)) = highest_release(&git(&root, &list)?) {
+        if holds(&root, &format!("{latest}^{{commit}}"), &commit)? {
+            println!("{latest} holds {commit} already, so no nightly is published");
+            return Ok(());
+        }
         let theirs = gh(&[
             "release",
             "download",
@@ -1642,6 +1652,12 @@ mod tests {
             "a version the nightly already took"
         );
         assert!(may_release(root, "nightly-v1.0.1", &version("1.0.9"), &head).is_err());
+
+        // A stable release cut while a nightly of the same commit builds
+        // leaves that nightly nothing to publish; one cut behind it doesn't.
+        assert!(!holds(root, "nightly-v1.0.1^{commit}", &head).unwrap());
+        git(&["tag", "-a", "v1.0.2", "-m", "amux 1.0.2"]);
+        assert!(holds(root, "v1.0.2^{commit}", &head).unwrap());
     }
 
     /// A nightly whose programs are all the newest release's ships nothing;

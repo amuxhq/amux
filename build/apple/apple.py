@@ -162,8 +162,15 @@ def link(arguments: argparse.Namespace, rest: list[str]) -> None:
             "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__ents_der",
             "-Xlinker", str(der),
         ]
+    environment = dict(os.environ)
+    if arguments.dsym:
+        # The binary's UUID is a digest of the link's output, its map of the
+        # objects included: their paths from here and no times, so that the
+        # same objects link to the same bytes wherever and whenever it runs.
+        flags += ["-Xlinker", "-oso_prefix", "-Xlinker", "."]
+        environment["ZERO_AR_DATE"] = "1"
     run(["xcrun", "--sdk", arguments.sdk, "swiftc", "-sdk", sdk_path(arguments.sdk), *flags],
-        timeout=1800)
+        timeout=1800, env=environment)
     if arguments.dsym:
         # The debug information out of the objects into a dSYM, as Xcode's
         # Release does, while the objects are still here to read; then the
@@ -210,8 +217,6 @@ def platform_keys(sdk: str, minimum: str) -> dict:
     # "Xcode 27.2 Build version 27B52": DTXcode is 2720.
     parts = (xcode[1].split(".") + ["0", "0"])[:3]
     keys = {
-        "BuildMachineOSBuild": subprocess.run(["sw_vers", "-buildVersion"], check=True,
-                                              capture_output=True, text=True).stdout.strip(),
         "CFBundleSupportedPlatforms": [PLATFORM_NAMES[sdk]],
         "DTCompiler": "com.apple.compilers.llvm.clang.1_0",
         "DTPlatformBuild": build,
@@ -224,7 +229,12 @@ def platform_keys(sdk: str, minimum: str) -> dict:
     }
     if sdk == "macosx":
         keys["LSMinimumSystemVersion"] = minimum
+        # Not BuildMachineOSBuild, as Xcode adds: the Mac app is the same
+        # bytes whichever Mac built it, which is how a nightly tells whether
+        # it changed (crates/xtask/src/mac.rs, `tree_digest`).
     else:
+        keys["BuildMachineOSBuild"] = subprocess.run(
+            ["sw_vers", "-buildVersion"], check=True, capture_output=True, text=True).stdout.strip()
         keys["MinimumOSVersion"] = minimum
         # The phone only (TARGETED_DEVICE_FAMILY 1).
         keys["UIDeviceFamily"] = [1]

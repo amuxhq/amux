@@ -14,19 +14,19 @@ Run claude and sign in with /login on desk.
 Signed in elsewhere? Send a message to try again. | 12,588,378,134
 chat.field | Reply |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.model | claude-fake-1 · medium |  | 72,779,191,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
 chat.more | More |  | 351,66,26,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
-chat.title | expired | expired | 76,66,174,36
+chat.header | work | live | 76,66,93,36
+chat.title | expired | expired | 76,66,93,36
  | Claude needs you to sign in |  | 60,604,210,21
  | Sign-in failed · fake@example.com
 Run claude and sign in with /login on desk.
 Signed in elsewhere? Send a message to try again. |  | 60,628,293,78
  | Reply |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 72,779,179,44
+ | Claude, claude-fake-1 medium |  | 72,779,191,44
  | Dictate |  | 291,779,44,44
  | Send |  | 335,779,44,44 (disabled)
  | Tidy the pairing section. |  | 16,124,370,53
@@ -36,6 +36,6 @@ Signed in elsewhere? Send a message to try again. |  | 60,628,293,78
  | Failed after <t> | folded | 16,322,370,44
  | Failed after <t> |  | 16,334,96,20
 BackButton | Agents |  | 16,62,44,44
- | expired, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | expired, work |  | 76,66,93,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

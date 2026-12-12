@@ -18,15 +18,15 @@ ask.skip | Skip |  | 28,714,169,44
 ask.next | Next |  | 205,714,169,44
 ask.reply | Reply instead |  | 28,770,124,44
 chat.more | More |  | 351,66,26,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
-chat.title | asker | asker | 76,66,174,36
+chat.header | work | live | 76,66,79,36
+chat.title | asker | asker | 76,66,79,36
  | 3 questions |  | 62,174,90,21
  | More |  | 338,162,44,44
  | Layout |  | 28,210,64,44
  | Entry |  | 98,210,55,44
  | Order |  | 158,210,57,44
  | Review |  | 221,210,66,44
- | How should the settings screen be laid out? |  | 28,266,319,21
+ | How should the settings screen be laid out? |  | 12,250,351,53
  | Stacked |  | 28,299,49,17
  | Relay ──────────
   Address  relay.amux.dev
@@ -44,6 +44,6 @@ Theme ──────────
  | Asking |  | 46,120,47,20
  | 3 questions |  | 100,120,80,20
 BackButton | Agents |  | 16,62,44,44
- | asker, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | asker, work |  | 76,66,79,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

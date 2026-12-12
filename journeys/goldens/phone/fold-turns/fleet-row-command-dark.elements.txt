@@ -1,24 +1,26 @@
 shell |  | agents | 0,62,402,778
 home |  | signed-out | 0,252,402,539
-home.row.<tour> | tour, Working, Lint the store crate, desk, /private/tmp/amux-phone-journey/net/desk/work, <age> | working | 16,324,370,88
+home.row.<tour> | tour, Working, Lint the store crate, work, <age> | working | 16,324,370,89
 home.row.<tour>.status.volatile | <volatile>
-home.row.<tour>.second |  |  | 16,381,168,19
+home.row.<tour>.second |  |  | 16,381,129,20
 home.callout.notifications | Get notified |  | 16,256,326,60
 home.callout.notifications.dismiss | Dismiss |  | 342,256,44,60
-home.row.<quiet> | quiet, Idle, Every README is read; checking their links now., desk, /private/tmp/amux-phone-journey/net/desk/work, <age> | idle | 16,412,370,89
+home.row.<quiet> | quiet, Idle, Every README is read; checking their links now., work, <age> | idle | 16,413,370,89
 home.row.<quiet>.age.volatile | <volatile>
-home.row.<quiet>.second |  |  | 16,469,347,20
+home.row.<quiet>.second |  |  | 16,470,330,20
 home.subtitle |  | Nothing needs you | 16,166,370,24
 home.newAgent | New Agent |  | 351,66,26,36
 home.accounts | Switch account |  | 25,66,26,36
+home.usage | Usage |  | 72,66,46,36
 home.working | Hide agents at work | shown | 221,66,105,36
  | Get notified, When an agent needs you, Turn On |  | 16,256,326,60
  | Dismiss |  | 342,256,44,60
- | tour, Working, Lint the store crate, desk, /private/tmp/amux-phone-journey/net/desk/work, <age> |  | 0,324,402,88
- | quiet, Idle, Every README is read; checking their links now., desk, /private/tmp/amux-phone-journey/net/desk/work, <age> |  | 0,412,402,89
+ | tour, Working, Lint the store crate, work, <age> |  | 0,324,402,89
+ | quiet, Idle, Every README is read; checking their links now., work, <age> |  | 0,413,402,89
  | Agents |  | 16,126,118,44
  | Nothing needs you |  | 16,170,129,20
  | Switch account |  | 25,66,26,36
+ | Usage |  | 72,66,46,36
  | Hide agents at work |  | 221,66,105,36
  | New Agent |  | 351,66,26,36
  | Search |  | 56,210,55,20

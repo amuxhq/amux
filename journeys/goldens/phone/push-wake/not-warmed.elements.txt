@@ -7,7 +7,7 @@ chat.row.prose | Watching the logs. | final | 16,236,370,33
 chat.prose.render |  | rendered | 16,236,370,21
 chat.field | desk is out of reach · your draft is kept |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.model | claude-fake-1 · medium |  | 72,779,191,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
 chat.more | More |  | 351,66,26,36
@@ -15,7 +15,7 @@ chat.header | desk · away | detached | 76,66,121,36
 chat.title | bystander | bystander | 76,66,121,36
  | desk is out of reach · your draft is kept |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 72,779,179,44
+ | Claude, claude-fake-1 medium |  | 72,779,191,44
  | Dictate |  | 291,779,44,44
  | Send |  | 335,779,44,44 (disabled)
  | Get ready. |  | 16,124,370,53

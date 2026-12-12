@@ -8,13 +8,13 @@ chat.row.prose | Done here. | final | 16,236,370,33
 chat.prose.render |  | rendered | 16,236,370,21
 chat.ended | Ended · Fake ACP Agent can’t reopen this conversation |  | 12,763,378,67
 chat.more | More |  | 351,66,26,36
-chat.header | /p/t/a/n/s/r/work · shed | live | 76,66,183,36
-chat.title | oneshot | oneshot | 76,66,183,36
+chat.header | work | live | 76,66,98,36
+chat.title | oneshot | oneshot | 76,66,98,36
  | Ended · Fake ACP Agent can’t reopen this conversation |  | 28,777,288,39
  | Do one thing. |  | 16,124,370,53
  | Worked for <t> |  | 16,177,370,44
  | Worked for <t> |  | 16,189,93,20
 BackButton | Settled |  | 16,62,44,44
- | oneshot, /p/t/a/n/s/r/work · shed |  | 76,66,183,36
+ | oneshot, work |  | 76,66,98,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

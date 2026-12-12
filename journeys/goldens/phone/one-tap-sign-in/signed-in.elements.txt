@@ -12,15 +12,15 @@ you.appearance |  | system | 16,541,370,51
 you.appearance.light | Light | not chosen | 207,543,50,47
 you.appearance.dark | Dark | not chosen | 257,543,49,47
 you.appearance.system | System | chosen | 305,543,65,47
-you.shareUsage |  | on | 16,592,370,57
-you.autoReports |  | off | 16,650,370,74
-you.notifications | Notifications | Off | 16,724,370,47
+you.shareUsage |  | on | 16,592,370,74
+you.autoReports |  | off | 16,667,370,74
+you.notifications | Notifications | Off | 16,742,370,47
 you.name | <volatile>
 you.fingerprint | <volatile>
-you.support | Contact Support |  | 16,946,370,47
-you.report | Report a Problem |  | 16,993,370,47
-you.dump | Export Diagnostics |  | 16,1041,370,47
-you.help.caption |  |  | 16,1096,313,34
+you.support | Contact Support |  | 16,963,370,47
+you.report | Report a Problem |  | 16,1010,370,47
+you.dump | Export Diagnostics |  | 16,1058,370,47
+you.help.caption |  |  | 16,1113,313,34
 you.close | Close |  | 342,82,40,36
  | Get notified, When an agent needs you, Turn On |  | 16,190,326,60
  | Dismiss |  | 342,190,44,60
@@ -29,6 +29,7 @@ you.close | Close |  | 342,82,40,36
  | New Agent |  | 16,368,370,44
  | Agents |  | 16,126,118,44
  | Switch account | ada | 20,66,36,36
+ | Usage |  | 72,66,46,36
  | New Agent |  | 351,66,26,36
  | Agents |  | 111,795,94,54
  | Agents |  | 140,830,35,12
@@ -51,16 +52,16 @@ you.close | Close |  | 342,82,40,36
  | Light |  | 207,543,50,47
  | Dark |  | 257,543,49,47
  | System |  | 305,543,65,47
- | Share Usage, Counts and choices, never what you type | 1 | 30,602,342,39
- | Send Automatic Reports, When amux catches its own bug. Never your chats, code, or file names. | 0 | 30,659,342,56
- | Notifications, Off |  | 16,725,370,47
- | Name, <device> |  | 16,772,370,47
- | Fingerprint, <key> |  | 14,832,344,76
- | HELP |  | 18,921,33,17
- | Contact Support |  | 16,946,370,47
- | Report a Problem |  | 16,993,370,47
- | Export Diagnostics |  | 16,1041,370,47
- | A report includes a screenshot and this phone’s diagnostic dump. |  | 30,1096,285,34
+ | Share Usage, Counts and choices. Never your chats, code, or file names. | 1 | 30,602,342,56
+ | Send Automatic Reports, When amux catches its own bug. Never your chats, code, or file names. | 0 | 30,676,342,56
+ | Notifications, Off |  | 16,742,370,47
+ | Name, <device> |  | 16,789,370,47
+ | Fingerprint, <key> |  | 14,848,344,76
+ | HELP |  | 18,938,33,17
+ | Contact Support |  | 16,963,370,47
+ | Report a Problem |  | 16,1010,370,47
+ | Export Diagnostics |  | 16,1058,370,47
+ | A report includes a screenshot and this phone’s diagnostic dump. |  | 30,1113,285,34
  | Settings |  | 167,89,69,23
  | Close |  | 342,82,40,36
  | Agents | selected | 111,795,94,54

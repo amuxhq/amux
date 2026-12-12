@@ -13,8 +13,8 @@ ask.reply.back | Back |  | 333,655,47,44
 ask.reply.text |  | Let me see both palettes on the desk first. | 28,696,346,62
 ask.reply.send | Send reply |  | 28,770,346,44
 chat.more | More |  | 351,66,26,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
-chat.title | asker | asker | 76,66,174,36
+chat.header | work | live | 76,66,79,36
+chat.title | asker | asker | 76,66,79,36
  | Question |  | 62,630,69,21
  | More |  | 338,619,44,44
  | Reply in your own words |  | 28,668,180,17
@@ -28,6 +28,6 @@ chat.title | asker | asker | 76,66,174,36
  | Asking |  | 16,322,370,34
  | Asking |  | 46,322,47,20
 BackButton | Agents |  | 16,62,44,44
- | asker, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | asker, work |  | 76,66,79,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

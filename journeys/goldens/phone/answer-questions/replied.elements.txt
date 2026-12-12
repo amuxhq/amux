@@ -14,16 +14,16 @@ chat.prose.render |  | rendered | 16,481,370,21
 chat.toNewest | Go to newest | shown | 179,676,44,54
 chat.field | Reply |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.model | claude-fake-1 · medium |  | 72,779,191,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
 chat.more | More |  | 351,66,26,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
-chat.title | asker | asker | 76,66,174,36
+chat.header | work | live | 76,66,79,36
+chat.title | asker | asker | 76,66,79,36
  | Go to newest |  | 179,676,44,44
  | Reply |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 72,779,179,44
+ | Claude, claude-fake-1 medium |  | 72,779,191,44
  | Dictate |  | 291,779,44,44
  | Send |  | 335,779,44,44 (disabled)
  | Add a settings screen. |  | 16,124,370,53
@@ -36,6 +36,6 @@ chat.title | asker | asker | 76,66,174,36
  | Replied instead |  | 46,381,107,20
  | Replied: Let me see both palettes on the desk first. |  | 58,414,316,39
 BackButton | Agents |  | 16,62,44,44
- | asker, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | asker, work |  | 76,66,79,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

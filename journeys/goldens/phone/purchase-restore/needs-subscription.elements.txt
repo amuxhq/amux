@@ -1,8 +1,8 @@
 shell |  | agents | 0,62,402,778
 pair-confirm |  | needs subscription | 0,132,402,708
-pair-confirm.subscribe | Relayed connections need Pro | Pro relays connections when this phone and this device aren’t on the same network. Devices on this network connect without it. | 16,148,370,131
-pair-confirm.subscribe.buy | Subscribe |  | 16,235,370,44
-pair-confirm.notNow | Not Now |  | 16,293,370,44
+pair-confirm.subscribe | Relayed connections need Pro | Pro relays connections when this phone and desk aren’t on the same network. Devices on this network connect without it. | 16,148,370,114
+pair-confirm.subscribe.buy | Subscribe |  | 16,218,370,44
+pair-confirm.notNow | Not Now |  | 16,276,370,44
 pair.close | Close |  | 20,82,40,36
  | Pair your first device |  | 16,204,249,34
  | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,246,351,39
@@ -18,10 +18,10 @@ pair.close | Close |  | 20,82,40,36
  | Devices |  | 197,795,94,54
  | Devices |  | 225,830,39,12
  | Relayed connections need Pro |  | 16,148,231,21
- | Pro relays connections when this phone and this device aren’t on the same network. Devices on this network connect without it. |  | 16,172,369,51
- | Subscribe |  | 16,235,370,44
- | Not Now |  | 16,293,370,44
+ | Pro relays connections when this phone and desk aren’t on the same network. Devices on this network connect without it. |  | 16,172,370,34
+ | Subscribe |  | 16,218,370,44
+ | Not Now |  | 16,276,370,44
  | Close |  | 20,82,40,36
- | Pair a Device |  | 148,89,106,23
+ | Pair desk |  | 163,89,77,23
  | Agents | selected | 111,795,94,54
  | Devices |  | 197,795,94,54

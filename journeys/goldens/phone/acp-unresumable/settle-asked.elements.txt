@@ -9,8 +9,8 @@ chat.settle.card | Fake ACP Agent can’t reopen this conversation, so settling 
 chat.settle.cancel | Cancel |  | 28,770,169,44
 chat.settle.confirm | Settle |  | 205,770,169,44
 chat.more | More |  | 351,66,26,36
-chat.header | /p/t/a/n/s/r/work · shed | live | 76,66,183,36
-chat.title | oneshot | oneshot | 76,66,183,36
+chat.header | work | live | 76,66,98,36
+chat.title | oneshot | oneshot | 76,66,98,36
  | Settle oneshot? |  | 28,610,193,34
  | Settling stops it now. |  | 28,656,166,20
  | Fake ACP Agent can’t reopen this conversation, so settling ends it for good. |  | 28,687,303,39
@@ -21,6 +21,6 @@ chat.title | oneshot | oneshot | 76,66,183,36
  | Worked for <t> |  | 16,177,370,44
  | Worked for <t> |  | 16,189,93,20
 BackButton | Agents |  | 16,62,44,44
- | oneshot, /p/t/a/n/s/r/work · shed |  | 76,66,183,36
+ | oneshot, work |  | 76,66,98,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

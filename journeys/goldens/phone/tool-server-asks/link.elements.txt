@@ -1,29 +1,31 @@
 shell |  | agents | 0,62,402,778
 chat |  | linker | 0,116,402,724
-chat.row.prompt | Check the relay's error rate. |  | 16,124,370,40
-chat.prose.render |  | rendered | 173,134,199,20
-chat.row.run | Used 1 tool | folded | 16,164,370,44
-chat.row.link | Link from, grafana | folded | 16,194,370,44
-ask | grafana wants you to open a link | open | 12,561,378,269
-ask.more | More |  | 338,569,44,44
-ask.subject | https://grafana.example.com/login |  | 28,666,346,40
+chat.row.prompt | Check the relay's error rate. |  | 157,124,229,41
+chat.row.run | Used 1 tool | folded | 16,177,370,30
+chat.row.link | Link from, grafana | folded | 16,207,370,34
+ask | grafana wants you to open a link | open | 12,558,378,272
+ask.more | More |  | 338,566,44,44
+ask.subject | https://grafana.example.com/login |  | 28,665,346,41
 ask.open | Open link |  | 28,718,346,44
 ask.choice.0 | I’m done |  | 28,770,169,44
 ask.choice.1 | Decline |  | 205,770,169,44
-chat.more | More |  | 350,66,28,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,165,36
-chat.title | linker | linker | 76,66,165,36
- | grafana wants you to open a link |  | 62,581,239,20
- | More |  | 338,569,44,44
- | Grafana needs you to sign in before I can read its dashboards. |  | 28,617,332,37
- | https://grafana.example.com/login |  | 28,666,346,40
+chat.more | More |  | 351,66,26,36
+chat.header | work | live | 76,66,80,36
+chat.title | linker | linker | 76,66,80,36
+ | grafana wants you to open a link |  | 62,578,249,21
+ | More |  | 338,566,44,44
+ | Grafana needs you to sign in before I can read its dashboards. |  | 28,614,338,39
+ | https://grafana.example.com/login |  | 26,660,348,51
  | Open link |  | 28,718,346,44
  | I’m done |  | 28,770,169,44
  | Decline |  | 205,770,169,44
- | Check the relay's error rate. |  | 16,124,370,40
- | Used 1 tool |  | 16,164,370,44
- | Link from, grafana |  | 16,194,370,44
+ | Check the relay's error rate. |  | 16,124,370,53
+ | Used 1 tool | folded | 16,177,370,30
+ | Used 1 tool |  | 46,177,75,20
+ | Link from, grafana | folded | 16,207,370,34
+ | Link from |  | 46,207,66,20
+ | grafana |  | 119,208,55,18
 BackButton | Agents |  | 16,62,44,44
- | linker, /p/t/a/n/d/work · desk |  | 76,66,165,36
- | More |  | 350,66,28,36
+ | linker, work |  | 76,66,80,36
+ | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

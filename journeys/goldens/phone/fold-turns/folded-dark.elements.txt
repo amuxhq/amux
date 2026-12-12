@@ -1,17 +1,17 @@
 shell |  | agents | 0,62,402,778
 chat |  | tour | 0,116,402,724
-chat.row.prompt | Soak the relay for an hour. |  | 166,-27,220,41
+chat.row.prompt | Soak the relay for an hour. |  | 166,-28,220,41
 chat.row.turn-line | <volatile>
-chat.row.turn-line:4 | Stopped after <t> | folded | 16,26,370,44
-chat.row.prompt | Publish the notes. |  | 228,85,158,41
+chat.row.turn-line:4 | Stopped after <t> | folded | 16,25,370,44
+chat.row.prompt | Publish the notes. |  | 228,84,158,41
 chat.row.turn-line | <volatile>
-chat.row.turn-line:5 | Failed after <t> | folded | 16,138,370,44
+chat.row.turn-line:5 | Failed after <t> | folded | 16,137,370,44
 chat.row.turn-detail | Invalid API key · Please run /login |  | 16,202,370,20
-chat.row.prompt | Start the nightly build in the background. |  | 60,229,326,41
+chat.row.prompt | Start the nightly build in the background. |  | 60,228,326,41
 chat.row.turn-line | <volatile>
-chat.row.turn-line:6 | Worked for <t> | folded | 16,282,370,44
-chat.row.prose | The nightly build is running in the background; I'll say when it finishes. | final | 16,341,370,58
-chat.prose.render |  | rendered | 16,341,370,46
+chat.row.turn-line:6 | Worked for <t> | folded | 16,281,370,44
+chat.row.prose | The nightly build is running in the background; I'll say when it finishes. | final | 16,340,370,59
+chat.prose.render |  | rendered | 16,340,370,47
 chat.row.task | Background task finished: Run the nightly build | folded | 16,399,370,34
 chat.row.turn-line | <volatile>
 chat.row.turn-line:7 | Worked for <t> |  | 16,433,370,44
@@ -26,26 +26,26 @@ chat.row.turn-detail | Claude exited: exit code 1 |  | 16,676,370,20
 chat.exited | Claude exited: exit code 1 |  | 16,702,370,28
 chat.field | Reply |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.model | claude-fake-1 · medium |  | 72,779,191,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
 chat.more | More |  | 351,66,26,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
-chat.title | tour | tour | 76,66,174,36
+chat.header | work | live | 76,66,68,36
+chat.title | tour | tour | 76,66,68,36
  | Reply |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 72,779,179,44
+ | Claude, claude-fake-1 medium |  | 72,779,191,44
  | Dictate |  | 291,779,44,44
  | Send |  | 335,779,44,44 (disabled)
- | Soak the relay for an hour. |  | 16,-27,370,53
- | Stopped after <t> | folded | 16,26,370,44
- | Stopped after <t> |  | 16,38,112,20
- | Publish the notes. |  | 16,85,370,53
- | Failed after <t> | folded | 16,138,370,44
- | Failed after <t> |  | 16,150,96,20
- | Start the nightly build in the background. |  | 16,229,370,53
- | Worked for <t> | folded | 16,282,370,44
- | Worked for <t> |  | 16,294,93,20
+ | Soak the relay for an hour. |  | 16,-28,370,53
+ | Stopped after <t> | folded | 16,25,370,44
+ | Stopped after <t> |  | 16,37,112,20
+ | Publish the notes. |  | 16,84,370,53
+ | Failed after <t> | folded | 16,137,370,44
+ | Failed after <t> |  | 16,149,96,20
+ | Start the nightly build in the background. |  | 16,228,370,53
+ | Worked for <t> | folded | 16,281,370,44
+ | Worked for <t> |  | 16,293,93,20
  | Background task finished: Run the nightly build | folded | 16,399,370,34
  | Background task finished: Run the nightly build |  | 46,399,320,20
  | Worked for <t> |  | 16,433,370,44
@@ -56,6 +56,6 @@ chat.title | tour | tour | 76,66,174,36
  | Claude exited: exit code 1 |  | 16,702,370,28
  | Claude exited: exit code 1 |  | 46,702,340,20
 BackButton | Agents |  | 16,62,44,44
- | tour, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | tour, work |  | 76,66,68,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

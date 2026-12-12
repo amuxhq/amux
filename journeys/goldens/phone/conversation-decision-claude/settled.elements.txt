@@ -7,21 +7,21 @@ chat.row.prose | The deploy check passed. | final | 16,236,370,33
 chat.prose.render |  | rendered | 16,236,370,21
 chat.field | Reply |  | 28,744,346,30
 chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · medium |  | 72,779,179,44
+chat.model | claude-fake-1 · medium |  | 72,779,191,44
 chat.dictate | Dictate | idle | 291,779,44,44
 chat.send | Send |  | 335,779,44,44 (disabled)
 chat.more | More |  | 351,66,26,36
-chat.header | /p/t/a/n/d/work · desk | live | 76,66,174,36
-chat.title | decision-claude | decision-claude | 76,66,174,36
+chat.header | work | live | 76,66,159,36
+chat.title | decision-claude | decision-claude | 76,66,159,36
  | Reply |  | 28,744,346,30
  | Attach |  | 23,779,44,44
- | claude-fake-1 · medium |  | 72,779,179,44
+ | Claude, claude-fake-1 medium |  | 72,779,191,44
  | Dictate |  | 291,779,44,44
  | Send |  | 335,779,44,44 (disabled)
  | Check the deployment once. |  | 16,124,370,53
  | Worked for <t> | folded | 16,177,370,44
  | Worked for <t> |  | 16,189,93,20
 BackButton | Agents |  | 16,62,44,44
- | decision-claude, /p/t/a/n/d/work · desk |  | 76,66,174,36
+ | decision-claude, work |  | 76,66,159,36
  | More |  | 351,66,26,36
  | Back |  | 16,73,44,23

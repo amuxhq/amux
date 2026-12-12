@@ -404,7 +404,7 @@ fuzz-smoke *ARGS:
 # crate names after the kind narrow the run. scripts/sanitize.py says which
 # suites run and what goes unchecked. Needs the nightly's rust-src component.
 # The nightly workflow runs both.
-sanitize KIND *CRATES:
+sanitize KIND *CRATES: nextest
     {{bounded}} 2400 scripts/py scripts/sanitize.py --cargo "{{nightly_cargo}}" "$@"
 
 # That no core links tokio is the dependency policy's (`just dependency-policy`).

@@ -14,6 +14,10 @@ a sanitizer runtime with rustc's LLVM. The address sanitizer still replaces
 the allocator C uses, so a bad or double free inside C fails the run; a race
 inside C does not.
 
+Every test runs in a process of its own, under cargo-nextest
+(.config/nextest.toml), as it does under Buck2: what an app holds once a
+process, such as whether it is suspended, is then one test's alone.
+
 Tests that start a net take amux and the fake providers built under the same
 sanitizer (TESTNET_BINARIES), so the agents they start are checked too.
 
@@ -52,6 +56,10 @@ LIBRARY = ["node", "tui"]
 # the terminal client's tests draw the named screens behind `fixtures`, which
 # only other crates turn on in a whole-workspace build.
 FEATURES = {"tui": ["fixtures"]}
+# Tests that bound the time their acts take and the memory this process
+# holds, which a sanitizer multiplies. app-runtime's `previews` suite reaches
+# the same proxy under it.
+MEASURING = ["a_large_page_through_a_preview_leaves_the_phones_chats_responsive"]
 
 
 def host(cargo: list[str]) -> str:
@@ -100,13 +108,14 @@ def main() -> int:
     ]
     whole = [crate for crate in chosen if crate in WHOLE]
     if whole:
-        runs.append(["test", *build, "--no-fail-fast", *packages(whole), "--lib", "--tests"])
+        left_out = " | ".join(f"test(={test})" for test in MEASURING)
+        runs.append(["nextest", "run", *build, *packages(whole), "--lib", "--tests", "-E", f"not ({left_out})"])
     library = [crate for crate in chosen if crate in LIBRARY]
     if library:
         features = [f"{crate}/{feature}" for crate in library for feature in FEATURES.get(crate, [])]
         if features:
             features = ["--features", ",".join(features)]
-        runs.append(["test", *build, "--no-fail-fast", *packages(library), "--lib", *features])
+        runs.append(["nextest", "run", *build, *packages(library), "--lib", *features])
 
     for run in runs:
         print(f"sanitize {args.kind}: cargo {shlex.join(run)}", flush=True)

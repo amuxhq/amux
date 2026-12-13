@@ -12,7 +12,9 @@ import XCTest
 final class SyntaxContrast: XCTestCase {
     @MainActor
     func testEveryTokenColourReadsOnTheInsetAndUnderAnEditsTints() throws {
-        let kinds: [TokenKind] = [.keyword, .string, .number, .type, .function, .comment]
+        let kinds: [TokenKind] = [
+            .keyword, .string, .number, .type, .function, .comment, .property, .operator, .punctuation,
+        ]
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let appearance = try XCTUnwrap(NSAppearance(named: appearance))
             func colour(_ color: NSColor) -> CodeContrast.Colour {
@@ -43,6 +45,7 @@ final class SyntaxContrast: XCTestCase {
     /// Names take the text's own ink, and a diff fence a change's colours.
     func testNamesTakeTheInkAndADiffFenceAChangesColours() {
         XCTAssertNil(Palette.syntax(.plain))
+        XCTAssertNil(Palette.syntax(.variable))
         XCTAssertEqual(Palette.syntax(.inserted), Palette.added)
         XCTAssertEqual(Palette.syntax(.deleted), Palette.removed)
     }

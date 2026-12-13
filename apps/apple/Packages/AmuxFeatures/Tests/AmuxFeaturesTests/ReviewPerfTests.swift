@@ -286,7 +286,9 @@ final class ReviewPerfTests: XCTestCase {
 
         var totalAdded: UInt32 = 0
         var totalRemoved: UInt32 = 0
-        let kinds: [TokenKind] = [.keyword, .plain, .function, .plain, .type, .plain, .string, .comment]
+        let kinds: [TokenKind] = [
+            .keyword, .variable, .operator, .function, .punctuation, .variable, .punctuation, .number, .comment,
+        ]
 
         for f in 0..<files {
             let dir = String(format: "crates/module_%02d/src", f / 6)
@@ -344,7 +346,7 @@ final class ReviewPerfTests: XCTestCase {
                     var pos: UInt32 = 0
                     var k = 0
                     while pos < len {
-                        let step = min(10, len - pos)
+                        let step = min(6, len - pos)
                         runs.append(ReviewRun(
                             len: step,
                             kind: kinds[k % kinds.count],

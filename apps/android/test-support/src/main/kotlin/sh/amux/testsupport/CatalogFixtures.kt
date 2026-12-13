@@ -1327,14 +1327,18 @@ object ReviewStory {
         val keywords = setOf("pub", "fn", "let", "impl", "const", "use", "mut", "return")
         val out = mutableListOf<ReviewRun>()
         val word = StringBuilder()
-        fun flush() {
+        fun flush(next: Char? = null) {
             if (word.isEmpty()) return
             val w = word.toString()
             val kind = when {
                 w in keywords -> TokenKind.KEYWORD
                 w[0].isUpperCase() && w != w.uppercase() -> TokenKind.TYPE
                 w[0].isDigit() -> TokenKind.NUMBER
-                else -> TokenKind.PLAIN
+                w == w.uppercase() -> TokenKind.CONSTANT
+                next == '(' || next == '!' -> TokenKind.FUNCTION
+                ".$w" in text -> TokenKind.PROPERTY
+                "$w::" in text -> TokenKind.MODULE
+                else -> TokenKind.VARIABLE
             }
             out += ReviewRun(len = w.encodeToByteArray().size.toUInt(), kind = kind, changed = w in changed)
             word.clear()
@@ -1343,8 +1347,13 @@ object ReviewStory {
             if (character.isLetterOrDigit() || character == '_') {
                 word.append(character)
             } else {
-                flush()
-                out += ReviewRun(len = character.toString().encodeToByteArray().size.toUInt(), kind = TokenKind.PLAIN, changed = false)
+                flush(next = character)
+                val kind = when (character) {
+                    ' ' -> TokenKind.PLAIN
+                    in "&=?!+-*<>|" -> TokenKind.OPERATOR
+                    else -> TokenKind.PUNCTUATION
+                }
+                out += ReviewRun(len = character.toString().encodeToByteArray().size.toUInt(), kind = kind, changed = false)
             }
         }
         flush()

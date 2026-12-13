@@ -284,9 +284,7 @@ private struct ResolvedIOSReviewColors {
             over: removedWashCG, foreground: removedResolved.cgColor, alphaOverride: 0.30)
 
         var syn: [TokenKind: CGColor] = [:]
-        for kind in [
-            TokenKind.plain, .keyword, .string, .number, .type, .function, .comment, .inserted, .deleted,
-        ] {
+        for kind in HighlightedCode.tokenKinds {
             syn[kind] = resolve(theme.design.ink(kind).uiColor).cgColor
         }
         self.syntaxCG = syn

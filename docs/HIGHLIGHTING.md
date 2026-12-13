@@ -4,10 +4,9 @@
 
 One pure-Rust, zero-dependency engine colours every piece of code amux shows:
 the [`highlight`](../crates/highlight/src/lib.rs) crate. Code and its language
-go in; byte-range token spans come out, each span tagged with a `TokenKind`
-(`Plain`, `Keyword`, `String`, `Number`, `Type`, `Function`, `Comment`, and for
-a diff `Inserted` and `Deleted`). A client maps each kind to a colour of its own
-palette, so the same block has the same runs on the terminal, the Mac, the
+go in; byte-range token spans come out, each span tagged with a
+[`TokenKind`](#kinds-and-colours). A client maps each kind to a colour of its
+own palette, so the same block has the same runs on the terminal, the Mac, the
 iPhone and Android and reads in each one's colours.
 
 The same token stream also drives a file's **definitions**: its modules, types,
@@ -60,6 +59,41 @@ Two callers use it in different ways:
 `Language::from_fence` reads back. It is what `GetChanges` reports as a changed
 file's `language` ([changes](WIRE.md#changes)).
 
+## Kinds and colours
+
+Every word and mark of code has a kind. `Plain` is left for spaces, prose and
+text that is not code. The colours follow One Dark Pro's assignment of hues,
+and One Light's in light:
+
+| Kind | What it is | Colour |
+| --- | --- | --- |
+| `Keyword` | The language's own words | Purple |
+| `String`, `Comment` | | Green, grey |
+| `Escape` | `\n` in a string, and the marks of an interpolation: `${` `}` | Cyan |
+| `Number`, `Constant` | `42`; `true`, `nil`, `:ok`, `MAX_LEN` | Orange |
+| `Parameter` | A parameter where it is declared, an argument's name at a call, a command's flag | Orange |
+| `Attribute` | `#[derive]`, `@State`, a markup tag's attribute, a CSS class | Orange |
+| `Type`, `Module`, `Receiver` | `Vec`; `std::io`; `self`, `this` | Yellow |
+| `Function` | Where it is defined and where it is called | Blue |
+| `Property`, `Tag` | A field, and a key of JSON, YAML, TOML or CSS; a markup element | Red |
+| `Variable` | Any other name | The reading ink |
+| `Operator` | | Cyan |
+| `Punctuation` | Brackets and `,` `;` `:` `.` | A quieter grey |
+| `Inserted`, `Deleted` | Lines of a block written as a diff | A change's green and red |
+
+Kinds are finer than any one palette needs, so a palette that tells, say,
+parameters from constants is a change to the palette alone.
+
+**Names are told apart by where they stand**
+([`lex/names.rs`](../crates/highlight/src/lex/names.rs)), from a table of rules
+for each language and the line at hand: what precedes the name, what follows
+it, and how it is spelled. Two things are known beyond the line, because both
+commonly run over several: that it is inside a function's signature, and that it
+is inside an attribute or an import. It is a lexer and not a parser, so it
+guesses where only a parser could know: a parameter is told only where it is
+declared, a Python field from its place on the line, an enum's variant from its
+capital.
+
 ## Architecture & API
 
 Highlighting is **stateless, synchronous, and line-stateful**:
@@ -71,7 +105,13 @@ Highlighting is **stateless, synchronous, and line-stateful**:
   comments in Rust/Swift/Kotlin/Scala, raw/triple/template/dollar-quoted
   strings, HTML `<script>`/`<style>` blocks, Markdown fences, YAML block
   scalars, Shell/HCL heredocs, Ruby `=begin`..`=end`, Dockerfile continuations,
-  counted diff hunks) packs into a single 64-bit `Copy` state.
+  signatures, attributes, JSX tags and their text, counted diff hunks) packs
+  into a single 64-bit `Copy` state.
+- **Few spans:** the space after a token joins its span, and neighbours of one
+  kind share one, so `pub async fn ` is a single span.
+- **Bounded work:** code within strings within code is lexed eight deep and is
+  plain below that, so no file can exhaust the stack, and a line is never
+  rescanned for each of its tokens.
 - **Primitives in [`crates/highlight/src/lib.rs`](../crates/highlight/src/lib.rs):**
   - `highlight_line(line, lang, state, out) -> LineState` — highlights one line
     into a reused `Vec<TokenSpan>` (foundation for O(new lines) streaming,
@@ -145,6 +185,12 @@ with definitions):
 | `review_files::what_highlighting_costs_the_host` | Resident memory after all grammars | 76.5 MiB (+21.3 MiB) | **26.9 MiB (+2.0 MiB)** |
 | `just bench-bridge` (200-line Rust block) | Cold highlight + JSON round-trip | 8.10 ms | **204 µs** (**39.7×** faster, zero polling) |
 
+Telling names, operators and punctuation apart came later, and cost little:
+the lexers read this repository at about 185 MB/s, as they had before, the host
+measurements above did not slow down, and the same large review went from
+1.40 MiB to 1.52 MiB on the wire. Drawing it on the iPhone simulator went from
+5.0 ms to 5.8 ms of main-thread work a scroll step.
+
 ## Decisions and rejected alternatives
 
 - **Replacing tree-sitter with pure-Rust line-stateful lexers.** Tree-sitter
@@ -155,6 +201,14 @@ with definitions):
   eliminate all C dependencies, drop startup cost to zero, and expand coverage
   from 19 to 35 languages (including SQL, Ruby, Protobuf, Zig, C#, PHP, Lua,
   Elixir, Scala, GraphQL, HCL, Nix, Makefile, XML, Dockerfile, INI).
+- **A local name stays in the reading ink.** One Dark Pro draws locals and
+  fields in one red. Drawn that way on real code, red took over, locals and
+  fields could not be told apart, and a removed line was red on red. With
+  locals in the ink, a field stands out from the name it is read from
+  (`row.state`), and a diff still reads as added and removed.
+- **A parameter is not followed into the body.** An editor with a language
+  server colours each later use as a parameter too. That needs scopes, which a
+  line-stateful lexer does not have.
 - **No generic fallback lexer.** Guessing syntax on unlabelled fences in agent
   chats mis-colours logs, transcripts, and ASCII diagrams; unknown languages
   stay plain.
@@ -168,7 +222,7 @@ with definitions):
 
 | What | Where | Run |
 | --- | --- | --- |
-| Snippet highlighting for all 35 languages, diff prefixes, `highlight_line` streaming equivalence, and `analyze` | [`crates/highlight/src/tests.rs`](../crates/highlight/src/tests.rs) | `just test-crate highlight` |
+| Snippet highlighting for all 35 languages, names told apart by place, diff prefixes, `highlight_line` streaming equivalence, and `analyze` | [`crates/highlight/src/tests.rs`](../crates/highlight/src/tests.rs) | `just test-crate highlight` |
 | Fence words, extensions, names and `#!` lines | [`crates/highlight/src/language.rs`](../crates/highlight/src/language.rs) | `just test-crate highlight` |
 | Definitions goldens (11 sample files) + all 14 new code/schema languages | [`crates/highlight/src/definitions/tests.rs`](../crates/highlight/src/definitions/tests.rs) | `just test-crate highlight` |
 | Block, patch (per-side & per-hunk), and file packing | [`crates/ui-code/src/lib.rs`](../crates/ui-code/src/lib.rs) | `just test-crate ui-code` |

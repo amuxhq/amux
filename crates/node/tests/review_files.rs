@@ -921,8 +921,8 @@ async fn what_highlighting_costs_the_host() {
 /// by `AMUX_REVIEW_BENCH_REPO` (optional `AMUX_REVIEW_BENCH_BASE`, default
 /// `main`). Run alone in a release build:
 ///
-///   scripts/buck2 run --target-platforms=root//build/platforms:macos-arm64-testing-release \
-///     //crates/node:integration -- --ignored --nocapture review_files::measure_large_review_pipeline
+///   CARGO_PROFILE_RELEASE_LTO=off cargo test --release -p node --test integration -- \
+///     --ignored --nocapture review_files::measure_large_review_pipeline
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "a measurement: run alone in a release build"]
 async fn measure_large_review_pipeline() {

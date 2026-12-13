@@ -38,8 +38,9 @@ fn assert_kinds(language: Language, code: &str, expected: &[(&str, TokenKind)]) 
     let runs = coloured(language, code);
     for (text, kind) in expected {
         assert!(
-            runs.iter()
-                .any(|(run, run_kind)| run == text && run_kind == kind),
+            // Neighbours of one kind share a run: `pub struct`.
+            runs.iter().any(|(run, run_kind)| run_kind == kind
+                && (run == text || run.split(' ').any(|word| word == *text))),
             "{language:?}: expected {text:?} as {kind:?}; coloured runs: {runs:?}"
         );
     }
@@ -157,19 +158,23 @@ fn rust() {
         code,
         &[
             ("/// Docs.", Comment),
-            ("#[derive(Debug)]", Type),
+            ("derive", Attribute),
+            ("Debug", Type),
+            ("path", Property),
+            ("n", Parameter),
+            ("s", Variable),
             ("pub", Keyword),
             ("struct", Keyword),
             ("Store", Type),
             ("fn", Keyword),
             ("open", Function),
-            ("self", Keyword),
+            ("self", Receiver),
             ("u32", Type),
             ("format!", Function),
             ("\"{}\"", String),
             ("2", Number),
             ("// note", Comment),
-            ("MAX", Number),
+            ("MAX", Constant),
             ("to_string", Function),
         ],
     );
@@ -186,13 +191,17 @@ fn swift() {
             ("// note", Comment),
             ("struct", Keyword),
             ("ContentView", Type),
-            ("@State", Type),
+            ("SwiftUI", Module),
+            ("@State", Attribute),
+            ("count", Variable),
             ("var", Keyword),
             ("0", Number),
             ("func", Keyword),
             ("tap", Function),
             ("Int", Type),
+            ("n", Parameter),
             ("\"n", String),
+            ("\\(", Escape),
             ("uppercased", Function),
         ],
     );
@@ -214,6 +223,9 @@ fn typescript() {
             ("// sum", Comment),
             ("1.5", Number),
             ("Map", Type),
+            ("x", Property),
+            ("a", Parameter),
+            ("a", Variable),
         ],
     );
 }
@@ -227,8 +239,10 @@ fn tsx() {
         &[
             ("export", Keyword),
             ("Props", Type),
-            ("div", Keyword),
-            ("className", Type),
+            ("App", Function),
+            ("name", Parameter),
+            ("div", Tag),
+            ("className", Attribute),
             ("\"app\"", String),
         ],
     );
@@ -248,14 +262,23 @@ fn javascript() {
             ("A", Type),
             ("run", Function),
             ("`v", String),
-            ("true", Number),
+            ("x", Parameter),
+            ("true", Constant),
             ("42", Number),
             ("// done", Comment),
         ],
     );
     // An interpolation is code, not part of its string.
-    let runs = coloured(Language::JavaScript, "`v ${x}`;\n");
-    assert!(!runs.iter().any(|(text, _)| text.contains('x')), "{runs:?}");
+    assert_eq!(
+        coloured(Language::JavaScript, "`v ${x}`\n"),
+        [
+            ("`v".to_owned(), String),
+            ("${".to_owned(), Escape),
+            ("x".to_owned(), Variable),
+            ("}".to_owned(), Escape),
+            ("`".to_owned(), String),
+        ]
+    );
 }
 
 #[test]
@@ -266,15 +289,17 @@ fn python() {
         code,
         &[
             ("import", Keyword),
-            ("@cache", Function),
+            ("os", Module),
+            ("@cache", Attribute),
+            ("x", Parameter),
             ("def", Keyword),
             ("f", Function),
             ("int", Type),
             ("\"\"\"Doc.\"\"\"", String),
-            ("None", Number),
+            ("None", Constant),
             ("len", Function),
             ("2.0", Number),
-            ("True", Number),
+            ("True", Constant),
             ("# c", Comment),
             ("class", Keyword),
             ("C", Type),
@@ -298,7 +323,8 @@ fn go() {
             ("error", Type),
             ("// c", Comment),
             ("Println", Function),
-            ("true", Number),
+            ("n", Parameter),
+            ("true", Constant),
         ],
     );
 }
@@ -317,6 +343,10 @@ fn shell() {
             ("# c", Comment),
             ("export", Keyword),
             ("function", Keyword),
+            ("f", Variable),
+            ("$f", Variable),
+            ("X", Variable),
+            ("-la", Parameter),
             ("go", Function),
         ],
     );
@@ -329,11 +359,11 @@ fn json() {
         Language::Json,
         code,
         &[
-            ("\"name\"", String),
+            ("\"name\"", Property),
             ("\"amux\"", String),
             ("1.5", Number),
-            ("true", Number),
-            ("null", Number),
+            ("true", Constant),
+            ("null", Constant),
         ],
     );
 }
@@ -346,9 +376,9 @@ fn yaml() {
         code,
         &[
             ("# c", Comment),
-            ("name", Keyword),
+            ("name", Property),
             ("ci", String),
-            ("runs-on", Keyword),
+            ("runs-on", Property),
             ("just test", String),
             ("30", Number),
         ],
@@ -364,9 +394,9 @@ fn toml() {
         &[
             ("# c", Comment),
             ("package", Type),
-            ("name", Keyword),
+            ("name", Property),
             ("\"amux\"", String),
-            ("true", Number),
+            ("true", Constant),
             ("3", Number),
         ],
     );
@@ -378,7 +408,7 @@ fn toml() {
         .iter()
         .find(|s| line[s.start as usize..s.end as usize].contains('='))
         .expect("the line has its =");
-    assert_eq!(equals.kind, Plain);
+    assert_eq!(equals.kind, Operator);
 }
 
 #[test]
@@ -395,9 +425,12 @@ fn c() {
             ("add", Function),
             ("// c", Comment),
             ("printf", Function),
-            ("\"%d\\n\"", String),
+            ("\"%d", String),
+            ("\\n", Escape),
+            ("a", Parameter),
+            ("a", Variable),
             ("1", Number),
-            ("NULL", Number),
+            ("NULL", Constant),
         ],
     );
 }
@@ -418,7 +451,9 @@ fn cpp() {
             ("move", Function),
             ("// c", Comment),
             ("bool", Type),
-            ("true", Number),
+            ("amux", Module),
+            ("std", Module),
+            ("true", Constant),
         ],
     );
 }
@@ -431,7 +466,10 @@ fn java() {
         code,
         &[
             ("package", Keyword),
-            ("Override", Type),
+            ("@Override", Attribute),
+            ("util", Module),
+            ("args", Parameter),
+            ("out", Property),
             ("public", Keyword),
             ("Main", Type),
             ("void", Type),
@@ -453,7 +491,15 @@ fn kotlin() {
         &[
             ("package", Keyword),
             ("import", Keyword),
-            ("@Composable", Type),
+            ("a", Module),
+            ("@Composable", Attribute),
+            ("size", Parameter),
+            ("size", Variable),
+            ("name", Parameter),
+            ("init", Parameter),
+            ("init", Variable),
+            ("MARK", Constant),
+            ("field", Variable),
             ("data", Keyword),
             ("class", Keyword),
             ("Box", Type),
@@ -466,23 +512,15 @@ fn kotlin() {
             ("is", Keyword),
             ("return", Keyword),
             ("lookup", Function),
-            ("\"n $", String),
+            ("\"n", String),
+            ("$", Escape),
             ("1.5", Number),
-            ("null", Number),
+            ("null", Constant),
             ("companion", Keyword),
             ("'x'", String),
             ("plus", Function),
         ],
     );
-    // Names stay plain: in a package, a constructor's parameters and a
-    // return's value, and where the name is a word Kotlin also uses itself.
-    let runs = coloured(Language::Kotlin, code);
-    for name in ["a.b", "size", "name", "init", "field"] {
-        assert!(
-            !runs.iter().any(|(text, _)| text == name),
-            "{name}: {runs:?}"
-        );
-    }
 }
 
 #[test]
@@ -492,15 +530,37 @@ fn html() {
         Language::Html,
         code,
         &[
-            ("html", Keyword),
-            ("lang", Type),
-            ("en", String),
+            ("html", Tag),
+            ("lang", Attribute),
+            ("\"en\"", String),
             ("<!-- c -->", Comment),
             ("const", Keyword),
             ("1", Number),
-            ("body", Keyword),
+            ("body", Tag),
         ],
     );
+}
+
+#[test]
+fn an_attribute_may_begin_with_a_mark() {
+    assert_kinds(
+        Language::Html,
+        "<a @click=\"go\" :class=\"c\">x</a>",
+        &[("@click", Attribute), (":class", Attribute)],
+    );
+}
+
+#[test]
+fn code_nested_without_end_does_not_exhaust_the_stack() {
+    for (language, opening) in [
+        (Language::TypeScript, "`${"),
+        (Language::Tsx, "<a b={"),
+        (Language::Kotlin, "\"${"),
+        (Language::Shell, "$("),
+        (Language::Rust, "#["),
+    ] {
+        assert_span_invariants(language, &opening.repeat(20_000));
+    }
 }
 
 #[test]
@@ -511,9 +571,12 @@ fn css() {
         code,
         &[
             ("@media", Keyword),
-            ("color", Type),
-            ("#fff", String),
-            ("600", Number),
+            ("max-width", Property),
+            (".a", Attribute),
+            (":hover", Function),
+            ("color", Property),
+            ("#fff", Number),
+            ("600px", Number),
             ("/* c */", Comment),
         ],
     );
@@ -540,6 +603,166 @@ fn markdown() {
     );
 }
 
+/// What each marked word is: `name‹p›` in `code`, which is lexed without
+/// its marks.
+#[track_caller]
+fn assert_marked(language: Language, marked: &str) {
+    let mut code = std::string::String::new();
+    let mut expected = Vec::new();
+    for (at, part) in marked.split('‹').enumerate() {
+        let part = match part.split_once('›') {
+            Some((mark, rest)) if at > 0 => {
+                let word = code
+                    .rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+                    .map_or(0, |before| before + 1);
+                expected.push((word..code.len(), mark.to_owned()));
+                rest
+            }
+            _ => part,
+        };
+        code.push_str(part);
+    }
+    assert_span_invariants(language, &code);
+    let block = highlight(&code, Some(language));
+    let mut line_start = 0;
+    for (spans, line) in block.iter().zip(code.lines()) {
+        for (word, mark) in &expected {
+            if !(line_start..line_start + line.len()).contains(&word.start) {
+                continue;
+            }
+            let at = (word.start - line_start) as u32;
+            let span = spans
+                .iter()
+                .find(|span| (span.start..span.end).contains(&at))
+                .expect("every byte of a line is in a span");
+            assert_eq!(
+                &format!("{:?}", span.kind),
+                mark,
+                "{language:?}: {:?} in {line:?}",
+                &code[word.clone()]
+            );
+        }
+        line_start += line.len() + 1;
+    }
+}
+
+#[test]
+fn rust_names_are_told_apart() {
+    assert_marked(
+        Language::Rust,
+        "use std‹Module›::io‹Module›::{self‹Receiver›, Read‹Type›};
+#[arg‹Attribute›(long‹Property›, requires‹Property› = \"qr\")]
+fn open<F: Fn(i32) -> T>(&self‹Receiver›, n‹Parameter›: u32, f: F) {
+    let total‹Variable›: u64 = rows‹Variable›.iter‹Function›().map(|x‹Parameter›| x‹Variable›.len‹Property›).sum();
+    let store = Store‹Type› { size‹Property›: n‹Variable› * 2 };
+    std‹Module›::mem‹Module›::swap‹Function›(a, b);
+}
+fn many(
+    &self,
+    first‹Parameter›: HashMap<String, u32‹Type›>, // a comment keeps the place
+    mut second‹Parameter›: impl Fn(u32) -> bool,
+) {
+    first‹Variable›
+}
+",
+    );
+}
+
+#[test]
+fn script_names_are_told_apart() {
+    assert_marked(
+        Language::TypeScript,
+        "const send‹Function› = async ({ name‹Parameter›, id }: Props): Promise<void> => {
+  const [state‹Variable›] = useState‹Function›<string‹Type› | null‹Constant›>(null);
+  items‹Variable›.map((item‹Parameter›, i‹Parameter›) => item‹Variable›.value‹Property›);
+  return { type‹Property›: kind, count };
+};
+class Store {
+  async get‹Function›(key‹Parameter›: string) { return this‹Receiver›.map‹Property›; }
+}
+",
+    );
+    // A line of words among tags is text, whatever it says.
+    assert_marked(
+        Language::Tsx,
+        "const a‹Variable› = (
+  <Note‹Type›
+    title‹Attribute›={title‹Variable›}
+  >
+    if‹Plain› you <b‹Tag›>return‹Plain›</b>, we {verb‹Variable›} for‹Plain› you
+    while‹Plain› away
+  </Note>
+);
+const b‹Variable› = 1;
+",
+    );
+}
+
+#[test]
+fn names_are_told_apart_by_where_a_language_puts_its_types() {
+    assert_marked(
+        Language::Go,
+        "type Store struct {
+\tBody‹Property› io‹Module›.Reader‹Type›
+}
+func (s‹Parameter› *Store‹Type›) Run‹Function›(ctx‹Parameter› context‹Module›.Context‹Type›, a‹Parameter›, b‹Parameter› int) error‹Type› {
+\treturn s‹Variable›.load‹Function›(r‹Variable›.Body‹Property›, Options‹Type›{Name‹Property›: a})
+}
+",
+    );
+    assert_marked(
+        Language::C,
+        "int add(const char *name‹Parameter›, size_t n‹Parameter›) { return add(a * b‹Variable›, f->count‹Property›); }\n",
+    );
+    assert_marked(
+        Language::CSharp,
+        "public string Name‹Property› { get; set; }\nvoid Run‹Function›(int size‹Parameter›) { this‹Receiver›.Name‹Property› = size; }\n",
+    );
+    assert_marked(
+        Language::Python,
+        "class Store(Base):
+    path‹Property›: Path‹Type›
+    size‹Property›: int = 0
+def put(
+    self‹Receiver›,
+    key‹Parameter›: dict[str, int‹Type›],
+    *args‹Parameter›,
+):
+    run(key‹Variable›, timeout‹Parameter›=30, by=lambda a‹Parameter›: a‹Variable›.size‹Property›)
+",
+    );
+    assert_marked(
+        Language::Swift,
+        "func tap(_ n: Int, with names‹Parameter›: [String: Int]) {
+    rows.map‹Function› { row‹Parameter› in row‹Variable›.name‹Property› }
+    Text‹Type›(name).font(.system(size‹Parameter›: 12, weight: .bold‹Property›))
+}
+",
+    );
+}
+
+#[test]
+fn a_shell_command_goes_on_over_lines() {
+    assert_marked(
+        Language::Shell,
+        "git‹Function› commit‹String› \\
+  file‹String›
+out‹Variable›=$(awk‹Function› '
+  if‹String› (x) {}
+' \"$file‹Variable›\")
+echo‹Function› done
+",
+    );
+    assert_marked(
+        Language::Dockerfile,
+        "RUN‹Keyword› apt‹Function› update && \\
+  apt‹Function› install \\
+  curl‹String›
+EXPOSE‹Keyword› 80
+",
+    );
+}
+
 // ---------------------------------------------------------------------------
 // New languages (16)
 // ---------------------------------------------------------------------------
@@ -553,7 +776,7 @@ fn new_languages_highlight_representative_snippets() {
             ("-- query", Comment),
             ("SELECT", Keyword),
             ("FROM", Keyword),
-            ("true", Number),
+            ("true", Constant),
             ("21", Number),
             ("'a'", String),
         ],
@@ -643,11 +866,11 @@ fn new_languages_highlight_representative_snippets() {
             ("# ex", Comment),
             ("defmodule", Keyword),
             ("Store", Type),
-            ("@limit", Type),
+            ("@limit", Attribute),
             ("42", Number),
             ("def", Keyword),
             ("open", Function),
-            (":ok", Number),
+            (":ok", Constant),
         ],
     );
     assert_kinds(
@@ -661,7 +884,7 @@ fn new_languages_highlight_representative_snippets() {
             ("String", Type),
             ("def", Keyword),
             ("open", Function),
-            ("true", Number),
+            ("true", Constant),
         ],
     );
     assert_kinds(
@@ -682,7 +905,7 @@ fn new_languages_highlight_representative_snippets() {
             ("# tf", Comment),
             ("resource", Keyword),
             ("\"aws_s3_bucket\"", String),
-            ("true", Number),
+            ("true", Constant),
         ],
     );
     assert_kinds(
@@ -694,7 +917,7 @@ fn new_languages_highlight_representative_snippets() {
             ("42", Number),
             ("in", Keyword),
             ("\"amux\"", String),
-            ("true", Number),
+            ("true", Constant),
         ],
     );
     assert_kinds(
@@ -702,9 +925,9 @@ fn new_languages_highlight_representative_snippets() {
         "# build\nCC := clang\nbuild: main.c\n\t$(CC) -o app main.c\n",
         &[
             ("# build", Comment),
-            ("CC", Type),
+            ("CC", Variable),
             ("build", Function),
-            ("$(CC)", Type),
+            ("$(CC)", Variable),
         ],
     );
     assert_kinds(
@@ -712,11 +935,11 @@ fn new_languages_highlight_representative_snippets() {
         "<?xml version=\"1.0\"?>\n<!-- note -->\n<svg viewBox=\"0 0 10 10\"/>\n",
         &[
             ("xml", Keyword),
-            ("version", Type),
-            ("1.0", String),
+            ("version", Attribute),
+            ("\"1.0\"", String),
             ("<!-- note -->", Comment),
-            ("svg", Keyword),
-            ("viewBox", Type),
+            ("svg", Tag),
+            ("viewBox", Attribute),
         ],
     );
     assert_kinds(
@@ -738,9 +961,9 @@ fn new_languages_highlight_representative_snippets() {
         &[
             ("; config", Comment),
             ("server", Type),
-            ("port", Keyword),
+            ("port", Property),
             ("8080", Number),
-            ("host", Keyword),
+            ("host", Property),
             ("\"localhost\"", String),
         ],
     );
@@ -962,7 +1185,7 @@ fn review_regressions_lexing_and_span_invariants() {
     assert_kinds(
         Language::Ruby,
         "def self.open(path)\nend\n",
-        &[("def", Keyword), ("self", Keyword), ("open", Function)],
+        &[("def", Keyword), ("self", Receiver), ("open", Function)],
     );
 
     // 4. Kotlin / C# / Scala raw triple-quoted strings ignore `\` escapes and Kotlin supports `$` interp.

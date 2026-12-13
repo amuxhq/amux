@@ -153,11 +153,12 @@ and the other jobs' `if` reads the answer:
 
 A timer on the build host starts the six-hourly run, as a run by hand with
 the `scheduled` input, which makes it a scheduled run in everything above.
-GitHub's own schedule (`0 */6 * * *`) does the same and stays only for when
-that timer stops: GitHub promises no start time, and started this
-repository's schedules 7 to 17 hours late on most days of November and
-December 2026. Scheduled runs go one at a time, whoever started them, so a
-late one finds its commit passed and runs nothing.
+Scheduled runs go one at a time, so one started while another runs waits,
+and then finds its commit passed. The workflow has no schedule of GitHub's:
+GitHub promises no start time, and started this repository's schedules 7 to
+17 hours late on most days of November and December 2026. One kept for when
+the timer stops would add little, since the full run's Linux and Windows
+jobs need the same build host.
 
 Passed means `success`. A job that was skipped, cancelled, replaced by a
 newer run or never given a runner passed nothing, so a full run with one

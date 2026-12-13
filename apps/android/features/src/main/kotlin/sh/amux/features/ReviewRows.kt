@@ -589,7 +589,7 @@ private fun codeWords(line: ReviewCodeLine, styles: ReviewSyntaxStyles): Annotat
                 pos
             }
             if (endPos > charPos) {
-                if (run.changed || run.kind != TokenKind.PLAIN) {
+                if (run.changed || !run.kind.takesInk) {
                     addStyle(styles.style(run.kind, run.changed, removed), charPos, endPos)
                 }
                 charPos = endPos

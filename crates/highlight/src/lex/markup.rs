@@ -1,18 +1,8 @@
 //! Line-stateful scanners for HTML (with embedded `<script>` JS and
 //! `<style>` CSS), XML, CSS, and Markdown.
 
-use crate::lex::{Emitter, LineState, code};
+use crate::lex::{Emitter, LineState, code, next_char, punctuation};
 use crate::{Language, TokenKind, TokenSpan};
-
-#[inline]
-fn next_char(s: &str, i: usize) -> usize {
-    let b = s.as_bytes()[i];
-    if b < 0x80 {
-        i + 1
-    } else {
-        i + s[i..].chars().next().map_or(1, char::len_utf8)
-    }
-}
 
 // ---------------------------------------------------------------------------
 // HTML (with embedded JavaScript and CSS) & XML
@@ -36,7 +26,7 @@ fn lex_markup_line(
     out: &mut Vec<TokenSpan>,
     allow_embed: bool,
 ) -> LineState {
-    let mut emit = Emitter::new(out);
+    let mut emit = Emitter::new(line, out);
     let b = line.as_bytes();
     let mut i = 0;
 
@@ -122,7 +112,7 @@ fn lex_markup_line(
                         return LineState::new(LineState::XML_CDATA, 0);
                     }
                 } else if line[i..].starts_with("<!") || line[i..].starts_with("<?") {
-                    emit.emit(i, i + 2, TokenKind::Plain);
+                    emit.emit(i, i + 2, TokenKind::Punctuation);
                     i += 2;
                     let ns = i;
                     while i < b.len()
@@ -142,7 +132,7 @@ fn lex_markup_line(
                 {
                     let is_close = b[i + 1] == b'/';
                     let prefix_end = i + if is_close { 2 } else { 1 };
-                    emit.emit(i, prefix_end, TokenKind::Plain);
+                    emit.emit(i, prefix_end, TokenKind::Punctuation);
                     i = prefix_end;
                     let ns = i;
                     while i < b.len()
@@ -152,7 +142,7 @@ fn lex_markup_line(
                         i += 1;
                     }
                     let tag_name = &line[ns..i];
-                    emit.emit(ns, i, TokenKind::Keyword);
+                    emit.emit(ns, i, TokenKind::Tag);
                     let tag_kind = if !is_close && allow_embed {
                         if tag_name.eq_ignore_ascii_case("script") {
                             TAG_SCRIPT
@@ -218,19 +208,14 @@ fn lex_embedded(
     state: LineState,
     emit: &mut Emitter,
 ) -> LineState {
-    let mut sub = Vec::with_capacity(16);
-    let next = match lang {
-        Language::Css => lex_css_line(slice, state, &mut sub),
-        _ => code::lex_code_line(slice, lang, state, &mut sub),
-    };
-    for span in sub {
-        emit.emit(
-            base_offset + span.start as usize,
-            base_offset + span.end as usize,
-            span.kind,
-        );
-    }
-    next
+    emit.nest(
+        base_offset,
+        base_offset + slice.len(),
+        |part, emit| match lang {
+            Language::Css => lex_css_line(part, state, emit),
+            _ => code::lex_code_line(part, lang, state, emit),
+        },
+    )
 }
 
 fn scan_tag_attrs(line: &str, mut i: usize, emit: &mut Emitter) -> (usize, bool, bool) {
@@ -239,46 +224,53 @@ fn scan_tag_attrs(line: &str, mut i: usize, emit: &mut Emitter) -> (usize, bool,
     while i < b.len() {
         match b[i] {
             b'>' => {
-                emit.emit(i, i + 1, TokenKind::Plain);
+                emit.emit(i, i + 1, TokenKind::Punctuation);
                 return (i + 1, true, self_closing);
             }
             b'/' if i + 1 < b.len() && b[i + 1] == b'>' => {
-                emit.emit(i, i + 2, TokenKind::Plain);
+                emit.emit(i, i + 2, TokenKind::Punctuation);
                 return (i + 2, true, true);
             }
             b'?' if i + 1 < b.len() && b[i + 1] == b'>' => {
-                emit.emit(i, i + 2, TokenKind::Plain);
+                emit.emit(i, i + 2, TokenKind::Punctuation);
                 return (i + 2, true, true);
             }
             b'"' | b'\'' => {
                 let q = b[i];
-                emit.emit(i, i + 1, TokenKind::Plain);
-                i += 1;
                 let vs = i;
+                i += 1;
                 while i < b.len() && b[i] != q {
                     i = next_char(line, i);
                 }
+                i = (i + 1).min(b.len());
                 emit.emit(vs, i, TokenKind::String);
-                if i < b.len() {
-                    emit.emit(i, i + 1, TokenKind::Plain);
-                    i += 1;
-                }
                 self_closing = false;
             }
-            c if c.is_ascii_alphabetic() || c == b'_' || c == b'@' => {
+            c if c.is_ascii_alphabetic() || matches!(c, b'_' | b'@' | b':') => {
                 let s = i;
+                i += 1;
                 while i < b.len()
                     && (b[i].is_ascii_alphanumeric() || matches!(b[i], b'-' | b'_' | b':' | b'.'))
                 {
                     i += 1;
                 }
-                emit.emit(s, i, TokenKind::Type);
+                emit.emit(s, i, TokenKind::Attribute);
                 self_closing = false;
             }
-            _ => {
+            b'=' => {
+                emit.emit(i, i + 1, TokenKind::Operator);
+                i += 1;
+                // A value may go without quotes.
+                let s = i;
+                while i < b.len() && !matches!(b[i], b' ' | b'\t' | b'>' | b'"' | b'\'') {
+                    i = next_char(line, i);
+                }
+                emit.emit(s, i, TokenKind::String);
+            }
+            c => {
                 let s = i;
                 i = next_char(line, i);
-                emit.emit(s, i, TokenKind::Plain);
+                emit.emit(s, i, punctuation(c));
             }
         }
     }
@@ -289,8 +281,7 @@ fn scan_tag_attrs(line: &str, mut i: usize, emit: &mut Emitter) -> (usize, bool,
 // CSS / SCSS / LESS
 // ---------------------------------------------------------------------------
 
-pub(crate) fn lex_css_line(line: &str, state: LineState, out: &mut Vec<TokenSpan>) -> LineState {
-    let mut emit = Emitter::new(out);
+pub(crate) fn lex_css_line(line: &str, state: LineState, emit: &mut Emitter) -> LineState {
     let b = line.as_bytes();
     let mut brace_depth: u16 = if state.mode() == LineState::CSS_BLOCK {
         (state.payload() & 0xffff) as u16
@@ -299,7 +290,11 @@ pub(crate) fn lex_css_line(line: &str, state: LineState, out: &mut Vec<TokenSpan
     };
     let in_comment = state.mode() == LineState::BLOCK_COMMENT
         || (state.mode() == LineState::CSS_BLOCK && ((state.payload() >> 16) & 1) != 0);
-    let mut in_value = false;
+    // A declaration's value, which may run over lines.
+    let mut in_value = state.mode() == LineState::CSS_BLOCK && ((state.payload() >> 17) & 1) != 0;
+    // Whether a `(` is open, as `(max-width: 600px)`'s is.
+    let mut in_parens = false;
+    let last_open = line.rfind('{');
     let mut i = 0;
 
     if in_comment {
@@ -308,7 +303,7 @@ pub(crate) fn lex_css_line(line: &str, state: LineState, out: &mut Vec<TokenSpan
             i = off + 2;
         } else {
             emit.emit(0, b.len(), TokenKind::Comment);
-            return css_state(brace_depth, true);
+            return css_state(brace_depth, true, in_value);
         }
     }
 
@@ -320,12 +315,12 @@ pub(crate) fn lex_css_line(line: &str, state: LineState, out: &mut Vec<TokenSpan
                     i += 2 + off + 2;
                 } else {
                     emit.emit(i, b.len(), TokenKind::Comment);
-                    return css_state(brace_depth, true);
+                    return css_state(brace_depth, true, in_value);
                 }
             }
             b'/' if i + 1 < b.len() && b[i + 1] == b'/' => {
                 emit.emit(i, b.len(), TokenKind::Comment);
-                return css_state(brace_depth, false);
+                return css_state(brace_depth, false, in_value);
             }
             b'"' | b'\'' => {
                 let q = b[i];
@@ -341,7 +336,7 @@ pub(crate) fn lex_css_line(line: &str, state: LineState, out: &mut Vec<TokenSpan
                         i = next_char(line, i);
                     }
                 }
-                emit.emit(s, i, TokenKind::String);
+                emit.emit_escaped(s, i);
             }
             b'@' => {
                 let s = i;
@@ -352,25 +347,30 @@ pub(crate) fn lex_css_line(line: &str, state: LineState, out: &mut Vec<TokenSpan
                 emit.emit(s, i, TokenKind::Keyword);
             }
             b'{' => {
-                emit.emit(i, i + 1, TokenKind::Plain);
+                emit.emit(i, i + 1, TokenKind::Punctuation);
                 brace_depth = brace_depth.saturating_add(1);
                 in_value = false;
                 i += 1;
             }
             b'}' => {
-                emit.emit(i, i + 1, TokenKind::Plain);
+                emit.emit(i, i + 1, TokenKind::Punctuation);
                 brace_depth = brace_depth.saturating_sub(1);
                 in_value = false;
                 i += 1;
             }
             b';' => {
-                emit.emit(i, i + 1, TokenKind::Plain);
+                emit.emit(i, i + 1, TokenKind::Punctuation);
                 in_value = false;
                 i += 1;
             }
-            b':' if brace_depth > 0 && !in_value => {
-                emit.emit(i, i + 1, TokenKind::Plain);
+            b':' if brace_depth > 0 && !in_value && last_open < Some(i) => {
+                emit.emit(i, i + 1, TokenKind::Punctuation);
                 in_value = true;
+                i += 1;
+            }
+            // `(max-width: 600px)`
+            b':' if in_parens => {
+                emit.emit(i, i + 1, TokenKind::Punctuation);
                 i += 1;
             }
             b':' => {
@@ -391,9 +391,9 @@ pub(crate) fn lex_css_line(line: &str, state: LineState, out: &mut Vec<TokenSpan
                     i += 1;
                 }
                 let kind = if in_value {
-                    TokenKind::String
+                    TokenKind::Number
                 } else {
-                    TokenKind::Type
+                    TokenKind::Attribute
                 };
                 emit.emit(s, i, kind);
             }
@@ -405,21 +405,34 @@ pub(crate) fn lex_css_line(line: &str, state: LineState, out: &mut Vec<TokenSpan
                 while i < b.len() && (b[i].is_ascii_alphanumeric() || matches!(b[i], b'-' | b'_')) {
                     i += 1;
                 }
-                emit.emit(s, i, TokenKind::Type);
+                emit.emit(s, i, TokenKind::Attribute);
             }
             b'0'..=b'9' => {
                 let s = i;
                 while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.') {
                     i += 1;
                 }
-                emit.emit(s, i, TokenKind::Number);
-                // Optional CSS unit (`px`, `em`, `rem`, `%`) stays Plain so the
-                // number itself stays a clean Number span.
-                let us = i;
+                // With its unit: `px`, `em`, `%`
                 while i < b.len() && (b[i].is_ascii_alphabetic() || b[i] == b'%') {
                     i += 1;
                 }
-                emit.emit(us, i, TokenKind::Plain);
+                emit.emit(s, i, TokenKind::Number);
+            }
+            b'!' => {
+                let s = i;
+                i += 1;
+                while i < b.len() && b[i].is_ascii_alphabetic() {
+                    i += 1;
+                }
+                emit.emit(s, i, TokenKind::Keyword);
+            }
+            b'$' if b.get(i + 1).is_some_and(u8::is_ascii_alphabetic) => {
+                let s = i;
+                i += 1;
+                while i < b.len() && (b[i].is_ascii_alphanumeric() || matches!(b[i], b'-' | b'_')) {
+                    i += 1;
+                }
+                emit.emit(s, i, TokenKind::Variable);
             }
             c if c.is_ascii_alphabetic() || c == b'-' || c == b'_' => {
                 let s = i;
@@ -427,41 +440,52 @@ pub(crate) fn lex_css_line(line: &str, state: LineState, out: &mut Vec<TokenSpan
                     i += 1;
                 }
                 let after = line[i..].trim_start();
-                let kind = if after.starts_with('(') {
+                let kind = if line[s..i].starts_with("--") {
+                    TokenKind::Variable
+                } else if matches!(&line[s..i], "and" | "not" | "only" | "or") && brace_depth == 0 {
+                    TokenKind::Keyword
+                } else if after.starts_with('(') {
                     TokenKind::Function
                 } else if after.starts_with(':') && !after.starts_with("::") && !in_value {
                     // Property inside `{ ... }` or media feature `(max-width: 600px)`
-                    if brace_depth > 0 || line[..s].contains('(') {
-                        TokenKind::Type
+                    if brace_depth > 0 || in_parens {
+                        TokenKind::Property
                     } else {
-                        TokenKind::Keyword
+                        TokenKind::Tag
                     }
                 } else if brace_depth == 0 && !in_value {
                     // Tag selector (`body`, `div`, `a`)
-                    TokenKind::Keyword
+                    TokenKind::Tag
+                } else if in_value {
+                    TokenKind::Constant
                 } else {
-                    TokenKind::Plain
+                    TokenKind::Tag
                 };
                 emit.emit(s, i, kind);
             }
-            _ => {
+            c => {
+                match c {
+                    b'(' => in_parens = true,
+                    b')' => in_parens = false,
+                    _ => {}
+                }
                 let s = i;
                 i = next_char(line, i);
-                emit.emit(s, i, TokenKind::Plain);
+                emit.emit(s, i, punctuation(c));
             }
         }
     }
 
-    css_state(brace_depth, false)
+    css_state(brace_depth, false, in_value)
 }
 
-fn css_state(brace_depth: u16, in_comment: bool) -> LineState {
+fn css_state(brace_depth: u16, in_comment: bool, in_value: bool) -> LineState {
     if brace_depth == 0 && !in_comment {
         LineState::default()
     } else {
         LineState::new(
             LineState::CSS_BLOCK,
-            (brace_depth as u64) | ((in_comment as u64) << 16),
+            (brace_depth as u64) | ((in_comment as u64) << 16) | ((in_value as u64) << 17),
         )
     }
 }
@@ -475,7 +499,7 @@ pub(crate) fn lex_markdown_line(
     state: LineState,
     out: &mut Vec<TokenSpan>,
 ) -> LineState {
-    let mut emit = Emitter::new(out);
+    let mut emit = Emitter::new(line, out);
     let b = line.as_bytes();
     let ws = b.iter().take_while(|&&c| c == b' ').count();
 
@@ -543,6 +567,7 @@ pub(crate) fn lex_markdown_line(
         return LineState::default();
     }
 
+    let last_bracket = line.rfind(']');
     // Inline markdown (inline code `` `...` ``, links `[text](url)`, bold/italic)
     let mut i = 0;
     while i < b.len() {
@@ -572,7 +597,9 @@ pub(crate) fn lex_markdown_line(
                 }
             }
             b'[' => {
-                if let Some(close_br) = line[i + 1..].find(']') {
+                if Some(i) < last_bracket
+                    && let Some(close_br) = line[i + 1..].find(']')
+                {
                     let mid = i + 1 + close_br;
                     if b.get(mid + 1) == Some(&b'(')
                         && let Some(close_p) = line[mid + 2..].find(')')
@@ -592,7 +619,7 @@ pub(crate) fn lex_markdown_line(
             }
             _ => {
                 let s = i;
-                i = next_char(line, i);
+                i = line[i..].find(['`', '[']).map_or(b.len(), |at| i + at);
                 emit.emit(s, i, TokenKind::Plain);
             }
         }

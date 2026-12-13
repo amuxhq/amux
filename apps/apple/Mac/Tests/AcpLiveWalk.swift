@@ -172,13 +172,8 @@ final class AcpLiveWalk: XCTestCase {
     private func until(_ what: String, within seconds: TimeInterval = 30, _ check: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(seconds)
         while !check() {
-            if Date() > deadline { throw Waited(what: what) }
+            if Date() > deadline { throw NeverSaw(what) }
             try await Task.sleep(for: .milliseconds(100))
         }
-    }
-
-    private struct Waited: LocalizedError {
-        let what: String
-        var errorDescription: String? { "never saw \(what)" }
     }
 }

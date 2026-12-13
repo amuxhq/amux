@@ -1315,7 +1315,7 @@ mod tests {
         lines
             .iter()
             .flat_map(|line| line.spans.iter())
-            .filter(|span| span.content == text)
+            .filter(|span| span.content.trim_end() == text)
             .map(|span| span.style)
             .collect()
     }

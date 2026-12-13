@@ -34,8 +34,8 @@ mod tests {
         );
         assert_eq!(block.lines.len(), 2);
         assert_eq!(block.hashes.len(), 2);
-        // Line 0 starts with `fn` (bytes 0..2, Keyword tag 1); line 1 is `// done` (bytes 0..7, Comment tag 6).
-        assert_eq!(&block.lines[0][0..3], &[0, 2, 1]);
+        // Line 0 starts with `fn` and its space (bytes 0..3, Keyword tag 1); line 1 is `// done` (bytes 0..7, Comment tag 6).
+        assert_eq!(&block.lines[0][0..3], &[0, 3, 1]);
         assert_eq!(block.lines[1], vec![0, 7, 6]);
 
         // No language is plain.

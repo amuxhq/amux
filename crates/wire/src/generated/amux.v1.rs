@@ -10888,11 +10888,10 @@ impl ReviewLineKind {
 #[repr(i32)]
 pub enum ReviewTokenKind {
     Unspecified = 0,
-    /// Names, operators and punctuation.
+    /// Spaces, separators and text that is not code.
     Plain = 1,
     Keyword = 2,
     String = 3,
-    /// Numbers and other literal constants.
     Number = 4,
     Type = 5,
     Function = 6,
@@ -10900,6 +10899,24 @@ pub enum ReviewTokenKind {
     /// The added and removed lines of a file that is itself a diff.
     Inserted = 8,
     Deleted = 9,
+    Variable = 10,
+    /// A parameter where it is declared, or named at a call.
+    Parameter = 11,
+    /// A field, a property, or a key of JSON, YAML or CSS.
+    Property = 12,
+    /// A module, namespace or package.
+    Module = 13,
+    /// `true`, `null`, `MAX_LEN`.
+    Constant = 14,
+    /// `self` or `this`.
+    Receiver = 15,
+    /// A decorator, or an attribute of a tag.
+    Attribute = 16,
+    Tag = 17,
+    /// An escape in a string, or the marks around code in one.
+    Escape = 18,
+    Operator = 19,
+    Punctuation = 20,
 }
 impl ReviewTokenKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -10918,6 +10935,17 @@ impl ReviewTokenKind {
             Self::Comment => "REVIEW_TOKEN_KIND_COMMENT",
             Self::Inserted => "REVIEW_TOKEN_KIND_INSERTED",
             Self::Deleted => "REVIEW_TOKEN_KIND_DELETED",
+            Self::Variable => "REVIEW_TOKEN_KIND_VARIABLE",
+            Self::Parameter => "REVIEW_TOKEN_KIND_PARAMETER",
+            Self::Property => "REVIEW_TOKEN_KIND_PROPERTY",
+            Self::Module => "REVIEW_TOKEN_KIND_MODULE",
+            Self::Constant => "REVIEW_TOKEN_KIND_CONSTANT",
+            Self::Receiver => "REVIEW_TOKEN_KIND_RECEIVER",
+            Self::Attribute => "REVIEW_TOKEN_KIND_ATTRIBUTE",
+            Self::Tag => "REVIEW_TOKEN_KIND_TAG",
+            Self::Escape => "REVIEW_TOKEN_KIND_ESCAPE",
+            Self::Operator => "REVIEW_TOKEN_KIND_OPERATOR",
+            Self::Punctuation => "REVIEW_TOKEN_KIND_PUNCTUATION",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -10933,6 +10961,17 @@ impl ReviewTokenKind {
             "REVIEW_TOKEN_KIND_COMMENT" => Some(Self::Comment),
             "REVIEW_TOKEN_KIND_INSERTED" => Some(Self::Inserted),
             "REVIEW_TOKEN_KIND_DELETED" => Some(Self::Deleted),
+            "REVIEW_TOKEN_KIND_VARIABLE" => Some(Self::Variable),
+            "REVIEW_TOKEN_KIND_PARAMETER" => Some(Self::Parameter),
+            "REVIEW_TOKEN_KIND_PROPERTY" => Some(Self::Property),
+            "REVIEW_TOKEN_KIND_MODULE" => Some(Self::Module),
+            "REVIEW_TOKEN_KIND_CONSTANT" => Some(Self::Constant),
+            "REVIEW_TOKEN_KIND_RECEIVER" => Some(Self::Receiver),
+            "REVIEW_TOKEN_KIND_ATTRIBUTE" => Some(Self::Attribute),
+            "REVIEW_TOKEN_KIND_TAG" => Some(Self::Tag),
+            "REVIEW_TOKEN_KIND_ESCAPE" => Some(Self::Escape),
+            "REVIEW_TOKEN_KIND_OPERATOR" => Some(Self::Operator),
+            "REVIEW_TOKEN_KIND_PUNCTUATION" => Some(Self::Punctuation),
             _ => None,
         }
     }

@@ -30,15 +30,39 @@ pub use lex::LineState;
 /// What a run of code is, as far as colouring it goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TokenKind {
-    /// Names, operators and punctuation: the reading ink.
+    /// Spaces, prose, and whatever else is not code.
     Plain,
     Keyword,
     String,
-    /// Numbers and other literal constants.
     Number,
+    /// A type's name, and a lifetime.
     Type,
+    /// A function's name, where it is defined and where it is called.
     Function,
     Comment,
+    /// A name that is none of the more telling kinds below.
+    Variable,
+    /// A parameter where it is declared, an argument's name where it is
+    /// given, and a command's flag.
+    Parameter,
+    /// A field, an object's key or a setting's.
+    Property,
+    /// A module, namespace or package.
+    Module,
+    /// A literal word (`true`, `nil`), a symbol, or a named constant.
+    Constant,
+    /// The object at hand: `self`, `this`, `super`.
+    Receiver,
+    /// An annotation's name, or a markup tag's attribute.
+    Attribute,
+    /// A markup element's name.
+    Tag,
+    /// What is not a string's own text: an escape, and an interpolation's
+    /// marks.
+    Escape,
+    Operator,
+    /// Brackets and separators.
+    Punctuation,
     /// A diff's added and removed lines.
     Inserted,
     Deleted,
@@ -46,7 +70,8 @@ pub enum TokenKind {
 
 /// A stretch of one line's text as a byte range into that line, tagged with
 /// its [`TokenKind`]. Neighbouring spans on a line differ in kind; an empty
-/// line has none.
+/// line has none. Space after a token belongs to the token's span: it shows
+/// no colour, and a run of its own would only cost the one who draws it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TokenSpan {
     pub start: u32,

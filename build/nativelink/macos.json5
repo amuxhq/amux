@@ -57,6 +57,10 @@
           // Carried only so an Xcode upgrade changes every Mac action's key.
           xcode: "ignore",
         },
+        // The runner has this one worker, on the same machine, so dropping it
+        // for a pause only starts its test a second time beside the first. A
+        // runner booting a simulator pauses past the default ten seconds.
+        worker_timeout_s: 120,
       },
     },
   ],

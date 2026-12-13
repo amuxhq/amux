@@ -133,8 +133,9 @@ public final class ReviewGlyphTable {
                 )
                 withUnsafeMutablePointer(to: &positions) { pPtr in
                     pPtr.withMemoryRebound(to: CGPoint.self, capacity: 8) { pBuf in
+                        // Positions go through the text matrix, which turns them over.
                         for i in 0..<count {
-                            pBuf[i] = CGPoint(x: startX + CGFloat(i) * adv, y: baselineY)
+                            pBuf[i] = CGPoint(x: startX + CGFloat(i) * adv, y: -baselineY)
                         }
                         ctx.setFillColor(color)
                         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
@@ -147,7 +148,8 @@ public final class ReviewGlyphTable {
 
     public func drawGlyph(_ glyph: CGGlyph, x: CGFloat, baselineY: CGFloat, color: CGColor, in ctx: CGContext) {
         var g = glyph
-        var pt = CGPoint(x: x, y: baselineY)
+        // The position goes through the text matrix, which turns it over.
+        var pt = CGPoint(x: x, y: -baselineY)
         ctx.setFillColor(color)
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         CTFontDrawGlyphs(monoCTFont, &g, &pt, 1, ctx)

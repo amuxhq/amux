@@ -118,13 +118,11 @@ pub fn review_beside() -> ChatScene {
 
 // --- the review page --------------------------------------------------------
 
-/// Rust's runs, roughly as the host's highlighter colours them: keywords,
-/// the name before a call, types and strings.
+/// Rust's runs, roughly as the host's highlighter colours them.
 fn rust_runs(text: &str) -> Vec<wire::ReviewRun> {
     use wire::{ReviewRun, ReviewTokenKind as T};
     const KEYWORDS: &[&str] = &[
-        "let", "fn", "pub", "self", "mut", "impl", "struct", "use", "return", "if", "Self", "for",
-        "match",
+        "let", "fn", "pub", "mut", "impl", "struct", "use", "return", "if", "Self",
     ];
     let mut out: Vec<ReviewRun> = Vec::new();
     let mut push = |kind: T, len: usize| match out.last_mut() {
@@ -154,12 +152,18 @@ fn rust_runs(text: &str) -> Vec<wire::ReviewRun> {
             let word = &text[at..end];
             let kind = if KEYWORDS.contains(&word) {
                 T::Keyword
+            } else if word == "self" {
+                T::Receiver
             } else if text[end..].starts_with('(') || text[end..].starts_with("!(") {
                 T::Function
             } else if word.starts_with(|c: char| c.is_ascii_uppercase()) {
                 T::Type
+            } else if text[end..].starts_with("::") {
+                T::Module
+            } else if text[..at].ends_with('.') || text[end..].starts_with(": ") {
+                T::Property
             } else {
-                T::Plain
+                T::Variable
             };
             push(kind, end - at);
             at = end;
@@ -167,7 +171,12 @@ fn rust_runs(text: &str) -> Vec<wire::ReviewRun> {
             push(T::Number, 1);
             at += 1;
         } else {
-            push(T::Plain, 1);
+            let kind = match c {
+                b' ' => T::Plain,
+                b'&' | b'=' | b'?' | b'!' | b'+' | b'-' | b'*' | b'<' | b'>' => T::Operator,
+                _ => T::Punctuation,
+            };
+            push(kind, 1);
             at += 1;
         }
     }

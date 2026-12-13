@@ -1229,7 +1229,7 @@ pub(crate) fn turn(dir: &Path) -> Arc<tokio::sync::Mutex<()>> {
 
 /// What `git rev-parse args` answers in `cwd`; none when git refuses.
 async fn rev_parse(cwd: &Path, args: &[&str]) -> Result<Option<String>, Status> {
-    let output = tokio::process::Command::new("git")
+    let output = tokio::process::Command::new(git_facts::program())
         .args(["-c", "core.fsmonitor=false", "rev-parse"])
         .args(args)
         .current_dir(cwd)

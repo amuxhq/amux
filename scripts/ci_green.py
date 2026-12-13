@@ -19,7 +19,7 @@ nothing.
 A scheduled run whose commit already has a full run that passed every job
 runs nothing, so main judged once is not judged again every six hours. A
 run started with the `scheduled` input is one: the build host's timer starts
-them so, since GitHub starts a schedule many hours late.
+them so.
 """
 
 import json
@@ -41,8 +41,8 @@ JOBS = {
 # What a nightly is published from: every job but the iPhone app's, which
 # tests nothing a nightly ships.
 PUBLISH_NEEDS = ["linux", "windows", "macos-tests", "macos-journeys", "mac-app"]
-# The runs a scheduled run counts as having judged its commit already.
-FULL_EVENTS = {"schedule", "workflow_dispatch"}
+# What starts a full run, the build host's timer or a person.
+FULL_EVENT = "workflow_dispatch"
 # The job that publishes a nightly, or finds nothing changed: a commit is
 # judged only once it has passed, so a full run that published nothing (one
 # started by hand without publishing, or whose nightly failed) leaves the
@@ -84,19 +84,16 @@ def runs_at(sha: str) -> list[tuple[str, dict[str, str]]]:
     return runs
 
 
-def green(runs: list[tuple[str, dict[str, str]]], wanted: list[str], events: set[str] | None = None) -> bool:
+def green(runs: list[tuple[str, dict[str, str]]], wanted: list[str]) -> bool:
     """Whether one of `runs` passed every job in `wanted`."""
     names = [JOBS[key] for key in wanted]
-    return any(
-        (events is None or event in events) and all(jobs.get(name) == "success" for name in names)
-        for event, jobs in runs
-    )
+    return any(all(jobs.get(name) == "success" for name in names) for _, jobs in runs)
 
 
 def judged(runs: list[tuple[str, dict[str, str]]]) -> bool:
     """Whether one full run passed every job and published its nightly."""
     return any(
-        event in FULL_EVENTS
+        event == FULL_EVENT
         and jobs.get(PUBLISHED) == "success"
         and all(jobs.get(name) == "success" for name in JOBS.values())
         for event, jobs in runs
@@ -166,18 +163,18 @@ def next_version(tags: list[str]) -> str:
     return f"{major}.{minor}.{patch + 1}"
 
 
-def plan(event: str, inputs: dict[str, str], already_green: bool, tags: list[str]) -> tuple[dict[str, str], str]:
+def plan(scheduled: bool, inputs: dict[str, str], already_green: bool, tags: list[str]) -> tuple[dict[str, str], str]:
     """The jobs a full run runs, whether it publishes and at which version,
-    and why, from its event, its inputs and whether its commit has passed
-    a full run already."""
+    and why, from whether it is a scheduled one, its inputs and whether its
+    commit has passed a full run already."""
     run: list[str]
-    if event == "schedule":
+    if scheduled:
         if already_green:
             run, why = [], "this commit has passed a full run already, so this one runs nothing"
         else:
             run, why = list(JOBS), "a scheduled full run of a commit no full run has passed"
         publish = bool(run)
-    elif event == "workflow_dispatch":
+    else:
         asked = inputs.get("jobs", "").strip() or "all"
         run = list(JOBS) if asked == "all" else [key.strip() for key in asked.split(",") if key.strip()]
         unknown = [key for key in run if key not in JOBS]
@@ -187,8 +184,6 @@ def plan(event: str, inputs: dict[str, str], already_green: bool, tags: list[str
         if publish and not set(PUBLISH_NEEDS) <= set(run):
             raise SystemExit(f"ci_green plan: a nightly is published only from a run of {', '.join(PUBLISH_NEEDS)}")
         why = f"started by hand: {asked}"
-    else:
-        raise SystemExit(f"ci_green plan: the full run is the schedule's or a dispatch's, not {event!r}'s")
     version = inputs.get("version", "").strip().removeprefix("v") or next_version(tags)
     if publish and not version_of(f"v{version}"):
         raise SystemExit(f"ci_green plan: {version!r} is not a plain version (MAJOR.MINOR.PATCH)")
@@ -199,16 +194,16 @@ def plan(event: str, inputs: dict[str, str], already_green: bool, tags: list[str
 
 
 def plan_in_ci() -> int:
-    event = "schedule" if os.environ.get("INPUT_SCHEDULED") == "true" else os.environ.get("GITHUB_EVENT_NAME", "")
+    scheduled = os.environ.get("INPUT_SCHEDULED") == "true"
     inputs = {
         "jobs": os.environ.get("INPUT_JOBS", ""),
         "publish_nightly": os.environ.get("INPUT_PUBLISH_NIGHTLY", ""),
         "version": os.environ.get("INPUT_VERSION", ""),
     }
     sha = git("rev-parse", "HEAD").strip()
-    already = event == "schedule" and judged(runs_at(sha))
+    already = scheduled and judged(runs_at(sha))
     tags = git("tag", "--list", *TAG_PATTERNS).split()
-    outputs, why = plan(event, inputs, already, tags)
+    outputs, why = plan(scheduled, inputs, already, tags)
     # Only main's commits are published, whatever a run by hand asks.
     if outputs["publish"] == "true" and os.environ.get("GITHUB_REF") != "refs/heads/main":
         raise SystemExit("ci_green plan: a nightly is published only from main")

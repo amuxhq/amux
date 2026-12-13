@@ -229,9 +229,7 @@ private struct ResolvedReviewColors {
             over: removedWashCG, foreground: Palette.nsRemoved.cgColor, alphaOverride: 0.26)
 
         var map: [TokenKind: CGColor] = [:]
-        for kind in [
-            TokenKind.keyword, .string, .number, .type, .function, .comment, .inserted, .deleted,
-        ] {
+        for kind in HighlightedCode.tokenKinds {
             if let ns = Palette.nsSyntax(kind) {
                 map[kind] = ns.cgColor
             }

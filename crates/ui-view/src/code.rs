@@ -18,22 +18,47 @@ pub enum LineKind {
 /// What a run of code is, as far as colouring it goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
 pub enum TokenKind {
-    /// Names, operators and punctuation: the reading ink.
+    /// Spaces, prose, and whatever else is not code.
     Plain,
     Keyword,
     String,
-    /// Numbers and other literal constants.
     Number,
+    /// A type's name, and a lifetime.
     Type,
+    /// A function's name, where it is defined and where it is called.
     Function,
     Comment,
-    /// A diff's added and removed lines, in a block written as a diff.
+    /// A name that is none of the more telling kinds below.
+    Variable,
+    /// A parameter where it is declared, an argument's name where it is
+    /// given, and a command's flag.
+    Parameter,
+    /// A field, an object's key or a setting's.
+    Property,
+    /// A module, namespace or package.
+    Module,
+    /// A literal word (`true`, `nil`), a symbol, or a named constant.
+    Constant,
+    /// The object at hand: `self`, `this`, `super`.
+    Receiver,
+    /// An annotation's name, or a markup tag's attribute.
+    Attribute,
+    /// A markup element's name.
+    Tag,
+    /// What is not a string's own text: an escape, and an interpolation's
+    /// marks.
+    Escape,
+    Operator,
+    /// Brackets and separators.
+    Punctuation,
+    /// A diff's added and removed lines.
     Inserted,
     Deleted,
 }
 
 impl TokenKind {
-    /// Compact numeric tag used in [`HighlightedCode::lines`] span triples.
+    /// Compact numeric tag used in [`HighlightedCode::lines`] span triples:
+    /// the kinds' order above, which clients number them by.
     pub const fn tag(self) -> u32 {
         match self {
             Self::Plain => 0,
@@ -43,8 +68,19 @@ impl TokenKind {
             Self::Type => 4,
             Self::Function => 5,
             Self::Comment => 6,
-            Self::Inserted => 7,
-            Self::Deleted => 8,
+            Self::Variable => 7,
+            Self::Parameter => 8,
+            Self::Property => 9,
+            Self::Module => 10,
+            Self::Constant => 11,
+            Self::Receiver => 12,
+            Self::Attribute => 13,
+            Self::Tag => 14,
+            Self::Escape => 15,
+            Self::Operator => 16,
+            Self::Punctuation => 17,
+            Self::Inserted => 18,
+            Self::Deleted => 19,
         }
     }
 
@@ -56,8 +92,19 @@ impl TokenKind {
             4 => Self::Type,
             5 => Self::Function,
             6 => Self::Comment,
-            7 => Self::Inserted,
-            8 => Self::Deleted,
+            7 => Self::Variable,
+            8 => Self::Parameter,
+            9 => Self::Property,
+            10 => Self::Module,
+            11 => Self::Constant,
+            12 => Self::Receiver,
+            13 => Self::Attribute,
+            14 => Self::Tag,
+            15 => Self::Escape,
+            16 => Self::Operator,
+            17 => Self::Punctuation,
+            18 => Self::Inserted,
+            19 => Self::Deleted,
             _ => Self::Plain,
         }
     }

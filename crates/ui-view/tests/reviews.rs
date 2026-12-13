@@ -1518,7 +1518,12 @@ fn only_the_changes_show_again_once_nothing_is_asked() {
         ..ReviewPageState::default()
     };
     let opened = |state: &ReviewPageState| {
-        let page = review_page(Some(&summary()), std::slice::from_ref(&diff), &answers, state);
+        let page = review_page(
+            Some(&summary()),
+            std::slice::from_ref(&diff),
+            &answers,
+            state,
+        );
         let ReviewRowOf::File(head) = &page.rows[0].of else {
             unreachable!()
         };

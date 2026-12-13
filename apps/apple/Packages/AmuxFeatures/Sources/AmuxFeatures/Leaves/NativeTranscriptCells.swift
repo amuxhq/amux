@@ -187,8 +187,9 @@ final class IOSFeedTheme {
             underlineLinks: false)
     }
 
-    func tokenColor(_ kind: TokenKind) -> UIColor {
-        design.ink(kind).uiColor
+    /// Nil for what is drawn in the code's own ink.
+    func tokenColor(_ kind: TokenKind) -> UIColor? {
+        kind == .plain || kind == .variable ? nil : design.ink(kind).uiColor
     }
 
     func metaAttributed(_ meta: RowMeta) -> NSAttributedString {

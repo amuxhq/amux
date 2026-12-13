@@ -3,6 +3,7 @@
 pub(crate) mod code;
 mod data;
 mod markup;
+mod names;
 mod shell;
 
 use crate::{Language, TokenKind, TokenSpan};
@@ -38,6 +39,14 @@ impl LineState {
     pub(crate) const CSS_BLOCK: u8 = 19;
     pub(crate) const LUA_COMMENT: u8 = 20;
     pub(crate) const SQL_DOLLAR_STRING: u8 = 21;
+    /// Inside a signature, an attribute or a `use` list.
+    pub(crate) const REGION: u8 = 22;
+    /// Inside a JSX tag whose attributes run over the line.
+    pub(crate) const JSX_TAG: u8 = 23;
+    /// Between JSX tags, where words are text.
+    pub(crate) const JSX_TEXT: u8 = 24;
+    /// A shell command's arguments, carried over the line by a `\`.
+    pub(crate) const SHELL_ARGS: u8 = 25;
 
     #[inline]
     pub(crate) const fn new(mode: u8, payload: u64) -> Self {
@@ -56,32 +65,147 @@ impl LineState {
 }
 
 /// Accumulates byte spans for a single line, merging adjacent spans of the
-/// same [`TokenKind`] and dropping empty spans.
+/// same [`TokenKind`], giving the space after a token to that token's span,
+/// and dropping empty spans.
 pub(crate) struct Emitter<'a> {
+    line: &'a str,
     out: &'a mut Vec<TokenSpan>,
+    /// How many strings the line is within: `"${"${line}"}"`.
+    nested: u8,
 }
+
+/// Code within strings within strings is told apart this deep. What lies
+/// deeper is plain, so that no file can exhaust the stack.
+const MAX_NESTED: u8 = 8;
 
 impl<'a> Emitter<'a> {
     #[inline]
-    pub(crate) fn new(out: &'a mut Vec<TokenSpan>) -> Self {
-        Self { out }
+    pub(crate) fn new(line: &'a str, out: &'a mut Vec<TokenSpan>) -> Self {
+        Self {
+            line,
+            out,
+            nested: 0,
+        }
     }
 
+    /// Lexes a stretch of the line that is code of its own, such as a
+    /// string's `${…}`. `lex` fills in the spans of the text it is given.
+    pub(crate) fn nest(
+        &mut self,
+        start: usize,
+        end: usize,
+        lex: impl FnOnce(&str, &mut Emitter) -> LineState,
+    ) -> LineState {
+        if self.nested == MAX_NESTED {
+            self.emit(start, end, TokenKind::Plain);
+            return LineState::default();
+        }
+        let line = &self.line[start..end];
+        let mut out = Vec::with_capacity(8);
+        let state = lex(
+            line,
+            &mut Emitter {
+                line,
+                out: &mut out,
+                nested: self.nested + 1,
+            },
+        );
+        for span in &out {
+            self.emit(
+                start + span.start as usize,
+                start + span.end as usize,
+                span.kind,
+            );
+        }
+        state
+    }
+
+    /// Space joins the token before it, to keep spans few. A string's end is
+    /// left exact: two in a row are two strings.
     #[inline]
     pub(crate) fn emit(&mut self, start: usize, end: usize, kind: TokenKind) {
         if start >= end {
             return;
         }
-        let start = start as u32;
-        let end = end as u32;
         if let Some(last) = self.out.last_mut()
-            && last.kind == kind
-            && last.end == start
+            && last.end == start as u32
+            && (last.kind == kind
+                || (kind == TokenKind::Plain
+                    && last.kind != TokenKind::String
+                    && self.line.as_bytes()[start..end]
+                        .iter()
+                        .all(|b| matches!(b, b' ' | b'\t'))))
         {
-            last.end = end;
+            last.end = end as u32;
             return;
         }
-        self.out.push(TokenSpan { start, end, kind });
+        self.out.push(TokenSpan {
+            start: start as u32,
+            end: end as u32,
+            kind,
+        });
+    }
+
+    /// A stretch of a string's text whose `\` escapes are told apart.
+    pub(crate) fn emit_escaped(&mut self, start: usize, end: usize) {
+        let b = self.line.as_bytes();
+        let mut from = start;
+        // Strings are short, and a plain scan beats a searcher's setup.
+        while let Some(at) = b[from..end].iter().position(|&c| c == b'\\')
+            && from + at + 1 < end
+        {
+            let at = from + at;
+            let next = escape_end(self.line, at).min(end);
+            self.emit(from, at, TokenKind::String);
+            self.emit(at, next, TokenKind::Escape);
+            from = next;
+        }
+        self.emit(from, end, TokenKind::String);
+    }
+}
+
+/// Where the escape whose `\` is at `at` ends: `\n`, `\x7f`, `\u00e9`,
+/// `\u{1f600}`. Something follows the `\`.
+fn escape_end(line: &str, at: usize) -> usize {
+    let b = line.as_bytes();
+    let hex = |from: usize, most: usize| {
+        from + b[from..]
+            .iter()
+            .take(most)
+            .take_while(|c| c.is_ascii_hexdigit())
+            .count()
+    };
+    match b[at + 1] {
+        b'x' => hex(at + 2, 2),
+        b'u' if b.get(at + 2) == Some(&b'{') => {
+            let digits = hex(at + 3, 8);
+            digits + usize::from(b.get(digits) == Some(&b'}'))
+        }
+        b'u' => hex(at + 2, 4),
+        b'U' => hex(at + 2, 8),
+        _ => next_char(line, at + 1),
+    }
+}
+
+/// The byte after the character at `i`.
+#[inline]
+pub(crate) fn next_char(s: &str, i: usize) -> usize {
+    if s.as_bytes()[i] < 0x80 {
+        i + 1
+    } else {
+        i + s[i..].chars().next().map_or(1, char::len_utf8)
+    }
+}
+
+/// How punctuation is coloured where a language gives it no other meaning.
+pub(crate) fn punctuation(c: u8) -> TokenKind {
+    match c {
+        b'(' | b')' | b'[' | b']' | b'{' | b'}' | b',' | b';' | b':' | b'.' => {
+            TokenKind::Punctuation
+        }
+        b'+' | b'-' | b'*' | b'/' | b'%' | b'=' | b'<' | b'>' | b'!' | b'&' | b'|' | b'^'
+        | b'~' | b'?' | b'@' => TokenKind::Operator,
+        _ => TokenKind::Plain,
     }
 }
 
@@ -109,14 +233,14 @@ pub(crate) fn lex_line(
         Language::Yaml => data::lex_yaml_line(line, state, out),
         Language::Toml => data::lex_toml_line(line, state, out),
         Language::Ini => data::lex_ini_line(line, state, out),
-        Language::Shell => shell::lex_shell_line(line, state, out),
+        Language::Shell => shell::lex_shell_line(line, state, &mut Emitter::new(line, out)),
         Language::Makefile => shell::lex_makefile_line(line, state, out),
         Language::Dockerfile => shell::lex_dockerfile_line(line, state, out),
         Language::Html => markup::lex_html_line(line, state, out),
         Language::Xml => markup::lex_xml_line(line, state, out),
-        Language::Css => markup::lex_css_line(line, state, out),
+        Language::Css => markup::lex_css_line(line, state, &mut Emitter::new(line, out)),
         Language::Markdown => markup::lex_markdown_line(line, state, out),
-        _ => code::lex_code_line(line, language, state, out),
+        _ => code::lex_code_line(line, language, state, &mut Emitter::new(line, out)),
     }
 }
 

@@ -99,7 +99,7 @@ fn unreadable(asked: &str, error: &io::Error) -> Status {
             format!("amux's account on this device may not read {asked}"),
         ),
         _ => refusal(
-            ErrorCode::FailedPrecondition,
+            ErrorCode::Internal,
             format!("{asked} could not be read: {error}"),
         ),
     }
@@ -225,6 +225,8 @@ fn entry(folder: &Path, name: String, home: Option<&Path>, joins: bool) -> Folde
     let inside_is_private = home == Some(folder) && asks_to_look(&name);
     let repository =
         kind == FolderEntryKind::Folder && !inside_is_private && path.join(".git").exists();
+    // What is in a linked folder is not in this repository.
+    let joins = joins && !inside_is_private && !path.is_symlink();
     let name = match joins && kind == FolderEntryKind::Folder && !repository {
         true => joined(&path, name),
         false => name,

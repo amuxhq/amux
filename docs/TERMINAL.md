@@ -539,7 +539,7 @@ which lines the agent changed. It opens on the line asked for; long lines wrap u
 opens as a page, even from a link to one of its lines, and `m` switches to its source; a picture opens in its usual
 app with `o`. `a` puts a reference in the message being written: the lines selected, the line the link named, or the
 file (`src/main.rs:12-18`), as plain text, since that is what the agent reads. Nothing is watched, so `r` reads the folder or
-the file again; what the agent changed is marked again by itself when its turn ends.
+the file again; the open folders and what the agent changed in them are read again by themselves when its change totals move.
 
 A file named in the agent's words, or in a step that read or changed it, has a dotted underline, and clicking it opens
 it in Files. ui-view finds them: a markdown link to a file, and inline

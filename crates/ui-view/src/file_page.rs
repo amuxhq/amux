@@ -73,7 +73,10 @@ pub fn file_page(
 ) -> FilePage {
     let name = folders.name(&read.path);
     let repository = read.repository.as_deref();
-    let place = repository
+    // A message and a review name files from the top of the agent's
+    // repository; one outside it has only its whole path.
+    let top = folders.repository.as_deref().or(repository);
+    let place = top
         .and_then(|top| crate::files::below(top, &read.path))
         .unwrap_or_else(|| read.path.clone());
     let crumbs = folders.crumbs(&read.path, repository);

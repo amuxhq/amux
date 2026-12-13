@@ -154,6 +154,16 @@ async fn a_search_finds_words_as_typed_in_every_text_file_listed() {
             "src/a.rs:3:4:let pace = pace;",
         ]
     );
+    // A file git tracks is searched whatever its rules say.
+    git(dir, &["add", "--force", "ignored.txt"]);
+    assert_eq!(
+        searched(dir, "pace", true).await,
+        [
+            "ignored.txt:1:0:pace",
+            "new: file.txt:1:4:the pace (of) it",
+            "src/a.rs:3:4:let pace = pace;",
+        ]
+    );
     // Not a pattern, and never an option.
     assert_eq!(
         searched(dir, "(of)", false).await,

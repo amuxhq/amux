@@ -526,14 +526,6 @@ fn experiments(settings: &wire::Settings) -> Vec<(&str, bool, bool)> {
 /// Several switches in a row are one restart: the daemon wants it only once
 /// the switch has stayed put for the debounce, for the set switched on last,
 /// and says meanwhile that each switch that moved is being applied.
-// quarantine:
-//   since: 2026-12-13
-//   main: 43ba053c3
-//   platforms: linux
-//   rate: 1 landing of about 130 since 2026-12-01
-//   repro: just flaky --load --ignored //crates/node:integration settings::several_switches_in_a_row_want_one_restart_once_they_stay_put 50
-//   symptom: the restart is never wanted within 30 s
-#[ignore = "quarantine: the restart is never wanted within 30 s"]
 #[tokio::test(flavor = "multi_thread")]
 async fn several_switches_in_a_row_want_one_restart_once_they_stay_put() {
     let desk = Install::new();

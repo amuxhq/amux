@@ -23,9 +23,8 @@ fn unnamed(cwd: &Path) -> wire::CreateAgentRequest {
     }
 }
 
-fn git(cwd: &Path, args: &[&str], stdin: Option<&str>) -> String {
-    use std::io::Write as _;
-    let mut child = Command::new("git")
+fn git(cwd: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
         .args([
             "-c",
             "user.name=amux",
@@ -34,17 +33,8 @@ fn git(cwd: &Path, args: &[&str], stdin: Option<&str>) -> String {
         ])
         .args(args)
         .current_dir(cwd)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
+        .output()
         .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(stdin.unwrap_or_default().as_bytes())
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
     assert!(output.status.success(), "git {args:?}");
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
@@ -139,26 +129,30 @@ async fn an_assigned_name_avoids_other_agents_and_the_repositorys_branches() {
     let install = Install::new();
     let repo = install.path("repo");
     std::fs::create_dir_all(&repo).unwrap();
-    git(&repo, &["init", "-q", "-b", "main"], None);
-    git(
-        &repo,
-        &["commit", "-q", "--allow-empty", "-m", "start"],
-        None,
-    );
-    let head = git(&repo, &["rev-parse", "HEAD"], None);
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "start"]);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
 
     // Three pairs stay free of branches: the first is another agent's
     // name, the second a folder a branch sits under; only the third is
     // left to take.
     let pairs: Vec<String> = node::word_pairs().collect();
     let (agent_named, folder, free) = (&pairs[100], &pairs[1000], &pairs[2000]);
-    let mut refs: String = pairs
+    // The branches are written as git packs them, in one file: thousands of
+    // loose ones, a file each, took a busy disk minutes.
+    let nested = format!("{folder}/feature");
+    let packed: String = pairs
         .iter()
         .filter(|pair| ![agent_named, folder, free].contains(pair))
-        .map(|pair| format!("create refs/heads/{pair} {head}\n"))
+        .chain([&nested])
+        .map(|branch| format!("{head} refs/heads/{branch}\n"))
         .collect();
-    refs.push_str(&format!("create refs/heads/{folder}/feature {head}\n"));
-    git(&repo, &["update-ref", "--stdin"], Some(&refs));
+    std::fs::write(repo.join(".git/packed-refs"), packed).unwrap();
+    assert_eq!(
+        git(&repo, &["for-each-ref", "refs/heads"]).lines().count(),
+        pairs.len() - 1,
+        "git reads every branch written, and main"
+    );
 
     let daemon = install
         .start("boot-1", install.launch("idle", vec![]))

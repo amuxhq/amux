@@ -102,17 +102,24 @@ impl PathDriver {
         (driver, task)
     }
 
-    /// A link to `peer` came up on `carrier`. One with no stand-in on this
-    /// socket (a byte stream's endpoint of its own) has no paths to choose.
-    pub(crate) fn link_up(&self, link: LinkId, peer: HostId, carrier: &super::QuicCarrier) {
+    /// A link to `peer` came up on `carrier`, its `Up` logged on a path of
+    /// the kind `logged`. One with no stand-in on this socket (a byte
+    /// stream's endpoint of its own) has no paths to choose.
+    pub(crate) fn link_up(
+        &self,
+        link: LinkId,
+        peer: HostId,
+        carrier: &super::QuicCarrier,
+        logged: PathKind,
+    ) {
         if let Some(stand_in) = carrier.remote_address() {
-            self.link_up_at(link, peer, stand_in, carrier.path_kind());
+            self.link_up_at(link, peer, stand_in, logged);
         }
     }
 
-    /// A link to `peer` came up on its connection at `stand_in`, on a path
-    /// of `kind`.
-    fn link_up_at(&self, link: LinkId, peer: HostId, stand_in: SocketAddr, kind: PathKind) {
+    /// A link to `peer` came up on its connection at `stand_in`, logged on
+    /// a path of the kind `logged`.
+    fn link_up_at(&self, link: LinkId, peer: HostId, stand_in: SocketAddr, logged: PathKind) {
         if !self.socket.linked(peer, stand_in) {
             // Carried some other way than this connection: the peer still
             // has its machine, which a network change tells.
@@ -120,14 +127,25 @@ impl PathDriver {
             self.lock().machine(peer, now_ms);
             return;
         }
-        let path = self.socket.path_of(stand_in);
+        // Read with the state held: another link to the peer may be moving
+        // the route meanwhile.
         let mut state = self.lock();
+        let path = self.socket.path_of(stand_in);
         let now_ms = self.now_ms();
         self.socket.reclaim(peer);
         let machine = state.machine(peer, now_ms);
         let first = machine.links.is_empty();
         machine.links.insert(link);
-        machine.kind = Some(kind);
+        machine.kind = Some(logged);
+        // The route may have moved since the link was logged, and since the
+        // core was told of it before that. Later changes are told against
+        // the route as it is here, so it is told too.
+        self.moved(
+            peer,
+            machine,
+            path.and_then(|path| self.socket.kind_of(path))
+                .unwrap_or(logged),
+        );
         let mut inputs = Vec::new();
         if !first {
             // Another link while the peer holds one: the peer may have
@@ -484,22 +502,27 @@ impl PathDriver {
         if self.socket.carrying(peer) != Some(path) {
             self.socket.set_carrying(peer, path);
         }
-        let Some(kind) = self.socket.kind_of(path) else {
-            return;
-        };
-        if machine.kind == Some(kind) {
-            return;
+        if let Some(kind) = self.socket.kind_of(path)
+            && machine.kind != Some(kind)
+        {
+            self.moved(peer, machine, kind);
         }
-        machine.kind = Some(kind);
-        LinkEvent {
-            peer,
-            event: LinkTransition::PathChanged,
-            path: kind,
-            resumed: false,
-            early_data: EarlyData::None,
-            first_packet_to_catch_up_ms: None,
+    }
+
+    /// `peer`'s links are carried on a path of `kind`: the link log says so
+    /// if it last said another, and the core hears it of every link.
+    fn moved(&self, peer: HostId, machine: &mut Machine, kind: PathKind) {
+        if machine.kind.replace(kind) != Some(kind) {
+            LinkEvent {
+                peer,
+                event: LinkTransition::PathChanged,
+                path: kind,
+                resumed: false,
+                early_data: EarlyData::None,
+                first_packet_to_catch_up_ms: None,
+            }
+            .write(self.socket.own());
         }
-        .write(self.socket.own());
         if let Some(core) = &self.core {
             for link in &machine.links {
                 core.report(crate::LinkEvent::LinkCarried {
@@ -1114,6 +1137,78 @@ mod tests {
         assert_eq!(linked.laptop_paths.machines(), 1);
         assert_eq!(linked.laptop_paths.network_changed(), 1);
         assert!(linked.client.close_reason().is_none(), "the link stayed up");
+    }
+
+    /// A core that keeps what its links report and is asked nothing.
+    #[derive(Default)]
+    struct Heard(Mutex<Vec<crate::LinkEvent>>);
+
+    #[async_trait::async_trait]
+    impl ProfileCore for Heard {
+        fn report(&self, event: crate::LinkEvent) {
+            self.0.lock().unwrap().push(event);
+        }
+
+        async fn resumed(&self, _: crate::LinkEvent) -> bool {
+            unreachable!()
+        }
+
+        fn trusts(&self, _: HostId) -> bool {
+            unreachable!()
+        }
+
+        async fn pins(&self, _: HostId, _: Vec<u8>) -> bool {
+            unreachable!()
+        }
+
+        async fn want_channel(
+            &self,
+            _: crate::routing::LinkId,
+            _: HostId,
+        ) -> Result<core_ring::ChannelId, core_ring::ChannelError> {
+            unreachable!()
+        }
+
+        fn sign_in_link_up(&self, _: HostId, _: bool, _: mpsc::Sender<wire::LinkMessage>) {
+            unreachable!()
+        }
+
+        fn sign_in_frame(&self, _: HostId, _: wire::link_message::Body) {
+            unreachable!()
+        }
+    }
+
+    /// A link's route moves to the LAN after the core was told the link is
+    /// forwarded and before it is logged and its path machine takes it: the
+    /// core hears it is direct, rather than reading it as relayed for as
+    /// long as it is up.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn path_tells_the_core_of_a_route_that_moved_while_the_link_came_up() {
+        let linked = linked(false).await;
+        let core = Arc::new(Heard::default());
+        let (paths, _task) = PathDriver::start(
+            linked.laptop_paths.socket.clone(),
+            Some(core.clone()),
+            analytics::Analytics::off(),
+        );
+        paths.link_up_at(
+            LinkId(2),
+            linked.desk,
+            linked.client.remote_address(),
+            PathKind::Lan,
+        );
+        let heard = core.0.lock().unwrap();
+        assert!(
+            matches!(
+                heard[..],
+                [crate::LinkEvent::LinkCarried {
+                    link: LinkId(2),
+                    kind: CarrierKind::Direct,
+                    lan: true,
+                }]
+            ),
+            "{heard:?}"
+        );
     }
 
     /// Only the answer to the probe outstanding on a path carries it: an

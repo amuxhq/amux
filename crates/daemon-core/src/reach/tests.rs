@@ -1012,6 +1012,36 @@ fn a_run_whose_other_paths_stay_silent_names_what_turned_it_away() {
     );
 }
 
+/// The driver can see the last path time out just before the attempt's own
+/// deadline: that says no more than the deadline does, and must not be all
+/// the host shows when another machine answered where it used to be.
+#[test]
+fn a_run_whose_last_path_fails_names_what_turned_it_away_first() {
+    let mut daemon = daemon(trusting());
+    found(&mut daemon, DESK, &["192.168.1.9:7000"]);
+    let (first, _) = dial_of(&step(&mut daemon, Input::Dialling(Dialling::All)), DESK);
+    let out = ended(
+        &mut daemon,
+        DESK,
+        first,
+        AttemptOutcome::TurnedAway {
+            path: DialPath::Direct(addr("192.168.1.9:7000")),
+            error: "192.168.1.9:7000: invalid peer certificate".into(),
+        },
+    );
+    let (rest, _) = dial_of(&out, DESK);
+    ended(
+        &mut daemon,
+        DESK,
+        rest,
+        AttemptOutcome::Failed("10.0.0.1:7000: timed out".into()),
+    );
+    assert_eq!(
+        daemon.last_dial_error(DESK),
+        Some("192.168.1.9:7000: invalid peer certificate; 10.0.0.1:7000: timed out")
+    );
+}
+
 /// The relay attempt the step asked for.
 fn relay_dial(out: &[Output]) -> AttemptId {
     out.iter()

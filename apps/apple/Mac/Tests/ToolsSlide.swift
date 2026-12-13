@@ -50,9 +50,13 @@ final class ToolsSlide: XCTestCase {
                 let samples = try await slide(window, pressing: button)
                 let first = samples[0], last = samples[samples.count - 1]
                 XCTAssertNotEqual(first.rows, last.rows, "\(name), \(step): nothing slid")
+                // The messages and the reply box are each put on whole
+                // pixels, so their distance is out by up to a pixel in any
+                // frame, the first included.
+                let pixel = 1 / window.backingScaleFactor
                 for now in samples {
                     XCTAssertEqual(
-                        now.reply.minX - now.rows.minX, first.reply.minX - first.rows.minX, accuracy: 1,
+                        now.reply.minX - now.rows.minX, first.reply.minX - first.rows.minX, accuracy: 2 * pixel,
                         "\(name), \(step): the messages and the reply box part")
                 }
                 let widths = samples.map { $0.rows.width.rounded() }

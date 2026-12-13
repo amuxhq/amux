@@ -423,8 +423,18 @@ impl Terminals {
             }
         };
         if removed.is_some() {
-            let _ = std::fs::remove_dir_all(&terminal.dir);
             self.bump();
+            // The process drops its lock a moment before it exits, and its
+            // working directory is this folder, which Windows refuses to
+            // delete until it has gone.
+            let dir = terminal.dir.clone();
+            tokio::task::spawn_blocking(move || {
+                crate::install::remove_or_leave(
+                    &dir,
+                    crate::install::REMOVAL_PATIENCE,
+                    "an ended terminal's folder",
+                )
+            });
         }
     }
 }

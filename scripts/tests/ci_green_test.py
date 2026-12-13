@@ -35,13 +35,13 @@ def full(conclusion: str = "success", **overrides: str) -> dict[str, str]:
 
 class Green(unittest.TestCase):
     def test_every_job_passes_in_one_run(self):
-        self.assertTrue(ci_green.green([("schedule", full())], AMUX))
-        self.assertTrue(ci_green.green([("schedule", full(iphone="failure"))], AMUX), "the iPhone app is not amux's")
-        self.assertFalse(ci_green.green([("schedule", full(iphone="failure"))], ["iphone"]))
+        self.assertTrue(ci_green.green([("workflow_dispatch", full())], AMUX))
+        self.assertTrue(ci_green.green([("workflow_dispatch", full(iphone="failure"))], AMUX), "the iPhone app is not amux's")
+        self.assertFalse(ci_green.green([("workflow_dispatch", full(iphone="failure"))], ["iphone"]))
 
     def test_skipped_and_cancelled_are_not_passes(self):
         for conclusion in ["skipped", "cancelled", "failure", "", "neutral"]:
-            self.assertFalse(ci_green.green([("schedule", full(windows=conclusion))], AMUX), conclusion)
+            self.assertFalse(ci_green.green([("workflow_dispatch", full(windows=conclusion))], AMUX), conclusion)
 
     def test_a_push_runs_only_the_linux_gate_so_it_covers_nothing_else(self):
         push = {"Linux gate": "success"}
@@ -51,14 +51,10 @@ class Green(unittest.TestCase):
     def test_two_half_runs_are_not_one_whole_one(self):
         first = full(windows="failure")
         second = full(mac_app="cancelled")
-        self.assertFalse(ci_green.green([("schedule", first), ("workflow_dispatch", second)], AMUX))
-
-    def test_events_narrow_the_runs(self):
-        self.assertFalse(ci_green.green([("pull_request", full())], list(ci_green.JOBS), ci_green.FULL_EVENTS))
-        self.assertTrue(ci_green.green([("workflow_dispatch", full())], list(ci_green.JOBS), ci_green.FULL_EVENTS))
+        self.assertFalse(ci_green.green([("workflow_dispatch", first), ("workflow_dispatch", second)], AMUX))
 
     def test_a_shortfall_names_what_did_not_pass(self):
-        said = ci_green.shortfall([("schedule", full(windows="cancelled"))], AMUX)
+        said = ci_green.shortfall([("workflow_dispatch", full(windows="cancelled"))], AMUX)
         self.assertIn("Windows (cancelled)", said)
         self.assertIn("no completed run", ci_green.shortfall([], AMUX))
 
@@ -70,11 +66,11 @@ class Green(unittest.TestCase):
 
     def test_a_commit_is_judged_once_its_nightly_is_published(self):
         published = {**full(), ci_green.PUBLISHED: "success"}
-        self.assertTrue(ci_green.judged([("schedule", published)]))
+        self.assertTrue(ci_green.judged([("workflow_dispatch", published)]))
         self.assertFalse(ci_green.judged([("workflow_dispatch", full())]), "tested, never published")
-        self.assertFalse(ci_green.judged([("schedule", {**full(), ci_green.PUBLISHED: "failure"})]))
+        self.assertFalse(ci_green.judged([("workflow_dispatch", {**full(), ci_green.PUBLISHED: "failure"})]))
         self.assertFalse(ci_green.judged([("push", published)]))
-        self.assertFalse(ci_green.judged([("schedule", {**published, "Windows": "skipped"})]))
+        self.assertFalse(ci_green.judged([("workflow_dispatch", {**published, "Windows": "skipped"})]))
 
 
 class Vouching(unittest.TestCase):
@@ -86,36 +82,36 @@ class Vouching(unittest.TestCase):
 
 class Plan(unittest.TestCase):
     def test_a_scheduled_run_of_a_judged_commit_runs_nothing(self):
-        outputs, why = ci_green.plan("schedule", {}, True, ["v0.10.7"])
+        outputs, why = ci_green.plan(True, {}, True, ["v0.10.7"])
         self.assertEqual({outputs[key] for key in ci_green.JOBS}, {"false"})
         self.assertEqual(outputs["publish"], "false")
         self.assertIn("already", why)
 
     def test_a_scheduled_run_otherwise_runs_everything_and_publishes(self):
-        outputs, _ = ci_green.plan("schedule", {}, False, ["v0.10.7", "nightly-v0.10.9", "mac-v0.0.6", "ios-v1.0.44-b54"])
+        outputs, _ = ci_green.plan(True, {}, False, ["v0.10.7", "nightly-v0.10.9", "mac-v0.0.6", "ios-v1.0.44-b54"])
         self.assertEqual({outputs[key] for key in ci_green.JOBS}, {"true"})
         self.assertEqual(outputs["publish"], "true")
         self.assertEqual(outputs["version"], "0.10.10")
 
     def test_a_dispatch_runs_what_it_names(self):
-        outputs, _ = ci_green.plan("workflow_dispatch", {"jobs": "windows, iphone"}, False, [])
+        outputs, _ = ci_green.plan(False, {"jobs": "windows, iphone"}, False, [])
         self.assertEqual([key for key in ci_green.JOBS if outputs[key] == "true"], ["windows", "iphone"])
         self.assertEqual(outputs["publish"], "false")
         self.assertEqual(outputs["version"], "0.0.1")
         with self.assertRaises(SystemExit):
-            ci_green.plan("workflow_dispatch", {"jobs": "linux,phone"}, False, [])
+            ci_green.plan(False, {"jobs": "linux,phone"}, False, [])
 
     def test_a_dispatch_publishes_only_from_every_job_a_nightly_needs(self):
-        outputs, _ = ci_green.plan("workflow_dispatch", {"publish_nightly": "true", "version": "v0.11.2"}, False, [])
+        outputs, _ = ci_green.plan(False, {"publish_nightly": "true", "version": "v0.11.2"}, False, [])
         self.assertEqual((outputs["publish"], outputs["version"]), ("true", "0.11.2"))
         with self.assertRaises(SystemExit):
-            ci_green.plan("workflow_dispatch", {"jobs": "linux,windows", "publish_nightly": "true"}, False, [])
+            ci_green.plan(False, {"jobs": "linux,windows", "publish_nightly": "true"}, False, [])
         with self.assertRaises(SystemExit):
-            ci_green.plan("workflow_dispatch", {"version": "0.11", "publish_nightly": "true"}, False, [])
-        ci_green.plan("workflow_dispatch", {"version": "0.11"}, False, [])
+            ci_green.plan(False, {"version": "0.11", "publish_nightly": "true"}, False, [])
+        ci_green.plan(False, {"version": "0.11"}, False, [])
 
-    def test_a_run_started_as_scheduled_plans_as_the_schedule_does(self):
-        env = {"GITHUB_EVENT_NAME": "workflow_dispatch", "INPUT_SCHEDULED": "true", "INPUT_JOBS": "all", "GITHUB_REF": "refs/heads/main"}
+    def test_a_run_started_as_scheduled_plans_as_one(self):
+        env = {"INPUT_SCHEDULED": "true", "INPUT_JOBS": "all", "GITHUB_REF": "refs/heads/main"}
         judged = {**full(), ci_green.PUBLISHED: "success"}
         for runs, ran in [([("workflow_dispatch", judged)], "false"), ([], "true")]:
             said = io.StringIO()
@@ -128,10 +124,6 @@ class Plan(unittest.TestCase):
                 ci_green.plan_in_ci()
             self.assertIn(f"macos_tests={ran}", said.getvalue())
             self.assertIn(f"publish={ran}", said.getvalue())
-
-    def test_a_push_has_no_full_run(self):
-        with self.assertRaises(SystemExit):
-            ci_green.plan("push", {}, False, [])
 
 
 class Versions(unittest.TestCase):

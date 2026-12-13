@@ -256,7 +256,15 @@ async fn files_on_another_device_are_browsed_searched_and_read() {
     let main = look.path("src/app/main.rs");
     write(Path::new(&main), &MAIN.replace("= 1", "= 2"));
 
+    // A search can open before the folder it is in is known.
+    look.files.search(Some("needle"));
     look.files.begin().await;
+    look.see("the lines of a search begun first", |now| {
+        let found = now.found.as_ref()?;
+        (!found.searching && found.lines_total == 2).then_some(())
+    })
+    .await;
+    look.files.search(None);
     look.see("the tree", |now| {
         let rows = rows(now);
         (rows.len() == 4 && rows[0] == "> src/app *").then_some(())

@@ -1621,14 +1621,25 @@ async fn every_input_is_recorded_and_the_ring_starts_again_at_each_checkpoint() 
     };
 
     let nudges = |inputs: &[daemon_core::Input]| inputs.iter().filter(|i| **i == nudge).count();
+    // An ingest can be answered before its line leaves the ring's buffer, which
+    // the driver flushes once it has nothing more to step.
+    let recorded = async |count: usize| {
+        until("each nudge to be recorded", || {
+            let seen = nudges(&saved().inputs);
+            async move {
+                match seen >= count {
+                    true => Ok(seen),
+                    false => Err(format!("{seen} of {count}")),
+                }
+            }
+        })
+        .await
+        .unwrap()
+    };
     // The start's sweep may have nudged already.
     let before = nudges(&saved().inputs);
     write_and_ingest(&runtime, &mut agent, &steps()[..2]).await;
-    assert_eq!(
-        nudges(&saved().inputs),
-        before + 2,
-        "each nudge is recorded"
-    );
+    recorded(before + 2).await;
 
     runtime.checkpoint().await.unwrap();
     let after = saved();
@@ -1647,7 +1658,7 @@ async fn every_input_is_recorded_and_the_ring_starts_again_at_each_checkpoint() 
     );
 
     write_and_ingest(&runtime, &mut agent, &steps()[2..3]).await;
-    assert_eq!(nudges(&saved().inputs), 1);
+    assert_eq!(recorded(1).await, 1);
     crash(daemon, runtime).await;
 }
 

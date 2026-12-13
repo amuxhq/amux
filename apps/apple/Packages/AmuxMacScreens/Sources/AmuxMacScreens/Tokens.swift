@@ -5,8 +5,6 @@ import SwiftUI
 struct TextSize: Sendable {
     let rawValue: CGFloat
 
-    /// A count on a badge.
-    static let badge = TextSize(rawValue: 10)
     /// A rule's words, a timestamp under a bubble, a shortcut hint.
     static let caption = TextSize(rawValue: 11)
     /// A command's output. Code only.

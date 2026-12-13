@@ -193,19 +193,21 @@ public struct Shell: View {
         self.actions = actions
     }
 
-    /// A tab's name and icon, the icon filled in on the tab you are on.
-    private func tabLabel(_ tab: Tab, new: Bool = false) -> some View {
+    /// A tab's name and icon, the icon filled in on the tab you are on, with
+    /// a dot while something there asks for a look.
+    private func tabLabel(_ tab: Tab, dot: Bool) -> some View {
         let solid = router.beneath == tab
         return Label {
             Text(tab.title)
         } icon: {
-            if new { dotted(tab.symbol, solid: solid) } else { tab.symbol.image(size: 26, solid: solid) }
+            if dot { dotted(tab.symbol, solid: solid) } else { tab.symbol.image(size: 26, solid: solid) }
         }
     }
 
-    /// A tab's icon with the dot that says something there is new. The bar
-    /// paints a template all one colour, and its own badge is a red disc as
-    /// big as the icon, so this one is drawn whole in its own colours.
+    /// A tab's icon with the dot that says an agent needs you, or a device is
+    /// new. The bar paints a template all one colour, and its own badge is a
+    /// red disc as big as the icon, so this one is drawn whole in its own
+    /// colours.
     private func dotted(_ icon: AmuxIcon, solid: Bool) -> Image {
         let drawn = icon.image(size: 26, solid: solid)
             .foregroundStyle(design.ink.color)
@@ -232,8 +234,9 @@ public struct Shell: View {
                 }
                 .tint(design.accentColor)
             } label: {
-                tabLabel(.agents)
+                tabLabel(.agents, dot: stores.fleet.needYou > 0)
             }
+            .accessibilityValue(stores.fleet.needYou > 0 ? Text("Needs you") : Text(verbatim: ""))
             SwiftUI.Tab(value: Tab.hosts) {
                 NavigationStack {
                     HostsTabRoot(router: router, stores: stores, actions: actions)
@@ -242,7 +245,7 @@ public struct Shell: View {
             } label: {
                 // A device to pair, or one another brought along, not
                 // looked at.
-                tabLabel(.hosts, new: stores.hosts.anyNew)
+                tabLabel(.hosts, dot: stores.hosts.anyNew)
             }
             .accessibilityValue(stores.hosts.anyNew ? Text("New") : Text(verbatim: ""))
         }

@@ -386,7 +386,7 @@ public enum Stories {
                 .lastSaid("Cold start is 410 ms on the M1.")),
         ])
 
-    private static let busy = FleetContent(sections: [pinned, needsYou, live, settled])
+    private static let busy = FleetContent(sections: [pinned, needsYou, live, settled], needYou: 1)
 
     /// Deleting an agent whose worktree goes, once its host answers with
     /// `answer`; a host that never answers when nil.
@@ -420,7 +420,7 @@ public enum Stories {
                 MainContent(
                     profiles: [signedIn, work],
                     fleet: FleetContent(sections: [needsYou, FleetSection(
-                        kind: .live, families: 1, foldedByDefault: false, rows: [live.rows[0]])]),
+                        kind: .live, families: 1, foldedByDefault: false, rows: [live.rows[0]])], needYou: 1),
                     thisMac: thisMac, toFinish: 3))
         },
         Story("fleet.working") {

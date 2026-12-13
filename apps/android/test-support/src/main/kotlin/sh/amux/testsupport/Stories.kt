@@ -1070,9 +1070,9 @@ object Stories {
             id = "shell.agents",
             area = "Shell",
             title = "Agents tab in the app frame",
-            description = "The busy fleet as the app draws it: in the app's frame, with the tab bar that moves between Agents and Devices, and the dot that says a device is new.",
+            description = "The busy fleet as the app draws it: in the app's frame, with the tab bar that moves between Agents and Devices, and the dots that say an agent needs you and a device is new.",
         ) {
-            ShellFrame(tab = Tab.Agents, showsTabBar = true, onSelectTab = {}, newDevices = true) {
+            ShellFrame(tab = Tab.Agents, showsTabBar = true, onSelectTab = {}, needsYou = true, newDevices = true) {
                 AgentsHome(state = StoryFleet.busy(away = true), onAction = {})
             }
         },

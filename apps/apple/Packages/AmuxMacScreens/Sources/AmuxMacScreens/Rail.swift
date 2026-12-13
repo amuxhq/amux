@@ -17,7 +17,7 @@ struct Rail: View {
             // Usage is a glyph to keep in sight, at the foot.
             ForEach([Surface.agents, .hosts]) { each in
                 RailButton(
-                    surface: each, selected: surface == each, badge: badge(each),
+                    surface: each, selected: surface == each, waiting: waiting(each),
                     new: each == .hosts && content.newDevices
                 ) { surface = each }
             }
@@ -42,14 +42,13 @@ struct Rail: View {
         .frame(width: Metrics.rail)
     }
 
-    /// The rail counts what waits for the person: the families that need
-    /// them, as their rows say it (the head itself, or a subagent its head
-    /// speaks for), and the devices asking to pair.
-    private func badge(_ surface: Surface) -> Int {
+    /// Whether something there waits for the person: an agent that needs
+    /// them, or a device asking to pair.
+    private func waiting(_ surface: Surface) -> Bool {
         switch surface {
-        case .agents: content.fleet.live.flatMap(\.rows).filter { $0.state == .needsYou }.count
-        case .hosts: content.asks.filter { !$0.answered }.count
-        case .usage: 0
+        case .agents: content.fleet.needYou > 0
+        case .hosts: content.asks.contains { !$0.answered }
+        case .usage: false
         }
     }
 }
@@ -57,7 +56,8 @@ struct Rail: View {
 private struct RailButton: View {
     let surface: Surface
     let selected: Bool
-    let badge: Int
+    /// Something there waits for the person.
+    let waiting: Bool
     /// Something there is new and not looked at.
     let new: Bool
     let action: () -> Void
@@ -73,16 +73,8 @@ private struct RailButton: View {
                         .fill(selected || hovering ? Palette.hover : .clear))
                 .contentShape(Rectangle())
                 .overlay(alignment: .topTrailing) {
-                    if badge > 0 {
-                        Text("\(badge)")
-                            .font(.ui(.badge, weight: .bold).monospacedDigit())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 3.5)
-                            .frame(minWidth: 14, minHeight: 14)
-                            .background(Capsule().fill(Palette.accent))
-                            .overlay(Capsule().stroke(Palette.frame, lineWidth: 1.5))
-                            .offset(x: -3, y: 3)
-                    } else if new {
+                    // A dot and nothing to read: the list says how many.
+                    if waiting || new {
                         Circle().fill(Palette.accent)
                             .frame(width: 8, height: 8)
                             .overlay(Circle().stroke(Palette.frame, lineWidth: 1.5))
@@ -94,7 +86,7 @@ private struct RailButton: View {
         .onHover { hovering = $0 }
         .help("\(surface.title) (⌘\((Surface.allCases.firstIndex(of: surface) ?? 0) + 1))")
         .accessibilityLabel(
-            badge > 0 ? "\(surface.title), \(badge) waiting for you" : new ? "\(surface.title), new" : surface.title)
+            waiting ? "\(surface.title), waiting for you" : new ? "\(surface.title), new" : surface.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

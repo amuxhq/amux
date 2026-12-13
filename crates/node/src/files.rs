@@ -191,7 +191,8 @@ fn entries(asked: &str, home: Option<&Path>) -> Result<ListFolderResponse, Statu
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
         .filter(|name| name != ".git")
         .collect();
-    names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
+    // A home holds more of these than of anything a person looks for.
+    names.sort_by_cached_key(|name| (name.starts_with('.'), name.to_lowercase(), name.clone()));
     let cut = names.len() > MOST_ENTRIES;
     names.truncate(MOST_ENTRIES);
     let entries = names

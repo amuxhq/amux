@@ -46,10 +46,9 @@ internal fun ReviewRoute(
     DisposableEffect(model) {
         if (model == null) return@DisposableEffect onDispose {}
         session = model.openReviewPage()
-        onDispose {
-            session = null
-            model.closeReviewPage()
-        }
+        // Still open when a file covers it, so the lines opened out of its
+        // breaks are there on the way back; the chat closes it.
+        onDispose { session = null }
     }
     val live = session
     if (live == null) {

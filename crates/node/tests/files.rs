@@ -168,10 +168,10 @@ async fn a_folder_says_what_git_ignores_and_a_repository_lists_the_rest() {
     assert_eq!(
         entries,
         [
-            (".gitignore", FolderEntryKind::File, false),
             ("nested", FolderEntryKind::Folder, false),
             ("src/main/deep", FolderEntryKind::Folder, false),
             ("target/debug", FolderEntryKind::Folder, true),
+            (".gitignore", FolderEntryKind::File, false),
         ]
     );
     // A folder further in is read by the same rules, from the same root.

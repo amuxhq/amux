@@ -11665,7 +11665,7 @@ pub struct ListFolderResponse {
     /// The folder's canonical path, with links followed.
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
-    /// By name, at most 10,000.
+    /// By name, those starting with a dot last, at most 10,000.
     #[prost(message, repeated, tag = "2")]
     pub entries: ::prost::alloc::vec::Vec<FolderEntry>,
     /// The folder holds more.

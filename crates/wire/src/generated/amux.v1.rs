@@ -16734,8 +16734,8 @@ pub mod profile_admin_service_client {
                 .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "Dump"));
             self.inner.unary(req, path, codec).await
         }
-        /// Writes a person's report around a dump and sends it to the profile's
-        /// account service when the profile is signed in to one.
+        /// Writes a person's report around a dump and sends it to the account
+        /// service, under the profile's account when it is signed in to one.
         pub async fn submit_report(
             &mut self,
             request: impl tonic::IntoRequest<super::SubmitReportRequest>,
@@ -16974,8 +16974,8 @@ pub mod profile_admin_service_server {
             &self,
             request: tonic::Request<super::DumpRequest>,
         ) -> std::result::Result<tonic::Response<super::DumpResponse>, tonic::Status>;
-        /// Writes a person's report around a dump and sends it to the profile's
-        /// account service when the profile is signed in to one.
+        /// Writes a person's report around a dump and sends it to the account
+        /// service, under the profile's account when it is signed in to one.
         async fn submit_report(
             &self,
             request: tonic::Request<super::SubmitReportRequest>,

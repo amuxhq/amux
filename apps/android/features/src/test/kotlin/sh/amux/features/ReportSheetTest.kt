@@ -77,7 +77,6 @@ class ReportSheetTest {
                     state = ReportUiState(
                         imageBytes = null,
                         note = "",
-                        signedIn = true,
                         dumpReady = true,
                     ),
                     onAction = { actions += it },
@@ -102,13 +101,12 @@ class ReportSheetTest {
     }
 
     @Test
-    fun signedOutOverlayExplainsAndDisablesSend() {
+    fun aReportWithNoDumpSaysItCarriesOnlyTheScreen() {
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Dark, photographed = true) {
                 ReportOverlayContent(
                     state = ReportUiState(
                         imageBytes = byteArrayOf(1, 2, 3),
-                        signedIn = false,
                         dumpReady = false,
                     ),
                     onAction = {},
@@ -116,8 +114,6 @@ class ReportSheetTest {
             }
         }
 
-        composeRule.onNodeWithTag(ReportTags.SIGNED_OUT).assertIsDisplayed()
-        composeRule.onNodeWithTag(ReportTags.SEND).assertIsNotEnabled()
         composeRule.onNodeWithText(
             "Includes this screen, never your conversations.",
         ).assertIsDisplayed()
@@ -235,7 +231,6 @@ class ReportSheetTest {
                 ReportOverlayContent(
                     state = ReportUiState(
                         imageBytes = null,
-                        signedIn = true,
                         screenshotPending = true,
                         screenshotPresent = false,
                         dumpPending = true,
@@ -289,7 +284,6 @@ class ReportSheetTest {
                     state = ReportUiState(
                         imageBytes = narrowPng,
                         frameAspectRatio = 40f / 400f, // clamped to 0.3f -> pillarboxed in center 1/3
-                        signedIn = true,
                         dumpReady = true,
                     ),
                     onAction = { action ->
@@ -340,7 +334,6 @@ class ReportSheetTest {
                     ReportUiState(
                         imageBytes = png,
                         frameAspectRatio = 0.5f,
-                        signedIn = true,
                         dumpReady = true,
                     ),
                 )

@@ -1,6 +1,7 @@
 //! Reports leaving a host: a person's report is written beside the dump
-//! taken when their screen froze and sent to the account the profile is
-//! signed in to, or kept with the reason it was not; a dump a check asks
+//! taken when their screen froze and sent, under the account the profile is
+//! signed in to or under nobody's; one the service refuses is kept with the
+//! reason and goes when it is sent again; a dump a check asks
 //! for is sent on its own when the installation sends automatic reports,
 //! and counted as a usage event either way. What is sent is what was
 //! saved, byte for byte.
@@ -33,7 +34,7 @@ fn json(bytes: &[u8]) -> serde_json::Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_report_is_sent_once_signed_in_and_a_checks_dump_goes_on_its_own() {
+async fn a_report_is_sent_signed_in_or_not_and_a_checks_dump_goes_on_its_own() {
     let recording = Recording::new();
     let net = Net::start_with(
         Topology::new()
@@ -61,7 +62,8 @@ async fn a_report_is_sent_once_signed_in_and_a_checks_dump_goes_on_its_own() {
     let runtime = net.runtime("desk").unwrap();
     let worker = net.agent("worker").unwrap().clone();
 
-    // Signed out: the report is written and kept, and says why it stayed.
+    // Refused: the report is written and kept, and says why it stayed.
+    relay.refuse_reports(Some("not today".to_owned()));
     let dump = runtime
         .dump(DumpRequest {
             reason: "report a problem".to_owned(),
@@ -87,13 +89,24 @@ async fn a_report_is_sent_once_signed_in_and_a_checks_dump_goes_on_its_own() {
         .await
         .unwrap();
     assert!(kept.id.is_empty(), "{kept:?}");
-    assert!(kept.not_sent.contains("not signed in"), "{kept:?}");
+    assert!(kept.not_sent.contains("not today"), "{kept:?}");
     let report = std::path::PathBuf::from(&kept.report_path);
     assert!(report.join("dump/manifest.json").is_file());
     assert!(report.join("frame.txt").is_file());
-    assert!(relay.reports().is_empty());
+    relay.refuse_reports(None);
 
-    // Signed in, sending it again from where it was kept goes through.
+    // Signed out, it goes under nobody's account.
+    let anonymous = runtime
+        .submit_report(SubmitReportRequest {
+            dump_path: kept.report_path.clone(),
+            files: files.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(anonymous.id, "report-1", "{anonymous:?}");
+    assert_eq!(relay.reports().last().unwrap().account, None);
+
+    // Signed in, it goes under that one.
     door(&net, "desk")
         .await
         .bind_profile(BindProfileRequest {
@@ -113,10 +126,10 @@ async fn a_report_is_sent_once_signed_in_and_a_checks_dump_goes_on_its_own() {
         .await
         .unwrap();
     assert_eq!(sent.not_sent, "", "{sent:?}");
-    assert_eq!(sent.id, "report-1");
+    assert_eq!(sent.id, "report-2");
     assert_eq!(sent.report_path, kept.report_path, "the same report");
-    let [received] = relay.reports().try_into().expect("one report");
-    assert_eq!(received.account, "ada");
+    let received = relay.reports().pop().expect("the report");
+    assert_eq!(received.account.as_deref(), Some("ada"));
     let names: Vec<&str> = received
         .files
         .iter()
@@ -158,7 +171,7 @@ async fn a_report_is_sent_once_signed_in_and_a_checks_dump_goes_on_its_own() {
     let automatic = until("the check's dump to arrive", || async {
         let reports = relay.reports();
         reports
-            .get(1)
+            .get(3)
             .cloned()
             .ok_or_else(|| format!("{} reports", reports.len()))
     })

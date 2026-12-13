@@ -116,7 +116,7 @@ pub use profiles::{PROFILE_SOCKET, ProfileId, create_profile, create_profile_as,
 pub use registry::{ProfileRefusal, ProfileState, Registry, SignIn};
 pub use relay::RelayError;
 pub use replicas::SourcePolicy;
-pub use reports::{AutoReports, DUMP_ARCHIVE, NotSent, REPORT_SCHEMA, archive};
+pub use reports::{DUMP_ARCHIVE, NotSent, REPORT_SCHEMA, Reporting, archive};
 pub use retention::Retention;
 pub use runtime::{
     AGENT_LOG, AgentId, DUMPS_FINISH_WITHIN, INGEST_BATCH, KEPT_SEGMENTS, Launch, Profile,

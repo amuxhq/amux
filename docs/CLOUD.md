@@ -306,7 +306,11 @@ falling back to the account page on amux.sh when no link comes back.
 Reporting is in every build. A profile's runtime (the daemon, or the app's
 embedded runtime) uploads every report: a person's from the terminal or the
 phone, `amux dump --send`, and a check's report when automatic reports are on
-(see [sending reports](DEBUGGING.md#sending-reports)). `POST /api/reports`
+(see [sending reports](DEBUGGING.md#sending-reports)). The bearer is optional:
+with none the report is filed under nobody, and a bearer that does not
+authenticate is `401`, never taken as signed out. An address may send 10 reports
+an hour, and the service takes 200 a day from everybody who is signed out; past
+either it answers `429`. `POST /api/reports`
 takes `multipart/form-data`, one section per file, each section's `name` and
 `filename` being the file it carries: `report.json`, the frame (`frame.png`,
 or `frame.txt` and `frame.json`), `trace.jsonl`, and `dump.pb.zst`, the
@@ -324,8 +328,8 @@ bundle. The service keeps each report's kind, check and build beside it, so
 reports group by check and build.
 
 A successful upload returns `201` with a JSON receipt, `id` and
-`received_at`. The runtime retries `408`, `429`, `5xx` and an unanswered
-request twice; any other refusal (`401`, `413` for a bundle over the 25 MiB
+`received_at`. The runtime retries `408`, `5xx` and an unanswered
+request twice; any other refusal (`401`, `429`, `413` for a bundle over the 25 MiB
 limit, `422` for a `report.json` that fails validation, with its `reason`)
 leaves the report in `reports/` and is said to the client in the service's
 words.

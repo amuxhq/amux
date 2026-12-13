@@ -306,8 +306,8 @@ screenshot), or open **Report a Problem** from **Settings**:
   leaves your phone.
 - **Add a note and send:** write a short note on the report or on any box and
   tap **Send Report**. The page then shows the report's reference, with a
-  button to copy it, to quote if you write to us about it. Reports go to your `amux.sh` account, so you need to be
-  signed in to send one.
+  button to copy it, to quote if you write to us about it.
+  You don't need an account to send one.
 - **Export Diagnostics:** saves and shares this phone's diagnostic bundle
   directly using Android's share sheet if you prefer to inspect or send it
   yourself. Diagnostic dumps never include your conversations.

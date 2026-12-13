@@ -5,7 +5,6 @@
     <string name="report_offer_detail">Report a problem</string>
     <string name="report_offer_open">Open</string>
     <string name="report_offer_dismiss">Dismiss</string>
-    <string name="report_signed_out">Sign in to send reports. They go to your amux account.</string>
     <string name="report_frame_unavailable">The screen could not be photographed.</string>
     <string name="report_frame_preparing">Preparing screenshot…</string>
     <string name="report_frame_marked_count">%1$d marked</string>

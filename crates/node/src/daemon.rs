@@ -49,7 +49,7 @@ pub struct StartOptions {
     /// Whether profiles record product analytics, and where it goes.
     pub analytics: Telemetry,
     /// Whether the dumps a check asks for are sent to the account service.
-    pub auto_reports: crate::reports::AutoReports,
+    pub reporting: crate::reports::Reporting,
     /// Where the everyday settings live, which the front door serves.
     pub settings: crate::host_settings::SettingsOptions,
 }
@@ -108,7 +108,7 @@ pub(crate) struct Installation {
     push: Arc<dyn PushSender>,
     daemon_log: Option<PathBuf>,
     supervisor_log: Option<PathBuf>,
-    auto_reports: crate::reports::AutoReports,
+    reporting: crate::reports::Reporting,
     /// What each profile's edge starts with; its name follows the settings.
     edge: Mutex<EdgeOptions>,
     /// The settings as last applied.
@@ -379,7 +379,7 @@ impl Installation {
                 Some(sink) => analytics::Analytics::new(host, sink.clone()),
                 None => analytics::Analytics::off(),
             },
-            auto_reports: self.auto_reports.clone(),
+            reporting: self.reporting.clone(),
             workspaces,
             onboarding: self.onboarding.clone(),
             remember_pick: self.pick_keeper.get().cloned().unwrap_or_default(),
@@ -670,7 +670,7 @@ pub async fn start(
         front_door,
         edge,
         analytics: telemetry,
-        auto_reports,
+        reporting,
         settings,
     } = options;
     let lock = InstallationLock::acquire(&data_dir)?;
@@ -699,7 +699,7 @@ pub async fn start(
         push,
         daemon_log,
         supervisor_log,
-        auto_reports,
+        reporting,
         edge: Mutex::new(edge),
         applied: Mutex::new(settings.initial.clone()),
         wanted: watch::Sender::new(settings.initial.experiments.in_effect()),

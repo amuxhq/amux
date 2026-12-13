@@ -423,14 +423,6 @@ class ReportStore(
             if (current.sending is ReportSending.Sending || current.sending is ReportSending.Sent) {
                 return
             }
-            if (account == null) {
-                _state.value = current.copy(
-                    sending = ReportSending.Failed(
-                        ReportWords.SIGN_IN_FIRST,
-                    ),
-                )
-                return
-            }
             if (capture.account != null && capture.account != account) {
                 _state.value = current.copy(
                     sending = ReportSending.Failed(

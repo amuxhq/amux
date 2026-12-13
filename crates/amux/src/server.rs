@@ -166,7 +166,7 @@ pub fn run_daemon(
             front_door: Some(config.front_door()),
             edge: edge_options(config),
             analytics: telemetry(config),
-            auto_reports: auto_reports(config),
+            reporting: reporting(config),
             settings: settings(config),
         };
         let pipe = pipe
@@ -345,17 +345,21 @@ fn telemetry_to(
     }
 }
 
-/// Whether the dumps a check asks for are sent on: read again before every
-/// one, so `amux config set auto_reports` reaches a running daemon. A file
-/// that no longer reads sends nothing.
-fn auto_reports(config: &InstallationConfig) -> node::AutoReports {
+/// Whether the reports amux makes by itself are sent on: read again before
+/// every one, so `amux config set auto_reports` reaches a running daemon. A
+/// file that no longer reads sends nothing. As with usage counts, only a
+/// published build sends for a person with no account.
+fn reporting(config: &InstallationConfig) -> node::Reporting {
     let path = config
         .path
         .clone()
         .unwrap_or_else(InstallationConfig::default_path);
-    node::AutoReports::new(Arc::new(move || {
-        InstallationConfig::from_file(&path).is_ok_and(|config| config.auto_reports)
-    }))
+    node::Reporting::new(
+        Arc::new(move || {
+            InstallationConfig::from_file(&path).is_ok_and(|config| config.auto_reports)
+        }),
+        node::release::is_published().then(|| settings::DEFAULT_CLOUD_URL.to_owned()),
+    )
 }
 
 /// Where the everyday settings live: the config file, written in place

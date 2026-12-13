@@ -260,8 +260,7 @@ holds your messages, your code, or your file and folder names
   **Help** in Settings.
 - **From the shell**, run `amux dump --reason "what looks wrong" --send`.
 
-Reports go to your amux account, so you need to be signed in to send one. A copy
-stays in `~/.local/share/amux/reports/` (on Windows,
+You don't need an account to send a report. A copy stays in `~/.local/share/amux/reports/` (on Windows,
 `%LOCALAPPDATA%\amux\reports\`). Without `--send`, `amux dump` only
 saves the report there, so you can look at it, or share it yourself. On the
 phone, **Export Diagnostics** does the same.

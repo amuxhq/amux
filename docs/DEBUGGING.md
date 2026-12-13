@@ -501,7 +501,7 @@ Reporting a problem is in every build of the app. Taking a screenshot makes the 
 frame and offer to report it; Report a Problem under Help freezes the screen and opens the report directly. In the
 same instant the app starts the report's bundle. The person marks rectangles on the frozen frame, writes a note
 on each and one overall, and presses Send, which hands the report to the app's runtime to write beside its bundle and
-send to their amux account (the account signed in on screen; with none, Send is refused and says why). A failed send
+send to amux.sh, under the account on screen when one is signed in. A failed send
 keeps everything for a retry, which sends the same report again. A person's report is never sent in the background;
 a check's report is, only when **Send Automatic Reports** under **You**, in **This phone**, is on.
 
@@ -515,13 +515,15 @@ The bundle, in the runtime's `reports/report-<unix ms>-<id>/`, holds:
 
 ## Sending reports
 
-A report leaves a machine one way: the runtime (the daemon, or the app's embedded runtime) uploads it to the account
-service of the account its profile is signed in to, as `POST /api/reports`, multipart, with the profile's bearer.
+A report leaves a machine one way: the runtime (the daemon, or the app's embedded runtime) uploads it as
+`POST /api/reports`, multipart, to the account service its profile is bound to, with the profile's bearer while it is
+signed in. A profile that never had an account sends to amux.sh with no bearer, and the report is filed under nobody;
+a development build has no such default, so it sends only from a profile that has an account service.
 The sections are `report.json` (schema 1), the client's frame files (`frame.png`, or `frame.txt` and `frame.json`),
 `trace.jsonl` where there is one, and `dump.pb.zst`: the bundle packed as one `wire.DumpPart` and compressed with
 zstd, byte for byte the bundle that was saved, which the replay tools open as it is. A failure the service might not repeat (a server error, a timeout, no
 answer) is tried twice more, five and then ten seconds later; after that, or after a refusal, the bundle stays in
-`reports/` and the client says why. A signed-out profile sends nothing.
+`reports/` and the client says why. A `429` is not retried, as the service counts reports by the hour.
 
 Three things send:
 

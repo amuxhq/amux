@@ -130,8 +130,7 @@ pub struct AppUpdate {
     pub app: String,
 }
 
-/// Where a person's report went: written on the device, and sent to their
-/// account when the profile is signed in to one.
+/// Where a report went: written on the device, and sent when it could be.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ReportSent {
     /// The report's directory on the device.

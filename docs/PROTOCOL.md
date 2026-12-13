@@ -1469,7 +1469,7 @@ whatever asked for it) and answers with its path. An agent another host
 runs appears only as its row in this host's store: no host asks another for
 its side. `ProfileAdminService.SubmitReport` writes a
 person's report around a dump the client took, with the client's
-`report.json` and frame, and sends it to the profile's account service,
+`report.json` and frame, and sends it to the account service,
 answering where it is kept and the receipt or why it was not sent.
 Diagnostics use the ordinary calls; they create no link messages or
 authority path. A call this host carried to another passes through no state

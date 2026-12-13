@@ -149,19 +149,6 @@ automatic reports. Automatic reports are off unless you turn them on: setting
 up asks, and you can change it later with **Send reports automatically** in
 Settings, **Send Automatic Reports** on iPhone and Android, or `amux config set auto_reports true`.
 
-## Nightly builds
-
-A machine that follows nightly builds sends both usage counts and automatic
-reports: nightly builds are amux's newest, and what they send is how a
-problem in one is found before it reaches stable. So turning on **Nightly
-builds** in Settings turns both on, after asking, and `amux config set
-channel nightly` is refused until both are on. While the machine is on
-nightly, both stay on: Settings shows them locked, and `amux config set
-telemetry false` or `amux config set auto_reports false` is refused. Turn
-**Nightly builds** off, or run `amux config set channel stable`, and both
-stay on until you turn them off yourself. `DO_NOT_TRACK` still stops usage
-counts on a nightly machine that amux starts with it set.
-
 A report you send yourself includes the screen you froze to report it, as
 you saw it, with your marks and your note. On both iPhone and Android, taking a
 screenshot inside amux offers to open **Report a Problem** (which you can
@@ -175,11 +162,27 @@ shape of what went wrong, not its content. Which steps ran, in what order,
 how big things were and how long they took are kept. Every word of your
 chats, your code, and the names of your devices, folders and files are
 emptied out or masked before the report leaves your device. amux's own logs
-go with it, with paths, email addresses and device and user names masked. A signed-out profile sends no reports. If you delete your
-account, its reports are deleted with it.
+go with it, with paths, email addresses and device and user names masked.
+
+You don't need an account to send a report. Signed in, it is filed under your
+account, and deleting your account deletes its reports. Signed out, it is filed
+under nobody, with nothing in it that says who sent it.
 
 Every part of a report is listed, for those who want the detail, in
 [amux's notes on debugging](../../DEBUGGING.md#sending-reports).
+
+## Nightly builds
+
+A machine that follows nightly builds sends both usage counts and automatic
+reports: nightly builds are amux's newest, and what they send is how a
+problem in one is found before it reaches stable. So turning on **Nightly
+builds** in Settings turns both on, after asking, and `amux config set
+channel nightly` is refused until both are on. While the machine is on
+nightly, both stay on: Settings shows them locked, and `amux config set
+telemetry false` or `amux config set auto_reports false` is refused. Turn
+**Nightly builds** off, or run `amux config set channel stable`, and both
+stay on until you turn them off yourself. `DO_NOT_TRACK` still stops usage
+counts on a nightly machine that amux starts with it set.
 
 A test in amux's source checks that this page names every event and every
 field a device can send, so the list above can't fall behind the code.

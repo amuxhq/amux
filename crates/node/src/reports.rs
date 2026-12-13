@@ -1,6 +1,7 @@
 //! Reports leaving the machine: the usage event a broken check records, a
 //! person's report written around a dump, and the one upload that sends
-//! either to the profile's account service.
+//! either to the profile's account service, or to amux.sh for a profile that
+//! never had one.
 //!
 //! A report goes to `POST <account service>/api/reports` as
 //! `multipart/form-data`, one section per file, each section named after
@@ -55,32 +56,43 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 const RETRIES: u32 = 2;
 const BACKOFF: Duration = Duration::from_secs(5);
 
-/// Whether the installation sends its automatic dumps, asked before each
-/// one so turning it off stops a running daemon at once.
+/// How an installation's reports leave it.
 #[derive(Clone, Default)]
-pub struct AutoReports(Option<Arc<dyn Fn() -> bool + Send + Sync>>);
+pub struct Reporting {
+    /// Whether the reports amux makes by itself are sent, asked before each
+    /// one so turning it off stops a running daemon at once.
+    automatic: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// The account service that takes the reports of a profile bound to
+    /// none. None in a development build and in tests, so neither ever
+    /// sends to the real one.
+    unbound: Option<String>,
+}
 
-impl AutoReports {
-    /// Nothing is sent: tests, test networks, and an installation whose
-    /// person never turned it on.
+impl Reporting {
+    /// Nothing is sent but what a person sends from a profile bound to an
+    /// account service: tests and test networks.
     pub fn off() -> Self {
-        Self(None)
+        Self::default()
     }
 
-    pub fn new(gate: Arc<dyn Fn() -> bool + Send + Sync>) -> Self {
-        Self(Some(gate))
+    pub fn new(automatic: Arc<dyn Fn() -> bool + Send + Sync>, unbound: Option<String>) -> Self {
+        Self {
+            automatic: Some(automatic),
+            unbound,
+        }
     }
 
-    fn on(&self) -> bool {
-        self.0.as_ref().is_some_and(|gate| gate())
+    fn automatic(&self) -> bool {
+        self.automatic.as_ref().is_some_and(|on| on())
     }
 }
 
 /// Why a report was not sent.
 #[derive(Debug, thiserror::Error)]
 pub enum NotSent {
-    #[error("this profile is not signed in to an amux account")]
-    SignedOut,
+    /// Nobody signed in, on a build that does not send to amux.sh.
+    #[error("a development build sends a report only to the account its profile is signed in to")]
+    Nowhere,
     #[error("{0}")]
     Refused(String),
     #[error("the account service could not be reached: {0}")]
@@ -128,7 +140,7 @@ impl ProfileRuntime {
     /// Sends an automatic dump a check asked for, off the caller, when the
     /// installation sends them. A failure is logged; the bundle stays.
     pub(crate) fn send_automatic(self: &Arc<Self>, bundle: &Path, request: &DumpRequest) {
-        if !self.auto_reports.on() {
+        if !self.reporting.automatic() {
             return;
         }
         let header = json!({
@@ -161,9 +173,8 @@ impl ProfileRuntime {
     }
 
     /// Writes a person's report around the dump taken when their screen
-    /// froze, and sends it when the profile is signed in. Called again with
-    /// the report's own directory, it rewrites the client's files and sends
-    /// it again: a retry.
+    /// froze, and sends it. Called again with the report's own directory, it
+    /// rewrites the client's files and sends it again: a retry.
     pub async fn submit_report(
         &self,
         request: SubmitReportRequest,
@@ -283,15 +294,20 @@ impl ProfileRuntime {
     }
 
     /// Sends one report: its header, its frame files and its dump packed
-    /// and compressed, with the profile's account bearer.
+    /// and compressed, with the profile's account bearer while it is signed
+    /// in. Without one the account service files it under nobody.
     async fn upload(
         &self,
         header: Vec<u8>,
         carried: Vec<DumpFile>,
         dump: Option<&Path>,
     ) -> Result<Receipt, NotSent> {
-        let edge = self.edge().ok_or(NotSent::SignedOut)?;
-        let service = edge.account_service().ok_or(NotSent::SignedOut)?;
+        let edge = self.edge();
+        let service = edge
+            .as_ref()
+            .and_then(|edge| edge.account_service())
+            .or_else(|| self.reporting.unbound.clone())
+            .ok_or(NotSent::Nowhere)?;
         let archive = match dump {
             Some(dump) => {
                 let dump = dump.to_owned();
@@ -318,15 +334,16 @@ impl ProfileRuntime {
         let mut wait = BACKOFF;
         let mut tries = 0;
         loop {
-            // Asked each time: a sign-out during the backoff takes it away.
-            let token = edge.session_token().ok_or(NotSent::SignedOut)?;
-            let answer = client
+            let mut request = client
                 .post(&url)
-                .bearer_auth(&token)
                 .header(reqwest::header::CONTENT_TYPE, &content_type)
-                .body(body.clone())
-                .send()
-                .await;
+                .body(body.clone());
+            // Asked each time: a sign-in or a sign-out may come during the
+            // backoff.
+            if let Some(token) = edge.as_ref().and_then(|edge| edge.session_token()) {
+                request = request.bearer_auth(token);
+            }
+            let answer = request.send().await;
             let again = match answer {
                 Ok(response) if response.status().is_success() => {
                     let text = response.text().await.unwrap_or_default();
@@ -335,9 +352,10 @@ impl ProfileRuntime {
                 Ok(response) => {
                     let status = response.status();
                     let text = response.text().await.unwrap_or_default();
-                    let retry = status.is_server_error()
-                        || status == reqwest::StatusCode::REQUEST_TIMEOUT
-                        || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
+                    // Not a 429: the service counts reports by the hour, so
+                    // a try a few seconds later is refused too.
+                    let retry =
+                        status.is_server_error() || status == reqwest::StatusCode::REQUEST_TIMEOUT;
                     let why = NotSent::Refused(refusal(status, &text));
                     if !retry {
                         return Err(why);
@@ -428,6 +446,9 @@ fn receipt(text: &str) -> Receipt {
 
 /// A refusal in the service's own words where it gave any.
 fn refusal(status: reqwest::StatusCode, text: &str) -> String {
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return "amux.sh has had too many reports; try again in an hour".to_owned();
+    }
     let value: Value = serde_json::from_str(text).unwrap_or_default();
     let said = ["reason", "error_description", "error"]
         .iter()

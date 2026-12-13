@@ -127,7 +127,7 @@ final class ReportUploadTests: XCTestCase {
             open: true)
         let runtime = OneRuntime(notSent: "the account service could not be reached: offline")
 
-        await reports.send(with: runtime, as: AccountId("ada"), build: "amux-ios/0.1.0",
+        await reports.send(with: runtime, build: "amux-ios/0.1.0",
                            now: Date(timeIntervalSince1970: 1000))
 
         XCTAssertEqual(reports.sending, .failed("the account service could not be reached: offline"))
@@ -139,7 +139,7 @@ final class ReportUploadTests: XCTestCase {
         XCTAssertEqual(try header(first)["created_at"] as? String, "1970-01-01T00:16:40.000Z")
 
         runtime.notSent = ""
-        await reports.send(with: runtime, as: AccountId("ada"), build: "amux-ios/0.1.0",
+        await reports.send(with: runtime, build: "amux-ios/0.1.0",
                            now: Date(timeIntervalSince1970: 2000))
 
         XCTAssertEqual(reports.sending, .sent(ReportReceipt(
@@ -151,16 +151,16 @@ final class ReportUploadTests: XCTestCase {
         XCTAssertEqual(retry.path, OneRuntime.kept)
         XCTAssertEqual(retry.header, first.header, "retry preserves every byte, including the time")
         XCTAssertEqual(retry.frame, first.frame)
-        await reports.send(with: runtime, as: AccountId("ada"), build: "later")
+        await reports.send(with: runtime, build: "later")
         XCTAssertEqual(runtime.handed.count, 2, "sent is terminal")
     }
 
     @MainActor
-    func testADeclaredSentReportCannotBeSentAgainEvenWithoutAnAccount() async {
+    func testADeclaredSentReportCannotBeSentAgain() async {
         let receipt = ReportReceipt(id: "already-sent", receivedAt: Date())
         let reports = ReportStore(capture: wholeCapture(), sending: .sent(receipt), open: true)
         let runtime = OneRuntime(notSent: "")
-        await reports.send(with: runtime, as: nil, build: "test")
+        await reports.send(with: runtime, build: "test")
         XCTAssertEqual(reports.sending, .sent(receipt))
         XCTAssertTrue(runtime.handed.isEmpty)
     }
@@ -169,42 +169,17 @@ final class ReportUploadTests: XCTestCase {
     func testDismissingAReportLetsTheNextCaptureSendItsOwn() async throws {
         let reports = ReportStore(capture: wholeCapture(), open: true)
         let runtime = OneRuntime(notSent: "")
-        await reports.send(with: runtime, as: AccountId("ada"), build: "test",
+        await reports.send(with: runtime, build: "test",
                            now: Date(timeIntervalSince1970: 1000))
         reports.dismiss()
         XCTAssertNil(reports.sealed)
         XCTAssertTrue(reports.begin(UploadFreeze()))
         reports.draft.note = "a different problem"
-        await reports.send(with: runtime, as: AccountId("ada"), build: "test",
+        await reports.send(with: runtime, build: "test",
                            now: Date(timeIntervalSince1970: 2000))
         XCTAssertEqual(runtime.handed.count, 2)
         XCTAssertEqual(runtime.handed[1].path, "/reports/dump-1", "a new report, from its own dump")
         XCTAssertEqual(try header(runtime.handed[1])["note"] as? String, "a different problem")
-    }
-
-    /// A phone nobody has signed in on can still take a screenshot and write
-    /// on it. Pressing Send there says why it cannot go, in the place the
-    /// account service's own refusals are said; what it must not do is
-    /// nothing, leaving somebody pressing a button and waiting.
-    @MainActor
-    func testSendingWithNobodySignedInSaysWhyInsteadOfDoingNothing() async throws {
-        let reports = ReportStore(
-            capture: wholeCapture(),
-            draft: ReportDraft(note: "the fleet is empty"),
-            open: true)
-        let runtime = OneRuntime(notSent: "")
-
-        await reports.send(with: runtime, as: nil, build: "amux-ios/0.1.0")
-
-        guard case .failed(let why) = reports.sending else {
-            return XCTFail("the report was left at \(reports.sending)")
-        }
-        XCTAssertEqual(why, "Sign in to the account this report is about, then send it again.")
-        // Nothing was handed over, and nothing written was thrown away:
-        // signing in and pressing Send again sends this same report.
-        XCTAssertEqual(runtime.handed.count, 0)
-        XCTAssertEqual(reports.draft.note, "the fleet is empty")
-        XCTAssertNotNil(reports.capture)
     }
 }
 

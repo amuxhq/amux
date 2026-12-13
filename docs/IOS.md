@@ -535,7 +535,7 @@ collected. **Share Usage** in **Settings** turns it off; the
 choice is kept in the app's defaults and handed to the runtime at start and
 on every change. Only the App Store build sends. **Send Automatic Reports**
 beside it, off by default, is handed over the same way: with it on, the
-runtime sends the report one of amux's checks takes to the account on screen
+runtime sends the report one of amux's checks takes
 ([sending reports](DEBUGGING.md#sending-reports)).
 
 A push arrives sealed to one profile: an alert saying only "An agent needs
@@ -630,8 +630,8 @@ it does the terminal's; the bundle carries the minute of the installation's
 `runtime.log` before it, masked. The build stamps its checkout revision into the app, and each report carries it as
 `git_sha`.
 
-A report is sent to the account on screen; with nobody signed in, Send is
-unavailable. A failed send keeps the same bytes and creation time, and Retry
+A report is filed under the account on screen when it is signed in, and under
+nobody otherwise. A failed send keeps the same bytes and creation time, and Retry
 names the report the runtime kept so the same one goes again. Captured
 reports are read with [the debugging guide](DEBUGGING.md).
 

@@ -548,7 +548,7 @@ impl AppRuntime {
 
     /// Writes a person's report around the dump `dump_path` names (or the
     /// report a failed send left there, to send it again), with its header
-    /// and frozen frame, and sends it when the profile is signed in.
+    /// and frozen frame, and sends it.
     pub async fn submit_report(
         &self,
         dump_path: String,

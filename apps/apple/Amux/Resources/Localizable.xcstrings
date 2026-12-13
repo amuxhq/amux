@@ -9445,30 +9445,6 @@
         }
       }
     },
-    "Sign in to send reports. They go to your amux account." : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Report.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sign in to send reports. They go to your amux account."
-          }
-        }
-      }
-    },
-    "Sign in to the account this report is about, then send it again." : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxTestSupport/Sources/AmuxTestSupport/Reporting.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sign in to the account this report is about, then send it again."
-          }
-        }
-      }
-    },
     "Sign it in on %@." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
       "extractionState" : "manual",

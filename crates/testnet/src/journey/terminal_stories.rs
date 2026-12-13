@@ -710,7 +710,7 @@ fn manage_agent(journey: &mut TerminalJourney) -> Proved {
 fn identified(frame: &str, host_id: &str) -> Result<(), String> {
     if frame.lines().any(|line| {
         let mut words = line.split_whitespace();
-        words.next() == Some("desk") && words.next() == Some(host_id) && !line.contains("no:")
+        words.next() == Some("desk") && words.last() == Some(host_id) && !line.contains("no:")
     }) {
         Ok(())
     } else {
@@ -729,7 +729,7 @@ fn reach_host(journey: &mut TerminalJourney) -> Proved {
     journey.frame(&pane, "found-not-paired")?;
     let hosts = journey.launch("devices", "laptop", &["devices"])?;
     let listing = journey.wait_terms(&hosts, &["AMUX_EXIT_0"])?;
-    let found = ["desk", &desk_id, "nearby", "no:", "amux", "pair", "desk"];
+    let found = ["desk", "nearby", "no:", "amux", "pair", "desk", &desk_id];
     if !listing
         .lines()
         .any(|line| line.split_whitespace().eq(found.iter().copied()))
@@ -764,10 +764,7 @@ fn reach_host(journey: &mut TerminalJourney) -> Proved {
     let laptop_id = journey.host_id("laptop");
     let lists_laptop = trusted.lines().any(|line| {
         let words: Vec<&str> = line.split_whitespace().collect();
-        words.len() >= 3
-            && words[0] == "laptop"
-            && words[1] == laptop_id
-            && words.last() == Some(&"today")
+        words.first() == Some(&"laptop") && words.ends_with(&["today", &laptop_id])
     });
     if !lists_laptop {
         return Err(format!(

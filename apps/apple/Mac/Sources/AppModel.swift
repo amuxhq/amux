@@ -39,6 +39,8 @@ final class AppModel {
     /// which panes show.
     var place = Place() {
         didSet {
+            // "Paired with studio" is about the page it was said on.
+            if place.host != oldValue.host || place.surface != oldValue.surface { note = nil }
             guard place.agent != oldValue.agent else { return }
             // The person has gone elsewhere before the chat to resume came.
             resuming = nil
@@ -718,6 +720,8 @@ final class AppModel {
         let others = othersToo ? stores.hosts.known(id)?.unpairOthers ?? [] : []
         if let why = await stores.unpair(id, othersToo: othersToo) { return why.description }
         if place.host == host { place.host = nil }
+        // A note that it was paired would be untrue now.
+        note = nil
         if !others.isEmpty { say(OthersWords.unpair.will(others)) }
         return nil
     }

@@ -342,15 +342,16 @@ private struct Buttons: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            // Welcome asks nothing to put off.
-            if content.step != .welcome, !justPaired {
+            // Welcome asks nothing to put off, and a phone asking to pair has
+            // a Not Now of its own.
+            if content.step != .welcome, !justPaired, !asked {
                 Button("Not now") { actions.later() }
                     .buttonStyle(PillButtonStyle())
                     .keyboardShortcut(.cancelAction)
                     .disabled(content.busy)
             }
             Dots(at: content.part)
-                .padding(.leading, content.step == .welcome || justPaired ? 0 : 10)
+                .padding(.leading, content.step == .welcome || justPaired || asked ? 0 : 10)
             Spacer()
             if content.busy {
                 ProgressView().controlSize(.small).padding(.trailing, 4)
@@ -363,6 +364,7 @@ private struct Buttons: View {
     }
 
     private var justPaired: Bool { content.step == .pairPhone && content.paired != nil }
+    private var asked: Bool { content.step == .pairPhone && content.ask?.answered == false }
 
     @ViewBuilder
     private var primary: some View {
@@ -719,6 +721,7 @@ private struct Asked: View {
                         .buttonStyle(PillButtonStyle(prominent: true))
                     Button("Not Now") { answer(ask, .notNow) }
                         .buttonStyle(PillButtonStyle())
+                        .keyboardShortcut(.cancelAction)
                 }
             }
         }

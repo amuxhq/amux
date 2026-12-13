@@ -719,7 +719,9 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
         if let problem = content.problem {
             Notice(text: problem, symbol: .triangleAlert, tint: Palette.failure, dismiss: actions.dismissProblem)
         }
-        if let note = content.note {
+        // One that has unpaired this Mac since is not "Paired with studio".
+        let unpaired = place.surface == .hosts && place.host.flatMap(content.device)?.line == .unpaired
+        if let note = content.note, !unpaired {
             Notice(text: note, symbol: .circleCheck, tint: Palette.textSecondary, dismiss: actions.dismissNote)
         }
     }

@@ -233,7 +233,9 @@ fn service_info(advert: &Advertisement) -> Result<ServiceInfo, DiscoveryError> {
     let hostname = format!("amux-{}.local.", advert.host_id.simple());
     let service = ServiceInfo::new(
         SERVICE_TYPE,
-        &advert.name,
+        // The profiles of one machine share its name, and one responder
+        // keeps a single record for each instance.
+        &advert.host_id.simple().to_string(),
         &hostname,
         ips.as_slice(),
         port,
@@ -254,16 +256,10 @@ fn advertisement_from_service(service: &ResolvedService) -> Result<Advertisement
         .ok_or_else(|| "missing TXT property hid".to_string())?
         .parse::<HostId>()
         .map_err(|_| "TXT property hid is not a host id".to_string())?;
-    let instance = instance_name(service.get_fullname())
-        .ok_or_else(|| "service fullname is outside the amux service type".to_string())?;
-    // The record's own name, because conflict resolution may have renamed
-    // the instance ("desk (2)"); the instance name only for a record that
-    // carries none.
     let name = service
         .get_property_val_str("name")
-        .filter(|name| !name.is_empty())
-        .map_or(instance, str::to_owned);
-    let name = wire::HostName::parse(&name)
+        .ok_or_else(|| "missing TXT property name".to_string())?;
+    let name = wire::HostName::parse(name)
         .map_err(|error| format!("the advertised name is no host name: {error}"))?
         .into_string();
     // A host that names no scope is in the empty one.
@@ -297,33 +293,6 @@ fn advertisement_from_service(service: &ResolvedService) -> Result<Advertisement
         scope,
         platform,
     })
-}
-
-fn instance_name(fullname: &str) -> Option<String> {
-    let escaped = fullname.strip_suffix(SERVICE_TYPE)?.strip_suffix('.')?;
-    let mut decoded = String::with_capacity(escaped.len());
-    let mut chars = escaped.chars().peekable();
-    while let Some(character) = chars.next() {
-        if character != '\\' {
-            decoded.push(character);
-            continue;
-        }
-
-        let mut digits = String::new();
-        while digits.len() < 3
-            && let Some(digit) = chars.next_if(char::is_ascii_digit)
-        {
-            digits.push(digit);
-        }
-        if digits.len() == 3 {
-            let byte = digits.parse::<u8>().ok()?;
-            decoded.push(char::from(byte));
-        } else {
-            let escaped_character = chars.next()?;
-            decoded.push(escaped_character);
-        }
-    }
-    Some(decoded)
 }
 
 #[cfg(test)]

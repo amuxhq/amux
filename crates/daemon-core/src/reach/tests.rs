@@ -804,6 +804,22 @@ fn a_host_named_in_a_peers_list_or_reached_already_is_dialled_as_before() {
     assert!(!daemon.reach().expecting(DESK));
 }
 
+/// A server just added signs in and arrives at the relay while it waits for
+/// the joiner's link. The joiner hears of the arrival and leaves the dial to
+/// the server, so one of the two has to stop waiting.
+#[test]
+fn an_offerer_that_arrives_where_the_joiner_is_dials_it_at_once() {
+    let mut daemon = daemon(TrustStore::of_hosts([LAPTOP]));
+    step(&mut daemon, Input::Dialling(Dialling::All));
+    offered(&mut daemon);
+    assert!(daemon.reach().expecting(DESK));
+
+    up(&mut daemon, 1, RELAY, CarrierKind::Relay);
+    let out = claims(&mut daemon, 1, &[DESK]);
+    assert!(dial_of(&out, DESK).1.through_relay, "{out:?}");
+    assert!(!daemon.reach().expecting(DESK));
+}
+
 #[test]
 fn the_offerer_dials_once_no_link_came_within_an_attempts_deadline_and_not_for_a_call() {
     let mut daemon = daemon(TrustStore::of_hosts([LAPTOP]));

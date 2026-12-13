@@ -75,7 +75,7 @@ public enum DeviceWords {
     /// A row's second line in full: "Connected · Local", "Offline · seen
     /// yesterday".
     public static func status(_ host: HostView, now: Date) -> String {
-        if isNew(host) { return line(host, now: now) }
+        if added(host) != nil { return line(host, now: now) }
         return switch host.line {
         case .local, .direct, .ssh, .relayed:
             String(localized: "Connected · \(short(host, now: now))")
@@ -91,14 +91,17 @@ public enum DeviceWords {
     /// device another one brought along says which: nobody paired it here.
     public static func line(_ host: HostView, now: Date) -> String {
         let words = short(host, now: now)
-        if isNew(host), let by = host.introducedBy {
-            return String(localized: "Added by \(PlaceNames.host(by)) · \(words)")
-        }
+        if let added = added(host) { return "\(added) · \(words)" }
         guard !host.unpaired, let platform = host.platform?.name else { return words }
         return "\(platform) · \(words)"
     }
 
-    private static func isNew(_ host: HostView) -> Bool { host.fresh && host.introducedBy != nil }
+    /// "Added by laptop", until somebody has looked at a device another one
+    /// brought along.
+    public static func added(_ host: HostView) -> String? {
+        guard host.fresh, let by = host.introducedBy else { return nil }
+        return String(localized: "Added by \(PlaceNames.host(by))")
+    }
 
     private static func short(_ host: HostView, now: Date) -> String {
         switch host.line {

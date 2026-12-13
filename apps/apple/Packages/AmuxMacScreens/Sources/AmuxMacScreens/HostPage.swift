@@ -150,6 +150,8 @@ public struct HostPage: View {
     /// The tools it has that it has asked whether they are signed in; with
     /// none there, the ones most people start with, to install.
     private var tools: [HostProvider] {
+        // A phone runs no agents.
+        guard HostWords.symbol(host) != .phone else { return [] }
         let named = host.providers.filter { !$0.provider.isEmpty }
         let installed = named.filter(\.installed)
         return installed.isEmpty ? named.filter { !$0.installUrl.isEmpty } : installed.filter { $0.signedIn != nil }

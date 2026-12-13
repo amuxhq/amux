@@ -1,4 +1,4 @@
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -85,28 +85,19 @@ fn txt_decoding_builds_an_advertisement() {
     assert_eq!(decoded, expected);
 }
 
-/// A responder that finds a second "Studio" on the network renames this
-/// one's instance "Studio (2)". The machine is still called Studio, and its
-/// own record says so.
+/// A machine announces each of its profiles, and they share its name: one
+/// responder holds both records only under instances of their own.
 #[test]
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-fn a_renamed_instance_is_known_by_the_name_its_record_carries() {
-    let advert = advert("Studio");
-    let properties = txt_properties(&advert);
-    let renamed = mdns_sd::ServiceInfo::new(
-        SERVICE_TYPE,
-        "Studio (2)",
-        "amux-renamed.local.",
-        &[IpAddr::V4(Ipv4Addr::new(192, 0, 2, 8))][..],
-        4819,
-        &properties[..],
-    )
-    .unwrap()
-    .as_resolved_service();
+fn two_profiles_of_one_machine_are_both_announced() {
+    let [one, other] = [advert("Studio"), advert("Studio")];
+    let [first, second] = [&one, &other].map(|advert| mdns::service_info_for_test(advert).unwrap());
 
-    let decoded = mdns::advertisement_from_service_for_test(&renamed).unwrap();
-
-    assert_eq!(decoded.name, "Studio");
+    assert_ne!(first.get_fullname(), second.get_fullname());
+    let decoded = [first, second].map(|service| {
+        mdns::advertisement_from_service_for_test(&service.as_resolved_service()).unwrap()
+    });
+    assert_eq!(decoded, [one, other]);
 }
 
 /// A name printed by `amux devices` must not carry what a terminal acts on.

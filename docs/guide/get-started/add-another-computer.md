@@ -33,9 +33,9 @@ From the command line, `amux devices` lists the devices this one can see, each
 with the command that pairs it:
 
 ```text
-DEVICE  ID                                    STATUS       PAIRED
-laptop  6a3f0c1e-5b7d-4f0a-9a51-2f7c1d0e8b42  this device
-desk    0d9e4b27-1c68-4e53-8f1b-7a2c5e9d3f60  nearby       no: amux pair desk
+DEVICE  STATUS       PAIRED              ID
+laptop  this device                      6a3f0c1e-5b7d-4f0a-9a51-2f7c1d0e8b42
+desk    nearby       no: amux pair desk  0d9e4b27-1c68-4e53-8f1b-7a2c5e9d3f60
 ```
 
 ```text

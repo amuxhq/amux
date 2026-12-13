@@ -176,11 +176,16 @@ struct HostRow<Trailing: View>: View {
                     .foregroundStyle(reachable ? Palette.text : Palette.text.opacity(0.75))
                     .lineLimit(1)
                     .frame(height: 20)
-                Text(DeviceWords.status(host, now: now))
-                    .font(.ui(.meta))
-                    .foregroundStyle(Palette.textSecondary)
-                    .lineLimit(1)
-                    .frame(height: 16)
+                ViewThatFits(in: .horizontal) {
+                    Text(DeviceWords.status(host, now: now))
+                    // Who added it matters more than that it has not
+                    // connected, which its fainter name says too.
+                    if let added = DeviceWords.added(host) { Text(added) }
+                }
+                .font(.ui(.meta))
+                .foregroundStyle(Palette.textSecondary)
+                .lineLimit(1)
+                .frame(height: 16)
             }
             Spacer(minLength: 0)
             if host.fresh {

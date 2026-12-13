@@ -54,10 +54,8 @@ pub fn txt_properties(advert: &Advertisement) -> Vec<(&'static str, String)> {
         // Hyphenated: the iPhone app parses this with Foundation's
         // `UUID(uuidString:)`, which rejects the 32-digit simple form.
         ("hid", advert.host_id.hyphenated().to_string()),
-        // The host's own name, apart from the instance name: a responder
-        // that meets another instance of the same name renames this one
-        // "desk (2)", and a browser reading that would offer one machine as
-        // if it were the second of two.
+        // The machine's own name. The instance's is the host id, as every
+        // profile of a machine has the machine's name.
         ("name", advert.name.clone()),
         ("scope", advert.scope.clone()),
         // What a device list says the machine is before anything pairs with

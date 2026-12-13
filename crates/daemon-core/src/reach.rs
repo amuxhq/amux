@@ -539,6 +539,21 @@ impl Daemon {
         self.expect_link(host, out);
     }
 
+    /// A peer's list of who is there names `hosts`. Each hears from the
+    /// peer that this host has arrived, and leaves the dial to it (see
+    /// [`Daemon::expect_arrival`]), so a link this host was waiting for from
+    /// one of them will not come.
+    pub(crate) fn listed(&mut self, hosts: &BTreeSet<HostId>, out: &mut Vec<Output>) {
+        for host in hosts {
+            if let Some(reaching) = self.routing.reach.hosts.get_mut(host)
+                && reaching.pause == Some(Pause::Expecting)
+            {
+                reaching.pause = None;
+                self.cancel(TimerId::Retry(*host), out);
+            }
+        }
+    }
+
     fn cut_pause(&mut self, host: HostId, out: &mut Vec<Output>) {
         let Some(reaching) = self.routing.reach.hosts.get_mut(&host) else {
             return;

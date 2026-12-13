@@ -801,12 +801,18 @@ fn fleet_of(hosts: Vec<HostEntry>) -> ui_state::FleetState {
 }
 
 fn device_table(own: &[u8], hosts: Vec<HostEntry>, now: &jiff::Zoned) -> String {
+    let called: Vec<String> = hosts
+        .iter()
+        .filter(|host| host.candidate().is_some())
+        .map(|host| host.name().to_owned())
+        .collect();
     let fleet = fleet_of(hosts);
     let mut rows = vec![[
         "DEVICE".to_owned(),
-        "ID".into(),
         "STATUS".into(),
         "PAIRED".into(),
+        // Last, where a narrow terminal wraps it and not the words.
+        "ID".into(),
     ]];
     for device in ui_view::devices(&fleet, own, &std::collections::HashSet::new()) {
         let name = device.entry.name();
@@ -826,14 +832,18 @@ fn device_table(own: &[u8], hosts: Vec<HostEntry>, now: &jiff::Zoned) -> String 
             DevicePlace::Ready if device.line == DeviceLine::NeedsPro => {
                 format!("no: relayed connections need Pro, {}", upgrade_url())
             }
+            // A machine's profiles share its name, so the id says which.
+            DevicePlace::Ready if called.iter().filter(|other| *other == name).count() > 1 => {
+                format!("no: {}", pair_command(&host(device.entry.host_id())))
+            }
             DevicePlace::Ready => format!("no: {}", pair_command(name)),
             DevicePlace::Ignored => "no: ignored".to_owned(),
         };
         rows.push([
             name.to_owned(),
-            host(device.entry.host_id()),
             ui_view::device_words(&device),
             paired,
+            host(device.entry.host_id()),
         ]);
     }
     if rows.len() <= 2 {
@@ -1052,7 +1062,7 @@ mod tests {
         HostEntry::trusted_host(vec![id; 16], name, reach)
     }
 
-    /// The table's line for the device `name`.
+    /// The table's line for the device `name`, without its id.
     fn row(hosts: Vec<HostEntry>, name: &str) -> String {
         let now: jiff::Zoned = "2026-12-12T12:00[UTC]".parse().unwrap();
         let mut hosts = hosts;
@@ -1062,7 +1072,10 @@ mod tests {
         table
             .lines()
             .find(|line| line.starts_with(name))
+            .and_then(|line| line.rsplit_once("  "))
             .unwrap_or_else(|| panic!("no {name}:\n{table}"))
+            .0
+            .trim_end()
             .to_owned()
     }
 
@@ -1119,6 +1132,17 @@ mod tests {
             change(candidate);
         }
         entry
+    }
+
+    #[test]
+    fn two_devices_of_one_name_are_paired_by_id() {
+        let named = |id: u8| HostEntry::candidate_host(vec![id; 16], "studio", Vec::new());
+        let studio = row(vec![named(1), named(2)], "studio");
+        assert!(
+            studio.ends_with("no: amux pair 01010101-0101-0101-0101-010101010101")
+                || studio.ends_with("no: amux pair 02020202-0202-0202-0202-020202020202"),
+            "{studio}"
+        );
     }
 
     #[test]

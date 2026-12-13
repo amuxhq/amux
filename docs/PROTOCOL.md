@@ -89,10 +89,10 @@ relay cannot read.
 
 ## Chapter 0: Discovery
 
-A listening profile advertises `_amux._udp` through DNS-SD. Its SRV record
+A listening profile advertises `_amux._udp` through DNS-SD, under an instance
+named by its host id: the profiles of one machine share its name. Its SRV record
 names the ephemeral or configured QUIC port; its TXT record carries `hid` (the
-host id, hyphenated), `name` (the host's own
-name, which a renamed instance such as "desk (2)" does not change), `os` (its
+host id, hyphenated), `name` (the machine's name), `os` (its
 platform, so a list can draw a machine nobody has paired yet as what it is)
 and `scope` (the discovery scope). Resolving it produces a name, a platform and
 socket-address dial hints. All of it is a claim, shown and never trusted. Browsing is a standing subscription: a goodbye or TTL expiry

@@ -1,5 +1,9 @@
 package sh.amux.features
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onSizeChanged
 import sh.amux.design.AmuxIcon
 import sh.amux.design.Icon
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -687,6 +691,12 @@ fun AmuxSheet(
         skipPartiallyExpanded = true,
         confirmValueChange = { dismissible || it != SheetValue.Hidden },
     )
+    // Material opens a sheet to the height it had when it started, so one
+    // that grew on the way up would end with its foot below the screen.
+    var height by remember { mutableIntStateOf(0) }
+    LaunchedEffect(height) {
+        if (sheetState.targetValue == SheetValue.Expanded) sheetState.expand()
+    }
     ModalBottomSheet(
         // Material still reports Back as a dismissal when the sheet refuses
         // to hide, so an undismissible sheet ignores it here as well.
@@ -701,8 +711,9 @@ fun AmuxSheet(
         contentColor = colors.ink,
         contentWindowInsets = contentWindowInsets,
     ) {
-        val sheet = this
-        ProvideAmuxBackdrop(Backdrop.Raised) { sheet.content() }
+        ProvideAmuxBackdrop(Backdrop.Raised) {
+            Column(Modifier.onSizeChanged { height = it.height }) { content() }
+        }
     }
 }
 

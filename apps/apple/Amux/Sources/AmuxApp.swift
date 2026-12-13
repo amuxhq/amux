@@ -35,7 +35,6 @@ struct AmuxApp: App {
     @ViewBuilder private var hostedRoot: some View {
         if Self.drawsItsOwnRoot {
             RootView().readingAssistiveSettings()
-                .environment(\.codeHighlighting, .bridge)
         } else {
             Color.clear
         }

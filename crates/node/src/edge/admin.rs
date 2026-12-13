@@ -198,6 +198,9 @@ impl Edge {
         };
         self.connections.close_host_access(host).await;
         self.forget_sign_in_offers(host);
+        if let Some(runtime) = self.runtime.upgrade() {
+            forget_tickets_and_tokens(runtime.dir(), host);
+        }
         Ok(peer_entry_to_wire(host, &removed))
     }
 
@@ -239,5 +242,23 @@ impl Edge {
         self.trust
             .read()
             .is_ok_and(|store| store.entries().next().is_none())
+    }
+}
+
+/// Deletes the tickets and tokens `host` gave this profile's dials, which
+/// nothing would dial it with again. Only once its links are closed: a link
+/// still up takes a token whenever the host sends one, and writes the file
+/// again.
+fn forget_tickets_and_tokens(profile: &std::path::Path, host: HostId) {
+    for kept in [crate::CLIENT_TICKETS_DIR, crate::CLIENT_TOKENS_DIR] {
+        let path = profile.join(kept).join(host.to_string());
+        let removed = match std::fs::metadata(&path) {
+            Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&path),
+            Ok(_) => std::fs::remove_file(&path),
+            Err(_) => Ok(()),
+        };
+        if let Err(error) = removed {
+            tracing::warn!(%error, path = %path.display(), "cannot remove a forgotten host's file");
+        }
     }
 }

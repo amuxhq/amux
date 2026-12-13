@@ -37,6 +37,7 @@ class AnswersTest(unittest.TestCase):
             (buck_config, "REACHABLE", Path(cache.name) / "reachable"),
             (buck_config, "SERVING", self.serving),
             (buck_config, "workers_address_is_ours", lambda: True),
+            (buck_config, "sandboxed", lambda: False),
             (buck_config.time, "sleep", self.sleeps.append),
             (buck_config.time, "monotonic", lambda: sum(self.sleeps)),
         ]:
@@ -116,6 +117,16 @@ class AnswersTest(unittest.TestCase):
         self.assertFalse(buck_config.answers(url))
         with mock.patch.object(buck_config, "connects", side_effect=AssertionError("asked again")):
             self.assertFalse(buck_config.answers(url))
+
+    def test_a_sandboxed_command_takes_nativelinks_word(self):
+        with (
+            mock.patch.object(buck_config, "sandboxed", lambda: True),
+            mock.patch.object(buck_config, "connects", side_effect=AssertionError("asked the remote")),
+        ):
+            for serving, up in [("remote", True), ("local", False)]:
+                self.serving.write_text(f"{serving}\n")
+                self.assertEqual(buck_config.answers(self.closed_port()), up)
+        self.assertFalse(buck_config.REACHABLE.exists())
 
 
 class PinnedModeTest(unittest.TestCase):

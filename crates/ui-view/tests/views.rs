@@ -364,6 +364,35 @@ fn a_folded_run_draws_at_its_newest_step_and_opens_by_any_step() {
 }
 
 #[test]
+fn a_video_is_known_by_its_type_or_its_name() {
+    let drawn = |name: &str, mime: &str| {
+        let attachment = wire::Attachment {
+            of: Some(wire::attachment::Of::File(wire::BlobRef {
+                name: name.into(),
+                mime: mime.into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        match ui_view::AttachmentView::of(&attachment, &[]) {
+            ui_view::AttachmentView::Video(blob) => Some(blob.mime),
+            ui_view::AttachmentView::File(_) => None,
+            other => panic!("{other:?}"),
+        }
+    };
+    let video = |mime: &str| Some(mime.to_owned());
+    assert_eq!(drawn("take", "Video/MP4; codecs=avc1"), video("video/mp4"));
+    // A host that knows no type for a file still says what it is called.
+    assert_eq!(
+        drawn("demo.MP4", "application/octet-stream"),
+        video("video/mp4")
+    );
+    assert_eq!(drawn("demo.mov", ""), video("video/quicktime"));
+    assert_eq!(drawn("notes.mp4", "text/plain"), None);
+    assert_eq!(drawn("demo.zip", "application/octet-stream"), None);
+}
+
+#[test]
 fn attachments_keep_their_positions() {
     let image = wire::Attachment {
         of: Some(wire::attachment::Of::Image(wire::BlobRef {

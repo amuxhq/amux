@@ -2,8 +2,8 @@
 //! block in an agent's markdown and the fragment of a file an edit card
 //! shows come back as [`HighlightedCode`], and each client maps a
 //! [`TokenKind`] to its own palette. Colouring them is the `ui-code`
-//! crate's, which holds the highlighter and its grammars; these values, and
-//! the review page that carries runs a host coloured, need neither.
+//! crate's; these values, and the review page that carries runs a host
+//! coloured, hold only the packed spans.
 
 use serde::{Deserialize, Serialize};
 
@@ -94,11 +94,6 @@ pub struct CodeRun {
 pub struct HighlightedCode {
     pub lines: Vec<Vec<u32>>,
     pub hashes: Vec<u32>,
-    /// False while work under way would colour more of it: a grammar being
-    /// built, or a block still streaming that has lines not yet passed
-    /// over. A client that draws an unsettled result draws it again soon
-    /// (within a tenth of a second), asking afresh.
-    pub settled: bool,
 }
 
 impl HighlightedCode {
@@ -170,7 +165,6 @@ mod tests {
         let code = HighlightedCode {
             lines: vec![vec![0, 2, TokenKind::Keyword.tag()]],
             hashes: vec![line_hash("fn main()")],
-            settled: true,
         };
         let json = serde_json::to_string(&code).unwrap();
         assert_eq!(

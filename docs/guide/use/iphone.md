@@ -33,8 +33,9 @@ many there are; tap it to list them too, and tap it again to hide them. The
 app remembers your choice. Pinned agents, the one you have open, ones with
 a subagent that needs you, and search results always show.
 
-The ring at the top right shows how much of your Claude, Codex or Antigravity limits
-is left. Tap it to open [Usage](usage.md).
+Tap your picture at the top left to switch accounts, or to open **Settings** or
+[**Usage**](usage.md), which shows how much of your Claude, Codex or
+Antigravity limits is left.
 
 Cards above the list offer things to do, such as turning on notifications, or
 say something is wrong, such as a device being out of reach. Tap **✕** to put
@@ -75,9 +76,10 @@ Tap an agent to open its chat.
 - **Attachments:** tap **+** beside the message box to add a photo or a file.
   It goes in where the cursor is, as a chip you can remove with its cross, and
   stays in that place when the message is sent; undo takes it out again. A long
-  paste becomes one chip. In the chat, pictures show where they were put, and a
-  long paste shows its first lines with **Show all** to read the rest. Tapping
-  an image or file opens it.
+  paste becomes one chip. In the chat, pictures show where they were put, and
+  so do videos, with a play button on them. A long paste shows its first lines
+  with **Show all** to read the rest. Tapping an image or a file opens it, and
+  tapping a video plays it.
 - **Files:** when the agent names a file, such as `src/main.rs:12`, it has a
   dotted underline: tap it to read the file, on the line the agent named. The
   file's name in a step that read or changed it opens it too. It works
@@ -137,6 +139,7 @@ Tap an agent to open its chat.
   **Reply**, which quotes the selection into the message box, and **Copy
   Message**, which copies the whole message as Markdown, beside the usual
   **Copy**. A selection stays within one paragraph run, code block or table.
+  To copy a whole code block, tap the copy button in its top corner.
 - **Stopped agents:** an agent that stopped or was suspended keeps its
   usual message box. Sending a message starts it again where it left off.
   Why it stopped, if it failed, stays in the chat.

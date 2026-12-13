@@ -312,6 +312,10 @@ whose Nix C library the build host's Linux binaries are linked against,
 through the Linux actions' toolchain (`nix build .#actions`), which the job
 realizes on the runner first.
 
+The sanitizer jobs reach the build host the same way, for one library:
+Cargo builds and runs everything else on the runner, but the terminal
+emulator's is Buck2's to build (`crates/ghostty-vt/build.rs`).
+
 Every job runs to its end whatever the others do, and every step of a kind
 runs whichever failed before it; the job's last line names the kind and
 what failed. GitHub mails a run that fails to whoever's token started it.
@@ -351,8 +355,8 @@ disk, and the job keeps it in GitHub's cache between runs
 (`macos-<job>-store-*`), restoring the newest any run of that job kept.
 A push therefore rebuilds and reruns only what its change reaches. Each
 job's CAS holds at most its `JOB_CAS_GIB`: 10 GiB for the iPhone app,
-whose cold build writes 5.8, 6 for the Mac app, 12 for the tests and 8 for
-the journeys, and 8 for the nightly's Mac build (compressed, a store is
+whose cold build writes 5.8, and for the Mac app, 12 for the tests and 8
+for the journeys, and 8 for the nightly's Mac build (compressed, a store is
 about a fifth of that), so the five stores and the other jobs' caches fit
 in the 25 GB the repository's cache is set to keep; past
 the cap the least recently used outputs go, and an action whose outputs

@@ -813,7 +813,7 @@ private fun MarkdownCodeBlockView(
                             // Drawn plain at once, then in the colours of its
                             // tokens as the shared view answers.
                             val answer = rememberHighlighted(
-                                CodeHighlighting.Request.Block(code = text, info = language, streaming = streaming),
+                                CodeHighlighting.Request.Block(code = text, info = language),
                             )
                             val coloured = remember(text, answer, colors) {
                                 answer?.let { colors.codeText(it.runsFor(codeLines(text))) }

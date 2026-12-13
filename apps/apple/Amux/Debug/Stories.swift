@@ -86,7 +86,7 @@ extension ComponentCatalog {
             let home = AgentsHome(
                 model: stores.fleet, accounts: stores.accounts, hosts: stores.hosts,
                 offerNotifications: offerNotifications, scope: scope,
-                usage: UsageFixtures(now: CatalogFixtures.now).nearlyOut, defaults: defaults
+                defaults: defaults
             ) { _ in }
             // In a navigation stack, as the app shows it, so the title and
             // the buttons beside it are the system bar's. The Closed page
@@ -364,14 +364,12 @@ struct StoryApp: View {
 
     var body: some View {
         shell.environment(\.design, Design.app)
-            .environment(\.codeHighlighting, .bridge)
     }
 
     /// The settings sheet alone, as it is drawn over the app: a capture
     /// leaves out what the app presents.
     var settings: some View {
         shell.settings.environment(\.design, Design.app)
-            .environment(\.codeHighlighting, .bridge)
     }
 
     private var shell: Shell {

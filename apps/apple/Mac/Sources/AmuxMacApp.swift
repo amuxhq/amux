@@ -34,7 +34,6 @@ struct AmuxMacApp: App {
                 // Not drawn, the title bar being the app's own, but the
                 // Window menu and Mission Control name the window by it.
                 .windowTitle(model.place.agent.flatMap { model.row($0)?.name } ?? "amux")
-                .environment(\.codeHighlighting, .bridge)
                 // Paths, names, model ids and messages to agents are typed
                 // in this window's fields: the Mac must not rewrite them.
                 .autocorrectionDisabled()

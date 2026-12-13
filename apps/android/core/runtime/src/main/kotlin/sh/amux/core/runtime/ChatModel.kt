@@ -80,6 +80,8 @@ import sh.amux.words.draftOf
 import sh.amux.words.inserting
 import sh.amux.words.isBlank
 import sh.amux.words.joined
+import sh.amux.words.pictured
+import sh.amux.words.view
 import sh.amux.words.without
 import sh.amux.words.words
 
@@ -1667,13 +1669,13 @@ class ChatModel(
         activitySubject = (row ?: rowOrNull(key))?.let(ChatWords::subject)
     }
 
-    /** The draft's images this phone already holds, read from the cache and the session. */
+    /** The draft's images and videos this phone already holds, read from the cache and the session. */
     private fun draftImages(): Map<ByteKey, ByteArray> {
-        val images = message.attachments.filterIsInstance<DraftAttachment.Image>()
-        if (images.isEmpty()) return emptyMap()
+        val drawn = message.attachments.mapNotNull { it.view.pictured }
+        if (drawn.isEmpty()) return emptyMap()
         return buildMap {
-            for (image in images) {
-                blob(image.v1.hash)?.let { put(image.v1.hash, it) }
+            for (file in drawn) {
+                blob(file.hash)?.let { put(file.hash, it) }
             }
         }
     }

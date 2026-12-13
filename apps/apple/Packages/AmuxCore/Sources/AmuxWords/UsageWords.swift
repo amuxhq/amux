@@ -132,14 +132,13 @@ public enum UsageWords {
                 "\(account.providerName) resets your limits now. Your \(window) limit has \(tightest.leftPercent)% left. This can’t be undone.")
     }
 
-    /// What the glyph says to someone who cannot see it, and on hover
-    /// beside its name: "Codex, 9% left".
+    /// What the way to the Usage page says to someone who cannot see what
+    /// resting the pointer on it shows: "Usage: Codex, 9% left".
     public static func glyph(_ usage: UsageView?) -> String {
-        guard let usage, let ring = usage.ring, usage.accounts.indices.contains(Int(ring.account)) else {
-            return String(localized: "Usage")
-        }
-        let account = usage.accounts[Int(ring.account)]
-        guard let tightest = account.tightestLimit else { return String(localized: "Usage") }
+        guard let usage, let nearest = usage.nearest, usage.accounts.indices.contains(Int(nearest)),
+              let tightest = usage.accounts[Int(nearest)].tightestLimit
+        else { return String(localized: "Usage") }
+        let account = usage.accounts[Int(nearest)]
         return String(localized: "Usage: \(account.providerName), \(left(tightest))")
     }
 

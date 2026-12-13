@@ -9,7 +9,7 @@ struct Rail: View {
     let content: MainContent
     @Binding var surface: Surface
     let actions: MainActions
-    /// The pointer came to rest on the usage glyph, or left it.
+    /// The pointer came to rest on the usage button, or left it.
     var glance: @MainActor (Bool) -> Void = { _ in }
 
     var body: some View {

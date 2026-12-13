@@ -104,7 +104,8 @@ def capture(out: str, only: str | None) -> int:
     if failure:
         print(failure, file=sys.stderr)
         return 1
-    command = [str(BINARY), "--list", str(LIST), "--capture", str(Path(out).resolve())]
+    # Photographs taken while the display sleeps come out smaller.
+    command = ["caffeinate", "-du", str(BINARY), "--list", str(LIST), "--capture", str(Path(out).resolve())]
     command += ["--only", only] if only else []
     return subprocess.run(command, timeout=CAPTURE_BOUND).returncode
 

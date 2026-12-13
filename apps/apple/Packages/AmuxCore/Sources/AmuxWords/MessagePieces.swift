@@ -14,8 +14,8 @@ import AppKit
 /// and a picture as itself.
 @MainActor
 public struct MessageAttachments {
-    /// Whether a picture is drawn as itself. One too large to read down, or
-    /// no picture the client can read, stands as its chip.
+    /// Whether a picture or a video is drawn as itself. One too large to
+    /// read down, or that the client cannot read, stands as its chip.
     public var drawn: (BlobRef) -> Bool
     /// An attachment's chip, standing in a line of words set in `attributes`.
     public var chip: (AttachmentView, _ attributes: [NSAttributedString.Key: Any]) -> NSAttributedString
@@ -46,7 +46,7 @@ public enum MessagePiece {
     case paste(String)
     /// A terminal's output, as a card where it was put.
     case terminal(TerminalCard)
-    /// Pictures that end their line, at a size to be seen, where they were
+    /// Pictures and videos that end their line, at a size to be seen, where they were
     /// put.
     case pictures([BlobRef])
 
@@ -65,7 +65,7 @@ public enum MessagePiece {
         of parts: [ProsePart], theme: NativeProseTheme, attachments: MessageAttachments
     ) -> [MessagePiece] {
         func drawn(_ part: ProsePart) -> BlobRef? {
-            guard case .attachment(.image(let blob)) = part, attachments.drawn(blob) else { return nil }
+            guard case .attachment(let view) = part, let blob = view.pictured, attachments.drawn(blob) else { return nil }
             return blob
         }
         let inLine = parts.indices.contains { drawn(parts[$0]) != nil && goesOn(after: $0, in: parts, past: { drawn($0) != nil }) }
@@ -89,7 +89,8 @@ public enum MessagePiece {
             case .attachment(.terminal(let card)):
                 flush()
                 pieces.append(.terminal(card))
-            case .attachment(.image(let blob)) where drawn(part) != nil:
+            case .attachment where drawn(part) != nil:
+                guard let blob = drawn(part) else { break }
                 if inLine {
                     line.append(attachments.picture(blob, plain))
                     break

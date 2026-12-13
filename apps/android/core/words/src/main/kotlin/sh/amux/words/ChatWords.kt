@@ -93,6 +93,7 @@ object ChatWords {
 
     enum class AttachmentKind {
         Image,
+        Video,
         File,
         Text,
         Review,
@@ -541,6 +542,7 @@ object ChatWords {
      */
     fun chipParts(view: AttachmentView): ChipParts = when (view) {
         is AttachmentView.Image -> ChipParts(view.v1.name, bytes(view.v1.size.toLong()))
+        is AttachmentView.Video -> ChipParts(view.v1.name, bytes(view.v1.size.toLong()))
         is AttachmentView.File -> ChipParts(view.v1.name, bytes(view.v1.size.toLong()))
         is AttachmentView.Text ->
             ChipParts(view.name, if (view.lines == 1u) "1 line" else "${view.lines} lines")
@@ -562,6 +564,7 @@ object ChatWords {
 
     fun chipKind(view: AttachmentView): AttachmentKind = when (view) {
         is AttachmentView.Image -> AttachmentKind.Image
+        is AttachmentView.Video -> AttachmentKind.Video
         is AttachmentView.File -> AttachmentKind.File
         is AttachmentView.Text -> AttachmentKind.Text
         is AttachmentView.SentReview -> AttachmentKind.Review

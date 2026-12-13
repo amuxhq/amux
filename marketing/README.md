@@ -2,8 +2,8 @@
 
 The images in `images/readme/` are taken from a running amux, not drawn. A
 scene of scripted agents runs on a test network of three machines, the
-terminal client and the iPhone app are photographed against it, and the
-pictures are composed from those shots. Re-run it whenever the clients'
+terminal client, the Mac app and the iPhone app are photographed against it,
+and the pictures are composed from those shots. Re-run it whenever the clients'
 look changes.
 
 ## The scene
@@ -44,17 +44,26 @@ just compose
 
 `just scene shots` starts the scene afresh, waits for every agent to come to
 rest, and photographs the terminal client (fleet, a chat and the review
-page, dark and light) and, under the simulator lease, the phone (fleet and
-the waiting request). Without a lease it photographs only the terminal. The
-shots land in `~/.local/state/amux-marketing/<tree>/launch/images`.
+page, dark and light), the Mac app (the same chat and review, and the
+waiting request) and, under the simulator lease, the phone (fleet and the
+waiting request). Without a lease it leaves out the phone. The shots land in
+`~/.local/state/amux-marketing/<tree>/launch/images`.
+
+The Mac app's pictures are its real window on `studio`'s amux, drawn past
+the edge of every display, so nothing shows on the desktop and it needs no
+permission (`apps/apple/Mac/Scene/Scene.swift`). `just scene mac` takes them
+again from a scene already at rest. What to open and how large is `MAC_SHOTS`
+in `scene.py`. For Mac pictures use this rather than the Mac storybook, whose
+stories are made up to check layouts.
 
 It also photographs checkout-redesign's chat in three other terminals'
 colours, from `palettes/`: Gruvbox Dark, Solarized Light and Catppuccin Mocha.
 The client takes its palette from each, as it would from yours.
 
 `just compose` redraws the terminal frames at twice the renderer's size, puts
-them in windows and the phone screens in a device outline, and writes the
-README's light and dark images. The three themes and the agents' own
+them in windows and the phone screens in a device outline, sets the phone in
+front of the Mac app for the README's first picture, and writes the README's
+light and dark images. The three themes and the agents' own
 interfaces are one image each, for both of GitHub's pages.
 
 It also writes two cards from the dark shots, drawn for their size rather

@@ -258,10 +258,17 @@ An image at or under `ui_view::THUMBNAIL_SIZE_LIMIT` is fetched when it is drawn
 and shown in a box of a fixed size, the same before and after it lands, because
 a reference does not carry an image's shape. The Mac, iPhone and Android apps
 give a picture that stands alone its own shape once its bytes are here, the feed holding the
-reader's place as the row changes height. A larger one, and any other file,
-is fetched only when it is opened. Opening saves the bytes under the attachment's
-name and hands the file to the platform: Quick Look on the phone, and on a
-desktop the app the system picks, for the kinds that only show their content.
+reader's place as the row changes height. A video (`AttachmentView::Video`, a
+file whose type or name says it is one) goes by the same limit and stands where
+a picture would, drawn by one of its frames with a play button and its length;
+a tap plays it. On the Mac and the iPhone its size and length are read from the
+file's own header in the pass that lays the message out, and one without such a
+header (WebM) stays a chip. An image or a video over the limit, and any other
+file, is fetched only when it is opened. Opening saves the bytes under the
+attachment's name and hands the file to the platform: Quick Look on the iPhone
+(a video goes to the system's player, because Quick Look inside the app's own
+page leaves one blank), and on a desktop the app the system picks, for the
+kinds that only show their content.
 Anything else is revealed in its folder, since an agent chooses the name and
 `open` would run a `.command`.
 

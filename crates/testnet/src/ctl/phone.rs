@@ -179,6 +179,8 @@ fn mime(path: &Path) -> &'static str {
         "gif" => "image/gif",
         "heic" => "image/heic",
         "webp" => "image/webp",
+        "mp4" => "video/mp4",
+        "mov" => "video/quicktime",
         "pdf" => "application/pdf",
         "json" => "application/json",
         "zip" => "application/zip",

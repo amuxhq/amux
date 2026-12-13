@@ -230,6 +230,7 @@ public struct Shell: View {
                         offerNotifications: offerNotifications, dismissed: dismissed,
                         signingIn: signIn.working, actions: actions)
                 }
+                .tint(design.accentColor)
             } label: {
                 tabLabel(.agents)
             }
@@ -237,6 +238,7 @@ public struct Shell: View {
                 NavigationStack {
                     HostsTabRoot(router: router, stores: stores, actions: actions)
                 }
+                .tint(design.accentColor)
             } label: {
                 // A device to pair, or one another brought along, not
                 // looked at.
@@ -251,7 +253,9 @@ public struct Shell: View {
                 NewAgentButton { router.composing = true }
             }
         }
-        .tint(design.accentColor)
+        // The tab you are on is the filled one, in ink: the bar is always
+        // there and asks for nothing.
+        .tint(design.ink.color)
     }
 
     public var body: some View {
@@ -823,7 +827,6 @@ private struct AgentsTab: View {
         AgentsHome(
             model: stores.fleet, accounts: accounts, hosts: stores.hosts,
             offerNotifications: offerNotifications, dismissed: dismissed, signingIn: signingIn, scope: scope,
-            usage: stores.usage.usage,
             deleteWarning: { [stores] in await stores.deleteWarning($0) },
             settleWarning: { [stores] in stores.settleWarning($0) }
         ) { action in
@@ -857,13 +860,6 @@ private struct AgentsTab: View {
             case .refresh: stores.fleet.refreshOrder(now: stores.now())
             case .filter(let filter): stores.filterFleet(filter)
             case .lookOnNetwork: actions(.lookOnNetwork)
-            }
-        }
-        // A limit resets with the clock alone, whatever the devices say.
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
-                stores.usage.read()
             }
         }
     }

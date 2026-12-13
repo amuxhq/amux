@@ -797,7 +797,7 @@ private final class MacCodeBlockView: MacWellView {
         }
         headerLabel.isHidden = !named
         let plan = highlightState.prepare(
-            language: language, text: text, streaming: streaming, highlighting: highlighting)
+            language: language, text: text, highlighting: highlighting)
         if plan.unchanged { return }
 
         codeText = text
@@ -1261,7 +1261,7 @@ final class MacProseBlockListView: NSView {
     }
 }
 
-/// What an agent attached to its words: a picture as itself, anything else
+/// What an agent attached to its words: a picture or a video as itself, anything else
 /// as a chip. A click opens it.
 @MainActor
 private final class MacAttachedView: NSView {
@@ -1270,7 +1270,7 @@ private final class MacAttachedView: NSView {
     override var isFlipped: Bool { true }
 
     init(_ view: AttachmentView, links: MessageLinks) {
-        if case .image(let blob) = view, Thumbnails.shape(blob, bytes: links.bytes) != .unreadable {
+        if let blob = view.pictured, Thumbnails.shape(blob, bytes: links.bytes) != .unreadable {
             pictures = MacPicturesView([blob], links: links, most: NSSize(width: 420, height: 320))
             chip = nil
         } else {

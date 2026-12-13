@@ -141,8 +141,8 @@ pub use ui_state::Refusal;
 pub use usage::{
     AccountActivity, AccountOn, ActivityBar, ActivityRange, ActivitySummary, ActivityView,
     AgentUse, LimitStanding, LimitView, ModelUse, PaceView, ProviderPart, RepositoryUse,
-    ResetRedeemed, ResetView, UsageAccount, UsageRing, UsageView, UsedView, activity_edges,
-    activity_view, usage_hosts, usage_view,
+    ResetRedeemed, ResetView, UsageAccount, UsageView, UsedView, activity_edges, activity_view,
+    usage_hosts, usage_view,
 };
 /// The most an attachment may hold, which every client checks before it
 /// reads or uploads one.

@@ -29,50 +29,6 @@ enum LimitInk {
     }
 }
 
-/// How much is left of the account nearest its limit, as one ring: the
-/// solid arc is its tightest window, the faint one behind it the next
-/// tightest. It empties clockwise, as a timer does.
-///
-/// With no limits to show, which is as ordinary as having them, it is a
-/// bar chart of the same size, which claims no level.
-struct UsageGlyph: View {
-    @Environment(\.design) private var design
-    let ring: UsageRing?
-    var size: CGFloat = 26
-
-    var body: some View {
-        if let ring {
-            let width = size * 0.15
-            ZStack {
-                Circle().stroke(design.ink.color.opacity(0.16), lineWidth: width)
-                if let next = ring.nextLeftPercent {
-                    arc(next, width).foregroundStyle(design.ink.color.opacity(0.32))
-                }
-                // Never less than a tip, so a limit that is used up still
-                // has something to be red.
-                arc(max(ring.leftPercent, 8), width).foregroundStyle(
-                    ring.standing == .fine ? design.inkMuted.color : LimitInk.level(ring.standing, design))
-            }
-            .padding(width / 2 + size * 0.08)
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
-        } else {
-            // Stacked, since a bar gives a lone image other margins than it
-            // gives the ring, and the two stand in the same place.
-            ZStack { Icon(.usage, size: size, fixed: true) }
-                .frame(width: size, height: size)
-                .foregroundStyle(design.inkMuted.color)
-        }
-    }
-
-    private func arc(_ percent: UInt8, _ width: CGFloat) -> some View {
-        Circle()
-            .trim(from: 1 - Double(min(percent, 100)) / 100, to: 1)
-            .stroke(style: StrokeStyle(lineWidth: width, lineCap: .butt))
-            .rotationEffect(.degrees(-90))
-    }
-}
-
 /// What is left of one window, filled from the left, with a tick where it
 /// would stand had it been used evenly since it started: a fill short of
 /// the tick is being used faster than it lasts.

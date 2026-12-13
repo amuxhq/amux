@@ -46,6 +46,17 @@ TAKES = FOLDER / "takes"
 # Terminals' colours: amux's chat is photographed in each of THEMES.
 PALETTES = HERE / "palettes"
 THEMES = ("gruvbox-dark", "solarized-light", "catppuccin-mocha")
+# What every client's review of checkout-redesign says, on the line that
+# holds MissingCard.
+COMMENT = "Answer 422 with a message the page can show, not a 500, when neither card is sent."
+# The Mac app's window (apps/apple/Mac/Scene/Scene.swift), each drawn dark
+# and light.
+MAC_SHOTS = [
+    {"name": "mac-chat", "agent": "checkout-redesign", "width": 1280, "height": 820},
+    {"name": "mac-ask", "agent": "flaky-sync-test", "width": 1280, "height": 820},
+    {"name": "mac-review", "agent": "checkout-redesign", "width": 1440, "height": 900,
+     "review": {"line": "MissingCard", "comment": COMMENT}},
+]
 HOSTS = {
     "studio": ("src/tally", "checkout-redesign"),
     "build": ("tally", "main"),
@@ -185,13 +196,24 @@ def keys(pane: str, *names: str, settle: float = 0.6) -> None:
     time.sleep(settle)
 
 
+def step(pane: str, key: str) -> None:
+    """Press `key` and wait for the client to draw what it did, so that a
+    busy machine never lets a second press through unseen."""
+    before = screen(pane)
+    keys(pane, key, settle=0.1)
+    for _ in range(50):
+        if screen(pane) != before:
+            return
+        time.sleep(0.1)
+
+
 def cursor_to(pane: str, text: str, mark: str, key: str = "j") -> None:
     """Press `key` until the line holding `mark` (the client's highlight)
     also holds `text`."""
     for _ in range(80):
         if any(mark in line and text in line for line in screen(pane).splitlines()):
             return
-        keys(pane, key, settle=0.15)
+        step(pane, key)
     raise SystemExit(f"scene: never reached {text!r} in {pane}")
 
 
@@ -203,7 +225,7 @@ def block_to(pane: str, text: str) -> None:
         lines = screen(pane).splitlines()
         if any(line.strip().startswith("▄▄") and text in below for line, below in zip(lines, lines[1:])):
             return
-        keys(pane, "j", settle=0.15)
+        step(pane, "j")
     raise SystemExit(f"scene: never reached {text!r} in {pane}")
 
 
@@ -242,33 +264,55 @@ def shots() -> int:
     for theme in ("dark", "light"):
         tui("open", "studio", "--size", "120x34", "--theme", theme, "--name", theme)
         time.sleep(2)
-        cursor_to(theme, "checkout-redesign", "›")
-        keys(theme, "Right")
-        keys(theme, "g")
         shoot(theme, "fleet")
         output("tui", "resize", theme, "120x40")
         cursor_to(theme, "checkout-redesign", "›")
         keys(theme, "Enter", settle=2)
         shoot(theme, "chat")
-        output("tui", "resize", theme, "128x36")
-        keys(theme, "C-a", "r", settle=2)
-        cursor_to(theme, "MissingCard", "▌")
-        keys(theme, "c")
-        output("tui", "type", theme, "Answer 422 with a message the page can show, not a 500, when neither card is sent.")
-        keys(theme, "Enter")
-        shoot(theme, "review")
-        output("tui", "close", theme)
     # The chat again in other people's terminals: the client takes its
     # palette from each one's colours.
     for palette in THEMES:
-        tui("open", "studio", "--size", "84x26", "--palette", str(PALETTES / f"{palette}.json"), "--name", palette)
+        tui("open", "studio", "--size", "84x30", "--palette", str(PALETTES / f"{palette}.json"), "--name", palette)
         time.sleep(2)
         block_to(palette, "checkout-redesign")
         keys(palette, "Enter", settle=2)
         shoot(palette, "theme")
         output("tui", "close", palette)
+    # The reviews last: their comment waits in the chat's composer from then
+    # on, on every client.
+    if sys.platform == "darwin":
+        mac_shots()
+    for theme in ("dark", "light"):
+        output("tui", "resize", theme, "128x36")
+        keys(theme, "C-a", "r", settle=2)
+        cursor_to(theme, "MissingCard", "▌")
+        # Its opening words, since the comment wraps.
+        if COMMENT[:30] not in screen(theme):
+            keys(theme, "c")
+            output("tui", "type", theme, COMMENT)
+            keys(theme, "Enter")
+        shoot(theme, "review")
+        output("tui", "close", theme)
     if os.environ.get("WT_LEASE_IPHONE"):
         phone_shots()
+    return 0
+
+
+def mac_shots() -> int:
+    """The Mac app on studio's amux, its window drawn off every display."""
+    built = subprocess.run(
+        ["sh", str(ROOT / "scripts/built"), "//apps/apple:AmuxMacScene"],
+        cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True, timeout=3000,
+    ).stdout.strip()
+    hosts = json.loads((FOLDER / ".testnet/net.json").read_text())["readiness"]["hosts"]
+    config = next(host["config"] for host in hosts if host["name"] == "studio")
+    asked = FOLDER / "mac-shots.json"
+    asked.write_text(json.dumps(MAC_SHOTS))
+    subprocess.run(
+        # Photographs taken while the display sleeps come out smaller.
+        ["caffeinate", "-du", f"{built}/Contents/MacOS/AmuxScene", "--shots", str(asked), "--out", str(IMAGES)],
+        env={**os.environ, "AMUX_CONFIG": config}, check=True, timeout=300,
+    )
     return 0
 
 
@@ -277,9 +321,6 @@ def terminal_fleet() -> None:
     stands behind the phone."""
     tui("open", "studio", "--size", "120x34", "--theme", "dark", "--name", "dark")
     time.sleep(2)
-    cursor_to("dark", "checkout-redesign", "›")
-    keys("dark", "Right")
-    keys("dark", "g")
     shoot("dark", "fleet")
     output("tui", "close", "dark")
 
@@ -316,7 +357,7 @@ def leased_phone() -> str:
 
 def phone_paired() -> str:
     """The phone freshly installed, paired with every machine and signed in,
-    on its agent list with checkout-redesign's family open. Answers its udid."""
+    on its agent list with the agents at work shown. Answers its udid."""
     udid = leased_phone()
     # A fresh install, so nothing an earlier scene paired lingers.
     subprocess.run(["xcrun", "simctl", "uninstall", udid, "sh.amux.app"], check=True, timeout=120)
@@ -328,7 +369,6 @@ def phone_paired() -> str:
     output("phone", "tap", "home.callout.notifications.dismiss")
     # The list leaves agents at work out until they are asked for.
     output("phone", "tap", "home.working")
-    output("phone", "tap", element("home.family.", "Show "))
     return udid
 
 
@@ -698,8 +738,6 @@ def android_store(skip_ready: bool = False) -> int:
         tap("home.working")
         find_element("home.row.", "checkout-redesign", timeout=45.0)
 
-        # Expand checkout-redesign's subagent family.
-        tap("home.family.checkout-redesign")
         android_shoot("fleet")
 
         # 2: flaky-sync-test ask card.
@@ -850,11 +888,7 @@ def film() -> int:
         if udid:
             output("phone", "appearance", "dark")
         ready()
-        # The fleet as the README shows it: checkout-redesign's family open, and
-        # the selection back on New Agent.
-        keys("fleet", "g")
-        cursor_to("fleet", "checkout-redesign", "›")
-        keys("fleet", "Right")
+        # The fleet as the README shows it, the selection on New Agent.
         keys("fleet", "g")
         takes.event("rest")
 
@@ -875,8 +909,7 @@ def film() -> int:
         takes.event("review.comment")
         keys("review", "c", settle=1)
         # Typed as a person types: a key at a time, with the pauses a sentence has.
-        comment = "Answer 422 with a message the page can show, not a 500, when neither card is sent."
-        for index, char in enumerate(comment):
+        for index, char in enumerate(COMMENT):
             output("tui", "type", "review", char)
             time.sleep(0.11 if char == " " else 0.05 + (index * 7 % 5) * 0.012)
             if char in ",.":
@@ -919,6 +952,8 @@ def main(arguments: list[str]) -> int:
     verb = arguments[0] if arguments else "up"
     reuse = "--reuse" in arguments[1:]
     FOLDER.mkdir(parents=True, exist_ok=True)
+    if verb == "mac":
+        return mac_shots()
     if reuse and verb in ("store", "android-store"):
         return {"store": store, "android-store": android_store}[verb](skip_ready=True)
     if verb in ("up", "shots", "film", "store", "android-store"):
@@ -954,7 +989,7 @@ def main(arguments: list[str]) -> int:
             if parent != HOME and parent.exists() and not any(parent.iterdir()):
                 parent.rmdir()
         return code
-    print("usage: scene.py up|shots|film|store|android-store|down", file=sys.stderr)
+    print("usage: scene.py up|shots|mac|film|store|android-store|down", file=sys.stderr)
     return 2
 
 

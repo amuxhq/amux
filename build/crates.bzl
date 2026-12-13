@@ -195,7 +195,6 @@ CRATES = {
             "//crates/client:client",
             "//crates/node:node",
             "//crates/tls:tls",
-            "//crates/ui-code:ui-code",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
@@ -291,6 +290,7 @@ CRATES = {
     "app-values": {
         "version": "0.1.0",
         "deps": [
+            "//crates/ui-code:ui-code",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
@@ -317,6 +317,7 @@ CRATES = {
         "deps": [
             "//crates/agent-dir:agent-dir",
             "//crates/app-bridge:app-bridge",
+            "//crates/app-values:app-values",
             "//crates/client:client",
             "//crates/net-harness:net-harness",
             "//crates/os:os",
@@ -470,28 +471,7 @@ CRATES = {
     },
     "highlight": {
         "version": "0.1.0",
-        "deps": [
-            "//third-party/rust:tree-sitter",
-            "//third-party/rust:tree-sitter-bash",
-            "//third-party/rust:tree-sitter-c",
-            "//third-party/rust:tree-sitter-cpp",
-            "//third-party/rust:tree-sitter-css",
-            "//third-party/rust:tree-sitter-go",
-            "//third-party/rust:tree-sitter-highlight",
-            "//third-party/rust:tree-sitter-html",
-            "//third-party/rust:tree-sitter-java",
-            "//third-party/rust:tree-sitter-javascript",
-            "//third-party/rust:tree-sitter-json",
-            "//third-party/rust:tree-sitter-kotlin-sg",
-            "//third-party/rust:tree-sitter-language",
-            "//third-party/rust:tree-sitter-md",
-            "//third-party/rust:tree-sitter-python",
-            "//third-party/rust:tree-sitter-rust",
-            "//third-party/rust:tree-sitter-swift",
-            "//third-party/rust:tree-sitter-toml-ng",
-            "//third-party/rust:tree-sitter-typescript",
-            "//third-party/rust:tree-sitter-yaml"
-        ],
+        "deps": [],
         "when": {},
         "optional": {},
         "dev": []
@@ -1058,7 +1038,6 @@ CRATES = {
             "//crates/settings:settings",
             "//crates/source-tree:source-tree",
             "//crates/tui:tui",
-            "//crates/ui-code:ui-code",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",

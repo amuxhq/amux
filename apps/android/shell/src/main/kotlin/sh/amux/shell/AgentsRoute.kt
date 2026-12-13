@@ -61,14 +61,12 @@ internal fun AgentsRoute(
         }
     }
     val hosts by stores.hosts.state.collectAsState()
-    val usage by stores.usage.state.collectPart { it.usage }
-    ReadsUsage(stores)
     val registry by accounts.state.collectAsState()
     // Whether the agents at work are listed, kept across launches: they are
     // not news until they stop, so the list leaves them out until asked.
     val prefs = LocalContext.current.getSharedPreferences(FLEET_PREFS, Context.MODE_PRIVATE)
     var showsWorking by remember { mutableStateOf(prefs.getBoolean(SHOWS_WORKING, false)) }
-    val state = remember(fleet, hosts, usage, registry, offerNotifications, signingIn, scope, networkSight, showsWorking, dismissed) {
+    val state = remember(fleet, hosts, registry, offerNotifications, signingIn, scope, networkSight, showsWorking, dismissed) {
         AgentsMappers.toAgentsHomeState(
             fleet = fleet,
             hosts = hosts,
@@ -78,7 +76,7 @@ internal fun AgentsRoute(
             signingIn = signingIn,
             scope = scope,
             networkSight = networkSight,
-        ).copy(showsWorking = showsWorking, dismissed = dismissed, usage = usage)
+        ).copy(showsWorking = showsWorking, dismissed = dismissed)
     }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val filtered = fleet.filter != NO_FILTER
@@ -173,7 +171,6 @@ private fun homeActions(
             router.dismissAccountSheet()
             router.push(Route.Settings)
         }
-        HomeAction.OpenUsage -> router.push(Route.Usage())
         is HomeAction.Pair -> {
             HostId.fromBytes(action.hostId)?.let { id -> router.presentPairing(PairingModal.Device(id)) }
         }

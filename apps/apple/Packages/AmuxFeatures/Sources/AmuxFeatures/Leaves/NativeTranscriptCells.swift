@@ -716,11 +716,22 @@ private final class IOSRichTextSegmentView: UIView {
     }
 }
 
+/// A fenced code block on the well, scrolling sideways. One that names its
+/// language has a line saying so, with Copy on it; one that names none has
+/// only Copy, over the end of its first line, which fades out under it.
 @MainActor
 private final class IOSCodeBlockView: UIView {
+    private static let copySize: CGFloat = 28
+    private static let copyInset: CGFloat = 6
+    private static let fadeWidth: CGFloat = 20
+
     private let langLabel = UILabel()
     private let scrollView = UIScrollView()
     private let textView = IOSSelectableTextView()
+    private let copyButton = IOSReachingButton(type: .system)
+    private let fade = CAGradientLayer()
+    private var copied = false
+    private var copyResetTask: Task<Void, Never>?
     private var highlightState = CodeBlockHighlightState()
     private var codeText: String = ""
     private var theme: IOSFeedTheme = IOSFeedTheme.of(design: .app, dynamicTypeSize: .large)
@@ -740,6 +751,12 @@ private final class IOSCodeBlockView: UIView {
         scrollView.backgroundColor = .clear
         scrollView.addSubview(textView)
         addSubview(scrollView)
+        fade.startPoint = CGPoint(x: 0, y: 0.5)
+        fade.endPoint = CGPoint(x: 1, y: 0.5)
+        layer.addSublayer(fade)
+        copyButton.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
+        addSubview(copyButton)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in self.setNeedsLayout() }
     }
 
     @available(*, unavailable)
@@ -747,11 +764,15 @@ private final class IOSCodeBlockView: UIView {
 
     deinit {
         highlightTask?.cancel()
+        copyResetTask?.cancel()
     }
 
     func prepareForReuse() {
         highlightTask?.cancel()
         highlightTask = nil
+        copyResetTask?.cancel()
+        copyResetTask = nil
+        copied = false
         highlightState.reset()
         lastThemeID = nil
         codeText = ""
@@ -769,7 +790,7 @@ private final class IOSCodeBlockView: UIView {
         let themeID = ObjectIdentifier(theme)
         let themeChanged = themeID != lastThemeID
         let plan = highlightState.prepare(
-            language: language, text: text, streaming: streaming, highlighting: highlighting)
+            language: language, text: text, highlighting: highlighting)
         if plan.unchanged && !themeChanged {
             return
         }
@@ -786,6 +807,7 @@ private final class IOSCodeBlockView: UIView {
             langLabel.text = nil
             langLabel.isHidden = true
         }
+        showCopy()
 
         applyCode(highlighted: plan.resolvedAnswer)
 
@@ -817,6 +839,26 @@ private final class IOSCodeBlockView: UIView {
         setNeedsLayout()
     }
 
+    private func showCopy() {
+        copyButton.setImage(
+            glyphImage(copied ? .check : .copy, pointSize: theme.captionFont.pointSize), for: .normal)
+        copyButton.tintColor = copied ? theme.addedColor : theme.inkMutedColor
+        copyButton.accessibilityLabel = copied ? String(localized: "Copied") : String(localized: "Copy Code")
+    }
+
+    @objc private func copyTapped() {
+        UIPasteboard.general.string = codeText
+        copied = true
+        showCopy()
+        copyResetTask?.cancel()
+        copyResetTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled, let self else { return }
+            copied = false
+            showCopy()
+        }
+    }
+
     private var headerHeight: CGFloat {
         guard !langLabel.isHidden else { return 0 }
         return ceil(theme.sectionTitleFont.lineHeight) + 8
@@ -828,16 +870,35 @@ private final class IOSCodeBlockView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        layer.borderColor = theme.hairlineColor.cgColor
+        layer.borderColor = theme.hairlineColor.resolvedColor(with: traitCollection).cgColor
         let w = bounds.width
         let hh = headerHeight
-        if !langLabel.isHidden {
-            langLabel.frame = CGRect(x: 12, y: 8, width: max(0, w - 24), height: ceil(theme.sectionTitleFont.lineHeight))
+        let named = !langLabel.isHidden
+        let size = Self.copySize
+        let copyRoom = size + Self.copyInset
+        let langHeight = ceil(theme.sectionTitleFont.lineHeight)
+        if named {
+            langLabel.frame = CGRect(x: 12, y: 8, width: max(0, w - 20 - copyRoom), height: langHeight)
         }
+        // On the language line's middle, or on the first code line's.
+        let middle = named ? 8 + langHeight / 2 : 10 + theme.monoFont.lineHeight / 2
+        copyButton.frame = CGRect(x: w - copyRoom, y: middle - size / 2, width: size, height: size)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let ground = theme.sunkenColor.resolvedColor(with: traitCollection)
+        let faded = Self.fadeWidth + copyRoom - 2
+        fade.isHidden = named
+        fade.colors = [ground.withAlphaComponent(0).cgColor, ground.cgColor]
+        fade.locations = [0, NSNumber(value: Self.fadeWidth / faded)]
+        // Short of the well's edge, clear of its border.
+        fade.frame = CGRect(
+            x: w - copyRoom - Self.fadeWidth, y: 10, width: faded, height: ceil(theme.monoFont.lineHeight))
+        CATransaction.commit()
         let codeH = max(16, contentSize.height)
         let scrollH = codeH + 20
         scrollView.frame = CGRect(x: 0, y: hh, width: w, height: scrollH)
-        let docW = max(w, contentSize.width + 24)
+        // With no line of its own for Copy, the code scrolls clear of it.
+        let docW = max(w, contentSize.width + 24 + (named ? 0 : copyRoom))
         scrollView.contentSize = CGSize(width: docW, height: scrollH)
         textView.frame = CGRect(x: 12, y: 10, width: max(1, docW - 24), height: codeH)
     }
@@ -1275,7 +1336,7 @@ struct IOSMessageLinks {
             failed: { [weak model] in model?.fetchFailed(of: $0) ?? false },
             open: { [weak model] view in
                 switch view {
-                case .image(let blob), .file(let blob): model?.open(attachment: blob)
+                case .image(let blob), .video(let blob), .file(let blob): model?.open(attachment: blob)
                 case .sentReview(_, let review, let text): model?.open(round: SentRound(sent: review, text: text))
                 case .terminal(let card): if let file = card.file { model?.open(attachment: file) }
                 case .text, .page, .empty: break
@@ -1286,7 +1347,7 @@ struct IOSMessageLinks {
     /// Whether a tap on an attachment shows what it names.
     static func opens(_ view: AttachmentView) -> Bool {
         switch view {
-        case .image, .file, .sentReview: true
+        case .image, .video, .file, .sentReview: true
         case .terminal(let card): card.file != nil
         case .text, .page, .empty: false
         }
@@ -1589,7 +1650,7 @@ final class IOSReachingButton: UIButton {
 }
 
 /// The pictures of a message side by side, wrapping: one at a size to be
-/// seen, several as a row to pick from. Each opens in Quick Look.
+/// seen, several as a row to pick from. Each opens over the screen.
 @MainActor
 final class IOSPicturesView: UIView {
     private static let gap: CGFloat = 6
@@ -1633,8 +1694,8 @@ final class IOSPicturesView: UIView {
     }
 }
 
-/// One attached picture, drawn once its bytes are here and opened with a
-/// tap; until then the room it will take, marked as a picture.
+/// One attached picture or video, drawn once its bytes are here and opened
+/// with a tap; until then the room it will take, marked as what it is.
 @MainActor
 final class IOSPictureView: UIControl {
     let blob: BlobRef
@@ -1679,7 +1740,7 @@ final class IOSPictureView: UIControl {
     override func draw(_ rect: CGRect) {
         let picture = Thumbnail.picture(blob, bytes: links.bytes) { [weak self] in self?.setNeedsDisplay() }
         ChipDrawing.picture(
-            picture, in: bounds, radius: radius, style: style,
+            picture, of: blob, in: bounds, radius: radius, style: style,
             glyph: picture == nil && links.failed(blob) ? .refreshCw : .image)
     }
 
@@ -1794,10 +1855,10 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
                     if case .text(let oldText) = partViews[i] { oldText.prepareForReuse() }
                     partViews[i].view.removeFromSuperview()
                 }
-                // A picture as itself, anything else as a chip; a tap opens
-                // either.
+                // A picture or a video as itself, anything else as a chip; a
+                // tap opens any of them.
                 let links = IOSMessageLinks.of(model)
-                if case .image(let blob) = attachment, Thumbnail.shape(blob, bytes: links.bytes) != .unreadable {
+                if let blob = attachment.pictured, Thumbnail.shape(blob, bytes: links.bytes) != .unreadable {
                     let pictures = IOSPicturesView(
                         [blob], links: links, theme: theme, most: CGSize(width: 340, height: 300))
                     bodyView.addSubview(pictures)

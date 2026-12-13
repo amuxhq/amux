@@ -40,8 +40,9 @@ rust_archive(
     visibility = ["PUBLIC"],
 )
 
-# Tiny values-only Rust staticlib (linked only by bridge-free Mac targets such
-# as AmuxMacStorybook and AmuxMacScreensTests so they never link tokio/sqlite/node).
+# The values and the code highlighter, without the runtime (linked only by
+# bridge-free Mac targets such as AmuxMacStorybook and AmuxMacScreensTests so
+# they never link tokio/sqlite/node).
 rust_archive(
     name = "AmuxValuesArchive",
     library = bridge(_VALUES),

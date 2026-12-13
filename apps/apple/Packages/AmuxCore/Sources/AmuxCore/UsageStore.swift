@@ -15,7 +15,7 @@ extension Profile: UsageSource {}
 /// How much of each provider account is left, and what the agents used
 /// while the Usage page is open.
 ///
-/// The limits come with the fleet, so the glyph asks nothing of anyone. The
+/// The limits come with the fleet, so reading them asks nothing of anyone. The
 /// activity is asked of every device, so nothing asks while no page shows
 /// it.
 @MainActor

@@ -130,7 +130,6 @@ class FileScreenTest {
             HighlightedCode(
                 lines = listOf(keyword),
                 hashes = listOf(lineHash("let x = 1;")),
-                settled = true,
             )
         }
         show(FileScreenState(link = link, page = page(numbered(1))), highlighting)

@@ -14,6 +14,7 @@ path = "src/main.rs"
 agent-dir = { workspace = true }
 anyhow = { workspace = true }
 app-bridge = { workspace = true }
+app-values = { workspace = true }
 clap = { workspace = true }
 client = { workspace = true }
 crossterm = { workspace = true }

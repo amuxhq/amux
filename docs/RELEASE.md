@@ -940,7 +940,13 @@ installation chose the nightly channel take it; nothing else does.
 - **Nothing is published** when every program is the one the newest
   release shipped: the run compares the digests of what Buck2 built, before
   any version was stamped in, with that release's `unstamped.txt`, so a
-  change to docs or tests alone makes no machine restart.
+  change to docs or tests alone makes no machine restart. The Mac's
+  programs are the same bytes wherever they are built, a runner or the
+  release Mac. Nothing is published either when a stable release that holds
+  the commit was cut while the nightly built.
+- **A stable release cut behind the commit** while the nightly built takes
+  the version the nightly chose, so the run fails at its last job, and the
+  next full run publishes the commit at the version above.
 - **Otherwise** `publish-nightly` signs `nightly.json` with the nightly
   key, tags `nightly-v<version>` on the commit, and creates its GitHub
   Release, manifest included, as a prerelease that is never marked latest.

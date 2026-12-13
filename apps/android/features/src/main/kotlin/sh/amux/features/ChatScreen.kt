@@ -143,6 +143,7 @@ object ChatScreenTags {
     const val PREVIEW_DIALOG: String = "chat.preview"
     const val PREVIEW_CLOSE: String = "chat.preview.close"
     const val PREVIEW_OPEN: String = "chat.preview.open"
+    const val PREVIEW_VIDEO: String = "chat.preview.video"
     const val PREVIEW_SHARE: String = "chat.preview.share"
     const val COMMAND_REPLACE_DIALOG: String = "chat.command.replace.dialog"
     const val COMMAND_REPLACE_CONFIRM: String = "chat.command.replace.confirm"
@@ -757,6 +758,8 @@ private fun ChatScreenContent(
                             callbacks.onOpenAttachment(view.v1)
                         }
                     }
+                    // A video plays from its file, not from its bytes.
+                    is AttachmentView.Video -> callbacks.onOpenAttachment(view.v1)
                     is AttachmentView.File -> callbacks.onOpenAttachment(view.v1)
                     is AttachmentView.SentReview -> callbacks.onOpenRound(view.review, view.text)
                     is AttachmentView.Terminal -> view.v1.file?.let(callbacks.onOpenAttachment)

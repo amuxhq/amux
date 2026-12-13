@@ -309,7 +309,6 @@ internal fun ChatTranscriptList(
                         // bytes arrived, so each new chat state lets the image
                         // look again; one already decoded comes from the cache.
                         imageBytes = remember(rowSource, state) { { blob: BlobRef -> rowSource.imageBytes(blob) } },
-                        onOpenImage = callbacks.onOpenImage,
                         onOpenAttachment = callbacks.onOpenAttachment,
                         onOpenLink = callbacks.onOpenLink,
                         onCopyCode = callbacks.onCopyCode,

@@ -8,36 +8,25 @@ import SwiftUI
 /// view's, so a block reads with the same runs here as in the terminal;
 /// each client maps a ``TokenKind`` to its own palette.
 ///
-/// A screen reads it from the environment (`codeHighlighting`). The app
-/// puts in the bridge's (`CodeHighlighting.bridge`, in `AmuxCore`); a
-/// screen drawn without the bridge, such as the Mac's storybook, draws its
-/// code plain.
+/// A screen reads it from the environment (`codeHighlighting`), where it is
+/// the shared view's unless something else is put in. Colouring needs no
+/// runtime, so a screen drawn from values alone, such as the Mac's
+/// storybook, is coloured as the app's is.
 ///
-/// An answer can come back unsettled: a grammar is being built in the
-/// background on its first use, or a block still streaming has lines not
-/// yet passed over. It is drawn as it is and asked for again shortly
-/// (``follow(_:_:)``). Settled answers are kept by content, so a block
-/// scrolled back into view draws coloured at once, without crossing the
-/// bridge again.
+/// Code is highlighted synchronously in pure Rust, so every answer is final
+/// on the first call. Answers for blocks and patches are kept by content so
+/// a block scrolled back into view draws coloured at once without asking
+/// Rust again.
 ///
 /// A view draws `kept(request) ?? the answer follow last handed it`. The
 /// kept answers are observed request by request: a view that drew a block
-/// plain is drawn again the moment any view showing the same code settles
-/// it, so no view can be left plain by having asked a moment before
-/// another answered, and settling one block leaves every view showing
-/// other code alone.
-/// What a view holds itself is only what its own ``follow(_:_:)`` handed
-/// it, which covers the unsettled answers that are never kept and the
-/// moment the kept ones are let go.
+/// plain is drawn again the moment any view showing the same code caches
+/// it, leaving every view showing other code alone.
 public struct CodeHighlighting: Sendable, Equatable {
     /// What colours are asked for.
     public enum Request: Hashable, Sendable {
-        /// A fenced block: its code, the fence's info string, and whether
-        /// it is the block still being written (the open fence of a
-        /// message still streaming). Its completed lines are coloured at a
-        /// bounded rate while it streams, so the cost does not grow with
-        /// the square of its length.
-        case block(code: String, info: String, streaming: Bool)
+        /// A fenced block: its code and the fence's info string.
+        case block(code: String, info: String)
         /// One file's change in an edit card, coloured as the file at
         /// `path` reads: its hunks exactly as the shared view handed them,
         /// each coloured apart from the others. The answer has a line for
@@ -51,12 +40,6 @@ public struct CodeHighlighting: Sendable, Equatable {
             if case .file = self { false } else { true }
         }
     }
-
-    /// How long to wait before asking again for an unsettled answer: under
-    /// the shared view's tenth of a second between passes over a streaming
-    /// block, so a due pass starts and a finished one shows without
-    /// waiting for more text to arrive.
-    public static let again = Duration.milliseconds(50)
 
     private let answer: (@Sendable (Request) -> HighlightedCode?)?
     private let kept: Kept?
@@ -76,6 +59,18 @@ public struct CodeHighlighting: Sendable, Equatable {
     /// Nothing coloured.
     public static let plain = CodeHighlighting()
 
+    /// Code coloured by the shared view.
+    public static let shared = CodeHighlighting { request in
+        switch request {
+        case .block(let code, let info):
+            highlightBlock(code: code, info: info)
+        case .patch(let path, let hunks):
+            highlightPatch(path: path, hunks: hunks)
+        case .file(let path, let text):
+            highlightFile(path: path, text: text)
+        }
+    }
+
     /// Two are the same when they share their keeping: the environment
     /// compares them, and a value carried into a hosted cell must compare
     /// equal to itself.
@@ -83,7 +78,7 @@ public struct CodeHighlighting: Sendable, Equatable {
         lhs.kept === rhs.kept
     }
 
-    /// The settled answer kept for `request`, without asking. Read in a
+    /// The answer kept for `request`, without asking. Read in a
     /// view's body, it is observed: the view is drawn again when an answer
     /// for `request` is kept, by whichever view asked for it, and not when
     /// one is kept for other code.
@@ -92,34 +87,25 @@ public struct CodeHighlighting: Sendable, Equatable {
         kept?.answer(request)
     }
 
-    /// Asks for `request`'s colours away from the main thread and hands
-    /// each answer to `draw`, asking again shortly while it is unsettled,
-    /// and keeps a settled one. An answer already kept is handed at once,
-    /// without crossing the bridge. Returns once an answer is settled or
-    /// the task is cancelled, as a view's task is when what it draws
-    /// changes. Nil is handed when nothing could colour the code, so a
-    /// view stops drawing an earlier answer.
+    /// Asks for `request`'s colours away from the main thread and hands the
+    /// answer to `draw`, keeping it when cacheable. An answer already kept is
+    /// handed at once without asking Rust again. Nil is handed when nothing
+    /// could colour the code, so a view stops drawing an earlier answer.
     @MainActor
     public func follow(_ request: Request, _ draw: (HighlightedCode?) -> Void) async {
-        guard let answer, let kept else { return }
-        while !Task.isCancelled {
-            // Asked before every crossing: another view showing the same
-            // code may have settled it while this one waited.
-            if request.isKept, let held = kept.answer(request) {
-                draw(held)
-                return
-            }
-            let code = await Task.detached(priority: .userInitiated) { answer(request) }.value
-            guard !Task.isCancelled else { return }
-            guard let code else {
-                draw(nil)
-                return
-            }
-            if code.settled, request.isKept { kept.keep(code, for: request) }
-            draw(code)
-            if code.settled { return }
-            try? await Task.sleep(for: Self.again)
+        guard let answer, let kept, !Task.isCancelled else { return }
+        if request.isKept, let held = kept.answer(request) {
+            draw(held)
+            return
         }
+        let code = await Task.detached(priority: .userInitiated) { answer(request) }.value
+        guard !Task.isCancelled else { return }
+        guard let code else {
+            draw(nil)
+            return
+        }
+        if request.isKept { kept.keep(code, for: request) }
+        draw(code)
     }
 
     /// Settled answers by what they answer, each observed apart by the
@@ -165,9 +151,8 @@ public struct CodeHighlighting: Sendable, Equatable {
 }
 
 extension EnvironmentValues {
-    /// How code on this screen is coloured; plain unless the app puts in
-    /// the bridge's.
-    @Entry public var codeHighlighting: CodeHighlighting = .plain
+    /// How code on this screen is coloured.
+    @Entry public var codeHighlighting: CodeHighlighting = .shared
 }
 
 extension HighlightedCode {
@@ -344,10 +329,10 @@ public struct CodeBlockHighlightState {
 
     @MainActor
     public mutating func prepare(
-        language: String?, text: String, streaming: Bool, highlighting: CodeHighlighting
+        language: String?, text: String, highlighting: CodeHighlighting
     ) -> Plan {
         let info = language ?? ""
-        let request = CodeHighlighting.Request.block(code: text, info: info, streaming: streaming)
+        let request = CodeHighlighting.Request.block(code: text, info: info)
         let kept = highlighting.kept(request)
         let sameRequest = request == lastRequest && highlighting == lastHighlighting
         if sameRequest && kept == lastAnswer {
@@ -355,7 +340,7 @@ public struct CodeBlockHighlightState {
         }
         let keepPrevious = lastLanguage == language && lastHighlighting == highlighting
         let resolved = kept ?? (keepPrevious ? lastAnswer : nil)
-        let shouldFollow = !sameRequest ? (kept?.settled != true) : (kept?.settled != true && lastAnswer?.settled != true)
+        let shouldFollow = kept == nil && (!sameRequest || lastAnswer == nil)
         lastRequest = request
         lastLanguage = language
         lastHighlighting = highlighting

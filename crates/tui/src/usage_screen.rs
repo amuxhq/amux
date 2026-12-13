@@ -1212,22 +1212,17 @@ fn standing_ink(standing: LimitStanding, theme: Theme) -> Style {
     }
 }
 
-/// Home's word on the account nearest running out, as the apps' glyph
-/// shows it: "Codex 9% left"; "usage" alone where no account has limits,
+/// Home's word on the account nearest running out: "Codex 9% left"; "usage" alone where no account has limits,
 /// and nothing before any account is known.
 pub(crate) fn status(usage: &UsageView, theme: Theme) -> Option<(String, Style)> {
     if usage.accounts.is_empty() {
         return None;
     }
-    let shown = usage.ring.as_ref().and_then(|ring| {
-        let account = usage.accounts.get(ring.account as usize)?;
-        let words = match ring.standing {
-            LimitStanding::Blocked => "used up".to_owned(),
-            _ => format!("{}% left", ring.left_percent),
-        };
+    let shown = usage.nearest().and_then(|account| {
+        let tightest = account.tightest()?;
         Some((
-            format!("{} {words}", account.provider_name),
-            standing_ink(ring.standing, theme),
+            format!("{} {}", account.provider_name, left_words(tightest)),
+            standing_ink(tightest.standing, theme),
         ))
     });
     Some(shown.unwrap_or_else(|| ("usage".to_owned(), theme.muted())))

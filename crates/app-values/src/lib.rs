@@ -5,11 +5,13 @@
 uniffi::setup_scaffolding!("amux_values");
 
 mod bridge;
+mod code;
 mod terminal;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
 pub use bridge::*;
+pub use code::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 pub use terminal::*;

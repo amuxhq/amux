@@ -3,8 +3,7 @@
 //! guesses from the code itself, because a guess that is wrong colours a
 //! block worse than drawing it plain.
 
-/// A language the crate colours. Every one but [`Language::Diff`] has a
-/// tree-sitter grammar; a diff is coloured by its lines' prefixes alone.
+/// A language the crate colours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Language {
     Rust,
@@ -26,13 +25,31 @@ pub enum Language {
     Html,
     Css,
     Markdown,
-    /// A unified diff: added and removed lines, no grammar.
+    /// A unified diff: added and removed lines.
     Diff,
+    // New code & schema languages
+    Sql,
+    Ruby,
+    Protobuf,
+    Zig,
+    CSharp,
+    Php,
+    Lua,
+    Elixir,
+    Scala,
+    GraphQL,
+    Hcl,
+    Nix,
+    Makefile,
+    // New data, config & markup languages
+    Xml,
+    Dockerfile,
+    Ini,
 }
 
 impl Language {
     /// Every language, in a fixed order.
-    pub const ALL: [Language; 19] = [
+    pub const ALL: [Language; 35] = [
         Language::Rust,
         Language::Swift,
         Language::TypeScript,
@@ -52,6 +69,22 @@ impl Language {
         Language::Css,
         Language::Markdown,
         Language::Diff,
+        Language::Sql,
+        Language::Ruby,
+        Language::Protobuf,
+        Language::Zig,
+        Language::CSharp,
+        Language::Php,
+        Language::Lua,
+        Language::Elixir,
+        Language::Scala,
+        Language::GraphQL,
+        Language::Hcl,
+        Language::Nix,
+        Language::Makefile,
+        Language::Xml,
+        Language::Dockerfile,
+        Language::Ini,
     ];
 
     /// The language's canonical lowercase name, one [`Language::from_fence`]
@@ -77,6 +110,22 @@ impl Language {
             Language::Css => "css",
             Language::Markdown => "markdown",
             Language::Diff => "diff",
+            Language::Sql => "sql",
+            Language::Ruby => "ruby",
+            Language::Protobuf => "protobuf",
+            Language::Zig => "zig",
+            Language::CSharp => "csharp",
+            Language::Php => "php",
+            Language::Lua => "lua",
+            Language::Elixir => "elixir",
+            Language::Scala => "scala",
+            Language::GraphQL => "graphql",
+            Language::Hcl => "hcl",
+            Language::Nix => "nix",
+            Language::Makefile => "makefile",
+            Language::Xml => "xml",
+            Language::Dockerfile => "dockerfile",
+            Language::Ini => "ini",
         }
     }
 
@@ -111,9 +160,27 @@ impl Language {
             "java" => Language::Java,
             "kotlin" | "kt" | "kts" => Language::Kotlin,
             "html" | "htm" | "xhtml" => Language::Html,
-            "css" => Language::Css,
+            "css" | "scss" | "less" => Language::Css,
             "markdown" | "md" => Language::Markdown,
             "diff" | "patch" | "udiff" => Language::Diff,
+            "sql" | "postgres" | "postgresql" | "pgsql" | "sqlite" | "mysql" | "plsql" => {
+                Language::Sql
+            }
+            "ruby" | "rb" => Language::Ruby,
+            "protobuf" | "proto" => Language::Protobuf,
+            "zig" | "zon" => Language::Zig,
+            "csharp" | "cs" | "c#" => Language::CSharp,
+            "php" => Language::Php,
+            "lua" => Language::Lua,
+            "elixir" | "ex" | "exs" => Language::Elixir,
+            "scala" | "sc" => Language::Scala,
+            "graphql" | "gql" => Language::GraphQL,
+            "hcl" | "terraform" | "tf" | "tfvars" => Language::Hcl,
+            "nix" => Language::Nix,
+            "makefile" | "make" | "mk" => Language::Makefile,
+            "xml" | "svg" | "plist" | "xsl" | "xslt" | "xsd" => Language::Xml,
+            "dockerfile" | "docker" => Language::Dockerfile,
+            "ini" | "cfg" | "conf" | "dotenv" | "env" | "properties" => Language::Ini,
             _ => return None,
         })
     }
@@ -126,6 +193,14 @@ impl Language {
             ".bashrc" | ".bash_profile" | ".bash_aliases" | ".bash_logout" | ".profile"
             | ".zshrc" | ".zshenv" | ".zprofile" | ".zlogin" | "PKGBUILD" => Some(Language::Shell),
             "Cargo.lock" => Some(Language::Toml),
+            "Makefile" | "GNUmakefile" | "makefile" => Some(Language::Makefile),
+            "Dockerfile" | "Containerfile" => Some(Language::Dockerfile),
+            "Rakefile" | "Gemfile" => Some(Language::Ruby),
+            ".env" | ".editorconfig" | ".gitconfig" => Some(Language::Ini),
+            _ if name.starts_with("Dockerfile.") || name.starts_with("Containerfile.") => {
+                Some(Language::Dockerfile)
+            }
+            _ if name.starts_with(".env.") => Some(Language::Ini),
             _ => None,
         };
         if by_name.is_some() {
@@ -153,9 +228,27 @@ impl Language {
             "java" => Language::Java,
             "kt" | "kts" => Language::Kotlin,
             "html" | "htm" | "xhtml" => Language::Html,
-            "css" => Language::Css,
+            "css" | "scss" | "less" => Language::Css,
             "md" | "markdown" => Language::Markdown,
             "diff" | "patch" => Language::Diff,
+            "sql" => Language::Sql,
+            "rb" | "rake" | "gemspec" => Language::Ruby,
+            "proto" => Language::Protobuf,
+            "zig" | "zon" => Language::Zig,
+            "cs" => Language::CSharp,
+            "php" => Language::Php,
+            "lua" => Language::Lua,
+            "ex" | "exs" => Language::Elixir,
+            "scala" | "sc" => Language::Scala,
+            "graphql" | "gql" => Language::GraphQL,
+            "hcl" | "tf" | "tfvars" => Language::Hcl,
+            "nix" => Language::Nix,
+            "mk" => Language::Makefile,
+            "xml" | "svg" | "plist" | "xsl" | "xslt" | "xsd" | "csproj" | "vcxproj" => {
+                Language::Xml
+            }
+            "dockerfile" => Language::Dockerfile,
+            "ini" | "cfg" | "env" | "properties" => Language::Ini,
             _ => return None,
         })
     }
@@ -179,6 +272,10 @@ impl Language {
             "deno" | "bun" | "ts-node" | "tsx" => Language::TypeScript,
             "swift" => Language::Swift,
             "kotlin" => Language::Kotlin,
+            "ruby" => Language::Ruby,
+            "php" => Language::Php,
+            "lua" | "luajit" => Language::Lua,
+            "elixir" => Language::Elixir,
             _ => return None,
         })
     }
@@ -244,6 +341,35 @@ mod tests {
             ("markdown", Markdown),
             ("diff", Diff),
             ("patch", Diff),
+            ("sql", Sql),
+            ("postgres", Sql),
+            ("ruby", Ruby),
+            ("rb", Ruby),
+            ("proto", Protobuf),
+            ("protobuf", Protobuf),
+            ("zig", Zig),
+            ("cs", CSharp),
+            ("c#", CSharp),
+            ("csharp", CSharp),
+            ("php", Php),
+            ("lua", Lua),
+            ("elixir", Elixir),
+            ("ex", Elixir),
+            ("scala", Scala),
+            ("graphql", GraphQL),
+            ("gql", GraphQL),
+            ("hcl", Hcl),
+            ("terraform", Hcl),
+            ("tf", Hcl),
+            ("nix", Nix),
+            ("makefile", Makefile),
+            ("make", Makefile),
+            ("xml", Xml),
+            ("svg", Xml),
+            ("dockerfile", Dockerfile),
+            ("docker", Dockerfile),
+            ("ini", Ini),
+            ("dotenv", Ini),
         ] {
             assert_eq!(
                 Language::from_fence(word),
@@ -251,7 +377,7 @@ mod tests {
                 "fence word {word:?}"
             );
         }
-        for word in ["", "text", "plaintext", "sql", "ruby", "elixir", "mermaid"] {
+        for word in ["", "text", "plaintext", "mermaid", "csv", "log"] {
             assert_eq!(Language::from_fence(word), None, "fence word {word:?}");
         }
     }
@@ -279,7 +405,7 @@ mod tests {
             ("Cargo.toml", Toml),
             ("Cargo.lock", Toml),
             ("src/parser.c", C),
-            ("include/tree_sitter/api.h", C),
+            ("include/api.h", C),
             ("src/scanner.cc", Cpp),
             ("Main.java", Java),
             ("app/src/Main.kt", Kotlin),
@@ -291,17 +417,31 @@ mod tests {
             ("SHOUTING.RS", Rust),
             ("windows\\path\\main.go", Go),
             ("home/.zshrc", Shell),
+            ("query.sql", Sql),
+            ("app/models/user.rb", Ruby),
+            ("Rakefile", Ruby),
+            ("proto/amux/v1/api.proto", Protobuf),
+            ("src/main.zig", Zig),
+            ("Program.cs", CSharp),
+            ("index.php", Php),
+            ("init.lua", Lua),
+            ("lib/app.ex", Elixir),
+            ("Main.scala", Scala),
+            ("schema.graphql", GraphQL),
+            ("infra/main.tf", Hcl),
+            ("flake.nix", Nix),
+            ("Makefile", Makefile),
+            ("build/rules.mk", Makefile),
+            ("icon.svg", Xml),
+            ("Dockerfile", Dockerfile),
+            ("Dockerfile.prod", Dockerfile),
+            (".env", Ini),
+            (".env.local", Ini),
+            ("config.ini", Ini),
         ] {
             assert_eq!(Language::from_path(path), Some(language), "path {path:?}");
         }
-        for path in [
-            "Makefile",
-            "LICENSE",
-            ".gitignore",
-            "notes.txt",
-            "query.sql",
-            "archive.tar.gz",
-        ] {
+        for path in ["LICENSE", ".gitignore", "notes.txt", "archive.tar.gz"] {
             assert_eq!(Language::from_path(path), None, "path {path:?}");
         }
     }
@@ -321,6 +461,10 @@ mod tests {
             ("#!/usr/bin/env -i PATH=/bin bash", Shell),
             ("#! /bin/sh", Shell),
             ("#!/usr/bin/env kotlin", Kotlin),
+            ("#!/usr/bin/env ruby", Ruby),
+            ("#!/usr/bin/env php", Php),
+            ("#!/usr/bin/env lua", Lua),
+            ("#!/usr/bin/env elixir", Elixir),
         ] {
             assert_eq!(
                 Language::from_shebang(line),
@@ -329,7 +473,7 @@ mod tests {
             );
         }
         for line in [
-            "#!/usr/bin/env ruby",
+            "#!/usr/bin/env perl",
             "#!/usr/bin/env",
             "# a comment",
             "bash",

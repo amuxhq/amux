@@ -169,7 +169,9 @@ field grows to eight lines and then scrolls, keeping the caret in sight.
 A sent message draws the same chips in its line of words, a tap opening the
 file, the picture, or a sent review's round. A picture of 16 MB or less is
 drawn itself: a thumbnail in the line where words go on after it, and larger
-on a line of its own where every picture in the message ends its line. A long
+on a line of its own where every picture in the message ends its line. A video
+is drawn the same way by one of its frames, with a play button and its length
+on it, and a tap plays it. A long
 paste stands where it was pasted, cut to its first eight lines with "Show all
 N lines" to open it. Selected words copy each chip as its name in brackets.
 

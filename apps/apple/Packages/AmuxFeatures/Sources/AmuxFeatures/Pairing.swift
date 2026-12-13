@@ -322,7 +322,13 @@ public struct PairScreen: View {
 
     private var tile: some View {
         let paired = if case .paired = model.phase { true } else { false }
-        return Icon(paired ? .check : device.map(DeviceRow.glyph) ?? .laptop, size: 30)
+        // One reached by its code need not be on any list, so it says.
+        let platform: Platform? =
+            switch model.phase {
+            case .comparing(let met, _, _), .waiting(let met, _): met.platform
+            default: device?.platform
+            }
+        return Icon(paired ? .check : DeviceRow.glyph(platform), size: 30)
             .foregroundStyle(paired ? design.added.color : design.ink.color)
             .frame(width: 68, height: 68)
             .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(design.sunken.color))

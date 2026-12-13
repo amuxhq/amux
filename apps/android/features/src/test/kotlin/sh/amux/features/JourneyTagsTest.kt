@@ -295,7 +295,7 @@ class JourneyTagsTest {
             addrs = listOf("192.168.1.4:4433"),
         )
         var state by mutableStateOf(
-            PairingSheetState(phase = PairingPhaseUi.Comparing("482 913", PairOthers(names = emptyList(), on = true)), name = "desk", machine = desk),
+            PairingSheetState(phase = PairingPhaseUi.Comparing("482 913", PairOthers(names = emptyList(), on = true)), name = "desk", platform = desk.platform),
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {

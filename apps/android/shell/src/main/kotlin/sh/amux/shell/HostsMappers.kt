@@ -83,7 +83,7 @@ object HostsMappers {
         return PairingSheetState(
             phase = phase,
             name = pairing.name ?: known?.name ?: invitation?.name?.takeIf { it.isNotBlank() },
-            machine = known,
+            platform = pairing.platform ?: known?.platform,
             scanned = invitation != null,
         )
     }

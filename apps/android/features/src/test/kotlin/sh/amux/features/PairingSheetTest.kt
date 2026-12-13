@@ -52,7 +52,7 @@ class PairingSheetTest {
     @Test
     fun comparingShowsTheNumberAndAsksWhetherItMatches() {
         val actions = mutableListOf<PairingAction>()
-        show(PairingSheetState(phase = PairingPhaseUi.Comparing("482 913", others), name = "laptop", machine = laptop)) { actions += it }
+        show(PairingSheetState(phase = PairingPhaseUi.Comparing("482 913", others), name = "laptop", platform = laptop.platform)) { actions += it }
 
         composeRule.onNodeWithText("482 913").assertIsDisplayed()
         composeRule.onNodeWithText("Does laptop show the same number? Confirm on both.").assertIsDisplayed()

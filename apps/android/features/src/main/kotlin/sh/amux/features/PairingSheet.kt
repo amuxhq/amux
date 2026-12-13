@@ -36,7 +36,6 @@ import sh.amux.design.backdrop
 import sh.amux.design.thumbTarget
 import sh.amux.uiview.PairEnd
 import sh.amux.uiview.RowState
-import sh.amux.wire.Platform
 import sh.amux.words.OthersWords
 
 /**
@@ -137,7 +136,7 @@ private fun PairContent(state: PairingSheetState, onAction: (PairingAction) -> U
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                icon = if (paired) AmuxIcon.Check else deviceIcon(state.machine?.platform),
+                icon = if (paired) AmuxIcon.Check else deviceGlyph(state.platform),
                 contentDescription = null,
                 tint = if (paired) colors.added else colors.ink,
                 modifier = Modifier.size(30.dp),
@@ -174,12 +173,6 @@ private fun PairContent(state: PairingSheetState, onAction: (PairingAction) -> U
             PairFoot(state, name, onAction)
         }
     }
-}
-
-private fun deviceIcon(platform: Platform?): AmuxIcon = when (platform) {
-    Platform.LINUX -> AmuxIcon.Server
-    Platform.IOS, Platform.ANDROID -> AmuxIcon.Phone
-    Platform.WINDOWS, Platform.MACOS, Platform.UNSPECIFIED, null -> AmuxIcon.Desktop
 }
 
 @Composable

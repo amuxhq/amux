@@ -99,8 +99,10 @@ struct DeviceRow: View {
     static func key(_ host: HostView) -> String { host.id?.description ?? host.name }
 
     /// The device drawn as the kind of device it said it was.
-    static func glyph(_ host: HostView) -> AmuxIcon {
-        switch host.platform {
+    static func glyph(_ host: HostView) -> AmuxIcon { glyph(host.platform) }
+
+    static func glyph(_ platform: Platform?) -> AmuxIcon {
+        switch platform {
         case .linux: .server
         case .ios, .android: .phone
         case .windows, .macos, .unspecified, nil: .desktop

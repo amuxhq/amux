@@ -11,6 +11,7 @@ import sh.amux.appvalues.PairProgress
 import sh.amux.appvalues.PairTarget
 import sh.amux.uiview.PairEnd
 import sh.amux.wire.ByteKey
+import sh.amux.wire.Platform
 
 /**
  * A validated QR pairing invitation (`https://<cloud>/p#<invitation>`).
@@ -109,6 +110,8 @@ data class PairingState(
      * device says its own.
      */
     val name: String? = null,
+    /** What the device says it is, once it answers. */
+    val platform: Platform? = null,
     /** The person's other devices they said to pair it with too, by name. */
     val introducing: List<String> = emptyList(),
 ) {
@@ -161,7 +164,7 @@ class PairingStore {
             PairProgress.Connecting -> Unit
             is PairProgress.Compare -> {
                 token = progress.token
-                _state.update { it.copy(phase = Phase.Comparing(progress.digits, progress.others), name = progress.device.name) }
+                _state.update { it.copy(phase = Phase.Comparing(progress.digits, progress.others), name = progress.device.name, platform = progress.device.platform) }
             }
             is PairProgress.Paired -> _state.update { it.copy(phase = Phase.Paired, name = progress.v1.name) }
             is PairProgress.Ended -> _state.update { it.copy(phase = Phase.Ended(progress.v1)) }

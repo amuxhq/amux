@@ -11,6 +11,7 @@ import sh.amux.wire.ByteKey
 import sh.amux.appvalues.RelayLink
 import sh.amux.uiview.PairEnd
 import sh.amux.uiview.SectionKind
+import sh.amux.wire.Platform
 import sh.amux.words.atWork
 import sh.amux.words.hiddenAtWork
 
@@ -196,8 +197,8 @@ data class PairingSheetState(
     val phase: PairingPhaseUi = PairingPhaseUi.Connecting,
     /** The device's name, once anything has said it. */
     val name: String? = null,
-    /** The device as the list knows it, for its icon. */
-    val machine: HostView? = null,
+    /** What the device is, for its icon, once it or the list has said. */
+    val platform: Platform? = null,
     /** The pairing was opened by a code rather than by pressing Pair. */
     val scanned: Boolean = false,
 )

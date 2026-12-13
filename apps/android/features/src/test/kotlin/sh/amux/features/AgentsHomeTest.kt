@@ -2,6 +2,9 @@ package sh.amux.features
 
 import sh.amux.wire.ByteKey
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -192,6 +195,44 @@ class AgentsHomeTest {
         // Tap filter chip
         composeRule.onNodeWithTag(TestTags.homeFilter("needs-you")).performClick()
         assertEquals(HomeAction.Filter(FleetFilter(words = "", only = FleetOnly.NeedsYou)), actions.last())
+    }
+
+    @Test
+    fun signingInIsOfferedOnlyOnceADeviceHasStoodOutOfReach() {
+        // More agents than fit, so a card added above them could be out of view.
+        val desk = host(1, "desk")
+        val asking = (1..20).map { row(index = it, name = "agent-$it", host = desk, attention = Attention.NEEDS_YOU) }
+        val signedOut = AgentsHomeState(
+            loaded = true,
+            rows = asking,
+            sections = listOf(
+                FleetSection(SectionKind.NEEDS_YOU, families = 20u, foldedByDefault = false, rows = asking),
+            ),
+            needYou = 20,
+            machines = listOf(desk),
+            orderedAtMs = nowMs,
+        )
+        var state by mutableStateOf(signedOut.copy(unreachableHost = "studio"))
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light) {
+                AgentsHome(state = state, onAction = {})
+            }
+        }
+
+        // Reached while the phone was still dialling it: never offered.
+        composeRule.mainClock.advanceTimeBy(4_000L)
+        composeRule.onNodeWithTag(TestTags.HOME_CALLOUT_SIGN_IN).assertDoesNotExist()
+        composeRule.runOnUiThread { state = signedOut }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(10_000L)
+        composeRule.onNodeWithTag(TestTags.HOME_CALLOUT_SIGN_IN).assertDoesNotExist()
+
+        // Out of reach for longer than dialling takes.
+        composeRule.runOnUiThread { state = signedOut.copy(unreachableHost = "studio") }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(6_000L)
+        composeRule.onNodeWithTag(TestTags.HOME_CALLOUT_SIGN_IN).assertIsDisplayed()
     }
 
     @Test

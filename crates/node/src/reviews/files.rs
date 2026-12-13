@@ -29,6 +29,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
+use futures_util::StreamExt as _;
 use git_facts::compare::{self, CompareError, DiffLine, FileHunks, LineKind, Shown};
 use git_facts::objects::ObjectStore;
 use highlight::{Definitions, Language, TokenKind};
@@ -93,6 +94,9 @@ const FIRST_CHUNK_FILES: usize = 2;
 /// Target number of files per subsequent streamed chunk (also bounded by
 /// [`MOST_BYTES`]).
 const STREAM_CHUNK_FILES: usize = 8;
+
+/// Most files one answer highlights at once, each on a thread of its own.
+const HIGHLIGHTED_AT_ONCE: usize = 4;
 
 /// A git diff's unified context wide enough that a file's diff is one hunk
 /// holding every line of both sides: what a snippet is cut from.
@@ -312,64 +316,72 @@ async fn stream_files(
     let mut first_chunk = true;
     let shown_set: std::collections::HashSet<&str> = shown.iter().map(String::as_str).collect();
 
+    // What each file asked for still needs highlighted, in their order, so
+    // each is sent as soon as it and those before it are done.
+    let mut needed = Vec::with_capacity(asked.len());
     for file in &asked {
-        if tx.is_closed() {
-            return;
-        }
-        let mut to_highlight = Vec::new();
+        let mut blobs = Vec::new();
         if shown_set.contains(file.path.as_str()) {
             if let Some(hunks) = diffed.get(&file.path)
                 && !hunks.binary
             {
-                if let Some(blob) = &hunks.old_blob {
-                    let key = Key::of(blob, old_path(hunks));
-                    if let Some((path, raw)) = pending_blobs.remove(&key) {
-                        to_highlight.push((key, path, raw));
-                    }
-                }
-                if let Some(blob) = &hunks.new_blob {
-                    let key = Key::of(blob, &hunks.path);
-                    if let Some((path, raw)) = pending_blobs.remove(&key) {
-                        to_highlight.push((key, path, raw));
-                    }
-                }
+                blobs.extend(hunks.old_blob.as_ref().map(|blob| (blob, old_path(hunks))));
+                blobs.extend(hunks.new_blob.as_ref().map(|blob| (blob, &*hunks.path)));
             }
             if let Some((_, Some(blob), path)) = context_blobs.get(&file.path) {
-                let key = Key::of(blob, path);
-                if let Some((path, raw)) = pending_blobs.remove(&key) {
-                    to_highlight.push((key, path, raw));
-                }
+                blobs.push((blob, path));
             }
         }
-        if !to_highlight.is_empty() {
-            let outcome = tokio::select! {
-                biased;
-                () = tx.closed() => return,
-                res = tokio::task::spawn_blocking(move || {
-                    to_highlight
-                        .into_iter()
-                        .map(|(key, path, raw)| (key, Arc::new(highlighted(&path, &raw))))
-                        .collect::<Vec<_>>()
-                }) => res,
-            };
-            match outcome {
-                Ok(done) => {
-                    let mut cache = cache();
-                    for (key, body) in done {
-                        cache.put(key.clone(), body.clone());
-                        found.0.insert(key, body);
-                    }
-                }
-                Err(error) => {
-                    let _ = tx
-                        .send(Err(refused(
-                            ErrorCode::Internal,
-                            format!("highlighting a file: {error}"),
-                        )))
-                        .await;
-                    return;
+        let mut work = Vec::with_capacity(blobs.len());
+        for (blob, path) in blobs {
+            let key = Key::of(blob, path);
+            if let Some((path, raw)) = pending_blobs.remove(&key) {
+                work.push((key, path, raw));
+            }
+        }
+        needed.push(work);
+    }
+    let mut highlighting = futures_util::stream::iter(needed)
+        .map(|work| async move {
+            if work.is_empty() {
+                return Ok(Vec::new());
+            }
+            tokio::task::spawn_blocking(move || {
+                work.into_iter()
+                    .map(|(key, path, raw)| (key, Arc::new(highlighted(&path, &raw))))
+                    .collect::<Vec<_>>()
+            })
+            .await
+        })
+        .buffered(HIGHLIGHTED_AT_ONCE);
+
+    for file in &asked {
+        if tx.is_closed() {
+            return;
+        }
+        let done = tokio::select! {
+            biased;
+            () = tx.closed() => return,
+            done = highlighting.next() => done,
+        };
+        match done {
+            Some(Ok(done)) => {
+                let mut cache = cache();
+                for (key, body) in done {
+                    cache.put(key.clone(), body.clone());
+                    found.0.insert(key, body);
                 }
             }
+            Some(Err(error)) => {
+                let _ = tx
+                    .send(Err(refused(
+                        ErrorCode::Internal,
+                        format!("highlighting a file: {error}"),
+                    )))
+                    .await;
+                return;
+            }
+            None => {}
         }
 
         let mut diff = ReviewFileDiff {

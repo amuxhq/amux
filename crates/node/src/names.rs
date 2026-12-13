@@ -10,7 +10,7 @@ use std::process::Stdio;
 /// branch, and each folder a branch sits under (`a/b` rules out `a`). Empty
 /// when `cwd` is not in a repository or git cannot be run.
 pub async fn branch_names(cwd: &Path) -> HashSet<String> {
-    let output = tokio::process::Command::new("git")
+    let output = tokio::process::Command::new(git_facts::program())
         .args(["for-each-ref", "--format=%(refname)", "refs/heads"])
         .current_dir(cwd)
         .stdin(Stdio::null())

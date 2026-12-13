@@ -2968,14 +2968,6 @@ fn tickets_beneath(dir: &std::path::Path) -> usize {
 /// dials the relay and every host at once and is reached through the relay
 /// before any retry pause could have passed. A link left open through a
 /// sleep would be dropped by its peer while the phone still held it.
-// quarantine:
-//   since: 2026-12-13
-//   main: 43ba053c3
-//   platforms: linux, macos
-//   rate: 2 of about 130 landings and 40 CI runs since 2026-12-01
-//   repro: just flaky --load --ignored //crates/net-harness:integration spec_network::a_suspended_host_lets_go_of_its_links_and_dials_them_at_once_as_it_resumes 50
-//   symptom: the suspended host still reads Relay where Offline is expected
-#[ignore = "quarantine: the suspended host still reads Relay where Offline is expected"]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_suspended_host_lets_go_of_its_links_and_dials_them_at_once_as_it_resumes() {
     let topology = Topology::new()
@@ -2990,10 +2982,21 @@ async fn a_suspended_host_lets_go_of_its_links_and_dials_them_at_once_as_it_resu
     let phone = edge(&net, "phone");
     let relay = net.relay().unwrap();
 
+    // The goodbye has left when the suspend returns, and the desk and the
+    // relay act on it once they read it, later on a loaded machine. Well
+    // within a link's idle timeout (30 s), which is what would let the phone
+    // go had no goodbye come.
     phone.suspend().await;
-    assert_eq!(edge(&net, "desk").via(phone_id).await, LiveRoute::Offline);
     assert_eq!(phone.via(desk).await, LiveRoute::Offline);
-    assert_eq!(relay.links("ada").await, vec![(desk, 1)]);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while edge(&net, "desk").via(phone_id).await != LiveRoute::Offline
+            || relay.links("ada").await != vec![(desk, 1)]
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the desk and the relay let the suspended phone go");
     holds_for(
         "the suspended phone to dial nothing",
         Duration::from_millis(1_500),

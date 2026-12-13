@@ -6,11 +6,14 @@ whether a job's store changed.
     ci_cache.py digest DIR...
 
 `prune` deletes this ref's entries whose keys start with PREFIX: all but
-KEY with `--except`, or all but the newest N with `--keep`. Run in a job
+KEY with `--except`, or all but the newest N with `--keep`. When KEY isn't
+there it deletes none: GitHub refuses a save past the repository's cache
+budget, the save step succeeds all the same, and the older entry is then the
+only one the next run has. Run in a job
 with `actions: write` and GH_TOKEN set; the repository and ref come from
 GITHUB_REPOSITORY and GITHUB_REF.
 
-GitHub keeps 10 GB of cache for the whole repository and evicts the least
+GitHub keeps 25 GB of cache for the whole repository and evicts the least
 recently used entry past that, so a job that saves a new entry every run
 would otherwise push out other jobs' caches (docs/CI.md, "Workflows").
 
@@ -72,6 +75,9 @@ def main() -> None:
         return
     repository, ref = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_REF"]
     caches = sorted(entries(repository, ref, args.prefix), key=lambda cache: cache["created_at"], reverse=True)
+    if args.keep_key and not any(cache["key"] == args.keep_key for cache in caches):
+        print(f"::warning::{args.keep_key} was not saved, so the {len(caches)} older entries stay")
+        return
     doomed = [cache for cache in caches[args.keep:] if cache["key"] != args.keep_key]
     for cache in doomed:
         gh("-X", "DELETE", f"repos/{repository}/actions/caches/{cache['id']}")

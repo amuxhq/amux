@@ -1151,14 +1151,6 @@ async fn a_copy_holds_the_outline_and_opens_turns_from_the_desk() {
 /// command's last revision. The chat, which stayed subscribed to the copy
 /// throughout and was told it was detached, lets go of the command it held
 /// running; opening the turn then reads it from the desk, finished.
-// quarantine:
-//   since: 2026-12-13
-//   main: 43ba053c3
-//   platforms: linux
-//   rate: 3 landings of about 130 since 2026-12-01
-//   repro: just flaky --load --ignored //crates/net-harness:integration spec_replication::a_chat_on_a_copy_reads_a_turn_that_ended_while_the_copy_was_away_as_the_desk_ended_it 50
-//   symptom: opening the turn as the copy comes back answers OriginUnreachable
-#[ignore = "quarantine: opening the turn as the copy comes back answers OriginUnreachable"]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chat_on_a_copy_reads_a_turn_that_ended_while_the_copy_was_away_as_the_desk_ended_it() {
     let steps = vec![

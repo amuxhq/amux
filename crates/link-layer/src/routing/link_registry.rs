@@ -75,10 +75,11 @@ impl LinkRegistry {
         link: &LinkId,
         host: HostId,
         role: LinkRole,
-        carrier: Option<&Arc<QuicCarrier>>,
+        carrier: &Arc<QuicCarrier>,
+        logged: PathKind,
     ) {
-        if let (LinkRole::Peer, Some(carrier), Some(paths)) = (role, carrier, self.paths()) {
-            paths.link_up(link.core(), host, carrier.as_ref());
+        if let (LinkRole::Peer, Some(paths)) = (role, self.paths()) {
+            paths.link_up(link.core(), host, carrier.as_ref(), logged);
         }
     }
 

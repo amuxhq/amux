@@ -352,14 +352,6 @@ async fn until_trusts(net: &Net, host: &str, other: &str, wanted: bool) {
 /// other two devices as well. Both are off then, and each pairs with the
 /// studio when it comes back, with nobody at it: whether the new device or
 /// the old one is told first, the two end up linked.
-// quarantine:
-//   since: 2026-12-13
-//   main: 43ba053c3
-//   platforms: macos
-//   rate: 1 premerge of 2 on 2026-12-13
-//   repro: just flaky --load --ignored //crates/net-harness:integration spec_pairing::a_new_device_is_paired_with_the_others_as_each_comes_back 50
-//   symptom: one end of the link reads Direct and the other Relay for 30 s
-#[ignore = "quarantine: one end of the link reads Direct and the other Relay for 30 s"]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_device_is_paired_with_the_others_as_each_comes_back() {
     let mut net = nearby(&["laptop", "tower", "tablet", "studio"]).await;

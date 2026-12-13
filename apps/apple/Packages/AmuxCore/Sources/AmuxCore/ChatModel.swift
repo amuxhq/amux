@@ -691,9 +691,7 @@ public final class ChatModel: TerminalSurface {
             .appendingPathComponent("attachments", isDirectory: true)
             .appendingPathComponent(
                 blob.hash.map { String(format: "%02x", $0) }.joined(), isDirectory: true)
-        let last = blob.name.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init)
-        let name = (last ?? "").drop { $0 == "." }
-        let file = folder.appendingPathComponent(name.isEmpty ? "attachment" : String(name))
+        let file = folder.appendingPathComponent(savedFileName(name: blob.name, mime: blob.mime))
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try data.write(to: file, options: .atomic)

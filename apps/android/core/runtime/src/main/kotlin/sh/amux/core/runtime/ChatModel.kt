@@ -763,9 +763,7 @@ class ChatModel(
     private fun saveAttachmentFile(data: ByteArray, blob: BlobRef): File? {
         val hex = blob.hash.toString()
         val folder = File(attachmentDir, hex)
-        val lastComponent = blob.name.split('/', '\\').lastOrNull().orEmpty()
-        val safeName = lastComponent.dropWhile { it == '.' }.ifEmpty { "attachment" }
-        val file = File(folder, safeName)
+        val file = File(folder, Bridge.savedFileName(blob.name, blob.mime))
         return try {
             folder.mkdirs()
             file.writeBytes(data)

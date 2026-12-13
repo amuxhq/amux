@@ -176,6 +176,10 @@ object Bridge {
     fun filePath(folder: String, path: String): String =
         sh.amux.uiview.filePath(folder = folder, path = path)
 
+    /** The name an attachment is saved under to be opened: a safe one, with the ending its type has. */
+    fun savedFileName(name: String, mime: String): String =
+        sh.amux.uiview.savedFileName(name = name, mime = mime)
+
     // --- Typed ActResult extractors ----------------------------------------
 
     internal fun failure(error: Throwable, otherwise: String? = null): RuntimeFailure =

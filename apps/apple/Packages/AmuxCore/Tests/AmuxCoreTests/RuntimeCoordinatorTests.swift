@@ -1,3 +1,4 @@
+import AmuxTestSupport
 import Foundation
 import Network
 import XCTest
@@ -102,7 +103,7 @@ final class RuntimeCoordinatorTests: XCTestCase {
         }
         runtime.discovered([Found(
             hostId: HostId(UUID()).bytes, name: "elsewhere", addrs: ["127.0.0.1:9"],
-            scope: "another-scope", pairingOpen: false)])
+            scope: "another-scope", os: "linux")])
         guard case .success(let trusting) = await runtime.trustingProfiles(hostId: HostId(UUID()).bytes),
               trusting.isEmpty else {
             return XCTFail("a profile trusts a machine nobody paired")
@@ -163,10 +164,8 @@ final class RuntimeCoordinatorTests: XCTestCase {
             throw Refused("the runtime did not start")
         }
         guard case .success(let desk) = await runtime.createProfile(),
-              case .success(let link) = await runtime.offerPairing(profile: desk.id),
-              case .success(let pending) = await phone.beginPair(.link(link)),
-              case .success = await phone.confirmPair(token: pending.token),
-              let host = HostId(bytes: pending.hostId) else {
+              let offering = try? runtime.open(desk.id, moved: { _ in }),
+              let host = await phone.pairByLink(with: offering) else {
             coordinator.stop()
             throw Refused("the desk did not pair")
         }
@@ -430,19 +429,16 @@ final class RuntimeCoordinatorTests: XCTestCase {
         guard case .success(let desk) = await runtime.createProfile() else {
             throw Refused("no desk profile")
         }
+        let offering = try runtime.open(desk.id) { _ in }
+        defer { offering.close() }
         var host: HostId?
         for profile in profiles {
-            guard case .success(let link) = await runtime.offerPairing(profile: desk.id)
-            else {
-                throw Refused("no pairing link offered")
-            }
             let fleet = try runtime.open(profile) { _ in }
             defer { fleet.close() }
-            guard case .success(let pending) = await fleet.beginPair(.link(link)),
-                  case .success = await fleet.confirmPair(token: pending.token) else {
+            guard let paired = await fleet.pairByLink(with: offering) else {
                 throw Refused("\(profile) did not pair")
             }
-            host = HostId(bytes: pending.hostId)
+            host = paired
         }
         return try XCTUnwrap(host)
     }

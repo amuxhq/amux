@@ -473,25 +473,10 @@ final class PhoneDecisionsTests: XCTestCase {
     func testAHostThatNoLongerTrustsThisPhoneOffersPairingAgainInWords() async throws {
         let desk = HostId(UUID(uuidString: "00000000-0000-0000-0000-00000000de5c")!)
         let hosts = HostsStore()
-        hosts.show([HostView(
-            hostId: desk.bytes,
-            name: "desk",
-            local: false,
-            trusted: true,
-            candidate: false,
-            reach: .offline(.revoked),
-            group: .offline,
-            link: 0,
-            platform: .macos,
-            version: nil,
+        hosts.show([.fixture(
+            desk.bytes, "desk", reach: .offline(.revoked),
             lastDialError: "127.0.0.1:55186: code: 'The service is currently unavailable', message: \"connection lost\"",
-            addrs: ["127.0.0.1:55186"],
-            through: nil,
-            relayOnly: false,
-            pairingOpen: false,
-            signedIn: nil,
-            current: false,
-            providers: [])])
+            addrs: ["127.0.0.1:55186"], current: false)])
         var asked: [HostPageAction] = []
         try host(HostPage(model: hosts, host: desk) { asked.append($0) })
         await spin()
@@ -506,7 +491,7 @@ final class PhoneDecisionsTests: XCTestCase {
         try await accessible()
         try activate("host.pairAgain")
         await spin()
-        XCTAssertEqual(asked, [.pairAgain(desk)])
+        XCTAssertEqual(asked, [.pair(desk)])
     }
 
     // MARK: - Subagents
@@ -656,25 +641,7 @@ final class PhoneDecisionsTests: XCTestCase {
     func testTheNewAgentFormDropsAReachRefusalOnceTheHostIsBack() async throws {
         let desk = HostId(UUID(uuidString: "00000000-0000-0000-0000-00000000de5c")!)
         func view(_ reach: Reach) -> HostView {
-            HostView(
-                hostId: desk.bytes,
-                name: "desk",
-                local: false,
-                trusted: true,
-                candidate: false,
-                reach: reach,
-                group: reach.online ? .direct : .offline,
-                link: 0,
-                platform: .macos,
-                version: nil,
-                lastDialError: nil,
-                addrs: [],
-                through: nil,
-                relayOnly: false,
-                pairingOpen: false,
-                signedIn: nil,
-                current: true,
-                providers: [])
+            .fixture(desk.bytes, "desk", reach: reach)
         }
         let hosts = HostsStore()
         hosts.show([view(.offline(.plain))])

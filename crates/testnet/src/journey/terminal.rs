@@ -190,7 +190,10 @@ impl TerminalJourney {
         std::fs::create_dir_all(&output).map_err(|error| error.to_string())?;
         let (lock, scratch) = free_scratch()?;
         let _ = std::fs::remove_dir_all(&scratch);
-        std::fs::create_dir_all(&scratch).map_err(|error| error.to_string())?;
+        // The devices window lists the machines in the SSH config at home:
+        // whoever runs a story has their own.
+        let home = scratch.join("home");
+        std::fs::create_dir_all(&home).map_err(|error| error.to_string())?;
         let binaries = Binaries::for_driver()?;
         let testnet = std::env::current_exe().map_err(|error| error.to_string())?;
         let mut command = Command::new(&testnet);
@@ -205,6 +208,7 @@ impl TerminalJourney {
             .env_remove("AMUX_LOG")
             .env_remove("AMUX_CONFIG")
             .env_remove("NO_COLOR")
+            .env("HOME", &home)
             .env("TMPDIR", &scratch)
             .env("TMP", &scratch)
             .env("TEMP", &scratch)

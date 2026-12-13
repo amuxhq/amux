@@ -47,6 +47,8 @@ const TEXT: &[(&str, Text)] = &[
     // Hosts.
     ("Host.name", Text::Alias("host")),
     ("PairingIdentity.name", Text::Alias("host")),
+    ("PairPeer.name", Text::Alias("host")),
+    ("WaitingAsk.name", Text::Alias("host")),
     ("Candidate.name", Text::Alias("host")),
     ("TrustEntry.name", Text::Alias("host")),
     ("host", Text::Alias("host")),
@@ -117,11 +119,6 @@ const TEXT: &[(&str, Text)] = &[
     ("observed", Text::Kept),
     ("public_addr", Text::Kept),
     ("observed_addr", Text::Kept),
-    // A pairing's secret: the conversation it opens is replayed, and its
-    // randomness is in the record already.
-    ("pin", Text::Kept),
-    ("demo_pin", Text::Kept),
-    ("WindowMethod.Demo", Text::Kept),
     // Versions and settings, which are ours, not the person's.
     ("version", Text::Kept),
     ("provider_version", Text::Kept),
@@ -151,12 +148,11 @@ const BYTES_KEPT: &[&str] = &[
     "dst",
     "pubkey",
     "token",
-    "qr_secret",
-    // The pairing exchange's own values: the core checks each against
-    // what it derived from the recorded randomness.
-    "spake2_message",
-    "key_confirmation",
-    "sealed_identity",
+    // An ask's own values: the core checks the one against the other. The
+    // secret of a code is blanked with its proofs, since one kept in a file
+    // goes on working after the report was written.
+    "commitment",
+    "nonce",
 ];
 
 /// How the string in `field` of `holder` (a message's or a type's short
@@ -389,7 +385,7 @@ mod tests {
             "\0".repeat(12)
         );
         assert_eq!(
-            aliases.text("Error", "message", "PAIRING_LOCKED"),
+            aliases.text("Error", "message", "ALREADY_PAIRED"),
             "\0".repeat(14),
             "a refusal is told apart by its typed reason, never its words"
         );

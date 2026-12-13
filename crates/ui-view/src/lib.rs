@@ -14,11 +14,13 @@ uniffi::setup_scaffolding!("amux_ui_view");
 
 pub mod terminal;
 
+mod adding;
 mod ask;
 mod ask_draft;
 mod changed_words;
 mod code;
 mod composer;
+mod devices;
 mod feed;
 mod file_link;
 mod file_page;
@@ -30,6 +32,7 @@ mod markdown;
 mod onboarding;
 mod overview;
 mod page_file;
+mod pairing;
 mod preview;
 mod repository;
 mod review_page;
@@ -43,6 +46,7 @@ mod subagents;
 mod text;
 mod usage;
 
+pub use adding::{AddEnd, AddStepState, Adding, ssh_offers, ssh_words};
 pub use ask::{
     Answer, AskBody, AskCard, CardState, Choice, ChoiceOutcome, OptionView, QuestionResponse,
     QuestionView, Scope, answer_input, ask_card, question_answer, reply_answer,
@@ -65,6 +69,10 @@ pub use composer::{
     draft_inks, draft_runs, pastes_as_attachment, prompts_underway, queue_rows, quote_block,
     quoted, refused_prompts, sign_in, untaken, untaken_by, untaken_file,
 };
+pub use devices::{
+    Device, DeviceLine, DevicePlace, FREE_PLAN_AWAY, day_words, device_words, devices,
+    unpair_others,
+};
 pub use feed::{
     Feed, FeedCache, FeedChanges, FoldState, Splice, TurnToggle, earlier_work_id, feed,
     feed_changes, feed_with, settle_fold, toggle_turn, turn_line_id,
@@ -73,9 +81,9 @@ pub use file_link::{FileLink, file_path};
 pub use file_page::{FileBody, FilePage, file_page};
 pub use fleet::{
     ChildStanding, ExitCause, FamilyChild, FamilyHeader, FleetCard, FleetFilter, FleetOnly,
-    FleetRow, FleetSection, FleetView, HostGroup, LastStep, Offline, Reach, RowState, SecondLine,
-    SectionKind, SessionLine, SettleTurn, SettleWarning, devices, family_header, fleet_card,
-    fleet_view, host_group, matches, reach, session_line, settle_warning,
+    FleetRow, FleetSection, FleetView, LastStep, Offline, Reach, RowState, SecondLine, SectionKind,
+    SessionLine, SettleTurn, SettleWarning, family_header, fleet_card, fleet_view, matches, reach,
+    session_line, settle_warning,
 };
 pub use form::{
     FieldProblem, FormField, FormFieldKind, FormProblem, FormValue, form_answer, form_fields,
@@ -97,6 +105,7 @@ pub use overview::{
     overview,
 };
 pub use page_file::{opens_as_page, page_mime, page_path, page_url};
+pub use pairing::{Others, PairEnd, pairing_digits};
 pub use preview::{
     PreviewTarget, TypedAddress, preview_link, preview_target, preview_workspaces, shown_address,
     typed_address,

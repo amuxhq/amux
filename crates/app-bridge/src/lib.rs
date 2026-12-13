@@ -31,17 +31,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
 pub use app_embedded::{EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
-use app_embedded::{PairRequest, Phone, ProfileView, UsageEvent};
+use app_embedded::{Phone, ProfileView, UsageEvent};
 use app_runtime::{AppRuntime, Chat, Wake};
 use app_values::{
-    AccountReply, AccountRequest, ActAnswer, ActResult, AgentAct, AppUpdate, AttachConfig,
-    BridgeError, ChatDelta, ChatMoved, Draft, FleetDelta, FleetMoved, Found, InstallOptions,
-    Installed, Lifecycle, MachineSettings, NewAgent, OnboardingAnswer, OnboardingMoved,
-    OnboardingState, PairingMoved, PairingStatusView, PairingWindowView, PurchaseSource,
-    ReviewChange, ReviewChoice, ReviewOutcome, SettingsChange, SignInAnswer, SignInCodeView,
-    SignInOfferOutcome, SignInOfferView, SignInOffersMoved, Stepped, TerminalCaptureOf,
-    TerminalCopyOf, TerminalCursorRoom, TerminalHistoryLine, TerminalKeyPress, TerminalOutcome,
-    TerminalPoint, TerminalRowKey, TerminalSelection, UpdateCheck,
+    AccountReply, AccountRequest, ActAnswer, ActResult, AddMachine, AddProgress, AddingMoved,
+    AgentAct, AppUpdate, AskAnswer, AttachConfig, BridgeError, ChatDelta, ChatMoved, Draft,
+    FleetDelta, FleetMoved, Found, InstallOptions, Installed, InviteMoved, InviteProgress,
+    Lifecycle, MachineSettings, NewAgent, OnboardingAnswer, OnboardingMoved, OnboardingState,
+    PairProgress, PairTarget, PairingMoved, PurchaseSource, ReviewChange, ReviewChoice,
+    ReviewOutcome, Roster, SettingsChange, SignInAnswer, SignInCodeView, SignInOfferOutcome,
+    SignInOfferView, SignInOffersMoved, SshMachines, Stepped, TerminalCaptureOf, TerminalCopyOf,
+    TerminalCursorRoom, TerminalHistoryLine, TerminalKeyPress, TerminalOutcome, TerminalPoint,
+    TerminalRowKey, TerminalSelection, UpdateCheck, WaitingAsk,
 };
 pub use client::Surface;
 use node::SourcePolicy;
@@ -62,7 +63,7 @@ struct ActiveSignIn {
 
 struct RuntimeInner {
     shared: Arc<Shared>,
-    watch: Option<tokio::task::JoinHandle<()>>,
+    watches: Vec<tokio::task::JoinHandle<()>>,
     sign_in: Arc<Mutex<Option<ActiveSignIn>>>,
 }
 
@@ -108,16 +109,28 @@ struct ProfileInner {
     app: Arc<AppRuntime>,
     offers: tokio::task::JoinHandle<()>,
     onboarding: Mutex<Option<tokio::task::JoinHandle<()>>>,
-    pairing: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// The asks this app made, the codes it shows and the machines it adds,
+    /// by ticket. Ending one withdraws the ask, puts the code away, or stops
+    /// after the step under way.
+    pairings: Mutex<HashMap<u64, tokio::task::JoinHandle<()>>>,
+    /// Where what ssh asks of the machine added last is answered.
+    ssh_replies: Mutex<Option<tokio::sync::mpsc::UnboundedSender<String>>>,
 }
 
 impl Drop for ProfileInner {
     fn drop(&mut self) {
         self.offers.abort();
-        for watch in [&self.onboarding, &self.pairing] {
-            if let Some(watch) = watch.lock().unwrap_or_else(|p| p.into_inner()).take() {
-                watch.abort();
-            }
+        let onboarding = self
+            .onboarding
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        let pairings = self.pairings.get_mut().unwrap_or_else(|p| p.into_inner());
+        for task in onboarding
+            .into_iter()
+            .chain(pairings.drain().map(|(_, task)| task))
+        {
+            task.abort();
         }
     }
 }
@@ -218,8 +231,13 @@ struct Waiting {
     offers: std::collections::BTreeMap<u64, Vec<SignInOfferView>>,
     /// Each followed profile's setting up, by fleet, when it moved.
     onboarding: std::collections::BTreeMap<u64, OnboardingState>,
-    /// Each open pairing window's status, by fleet, when it moved.
-    pairing: std::collections::BTreeMap<u64, PairingStatusView>,
+    /// The devices asking to pair with any profile, when they moved.
+    asks: Option<Vec<WaitingAsk>>,
+    /// Each ask this app made and each code it shows, by ticket, when it
+    /// moved.
+    pairing: std::collections::BTreeMap<u64, PairProgress>,
+    invites: std::collections::BTreeMap<u64, InviteProgress>,
+    adding: std::collections::BTreeMap<u64, AddProgress>,
     /// The browser approval code emitted by an in-flight device sign-in.
     sign_in_code: Option<SignInCodeView>,
     answers: Vec<ActAnswer>,
@@ -264,7 +282,18 @@ impl Outbox {
             pairing: waiting
                 .pairing
                 .into_iter()
-                .map(|(fleet, status)| PairingMoved { fleet, status })
+                .map(|(ticket, progress)| PairingMoved { ticket, progress })
+                .collect(),
+            asks: waiting.asks,
+            invites: waiting
+                .invites
+                .into_iter()
+                .map(|(ticket, progress)| InviteMoved { ticket, progress })
+                .collect(),
+            adding: waiting
+                .adding
+                .into_iter()
+                .map(|(ticket, progress)| AddingMoved { ticket, progress })
                 .collect(),
             sign_in_code: waiting.sign_in_code,
             ..Stepped::default()
@@ -305,9 +334,21 @@ impl Outbox {
         });
     }
 
-    fn post_pairing(&self, fleet: u64, status: PairingStatusView) {
+    fn post_pairing(&self, ticket: u64, progress: PairProgress) {
         self.post(|waiting| {
-            waiting.pairing.insert(fleet, status);
+            waiting.pairing.insert(ticket, progress);
+        });
+    }
+
+    fn post_invite(&self, ticket: u64, progress: InviteProgress) {
+        self.post(|waiting| {
+            waiting.invites.insert(ticket, progress);
+        });
+    }
+
+    fn post_adding(&self, ticket: u64, progress: AddProgress) {
+        self.post(|waiting| {
+            waiting.adding.insert(ticket, progress);
         });
     }
 
@@ -744,6 +785,16 @@ where
     }
 }
 
+/// Why a pairing call came to nothing.
+fn pair_end(error: &client::RpcError) -> ui_view::PairEnd {
+    match error.pairing() {
+        Some(error) => ui_view::PairEnd::of(&error),
+        None => ui_view::PairEnd::Failed {
+            words: error.to_string(),
+        },
+    }
+}
+
 fn serve(phone: Phone, installation: client::Installation) -> Result<AmuxRuntime, String> {
     #[cfg(unix)]
     let stop_latch = StopLatch::new()?;
@@ -785,6 +836,17 @@ fn serve(phone: Phone, installation: client::Installation) -> Result<AmuxRuntime
             }
         }
     });
+    let (asking, posting) = (installation.clone(), outbox.clone());
+    let asks = phone.handle().spawn(async move {
+        follow(
+            || asking.subscribe_asks(),
+            |asks: Vec<wire::WaitingAsk>| {
+                let asks = asks.into_iter().map(WaitingAsk::from).collect();
+                posting.post(|waiting| waiting.asks = Some(asks));
+            },
+        )
+        .await;
+    });
     Ok(AmuxRuntime {
         inner: RwLock::new(Some(RuntimeInner {
             shared: Arc::new(Shared {
@@ -792,7 +854,7 @@ fn serve(phone: Phone, installation: client::Installation) -> Result<AmuxRuntime
                 installation,
                 outbox,
             }),
-            watch: Some(watch),
+            watches: vec![watch, asks],
             sign_in: Arc::new(Mutex::new(None)),
         })),
         #[cfg(unix)]
@@ -868,7 +930,8 @@ fn open_profile_inner(inner: &RuntimeInner, profile: ProfileId) -> Result<AmuxPr
             app,
             offers,
             onboarding: Mutex::new(None),
-            pairing: Mutex::new(None),
+            pairings: Mutex::new(HashMap::new()),
+            ssh_replies: Mutex::new(None),
         })),
     })
 }
@@ -1081,7 +1144,7 @@ impl AmuxRuntime {
                 let _ = active.task.await;
             });
         }
-        if let Some(watch) = inner.watch.take() {
+        for watch in inner.watches.drain(..) {
             watch.abort();
             let _ = inner.shared.phone.wait(async move {
                 let _ = watch.await;
@@ -1390,12 +1453,24 @@ impl AmuxRuntime {
         })
     }
 
-    pub fn offer_pairing(&self, profile: String) -> u64 {
-        self.profile_act(&profile, |embedded, profile| async move {
-            if !cfg!(feature = "debug-tools") {
-                return ActResult::Err("only a driving build offers pairing".into());
+    /// Answers the ask `token` names in `profile`, on either side of it. A
+    /// yes is answered once the two are paired, or are not going to be.
+    pub fn answer_ask(&self, profile: String, token: ByteKey, answer: AskAnswer) -> u64 {
+        let Some(id) = profile_id(Some(&profile)) else {
+            return self
+                .start_act(async { ActResult::Err("the profile is not a profile id".into()) });
+        };
+        let Some(installation) = self.with_inner(|inner| inner.shared.installation.clone()) else {
+            return 0;
+        };
+        self.start_act(async move {
+            match installation
+                .answer_ask(id.as_bytes(), token.0, answer.into())
+                .await
+            {
+                Ok(()) => ActResult::Unit,
+                Err(error) => ActResult::PairEnded(pair_end(&error)),
             }
-            map_result(embedded.offer_pairing(profile).await, ActResult::Text)
         })
     }
 
@@ -1484,6 +1559,35 @@ impl AmuxProfile {
     fn with_inner<T>(&self, f: impl FnOnce(&ProfileInner) -> T) -> Option<T> {
         let guard = self.inner.read().unwrap_or_else(|p| p.into_inner());
         guard.as_ref().map(f)
+    }
+
+    /// Runs an ask or a code on show until it ends or `stop_pairing` ends
+    /// it, under the ticket answered.
+    fn hold_pairing<Held>(&self, hold: impl FnOnce(client::Admin, Arc<Outbox>, u64) -> Held) -> u64
+    where
+        Held: Future<Output = ()> + Send + 'static,
+    {
+        self.with_inner(|inner| {
+            let outbox = inner.shared.outbox.clone();
+            let ticket = outbox.tickets.fetch_add(1, Ordering::SeqCst) + 1;
+            let held = hold(inner.app.client().admin(), outbox, ticket);
+            let mut pairings = inner.pairings.lock().unwrap_or_else(|p| p.into_inner());
+            pairings.retain(|_, task| !task.is_finished());
+            pairings.insert(ticket, inner.shared.handle().spawn(held));
+            ticket
+        })
+        .unwrap_or(0)
+    }
+
+    /// An act on the profile's administration.
+    fn admin_act<F: Future<Output = ActResult> + Send + 'static>(
+        &self,
+        act: impl FnOnce(client::Admin) -> F,
+    ) -> u64 {
+        match self.with_inner(|inner| inner.app.client().admin()) {
+            Some(admin) => self.start_act(act(admin)),
+            None => 0,
+        }
     }
 
     fn start_act<F>(&self, act: F) -> u64
@@ -1646,47 +1750,149 @@ impl AmuxProfile {
         })
     }
 
-    pub fn begin_pair(&self, request: PairRequest) -> u64 {
-        let Some((embedded, id)) =
-            self.with_inner(|inner| (inner.shared.embedded().cloned(), inner.profile))
-        else {
-            return 0;
+    /// Asks a device to pair. Where it stands comes back from later steps
+    /// under the ticket answered, until it paired or ended; `stop_pairing`
+    /// withdraws it.
+    pub fn pair(&self, target: PairTarget) -> u64 {
+        use futures_util::StreamExt as _;
+        use wire::ask_to_pair_request::Of;
+        let of = match target {
+            PairTarget::Device(host) => Of::HostId(host.0),
+            PairTarget::Link(link) => Of::Link(link),
         };
-        let Some(embedded) = embedded else {
-            return self.start_act(async { ActResult::Err(ATTACHED.into()) });
-        };
-        self.start_act(async move {
+        self.hold_pairing(move |admin, outbox, ticket| async move {
+            outbox.post_pairing(ticket, PairProgress::Connecting);
+            let end = match admin.ask_to_pair(of).await {
+                Ok(mut news) => loop {
+                    match news.next().await {
+                        Some(Ok(news)) => {
+                            let progress = PairProgress::from(news);
+                            let done = matches!(progress, PairProgress::Paired(_));
+                            outbox.post_pairing(ticket, progress);
+                            if done {
+                                return;
+                            }
+                        }
+                        Some(Err(error)) => break pair_end(&error),
+                        None => break ui_view::PairEnd::Withdrawn,
+                    }
+                },
+                Err(error) => pair_end(&error),
+            };
+            outbox.post_pairing(ticket, PairProgress::Ended(end));
+        })
+    }
+
+    /// Shows a code to pair by: its link comes back from a later step under
+    /// the ticket answered, then who scanned it and who paired by it. A
+    /// daemon that goes away takes its code with it, so another is asked
+    /// for when it is back; `stop_pairing` puts it away. With `introduce`,
+    /// whoever pairs by it is paired with the others it offers too.
+    pub fn show_code(&self, introduce: bool) -> u64 {
+        use futures_util::StreamExt as _;
+        self.hold_pairing(move |admin, outbox, ticket| async move {
+            let mut pause = RESUBSCRIBE_FIRST;
+            loop {
+                let request = wire::InviteRequest {
+                    introduce,
+                    ..wire::InviteRequest::default()
+                };
+                if let Ok(mut news) = admin.invite(request).await {
+                    while let Some(Ok(news)) = news.next().await {
+                        pause = RESUBSCRIBE_FIRST;
+                        let progress = InviteProgress::from(news);
+                        let done = matches!(progress, InviteProgress::Paired(_));
+                        outbox.post_invite(ticket, progress);
+                        if done {
+                            return;
+                        }
+                    }
+                }
+                tokio::time::sleep(pause).await;
+                pause = (pause * 2).min(RESUBSCRIBE_MOST);
+            }
+        })
+    }
+
+    /// The machines SSH reaches from here that are not paired.
+    pub fn ssh_machines(&self) -> u64 {
+        self.admin_act(|admin| async move {
             map_result(
-                embedded.begin_pair(id, &request).await,
-                ActResult::PendingPair,
+                admin.list_ssh_machines().await.map(|listed| SshMachines {
+                    machines: listed.machines.into_iter().map(Into::into).collect(),
+                    others: listed.others,
+                }),
+                ActResult::SshMachines,
             )
         })
     }
 
-    pub fn confirm_pair(&self, token: ByteKey) -> u64 {
-        let Some((embedded, id)) =
-            self.with_inner(|inner| (inner.shared.embedded().cloned(), inner.profile))
-        else {
-            return 0;
+    /// Adds a machine over SSH. Where it stands comes back from later steps
+    /// under the ticket answered; `answer_ssh` answers what ssh asks, and
+    /// `stop_pairing` stops it after the step under way.
+    pub fn add_over_ssh(&self, machine: AddMachine) -> u64 {
+        use futures_util::StreamExt as _;
+        use wire::add_over_ssh_response::News;
+        let (replies, replied) = tokio::sync::mpsc::unbounded_channel();
+        let shown = if machine.name.is_empty() {
+            machine.target.clone()
+        } else {
+            machine.name.clone()
         };
-        let Some(embedded) = embedded else {
-            return self.start_act(async { ActResult::Err(ATTACHED.into()) });
+        let mut adding = ui_view::Adding::new(shown, machine.user, machine.account.clone());
+        let machine = wire::AddMachine {
+            target: machine.target,
+            name: machine.name,
+            introduce: machine.introduce,
+            sign_in: machine.account.is_some(),
+            start_at_boot: machine.start_at_boot,
+            agent_socket: std::env::var("SSH_AUTH_SOCK").ok(),
         };
-        self.start_act(
-            async move { unit_result(embedded.confirm_pair(id, &token).await.map(drop)) },
-        )
+        self.with_inner(|inner| {
+            *inner.ssh_replies.lock().unwrap_or_else(|p| p.into_inner()) = Some(replies);
+        });
+        self.hold_pairing(move |admin, outbox, ticket| async move {
+            outbox.post_adding(ticket, AddProgress::from(&adding));
+            let mut hear = |news| {
+                adding.hear(news);
+                outbox.post_adding(ticket, AddProgress::from(&adding));
+            };
+            let failed = |error: client::RpcError| {
+                News::Failed(wire::AddFailed {
+                    message: error.to_string(),
+                    ..Default::default()
+                })
+            };
+            match admin.add_over_ssh(machine, replied).await {
+                Ok(mut news) => {
+                    while let Some(said) = news.next().await {
+                        hear(said.unwrap_or_else(failed));
+                    }
+                }
+                Err(error) => hear(failed(error)),
+            }
+        })
     }
 
-    pub fn abandon_pair(&self, token: ByteKey) -> u64 {
-        let Some((embedded, id)) =
-            self.with_inner(|inner| (inner.shared.embedded().cloned(), inner.profile))
-        else {
-            return 0;
-        };
-        let Some(embedded) = embedded else {
-            return self.start_act(async { ActResult::Err(ATTACHED.into()) });
-        };
-        self.start_act(async move { unit_result(embedded.abandon_pair(id, &token).await) })
+    /// Answers what ssh asks of the machine being added.
+    pub fn answer_ssh(&self, reply: String) {
+        self.with_inner(|inner| {
+            let replies = inner.ssh_replies.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(replies) = &*replies {
+                let _ = replies.send(reply);
+            }
+        });
+    }
+
+    /// Withdraws the ask, puts away the code, or stops adding the machine
+    /// `ticket` names.
+    pub fn stop_pairing(&self, ticket: u64) {
+        self.with_inner(|inner| {
+            let mut pairings = inner.pairings.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(task) = pairings.remove(&ticket) {
+                task.abort();
+            }
+        });
     }
 
     pub fn offer_sign_in(&self, host_id: ByteKey) -> u64 {
@@ -1737,81 +1943,38 @@ impl AmuxProfile {
         })
     }
 
-    pub fn open_pairing(&self, ttl_seconds: u64) -> u64 {
-        let Some(admin) = self.with_inner(|inner| {
-            let admin = inner.app.client().admin();
-            let mut watch = inner.pairing.lock().unwrap_or_else(|p| p.into_inner());
-            if watch.is_none() {
-                let (watching, outbox, fleet) =
-                    (admin.clone(), inner.shared.outbox.clone(), inner.fleet);
-                *watch = Some(inner.shared.handle().spawn(async move {
-                    follow(
-                        || watching.subscribe_pairing(),
-                        |status: wire::PairingStatus| {
-                            outbox.post_pairing(fleet, PairingStatusView::from(&status));
-                        },
-                    )
-                    .await;
-                }));
-            }
-            admin
-        }) else {
-            return 0;
-        };
-        self.start_act(async move {
-            let _ = admin.cancel_pairing().await;
-            map_result(
-                admin
-                    .start_pairing(wire::StartPairingRequest {
-                        method: Some(wire::start_pairing_request::Method::PinOrQr(wire::Empty {})),
-                        ttl_seconds: (ttl_seconds > 0).then_some(ttl_seconds),
-                    })
-                    .await
-                    .map(|window| PairingWindowView::from(&window)),
-                ActResult::PairingWindow,
-            )
+    // The devices. Each call is the profile's own administration, which the
+    // daemon serves the same whether this app hosts it or attached to one.
+
+    /// Unpairs a device here, and with `others_too` has this device's
+    /// others unpair it as well, each when it is next connected.
+    pub fn unpair(&self, host_id: ByteKey, others_too: bool) -> u64 {
+        self.admin_act(move |admin| async move {
+            unit_result(admin.unpair(host_id.0, others_too).await.map(drop))
         })
     }
 
-    pub fn close_pairing(&self) -> u64 {
-        let Some(admin) = self.with_inner(|inner| {
-            if let Some(watch) = inner
-                .pairing
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .take()
-            {
-                watch.abort();
-            }
-            inner.app.client().admin()
-        }) else {
-            return 0;
-        };
-        self.start_act(async move { unit_result(admin.cancel_pairing().await) })
+    /// Keeps a device nobody paired out of what is offered, or offers it
+    /// again.
+    pub fn set_ignored(&self, host_id: ByteKey, ignored: bool) -> u64 {
+        self.admin_act(move |admin| async move {
+            unit_result(admin.set_ignored(host_id.0, ignored).await)
+        })
     }
 
-    pub fn unpair(&self, host_id: ByteKey) -> u64 {
-        let Some((embedded, id)) =
-            self.with_inner(|inner| (inner.shared.embedded().cloned(), inner.profile))
-        else {
-            return 0;
-        };
-        let Some(embedded) = embedded else {
-            return self.start_act(async { ActResult::Err(ATTACHED.into()) });
-        };
-        self.start_act(async move { unit_result(embedded.unpair(id, &host_id).await) })
+    /// The person looked at the device list: nothing on it is new now.
+    pub fn devices_seen(&self) -> u64 {
+        self.admin_act(|admin| async move { unit_result(admin.devices_seen().await) })
     }
 
     pub fn roster(&self) -> u64 {
-        let Some((embedded, id)) =
-            self.with_inner(|inner| (inner.shared.embedded().cloned(), inner.profile))
-        else {
-            return 0;
-        };
-        let Some(embedded) = embedded else {
-            return self.start_act(async { ActResult::Err(ATTACHED.into()) });
-        };
-        self.start_act(async move { map_result(embedded.roster(id), ActResult::Roster) })
+        self.admin_act(|admin| async move {
+            let roster = async {
+                let identity = admin.get_device_identity().await?;
+                Ok::<_, client::RpcError>(Roster::new(&identity, admin.list_peers().await?))
+            };
+            map_result(roster.await, ActResult::Roster)
+        })
     }
 
     /// Starts an agent and answers the key it is made under: its chat opens

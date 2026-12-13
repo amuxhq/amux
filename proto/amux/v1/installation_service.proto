@@ -2,11 +2,13 @@ syntax = "proto3";
 
 package amux.v1;
 
+import "amux/v1/pairing_service.proto";
 import "amux/v1/records.proto";
 
-// The installation's front door: the installation itself and its profiles.
-// Each profile's own account connection, pairing and peers are
-// ProfileAdminService, on that profile's socket.
+// The installation's front door: the installation itself, its profiles, and
+// the asks to pair that wait in any of them. Each profile's own account
+// connection, pairing and peers are ProfileAdminService, on that profile's
+// socket.
 
 // Local Unix socket and in-process only. Calls are not retried by any
 // client; a mutation that loses its reply is re-run by the person.
@@ -31,6 +33,13 @@ service InstallationService {
   // sign-in.
   rpc SignIn(SignInRequest) returns (stream SignInResponse);
   rpc AnswerSignIn(AnswerSignInRequest) returns (AnswerSignInResponse);
+  // The asks to pair waiting for this machine's person, whichever profile
+  // they came to, now and on every change. Every client gets every ask.
+  rpc SubscribeAsks(SubscribeAsksRequest) returns (stream SubscribeAsksResponse);
+  // Answers an ask, on either side of it. The first answer counts, and the
+  // ask then leaves every client. A yes returns once the two are paired, or
+  // fails with a PairingError saying why they are not.
+  rpc AnswerAsk(AnswerAskRequest) returns (AnswerAskResponse);
   // The installation's everyday settings, as the config file resolves them.
   rpc GetSettings(GetSettingsRequest) returns (GetSettingsResponse);
   // Changes the named settings in the config file and applies each at once.
@@ -52,6 +61,51 @@ message GetInstallationResponse {
 message ShutdownRequest {}
 
 message ShutdownResponse {}
+
+message SubscribeAsksRequest {}
+
+message SubscribeAsksResponse {
+  // One at most from each profile.
+  repeated WaitingAsk asks = 1;
+}
+
+// A device asking to pair with one of this machine's profiles.
+message WaitingAsk {
+  bytes profile_id = 1;
+  // What AnswerAsk answers.
+  bytes token = 2;
+  PairPeer peer = 3;
+  // Both screens show it, as six digits.
+  uint32 number = 4;
+  // Somebody here said yes, and the other side has not yet.
+  bool answered = 5;
+  // When it ends by itself, in Unix time.
+  uint64 until_ms = 6;
+  // What PairYes.introduce would do.
+  PairOthers others = 7;
+}
+
+message AnswerAskRequest {
+  bytes profile_id = 1;
+  // WaitingAsk.token or PairCompare.token.
+  bytes token = 2;
+  oneof answer {
+    PairYes pair = 3;
+    PairNo no = 4;
+  }
+}
+
+message PairYes {
+  // Pairs the device with the others that were offered too.
+  bool introduce = 1;
+}
+
+message PairNo {
+  // Ask no more: the device is ignored, as SetIgnored would.
+  bool ignore = 1;
+}
+
+message AnswerAskResponse {}
 
 message GetSettingsRequest {}
 

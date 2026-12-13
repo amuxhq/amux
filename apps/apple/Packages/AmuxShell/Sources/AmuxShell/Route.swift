@@ -105,22 +105,14 @@ public enum BrowserOpening: Hashable, Sendable {
 
 /// Pairing with one machine, raised as a sheet over whichever tab asked.
 public enum Pairing: Hashable, Sendable, Identifiable {
-    /// Typing the six-digit code one machine printed. It carries that machine,
-    /// because a code proves possession of one machine's offer and is
-    /// authenticated against it alone. There is no pairing by code without
-    /// one: a machine this phone has not found is paired by scanning its code.
-    case code(HostId)
-    /// A pairing invitation that arrived as a link, waiting to be confirmed or
-    /// abandoned. Arriving pairs with nobody.
+    /// Asking one device on the list.
+    case device(HostId)
+    /// A pairing invitation that arrived as a link, waiting for the person to
+    /// say yes. Arriving pairs with nobody.
     case link(PairingInvitation)
 
     public var id: Self { self }
 
     /// What the sheet is called where a screen is named by a word.
-    public var name: String {
-        switch self {
-        case .code: "pin"
-        case .link: "pair-confirm"
-        }
-    }
+    public var name: String { "pair" }
 }

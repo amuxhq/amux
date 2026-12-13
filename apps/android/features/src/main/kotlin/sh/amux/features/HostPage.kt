@@ -7,8 +7,10 @@ import sh.amux.wire.ByteKey
 import sh.amux.design.ThumbTarget
 import androidx.compose.foundation.layout.heightIn
 import sh.amux.design.IconSize
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -39,15 +43,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.uiview.HostGroup
 import sh.amux.appvalues.HostView
-import sh.amux.uiview.Offline
-import sh.amux.uiview.Reach
-import sh.amux.words.Elapsed
+import sh.amux.uiview.DeviceLine
+import sh.amux.uiview.DevicePlace
+import sh.amux.words.DeviceWords
+import sh.amux.words.OthersWords
+import sh.amux.words.PlaceNames
+import sh.amux.words.driverName
+import sh.amux.words.label
+import sh.amux.words.online
+import sh.amux.words.unpaired
 
 /** Semantic test tags for [HostPage]. */
 object HostPageTags {
@@ -57,7 +69,7 @@ object HostPageTags {
     const val REACH: String = "host.reach"
     const val MEANING: String = "host.meaning"
     const val STATUS_SECTION: String = "host.status"
-    const val FACT_REACH: String = "host.fact.reach"
+    const val FACT_PAIRED: String = "host.fact.paired"
     const val FACT_LAST_SEEN: String = "host.fact.last-seen"
     const val FACT_PLATFORM: String = "host.fact.platform"
     const val FACT_VERSION: String = "host.fact.version"
@@ -69,11 +81,16 @@ object HostPageTags {
     const val COPIED_BADGE: String = "host.copied"
     const val SUBSCRIBE: String = "host.subscribe"
     const val OFFER_SIGN_IN: String = "host.offer-sign-in"
+    const val PAIR: String = "host.pair"
+    const val IGNORE: String = "host.ignore"
+    const val RESTORE: String = "host.restore"
     const val PAIR_AGAIN: String = "host.pair-again"
     const val REVOKE: String = "host.revoke"
     const val REVOKE_DIALOG: String = "host.revoke.dialog"
+    const val REVOKE_OTHERS: String = "host.revoke.others"
     const val REVOKE_CONFIRM: String = "host.revoke.confirm"
     const val REVOKE_CANCEL: String = "host.revoke.cancel"
+    const val REVOKE_FAILED: String = "host.revoke.failed"
 
     fun providerRow(id: String): String = "host.provider.$id"
     fun addressRow(index: Int): String = "host.address.$index"
@@ -84,8 +101,8 @@ object HostPageTags {
 data class HostPageState(
     val host: HostView? = null,
     val fingerprint: String? = null,
-    val foundButUnreachable: Boolean = false,
-    val wentOfflineAtMs: Long? = null,
+    /** Why unpairing it did not work, until the person has read it. */
+    val unpairFailure: String? = null,
     val nowMs: Long = 0L,
     val canOfferSignIn: Boolean = false,
     val offeringSignIn: Boolean = false,
@@ -95,8 +112,12 @@ data class HostPageState(
 /** Pure actions emitted by [HostPage]. */
 sealed interface HostPageAction {
     data object Back : HostPageAction
-    data class PairAgain(val hostId: ByteKey) : HostPageAction
-    data class Revoke(val hostId: ByteKey) : HostPageAction
+    /** Pair with it: for the first time, or again with one that no longer trusts this phone. */
+    data class Pair(val hostId: ByteKey) : HostPageAction
+    /** Keep a device nobody paired out of what is offered, or offer it again. */
+    data class Ignore(val hostId: ByteKey, val ignored: Boolean) : HostPageAction
+    data class Revoke(val hostId: ByteKey, val othersToo: Boolean = false) : HostPageAction
+    data object DismissFailure : HostPageAction
     data object Subscribe : HostPageAction
     data class OfferSignIn(val hostId: ByteKey) : HostPageAction
     data class CopyAddress(val address: String) : HostPageAction
@@ -104,9 +125,12 @@ sealed interface HostPageAction {
 }
 
 /**
- * Full-screen detail page for one paired computer: reach status, platform,
- * version, providers, copyable addresses and identity fingerprint, sign-in
- * offer, Pair Again, and Revoke with confirmation dialog.
+ * One device, opened from its row: how this phone stands with it, and what
+ * there is to do about that.
+ *
+ * A paired one says when it was paired and last seen, what it runs, and its
+ * addresses and key to copy, and can be unpaired: the last row, which asks
+ * first. One nobody paired says why to pair it, with Ignore in plain sight.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,12 +138,11 @@ fun HostPage(
     state: HostPageState,
     onAction: (HostPageAction) -> Unit,
     modifier: Modifier = Modifier,
-    clock: ElapsedClock = ElapsedClock { state.nowMs },
 ) {
     val colors = AmuxTheme.colors
     val isLargeText = LocalDensity.current.fontScale >= 1.3f
     val host = state.host
-    val reachLine = host?.let { hostReachLine(it, state, clock) }
+    val offered = host != null && host.unpaired
     var confirmingRevoke by remember { mutableStateOf(false) }
     var copiedKey by remember { mutableStateOf<String?>(null) }
     val scroll = rememberScrollState()
@@ -132,9 +155,14 @@ fun HostPage(
             contentColor = colors.ink,
             topBar = {
                 AmuxTopBar(
-                    title = host?.name ?: stringResource(R.string.host_page_title_fallback),
-                    subtitle = reachLine,
-                    subtitleModifier = Modifier.testTag(HostPageTags.REACH),
+                    title = when {
+                        offered -> ""
+                        else -> host?.name ?: stringResource(R.string.host_page_title_fallback)
+                    },
+                    subtitle = host?.takeUnless { offered }?.let { DeviceWords.status(it, state.nowMs) },
+                    subtitleModifier = Modifier
+                        .semantics { host?.let { stateDescription = it.line.driverName } }
+                        .testTag(HostPageTags.REACH),
                     scrolled = scroll.canScrollBackward,
                     onNavigate = { onAction(HostPageAction.Back) },
                     navigationModifier = Modifier.testTag(HostPageTags.BACK),
@@ -155,6 +183,13 @@ fun HostPage(
                         modifier = Modifier.testTag(HostPageTags.GONE),
                     )
                 }
+            } else if (offered) {
+                OfferedDevice(
+                    host = host,
+                    nowMs = state.nowMs,
+                    onAction = onAction,
+                    modifier = Modifier.padding(innerPadding),
+                )
             } else {
                 Column(
                     modifier = Modifier
@@ -164,7 +199,7 @@ fun HostPage(
                         .padding(top = Space.m, bottom = Space.xxl),
                     verticalArrangement = Arrangement.spacedBy(Space.l),
                 ) {
-                    val meaning = hostReachMeaning(host, state)
+                    val meaning = DeviceWords.meaning(host)
                     if (meaning != null) {
                         Text(
                             text = meaning,
@@ -179,13 +214,13 @@ fun HostPage(
                     // The way back for a computer that unpaired this phone,
                     // and so the first thing offered; a healthy computer has
                     // nothing to pair again.
-                    if (host.reach == Reach.Offline(Offline.REVOKED)) {
+                    if (host.line == DeviceLine.Unpaired) {
                         val pairAgainSpoken = stringResource(R.string.host_page_pair_again_spoken, host.name)
                         AmuxActionButton(
                             label = stringResource(R.string.host_page_pair_again),
                             kind = ActionButtonKind.Primary,
                             fillWidth = true,
-                            onClick = { onAction(HostPageAction.PairAgain(host.hostId)) },
+                            onClick = { onAction(HostPageAction.Pair(host.hostId)) },
                             modifier = Modifier
                                 .padding(horizontal = Space.margin)
                                 .semantics { contentDescription = pairAgainSpoken }
@@ -193,7 +228,7 @@ fun HostPage(
                         )
                     }
 
-                    if (host.group == HostGroup.AWAY && state.accountPro != true) {
+                    if (host.line == DeviceLine.Away) {
                         val subscribeSpoken = stringResource(R.string.host_page_subscribe_spoken, host.name)
                         AmuxActionButton(
                             label = stringResource(R.string.host_page_subscribe),
@@ -219,6 +254,26 @@ fun HostPage(
                         fun rule() {
                             if (!first) AmuxInsetHairline(leadingInset = Space.l)
                             first = false
+                        }
+                        DeviceWords.paired(host, state.nowMs)?.let { paired ->
+                            rule()
+                            HostFactRow(
+                                label = stringResource(R.string.host_page_fact_paired),
+                                value = paired,
+                                monoValue = false,
+                                isLargeText = isLargeText,
+                                modifier = Modifier.testTag(HostPageTags.FACT_PAIRED),
+                            )
+                        }
+                        DeviceWords.lastSeen(host, state.nowMs)?.let { seen ->
+                            rule()
+                            HostFactRow(
+                                label = stringResource(R.string.host_page_fact_last_seen),
+                                value = seen,
+                                monoValue = false,
+                                isLargeText = isLargeText,
+                                modifier = Modifier.testTag(HostPageTags.FACT_LAST_SEEN),
+                            )
                         }
                         val platform = host.platform?.label
                         if (platform != null) {
@@ -263,8 +318,8 @@ fun HostPage(
                                 modifier = Modifier.testTag(HostPageTags.providerRow(offered.provider)),
                             )
                         }
-                        if (!host.isOnline &&
-                            host.reach != Reach.Offline(Offline.REVOKED) &&
+                        if (!host.online &&
+                            host.line != DeviceLine.Unpaired &&
                             !host.lastDialError.isNullOrEmpty()
                         ) {
                             rule()
@@ -338,20 +393,27 @@ fun HostPage(
 
                     // Last on the page, its words in the colour kept for what
                     // cannot be undone, and no slab of colour around them.
+                    // One that already unpaired this phone is taken off the
+                    // list with nothing to ask: nothing more is lost.
                     AmuxRowCard(modifier = Modifier.padding(horizontal = Space.margin)) {
-                        val revokeSpoken = stringResource(R.string.host_page_revoke_spoken, host.name)
+                        val gone = host.line == DeviceLine.Unpaired
+                        val revokeSpoken = stringResource(
+                            if (gone) R.string.host_page_remove_spoken else R.string.host_page_revoke_spoken, host.name,
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = ThumbTarget.MinSize)
-                                .clickable(role = Role.Button) { confirmingRevoke = true }
+                                .clickable(role = Role.Button) {
+                                    if (gone) onAction(HostPageAction.Revoke(host.hostId)) else confirmingRevoke = true
+                                }
                                 .semantics { contentDescription = revokeSpoken }
                                 .padding(horizontal = Space.l, vertical = Space.m)
                                 .testTag(HostPageTags.REVOKE),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = stringResource(R.string.host_page_revoke),
+                                text = stringResource(if (gone) R.string.host_page_remove else R.string.host_page_revoke),
                                 style = AmuxTheme.typography.body,
                                 color = colors.removed,
                             )
@@ -363,6 +425,7 @@ fun HostPage(
     }
 
     if (confirmingRevoke && host != null) {
+        var othersToo by remember { mutableStateOf(host.unpairOthers.isNotEmpty()) }
         AlertDialog(
             onDismissRequest = { confirmingRevoke = false },
             containerColor = colors.raised,
@@ -376,17 +439,26 @@ fun HostPage(
                 )
             },
             text = {
-                Text(
-                    text = stringResource(R.string.host_page_revoke_detail),
-                    style = AmuxTheme.typography.detail,
-                    color = colors.inkMuted,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
+                    Text(
+                        text = DeviceWords.unpairing(host, state.nowMs),
+                        style = AmuxTheme.typography.detail,
+                        color = colors.inkMuted,
+                    )
+                    OthersTick(
+                        what = OthersWords.Unpair,
+                        names = host.unpairOthers,
+                        on = othersToo,
+                        onChange = { othersToo = it },
+                        modifier = Modifier.testTag(HostPageTags.REVOKE_OTHERS),
+                    )
+                }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         confirmingRevoke = false
-                        onAction(HostPageAction.Revoke(host.hostId))
+                        onAction(HostPageAction.Revoke(host.hostId, othersToo))
                     },
                     modifier = Modifier.testTag(HostPageTags.REVOKE_CONFIRM),
                 ) {
@@ -410,6 +482,132 @@ fun HostPage(
                 }
             },
         )
+    }
+
+    state.unpairFailure?.let { why ->
+        AlertDialog(
+            onDismissRequest = { onAction(HostPageAction.DismissFailure) },
+            containerColor = colors.raised,
+            titleContentColor = colors.ink,
+            textContentColor = colors.inkMuted,
+            modifier = Modifier.testTag(HostPageTags.REVOKE_FAILED),
+            title = {
+                Text(
+                    text = stringResource(R.string.host_page_revoke_failed_title),
+                    style = AmuxTheme.typography.identifier,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.host_page_revoke_failed_detail, why),
+                    style = AmuxTheme.typography.detail,
+                    color = colors.inkMuted,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { onAction(HostPageAction.DismissFailure) }) {
+                    Text(
+                        text = stringResource(R.string.action_ok),
+                        style = AmuxTheme.typography.bodyEmphasis,
+                        color = colors.ink,
+                    )
+                }
+            },
+        )
+    }
+}
+
+/**
+ * A device nobody paired: what it is, what pairing gives, and the two things
+ * to do with it.
+ */
+@Composable
+private fun OfferedDevice(
+    host: HostView,
+    nowMs: Long,
+    onAction: (HostPageAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = AmuxTheme.colors
+    val needsPro = host.line == DeviceLine.NeedsPro
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = Space.margin),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Space.m, Alignment.CenterVertically),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(68.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(colors.sunken),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon = deviceGlyph(host.platform),
+                    contentDescription = null,
+                    tint = colors.ink,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+            Text(
+                text = PlaceNames.host(host.name),
+                style = AmuxTheme.typography.screenTitle,
+                color = colors.ink,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = listOfNotNull(host.platform?.label, DeviceWords.line(host, nowMs)).joinToString(" · "),
+                style = AmuxTheme.typography.detail,
+                color = colors.inkMuted,
+                modifier = Modifier
+                    .semantics { stateDescription = host.line.driverName }
+                    .testTag(HostPageTags.REACH),
+            )
+            Text(
+                text = stringResource(if (needsPro) R.string.host_page_offer_needs_pro else R.string.host_page_offer),
+                style = AmuxTheme.typography.body,
+                color = colors.inkMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag(HostPageTags.MEANING),
+            )
+        }
+        Column(
+            modifier = Modifier.padding(vertical = Space.l),
+            verticalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            if (host.place == DevicePlace.IGNORED) {
+                AmuxActionButton(
+                    label = stringResource(R.string.device_restore),
+                    fillWidth = true,
+                    onClick = { onAction(HostPageAction.Ignore(host.hostId, ignored = false)) },
+                    modifier = Modifier.testTag(HostPageTags.RESTORE),
+                )
+            } else {
+                AmuxActionButton(
+                    label = stringResource(if (needsPro) R.string.device_get_pro else R.string.device_pair),
+                    fillWidth = true,
+                    onClick = {
+                        onAction(if (needsPro) HostPageAction.Subscribe else HostPageAction.Pair(host.hostId))
+                    },
+                    modifier = Modifier.testTag(if (needsPro) HostPageTags.SUBSCRIBE else HostPageTags.PAIR),
+                )
+                AmuxActionButton(
+                    label = stringResource(R.string.device_ignore),
+                    kind = ActionButtonKind.Outline,
+                    fillWidth = true,
+                    onClick = { onAction(HostPageAction.Ignore(host.hostId, ignored = true)) },
+                    modifier = Modifier.testTag(HostPageTags.IGNORE),
+                )
+            }
+        }
     }
 }
 
@@ -532,45 +730,5 @@ private fun CopyableMonoRow(
                 modifier = Modifier.size(IconSize.Control),
             )
         }
-    }
-}
-
-@Composable
-private fun hostReachLine(host: HostView, state: HostPageState, clock: ElapsedClock): String = when (host.group) {
-    HostGroup.LOCAL -> stringResource(R.string.host_page_reach_local)
-    HostGroup.DIRECT -> stringResource(R.string.host_page_reach_direct)
-    HostGroup.SSH -> stringResource(R.string.host_page_reach_ssh)
-    HostGroup.RELAYED -> stringResource(R.string.host_page_reach_relay)
-    HostGroup.THIS_DEVICE, HostGroup.ONLINE -> stringResource(R.string.host_page_reach_online)
-    HostGroup.CONNECTING -> stringResource(R.string.host_page_reach_connecting)
-    HostGroup.AWAY -> stringResource(R.string.host_page_reach_away)
-    HostGroup.OFFLINE -> when {
-        host.reach == Reach.Offline(Offline.REVOKED) -> stringResource(R.string.host_page_reach_revoked)
-        host.reach == Reach.Offline(Offline.SIGNED_OUT) -> stringResource(R.string.host_page_reach_signed_out)
-        else -> {
-            val goneAt = state.wentOfflineAtMs
-            val nowMs = if (goneAt != null) clock.nowMs() else 0L
-            if (goneAt != null && nowMs >= goneAt) {
-                val age = Elapsed.spelled((nowMs - goneAt) / 1_000.0)
-                stringResource(R.string.host_page_reach_offline_for, age)
-            } else {
-                stringResource(R.string.host_page_reach_offline)
-            }
-        }
-    }
-}
-
-@Composable
-private fun hostReachMeaning(host: HostView, state: HostPageState): String? = when (host.group) {
-    // Still being dialled, it most likely answers in a moment: nothing about
-    // its agents is worth saying yet.
-    HostGroup.THIS_DEVICE, HostGroup.LOCAL, HostGroup.DIRECT, HostGroup.SSH, HostGroup.RELAYED, HostGroup.ONLINE,
-    HostGroup.CONNECTING,
-    -> null
-    HostGroup.AWAY -> stringResource(R.string.host_page_meaning_away)
-    HostGroup.OFFLINE -> when {
-        host.reach == Reach.Offline(Offline.REVOKED) -> null
-        state.foundButUnreachable -> stringResource(R.string.host_page_meaning_unreachable)
-        else -> stringResource(R.string.host_page_meaning_offline)
     }
 }

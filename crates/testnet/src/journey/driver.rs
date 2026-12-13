@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use super::golden::{self, Goldens};
 use super::phone::{AppError, Drawn, Launch, Printing};
 use super::{Record, door};
+use crate::ctl::session::printed_link;
 
 /// Which phone a driver drives, for the few acts one platform has and the
 /// other does not.
@@ -206,11 +207,10 @@ pub(crate) trait Driver {
     fn settings(&mut self) -> Result<(), String>;
     /// Settings put away.
     fn close_settings(&mut self) -> Result<(), String>;
-    /// The phone's own look for machines on its network finds `host`, its
-    /// pairing window open or not. The iPhone's browser reports what the
+    /// The phone's own look for machines on its network finds `host`. The iPhone's browser reports what the
     /// launch let it, by itself; the emulator has no network a machine
     /// advertises on, so its driver says what was found.
-    fn found(&mut self, _host: &str, _pairing_open: bool) -> Result<(), String> {
+    fn found(&mut self, _host: &str) -> Result<(), String> {
         Ok(())
     }
     /// Whether the activity bar's motion is reduced, so a running turn can
@@ -450,14 +450,11 @@ pub(crate) trait Driver {
         }
         Ok(Printing::new(child, lines))
     }
-    /// The link `amux pair --qr --print-link` prints on `host`; the process
-    /// stays open, as the machine keeps offering it.
+    /// The link of the code `amux pair --link` shows on `host`; the process
+    /// stays open until a device pairs by it.
     fn pairing_link(&mut self, host: &str) -> Result<(Printing, String), String> {
-        let mut process = self.amux(host, &["pair", "--qr", "--print-link"])?;
-        match process.find(Duration::from_secs(60), |line| {
-            line.strip_prefix("Pairing link: ")
-                .map(|link| link.trim().to_owned())
-        }) {
+        let mut process = self.amux(host, &["pair", "--link"])?;
+        match process.find(Duration::from_secs(60), printed_link) {
             Some(link) => Ok((process, link)),
             None => {
                 process.kill();

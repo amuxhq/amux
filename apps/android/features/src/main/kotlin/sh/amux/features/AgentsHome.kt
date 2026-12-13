@@ -59,6 +59,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -74,9 +77,11 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.Instant
+import kotlinx.coroutines.delay
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxTheme
+import sh.amux.design.LocalAmuxPhotographed
 import sh.amux.design.Space
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.heightIn
@@ -1151,26 +1156,34 @@ private fun SettledHeadRow(
     }
 }
 
+/**
+ * [host] once it has stood out of reach for [OfferPatienceMs] on screen. A
+ * device just paired, or one the app has come back to, reads out of reach
+ * until it is dialled, and an offer to sign in made then would be wrong.
+ */
+@Composable
+private fun rememberStoodUnreachable(host: String?): String? {
+    val photographed = LocalAmuxPhotographed.current
+    val inFront = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
+    var stood by remember { mutableStateOf(host.takeIf { photographed }) }
+    LaunchedEffect(host, inFront) {
+        if (!photographed) {
+            stood = null
+            if (host == null || !inFront) return@LaunchedEffect
+            delay(OfferPatienceMs)
+        }
+        stood = host
+    }
+    return stood
+}
+
+/** Longer than a link on the local network takes to come up, by a margin. */
+private const val OfferPatienceMs = 5_000L
+
 @Composable
 private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
+    val stoodUnreachable = rememberStoodUnreachable(if (state.signedIn) null else state.unreachableHost)
     val items = mutableListOf<HomeCallout>()
-    for (host in state.discoveredHosts) {
-        val offer = rememberPairOffer(host = host, accountPro = state.accountPro)
-        val key = CalloutKey.pairOffer(host.hostId.toString())
-        items += HomeCallout(
-            id = key,
-            dismiss = HomeAction.Dismiss(key),
-            title = offer.title,
-            detail = offer.detail,
-            icon = pairOfferIcon(offer),
-            buttonLabel = offer.buttonLabel,
-            cardTestTag = TestTags.homeFound(host.hostId),
-            actionTestTag = if (offer.subscribe) TestTags.homeSubscribe(host.hostId) else TestTags.homePair(host.hostId),
-            action = if (offer.waiting) null else {
-                if (offer.subscribe) HomeAction.Subscribe else HomeAction.Pair(host.hostId)
-            },
-        )
-    }
     if (state.signedIn && state.relayTrouble != null) {
         val act = if (state.relay == RelayLink.SIGN_IN_AGAIN) HomeAction.SignIn else HomeAction.OpenHosts
         val key = CalloutKey.relayTrouble(state.relayTrouble)
@@ -1196,12 +1209,12 @@ private fun rememberHomeCallouts(state: AgentsHomeState): List<HomeCallout> {
             actionTestTag = TestTags.HOME_CALLOUT_SUBSCRIBE,
             action = HomeAction.Subscribe,
         )
-    } else if (!state.signedIn && state.unreachableHost != null) {
-        val key = CalloutKey.unreachable(state.unreachableHost)
+    } else if (stoodUnreachable != null && stoodUnreachable == state.unreachableHost) {
+        val key = CalloutKey.unreachable(stoodUnreachable)
         items += HomeCallout(
             id = key,
             dismiss = HomeAction.Dismiss(key),
-            title = stringResource(R.string.callout_unreachable_title, state.unreachableHost),
+            title = stringResource(R.string.callout_unreachable_title, stoodUnreachable),
             detail = stringResource(R.string.callout_unreachable_detail),
             icon = AmuxIcon.UserX,
             working = state.signingIn,

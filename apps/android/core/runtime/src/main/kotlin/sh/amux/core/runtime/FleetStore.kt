@@ -11,11 +11,14 @@ import sh.amux.uiview.FleetOnly
 import sh.amux.uiview.FleetRow
 import sh.amux.uiview.FleetSection
 import sh.amux.uiview.FleetView
-import sh.amux.uiview.HostGroup
+import sh.amux.uiview.DeviceLine
 import sh.amux.appvalues.HostView
 import sh.amux.appvalues.RelayLink
 import sh.amux.uiview.SectionKind
 import sh.amux.words.FleetWords
+import sh.amux.words.unpaired
+import sh.amux.words.local
+import sh.amux.words.online
 
 /** Delegate wired by [StoreBundle] so screens can invoke fleet actions through [FleetStore]. */
 interface FleetActions {
@@ -60,7 +63,7 @@ data class FleetState(
         get() = FleetWords.relayTrouble(relay)
 
     val awayHost: String?
-        get() = machines.firstOrNull { it.group == HostGroup.AWAY }?.name
+        get() = machines.firstOrNull { it.line == DeviceLine.Away }?.name
 
     val closed: FleetSection?
         get() = sections.firstOrNull { it.kind == SectionKind.CLOSED }
@@ -94,11 +97,9 @@ class FleetStore(
     /** Applies the latest fleet view and host list from the runtime. */
     fun show(view: FleetView, hosts: List<HostView>) {
         _state.update { current ->
-            val trustedHosts = buildMap {
+            val paired = buildMap {
                 for (host in hosts) {
-                    if (host.trusted) {
-                        host.id?.let { put(it, host) }
-                    }
+                    if (!host.unpaired) host.id?.let { put(it, host) }
                 }
             }
             val allRows = view.sections.flatMap { it.rows }
@@ -108,8 +109,8 @@ class FleetStore(
             } else {
                 current.orderedAtMs
             }
-            val machines = trustedHosts.values.filter { !it.local }
-            val away = machines.firstOrNull { it.group == HostGroup.AWAY }?.name
+            val machines = paired.values.filter { !it.local }
+            val away = machines.firstOrNull { it.line == DeviceLine.Away }?.name
             val nextHeldAway = when {
                 away != null -> away
                 current.heldAway != null &&
@@ -118,7 +119,7 @@ class FleetStore(
             }
             current.copy(
                 loaded = true,
-                hosts = trustedHosts,
+                hosts = paired,
                 sections = view.sections,
                 rows = allRows,
                 needYou = view.needYou.toInt(),

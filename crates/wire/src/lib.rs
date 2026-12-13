@@ -609,7 +609,8 @@ impl HostEntry {
             }),
             standing: Some(host_entry::Standing::Trusted(Trusted {
                 reach: Some(reach),
-                current: false,
+                last_seen_ms: Some(0),
+                ..Trusted::default()
             })),
             ..Self::default()
         }
@@ -923,6 +924,13 @@ mod tests {
         "LinkMessage",
         // Named, not encoded: an ErrorInfo's reason is a value's name.
         "ErrorReason",
+        // Why a pairing ended, in the details of the status that ended it.
+        "PairingError",
+        // What the two ends of an SSH pairing say over its session.
+        "SshReady",
+        "SshAdopt",
+        "SshNext",
+        "SshStep",
         "ClaudeItem",
         "ClaudeSnapshot",
         "ClaudeInput",

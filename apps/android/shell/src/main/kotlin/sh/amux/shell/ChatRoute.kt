@@ -58,7 +58,7 @@ import sh.amux.features.ChatPlaceholderScreen
 import sh.amux.features.defaultValidateAgentName
 import sh.amux.uistate.AgentKey
 import sh.amux.wire.BlobRef
-import sh.amux.uiview.HostGroup
+import sh.amux.uiview.DeviceLine
 import sh.amux.uiview.Row
 import sh.amux.words.OpenableLink
 import sh.amux.words.name
@@ -336,7 +336,7 @@ internal fun ChatRoute(
     val fleetRow by stores.fleet.state.collectPart(agent) { it.row(agent) }
     val hostId = remember(agent) { HostId.fromBytes(agent.host) }
     val host by stores.hosts.state.collectPart(hostId) { hosts -> hostId?.let(hosts::host) }
-    val connecting = host?.group == HostGroup.CONNECTING
+    val connecting = host?.line == DeviceLine.Connecting
     // The family is read once as the chat opens, so its bar is in the first
     // frame, and followed off the main thread after that.
     val familyAtOpen = remember(stores, agent) { stores.familyNow(agent) }

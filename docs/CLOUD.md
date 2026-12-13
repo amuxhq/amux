@@ -474,20 +474,17 @@ login form is missing, a recipe names which and exits non-zero.
 
 ## Which cloud a pairing invitation names
 
-A QR invitation (`https://<cloud>/p#<invitation>`) carries the offering
-machine's host id, a one-shot secret, and the addresses it can be dialled at
-directly; the cloud is the link's own origin, the profile's configured cloud or
-amux.sh. The six printed digits carry none of that. The cloud is the account service, normally `https://amux.sh`, which
-assigns a relay through `/api/connect`; the relay address is only where
-traffic goes and is never written into configuration.
+An invitation (`https://<cloud>/p#<invitation>`), the link a QR code holds,
+carries the inviting machine's host id, a one-shot secret, and the addresses it
+can be dialled at directly; the cloud is the link's own origin, the profile's
+configured cloud or amux.sh. The cloud is the account service, normally
+`https://amux.sh`, which assigns a relay through `/api/connect`; the relay
+address is only where traffic goes and is never written into configuration.
 
 An invitation never changes the receiving device's configuration or relay.
-QR and printed-code pairing both go through the same authenticated route
-check: a cloud cannot route to a host on another cloud or another account, and
-knowing a host's identity and secret does not supply that route. When the host
-cannot be reached, both say: "Pairing couldn't reach that device. Check that
-both devices are online and on the same network, signed in to the same
-account, or paired with the same device.", with the `HostUnreachable` reason;
-what each address answered goes to the joiner's log. Incorrect
-and expired secrets are indistinguishable, and neither path writes trust
-before the person confirms.
+Scanning a code and asking a device both go through the same route check: a
+cloud cannot route to a host on another cloud or another account, and knowing a
+host's identity and secret does not supply that route. When the host cannot be
+reached both end the same way, with the `UNREACHABLE` reason, and what each
+address answered goes to the asker's log. A secret that is wrong, used or no
+longer shown reads the same, and neither way writes trust before the person confirms.

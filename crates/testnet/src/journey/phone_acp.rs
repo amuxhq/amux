@@ -15,7 +15,7 @@ use super::common::*;
 use super::driver::{Driver, Tab};
 use super::phone::{Drawn, Launch, PhoneJourney, at_work, labelled};
 use super::phone_stories::{
-    choice, open_settled, pair_by_code, photograph_running, queued, reopen, replies, send,
+    choice, open_settled, pair_by_asking, photograph_running, queued, reopen, replies, send,
 };
 use super::{Proved, negative_control, never_sent, phase, quoted, reflected_once};
 
@@ -171,7 +171,7 @@ fn methods(journey: &mut PhoneJourney, host: &str) -> Result<Vec<String>, String
 
 pub(super) fn conversation(journey: &mut PhoneJourney) -> Proved {
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     let id = create(journey, "desk", "tester")?;
 
     send(journey, HELLO_ACP)?;
@@ -242,7 +242,7 @@ pub(super) fn conversation(journey: &mut PhoneJourney) -> Proved {
 
 pub(super) fn interrupt_and_queue(journey: &mut PhoneJourney) -> Proved {
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "cabin")?;
+    pair_by_asking(journey, "cabin")?;
     let id = create(journey, "cabin", "soaker")?;
 
     // Interrupted: the turn ends, and what it would have said next never
@@ -364,7 +364,7 @@ const ENDED: &str = "Ended · Fake ACP Agent can’t reopen this conversation";
 
 pub(super) fn unresumable(journey: &mut PhoneJourney) -> Proved {
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "shed")?;
+    pair_by_asking(journey, "shed")?;
     let id = create(journey, "shed", "oneshot")?;
     let name = "oneshot";
     send(journey, ONE_THING)?;
@@ -432,7 +432,7 @@ fn leave_chat_from_settled(journey: &mut PhoneJourney) -> Result<(), String> {
 
 pub(super) fn signed_out(journey: &mut PhoneJourney) -> Proved {
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "attic")?;
+    pair_by_asking(journey, "attic")?;
     let id = create(journey, "attic", "signer")?;
     // Its conversation could not open: the chat says why, in the agent's
     // words for signing in, on the computer it runs on.

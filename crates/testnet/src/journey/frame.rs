@@ -112,13 +112,14 @@ fn is_word(character: char) -> bool {
 
 /// Relative ages (`just now`, `3m ago`), a prompt's time of day at its
 /// row's right edge, when a limit resets, the fleet's compact ages and the
-/// served net's random scratch suffixes, and a review's snapshot id:
-/// everything in a frame that moves with the clock or the run.
+/// served net's random scratch suffixes, a review's snapshot id and the
+/// number two pairing devices compare: everything in a frame that moves with the clock or the run.
 pub(crate) fn normalize(text: &str) -> String {
     let lines: Vec<String> = text
         .split('\n')
         .map(|line| {
-            let line = snapshot_id(line);
+            let line = pairing_number(line);
+            let line = snapshot_id(&line);
             let line = clock_at_end(&line);
             let line = resets(&line);
             let line = ages(&line);
@@ -128,6 +129,21 @@ pub(crate) fn normalize(text: &str) -> String {
         })
         .collect();
     lines.join("\n")
+}
+
+/// `000 000` for a line of six digits alone, the number on each of two
+/// devices that are pairing.
+fn pairing_number(line: &str) -> String {
+    match line.trim().as_bytes() {
+        [a, b, c, b' ', d, e, f]
+            if [a, b, c, d, e, f]
+                .iter()
+                .all(|digit| digit.is_ascii_digit()) =>
+        {
+            line.replace(line.trim(), "000 000")
+        }
+        _ => line.to_owned(),
+    }
 }
 
 /// `xxxxxxx` for the short id after a review page's `review · … at `: the
@@ -544,6 +560,8 @@ mod tests {
             normalize("limit · resets 09:30 ok"),
             "limit · resets hh:mm ok"
         );
+        assert_eq!(normalize("     869 263"), "     000 000");
+        assert_eq!(normalize("  room 869 263"), "  room 869 263");
         assert_eq!(normalize("/tmp/aj-ab12_xY/x"), "/tmp/aj-xxxxxxx/x");
         assert_eq!(
             normalize("/tmp/testnetAbc…de/work"),

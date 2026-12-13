@@ -6,13 +6,13 @@
 
   ▾ Live 1 ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-    ○ desk-work  Claude · /tmp/jo╭─ Devices ────────────────────────────────╮                          now
+    ○ desk-work  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                now
+                                 ╭─ Devices ────────────────────────────────╮
                                  │                                          │
-                                 │ laptop   this device                     │
-                                 │ desk     local                           │
+                                 │   laptop   this device                   │
+                                 │ › desk     local                         │
                                  │                                          │
-                                 │ Pair another device with amux pair       │
-                                 │ esc close                                │
+                                 │ x unpair   a add another   esc close     │
                                  ╰──────────────────────────────────────────╯
 
 

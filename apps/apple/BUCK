@@ -27,6 +27,7 @@ _DRIVEN = select({
 # compiled into a driven build rather than linked as a package, so a release
 # leaves them out entirely.
 _DRIVING_SOURCES = glob(["Amux/Debug/*.swift"]) + [
+    _PACKAGES + "AmuxCore:HostFixtures.swift",
     _PACKAGES + "AmuxCore:MarkdownFixtures.swift",
     _PACKAGES + "AmuxCore:StillTerminal.swift",
     _PACKAGES + "AmuxCore:TerminalStills.swift",
@@ -397,6 +398,7 @@ swift_library(
     name = "AmuxMacBench-module",
     module_name = "AmuxMacBench",
     srcs = glob(["Mac/Sources/*.swift"], exclude = ["Mac/Sources/AmuxMacApp.swift"]) + [
+        "Mac/Tests/AskNotices.swift",
         "Mac/Tests/ChatBench.swift",
         "Mac/Tests/ChatPerf.swift",
         "Mac/Tests/ReaderWheel.swift",

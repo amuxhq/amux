@@ -8,4 +8,5 @@ amux_jvm_library(
         "//apps/android/push:push",
         "//third-party/android:kotlinx-serialization-json",
     ],
+    test_deps = ["//apps/android/core/values:fixtures"],
 )

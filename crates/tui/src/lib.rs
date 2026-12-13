@@ -7,17 +7,19 @@
 //! owns panes, the anchor, the expansion set, drafts and focus, and
 //! nothing it holds outlives the process.
 
+pub mod add_machine;
 pub mod app;
 pub mod chat;
 pub mod clipboard;
 pub(crate) mod code;
+pub mod devices;
 pub mod dotted;
 pub mod editor;
 pub mod home;
-mod hosts;
 pub(crate) mod markdown;
 pub mod onboarding;
 mod open;
+pub mod pair;
 pub(crate) mod panel;
 mod platform;
 pub mod qr;

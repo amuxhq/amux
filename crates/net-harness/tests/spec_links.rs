@@ -15,7 +15,6 @@ use node::harness::LiveRoute;
 use node::link_log::{LinkTransition, PathKind};
 use provider_fakes::script::Step;
 use support::*;
-use wire::begin_pair_request;
 
 use crate::support;
 
@@ -132,10 +131,10 @@ async fn route_ssh_reaches_a_session_through_the_far_hosts_link_socket() {
 }
 
 /// `amux pair <target>` on the laptop pairs it with the desk over SSH
-/// alone: SSH runs `amux internal ssh-pair` on the desk, the two trade identities
-/// through their own daemons, each trusts the other, the laptop remembers
-/// the desk's SSH destination, and the link comes up over SSH. The same
-/// command aimed at the laptop itself is refused as a pairing with itself.
+/// alone: SSH runs `amux internal ssh-add` on the desk, the two trade
+/// identities through their own daemons, each trusts the other, the laptop
+/// remembers the desk's SSH destination, and the link comes up over SSH.
+/// The same command aimed at the laptop itself is refused.
 #[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
 #[tokio::test(flavor = "multi_thread")]
 async fn pair_over_ssh_from_the_cli_trusts_both_ends_and_links() {
@@ -174,7 +173,8 @@ async fn pair_over_ssh_from_the_cli_trusts_both_ends_and_links() {
         "amux pair: {out}{}",
         String::from_utf8_lossy(&paired.stderr)
     );
-    assert!(out.contains("Paired with desk"), "{out}");
+    assert!(out.contains("was there already"), "{out}");
+    assert!(out.contains("✓ Paired"), "{out}");
     let peers = |near: &'static str| {
         let net = &net;
         async move {
@@ -212,7 +212,7 @@ async fn pair_over_ssh_from_the_cli_trusts_both_ends_and_links() {
     let refused = pair(format!("ada@{}", net.ssh_target("laptop").unwrap())).await;
     let said = String::from_utf8_lossy(&refused.stderr);
     assert!(!refused.status.success(), "pairing with itself is refused");
-    assert!(said.contains("SELF_PAIRING"), "{said}");
+    assert!(said.contains("is this device"), "{said}");
     assert_eq!(peers("laptop").await.len(), 1);
     net.shutdown().await.unwrap();
 }
@@ -476,7 +476,7 @@ async fn route_via_daemon_reaches_a_session_through_a_paired_host() {
 /// Three hosts and no relay, as above, but the phone and the desk have
 /// never paired. The laptop, paired with both, announces each to the
 /// other, so the phone lists the desk as a candidate the laptop reaches,
-/// and a PIN the desk shows pairs them through the laptop's forwarding:
+/// and the number both show pairs them through the laptop's forwarding:
 /// a paired host forwards a pairing as it forwards a link, on no plan.
 #[tokio::test(flavor = "multi_thread")]
 async fn pairing_via_daemon_pairs_a_host_a_paired_host_announces() {
@@ -510,17 +510,9 @@ async fn pairing_via_daemon_pairs_a_host_a_paired_host_announces() {
     )
     .await;
 
-    let started = start_pairing(&net, "desk", pin_window()).await.unwrap();
-    let pending = begin_pair(
-        &net,
-        "phone",
-        Some(desk),
-        begin_pair_request::Secret::Pin(pin_of(&started)),
-        Vec::new(),
-    )
-    .await
-    .expect("pairing through the laptop");
-    confirm_pair(&net, "phone", pending.token).await.unwrap();
+    pair_by_number(&net, "phone", "desk")
+        .await
+        .expect("pairing through the laptop");
     row_until(&mut fleet, desk, "the phone to trust the desk", |row| {
         row.trusted().is_some()
     })
@@ -740,8 +732,8 @@ async fn entitlement_lapse_stops_forwarding_and_both_hosts_read_away_told_once()
 }
 
 /// Two hosts on a paid account with no network between them pair through
-/// the relay: the PIN exchange is the same pinned-handshake pairing as on
-/// the same network, carried by the relay's forwarding, and the link that
+/// the relay: the exchange is the same pinned-handshake pairing as on the
+/// same network, carried by the relay's forwarding, and the link that
 /// follows runs through the relay as well.
 #[tokio::test(flavor = "multi_thread")]
 async fn pairing_relay_paid_pairs_through_the_relay_and_reaches_a_session() {
@@ -768,18 +760,9 @@ async fn pairing_relay_paid_pairs_through_the_relay_and_reaches_a_session() {
         },
     )
     .await;
-    let started = start_pairing(&net, "desk", pin_window()).await.unwrap();
-    let pending = begin_pair(
-        &net,
-        "tablet",
-        Some(desk),
-        begin_pair_request::Secret::Pin(pin_of(&started)),
-        Vec::new(),
-    )
-    .await
-    .expect("pairing through the relay on a paid account");
-    assert_eq!(pending.via, wire::RouteKind::Relay as i32);
-    confirm_pair(&net, "tablet", pending.token).await.unwrap();
+    pair_by_number(&net, "tablet", "desk")
+        .await
+        .expect("pairing through the relay on a paid account");
     println!("the tablet paired with the desk through the relay");
 
     until_via(&net, "tablet", "desk", LiveRoute::Relay).await;
@@ -791,11 +774,10 @@ async fn pairing_relay_paid_pairs_through_the_relay_and_reaches_a_session() {
 }
 
 /// The same on a free account: the relay forwards no pairing either, so
-/// the tablet's attempt is refused for the plan before it reaches the
-/// desk, the desk's window stays open for a pairing that can succeed, and
-/// no link between the two comes up.
+/// the tablet's ask is refused for the plan before it reaches the desk,
+/// nobody at the desk is asked, and no link between the two comes up.
 #[tokio::test(flavor = "multi_thread")]
-async fn pairing_relay_free_refused_leaves_the_window_open() {
+async fn pairing_relay_free_refused_asks_nobody() {
     let mut topology = Topology::new()
         .relay(&["ada"])
         .host_decl(on_the_relay("desk"))
@@ -815,21 +797,13 @@ async fn pairing_relay_free_refused_leaves_the_window_open() {
     )
     .await;
     let mut refusals = edge(&net, "tablet").forward_refusals();
-    let started = start_pairing(&net, "desk", pin_window()).await.unwrap();
-    let refused = begin_pair(
-        &net,
-        "tablet",
-        Some(desk),
-        begin_pair_request::Secret::Pin(pin_of(&started)),
-        Vec::new(),
-    )
-    .await
-    .expect_err("no pairing through the relay on a free account");
+    let mut asks = pairer(&net, "desk").await.asks().await.unwrap();
+    let refused = pair_by_number(&net, "tablet", "desk")
+        .await
+        .expect_err("no pairing through the relay on a free account");
     assert_eq!(
-        <wire::Error as prost::Message>::decode(refused.details())
-            .ok()
-            .and_then(|error| error.reason()),
-        Some(wire::ErrorReason::PaymentRequired),
+        why_unpaired(&refused),
+        wire::pairing_error::Reason::NeedsPro,
         "the refusal names the plan, for a client to offer Pro: {refused:?}"
     );
     let (to, reason) = tokio::time::timeout(PATIENCE, refusals.recv())
@@ -837,7 +811,8 @@ async fn pairing_relay_free_refused_leaves_the_window_open() {
         .expect("the relay refuses the tablet's pairing")
         .unwrap();
     assert_eq!((to, reason), (desk, wire::ForwardRefusal::PaymentRequired));
-    assert!(edge(&net, "desk").pairing_active(), "the window stays open");
+    let first = asks.message().await.unwrap().unwrap();
+    assert!(first.asks.is_empty(), "nobody at the desk is asked");
     let worker = net.agent("worker").unwrap().id;
     open_session(&edge(&net, "tablet"), desk, worker)
         .await
@@ -853,7 +828,7 @@ async fn pairing_relay_free_refused_leaves_the_window_open() {
     }
     println!(
         "free: pairing through the relay refused ({:?}: {}), told {reason:?}; \
-         the desk's window is still open",
+         nobody at the desk was asked",
         refused.code(),
         refused.message()
     );
@@ -937,23 +912,23 @@ async fn row_until(
         .unwrap_or_else(|stuck| panic!("{what}: {stuck}"));
 }
 
-/// `near` trusts `far` as an SSH pairing commits it, through its
-/// profile's socket, with the target and profile it reaches `far` by.
+/// `near` trusts `far` as an SSH pairing commits it, with the target it
+/// reaches `far` by.
 #[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
 async fn trust_over_ssh(net: &Net, near: &str, far: &str) {
-    admin(net, near)
-        .await
-        .trust_ssh_peer(wire::TrustSshPeerRequest {
-            peer: Some(wire::PairingIdentity {
+    edge(net, near)
+        .pair_over_ssh(
+            wire::PairingIdentity {
                 host_id: host_id(net, far).as_bytes().to_vec(),
                 pubkey: edge(net, far).public_key().to_vec(),
                 name: far.to_owned(),
-                expires_at_ms: 0,
-            }),
-            ssh_target: Some(wire::SshTarget {
-                target: net.ssh_target(far).unwrap(),
-            }),
-        })
+                platform: wire::Platform::here() as i32,
+            },
+            node::OverSsh {
+                target: Some(net.ssh_target(far).unwrap()),
+                ..Default::default()
+            },
+        )
         .await
         .unwrap_or_else(|status| panic!("{near} trusts {far} over SSH: {status:?}"));
 }
@@ -1047,18 +1022,13 @@ async fn linked_through_a_slow_network() -> Net {
         },
     )
     .unwrap();
-    let started = start_pairing(&net, "desk", pin_window()).await.unwrap();
+    let shown = show_code(&net, "desk").await;
     let gate = net.pair_gate("laptop", "desk").unwrap();
-    let pending = begin_pair(
-        &net,
-        "laptop",
-        Some(host_id(&net, "desk")),
-        begin_pair_request::Secret::Pin(pin_of(&started)),
-        vec![gate.to_string()],
-    )
-    .await
-    .expect("the laptop pairs with the desk through the gate");
-    confirm_pair(&net, "laptop", pending.token).await.unwrap();
+    pairer(&net, "laptop")
+        .await
+        .scan(&net_harness::pairing::link_at(&shown.link, gate))
+        .await
+        .expect("the laptop pairs with the desk through the gate");
     until_via(&net, "laptop", "desk", LiveRoute::Direct).await;
     remembers_where_the_desk_answered(&net).await;
     net
@@ -1680,17 +1650,9 @@ fn tickets_under(dir: &std::path::Path) -> usize {
 /// The laptop pairs with the desk through the relay, and so remembers the
 /// desk as reached there, and the two link through it.
 async fn pair_through_the_relay(net: &Net) {
-    let started = start_pairing(net, "desk", pin_window()).await.unwrap();
-    let pending = begin_pair(
-        net,
-        "laptop",
-        Some(host_id(net, "desk")),
-        begin_pair_request::Secret::Pin(pin_of(&started)),
-        Vec::new(),
-    )
-    .await
-    .expect("the laptop pairs with the desk through the relay");
-    confirm_pair(net, "laptop", pending.token).await.unwrap();
+    pair_by_number(net, "laptop", "desk")
+        .await
+        .expect("the laptop pairs with the desk through the relay");
     until_via(net, "laptop", "desk", LiveRoute::Relay).await;
 }
 

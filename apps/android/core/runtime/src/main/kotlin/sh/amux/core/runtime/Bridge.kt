@@ -30,9 +30,7 @@ import sh.amux.uiview.NewAgentPick
 import sh.amux.appvalues.OnboardingState
 import sh.amux.appvalues.PageFile
 import sh.amux.appvalues.PageOutcome
-import sh.amux.appvalues.PairingWindowView
 import sh.amux.uiview.PatchHunk
-import sh.amux.appvalues.PendingPair
 import sh.amux.appvalues.PreviewProxy
 import sh.amux.appvalues.ProfileView
 import sh.amux.appvalues.PurchaseSource
@@ -231,12 +229,6 @@ object Bridge {
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }
 
-    internal fun expectPendingPair(result: ActResult): Result<PendingPair> = when (result) {
-        is ActResult.PendingPair -> Result.success(result.v1)
-        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
-        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
-    }
-
     internal fun expectSignInOfferOutcome(result: ActResult): Result<SignInOfferOutcome> = when (result) {
         is ActResult.SignInOfferOutcome -> Result.success(result.v1)
         is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
@@ -245,12 +237,6 @@ object Bridge {
 
     internal fun expectOnboarding(result: ActResult): Result<OnboardingState> = when (result) {
         is ActResult.Onboarding -> Result.success(result.v1)
-        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
-        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
-    }
-
-    internal fun expectPairingWindow(result: ActResult): Result<PairingWindowView> = when (result) {
-        is ActResult.PairingWindow -> Result.success(result.v1)
         is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }

@@ -11,13 +11,14 @@ use std::process::Stdio;
 use analytics::{
     By, CheckCause, Client, Event, Kind, Method, Origin, PairingFailure, Recording, Role,
 };
+use net_harness::pairing::NO;
 use net_harness::{AgentDecl, Net, NetOptions, Topology, until};
 use node::harness::LiveRoute;
 use provider_fakes::script::Step;
 use serde_json::{Value, json};
 use support::*;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use wire::{ClaudeInput, PromptInput, begin_pair_request, claude_input};
+use wire::{ClaudeInput, PromptInput, claude_input};
 
 use crate::support;
 
@@ -68,22 +69,17 @@ async fn pairing_counts_on_both_sides_and_a_prompt_counts_on_the_agents_host() {
 
     pair(&net, "laptop", "desk").await;
     until_via(&net, "laptop", "desk", LiveRoute::Direct).await;
-    // A second window, joined with the wrong PIN.
-    let started = start_pairing(&net, "desk", pin_window()).await.unwrap();
-    let wrong = if pin_of(&started) == "000000" {
-        "111111"
-    } else {
-        "000000"
-    };
-    begin_pair(
-        &net,
-        "laptop",
-        Some(desk),
-        begin_pair_request::Secret::Pin(wrong.into()),
-        started.addrs,
-    )
-    .await
-    .unwrap_err();
+    // The laptop's person asks by a number next, and the desk's says no.
+    let (mut near, mut far) = (pairer(&net, "laptop").await, pairer(&net, "desk").await);
+    let mut asking = near.ask(row_of(&net, "desk")).await.unwrap();
+    asking.compare().await.unwrap();
+    let waiting = far.asked().await.unwrap();
+    far.answer(&waiting.token, NO).await.unwrap();
+    let refused = asking.paired().await.unwrap_err();
+    assert_eq!(
+        why_unpaired(&refused),
+        wire::pairing_error::Reason::Declined
+    );
 
     // The person at the laptop prompts the desk's agent, once the laptop
     // can reach the desk.
@@ -116,7 +112,7 @@ async fn pairing_counts_on_both_sides_and_a_prompt_counts_on_the_agents_host() {
     .await
     .unwrap();
 
-    let pin = Method::Pin;
+    let (code, ask) = (Method::Invitation, Method::Ask);
     let laptop_events = of(&recording, laptop);
     println!("laptop: {laptop_events:?}");
     assert_eq!(
@@ -125,21 +121,21 @@ async fn pairing_counts_on_both_sides_and_a_prompt_counts_on_the_agents_host() {
             Event::Installed,
             Event::PairingStarted {
                 role: Role::Joiner,
-                method: pin
+                method: code
             },
             Event::PairingSucceeded {
                 role: Role::Joiner,
-                method: pin,
+                method: code,
                 remote_host: desk
             },
             Event::PairingStarted {
                 role: Role::Joiner,
-                method: pin
+                method: ask
             },
             Event::PairingFailed {
                 role: Role::Joiner,
-                method: pin,
-                reason: PairingFailure::WrongSecret
+                method: ask,
+                reason: PairingFailure::Declined
             },
         ],
         "the laptop carried the prompt and counted none of it"
@@ -182,21 +178,21 @@ async fn pairing_counts_on_both_sides_and_a_prompt_counts_on_the_agents_host() {
             },
             Event::PairingStarted {
                 role: Role::Offerer,
-                method: pin
+                method: code
             },
             Event::PairingSucceeded {
                 role: Role::Offerer,
-                method: pin,
+                method: code,
                 remote_host: laptop
             },
             Event::PairingStarted {
                 role: Role::Offerer,
-                method: pin
+                method: ask
             },
             Event::PairingFailed {
                 role: Role::Offerer,
-                method: pin,
-                reason: PairingFailure::WrongSecret
+                method: ask,
+                reason: PairingFailure::Declined
             },
         ]
     );

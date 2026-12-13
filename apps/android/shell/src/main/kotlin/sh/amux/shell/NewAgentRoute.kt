@@ -157,7 +157,7 @@ internal fun NewAgentRoute(
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { take(it, isPhoto = true) }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { take(it, isPhoto = false) }
 
-    val screenState = remember(state) { NewAgentMappers.toNewAgentScreenState(state = state) }
+    val screenState = remember(state) { NewAgentMappers.toNewAgentScreenState(state = state, nowMs = stores.hosts.nowMs) }
 
     NewAgentScreen(
         state = screenState,

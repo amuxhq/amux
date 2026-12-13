@@ -47,10 +47,9 @@ public enum SubscribeCopy {
 
 /// Reaching machines the relay can see and this account may not tunnel to.
 ///
-/// It stands where the composer would be in an away machine's conversation,
-/// and where the keypad's caption would be when a code authenticates against a
-/// machine only the relay has seen. Both are the same moment: somebody is
-/// trying to use a machine, and the one thing in the way is the relay.
+/// It stands where the composer would be in an away machine's conversation:
+/// somebody is trying to use a machine, and the one thing in the way is the
+/// relay.
 public struct SubscribeCallToAction: View {
     @Environment(\.design) private var design
     private let host: String?

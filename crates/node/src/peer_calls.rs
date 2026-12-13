@@ -1,7 +1,7 @@
 //! The unary calls a daemon makes of a paired daemon for itself, on that
 //! host's peer service: a page of history older than its copy of an agent
 //! holds, or of a turn it holds as its outline; a child's report to its
-//! parent there; and a file one of that host's agents sent in a message. The follows are streams, opened by the
+//! parent there; a device to pair with or to forget; and a file one of that host's agents sent in a message. The follows are streams, opened by the
 //! driver's origin tasks.
 //!
 //! None carries a caller header: the caller is this daemon, as the link's
@@ -11,7 +11,10 @@
 
 use daemon_core::payload::{Answer, PeerFailure, PeerReply, PeerRequest};
 use tonic::{Code, Status};
-use wire::{ErrorCode, FetchBlobRequest, FetchEntriesRequest, FetchItemsRequest};
+use wire::{
+    ErrorCode, FetchBlobRequest, FetchEntriesRequest, FetchItemsRequest, IntroduceRequest,
+    UnpairPeerRequest,
+};
 
 use crate::HostId;
 use crate::blobs::BlobError;
@@ -20,7 +23,7 @@ use crate::runtime::ProfileRuntime;
 
 impl ProfileRuntime {
     /// Makes a unary call the profile's core asked for of `host`'s peer
-    /// service: a page, or a report. Reaching the host and waiting for its
+    /// service: a page, a report, or word of another device. Reaching the host and waiting for its
     /// answer have separate limits, so a failure says whether the call went
     /// out. A call the peer service has no method for is none the core
     /// makes this way, and never leaves.
@@ -65,6 +68,24 @@ impl ProfileRuntime {
                 PeerRequest::DeliverReport(report) => client
                     .peer
                     .deliver_report(report)
+                    .await
+                    .map(|_| PeerReply::Done),
+                PeerRequest::Introduce(device) => client
+                    .peer
+                    .introduce(IntroduceRequest {
+                        device: Some(device),
+                    })
+                    .await
+                    .map(|answer| PeerReply::Introduced(answer.into_inner().outcome())),
+                PeerRequest::UnpairPeer {
+                    host,
+                    unpaired_at_ms,
+                } => client
+                    .peer
+                    .unpair_peer(UnpairPeerRequest {
+                        host_id: host.0.to_vec(),
+                        unpaired_at_ms,
+                    })
                     .await
                     .map(|_| PeerReply::Done),
                 other => Err(Status::internal(format!(

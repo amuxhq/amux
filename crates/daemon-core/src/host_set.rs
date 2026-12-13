@@ -11,12 +11,20 @@
 //! client must not read as a working host. Candidates come and go with
 //! discovery and with the neighbors announcing them: the relay announces
 //! every host of the account, a paired host the others it is paired with.
+//! The other profiles this machine runs are never candidates: the one
+//! person has them all already.
+//!
+//! An entry is fresh, the dot every client draws, until a person looks at
+//! the list: a candidate found nearby or on the account, or a paired host
+//! another one introduced. The store keeps which were looked at and which
+//! are ignored; an ignored host stays listed, so it can be restored
+//! whether or not it is around.
 //!
 //! A step that moves anything an entry is made of recomputes the set as it
 //! ends and tells every inventory stream what changed, so an opening and
 //! the deltas after it describe one sequence.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -27,12 +35,17 @@ use wire::host_entry::Standing;
 use wire::{HostEntry, HostRemoved, RouteKind, inventory_event, trusted};
 
 use crate::catalogue::Said;
-use crate::ids::HostId;
+use crate::ids::{CallId, HostId};
 use crate::io::{Output, ShellWork};
-use crate::payload::CarrierKind;
+use crate::payload::{CallError, CarrierKind, Status};
 use crate::presence::{Presence, Route};
 use crate::serve::inventory;
+use crate::trust::TrustChange;
 use crate::{Daemon, codec};
+
+/// How many unpaired hosts nearby are still a home: with more, only the
+/// account's raise the dot, since the rest are an office's strangers.
+const NEARBY_MOST: usize = 3;
 
 /// A machine discovery found in this profile's scope.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -40,8 +53,8 @@ pub struct Candidate {
     pub host: HostId,
     pub name: String,
     pub addrs: Vec<String>,
-    /// Its advertisement says a pairing window is open on it.
-    pub pairing_open: bool,
+    /// The operating system it says it runs.
+    pub platform: wire::Platform,
 }
 
 /// What the providers on a trusted host offer, as its own entry said.
@@ -63,6 +76,11 @@ pub struct HostSet {
     #[serde(with = "codec::optional")]
     own: Option<HostEntry>,
     candidates: Vec<Candidate>,
+    /// The other profiles this machine runs, by their host ids.
+    own_profiles: BTreeSet<HostId>,
+    /// Whether the account pays for what the relay carries between its
+    /// hosts, as the relay last said; None before it has.
+    pays: Option<bool>,
     /// Why the last dial to each host failed, until a route to it comes up.
     dial_errors: BTreeMap<HostId, String>,
     providers: BTreeMap<HostId, Providers>,
@@ -83,6 +101,19 @@ impl HostSet {
     /// The set as last published: what an inventory opening lists.
     pub fn published(&self) -> &[HostEntry] {
         &self.published
+    }
+
+    /// What this host itself runs on.
+    pub(crate) fn own_platform(&self) -> wire::Platform {
+        self.own
+            .as_ref()
+            .map(HostEntry::platform)
+            .unwrap_or_default()
+    }
+
+    /// Whether `host` is another profile this machine runs.
+    pub(crate) fn is_own_profile(&self, host: HostId) -> bool {
+        self.own_profiles.contains(&host)
     }
 
     /// Every host discovery holds now.
@@ -124,6 +155,133 @@ impl Daemon {
         self.host_set.candidates = found;
         self.touched.host_set = true;
         self.reach_found(&before, out);
+    }
+
+    /// The other profiles this machine runs now.
+    pub(crate) fn own_profiles(&mut self, hosts: Vec<HostId>) {
+        self.host_set.own_profiles = hosts.into_iter().collect();
+        self.touched.host_set = true;
+    }
+
+    /// Keeps whether the account pays, and says whether that changed.
+    pub(crate) fn account_pays(&mut self, pays: bool) -> bool {
+        let changed = self.host_set.pays.replace(pays) != Some(pays);
+        self.touched.host_set |= changed;
+        changed
+    }
+
+    /// Ignores a host on the list that is not paired, or stops ignoring it.
+    pub(crate) fn set_ignored(
+        &mut self,
+        call: CallId,
+        host: HostId,
+        ignored: bool,
+        out: &mut Vec<Output>,
+    ) -> Result<(), CallError> {
+        let listed = self
+            .host_set
+            .published
+            .iter()
+            .find(|entry| entry.host_id() == host.0 && entry.candidate().is_some())
+            .map(|entry| (entry.name().to_owned(), entry.platform()));
+        if let Some((name, platform)) = listed {
+            self.know(host, name, platform, ignored)?;
+        }
+        out.push(Output::EndCall {
+            call,
+            status: Status::Ok,
+        });
+        Ok(())
+    }
+
+    /// What a host that is or was paired is called.
+    fn name_of(&self, host: HostId) -> String {
+        match self.trust().entry(Uuid::from_bytes(host.0)) {
+            Some(entry) => entry.name.clone(),
+            None => self
+                .known_devices()
+                .remove(host.0.as_slice())
+                .map(|device| device.name)
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Whether this profile is signed in to an account.
+    pub(crate) fn signed_in(&self) -> bool {
+        self.host_set
+            .own
+            .as_ref()
+            .and_then(|own| own.host.as_ref())
+            .and_then(|host| host.account_signed_in)
+            .unwrap_or_default()
+    }
+
+    /// Whether the person ignores `host`.
+    pub(crate) fn ignores(&self, host: HostId) -> bool {
+        self.known_devices()
+            .get(host.0.as_slice())
+            .is_some_and(|device| device.ignored)
+    }
+
+    /// Keeps that a host not paired is ignored, or is no news.
+    pub(crate) fn know(
+        &mut self,
+        host: HostId,
+        name: String,
+        platform: wire::Platform,
+        ignored: bool,
+    ) -> Result<(), CallError> {
+        self.store.put_known_device(&store::KnownDevice {
+            host_id: host.0.to_vec(),
+            name,
+            platform: platform as i32,
+            ignored,
+        })?;
+        self.touched.host_set = true;
+        Ok(())
+    }
+
+    /// The person looked at the list: nothing on it is fresh any more.
+    pub(crate) fn devices_seen(
+        &mut self,
+        call: CallId,
+        out: &mut Vec<Output>,
+    ) -> Result<(), CallError> {
+        let fresh: Vec<HostEntry> = self
+            .host_set
+            .published
+            .iter()
+            .filter(|entry| entry.fresh)
+            .cloned()
+            .collect();
+        for entry in fresh {
+            let Some(host) = HostId::from_slice(entry.host_id()) else {
+                continue;
+            };
+            if entry.trusted().is_some() {
+                let host = Uuid::from_bytes(host.0);
+                self.change_trust(TrustChange::Looked { host }, None, out);
+            } else {
+                self.know(host, entry.name().to_owned(), entry.platform(), false)?;
+            }
+        }
+        out.push(Output::EndCall {
+            call,
+            status: Status::Ok,
+        });
+        Ok(())
+    }
+
+    /// The hosts not paired that the store still knows something of.
+    fn known_devices(&self) -> BTreeMap<Vec<u8>, store::KnownDevice> {
+        let known = self.store.known_devices().unwrap_or_else(|error| {
+            tracing::warn!(%error, "reading the devices not paired failed");
+            Vec::new()
+        });
+        known
+            .into_iter()
+            .map(|device| (device.host_id.clone(), device))
+            .collect()
     }
 
     pub(crate) fn dial_error(&mut self, host: HostId, error: Option<String>) {
@@ -273,8 +431,15 @@ impl Daemon {
                     standing: Some(Standing::Trusted(wire::Trusted {
                         reach: Some(self.reads(host)),
                         current: self.sources.ready(host),
+                        paired_at_ms: trusted.paired_at_ms,
+                        last_seen_ms: trusted.last_seen_ms,
+                        introduced_by: trusted
+                            .introduced_by
+                            .map(|by| self.name_of(by))
+                            .unwrap_or_default(),
                     })),
                     push_key: None,
+                    fresh: !trusted.seen,
                     folders: self
                         .host_set
                         .folders
@@ -303,6 +468,7 @@ impl Daemon {
         own.standing = Some(Standing::Trusted(wire::Trusted {
             reach: Some(trusted::Reach::Here(wire::Here {})),
             current: true,
+            ..wire::Trusted::default()
         }));
         fresh.insert(own_host, own);
         fresh
@@ -310,11 +476,13 @@ impl Daemon {
 
     /// Every host this profile does not trust that discovery finds or a
     /// neighbor announces, by id. A cloud relay a neighbor names is not one,
-    /// and nor is a phone: nothing pairs with a relay, and a phone shows no
-    /// pairing code, so it only ever joins a pairing another host offers.
+    /// and nor is a phone, which nothing can dial: nothing pairs with a
+    /// relay, and a phone always does the asking. Nor is another profile of
+    /// this machine.
     fn candidate_entries(&self, own_host: &[u8]) -> BTreeMap<Vec<u8>, HostEntry> {
         let untrusted = |host: HostId| {
             host.0.as_slice() != own_host
+                && !self.host_set.own_profiles.contains(&host)
                 && self.trust.store().entry(Uuid::from_bytes(host.0)).is_none()
         };
         let mut found = BTreeMap::new();
@@ -326,11 +494,11 @@ impl Daemon {
                 host: Some(wire::Host {
                     host_id: candidate.host.0.to_vec(),
                     name: candidate.name.clone(),
+                    platform: candidate.platform as i32,
                     ..wire::Host::default()
                 }),
                 standing: Some(Standing::Candidate(wire::Candidate {
                     addrs: candidate.addrs.clone(),
-                    pairing_open: candidate.pairing_open,
                     ..wire::Candidate::default()
                 })),
                 ..HostEntry::default()
@@ -369,7 +537,55 @@ impl Daemon {
                 candidate.announced_by = announced_by;
             }
         }
+        self.mark_candidates(&mut found, untrusted);
         found
+    }
+
+    /// Says which candidates are ignored, which are fresh and which need
+    /// Pro, and lists the ignored ones that are not around.
+    fn mark_candidates(
+        &self,
+        found: &mut BTreeMap<Vec<u8>, HostEntry>,
+        untrusted: impl Fn(HostId) -> bool,
+    ) {
+        let nearby = found
+            .values()
+            .filter_map(HostEntry::candidate)
+            .filter(|candidate| candidate.nearby())
+            .count();
+        let known = self.known_devices();
+        for (id, entry) in found.iter_mut() {
+            let candidate = entry.candidate().expect("only candidates are found");
+            let on_the_account = candidate
+                .announced_by
+                .iter()
+                .any(wire::Host::is_cloud_relay);
+            let close = candidate.nearby() && nearby <= NEARBY_MOST;
+            let fresh = !known.contains_key(id) && (on_the_account || close);
+            let needs_pro = self.host_set.pays == Some(false) && candidate.relay_only();
+            entry.fresh = fresh;
+            if let Some(Standing::Candidate(candidate)) = &mut entry.standing {
+                candidate.needs_pro = needs_pro;
+            }
+        }
+        for (id, device) in known.into_iter().filter(|(_, device)| device.ignored) {
+            if !HostId::from_slice(&id).is_some_and(&untrusted) {
+                continue;
+            }
+            let entry = found.entry(id.clone()).or_insert_with(|| HostEntry {
+                host: Some(wire::Host {
+                    host_id: id,
+                    name: device.name,
+                    platform: device.platform,
+                    ..wire::Host::default()
+                }),
+                standing: Some(Standing::Candidate(wire::Candidate::default())),
+                ..HostEntry::default()
+            });
+            if let Some(Standing::Candidate(candidate)) = &mut entry.standing {
+                candidate.ignored = true;
+            }
+        }
     }
 
     /// A neighbor announcing a candidate, as a client is told of it: a
@@ -439,3 +655,6 @@ impl Daemon {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

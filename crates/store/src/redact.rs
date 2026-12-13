@@ -129,6 +129,16 @@ fn hosts_drafts_and_directories(
             ],
         )?;
     }
+    let mut read = tx.prepare("SELECT host_id, name FROM known_devices")?;
+    let names = read
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<Vec<(Vec<u8>, String)>, _>>()?;
+    for (host, name) in names {
+        tx.execute(
+            "UPDATE known_devices SET name = ?2 WHERE host_id = ?1",
+            params![host, redactor.text("", "host", &name)],
+        )?;
+    }
     let mut read = tx.prepare("SELECT agent_id, draft FROM drafts")?;
     let drafts = read
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?

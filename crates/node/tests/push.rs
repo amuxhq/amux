@@ -80,6 +80,10 @@ fn trust_a_phone(install: &Install) {
             direct: "[]".to_owned(),
             listed: "[]".to_owned(),
             push_key: Some(PUSH_KEY.to_vec()),
+            paired_at_ms: 0,
+            last_seen_ms: None,
+            introduced_by: None,
+            seen: true,
         })
         .unwrap();
 }

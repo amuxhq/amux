@@ -168,8 +168,8 @@ link to keep atomic create-without-overwrite semantics, falling back to an
 OS-managed `flock(LOCK_EX)` lockfile check-and-rename on kernels or filesystems
 that return `ENOSYS`, `EINVAL` or `EOPNOTSUPP`.
 
-Pairing (`begin_pair`, `confirm_pair`, `abandon_pair`, `unpair`), the roster
-of trusted machines and account state are per-profile calls too; creating,
+Pairing, unpairing and the list of devices go through the profile's
+administration, as an attached app's do. Account state is a per-profile call; creating,
 renaming, stopping and deleting agents on a paired machine go through the
 profile's `AppRuntime`. `refresh_entitlement` asks the account
 service what the account buys now, so a purchase lifts the relay's tier
@@ -193,11 +193,9 @@ injection point:
   dials, local-network discovery, where direct links listen) and a clock.
   `start`, which the phone uses, passes the defaults and the system clock.
 - `app-bridge`'s `debug-tools` feature (never a default) is what a driving
-  build links. It lets `StartConfig.lan_bind` keep direct links on loopback,
-  lets `StartConfig.relay_tcp` dial a served test relay's plaintext carrier,
-  and enables `offer_pairing`, which puts a profile into pairing mode so tests
-  can pair two profiles. A shipping build ignores the two fields and refuses
-  the call; `version()` reports `+debug-tools` when the feature is on, and the
+  build links. It lets `StartConfig.lan_bind` keep direct links on loopback
+  and `StartConfig.relay_tcp` dial a served test relay's plaintext carrier. A
+  shipping build ignores the two fields; `version()` reports `+debug-tools` when the feature is on, and the
   apps' scope audits and measured runs check it.
 
 The machines on the other side of every test are the `net-harness` crate: real
@@ -253,7 +251,7 @@ build.
 | --- | --- | --- |
 | Top-level functions | none | Shared rules applied to values the app holds (`agent_name_problem`, `new_agent_settings`, `new_agent_pick`, `form_problems`, `ask_init`, `ask_reduce`, `command_matches`, `pastes_as_attachment`, `attachment_limit`, `onboarding_next`, `version`, `bytes_received`; a preview's names and addresses, `preview_link`, `typed_address` and `shown_address`, and an `.html` page's, `page_url`, `page_path` and `opens_as_page`; [tunnels](TUNNELS.md)), a desktop app's first call (`install`, [the installer](../crates/installer/src/lib.rs)), the Mac app's `check_for_update`, and the phone apps' calls on the account service (`account_request`, `subscriptions_page`; [the cloud page](CLOUD.md)); those three block |
 | `AmuxRuntime` | `Arc<AmuxRuntime>` | The installation: `runtime_start` (hosted) or `runtime_attach` (a daemon on this machine) and `stop`, `wake_fd` / `wait_wake` / `interrupt_wake` / `step`, `feed` (lifecycle: foreground, background, suspending, network changed; suspending closes every preview's listener, which binds its port again on resume), `open_profile`, source policy, discovered machines, product analytics, cancelling sign-in, and ticketed registry acts (`create_profile`, `delete_profile`, `bind`, `sign_in`, `sign_out`, bearers, host id, notifications, entitlement refresh, `trusting_profiles`, installation settings, web sign-in link) |
-| `AmuxProfile` | `Arc<AmuxProfile>` | One profile open on screen and its fleet: `open_chat`, `close`, `id`, fleet snapshots/cards/headers/filters/folds/foreground/onboarding, and ticketed profile acts (pairing and the pairing window, roster, sign-in offers, setting up, creating agents, pinning folders, catalogue, renaming, settling and deleting agents, dumps, and `submit_report` with its frozen frame bytes), and previews: `preview_target` (where an agent's pages are previewed, if anywhere), `preview_workspaces` (every workspace id a fleet row carries, for removing web data no workspace owns; none once the profile has shut), `open_preview` (ticketed, answered `ActResult::Preview` with the proxy's port), `close_preview` and `preview_problem` |
+| `AmuxProfile` | `Arc<AmuxProfile>` | One profile open on screen and its fleet: `open_chat`, `close`, `id`, fleet snapshots/cards/headers/filters/folds/foreground/onboarding, and ticketed profile acts (`pair`, which asks a device and follows the ask, and `show_code`, which holds a code open, roster, sign-in offers, setting up, creating agents, pinning folders, catalogue, renaming, settling and deleting agents, dumps, and `submit_report` with its frozen frame bytes), and previews: `preview_target` (where an agent's pages are previewed, if anywhere), `preview_workspaces` (every workspace id a fleet row carries, for removing web data no workspace owns; none once the profile has shut), `open_preview` (ticketed, answered `ActResult::Preview` with the proxy's port), `close_preview` and `preview_problem` |
 | `AmuxChat` | `Arc<AmuxChat>` | One open chat and its open review page: `close`, `id`, chat snapshots, rows by key, folding runs/groups/turns, `follow`, kept drafts, forgetting inputs, attachment refusals and retries, review choices/anchors/pages, ticketed chat acts (sending, commands, answering asks, settings, withdrawing, steering, resending, interrupting, stopping jobs, resuming, paging, review page edits and rounds, and `page_file`, a file an `.html` page asked for, answered `ActResult::PageFile`), and raw attachment bytes (`put_blob`, `blob`). Review page changes arrive in chat deltas, and the composer's review chip comes with the frame |
 
 The lifecycle nests: start or attach the runtime, open a profile, open chats on
@@ -312,6 +310,6 @@ scope-audit` for what the shipping library must not carry).
 | Command | What it proves |
 | --- | --- |
 | `just test-crate app-runtime` | The phone's report carries the records and no word of the chat on screen; the host is woken once however many updates land and hears them as one delta; a host's keys moved only by deltas follow the window through every seeded schedule of the client model, and through a trim to the cap; new rows arrive above the newest held and older ones below the oldest, each handed over with its row; folded runs and the chat frame read as the views say; a settings pick reaches the agent |
-| `just test-crate app-embedded` | A phone pairs by PIN and reads a machine's agents from its own rows; relinks when its browser finds the machine again; each account is a profile and only the resumed one holds a relay link; a signed-in phone reaches its hosts over the relay; a pairing lockout is told in words from its typed reason; a report carries the runtime's log, masked |
-| `just test-crate app-bridge` | Bridge handle lifecycle, `debug-tools` gating, and end-to-end flows over the UniFFI API (`tests/bridge.rs`): pairing by PIN, fleet and chat deltas, answering asks, paging, review page deltas, stop clean-mark, suspend checkpoint, network-change recovery, attached-mode reconnects, device-flow sign-in cancel, syntax-highlighted code rows, and core confinement |
+| `just test-crate app-embedded` | A phone pairs by comparing a number and reads a machine's agents from its own rows; relinks when its browser finds the machine again; each account is a profile and only the resumed one holds a relay link; a signed-in phone reaches its hosts over the relay; a report carries the runtime's log, masked |
+| `just test-crate app-bridge` | Bridge handle lifecycle, `debug-tools` gating, and end-to-end flows over the UniFFI API (`tests/bridge.rs`): pairing by asking and by link, fleet and chat deltas, answering asks, paging, review page deltas, stop clean-mark, suspend checkpoint, network-change recovery, attached-mode reconnects, device-flow sign-in cancel, syntax-highlighted code rows, and core confinement |
 | `just android unit` | Through `app-bridge` on the host JVM (`NativeBridgeJvmTest`): starting `EmbeddedRuntime`, watching `wake_fd` via `CoreLoop`, opening a profile, receiving initial deltas and resolving async tickets, alongside all Kotlin JVM and Robolectric suites |

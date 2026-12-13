@@ -2,6 +2,7 @@
 //! signing out, its identity, pairing and its paired hosts, sign-in offers,
 //! dumps and reports.
 
+use futures_util::StreamExt as _;
 use tonic::transport::Channel;
 use wire::profile_admin_service_client::ProfileAdminServiceClient;
 
@@ -64,51 +65,60 @@ impl Admin {
         )
     }
 
-    /// Opens a pairing window on this profile.
-    pub async fn start_pairing(
+    /// Asks a device to pair: the number to compare, which
+    /// [`Installation::answer_ask`](crate::Installation::answer_ask)
+    /// answers, and then who was paired. Dropping the stream withdraws the
+    /// ask. Why it came to nothing is [`RpcError::pairing`].
+    pub async fn ask_to_pair(
         &self,
-        request: wire::StartPairingRequest,
-    ) -> Result<wire::PairingWindow, RpcError> {
-        held(
-            self.stub()
-                .start_pairing(request)
-                .await?
-                .into_inner()
-                .window,
-        )
+        of: wire::ask_to_pair_request::Of,
+    ) -> Result<EventStream<wire::ask_to_pair_response::News>, RpcError> {
+        let request = wire::AskToPairRequest { of: Some(of) };
+        let stream = self.stub().ask_to_pair(request).await?.into_inner();
+        Ok(held_events(stream, |response| response.news))
     }
 
-    /// Closes the profile's pairing window, if one is open.
-    pub async fn cancel_pairing(&self) -> Result<(), RpcError> {
-        self.stub()
-            .cancel_pairing(wire::CancelPairingRequest {})
-            .await?;
+    /// Shows a code or link to pair by, for as long as the stream is held:
+    /// the link first, then who scanned it and who paired by it.
+    pub async fn invite(
+        &self,
+        request: wire::InviteRequest,
+    ) -> Result<EventStream<wire::invite_response::News>, RpcError> {
+        let stream = self.stub().invite(request).await?.into_inner();
+        Ok(held_events(stream, |response| response.news))
+    }
+
+    /// The machines this person reaches over SSH that are not paired here.
+    pub async fn list_ssh_machines(&self) -> Result<wire::ListSshMachinesResponse, RpcError> {
+        let request = wire::ListSshMachinesRequest {};
+        Ok(self.stub().list_ssh_machines(request).await?.into_inner())
+    }
+
+    /// Adds a machine over SSH and says what happens; what ssh asks is
+    /// answered on `replies`. Letting go of the news stops it after the step
+    /// under way.
+    pub async fn add_over_ssh(
+        &self,
+        machine: wire::AddMachine,
+        replies: tokio::sync::mpsc::UnboundedReceiver<String>,
+    ) -> Result<EventStream<wire::add_over_ssh_response::News>, RpcError> {
+        use wire::add_over_ssh_request::Of;
+        let replies = futures_util::stream::unfold(replies, async |mut replies| {
+            let reply = replies.recv().await?;
+            Some((Of::Reply(reply), replies))
+        });
+        let requests = futures_util::stream::iter([Of::Add(machine)])
+            .chain(replies)
+            .map(|of| wire::AddOverSshRequest { of: Some(of) });
+        let stream = self.stub().add_over_ssh(requests).await?.into_inner();
+        Ok(held_events(stream, |response| response.news))
+    }
+
+    /// Signs the profile in with a ticket a signed-in device got for it.
+    pub async fn redeem_sign_in(&self, with: wire::SignInWith) -> Result<(), RpcError> {
+        let request = wire::RedeemSignInRequest { with: Some(with) };
+        self.stub().redeem_sign_in(request).await?;
         Ok(())
-    }
-
-    /// The profile's pairing window, now and on every change.
-    pub async fn subscribe_pairing(&self) -> Result<EventStream<wire::PairingStatus>, RpcError> {
-        let stream = self
-            .stub()
-            .subscribe_pairing(wire::SubscribePairingRequest {})
-            .await?
-            .into_inner();
-        Ok(held_events(stream, |response| response.status))
-    }
-
-    /// Proves a pairing secret to another host and returns what is pending
-    /// until [`Admin::confirm_pair`] trusts it.
-    pub async fn begin_pair(
-        &self,
-        request: wire::BeginPairRequest,
-    ) -> Result<wire::PendingPair, RpcError> {
-        held(self.stub().begin_pair(request).await?.into_inner().pending)
-    }
-
-    /// Trusts the host a [`Admin::begin_pair`] reached, by its token.
-    pub async fn confirm_pair(&self, token: Vec<u8>) -> Result<wire::Peer, RpcError> {
-        let request = wire::ConfirmPairRequest { token };
-        held(self.stub().confirm_pair(request).await?.into_inner().peer)
     }
 
     /// Trusts a host whose identity SSH carried.
@@ -123,10 +133,31 @@ impl Admin {
         Ok(self.stub().list_peers(request).await?.into_inner().peers)
     }
 
-    /// Stops trusting the paired host `host_id`, returning it as it was.
-    pub async fn unpair(&self, host_id: Vec<u8>) -> Result<wire::Peer, RpcError> {
-        let request = wire::UnpairRequest { host_id };
+    /// Stops trusting the paired host `host_id`, returning it as it was, and
+    /// with `others_too` has the other paired hosts forget it as well.
+    pub async fn unpair(&self, host_id: Vec<u8>, others_too: bool) -> Result<wire::Peer, RpcError> {
+        let request = wire::UnpairRequest {
+            host_id,
+            others_too,
+        };
         held(self.stub().unpair(request).await?.into_inner().peer)
+    }
+
+    /// Ignores a device this profile is not paired with, or stops ignoring
+    /// it.
+    pub async fn set_ignored(&self, host_id: Vec<u8>, ignored: bool) -> Result<(), RpcError> {
+        self.stub()
+            .set_ignored(wire::SetIgnoredRequest { host_id, ignored })
+            .await?;
+        Ok(())
+    }
+
+    /// Says the person looked at the profile's device list.
+    pub async fn devices_seen(&self) -> Result<(), RpcError> {
+        self.stub()
+            .devices_seen(wire::DevicesSeenRequest {})
+            .await?;
+        Ok(())
     }
 
     /// Offers the paired host `host_id` this profile's account.

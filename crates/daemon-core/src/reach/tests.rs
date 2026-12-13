@@ -177,7 +177,7 @@ fn found(daemon: &mut Daemon, host: HostId, addrs: &[&str]) -> Vec<Output> {
                 host,
                 name: "found".into(),
                 addrs: addrs.iter().map(|addr| (*addr).to_owned()).collect(),
-                pairing_open: false,
+                platform: wire::Platform::Unspecified,
             }],
         },
     )
@@ -321,6 +321,52 @@ fn a_failed_attempt_is_tried_again_after_a_second_doubling_to_thirty() {
         pauses,
         vec![1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]
     );
+}
+
+/// A host that refuses this one before the two ever linked has not heard of
+/// the pairing yet: it is tried again after each pause, and once they have
+/// linked the same refusal means it unpaired. Pairing again starts over.
+#[test]
+fn a_host_that_refuses_before_the_first_link_is_tried_again() {
+    let pair = || {
+        Input::ChangeTrust(TrustChange::Pair {
+            host: Uuid::from_bytes(DESK.0),
+            pubkey: DESK.0.repeat(1952 / 16),
+            name: "desk".into(),
+            platform: wire::Platform::Linux,
+            reachability: Some(crate::trust::Reachability::Direct {
+                addrs: vec![addr("10.0.0.1:7000")],
+            }),
+            introduced_by: None,
+        })
+    };
+    let mut daemon = daemon(TrustStore::default());
+    step(&mut daemon, Input::Dialling(Dialling::All));
+    let (mut attempt, _) = dial_of(&step(&mut daemon, pair()), DESK);
+    for _ in 0..3 {
+        let out = ended(&mut daemon, DESK, attempt, AttemptOutcome::Revoked);
+        assert!(!daemon.revoked_by(DESK));
+        let due = armed(&out, TimerId::Retry(DESK)).expect("tried again");
+        at(&mut daemon, due);
+        (attempt, _) = dial_of(
+            &step(
+                &mut daemon,
+                Input::Timer {
+                    id: TimerId::Retry(DESK),
+                },
+            ),
+            DESK,
+        );
+    }
+
+    up(&mut daemon, 1, DESK, CarrierKind::Direct);
+    down(&mut daemon, 1);
+    step(&mut daemon, Input::PeerRevoked { host: DESK });
+    assert!(daemon.revoked_by(DESK));
+
+    step(&mut daemon, pair());
+    step(&mut daemon, Input::PeerRevoked { host: DESK });
+    assert!(!daemon.revoked_by(DESK));
 }
 
 /// A host whose handshake refused this one as no longer trusted is not
@@ -754,6 +800,22 @@ fn a_host_named_in_a_peers_list_or_reached_already_is_dialled_as_before() {
     // too has not just arrived: the attempt goes on, on the relay as well.
     up(&mut daemon, 2, RELAY, CarrierKind::Relay);
     let out = arrived(&mut daemon, 2, DESK);
+    assert!(dial_of(&out, DESK).1.through_relay, "{out:?}");
+    assert!(!daemon.reach().expecting(DESK));
+}
+
+/// A server just added signs in and arrives at the relay while it waits for
+/// the joiner's link. The joiner hears of the arrival and leaves the dial to
+/// the server, so one of the two has to stop waiting.
+#[test]
+fn an_offerer_that_arrives_where_the_joiner_is_dials_it_at_once() {
+    let mut daemon = daemon(TrustStore::of_hosts([LAPTOP]));
+    step(&mut daemon, Input::Dialling(Dialling::All));
+    offered(&mut daemon);
+    assert!(daemon.reach().expecting(DESK));
+
+    up(&mut daemon, 1, RELAY, CarrierKind::Relay);
+    let out = claims(&mut daemon, 1, &[DESK]);
     assert!(dial_of(&out, DESK).1.through_relay, "{out:?}");
     assert!(!daemon.reach().expecting(DESK));
 }
@@ -1226,9 +1288,11 @@ fn a_host_the_relay_claimed_before_it_was_paired_is_first_flown_through_the_rela
             host: Uuid::from_bytes(DESK.0),
             pubkey: vec![7; 1952],
             name: "desk".into(),
+            platform: wire::Platform::Unspecified,
             reachability: Some(crate::trust::Reachability::Direct {
                 addrs: vec![addr("10.0.0.1:7000")],
             }),
+            introduced_by: None,
         }),
     );
 

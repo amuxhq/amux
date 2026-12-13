@@ -114,6 +114,7 @@ private func openSystemSettings() {
 /// be captured or replayed on its own.
 public struct Shell: View {
     @Environment(\.design) private var design
+    @Environment(\.colorScheme) private var scheme
     private let router: Router
     private let accounts: AccountRegistry
     private let stores: StoreBundle
@@ -193,12 +194,28 @@ public struct Shell: View {
     }
 
     /// A tab's name and icon, the icon filled in on the tab you are on.
-    private func tabLabel(_ tab: Tab) -> some View {
-        Label {
+    private func tabLabel(_ tab: Tab, new: Bool = false) -> some View {
+        let solid = router.beneath == tab
+        return Label {
             Text(tab.title)
         } icon: {
-            tab.symbol.image(size: 26, solid: router.beneath == tab)
+            if new { dotted(tab.symbol, solid: solid) } else { tab.symbol.image(size: 26, solid: solid) }
         }
+    }
+
+    /// A tab's icon with the dot that says something there is new. The bar
+    /// paints a template all one colour, and its own badge is a red disc as
+    /// big as the icon, so this one is drawn whole in its own colours.
+    private func dotted(_ icon: AmuxIcon, solid: Bool) -> Image {
+        let drawn = icon.image(size: 26, solid: solid)
+            .foregroundStyle(design.ink.color)
+            .padding(.horizontal, 5)
+            .overlay(alignment: .topTrailing) { NeedsYouDot() }
+            .environment(\.design, design)
+            .environment(\.colorScheme, scheme)
+        let renderer = ImageRenderer(content: drawn)
+        renderer.scale = AmuxIcon.pixelsPerPoint
+        return Image(uiImage: (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysOriginal))
     }
 
     /// The two tabs, under whatever page is pushed over them.
@@ -223,8 +240,11 @@ public struct Shell: View {
                 }
                 .tint(design.accentColor)
             } label: {
-                tabLabel(.hosts)
+                // A device to pair, or one another brought along, not
+                // looked at.
+                tabLabel(.hosts, new: stores.hosts.anyNew)
             }
+            .accessibilityValue(stores.hosts.anyNew ? Text("New") : Text(verbatim: ""))
         }
         // A button of the app's own rather than a prominent tab: the system
         // moves the other tabs to the leading edge to make room for one.
@@ -321,26 +341,6 @@ public struct Shell: View {
                     .interactiveDismissDisabled()
             }
         }
-        // A machine nearby that opens its pairing window is offered by
-        // itself, where the person is looking for one: the first-run screen,
-        // an empty Agents list or the Hosts tab. Putting a code sheet away
-        // makes its machine the one to offer in the same update that records
-        // it declined, so the offer is raised on the next turn, once that
-        // decline is in, and only if a machine is still to be offered.
-        .onChange(of: windowToOffer, initial: true) { _, host in
-            guard host != nil else { return }
-            Task { @MainActor in
-                guard let host = windowToOffer else { return }
-                // The keypad's first frame already names the machine it offers.
-                stores.pairing.open(machine: stores.hosts.known(host))
-                router.pairing = .code(host)
-            }
-        }
-        // Putting a code sheet away puts that machine's window away: it is
-        // not raised again until the machine opens another.
-        .onChange(of: router.pairing) { before, now in
-            if case .code(let host)? = before, now == nil { stores.hosts.declineWindow(host) }
-        }
         .tint(design.accentColor)
         .reported("shell", value: router.tab.rawValue)
         // What the account buys is read again as the app comes to the front
@@ -376,25 +376,6 @@ public struct Shell: View {
     private var offering: SignInPrompt? {
         guard router.pairing == nil, !router.composing, router.tab != .you else { return nil }
         return stores.offers.prompt(hosts: stores.hosts)
-    }
-
-    /// The machine whose open pairing window to raise a code sheet for now:
-    /// only where the person is looking for a machine to pair, and only
-    /// while nothing else is up.
-    private var windowToOffer: HostId? {
-        guard router.pairing == nil, !router.composing, offering == nil else { return nil }
-        switch router.tab {
-        case .hosts:
-            guard router.hostsPath.isEmpty else { return nil }
-        case .agents:
-            let fleet = stores.fleet
-            guard router.agentsPath.isEmpty, fleet.loaded, fleet.rows.isEmpty,
-                  fleet.filter == FleetFilter(words: "", only: nil)
-            else { return nil }
-        case .you:
-            return nil
-        }
-        return stores.hosts.windowToOffer?.id
     }
 
     /// The surfaces a sign-in's question can be asked over.
@@ -444,16 +425,15 @@ public struct Shell: View {
         case .usage(let account):
             UsagePageHost(account: account, router: router, stores: stores)
         case .host(let host):
-            HostPage(model: stores.hosts, host: host) { action in
+            HostPage(
+                model: stores.hosts, host: host, unpair: { await stores.unpair($0, othersToo: $1)?.description }
+            ) { action in
                 switch action {
                 case .back: router.pop()
-                // The page is about a machine that is leaving the list, so
-                // it goes with it.
-                case .revoke(let host):
-                    stores.revoke(host)
+                case .pair(let host): router.pairing = .device(host)
+                case .ignore(let host, let ignored):
+                    stores.ignore(host, ignored)
                     router.pop()
-                case .pairAgain(let host):
-                    router.pairing = .code(host)
                 case .subscribe: actions(.subscribe)
                 }
             }
@@ -763,7 +743,7 @@ private struct ChatPage: View {
             cardPlace: card?.placeAndDevice ?? "",
             workplace: card?.place ?? "",
             reach: host?.reach ?? row?.hostReach ?? .offline(.plain),
-            connecting: host?.group == .connecting,
+            connecting: host?.line == .connecting,
             descendants: Int(card?.descendants ?? 0),
             backgroundJobs: Int(card?.backgroundJobs ?? 0),
             closeHeld: card?.closeHeld ?? false,
@@ -871,7 +851,7 @@ private struct AgentsTab: View {
             case .signInAgain(let id): actions(.signInAgain(id))
             case .subscribe: actions(.subscribe)
             case .openSettings: router.select(.you)
-            case .pair(let host): router.pairing = .code(host)
+            case .pair(let host): router.pairing = .device(host)
             case .openSystemSettings: openSystemSettings()
             case .turnOnNotifications: actions(.turnOnNotifications)
             case .dismiss(let key): actions(.dismiss(key))
@@ -980,11 +960,9 @@ private struct HostsTabRoot: View {
         HostsTab(model: stores.hosts) { action in
             switch action {
             case .open(let host): router.open(.host(host))
-            case .pair(let host): router.pairing = .code(host)
-            case .newAgent: router.composing = true
-            // Revoking goes nowhere: the list it happens on is the list it
-            // changes, and the machine leaves it when the runtime says so.
-            case .revoke(let host): stores.revoke(host)
+            case .pair(let host): router.pairing = .device(host)
+            case .ignore(let host, let ignored): stores.ignore(host, ignored)
+            case .looking(let looking): stores.lookAtDevices(looking)
             case .openSystemSettings: openSystemSettings()
             case .subscribe: actions(.subscribe)
             case .lookOnNetwork: actions(.lookOnNetwork)
@@ -1109,9 +1087,8 @@ private struct NewAgentPage: View {
     }
 }
 
-/// Pairing, raised as a sheet: a code typed for one machine, or a link. It
-/// closes itself once the machine is trusted, with the machine already in
-/// the Hosts list and its agents on Agents, as a new contact lands in a list.
+/// Pairing, raised as a sheet: one device asked, or the one a link names.
+/// Putting the sheet away withdraws a pairing still going on.
 private struct PairingSheet: View {
     @Environment(\.design) private var design
     let pairing: Pairing
@@ -1123,89 +1100,43 @@ private struct PairingSheet: View {
     var body: some View {
         NavigationStack {
             switch pairing {
-            case .code(let host):
-                PairByCodePage(host: host, router: router, stores: stores, actions: actions)
+            case .device(let host):
+                screen(stores.hosts.known(host), invited: nil) { stores.pair(host) }
+                    .onAppear { stores.pair(host) }
             case .link(let invitation):
-                PairConfirmationPage(
+                PairLinkPage(
                     invitation: invitation, router: router, stores: stores, signingIn: signingIn,
-                    actions: actions)
+                    actions: actions
+                ) { again in
+                    screen(stores.hosts.known(invitation.host), invited: invitation.name, again: again)
+                }
             }
         }
         .tint(design.accentColor)
-        .sensoryFeedback(.success, trigger: trusted)
-        .onChange(of: trusted) { _, trusted in
-            if trusted { router.pairing = nil }
-        }
+        .sensoryFeedback(.success, trigger: paired)
+        .onDisappear { stores.leavePairing() }
     }
 
-    private var trusted: Bool {
-        if case .trusted = stores.pairing.phase { return true }
-        return false
-    }
-}
-
-/// Typing a machine's six-digit code, and then deciding about the machine that
-/// answered it.
-///
-/// The page opens the attempt rather than the screen doing it, because opening
-/// one is what clears the last one: a refusal left on screen from the code
-/// somebody typed a minute ago would be read as this code failing.
-///
-/// A code that authenticates leads to the same confirmation a link leads to,
-/// on this page rather than on another one. Pairing is two acts on purpose —
-/// knowing the code proves possession of the offer and nothing about which
-/// machine made it — so the digits are never the end of it: what the machine
-/// said its name and its key are has to be read and agreed to before any trust
-/// is written. Keeping both halves here means the person who typed the code
-/// stays where they typed it, and closing either closes the sheet.
-private struct PairByCodePage: View {
-    let host: HostId
-    let router: Router
-    let stores: StoreBundle
-    /// Buying the relay tunnel, for the one refusal a code cannot be typed out
-    /// of: the machine answered and this account may not open one to it.
-    let actions: @MainActor (ShellAction) -> Void
-
-    var body: some View {
-        page
-            .onAppear { stores.pairing.open(machine: stores.hosts.known(host)) }
+    private var paired: Bool {
+        if case .paired = stores.pairing.phase { true } else { false }
     }
 
-    @ViewBuilder
-    private var page: some View {
-        switch stores.pairing.phase {
-        // A refusal belongs to the digits: it is the code that did not work,
-        // and the next thing to do is type another one.
-        case .entering, .checking, .refused, .needsSubscription: digits
-        case .confirming, .trusted: decision
-        }
-    }
-
-    private var digits: some View {
-        PairByCode(model: stores.pairing) { action in
+    private func screen(
+        _ device: HostView?, invited: String?, again: @escaping @MainActor () -> Void
+    ) -> some View {
+        PairScreen(model: stores.pairing, device: device, invited: invited) { action in
             switch action {
-            case .digits(let typed): stores.pair(digits: typed)
-            // A code cannot reach any of these — nothing on the keypad
-            // authenticates, and an account is not what a typed code needs.
-            case .confirm, .abandon, .signIn, .throughAccount: break
+            case .agree(let introduce): stores.agreeToPair(introduce: introduce)
+            case .again: again()
+            case .close: router.pairing = nil
+            case .signIn: actions(.signIn)
             case .subscribe: actions(.subscribe)
-            case .cancel: router.pairing = nil
-            }
-        }
-    }
-
-    private var decision: some View {
-        PairConfirmation(model: stores.pairing) { action in
-            switch action {
-            case .confirm(let peer): stores.confirmPairing(peer)
-            // Turning the machine away is a message to it, not just a way off
-            // the screen: told, it can release the attempt now rather than
-            // holding it open until it expires. What is left behind is an
-            // empty keypad, because the next thing somebody does after
-            // refusing a machine is try the code for the right one.
-            case .abandon(let peer): stores.abandonPairing(peer)
-            case .cancel: router.pairing = nil
-            case .digits, .signIn, .subscribe, .throughAccount: break
+            // The device is paired from Devices once this phone is signed
+            // in to the same account, where it shows as Relayed.
+            case .throughAccount:
+                router.pairing = nil
+                router.select(.hosts)
+                if stores.hosts.account?.binding != .signedIn { actions(.signIn) }
             }
         }
     }
@@ -1213,21 +1144,22 @@ private struct PairByCodePage: View {
 
 /// Where a pairing link lands.
 ///
-/// Arriving here authenticates the invitation and nothing else. The machine is
-/// asked to prove it issued the link and to say who it is; the trust is written
-/// only when the person presses, and leaving instead tells the machine so.
+/// The device is asked to prove it made the link and to say who it is; the
+/// two pair only when the person presses Pair.
 ///
-/// The authentication is asked for whenever this page has something to ask
-/// with, which is what carries a link across a cold start and a sign-in: a
-/// launch that opened on this page with no account yet asks again the moment
-/// an account arrives, rather than stranding the person on a screen that can
-/// never say who it is confirming.
-private struct PairConfirmationPage: View {
+/// It is asked whenever this page has something to ask with, which is what
+/// carries a link across a cold start and a sign-in: a launch that opened on
+/// this page with no account yet asks again the moment an account arrives,
+/// rather than stranding the person on a screen that can never say who it is
+/// pairing with.
+private struct PairLinkPage<Screen: View>: View {
     let invitation: PairingInvitation
     let router: Router
     let stores: StoreBundle
     let signingIn: Bool
     let actions: @MainActor (ShellAction) -> Void
+    /// The pairing screen, given what Try Again does.
+    @ViewBuilder let screen: (@escaping @MainActor () -> Void) -> Screen
     @State private var asked = LinkAsked()
 
     var body: some View {
@@ -1250,12 +1182,12 @@ private struct PairConfirmationPage: View {
             PairNeedsAnAccount(signingIn: signingIn) { action in
                 switch action {
                 case .signIn: actions(.signIn)
-                case .cancel: router.pairing = nil
-                case .confirm, .abandon, .digits, .subscribe, .throughAccount: break
+                case .close: router.pairing = nil
+                case .agree, .again, .subscribe, .throughAccount: break
                 }
             }
         } else {
-            confirmation
+            screen { stores.pair(link: invitation.link, named: invitation.name) }
         }
     }
 
@@ -1266,45 +1198,18 @@ private struct PairConfirmationPage: View {
     /// discovery is what finds it.
     private var unreachable: Bool {
         invitation.needsAnAccount
-            && !stores.hosts.discovered.contains {
-                $0.id == invitation.host && !$0.addrs.isEmpty
-            }
+            && stores.hosts.known(invitation.host)?.addrs.isEmpty ?? true
             && stores.hosts.account?.binding != .signedIn
     }
 
-    private var confirmation: some View {
-        PairConfirmation(model: stores.pairing, invited: invitation.name) { action in
-            switch action {
-            case .confirm(let peer): stores.confirmPairing(peer)
-            // Turning the machine away is a message to it, not just a way off
-            // the screen: told, it can release the attempt now instead of
-            // holding it open until it expires.
-            case .abandon(let peer):
-                stores.abandonPairing(peer)
-                router.pairing = nil
-            case .cancel: router.pairing = nil
-            case .digits, .signIn: break
-            case .subscribe: actions(.subscribe)
-            // The device is paired from Devices once this phone is signed
-            // in to the same account, where it shows as Relayed.
-            case .throughAccount:
-                router.pairing = nil
-                router.select(.hosts)
-                if stores.hosts.account?.binding != .signedIn { actions(.signIn) }
-            }
-        }
-    }
-
-    /// Puts the invitation to the machine, once there is anything to put it
-    /// with.
+    /// Takes the invitation up, once there is anything to take it up with.
     ///
-    /// A link is authenticated over the relay it names, so a phone with no
+    /// One with no addresses is taken up over the relay, so a phone with no
     /// account and a phone whose connection has not finished opening are the
-    /// same thing here: there is nobody to ask. Asking anyway comes back as a
-    /// refusal within the second, and "that invitation did not work" is a
-    /// verdict about the machine — saying it about a connection that was still
-    /// being made would send somebody back to a machine that is fine to ask it
-    /// for another code.
+    /// same thing here: there is nobody to ask. Asking anyway comes back as
+    /// unreachable within the second, which is a verdict about the machine —
+    /// saying it about a connection that was still being made would send
+    /// somebody back to a machine that is fine.
     private func ask() {
         // An invitation carrying addresses is dialled on the network this
         // phone is already on: there is no relay in the way of it, so waiting
@@ -1314,8 +1219,7 @@ private struct PairConfirmationPage: View {
               !unreachable,
               asked.shouldAsk(stores.account)
         else { return }
-        stores.pairing.open()
-        if stores.pair(link: invitation.link, relayOnly: invitation.needsAnAccount) {
+        if stores.pair(link: invitation.link, named: invitation.name) {
             asked.asked(stores.account)
         }
     }

@@ -68,7 +68,7 @@ data class DoorFound(
     @SerialName("name") val name: String,
     @SerialName("addrs") val addrs: List<String>,
     @SerialName("scope") val scope: String = "",
-    @SerialName("pairing_open") val pairingOpen: Boolean = false,
+    @SerialName("os") val os: String = "",
 )
 
 /** A rectangle in density-independent pixels (dp) in screen coordinates. */
@@ -115,7 +115,6 @@ sealed interface DoorRequest {
     data class Tap(val identifier: String, val after: Double? = null) : DoorRequest
     data class Type(val identifier: String, val text: String) : DoorRequest
     data object Back : DoorRequest
-    data class PairByCode(val host: String, val pin: String) : DoorRequest
     data class Pair(val qr: String) : DoorRequest
     data class Discovered(val found: List<DoorFound>) : DoorRequest
     data class Open(val screen: String, val fixture: String? = null) : DoorRequest
@@ -204,10 +203,6 @@ object DoorCodec {
                 text = obj.requireString("text"),
             )
             "back" -> DoorRequest.Back
-            "pairByCode" -> DoorRequest.PairByCode(
-                host = obj.requireString("host"),
-                pin = obj.optionalString("pin") ?: obj.requireString("code"),
-            )
             "pair" -> DoorRequest.Pair(
                 qr = obj.optionalString("qr") ?: obj.requireString("link"),
             )
@@ -273,11 +268,6 @@ object DoorCodec {
                 put("text", request.text)
             }
             DoorRequest.Back -> buildJsonObject { put("kind", "back") }
-            is DoorRequest.PairByCode -> buildJsonObject {
-                put("kind", "pairByCode")
-                put("host", request.host)
-                put("pin", request.pin)
-            }
             is DoorRequest.Pair -> buildJsonObject {
                 put("kind", "pair")
                 put("qr", request.qr)

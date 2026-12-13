@@ -12,8 +12,10 @@ import sh.amux.words.name
 object NewAgentMappers {
     fun toNewAgentScreenState(
         state: NewAgentState,
+        nowMs: Long,
     ): NewAgentScreenState = NewAgentScreenState(
         hosts = state.hosts,
+        nowMs = nowMs,
         selectedHostId = state.machine?.bytes,
         provider = state.provider,
         availableProviders = state.availableProviders,

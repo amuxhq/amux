@@ -85,10 +85,11 @@ impl ConnectionManager {
         });
     }
 
-    /// The account's plan changed, so what the relay carries changed with
-    /// it; the core tries again every host the relay carried or refused.
-    pub(crate) fn plan_changed(&self) {
-        self.report(Input::PlanChanged);
+    /// Whether the account pays for what the relay carries between hosts, as
+    /// the relay said; on a change the core tries again every host the relay
+    /// refused.
+    pub(crate) fn plan(&self, pays: bool) {
+        self.report(Input::Plan { pays });
     }
 
     pub async fn session_channel_to(&self, peer: HostId) -> Result<Channel, ChannelError> {
@@ -163,7 +164,7 @@ impl ConnectionManager {
         peer: HostId,
         forwarder: HostId,
         deadline: std::time::Duration,
-    ) -> Result<Channel, ChannelError> {
+    ) -> Result<link_layer::transport::PairingQuic, ChannelError> {
         self.channels
             .pairing_channel(peer, forwarder, deadline)
             .await
@@ -199,7 +200,7 @@ impl ConnectionManager {
                     host: core_host(advert.host_id),
                     name: advert.name,
                     addrs: advert.addrs.iter().map(ToString::to_string).collect(),
-                    pairing_open: advert.pairing_open,
+                    platform: advert.platform,
                 })
                 .collect(),
         });

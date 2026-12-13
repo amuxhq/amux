@@ -18,6 +18,7 @@ amux_android_library(
         "//third-party/android:kotlinx-coroutines-android",
     ],
     test_deps = [
+        "//apps/android/core/values:fixtures",
         "//third-party/android:kotlinx-coroutines-test",
     ],
     # The tests drive the real Rust runtime, built for the JVM they run on.

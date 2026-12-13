@@ -2,7 +2,7 @@
 //! its head, else by its loudest member, and ordered by since-when, every
 //! row with its second line; cards; and the family header a chat shows.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 pub use ui_state::ExitCause;
@@ -825,115 +825,6 @@ pub fn reach(fleet: &FleetState, local_host: &[u8], host: &[u8]) -> Reach {
         _ if signed_out(fleet, local_host) => Reach::Offline(Offline::SignedOut),
         _ => Reach::Offline(Offline::Plain),
     }
-}
-
-/// How a device list says this machine reaches a host, in the words every
-/// client uses for a route (Local, Direct, ssh, Relayed), and where it lists
-/// the host: nearest first, in the order declared here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, uniffi::Enum)]
-pub enum HostGroup {
-    /// This machine itself.
-    ThisDevice,
-    /// Nothing in between, on a network both are on. A host nobody paired
-    /// that discovery found on this network reads the same.
-    Local,
-    /// Nothing in between, across networks.
-    Direct,
-    /// Through `ssh`, as the host was paired.
-    Ssh,
-    /// Through amux's relay. A host nobody paired that only the relay or a
-    /// paired host announces is listed here too: pairing it goes through
-    /// them.
-    Relayed,
-    /// Online over a route this build cannot name.
-    Online,
-    /// Out of reach only because this device is still dialling it: a phone
-    /// drops every link while it is put away and dials them all again when
-    /// it comes back. Listed among the relayed hosts, by name, since the
-    /// relay reaches it wherever it is, so the list does not reorder the
-    /// moment it answers that way.
-    Connecting,
-    /// Seen only by the relay, which the account's free plan does not carry
-    /// to.
-    Away,
-    /// Out of reach, for whatever reason (`reach` says which).
-    Offline,
-}
-
-/// Where a device list places `host`, from how this machine reaches it.
-///
-/// `dialling` is the hosts this device is still dialling and has not yet
-/// heard fail: only the client knows that, since it depends on when the app
-/// last came to the foreground. A trusted host in it that is otherwise out
-/// of reach for no known reason, with no failed dial on record, reads
-/// [`HostGroup::Connecting`]. A client that keeps its links whatever it
-/// shows passes an empty set.
-pub fn host_group(
-    fleet: &FleetState,
-    local_host: &[u8],
-    dialling: &HashSet<Vec<u8>>,
-    host: &[u8],
-) -> HostGroup {
-    if host == local_host {
-        return HostGroup::ThisDevice;
-    }
-    let entry = fleet.host(host);
-    if let Some(candidate) = entry.and_then(HostEntry::candidate) {
-        return if candidate.nearby() {
-            HostGroup::Local
-        } else {
-            HostGroup::Relayed
-        };
-    }
-    match reach(fleet, local_host, host) {
-        Reach::Online(RouteKind::Local) => HostGroup::Local,
-        Reach::Online(RouteKind::Direct) => HostGroup::Direct,
-        Reach::Online(RouteKind::Ssh) => HostGroup::Ssh,
-        Reach::Online(RouteKind::Relay) => HostGroup::Relayed,
-        Reach::Online(RouteKind::Unspecified) => HostGroup::Online,
-        Reach::Away => HostGroup::Away,
-        Reach::Offline(Offline::Plain)
-            if dialling.contains(host)
-                && entry
-                    .and_then(HostEntry::offline)
-                    .is_none_or(|offline| offline.last_dial_error.is_none()) =>
-        {
-            HostGroup::Connecting
-        }
-        Reach::Offline(_) => HostGroup::Offline,
-    }
-}
-
-/// Every host this machine knows, in the order every device list draws
-/// them: this machine, then the hosts it trusts, then those nobody paired;
-/// within each, nearest route first (reachable, a host still being dialled
-/// among the relayed ones, then away, then offline), then by name without
-/// regard to case. `dialling` is as [`host_group`] reads it.
-pub fn devices<'a>(
-    fleet: &'a FleetState,
-    local_host: &[u8],
-    dialling: &HashSet<Vec<u8>>,
-) -> Vec<&'a HostEntry> {
-    let mut hosts: Vec<(bool, HostGroup, String, &HostEntry)> = fleet
-        .hosts()
-        .map(|entry| {
-            (
-                entry.trusted().is_none(),
-                match host_group(fleet, local_host, dialling, entry.host_id()) {
-                    HostGroup::Connecting => HostGroup::Relayed,
-                    group => group,
-                },
-                entry.name().to_lowercase(),
-                entry,
-            )
-        })
-        .collect();
-    hosts.sort_by(|a, b| {
-        (a.0, a.1, &a.2)
-            .cmp(&(b.0, b.1, &b.2))
-            .then_with(|| a.3.host_id().cmp(b.3.host_id()))
-    });
-    hosts.into_iter().map(|(_, _, _, entry)| entry).collect()
 }
 
 /// What settling an agent costs, for the confirm a client shows first:

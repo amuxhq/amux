@@ -1,5 +1,6 @@
 package sh.amux.core.runtime
 
+import sh.amux.fixtures.deviceFixture
 import sh.amux.wire.ByteKey
 
 import java.util.UUID
@@ -161,21 +162,11 @@ class NewAgentStoreTest {
         name: String,
         reach: Reach = Reach.Online(RouteKind.DIRECT),
         providers: List<HostProvider> = listOf(offered("claude", "Claude"), offered("codex", "Codex")),
-    ): HostView = HostView(
+    ): HostView = deviceFixture(
         hostId = id.bytes,
-        link = 0uL,
         name = name,
-        local = false,
-        trusted = true,
-        candidate = false,
         reach = reach,
-        group = standInGroup(reach),
-        addrs = emptyList(),
-        relayOnly = false,
-        pairingOpen = false,
-        current = true,
         providers = providers,
-        platform = Platform.MACOS,
     )
 
     /** An agent a host lists, by its id and the name the host gives it. */

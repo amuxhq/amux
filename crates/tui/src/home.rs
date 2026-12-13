@@ -27,10 +27,12 @@ use ui_view::{
 };
 use wire::{Attachment, Said, Wants, attachment};
 
+use crate::add_machine::{AddAct, AddWindow, SshMachines};
 use crate::chat::composer::editor_lines;
 use crate::clipboard::{Clip, ClipboardContent};
+use crate::devices::{Devices, DevicesAct};
 use crate::editor::Editor;
-use crate::hosts;
+use crate::pair::{PairAct, PairNews, PairWindow, Pressed};
 use crate::setup::{Item as Setting, Pick, Picker, Setup};
 use crate::text::{self, pad_to, push};
 use crate::theme::Theme;
@@ -76,6 +78,21 @@ pub enum FleetEffect {
         folder: String,
         pinned: bool,
     },
+    /// Keeps a device out of what the list offers, or offers it again.
+    Ignore {
+        host: Vec<u8>,
+        ignored: bool,
+    },
+    /// Unpair the device, and have the others do it too when they are named
+    /// in `will`.
+    Unpair {
+        host: Vec<u8>,
+        will: Option<String>,
+    },
+    Pair(PairAct),
+    AddOverSsh(AddAct),
+    /// The person looked at the device list.
+    DevicesSeen,
     /// Leave amux.
     Quit,
     /// Show the key help.
@@ -120,6 +137,8 @@ const FOLDER_LEAST: usize = 8;
 /// Something the list can highlight.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Target {
+    /// A device asking to pair, by its ask's token.
+    Ask(Vec<u8>),
     New,
     /// "Finish setting up": back into onboarding.
     Finish,
@@ -212,7 +231,16 @@ pub struct Draft {
 
 #[derive(Debug)]
 enum Overlay {
-    Hosts,
+    Devices(Devices),
+    Pair {
+        window: PairWindow,
+        /// The devices window this opened from, and goes back to.
+        devices: Option<Devices>,
+    },
+    AddMachine {
+        window: Box<AddWindow>,
+        devices: Option<Devices>,
+    },
     Rename {
         agent: AgentKey,
         editor: Editor,
@@ -258,6 +286,10 @@ pub struct Home {
     /// The cards home shows under "+ New Agent": trying it from the phone,
     /// the trial.
     pub cards: Vec<ui_view::HomeCard>,
+    /// The machines SSH reaches, as last looked.
+    pub ssh: SshMachines,
+    /// The devices asking to pair, shown above everything else.
+    asks: Vec<wire::WaitingAsk>,
     /// The first list line drawn.
     top: usize,
     /// A key moved the highlight, so the list scrolls to keep it in view.
@@ -281,6 +313,8 @@ enum Confirmed {
 
 /// One block of the list.
 enum Item {
+    /// A device asking to pair.
+    Ask(wire::WaitingAsk),
     New,
     /// "Finish setting up (n)".
     Finish(u32),
@@ -432,10 +466,66 @@ impl Home {
         setup.take_folders(host, folders);
     }
 
-    /// The hosts modal, from a chat's `<leader> h`.
-    pub fn open_hosts(&mut self) {
+    /// The devices window, from home's `h` or a chat's `<leader> h`.
+    pub fn open_devices(&mut self) -> Vec<FleetEffect> {
         self.draft.open = false;
-        self.overlay = Some(Overlay::Hosts);
+        self.overlay = Some(Overlay::Devices(Devices::default()));
+        vec![FleetEffect::AddOverSsh(AddAct::Look)]
+    }
+
+    /// The machine being added over SSH moved on.
+    pub fn add_news(&mut self, news: wire::add_over_ssh_response::News) {
+        if let Some(Overlay::AddMachine { window, .. }) = &mut self.overlay {
+            window.news(news);
+        }
+    }
+
+    /// The machine SSH reaches that is called `name`.
+    fn ssh_machine(&self, name: &str) -> Option<wire::SshMachine> {
+        let mut machines = self.ssh.machines.iter();
+        machines
+            .find(|machine| machine.name.eq_ignore_ascii_case(name))
+            .cloned()
+    }
+
+    /// The asks to pair changed. A new one is brought into sight.
+    pub fn asks_changed(&mut self, asks: Vec<wire::WaitingAsk>) {
+        if let Some(Overlay::Pair { window, .. }) = &mut self.overlay
+            && window.asks_changed(&asks)
+        {
+            self.close_pair();
+        }
+        if asks.len() > self.asks.len() {
+            self.top = 0;
+        }
+        self.asks = asks;
+    }
+
+    /// The pairing this client holds open moved on.
+    pub fn pair_news(&mut self, news: PairNews) {
+        let paired = matches!(news, PairNews::Paired(_));
+        if let Some(Overlay::Pair { window, .. }) = &mut self.overlay {
+            window.news(news);
+            if paired {
+                self.close_pair();
+            }
+        }
+    }
+
+    /// How a yes said in the pairing window ended.
+    pub fn pair_answered(&mut self, token: &[u8], ended: Option<&ui_view::PairEnd>) {
+        if let Some(Overlay::Pair { window, .. }) = &mut self.overlay
+            && window.answered(token, ended)
+        {
+            self.close_pair();
+        }
+    }
+
+    /// Back to the devices window the pairing window opened from, or home.
+    fn close_pair(&mut self) {
+        if let Some(Overlay::Pair { devices, .. }) = self.overlay.take() {
+            self.overlay = devices.map(Overlay::Devices);
+        }
     }
 
     /// The create call failed: the draft takes the person's settings back
@@ -546,6 +636,7 @@ impl Home {
             .join(" ");
         match (&mut self.overlay, &mut self.filter) {
             (Some(Overlay::Rename { editor, .. }), _) => editor.insert_str(&one_line),
+            (Some(Overlay::AddMachine { window, .. }), _) => window.paste(&one_line),
             (None, Some(filter)) if self.filtering => filter.insert_str(&one_line),
             _ => {}
         }
@@ -575,7 +666,8 @@ impl Home {
     }
 
     fn items(&self, fleet: &FleetState, view: FleetView) -> Vec<Item> {
-        let mut items = vec![Item::New];
+        let mut items: Vec<Item> = self.asks.iter().cloned().map(Item::Ask).collect();
+        items.push(Item::New);
         if self.finish > 0 && self.needle().is_none() {
             items.push(Item::Finish(self.finish));
         }
@@ -638,6 +730,7 @@ impl Home {
         items
             .iter()
             .filter_map(|item| match item {
+                Item::Ask(ask) => Some(Target::Ask(ask.token.clone())),
                 Item::New => Some(Target::New),
                 Item::Finish(_) => Some(Target::Finish),
                 Item::Card(at) => Some(Target::Card(*at)),
@@ -695,6 +788,14 @@ impl Home {
 
     fn activate(&mut self, target: Target) -> Vec<FleetEffect> {
         match target {
+            Target::Ask(token) => {
+                if let Some(ask) = self.asks.iter().find(|ask| ask.token == token) {
+                    self.overlay = Some(Overlay::Pair {
+                        window: PairWindow::answering(ask.clone()),
+                        devices: None,
+                    });
+                }
+            }
             Target::New => self.open_draft(),
             Target::Finish => return vec![FleetEffect::FinishSetup],
             Target::Card(at) => {
@@ -819,7 +920,7 @@ impl Home {
             return self.draft_key(fleet, key);
         }
         if let Some(overlay) = self.overlay.take() {
-            return self.overlay_key(overlay, key);
+            return self.overlay_key(fleet, overlay, key);
         }
         let targets = self.targets_of(fleet);
         if self.filtering {
@@ -847,7 +948,7 @@ impl Home {
             }
             KeyCode::Esc => self.filter = None,
             KeyCode::Char('n') => self.open_draft(),
-            KeyCode::Char('h') => self.overlay = Some(Overlay::Hosts),
+            KeyCode::Char('h') => return self.open_devices(),
             KeyCode::Char(SETTINGS_KEY) => return vec![FleetEffect::Settings],
             KeyCode::Char(USAGE_KEY) => return vec![FleetEffect::Usage],
             KeyCode::Char('r') => {
@@ -921,16 +1022,95 @@ impl Home {
         }
     }
 
-    fn overlay_key(&mut self, overlay: Overlay, key: KeyEvent) -> Vec<FleetEffect> {
+    fn overlay_key(
+        &mut self,
+        fleet: &FleetState,
+        overlay: Overlay,
+        key: KeyEvent,
+    ) -> Vec<FleetEffect> {
         match overlay {
-            Overlay::Hosts => {
-                if !matches!(
-                    key.code,
-                    KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('h')
-                ) {
-                    self.overlay = Some(Overlay::Hosts);
-                }
-                vec![]
+            Overlay::Devices(mut devices) => {
+                let act = devices.key(fleet, &self.place.local_host, &self.ssh, key);
+                let effect = match act {
+                    // Looked at once the window closes: what is new stays
+                    // marked while it is open.
+                    Some(DevicesAct::Close) => return vec![FleetEffect::DevicesSeen],
+                    Some(DevicesAct::Ignore { host, ignored }) => {
+                        Some(FleetEffect::Ignore { host, ignored })
+                    }
+                    Some(DevicesAct::Unpair { host, will }) => {
+                        Some(FleetEffect::Unpair { host, will })
+                    }
+                    Some(DevicesAct::Pair { host, name }) => {
+                        let (window, act) = PairWindow::with(&host, &name, &self.asks);
+                        self.overlay = Some(Overlay::Pair {
+                            window,
+                            devices: Some(devices),
+                        });
+                        return act.map(FleetEffect::Pair).into_iter().collect();
+                    }
+                    Some(DevicesAct::AddOverSsh(machine)) => {
+                        self.overlay = Some(Overlay::AddMachine {
+                            window: Box::new(AddWindow::new(Some(machine), &self.ssh)),
+                            devices: Some(devices),
+                        });
+                        return vec![];
+                    }
+                    Some(DevicesAct::AddAnother) => {
+                        let (window, act) = PairWindow::code();
+                        self.overlay = Some(Overlay::Pair {
+                            window,
+                            devices: Some(devices),
+                        });
+                        return vec![FleetEffect::Pair(act)];
+                    }
+                    None => None,
+                };
+                self.overlay = Some(Overlay::Devices(devices));
+                effect.into_iter().collect()
+            }
+            Overlay::Pair {
+                mut window,
+                devices,
+            } => {
+                let machine = window.unanswered().and_then(|name| self.ssh_machine(name));
+                let act = match window.key(key, machine.is_some()) {
+                    Pressed::Stays(act) => {
+                        self.overlay = Some(Overlay::Pair { window, devices });
+                        act
+                    }
+                    Pressed::OverSsh(named) => {
+                        self.overlay = Some(Overlay::AddMachine {
+                            window: Box::new(AddWindow::new(
+                                machine.filter(|_| named.is_some()),
+                                &self.ssh,
+                            )),
+                            devices,
+                        });
+                        Some(PairAct::Stop)
+                    }
+                    Pressed::Closes(act) => {
+                        self.overlay = devices.map(Overlay::Devices);
+                        act
+                    }
+                };
+                act.map(FleetEffect::Pair).into_iter().collect()
+            }
+            Overlay::AddMachine {
+                mut window,
+                devices,
+            } => {
+                let act = match window.key(key) {
+                    crate::add_machine::Pressed::Stays(act) => {
+                        self.overlay = Some(Overlay::AddMachine { window, devices });
+                        act
+                    }
+                    crate::add_machine::Pressed::Closes(act) => {
+                        self.overlay = devices.map(Overlay::Devices);
+                        act
+                    }
+                };
+                act.map(FleetEffect::AddOverSsh).into_iter().collect()
             }
             Overlay::Rename { agent, mut editor } => match key.code {
                 KeyCode::Esc => vec![],
@@ -1164,7 +1344,10 @@ impl Home {
             }
             return effect;
         }
-        if matches!(self.overlay, Some(Overlay::Hosts)) {
+        if matches!(
+            self.overlay,
+            Some(Overlay::Devices(_) | Overlay::Pair { .. } | Overlay::AddMachine { .. })
+        ) {
             return vec![];
         }
         // A flyover is open: a click on a choice picks it, anywhere else
@@ -1372,15 +1555,35 @@ impl Home {
                 paint.set_cursor_position(at);
             }
         }
-        // Hosts, and asking before a stop or delete: modals over home.
+        // Devices, and asking before a stop or delete: modals over home.
         self.overlay_spots.clear();
         match &mut self.overlay {
-            Some(Overlay::Hosts) => {
-                let rows = hosts::modal_rows(fleet, &self.place.local_host, theme);
+            Some(Overlay::Devices(devices)) => {
+                let rows = devices.draw(fleet, &self.place.local_host, &self.ssh, theme);
                 let inner = crate::panel::content_width(&rows)
                     .max(40)
                     .min(width.saturating_sub(8));
                 let lines = crate::panel::bordered("Devices", rows, inner, &[], None, theme);
+                crate::panel::centre(paint, lines, area);
+            }
+            Some(Overlay::Pair { window, .. }) => {
+                let ssh = window.unanswered().is_some_and(|name| {
+                    let mut machines = self.ssh.machines.iter();
+                    machines.any(|machine| machine.name.eq_ignore_ascii_case(name))
+                });
+                let rows = window.draw(area, ssh, theme);
+                let inner = crate::panel::content_width(&rows)
+                    .max(40)
+                    .min(width.saturating_sub(4));
+                let lines = crate::panel::bordered(&window.title(), rows, inner, &[], None, theme);
+                crate::panel::centre(paint, lines, area);
+            }
+            Some(Overlay::AddMachine { window, .. }) => {
+                let rows = window.draw(area.width, theme);
+                let inner = crate::panel::content_width(&rows)
+                    .max(48)
+                    .min(width.saturating_sub(4));
+                let lines = crate::panel::bordered(&window.title(), rows, inner, &[], None, theme);
                 crate::panel::centre(paint, lines, area);
             }
             Some(Overlay::Confirm {
@@ -1536,13 +1739,7 @@ impl Home {
         }
         match revoked.as_slice() {
             [] => {}
-            [(one, _)] => parts.push((
-                format!(
-                    "{one} unpaired this device · amux pair {}",
-                    crate::hosts::shell_target(one)
-                ),
-                theme.warning(),
-            )),
+            [(one, _)] => parts.push((format!("{one} unpaired this device · h"), theme.warning())),
             many => parts.push((
                 format!("{} devices unpaired this one", many.len()),
                 theme.warning(),
@@ -1559,6 +1756,11 @@ impl Home {
             [] => {}
             [one] => parts.push((format!("{one} away"), theme.muted())),
             many => parts.push((format!("{} devices away", many.len()), theme.muted())),
+        }
+        match crate::devices::fresh(fleet) {
+            0 => {}
+            1 => parts.push(("• new device · h".into(), theme.attention())),
+            many => parts.push((format!("• {many} new devices · h"), theme.attention())),
         }
         if working > 0 {
             parts.push((format!("{working} working"), theme.muted()));
@@ -1631,6 +1833,29 @@ impl Home {
         for item in items {
             let start = laid.len();
             match item {
+                Item::Ask(ask) => {
+                    let target = Target::Ask(ask.token.clone());
+                    let chosen = selected == target;
+                    let name = crate::pair::peer_name(ask);
+                    let mut line = control_lead(chosen, theme);
+                    pad_to(&mut line, HEAD_COL);
+                    push(&mut line, "●", theme.attention(), width);
+                    pad_to(&mut line, MARK_COL);
+                    let words = if ask.answered {
+                        format!("Waiting for {name}")
+                    } else {
+                        format!("{name} wants to pair")
+                    };
+                    let ink = theme.attention().add_modifier(Modifier::BOLD);
+                    push(&mut line, words, ink, width);
+                    let digits = format!(" · {}", ui_view::pairing_digits(ask.number));
+                    push(&mut line, digits, theme.muted(), width);
+                    let to = text::line_width(&line);
+                    laid.push(Laid {
+                        line: tint(line, chosen, width, theme),
+                        spots: vec![(Some((HEAD_COL, to)), Hit::Row(target))],
+                    });
+                }
                 Item::New => {
                     // A control, not a card: highlighted, its words brighten
                     // rather than the row filling in, and only the words
@@ -1776,6 +2001,7 @@ impl Home {
             }
             let is_selected = match item {
                 Item::New => selected == Target::New,
+                Item::Ask(ask) => selected == Target::Ask(ask.token.clone()),
                 Item::Finish(_) => selected == Target::Finish,
                 Item::Card(at) => selected == Target::Card(*at),
                 Item::Heading(section, ..) => selected == Target::Section(*section),
@@ -2009,7 +2235,9 @@ impl Home {
             }
             // A modal carries its own keys.
             Some(Overlay::Confirm { .. }) => return (Laid::plain(line), None),
-            Some(Overlay::Hosts) => return (Laid::plain(line), None),
+            Some(Overlay::Devices(_) | Overlay::Pair { .. } | Overlay::AddMachine { .. }) => {
+                return (Laid::plain(line), None);
+            }
             None if footer.is_some() => {
                 // The app's words start with their own margin.
                 let footer = footer.unwrap_or_default();
@@ -2099,6 +2327,7 @@ impl Home {
             ],
             None => {
                 let mut hints = match &self.selected {
+                    Some(Target::Ask(_)) => vec![("enter", "answer", key(KeyCode::Enter))],
                     Some(Target::New) => vec![("enter", "start", key(KeyCode::Enter))],
                     Some(Target::Finish) => vec![
                         ("enter", "finish", key(KeyCode::Enter)),

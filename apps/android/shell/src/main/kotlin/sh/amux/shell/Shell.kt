@@ -1,5 +1,6 @@
 package sh.amux.shell
 
+import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxIcon
 import sh.amux.design.Icon
 import androidx.activity.compose.BackHandler
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Icon
@@ -50,6 +52,7 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxTheme
 import sh.amux.design.AppearanceMode
 import sh.amux.design.Space
+import sh.amux.features.AmuxAttentionDot
 import sh.amux.features.NetworkSight
 import sh.amux.features.DiagnosticsExportState
 import sh.amux.features.HomeScope
@@ -190,11 +193,14 @@ fun Shell(
         cloudEndpoint = cloudEndpoint,
     )
 
+    val newDevices by stores.hosts.state.collectPart(stores) { it.anyNew }
+
     Box(modifier = modifier.fillMaxSize()) {
         ShellFrame(
             tab = routerState.tab,
             showsTabBar = routerState.showsBottomBar,
             onSelectTab = router::selectTab,
+            newDevices = newDevices,
         ) {
             ShellRoutes(routerState = routerState) { route ->
                 when (route) {
@@ -385,6 +391,7 @@ fun ShellFrame(
     tab: Tab,
     showsTabBar: Boolean,
     onSelectTab: (Tab) -> Unit,
+    newDevices: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     AmuxGround(modifier = Modifier.testTag(TestTags.SHELL)) {
@@ -394,7 +401,7 @@ fun ShellFrame(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 if (showsTabBar) {
-                    ShellTabBar(selected = tab, onSelect = onSelectTab)
+                    ShellTabBar(selected = tab, newDevices = newDevices, onSelect = onSelectTab)
                 }
             },
         ) { innerPadding ->
@@ -411,7 +418,7 @@ fun ShellFrame(
 }
 
 @Composable
-private fun ShellTabBar(selected: Tab, onSelect: (Tab) -> Unit) {
+private fun ShellTabBar(selected: Tab, newDevices: Boolean, onSelect: (Tab) -> Unit) {
     val colors = AmuxTheme.colors
     Column {
         AmuxHairline(color = colors.hairline.copy(alpha = 0.7f))
@@ -428,6 +435,7 @@ private fun ShellTabBar(selected: Tab, onSelect: (Tab) -> Unit) {
             )
             val agentsLabel = stringResource(R.string.shell_tab_agents)
             val computersLabel = stringResource(R.string.shell_tab_computers)
+            val newDevicesLabel = stringResource(R.string.shell_tab_new_devices)
             NavigationBarItem(
                 selected = selected == Tab.Agents,
                 onClick = { onSelect(Tab.Agents) },
@@ -451,11 +459,18 @@ private fun ShellTabBar(selected: Tab, onSelect: (Tab) -> Unit) {
                 selected = selected == Tab.Hosts,
                 onClick = { onSelect(Tab.Hosts) },
                 icon = {
-                    Icon(
-                        icon = AmuxIcon.Devices,
-                        solid = selected == Tab.Hosts,
-                        contentDescription = null,
-                    )
+                    // Something on the list is new: a dot and nothing to
+                    // read, cleared by looking.
+                    Box {
+                        Icon(
+                            icon = AmuxIcon.Devices,
+                            solid = selected == Tab.Hosts,
+                            contentDescription = if (newDevices) newDevicesLabel else null,
+                        )
+                        if (newDevices) {
+                            AmuxAttentionDot(modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-2).dp))
+                        }
+                    }
                 },
                 label = {
                     Text(

@@ -8,6 +8,7 @@ amux_android_library(
     compose = True,
     serialization = True,
     deps = [
+        "//apps/android/core/values:fixtures",
         "//apps/android/core/values:values",
         "//apps/android/core/words:words",
         "//apps/android/push:push",

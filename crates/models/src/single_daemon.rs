@@ -678,7 +678,10 @@ impl Machine for SingleDaemon {
             Action::Unpin => {
                 next.used.unpins += 1;
                 let host = uuid::Uuid::from_bytes(PEER.0);
-                let remove = Input::ChangeTrust(TrustChange::Remove { host });
+                let remove = Input::ChangeTrust(TrustChange::Remove {
+                    host,
+                    others_too: false,
+                });
                 self.step(&mut next, remove, false);
             }
             Action::Revoke => {

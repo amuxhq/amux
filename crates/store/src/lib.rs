@@ -57,6 +57,42 @@ pub struct TrustedHost {
     pub listed: String,
     /// The public key notifications are sealed to, when the host wants them.
     pub push_key: Option<Vec<u8>>,
+    /// When it was paired; 0 for a host paired before this was kept.
+    pub paired_at_ms: i64,
+    /// When a link of its own was last up: none until the first since it
+    /// was paired, and 0 when nobody kept the time.
+    pub last_seen_ms: Option<i64>,
+    /// The host that introduced it, when one did.
+    pub introduced_by: Option<Vec<u8>>,
+    /// A person has looked at the device list since it was introduced.
+    pub seen: bool,
+}
+
+/// A host this profile is not paired with and still knows something of:
+/// the person has looked at the list while it was new there, or ignores it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KnownDevice {
+    pub host_id: Vec<u8>,
+    pub name: String,
+    /// The wire integer of `amux.v1.Platform`.
+    pub platform: i32,
+    pub ignored: bool,
+}
+
+/// What this host has to tell the paired host `told` about the host
+/// `about`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Introduction {
+    pub told: Vec<u8>,
+    pub about: Vec<u8>,
+    /// To forget it, rather than pair with it.
+    pub forget: bool,
+    /// None until it was told; then whether it stored the key on this
+    /// host's word, rather than being paired already.
+    pub stored: Option<bool>,
+    /// When the person unpaired the one to forget; none when it is an
+    /// introduction that is taken back.
+    pub unpaired_at_ms: Option<i64>,
 }
 
 /// The most directories [`Sqlite::record_recent_directory`] keeps.

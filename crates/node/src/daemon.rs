@@ -505,8 +505,24 @@ impl Installation {
         self.host(runtime, entry).await
     }
 
-    /// Tells the registry's watchers the profile list moved.
+    /// Tells the registry's watchers the profile list moved, and each
+    /// profile which others this machine hosts: one person's profiles are
+    /// not devices to pair with each other.
     pub(crate) fn publish(&self) {
+        {
+            let hosted = self.hosted.lock().unwrap();
+            for hosted_here in hosted.values() {
+                let hosts = hosted
+                    .keys()
+                    .filter(|id| **id != hosted_here.entry.id)
+                    .map(|id| daemon_core::HostId(*id.as_bytes()))
+                    .collect();
+                hosted_here
+                    .runtime
+                    .driver()
+                    .post(daemon_core::Input::OwnProfiles { hosts });
+            }
+        }
         self.moved.send_replace(());
     }
 

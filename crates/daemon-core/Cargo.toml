@@ -9,7 +9,6 @@ publish = false
 [dependencies]
 aws-lc-rs = { workspace = true }
 core-ring = { workspace = true }
-curve25519-dalek = { workspace = true }
 postcard = { workspace = true }
 journal = { workspace = true }
 prost = { workspace = true }

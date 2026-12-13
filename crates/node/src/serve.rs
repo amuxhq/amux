@@ -67,7 +67,6 @@ impl From<Status> for ServeError {
                 | CallError::Blob(_)
                 | CallError::Message(_)
                 | CallError::Trust(_)
-                | CallError::Window(_)
                 | CallError::Pairing(_)
                 | CallError::Review(_)),
             ) => ServeError::Failed(format!("{error:?}")),
@@ -143,6 +142,21 @@ impl ProfileRuntime {
         let request = PeerRead::ListItems(request);
         let answers = self.driver().peer_call(core_host(from), request, 1).await;
         fetched(answers).await
+    }
+
+    /// A device the paired host `from` introduces: what became of it, once
+    /// its key is stored.
+    pub(crate) async fn introduced(
+        &self,
+        from: crate::HostId,
+        device: wire::PairingIdentity,
+    ) -> Result<wire::IntroduceResponse, ServeError> {
+        let request = PeerRead::Introduce(device);
+        let answers = self.driver().peer_call(core_host(from), request, 1).await;
+        match unary(answers).await? {
+            Response::Introduced(answer) => Ok(answer),
+            _ => Err(ServeError::Stopped),
+        }
     }
 
     /// Whether the agent is one of this host's own, not a replica of

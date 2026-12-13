@@ -1,7 +1,8 @@
 //! What a paired daemon asks this host for itself: PeerService.
 //!
-//! Everything a paired daemon needs to keep its copy of this host, and the
-//! one thing it hands back, a child's report. Every call is answered for
+//! Everything a paired daemon needs to keep its copy of this host, a
+//! child's report it hands back, and its person's word of a third device,
+//! to pair with or to forget. Every other call is answered for
 //! this host's own entry and agents only, never for its copies of other
 //! hosts': what this host knows of a third host is that host's to tell,
 //! and a file held here as a copy is fetched from its own host. Nothing
@@ -16,6 +17,7 @@ use wire::{
     DeliverReportRequest, DeliverReportResponse, ErrorCode, FetchBlobRequest, FetchBlobResponse,
     FetchEntriesRequest, FetchEntriesResponse, FetchItemsRequest, FetchItemsResponse,
     FollowAgentsRequest, FollowAgentsResponse, FollowSessionRequest, FollowSessionResponse,
+    IntroduceRequest, IntroduceResponse, UnpairPeerRequest, UnpairPeerResponse,
 };
 
 use crate::api::caller::PairedDaemon;
@@ -201,5 +203,42 @@ impl PeerService for Peer {
             .await
             .map(|_| Response::new(DeliverReportResponse {}))
             .map_err(|error| status(error.to_wire()))
+    }
+
+    /// Pairs with a device the caller's person paired there, having said to
+    /// bring this host along. The core decides, and stores the key before it
+    /// answers.
+    async fn introduce(
+        &self,
+        request: Request<IntroduceRequest>,
+    ) -> Result<Response<IntroduceResponse>, Status> {
+        let PairedDaemon(from) = PairedDaemon::of(&request)?;
+        let device = request
+            .into_inner()
+            .device
+            .ok_or_else(|| invalid("an introduction carries the device"))?;
+        self.runtime()?
+            .introduced(from, device)
+            .await
+            .map(Response::new)
+            .map_err(|error| status(error.to_wire()))
+    }
+
+    /// Unpairs a device the caller's person unpaired there, as this host's
+    /// own person would, its links included, unless it was paired here
+    /// since.
+    async fn unpair_peer(
+        &self,
+        request: Request<UnpairPeerRequest>,
+    ) -> Result<Response<UnpairPeerResponse>, Status> {
+        let PairedDaemon(from) = PairedDaemon::of(&request)?;
+        let edge = self
+            .runtime()?
+            .edge()
+            .ok_or_else(|| status(ServeError::Stopped.to_wire()))?;
+        let request = request.into_inner();
+        edge.forget(from, &request.host_id, request.unpaired_at_ms)
+            .await?;
+        Ok(Response::new(UnpairPeerResponse {}))
     }
 }

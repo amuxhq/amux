@@ -15,8 +15,10 @@ amux_android_library(
         "//third-party/android:androidx-compose-ui-graphics",
         "//third-party/android:androidx-compose-foundation",
         "//third-party/android:androidx-compose-material3",
+        "//third-party/android:androidx-lifecycle-runtime-compose",
     ],
     test_deps = [
+        "//apps/android/core/values:fixtures",
         "//apps/android/core/runtime:runtime",
         "//apps/android/test-support:test-support",
         "//third-party/android:androidx-compose-ui-test-junit4",

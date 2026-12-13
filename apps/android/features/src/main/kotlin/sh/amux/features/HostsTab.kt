@@ -1,53 +1,66 @@
 package sh.amux.features
 
-import sh.amux.design.AmuxIcon
-import sh.amux.design.Icon
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.layout.heightIn
-import sh.amux.design.IconSize
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import sh.amux.design.AmuxGround
-import sh.amux.design.AmuxHairline
-import sh.amux.design.AmuxTheme
-import sh.amux.design.Space
-import sh.amux.uiview.HostGroup
 import sh.amux.appvalues.HostView
-import sh.amux.uiview.Offline
-import sh.amux.wire.Platform
-import sh.amux.uiview.Reach
-import sh.amux.words.Elapsed
+import sh.amux.design.AmuxGround
+import sh.amux.design.AmuxIcon
+import sh.amux.design.AmuxTheme
+import sh.amux.design.Icon
+import sh.amux.design.IconSize
+import sh.amux.design.Space
+import sh.amux.uiview.DeviceLine
+import sh.amux.words.online
 
 /**
- * Devices tab: offers to pair the devices found, then every paired
- * device in one list, the reachable ones first.
+ * The devices agents run on, as the shared list places them: the paired
+ * ones, the ones ready to pair, and one row for the ones put out of sight.
+ *
+ * Each row says what the device is and how this phone is reaching it,
+ * because that explains latency a person would otherwise blame on the app.
+ * One that cannot be reached says since when, or why.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,10 +68,9 @@ fun HostsTab(
     state: HostsTabState,
     onAction: (HostsAction) -> Unit,
     modifier: Modifier = Modifier,
-    clock: ElapsedClock = ElapsedClock { state.nowMs },
+    showsIgnored: Boolean = false,
 ) {
     val colors = AmuxTheme.colors
-    val subtitle = hostsSubtitle(state)
     val listState = rememberLazyListState()
 
     AmuxGround(
@@ -72,48 +84,47 @@ fun HostsTab(
                 AmuxTopBar(
                     title = stringResource(R.string.hosts_title),
                     large = true,
-                    subtitle = subtitle,
+                    subtitle = hostsSubtitle(state),
                     subtitleModifier = Modifier.testTag(TestTags.HOSTS_SUBTITLE),
                     scrolled = scrolled,
                 )
             },
         ) { innerPadding ->
-            if (state.hosts.isEmpty() && state.discovered.isEmpty()) {
+            if (state.hosts.isEmpty() && state.ready.isEmpty() && state.ignored.isEmpty()) {
                 HostsEmptyContent(contentPadding = innerPadding)
             } else {
                 HostsListContent(
                     state = state,
                     onAction = onAction,
                     contentPadding = innerPadding,
-                    clock = clock,
                     listState = listState,
+                    showsIgnored = showsIgnored,
                 )
             }
         }
     }
 }
 
+/**
+ * "2 reachable · 1 needs Pro · 2 offline", and only the parts that are true.
+ * One that needs Pro is counted apart: it is not reachable, and calling it
+ * offline would claim it is not there.
+ */
 @Composable
 private fun hostsSubtitle(state: HostsTabState): String? {
     if (state.hosts.isEmpty()) return null
     // A computer still being dialled as the app comes forward counts as
     // reachable, as it was when the app was put away, rather than dropping
     // to offline for the moment the dial takes.
-    val reachable = state.hosts.count { it.isOnline || it.group == HostGroup.CONNECTING }
-    val away = state.hosts.count { it.group == HostGroup.AWAY }
-    val lost = state.hosts.count { it.group == HostGroup.OFFLINE }
-    val parts = buildList {
-        if (reachable > 0 || (away == 0 && lost == 0)) {
-            add(stringResource(R.string.hosts_subtitle_reachable, reachable))
-        }
-        if (away > 0) {
-            add(stringResource(R.string.hosts_subtitle_away, away))
-        }
-        if (lost > 0) {
-            add(stringResource(R.string.hosts_subtitle_offline, lost))
-        }
-    }
-    return parts.joinToString(" · ")
+    val reachable = state.hosts.count { it.online || it.line == DeviceLine.Connecting }
+    val away = state.hosts.count { it.line == DeviceLine.Away }
+    val lost = state.hosts.size - reachable - away
+    return buildList {
+        if (reachable > 0) add(stringResource(R.string.hosts_subtitle_reachable, reachable))
+        if (away == 1) add(stringResource(R.string.hosts_subtitle_away_one))
+        if (away > 1) add(stringResource(R.string.hosts_subtitle_away, away))
+        if (lost > 0) add(stringResource(R.string.hosts_subtitle_offline, lost))
+    }.joinToString(" · ")
 }
 
 @Composable
@@ -163,13 +174,12 @@ private fun HostsListContent(
     state: HostsTabState,
     onAction: (HostsAction) -> Unit,
     contentPadding: PaddingValues,
-    clock: ElapsedClock,
     listState: LazyListState,
+    showsIgnored: Boolean,
 ) {
-    // One list, in the runtime's order: each row's second line already says
-    // how it is reached, so headings over the groups would only repeat it.
-    val ordered = state.hosts
+    var unfolded by rememberSaveable { mutableStateOf(showsIgnored) }
     val showAway = state.accountPro == false && state.awayHostName != null
+    val card = Modifier.padding(horizontal = Space.margin)
 
     LazyColumn(
         state = listState,
@@ -182,55 +192,83 @@ private fun HostsListContent(
         ),
         verticalArrangement = Arrangement.spacedBy(Space.l),
     ) {
-        if (state.discovered.isNotEmpty() || showAway) {
-            item(key = "hosts-offers") {
-                Column(
-                    modifier = Modifier.padding(horizontal = Space.margin),
-                    verticalArrangement = Arrangement.spacedBy(Space.s),
-                ) {
-                    for (host in state.discovered) {
-                        val offer = rememberPairOffer(host = host, accountPro = state.accountPro)
-                        val actionTag = when {
-                            offer.waiting -> TestTags.hostsFound(host.hostId)
-                            offer.subscribe -> TestTags.hostsSubscribe(host.hostId)
-                            else -> TestTags.hostsPair(host.hostId)
-                        }
-                        PairOfferCard(
+        if (showAway) {
+            item(key = "hosts-away") {
+                AmuxEmptyCard(
+                    title = stringResource(R.string.callout_away_title, state.awayHostName.orEmpty()),
+                    detail = stringResource(R.string.callout_away_detail),
+                    icon = AmuxIcon.UserX,
+                    buttonLabel = stringResource(R.string.callout_subscribe),
+                    buttonTestTag = TestTags.HOSTS_SUBSCRIBE,
+                    onButtonClick = { onAction(HostsAction.Subscribe) },
+                    modifier = card.testTag(TestTags.HOSTS_SUBSCRIBE_CARD),
+                )
+            }
+        }
+
+        if (state.hosts.isNotEmpty()) {
+            item(key = "hosts-paired") {
+                AmuxRowCard(modifier = card) {
+                    DeviceRows(state.hosts) { host ->
+                        DeviceRow(
                             host = host,
-                            accountPro = state.accountPro,
-                            cardTestTag = TestTags.hostsFound(host.hostId),
-                            actionTestTag = actionTag,
-                            onPair = { onAction(HostsAction.Pair(host.hostId)) },
-                            onSubscribe = { onAction(HostsAction.Subscribe) },
-                        )
-                    }
-                    if (showAway) {
-                        AmuxEmptyCard(
-                            title = stringResource(R.string.callout_away_title, state.awayHostName.orEmpty()),
-                            detail = stringResource(R.string.callout_away_detail),
-                            icon = AmuxIcon.UserX,
-                            buttonLabel = stringResource(R.string.callout_subscribe),
-                            buttonTestTag = TestTags.HOSTS_SUBSCRIBE,
-                            onButtonClick = { onAction(HostsAction.Subscribe) },
-                            modifier = Modifier.testTag(TestTags.HOSTS_SUBSCRIBE_CARD),
+                            nowMs = state.nowMs,
+                            end = DeviceRowEnd.Opens(new = host.fresh),
+                            onOpen = { onAction(HostsAction.Open(host.hostId)) },
                         )
                     }
                 }
             }
         }
 
-        if (ordered.isNotEmpty()) {
-            item(key = "hosts-paired") {
-                AmuxRowCard(modifier = Modifier.padding(horizontal = Space.margin)) {
-                    ordered.forEachIndexed { index, host ->
-                        HostRowItem(
-                            host = host,
-                            state = state,
-                            clock = clock,
-                            onClick = { onAction(HostsAction.Open(host.hostId)) },
-                        )
-                        if (index < ordered.lastIndex) {
-                            AmuxInsetHairline(leadingInset = HostTextInset)
+        if (state.ready.isNotEmpty()) {
+            item(key = "hosts-ready") {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                    Text(
+                        text = stringResource(R.string.hosts_ready_header),
+                        style = AmuxTheme.typography.detail.copy(fontWeight = FontWeight.SemiBold),
+                        color = AmuxTheme.colors.inkMuted,
+                        modifier = Modifier
+                            .padding(horizontal = Space.margin + Space.l)
+                            .semantics { heading() }
+                            .testTag(TestTags.HOSTS_READY),
+                    )
+                    AmuxRowCard(modifier = card) {
+                        DeviceRows(state.ready) { host ->
+                            SwipeToIgnore(onIgnore = { onAction(HostsAction.Ignore(host.hostId, ignored = true)) }) { ignore ->
+                                DeviceRow(
+                                    host = host,
+                                    nowMs = state.nowMs,
+                                    end = deviceOffer(
+                                        host = host,
+                                        onPair = { onAction(HostsAction.Pair(host.hostId)) },
+                                        onSubscribe = { onAction(HostsAction.Subscribe) },
+                                    ),
+                                    onOpen = { onAction(HostsAction.Open(host.hostId)) },
+                                    otherActions = listOf(ignore),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (state.ignored.isNotEmpty()) {
+            item(key = "hosts-ignored") {
+                AmuxRowCard(modifier = card) {
+                    IgnoredRow(count = state.ignored.size, unfolded = unfolded, onClick = { unfolded = !unfolded })
+                    if (unfolded) {
+                        AmuxInsetHairline(leadingInset = DeviceRowTextInset)
+                        DeviceRows(state.ignored) { host ->
+                            DeviceRow(
+                                host = host,
+                                nowMs = state.nowMs,
+                                end = DeviceRowEnd.Button(
+                                    stringResource(R.string.device_restore), TestTags.hostsRestore(host.hostId),
+                                ) { onAction(HostsAction.Ignore(host.hostId, ignored = false)) },
+                                onOpen = { onAction(HostsAction.Open(host.hostId)) },
+                            )
                         }
                     }
                 }
@@ -239,136 +277,92 @@ private fun HostsListContent(
     }
 }
 
-/** Where a device row's name starts inside its card: past its glyph. */
-private val HostTextInset = 48.dp
+/** [hosts] as rows of one card, ruled between. */
+@Composable
+internal fun DeviceRows(hosts: List<HostView>, row: @Composable (HostView) -> Unit) {
+    hosts.forEachIndexed { index, host ->
+        key(host.hostId) {
+            row(host)
+            if (index < hosts.lastIndex) AmuxInsetHairline(leadingInset = DeviceRowTextInset)
+        }
+    }
+}
+
+/** The row under a swipe that ignores it, with the same thing for TalkBack to do. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeToIgnore(onIgnore: () -> Unit, row: @Composable (CustomAccessibilityAction) -> Unit) {
+    val colors = AmuxTheme.colors
+    val label = stringResource(R.string.device_ignore)
+    val swipe = rememberSwipeToDismissBoxState()
+    LaunchedEffect(swipe.currentValue) {
+        if (swipe.currentValue == SwipeToDismissBoxValue.EndToStart) onIgnore()
+    }
+    SwipeToDismissBox(
+        state = swipe,
+        enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.sunken)
+                    .padding(horizontal = Space.l),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.End),
+            ) {
+                Icon(
+                    icon = AmuxIcon.Ban,
+                    contentDescription = null,
+                    tint = colors.inkMuted,
+                    modifier = Modifier.size(IconSize.Control),
+                )
+                Text(text = label, style = AmuxTheme.typography.detail, color = colors.ink)
+            }
+        },
+    ) {
+        Box(modifier = Modifier.background(colors.raised)) {
+            row(
+                CustomAccessibilityAction(label) {
+                    onIgnore()
+                    true
+                },
+            )
+        }
+    }
+}
 
 @Composable
-private fun HostRowItem(
-    host: HostView,
-    state: HostsTabState,
-    clock: ElapsedClock,
-    onClick: () -> Unit,
-) {
+private fun IgnoredRow(count: Int, unfolded: Boolean, onClick: () -> Unit) {
     val colors = AmuxTheme.colors
-    val reachable = host.isOnline || host.group == HostGroup.CONNECTING
-    val spoken = hostSpoken(host = host, state = state, clock = clock)
+    val spoken = stringResource(R.string.hosts_ignored_spoken, count)
+    val shown = stringResource(if (unfolded) R.string.hosts_ignored_shown else R.string.hosts_ignored_hidden)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = spoken }
+            .semantics(mergeDescendants = true) {
+                contentDescription = spoken
+                stateDescription = shown
+            }
             .padding(horizontal = Space.l, vertical = Space.m)
-            .testTag(TestTags.hostsRow(host.hostId)),
+            .testTag(TestTags.HOSTS_IGNORED),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.m),
     ) {
         Icon(
-            icon = hostGlyph(host.platform),
+            icon = AmuxIcon.Ban,
             contentDescription = null,
-            tint = if (reachable) colors.inkMuted else colors.inkFaint,
+            tint = colors.inkFaint,
             modifier = Modifier.size(IconSize.Row),
         )
-        Column(
+        Text(
+            text = stringResource(R.string.hosts_ignored),
+            style = AmuxTheme.typography.body,
+            color = colors.inkMuted,
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(Space.xxs),
-        ) {
-            Text(
-                text = host.name,
-                style = AmuxTheme.typography.identifier,
-                color = if (reachable) colors.ink else colors.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = hostStatusLine(host = host, state = state, clock = clock),
-                style = AmuxTheme.typography.detail,
-                color = colors.inkMuted,
-            )
-        }
-        AmuxDisclosureChevron()
+        )
+        Text(text = count.toString(), style = AmuxTheme.typography.body, color = colors.inkMuted)
+        AmuxDisclosureChevron(modifier = Modifier.rotate(if (unfolded) 90f else 0f))
     }
-}
-
-private fun hostGlyph(platform: Platform?): AmuxIcon = when (platform) {
-    Platform.LINUX -> AmuxIcon.Server
-    Platform.IOS -> AmuxIcon.Phone
-    Platform.ANDROID -> AmuxIcon.Phone
-    Platform.WINDOWS -> AmuxIcon.Desktop
-    Platform.MACOS, Platform.UNSPECIFIED, null -> AmuxIcon.Desktop
-}
-
-/**
- * What a device row says to somebody who cannot see it: its name, what it
- * is, how it is reached, and, when it is not, what that means for its agents.
- */
-@Composable
-private fun hostSpoken(host: HostView, state: HostsTabState, clock: ElapsedClock): String {
-    val parts = mutableListOf(host.name)
-    host.platform?.label?.let { parts.add(it) }
-    when (host.group) {
-        HostGroup.LOCAL -> parts.add(stringResource(R.string.hosts_spoken_local))
-        HostGroup.DIRECT -> parts.add(stringResource(R.string.hosts_spoken_direct))
-        HostGroup.SSH -> parts.add(stringResource(R.string.hosts_spoken_ssh))
-        HostGroup.RELAYED -> parts.add(stringResource(R.string.hosts_spoken_relay))
-        HostGroup.THIS_DEVICE, HostGroup.ONLINE -> parts.add(stringResource(R.string.hosts_spoken_online))
-        HostGroup.AWAY -> {
-            parts.add(stringResource(R.string.hosts_spoken_away))
-            parts.add(stringResource(R.string.hosts_spoken_away_needs_pro))
-        }
-        HostGroup.CONNECTING -> parts.add(stringResource(R.string.hosts_spoken_connecting))
-        HostGroup.OFFLINE -> {
-            parts.add(
-                when {
-                    host.reach == Reach.Offline(Offline.REVOKED) -> stringResource(R.string.hosts_spoken_revoked)
-                    host.hostId in state.foundButUnreachableIds -> stringResource(R.string.hosts_spoken_not_answering)
-                    host.reach == Reach.Offline(Offline.SIGNED_OUT) -> stringResource(R.string.hosts_spoken_signed_out)
-                    else -> {
-                        val goneAt = state.wentOfflineAtMs[host.hostId]
-                        val nowMs = if (goneAt != null) clock.nowMs() else 0L
-                        if (goneAt != null && nowMs >= goneAt) {
-                            stringResource(R.string.hosts_spoken_offline_for, Elapsed.spelled((nowMs - goneAt) / 1_000.0))
-                        } else {
-                            stringResource(R.string.hosts_spoken_offline)
-                        }
-                    }
-                },
-            )
-            parts.add(stringResource(R.string.hosts_spoken_unknown))
-        }
-    }
-    return parts.joinToString(", ")
-}
-
-@Composable
-private fun hostStatusLine(host: HostView, state: HostsTabState, clock: ElapsedClock): String {
-    val parts = mutableListOf<String>()
-    host.platform?.label?.let { parts.add(it) }
-    val status = when (host.group) {
-        HostGroup.LOCAL -> stringResource(R.string.hosts_status_local)
-        HostGroup.DIRECT -> stringResource(R.string.hosts_status_direct)
-        HostGroup.SSH -> stringResource(R.string.hosts_status_ssh)
-        HostGroup.RELAYED -> stringResource(R.string.hosts_status_relay)
-        HostGroup.THIS_DEVICE, HostGroup.ONLINE -> stringResource(R.string.hosts_status_online)
-        HostGroup.CONNECTING -> stringResource(R.string.hosts_status_connecting)
-        HostGroup.AWAY -> stringResource(R.string.hosts_status_away)
-        HostGroup.OFFLINE -> when {
-            host.reach == Reach.Offline(Offline.REVOKED) -> stringResource(R.string.hosts_status_revoked)
-            host.hostId in state.foundButUnreachableIds -> stringResource(R.string.hosts_status_not_answering)
-            host.reach == Reach.Offline(Offline.SIGNED_OUT) -> stringResource(R.string.hosts_status_signed_out)
-            else -> {
-                val goneAt = state.wentOfflineAtMs[host.hostId]
-                // Read here, in the row, so the clock's tick redraws this row only.
-                val nowMs = if (goneAt != null) clock.nowMs() else 0L
-                if (goneAt != null && nowMs >= goneAt) {
-                    val age = Elapsed.spelled((nowMs - goneAt) / 1_000.0)
-                    stringResource(R.string.hosts_status_offline_for, age)
-                } else {
-                    stringResource(R.string.hosts_status_offline)
-                }
-            }
-        }
-    }
-    parts.add(status)
-    return parts.joinToString(" · ")
 }

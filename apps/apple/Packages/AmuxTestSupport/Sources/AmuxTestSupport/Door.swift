@@ -152,28 +152,12 @@ public enum DoorRequest: Sendable, Equatable {
     /// call — so the token that appears at the caret appears because a host
     /// stored the bytes, exactly as it would after a real pick.
     case attach(agent: String, kind: String, name: String, mime: String, base64: String)
-    /// Trust the host a pairing payload names, over the relay this app is
-    /// already connected to.
-    ///
-    /// A person pairs a phone by reading a code off a machine, on a screen
-    /// that names the host and its fingerprint before anything is written.
-    /// This takes both of the steps that screen takes — authenticate the
-    /// payload against the machine, then write trust against the attempt the
-    /// machine answered with — and skips only the person in the middle of
-    /// them. A driver proving what a paired phone shows gets the trust the
-    /// product's own path writes, not a shortcut around it.
+    /// Pair with the device a link names, saying yes as the person would: the
+    /// pairing screen's own steps, without the taps.
     ///
     /// Either the link a machine's QR encodes or the offer inside it: a
     /// driver pointed at a real machine has the former and nothing else.
     case pair(qr: String)
-    /// Pair with one machine by the six-digit code it printed, over the relay
-    /// this app is already connected to.
-    ///
-    /// The same two steps and the same store the pairing screen uses, driven
-    /// from the machine the relay offered rather than from a tap: a code
-    /// proves possession of one machine's offer, so the machine is found among
-    /// the ones the relay is offering before its code is tried against it.
-    case pairByCode(host: String, pin: String)
     /// Say what the system answered when this app asked to look at the network.
     ///
     /// iOS asks once. A refusal cannot be provoked a second time, and a
@@ -490,10 +474,6 @@ extension DoorRequest: Codable {
                 base64: try fields.decode(String.self, forKey: .base64))
         case "pair":
             self = .pair(qr: try fields.decode(String.self, forKey: .qr))
-        case "pairByCode":
-            self = .pairByCode(
-                host: try fields.decode(String.self, forKey: .host),
-                pin: try fields.decode(String.self, forKey: .pin))
         case "localNetwork":
             self = .localNetwork(permission: try fields.decode(String.self, forKey: .permission))
         case "awaitAgent":
@@ -631,10 +611,6 @@ extension DoorRequest: Codable {
         case .pair(let qr):
             try fields.encode("pair", forKey: .kind)
             try fields.encode(qr, forKey: .qr)
-        case .pairByCode(let host, let pin):
-            try fields.encode("pairByCode", forKey: .kind)
-            try fields.encode(host, forKey: .host)
-            try fields.encode(pin, forKey: .pin)
         case .localNetwork(let permission):
             try fields.encode("localNetwork", forKey: .kind)
             try fields.encode(permission, forKey: .permission)

@@ -192,29 +192,43 @@ pub enum ClientRequest {
     },
     /// A change of the trust store, answered once it is on the drive.
     ChangeTrust(crate::trust::TrustChange),
-    /// Opens the pairing window for `ttl_ms`.
-    StartPairing {
-        method: crate::pairing::WindowMethod,
-        ttl_ms: u64,
+    /// Ignores a host not paired, or stops ignoring it; answered with
+    /// nothing once it is kept.
+    SetIgnored {
+        host: crate::HostId,
+        ignored: bool,
     },
-    /// Closes the pairing window.
-    CancelPairing,
-    /// Finishes the pending pairing a person confirmed.
-    ConfirmPair {
+    /// The person looked at the device list; answered with nothing.
+    DevicesSeen,
+    /// Asks a host to pair, named by its id or found at an address: a
+    /// stream of [`PairNews`](crate::pairing::PairNews) that closing
+    /// withdraws the ask.
+    AskToPair {
+        host: Option<HostId>,
+        addrs: Vec<std::net::SocketAddr>,
+    },
+    /// Shows a code or link with this secret for as long as the call is
+    /// held: a stream of [`PairNews`](crate::pairing::PairNews). It works
+    /// once unless `reusable`.
+    Invite {
+        secret: crate::codec::Secret,
+        reusable: bool,
+        /// Whoever pairs by it is paired with this host's others too.
+        introduce: bool,
+    },
+    /// Answers the ask `token` names, on either side of it: a yes is
+    /// answered with the peer once the two are paired, a no with nothing.
+    AnswerAsk {
         token: Vec<u8>,
+        press: crate::pairing::Press,
     },
-    /// Abandons the pending pairing a person turned down.
-    AbandonPair {
-        token: Vec<u8>,
-    },
-    /// Trusts a peer whose identity an SSH exchange carried; `reachability`
-    /// is how this host reaches it, when this host dialled.
+    /// Trusts a peer whose identity an SSH exchange carried.
     PairOverSsh {
         #[serde(with = "codec::message")]
         local: wire::PairingIdentity,
         #[serde(with = "codec::message")]
         peer: wire::PairingIdentity,
-        reachability: Option<crate::trust::Reachability>,
+        over: crate::pairing::OverSsh,
     },
 }
 
@@ -263,9 +277,19 @@ pub enum PeerRequest {
     /// PeerService.FetchEntries: a page of one of this host's agents' older
     /// outline entries, whose request is this one field for field.
     ListEntries(#[serde(with = "codec::message")] wire::ListEntriesRequest),
+    /// PeerService.Introduce: pair with this device too.
+    Introduce(#[serde(with = "codec::message")] wire::PairingIdentity),
+    /// PeerService.UnpairPeer: forget this device.
+    UnpairPeer {
+        host: HostId,
+        /// When the person unpaired it; none to undo an introduction.
+        unpaired_at_ms: Option<i64>,
+    },
 }
 
-/// A paired host's call as it reaches this host's core: only its reads.
+/// A paired host's call as it reaches this host's core: its reads, and
+/// what it introduces. A device it has this host forget is unpaired as a
+/// person's own unpairing is, links and all, which is the shell's.
 /// A report it delivers reaches the core as a message from the child
 /// ([`report_envelope`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -278,18 +302,40 @@ pub enum PeerRead {
     ListItems(#[serde(with = "codec::message")] wire::ListItemsRequest),
     /// PeerService.FetchEntries.
     ListEntries(#[serde(with = "codec::message")] wire::ListEntriesRequest),
+    /// PeerService.Introduce.
+    Introduce(#[serde(with = "codec::message")] wire::PairingIdentity),
+}
+
+/// What a paired host's call is to this host's core when it is none of
+/// [`PeerRead`]'s.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PeerWrite {
+    /// A child's report, handed on as a message.
+    Report(Box<wire::DeliverReportRequest>),
+    /// A device to unpair, as [`TrustChange::Forget`] says.
+    Unpair {
+        host: HostId,
+        unpaired_at_ms: Option<i64>,
+    },
 }
 
 impl PeerRequest {
-    /// The request as the called host's core reads it, or the report it
-    /// hands on as a message instead.
-    pub fn read(self) -> Result<PeerRead, Box<wire::DeliverReportRequest>> {
+    /// The request as the called host's core takes it.
+    pub fn read(self) -> Result<PeerRead, PeerWrite> {
         match self {
             PeerRequest::FollowAgents => Ok(PeerRead::FollowAgents),
             PeerRequest::FollowSession(request) => Ok(PeerRead::FollowSession(request)),
             PeerRequest::ListItems(request) => Ok(PeerRead::ListItems(request)),
             PeerRequest::ListEntries(request) => Ok(PeerRead::ListEntries(request)),
-            PeerRequest::DeliverReport(report) => Err(Box::new(report)),
+            PeerRequest::Introduce(device) => Ok(PeerRead::Introduce(device)),
+            PeerRequest::DeliverReport(report) => Err(PeerWrite::Report(Box::new(report))),
+            PeerRequest::UnpairPeer {
+                host,
+                unpaired_at_ms,
+            } => Err(PeerWrite::Unpair {
+                host,
+                unpaired_at_ms,
+            }),
         }
     }
 }
@@ -330,7 +376,9 @@ pub enum PeerReply {
     Fetched(#[serde(with = "codec::message")] wire::ListItemsResponse),
     /// A page of entries, for ListEntries.
     Entries(#[serde(with = "codec::message")] wire::ListEntriesResponse),
-    /// DeliverReport answers with nothing.
+    /// What the host made of an introduction.
+    Introduced(#[serde(with = "codec::numbered")] wire::introduce_response::Outcome),
+    /// DeliverReport and UnpairPeer answer with nothing.
     Done,
 }
 
@@ -390,17 +438,10 @@ pub enum Response {
     Draft(wire::Draft),
     /// What a trust change did, once it is on the drive.
     Trust(crate::trust::TrustChanged),
-    /// The pairing window is open, with this secret.
-    PairingWindow(crate::pairing::WindowSecret),
-    /// The pairing window is closed; whether one was open.
-    PairingCancelled {
-        was_active: bool,
-    },
-    /// The pairing is committed: `host` is trusted, and the core dials it
-    /// on the paths the pairing left it.
-    Paired {
-        host: HostId,
-    },
+    /// What an ask to pair or an invitation did next.
+    Pairing(crate::pairing::PairNews),
+    /// What became of a device a paired host introduced.
+    Introduced(wire::IntroduceResponse),
     /// What a write to a review left.
     Review(Box<crate::reviews::Written>),
 }
@@ -436,8 +477,6 @@ pub enum CallError {
     Message(MessageRefusal),
     /// A trust change was refused or could not be saved.
     Trust(crate::trust::TrustError),
-    /// The pairing window could not open.
-    Window(crate::pairing::WindowRefusal),
     /// A pairing did not finish.
     Pairing(crate::pairing::PairFailure),
     /// A write to a review was refused.

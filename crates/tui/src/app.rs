@@ -1438,7 +1438,9 @@ impl App {
             KeyCode::Char('h') => {
                 drop(state);
                 self.close_chat();
-                self.home.open_hosts();
+                for effect in self.home.open_devices() {
+                    self.fleet_effect(effect);
+                }
             }
             KeyCode::Char(crate::home::SETTINGS_KEY) => {
                 drop(state);
@@ -1828,6 +1830,31 @@ impl App {
                 renamed
                     .err()
                     .map(|error| AppEvent::Notice(format!("could not rename: {error}"), Tone::Warn))
+            }),
+            FleetEffect::Ignore { host, ignored } => self.spawn(async move {
+                let changed = client.admin().set_ignored(host, ignored).await;
+                changed
+                    .err()
+                    .map(|error| AppEvent::Notice(error.to_string(), Tone::Warn))
+            }),
+            FleetEffect::Pair(act) => self.pair_act(act),
+            FleetEffect::AddOverSsh(act) => self.add_act(act),
+            FleetEffect::Unpair { host, will } => self.spawn(async move {
+                let unpaired = client.admin().unpair(host, will.is_some()).await;
+                Some(match unpaired {
+                    Ok(peer) => AppEvent::Notice(
+                        crate::pair::with_others(format!("unpaired {}", peer.name), will),
+                        Tone::Info,
+                    ),
+                    Err(error) => {
+                        AppEvent::Notice(format!("could not unpair: {error}"), Tone::Warn)
+                    }
+                })
+            }),
+            FleetEffect::DevicesSeen => self.spawn(async move {
+                // Nothing to say: the dot is still there if this failed.
+                let _ = client.admin().devices_seen().await;
+                None
             }),
             FleetEffect::CancelClose(agent) => self.fleet.cancel_close(&agent),
             FleetEffect::Close(agent) => {

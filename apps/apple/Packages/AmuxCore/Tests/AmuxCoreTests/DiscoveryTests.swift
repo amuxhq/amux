@@ -36,51 +36,7 @@ final class DiscoveryTests: XCTestCase {
         let claim = LocalDiscovery.claim(from: NWTXTRecord(fixture.txt))
         XCTAssertEqual(claim?.host, HostId(try XCTUnwrap(UUID(uuidString: fixture.hostId))))
         XCTAssertEqual(claim?.name, fixture.txt["name"])
-        XCTAssertEqual(claim?.pairing, fixture.pairingOpen)
-    }
-
-    /// `pair=1` is a pairing window open on the machine; anything else,
-    /// and no flag at all, is none.
-    func testAnOpenPairingWindowIsReadFromTheRecord() {
-        for (value, open) in [("1", true), ("0", false), ("", false), ("yes", false)] {
-            let record = NWTXTRecord(["hid": host.description, "pair": value])
-            XCTAssertEqual(LocalDiscovery.claim(from: record)?.pairing, open, value)
-        }
-        XCTAssertEqual(
-            LocalDiscovery.claim(from: NWTXTRecord(["hid": host.description]))?.pairing,
-            false)
-    }
-
-    /// A window opening or closing is the same machine at the same address:
-    /// it is handed over at once, without resolving the machine again.
-    @MainActor
-    func testAWindowOpeningIsHandedOverWithoutResolvingAgain() {
-        let browser = Browser()
-        browser.discovery.saw([browser.sighting(routes: ["wifi"])])
-        browser.lookups[0].settle("192.168.1.24:41234")
-        XCTAssertEqual(browser.handedOver.last, [browser.found("192.168.1.24:41234")])
-
-        browser.discovery.saw([browser.sighting(pairing: true, routes: ["wifi"])])
-        XCTAssertEqual(browser.lookups.count, 1, "a window opening resolved the machine again")
-        XCTAssertEqual(
-            browser.handedOver.last, [browser.found("192.168.1.24:41234", pairing: true)])
-
-        browser.discovery.saw([browser.sighting(routes: ["wifi"])])
-        XCTAssertEqual(browser.lookups.count, 1)
-        XCTAssertEqual(browser.handedOver.last, [browser.found("192.168.1.24:41234")])
-    }
-
-    /// A machine first seen with its window open is handed over open once it
-    /// resolves, and one that opens its window while resolving too.
-    @MainActor
-    func testAWindowOpenWhileResolvingIsHandedOverOpen() {
-        let browser = Browser()
-        browser.discovery.saw([browser.sighting(routes: ["wifi"])])
-        browser.discovery.saw([browser.sighting(pairing: true, routes: ["wifi"])])
-        XCTAssertEqual(browser.lookups.count, 1)
-        browser.lookups[0].settle("192.168.1.24:41234")
-        XCTAssertEqual(
-            browser.handedOver.last, [browser.found("192.168.1.24:41234", pairing: true)])
+        XCTAssertEqual(claim?.os, fixture.os)
     }
 
     @MainActor
@@ -306,20 +262,18 @@ private final class Browser {
         handOver: { [unowned self] in self.handedOver.append($0) })
 
     func sighting(
-        scope: String = "", instance: String = "kitchen", pairing: Bool = false, routes: [String]
+        scope: String = "", instance: String = "kitchen", routes: [String]
     ) -> LocalDiscovery.Sighting {
-        var record = ["hid": host.description, "name": "kitchen", "scope": scope]
-        if pairing { record["pair"] = "1" }
+        let record = ["hid": host.description, "name": "kitchen", "scope": scope, "os": "linux"]
         return LocalDiscovery.Sighting(
             endpoint: .service(name: instance, type: LocalDiscovery.service, domain: "local.", interface: nil),
             record: NWTXTRecord(record),
             routes: routes.map { .hostPort(host: .name($0, nil), port: 1) })
     }
 
-    func found(_ address: String, scope: String = "", pairing: Bool = false) -> Found {
+    func found(_ address: String, scope: String = "") -> Found {
         Found(
-            hostId: host.bytes, name: "kitchen", addrs: [address], scope: scope,
-            pairingOpen: pairing)
+            hostId: host.bytes, name: "kitchen", addrs: [address], scope: scope, os: "linux")
     }
 
     func resume() {
@@ -336,11 +290,10 @@ private final class Browser {
 
 private struct AdvertisedRecord: Decodable {
     let hostId: String
-    let pairingOpen: Bool
+    let os: String
     let txt: [String: String]
 
     enum CodingKeys: String, CodingKey {
-        case hostId = "host_id", txt
-        case pairingOpen = "pairing_open"
+        case hostId = "host_id", os, txt
     }
 }

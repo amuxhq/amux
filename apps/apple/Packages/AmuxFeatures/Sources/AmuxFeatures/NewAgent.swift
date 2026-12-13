@@ -183,7 +183,7 @@ public struct NewAgent: View {
         let chosen = model.machine.flatMap { hosts.host($0) }
         let items = hosts.hosts.map { host in
             MenuItem(
-                title: host.name, subtitle: reach(host), chosen: model.machine == host.id,
+                title: host.name, subtitle: DeviceWords.line(host, now: hosts.now), chosen: model.machine == host.id,
                 disabled: !host.online
             ) { if let id = host.id { actions(.point(id)) } }
         }
@@ -193,24 +193,6 @@ public struct NewAgent: View {
             value: chosen?.name
         ) {
             FieldRow(label: String(localized: "Device"), value: value)
-        }
-    }
-
-    /// "macOS · via relay", or why the computer cannot be chosen.
-    private func reach(_ host: HostView) -> String {
-        switch host.group {
-        case .away: return String(localized: "Away")
-        case .connecting: return String(localized: "Connecting")
-        case .offline: return String(localized: "Offline")
-        case .thisDevice, .local, .direct, .ssh, .relayed, .online:
-            let route: String? = switch host.group {
-            case .local: String(localized: "Local")
-            case .direct: String(localized: "Direct")
-            case .ssh: String(localized: "Over SSH")
-            case .relayed: String(localized: "Relayed")
-            default: nil
-            }
-            return [host.platform?.name, route].compactMap { $0 }.joined(separator: " · ")
         }
     }
 

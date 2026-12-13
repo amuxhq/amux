@@ -357,43 +357,43 @@ and the system's alert follows. The answer is kept in the app's defaults
 (`localNetworkExplained`). A profile that already trusts a machine counts as
 explained, so an existing install never sees the line.
 
-A machine running `amux pair` (or onboarding's pairing step) advertises an
-open pairing window: `pair=1` in its TXT record. `LocalDiscovery` reads it
-into `Found.pairing_open`, and a change of it alone is handed over without
-resolving again. A machine found with its window open is offered as "Pair
-with laptop?", and while the Agents list is empty or the Devices tab is in
-front, the phone raises the keypad for it by itself, so a first pairing is
-opening amux there and typing six digits here. Putting the keypad away is
-remembered for that window: the phone does not raise it again until the
-window closes and another opens. A machine found with no window open says
-"Open amux on laptop to pair" and has no button.
+The Devices tab lists the paired machines, then the ones **Ready to pair**,
+in the runtime's order, each saying in words of the phone's own what the
+runtime gave it as a place and a line ([CLIENT.md](CLIENT.md)): "macOS ·
+Local", "macOS · Direct", "macOS · over SSH", "macOS · Relayed", "macOS ·
+Nearby", "macOS · On your account". A row to pair has its Pair button at the
+end, or Get Pro when only the relay reaches it on the free plan. Swiping one
+left ignores it; ignored machines fold into one row at the foot that opens a
+list with Restore on each. While the phone is paired with nothing, home lists
+the same rows, so a first pairing starts where the app opens; once something is
+paired, home says nothing of machines found and the Devices tab carries a dot
+for new ones instead. Looking at the tab clears the dot, and the rows keep
+their marks until it is left.
 
-The Devices tab is one list of paired machines in the runtime's order (nearest
-route first, then those still being dialled, then away, then offline, by name
-within each), each saying how the phone reaches it from the group the runtime
-gave it (a row reads "macOS · Local", "macOS · Direct", "macOS · over SSH",
-"macOS · Relayed" or "macOS · connecting"). Coming forward, the phone dials
+Coming forward, the phone dials
 every machine again, and for up to 12 seconds tells the runtime which ones it
 is still waiting on and has not heard fail; the runtime lists those as
 connecting, by name among the relayed ones, so a machine that answers through
-the relay does not move. Machines found and not yet paired are offered as
-cards above it. Tapping a host opens its page: how the phone reaches it and,
+the relay does not move. Tapping a host opens its page: how the phone reaches it and,
 when it is away or offline, what that means for its agents; its platform,
-version, providers and addresses; that its last dial failed while it is
-offline (in words, not the dial's raw error); and its key's fingerprint in
-full. A host that unpaired this phone offers Pair Again, which opens
-pairing with that host.
+version, providers and addresses; when it was paired and last seen; that its
+last dial failed while it is offline (in words, not the dial's raw error); and
+its key's fingerprint in full. One not paired yet offers Pair and Ignore there.
+A host that unpaired this phone offers Pair Again, which opens pairing with
+that host. Unpairing asks in a system dialog, which can hold no switch, so
+where other devices could forget the host too its buttons are **Unpair
+Everywhere** and **Unpair This Phone Only**.
 
-Pairing is a sheet raised over whichever tab asked for it. By code, it takes
-the six digits `amux pair` printed in the system's number pad (a code pasted
-as "418 207" fills all six) and tries them once the sixth lands; by link, it
-opens straight onto checking the invitation. Either way the machine's name
-and how it would be reached (the header reads "Local" for a machine found on
-this network, "Relayed" for one reached through the relay) are shown before
-anything is trusted, with its
-key's fingerprint underneath, and the sheet closes itself once the machine
-is trusted. Signing in or subscribing from it opens on the tab beneath, and
-the sheet comes back with its pairing where it was when that is put away.
+Pairing is a sheet raised over whichever tab asked for it. Pair on a device
+opens it asking that device; it shows the number both devices show, big
+enough to read across a desk, with **They Match**, and then waits for the
+other device's person. A switch above the button offers to pair it with the
+person's computers too, and the sheet says which will once the two are paired. A link opens it without a number, since the code
+already proved the device, asking only whether to pair. Every way it can end
+says why in a sentence (`PairingWords`), with Try Again where asking again
+could come out differently. Closing the sheet withdraws the ask. Signing in or
+subscribing from it opens on the tab beneath, and the sheet comes back when
+that is put away.
 
 An invitation reaches the app as `https://amux.sh/p#<invitation>`, the address
 a machine's QR code holds, which the Camera app opens; the app reads the
@@ -721,7 +721,7 @@ field takes no name from the screen; `choose` picks an item by its title
 from a dialog or a menu the system drew, whose items carry no names;
 `perform` runs an element's named accessibility action, which is how a hold
 or a drag that has one is driven;
-`pairByCode` and `pair` pair with a machine by the code or link it printed;
+`pair` pairs with a machine by the link of the code it shows;
 `appearance`, `dynamicType` and `assist` change how the app draws; `geometry`
 says whether identified elements report their frames, which a tap needs and a
 measurement leaves off; `settle` waits for the app to stop drawing and for
@@ -832,7 +832,7 @@ reduce-transparency flag on and the system's application accessibility
 switched on (the system otherwise turns it on by itself partway through a
 run, and with it on the app exposes more elements, so a screen's geometry
 would depend on which journeys ran first), and acts only as a person would, through the
-door: tap, type, paste, pair by the code or link a machine printed. It judges
+door: tap, type, paste, pair by asking a machine or by the link it printed. It judges
 by what the machines recorded (the served network's chat, inventory and
 provider-input reads) and by screens compared with reviewed goldens under
 `journeys/goldens/phone/<story>/`. A screen's golden is its element geometry,
@@ -867,7 +867,7 @@ live provider; the by-hand recipes on [the cloud page](CLOUD.md) are.
 ### The accessibility audit
 
 `just ios accessibility` serves `journeys/topologies/phone-audit.json`,
-pairs with its desk by the code it printed and taps to each page a person
+pairs with its desk by comparing the number and taps to each page a person
 reads: pairing, hosts, the fleet, an answered chat, a question, the way out of
 an ask the phone cannot answer, a draft holding two files at an
 accessibility text size, Settings and New Agent. At each one it asks a

@@ -20,7 +20,6 @@ use super::{
     reflected_once, root,
 };
 use crate::ctl::phone::copy_dir;
-use crate::ctl::session::pin_in;
 
 type Tell = fn(&mut TerminalJourney) -> Proved;
 
@@ -707,12 +706,15 @@ fn manage_agent(journey: &mut TerminalJourney) -> Proved {
     Ok(proved)
 }
 
-/// The laptop names the desk by the desk's own host id.
+/// The laptop lists the desk, under the desk's own host id, as paired.
 fn identified(frame: &str, host_id: &str) -> Result<(), String> {
-    if frame.contains(&format!("Paired with desk ({host_id}) directly.")) {
+    if frame.lines().any(|line| {
+        let mut words = line.split_whitespace();
+        words.next() == Some("desk") && words.last() == Some(host_id) && !line.contains("no:")
+    }) {
         Ok(())
     } else {
-        Err(format!("the pairing did not name desk {host_id}:\n{frame}"))
+        Err(format!("no paired desk {host_id} is listed:\n{frame}"))
     }
 }
 
@@ -723,13 +725,11 @@ fn reach_host(journey: &mut TerminalJourney) -> Proved {
     let pane = journey.launch("terminal", "laptop", &[])?;
     journey.wait(&pane, at_home, "home")?;
     journey.keys(&pane, &["h"])?;
-    journey.wait_terms(&pane, &["desk", "found nearby · amux pair desk"])?;
+    journey.wait_terms(&pane, &["Ready to pair", "desk", "nearby", "enter pair"])?;
     journey.frame(&pane, "found-not-paired")?;
     let hosts = journey.launch("devices", "laptop", &["devices"])?;
     let listing = journey.wait_terms(&hosts, &["AMUX_EXIT_0"])?;
-    let found = [
-        "desk", &desk_id, "found", "nearby", "no:", "amux", "pair", "desk",
-    ];
+    let found = ["desk", "nearby", "no:", "amux", "pair", "desk", &desk_id];
     if !listing
         .lines()
         .any(|line| line.split_whitespace().eq(found.iter().copied()))
@@ -739,27 +739,32 @@ fn reach_host(journey: &mut TerminalJourney) -> Proved {
         ));
     }
 
-    // Six digits the desk printed pair the laptop with it.
-    let opened = journey.launch("pairing", "desk", &["pair"])?;
-    let printed = journey.wait_terms(&opened, &["Pairing PIN:", "Ctrl+C closes it."])?;
-    let pin = pin_in(&printed).ok_or_else(|| format!("no PIN on the desk:\n{printed}"))?;
+    // The laptop asks, both show one number, and each person says yes.
     let asking = journey.launch("pair", "laptop", &["pair", "desk"])?;
-    journey.wait_terms(&asking, &["Pairing PIN shown on the other device:"])?;
-    journey.type_text(&asking, &pin)?;
+    let compare = journey.wait_terms(&asking, &["Does desk show"])?;
+    let number = between(&compare, "Does desk show ", "?")
+        .map(str::to_owned)
+        .ok_or_else(|| format!("no number on the laptop:\n{compare}"))?;
+    let asked = journey.launch("asked", "desk", &["pair"])?;
+    let question = format!("laptop wants to pair. Does it show {number}? [y/N]");
+    journey.wait_terms(&asked, &[&question])?;
+    journey.type_text(&asking, "y")?;
     journey.keys(&asking, &["Enter"])?;
-    let paired = journey.wait_terms(&asking, &["Paired with desk", "AMUX_EXIT_0"])?;
+    journey.wait_terms(&asking, &["Waiting for desk."])?;
+    journey.type_text(&asked, "y")?;
+    journey.keys(&asked, &["Enter"])?;
+    journey.wait_terms(&asking, &["✓ Paired with desk", "AMUX_EXIT_0"])?;
+    journey.wait_terms(&asked, &["✓ Paired with laptop", "AMUX_EXIT_0"])?;
+    let hosts = journey.launch("paired-devices", "laptop", &["devices"])?;
+    let paired = journey.wait_terms(&hosts, &["AMUX_EXIT_0"])?;
     identified(&paired, &desk_id)?;
     let control = negative_control(identified(&paired, "00000000-0000-0000-0000-000000000000"))?;
-    journey.wait_terms(&opened, &["Paired with laptop.", "AMUX_EXIT_0"])?;
     let desk_hosts = journey.launch("desk-devices", "desk", &["devices"])?;
     let trusted = journey.wait_terms(&desk_hosts, &["AMUX_EXIT_0"])?;
     let laptop_id = journey.host_id("laptop");
     let lists_laptop = trusted.lines().any(|line| {
         let words: Vec<&str> = line.split_whitespace().collect();
-        words.len() >= 3
-            && words[0] == "laptop"
-            && words[1] == laptop_id
-            && words.last() == Some(&"yes")
+        words.first() == Some(&"laptop") && words.ends_with(&["today", &laptop_id])
     });
     if !lists_laptop {
         return Err(format!(
@@ -771,7 +776,7 @@ fn reach_host(journey: &mut TerminalJourney) -> Proved {
     // The net's machines share one network, so the desk reads local.
     journey.wait(
         &pane,
-        |frame| !frame.contains("found nearby") && spaced(frame, "desk", "local"),
+        |frame| !frame.contains("Ready to pair") && spaced(frame, "desk", "local"),
         "the desk paired in the overlay",
     )?;
     journey.frame(&pane, "paired")?;
@@ -794,9 +799,11 @@ fn reach_host(journey: &mut TerminalJourney) -> Proved {
     journey.frame(&pane, "usable-chat")?;
     journey.quit_client(&pane)?;
     Ok(vec![
-        "the unpaired laptop listed the desk as found, with `amux pair desk`, and `amux devices` named it by its id"
+        "the unpaired laptop listed the desk as ready to pair, and `amux devices` named it by its id"
             .to_owned(),
-        format!("the PIN the desk printed paired the laptop, which named desk {desk_id}"),
+        format!(
+            "the laptop asked the desk, both showed {number}, and two yeses paired the laptop with desk {desk_id}"
+        ),
         control,
         "the desk lists the laptop as paired".to_owned(),
         "the running client's overlay showed the desk online and local without a restart".to_owned(),
@@ -2132,15 +2139,12 @@ fn report_a_problem(journey: &mut TerminalJourney) -> Proved {
 
 // --- door requests -------------------------------------------------------
 
-/// The six digits setting up shows, in a block or a chip of their own at
-/// the end of a line: `418 207`.
-fn pin_on(frame: &str) -> Option<String> {
-    frame.lines().find_map(|line| {
-        let mut words = line.split_whitespace().rev();
-        let (last, first) = (words.next()?, words.next()?);
-        let digits = |word: &str| word.len() == 3 && word.chars().all(|c| c.is_ascii_digit());
-        (digits(first) && digits(last)).then(|| format!("{first}{last}"))
-    })
+/// How many rows of a QR code a frame shows.
+fn code_rows(frame: &str) -> usize {
+    frame
+        .lines()
+        .filter(|line| line.chars().filter(|c| "█▀▄".contains(*c)).count() > 10)
+        .count()
 }
 
 /// What a frame says between `before` and the next `after`.
@@ -2150,7 +2154,7 @@ fn between<'a>(frame: &'a str, before: &str, after: &str) -> Option<&'a str> {
 }
 
 /// A first `amux` on a new installation: setting up opens on Welcome before
-/// home, pairs a second machine by the PIN it shows, signs in through the
+/// home, pairs a second machine that asks, signs in through the
 /// browser at the net's account service and offers the account to the
 /// machine just paired, resumes past the steps done after the client quits
 /// half way, keeps the repository chosen, and lands on the agent the other
@@ -2226,37 +2230,37 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     }
     journey.keys(&pane, &["Space", "Enter"])?;
 
-    // Then pairing, once the daemon has opened the window and given its PIN.
-    let pairing = journey.wait(
-        &pane,
-        |frame| {
-            ["Connect your phone", "Waiting for your phone", "esc later"]
-                .iter()
-                .all(|term| frame.contains(term))
-                && pin_on(frame).is_some()
-        },
-        "pairing, with its PIN",
-    )?;
-    // A pairing code beside the PIN: the whole invitation's (QR version 5,
-    // 19 rows of modules and a margin row above and below) where there is
-    // room, else the page that gets amux (13 rows and its margin).
-    let code_rows = pairing
-        .lines()
-        .filter(|line| line.chars().filter(|c| "█▀▄".contains(*c)).count() > 10)
-        .count();
+    // Then pairing, once the daemon has made a code.
+    let at_code = |frame: &str| {
+        ["Connect your phone", "Waiting for your phone", "esc later"]
+            .iter()
+            .all(|term| frame.contains(term))
+            && code_rows(frame) > 0
+    };
+    let pairing = journey.wait(&pane, at_code, "pairing, with its code")?;
+    // The whole invitation's code (QR version 5, 19 rows of modules and a
+    // margin row above and below) where there is room, else the page that
+    // gets amux (13 rows and its margin).
+    let code_rows = code_rows(&pairing);
     if !(13..=21).contains(&code_rows) {
-        return Err(format!(
-            "no pairing code beside the PIN, {code_rows} rows:\n{pairing}"
-        ));
+        return Err(format!("a code of {code_rows} rows:\n{pairing}"));
     }
-    let pin = pin_on(&pairing).ok_or_else(|| format!("no PIN on the desk:\n{pairing}"))?;
 
-    // The laptop stands in for the phone and pairs with the PIN shown.
+    // The laptop stands in for the phone and asks; its ask takes the code's
+    // place, with the number the laptop shows, and both say yes.
     let asking = journey.launch("pair", "laptop", &["pair", "desk"])?;
-    journey.wait_terms(&asking, &["Pairing PIN shown on the other device:"])?;
-    journey.type_text(&asking, &pin)?;
+    let compare = journey.wait_terms(&asking, &["Does desk show"])?;
+    let number = between(&compare, "Does desk show ", "?")
+        .map(str::to_owned)
+        .ok_or_else(|| format!("no number on the laptop:\n{compare}"))?;
+    journey.wait_terms(&pane, &["laptop wants to pair", &number])?;
+    if on_a_mac {
+        journey.frame(&pane, "asked")?;
+    }
+    journey.type_text(&asking, "y")?;
     journey.keys(&asking, &["Enter"])?;
-    journey.wait_terms(&asking, &["Paired with desk", "AMUX_EXIT_0"])?;
+    journey.keys(&pane, &["y"])?;
+    journey.wait_terms(&asking, &["✓ Paired with desk", "AMUX_EXIT_0"])?;
     let keep = journey.wait_terms(&pane, &["Keep it reachable", "✓ Paired with laptop"])?;
     if keep.contains("Start amux when you log in") {
         return Err(format!(
@@ -2341,11 +2345,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     )?;
     journey.interrupt_client(&pane)?;
     let again = journey.launch_with("again", "desk", &args, &env)?;
-    journey.wait(
-        &again,
-        |frame| frame.contains("Connect your phone") && pin_on(frame).is_some(),
-        "pairing again, the phone still to connect",
-    )?;
+    journey.wait(&again, at_code, "pairing again, the phone still to connect")?;
     journey.keys(&again, &["Escape"])?;
 
     // The repository Claude Code ran in, offered ticked once the desk has
@@ -2441,8 +2441,8 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     journey.quit_client(&again)?;
     Ok(vec![
         "a first `amux` opened setting up on Welcome, before home; reports were ticked there".to_owned(),
-        format!("pairing showed a code ({code_rows} rows) beside the PIN"),
-        "the six digits it showed paired the laptop, and it said `✓ Paired with laptop`".to_owned(),
+        format!("pairing showed a code of {code_rows} rows"),
+        format!("the laptop's ask took the code's place, both showed {number}, and two yeses paired them"),
         format!("signing in opened the browser at the approval page for {code}; approved, the laptop was offered the account and signed in as jordan@example.com"),
         "quit at repositories, the next `amux` resumed past the steps done".to_owned(),
         "the repository Claude Code ran in was offered ticked and kept beside a typed folder".to_owned(),

@@ -1,20 +1,20 @@
 
-  amux
+  amux                                                                                      • new device · h
 
 › + New Agent
 
       no agents yet
 
 
-                                 ╭─ Devices ────────────────────────────────╮
-                                 │                                          │
-                                 │ laptop   this device                     │
-                                 │ desk     found nearby · amux pair desk   │
-                                 │                                          │
-                                 │ Pair another device with amux pair       │
-                                 │ esc close                                │
-                                 ╰──────────────────────────────────────────╯
-
+                            ╭─ Devices ─────────────────────────────────────────╮
+                            │                                                   │
+                            │   laptop   this device                            │
+                            │                                                   │
+                            │ Ready to pair                                     │
+                            │ › desk •   nearby                                 │
+                            │                                                   │
+                            │ enter pair   i ignore   a add another   esc close │
+                            ╰───────────────────────────────────────────────────╯
 
 
 

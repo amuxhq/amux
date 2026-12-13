@@ -157,9 +157,9 @@ whether its record is there. Protobuf files are encoded without a length prefix;
 journal's own framing and every frame keeps its length, so an offset in the store or in `core/inputs` names the same
 frame in the bundle. A frame still being written when the report was taken keeps only its length prefix.
 
-The core's record reveals no pairing opened after the report: it carries the PIN or secret of a pairing open at the
-time and the randomness that pairing draws from, and every window or pairing conversation opens with fresh
-randomness the bundle never holds.
+The core's record reveals no pairing made after the report: every ask draws its values from fresh randomness the
+bundle never holds. The secret of a code on show at the time is blanked, since the link of one shown with
+`--secret-file` goes on working.
 
 ## Saving and sending a report
 
@@ -249,9 +249,9 @@ one table in `crates/redaction/src/structure.rs`, and it still restores and repl
   the same alias, so the blobs the record names still match.
 - Ids, item keys, counts, revisions, error codes, timings, versions and settings (model, effort, permission mode)
   are kept, as are network addresses, which the core parses and dials, and public keys, which it compares.
-- The core's randomness is kept, so a replay mints every id the live core did; and so is everything a pairing in
-  the window exchanged, whose values the core checks against what it derives from that randomness and the window's
-  secret. Such a pairing's secret and the peer it paired with can be read from the bundle.
+- The core's randomness is kept, so a replay mints every id the live core did; and so are the values
+  two devices compared a number from, which the core checks against each other. A code's secret and the proofs made
+  with it are blanked, so a pairing by code is refused when the record is replayed.
 
 The store copy is rewritten in place and rebuilt, so nothing replaced stays in a free page. As every alias and blank
 has its value's length, each journal frame is written to its own length with everything it held, and the replayed

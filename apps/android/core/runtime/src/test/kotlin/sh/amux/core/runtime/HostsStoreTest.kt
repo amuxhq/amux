@@ -6,15 +6,14 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.uiview.HostGroup
+import sh.amux.fixtures.deviceFixture
+import sh.amux.uiview.DevicePlace
 import sh.amux.appvalues.HostView
 import sh.amux.appvalues.Identity
 import sh.amux.uiview.Offline
 import sh.amux.appvalues.PairedPeer
-import sh.amux.appvalues.PairingWindowView
 import sh.amux.uiview.Reach
 import sh.amux.appvalues.Roster
 import sh.amux.wire.RouteKind
@@ -30,86 +29,54 @@ class HostsStoreTest {
     private fun hostView(
         id: HostId,
         name: String,
-        local: Boolean = false,
-        trusted: Boolean = true,
-        candidate: Boolean = false,
+        place: DevicePlace = DevicePlace.PAIRED,
         reach: Reach = Reach.Online(RouteKind.DIRECT),
         addrs: List<String> = emptyList(),
-        pairingOpen: Boolean = false,
+        fresh: Boolean = false,
         lastDialError: String? = null,
         link: Long = 0L,
-    ): HostView = HostView(
+    ): HostView = deviceFixture(
         hostId = id.bytes,
-        link = link.toULong(),
         name = name,
-        local = local,
-        trusted = trusted,
-        candidate = candidate,
+        place = place,
         reach = reach,
-        group = if (local) HostGroup.THIS_DEVICE else standInGroup(reach, candidate, nearby = addrs.isNotEmpty()),
         addrs = addrs,
-        relayOnly = false,
-        pairingOpen = pairingOpen,
-        current = true,
-        providers = emptyList(),
+        fresh = fresh,
         lastDialError = lastDialError,
+        link = link.toULong(),
     )
 
     @Test
-    fun groupsPairedAndDiscoveredHostsAndTracksDepartures() = runTest {
-        var now = 10_000L
-        val store = HostsStore(scope = this, clock = { now })
+    fun keepsEachDeviceInItsPlaceAndTellsWhichAreConnecting() = runTest {
+        val store = HostsStore(scope = this)
         val told = mutableListOf<Set<HostId>>()
         store.actions = telling(told)
 
-        val views = listOf(
-            hostView(phone, "Pixel", local = true, trusted = true),
-            hostView(host2, "zebra", reach = Reach.Offline(Offline.PLAIN)),
-            hostView(host1, "alpha", reach = Reach.Online(RouteKind.RELAY)),
-            hostView(
-                cand1,
-                "nearby-mac",
-                trusted = false,
-                candidate = true,
-                reach = Reach.Offline(Offline.PLAIN),
-                addrs = listOf("192.168.1.5:4100"),
-                pairingOpen = true,
-            ),
-            hostView(
-                cand2,
-                "relay-box",
-                trusted = false,
-                candidate = true,
-                reach = Reach.Offline(Offline.PLAIN),
-                addrs = emptyList(),
-                pairingOpen = false,
+        val self = hostView(phone, "Pixel", DevicePlace.THIS_DEVICE)
+        store.show(
+            listOf(
+                self,
+                hostView(host2, "zebra", reach = Reach.Offline(Offline.PLAIN)),
+                hostView(host1, "alpha", reach = Reach.Online(RouteKind.RELAY)),
+                hostView(cand1, "nearby-mac", DevicePlace.READY, addrs = listOf("192.168.1.5:4100")),
+                hostView(cand2, "work", DevicePlace.IGNORED),
             ),
         )
-        store.show(views)
 
         val s = store.snapshot
         assertEquals("Pixel", s.local?.name)
         // The runtime orders the list; the store keeps that order.
         assertEquals(listOf("zebra", "alpha"), s.hosts.map { it.name })
-        assertEquals(listOf("alpha"), s.hosts(HostGroup.RELAYED).map { it.name })
-        assertEquals(listOf("zebra"), s.hosts(HostGroup.OFFLINE).map { it.name })
-        assertEquals(listOf("nearby-mac"), s.candidates(HostGroup.LOCAL).map { it.name })
-        assertEquals(listOf("relay-box"), s.candidates(HostGroup.RELAYED).map { it.name })
+        assertEquals(listOf("nearby-mac"), s.ready.map { it.name })
+        assertEquals(listOf("work"), s.ignored.map { it.name })
+        assertEquals("work", s.known(cand2)?.name)
 
         // Host2 is offline without a dial error right after foreground ->
         // connecting, and the runtime is told so.
         assertEquals(setOf(host2), s.connecting)
         assertEquals(listOf(setOf(host2)), told)
 
-        // Host1 departs -> departure time recorded.
-        now = 25_000L
-        store.show(
-            listOf(
-                hostView(phone, "Pixel", local = true),
-                hostView(host1, "alpha", reach = Reach.Offline(Offline.PLAIN), lastDialError = "refused"),
-            ),
-        )
-        assertEquals(25_000L, store.wentOfflineAtMs(host1))
+        store.show(listOf(self, hostView(host1, "alpha", reach = Reach.Offline(Offline.PLAIN), lastDialError = "refused")))
         assertFalse(host1 in store.snapshot.connecting)
         assertEquals("host2 is no longer listed", listOf(setOf(host2), emptySet()), told)
 
@@ -118,38 +85,35 @@ class HostsStoreTest {
         assertTrue(store.snapshot.connecting.isEmpty())
     }
 
+    /**
+     * Looking clears the dot at once, and what was new stays marked so until
+     * the person leaves: a mark gone as it is looked at could never be read.
+     */
     @Test
-    fun windowToOfferRespectsDeclineAndResetsWhenWindowCloses() = runTest {
+    fun whatWasNewStaysMarkedWhileTheListIsLookedAt() = runTest {
         val store = HostsStore(scope = this)
-        val openCandidate = hostView(
-            cand1,
-            "laptop",
-            trusted = false,
-            candidate = true,
-            reach = Reach.Offline(Offline.PLAIN),
-            addrs = listOf("10.0.0.4:5000"),
-            pairingOpen = true,
-        )
-        val closedCandidate = openCandidate.copy(pairingOpen = false)
+        fun listed(fresh: Boolean) = listOf(hostView(cand1, "studio", DevicePlace.READY, fresh = fresh))
+        store.show(listed(fresh = true))
+        assertTrue(store.snapshot.anyNew)
 
-        store.show(listOf(openCandidate))
-        assertEquals(cand1, store.snapshot.windowToOffer?.id)
+        store.look(true)
+        store.show(listed(fresh = false))
+        assertFalse(store.snapshot.anyNew)
+        assertTrue(store.snapshot.ready.single().fresh)
 
-        store.declineWindow(cand1)
-        assertNull(store.snapshot.windowToOffer)
+        // Paired from the list, it is no news to the person who did it.
+        store.show(listOf(hostView(cand1, "studio")))
+        assertFalse(store.snapshot.hosts.single().fresh)
 
-        // Window closes -> decline forgotten.
-        store.show(listOf(closedCandidate))
-        assertNull(store.snapshot.windowToOffer)
-
-        // Window reopens -> offered again.
-        store.show(listOf(openCandidate))
-        assertEquals(cand1, store.snapshot.windowToOffer?.id)
+        store.show(listed(fresh = true))
+        store.look(false)
+        store.show(listed(fresh = false))
+        assertFalse(store.snapshot.ready.single().fresh)
         store.stopWaiting()
     }
 
     @Test
-    fun rosterBehindDetectsMissingTrustedPeersAndFoundButUnreachable() = runTest {
+    fun rosterBehindDetectsMissingTrustedPeers() = runTest {
         val store = HostsStore(scope = this)
         store.show(
             listOf(
@@ -162,7 +126,6 @@ class HostsStoreTest {
             ),
         )
         assertTrue(store.snapshot.rosterBehind)
-        assertEquals(setOf(host1), store.snapshot.foundButUnreachable)
 
         store.showRoster(
             Roster(
@@ -249,35 +212,11 @@ class HostsStoreTest {
     }
 }
 
-/**
- * The group the runtime gives a host read this way, for fixtures that need
- * one: the runtime decides it, and its own tests pin how.
- */
-internal fun standInGroup(reach: Reach, candidate: Boolean = false, nearby: Boolean = false): HostGroup = when {
-    candidate -> if (nearby) HostGroup.LOCAL else HostGroup.RELAYED
-    else -> when (reach) {
-        is Reach.Online -> when (reach.v1) {
-            RouteKind.LOCAL -> HostGroup.LOCAL
-            RouteKind.DIRECT -> HostGroup.DIRECT
-            RouteKind.RELAY -> HostGroup.RELAYED
-            RouteKind.SSH -> HostGroup.SSH
-            RouteKind.UNSPECIFIED -> HostGroup.ONLINE
-        }
-        Reach.Away -> HostGroup.AWAY
-        is Reach.Offline -> HostGroup.OFFLINE
-    }
-}
-
 /** Host actions that record each set of machines the runtime is told are being dialled. */
 private fun telling(told: MutableList<Set<HostId>>): HostActions = object : HostActions {
     override fun dialling(hosts: Set<HostId>) {
         told.add(hosts)
     }
 
-    override fun unpair(host: HostId) = Unit
-
     override fun offerSignIn(host: HostView) = Unit
-
-    override suspend fun offerPairing(ttlSeconds: Long): Result<PairingWindowView> =
-        Result.failure(RuntimeFailure("nothing is running"))
 }

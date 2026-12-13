@@ -11,7 +11,7 @@ import XCTest
 /// The screens are drawn into windows that are never put on screen, and the
 /// test runner may not become the active app, so a run shows nothing on the
 /// desktop and takes no input from it. The phone is the one thing not real:
-/// its pairing reaches the model as the statuses the daemon would report.
+/// its pairing reaches the model as the daemon would report it.
 @MainActor
 final class SetupWalk: XCTestCase {
     private var daemon: ScratchDaemon?
@@ -31,7 +31,8 @@ final class SetupWalk: XCTestCase {
         setenv("AMUX_CONFIG", daemon.config.path, 1)
         defer { unsetenv("AMUX_CONFIG") }
 
-        let model = AppModel()
+        let notices = PostedNotices()
+        let model = AppModel(notices: notices)
         await model.start()
         XCTAssertEqual(model.phase, .attached)
         try await until("setting up opens at Welcome") {
@@ -41,23 +42,24 @@ final class SetupWalk: XCTestCase {
         XCTAssertNotNil(model.settings?.startAtLogin, "a supervised install can start at login")
 
         // The app's own window, up for the whole walk: Welcome, then the
-        // pairing screen, which opens a real window from the daemon as it
-        // appears, with its PIN and a QR code that reads back as the
-        // daemon's link.
+        // pairing screen, which has the daemon make a code as it appears,
+        // drawn as a QR code that reads back as the daemon's link.
         let stage = Stage(AppWindow(model: model))
         defer { stage.close() }
         _ = try await drawn(stage)
         setup.confirmWelcome()
         try await until("pairing after Welcome") { setup.step == .pairPhone }
-        try await until("the pairing window") { setup.pairing.window != nil }
-        let window = try XCTUnwrap(setup.pairing.window)
-        XCTAssertEqual(window.pin.count, 6)
+        try await until("the code") { setup.content?.code?.link != nil }
         let pair = try await drawn(stage)
-        XCTAssertEqual(qr(in: pair), window.qrLink, "the code on screen is the daemon's link")
+        XCTAssertEqual(qr(in: pair), setup.content?.code?.link, "the code on screen is the daemon's link")
 
-        setup.pairingMoved(PairingStatusView(active: true, joining: true, lockedOut: false, paired: nil))
-        let phone = PairedDevice(hostId: Array(repeating: 7, count: 16), name: "Jordan’s iPhone")
-        setup.pairingMoved(PairingStatusView(active: false, joining: false, lockedOut: false, paired: phone))
+        let phone = PairingDevice(hostId: Array(repeating: 7, count: 16), name: "Jordan’s iPhone", platform: .ios)
+        XCTAssertEqual(notices.permission, 0)
+        setup.phonePaired(phone, introducing: [])
+        XCTAssertEqual(notices.permission, 1, "with a phone paired, a device can ask while nobody looks")
+        XCTAssertEqual(setup.step, .pairPhone, "the screen says who paired until the person goes on")
+        XCTAssertNil(setup.content?.code, "and its code is put away")
+        setup.actions.confirmPaired()
         XCTAssertEqual(setup.step, .keepReachable, "pairing ends on keeping it connected")
         XCTAssertTrue(setup.choices.startAtLogin && setup.choices.keepAwake, "both are on until the person answers")
 
@@ -119,11 +121,8 @@ final class SetupWalk: XCTestCase {
         setup.stepsMoved(settled)
         setup.finishSettingUp()
         XCTAssertEqual(setup.step, .pairPhone)
-        setup.pairingMoved(PairingStatusView(active: true, joining: true, lockedOut: false, paired: nil))
-        setup.pairingMoved(PairingStatusView(active: false, joining: false, lockedOut: false, paired: phone))
-        XCTAssertEqual(setup.step, .pairPhone, "until the phone says whether it is signed in")
-        XCTAssertEqual(setup.content?.pairing.joining, true)
-        setup.later()
+        setup.phonePaired(phone, introducing: [])
+        setup.actions.confirmPaired()
         XCTAssertEqual(setup.step, .signIn, "keeping it connected is not asked again")
         XCTAssertNotNil(setup.content?.offering, "the phone is offered this Mac's account")
         setup.later()
@@ -238,6 +237,9 @@ final class ScratchDaemon {
     private var environment: [String: String] {
         ["HOME": home.path, "AMUX_CONFIG": config.path, "AMUX_TEST_DISCOVERY_MODE": "disabled"]
     }
+
+    /// Runs an amux command against it.
+    func run(_ arguments: [String]) { Self.run(Self.amux, arguments, environment: environment) }
 
     func stop() {
         Self.run(Self.amux, ["server", "stop"], environment: environment)

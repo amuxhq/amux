@@ -93,7 +93,7 @@ class RuntimeCoordinatorTest {
                 assertTrue(listsSources(runtime!!, defaultProfileId))
                 assertTrue(discovery.starts >= 1)
 
-                // Feed a discovered LAN peer and verify it lands in HostsStore.discovered.
+                // Feed a discovered LAN peer and verify it lands in HostsStore.ready.
                 val peerHostId = HostId(UUID.fromString("42424242-4242-4242-4242-424242424242"))
                 coordinator.discovered(
                     listOf(
@@ -102,16 +102,15 @@ class RuntimeCoordinatorTest {
                             name = "Studio Mac",
                             addrs = listOf("127.0.0.1:41990"),
                             scope = "",
-                            pairingOpen = true,
+                            os = "macos",
                         ),
                     ),
                 )
                 withTimeout(10_000L) {
                     signedOut.hosts.state.first { hs ->
-                        hs.discovered.any { it.id == peerHostId && it.windowOpen }
+                        hs.ready.any { it.id == peerHostId }
                     }
                 }
-                assertEquals(peerHostId, signedOut.hosts.snapshot.windowToOffer?.id)
 
                 // Create a second profile and confirm profile list updates.
                 val second = withTimeout(10_000L) { runtime.createProfile() }

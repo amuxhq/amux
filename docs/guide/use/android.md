@@ -19,15 +19,14 @@ To pair it with a device, see
 
 ## Pairing and reaching your devices
 
-**On the same Wi-Fi network,** open amux on your phone and run `amux pair` on
-your device (or open the pairing step during setup). Your phone finds the
-device automatically and offers **Pair with laptop?**. Type the six-digit
-code, check the device's name and key fingerprint, and confirm.
+**On the same Wi-Fi network,** open amux on your phone and tap **Pair** on your
+device in the **Devices** tab. Both screens show the same six-digit number; tap
+**They Match** on the phone and confirm it on the device.
 
-**By QR code or link,** run `amux pair --qr` on your device and scan the code
-with your phone's camera. The `https://amux.sh/p` link opens amux ready to
-confirm the pairing; the invitation stays in the link's fragment and is never
-seen by a web server.
+**By QR code or link,** scan the code the device shows, while setting up, from
+**Devices** there or with `amux pair`, using your phone's camera. The
+`https://amux.sh/p` link opens amux asking whether to pair; what the code
+holds stays in the link's fragment and is never seen by a web server.
 
 **Away from home,** sign in to your `amux.sh` account so your phone reaches
 your devices through the relay. Pro relays connections when your phone and
@@ -59,11 +58,11 @@ Tap your picture at the top right to switch accounts, or to open **Settings** or
 [**Usage**](usage.md), which shows how much of your Claude, Codex or
 Antigravity limits is left.
 
-Cards above the list offer things to do, such as pairing a device it found
-or turning on notifications, or say something is wrong, such as a device
-being out of reach. Tap **✕** to put one away. An offer you put away stays
-away (pairing is still on the Devices tab, notifications in Settings); a
-notice stays away until the problem clears, and comes back if it returns.
+Cards above the list offer things to do, such as turning on notifications, or
+say something is wrong, such as a device being out of reach. Tap **✕** to put
+one away. An offer you put away stays away (notifications are still in
+Settings); a notice stays away until the problem clears, and comes back if it
+returns.
 
 Hold an agent row to **Pin** or **Unpin** it, **Rename** it, **Settle** it (it
 stops if it's running, and asks first if that would cut work short),
@@ -246,11 +245,19 @@ reaches each one, as in **macOS · Local**:
 - **Offline**: nothing reaches the device right now. Its agents stay in your
   list as they last were, and catch up when it's back.
 
-Devices found on your network that you haven't paired yet appear above the
-list. Tap a device to see its details, including its addresses and the
-fingerprint of its key. **Unpair This Device** stops your phone reaching it
-until you pair again. If a device unpairs your phone, its page offers
-**Pair Again**.
+**Ready to pair**, below them, lists devices running amux that you haven't
+paired yet: ones on your network, ones signed in to your account, and ones a
+device you've paired can see. A dot on the Devices tab says a new one has
+turned up, and goes once you've looked. Tap **Pair** to pair one and compare
+the number both devices show; leave **Also pair it with…** on and your other
+computers pair with it too. Or swipe it left to ignore it if it isn't yours. Ignored devices stay at the bottom of the
+list under **Ignored**, where **Restore** brings one back.
+
+Tap a device to see its details, including when you paired it, when your phone
+last reached it, its addresses and the fingerprint of its key. **Unpair This Device** stops it reaching
+your phone, and your phone reaching it, until you pair again;
+leave **Unpair it from … too** ticked and your other devices forget it as well. If a device
+unpairs your phone, its page offers **Pair Again**.
 
 If your phone isn't on Wi-Fi, or Android doesn't let amux look on the network,
 the first screen says so instead of looking forever, with a way to open Wi-Fi

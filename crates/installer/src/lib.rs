@@ -52,6 +52,9 @@ pub struct Options {
     /// ([`os::paths::home_dir`]), which is what every client should use
     /// outside tests.
     pub home: Option<PathBuf>,
+    /// The amux to start when none answers; `None` is the installed one,
+    /// which is downloaded when it is missing.
+    pub binary: Option<PathBuf>,
 }
 
 impl Options {
@@ -174,7 +177,10 @@ pub async fn ensure(options: &Options, mut on_step: impl FnMut(Step)) -> Result<
     if answering(&door).await {
         return Ok(Outcome::Running);
     }
-    let binary = options.installed_binary()?;
+    let binary = match &options.binary {
+        Some(binary) => binary.clone(),
+        None => options.installed_binary()?,
+    };
     let installed = match binary.exists() {
         true => None,
         false => install(&config, &binary, &mut on_step).await?,

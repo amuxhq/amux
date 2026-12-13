@@ -12,6 +12,8 @@ mod overlap;
 mod pairing;
 mod process;
 mod relay;
+#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
+mod ssh_add;
 mod supervise_cli;
 mod system_journeys;
 #[cfg(windows)] // Windows only by nature: Windows' installer

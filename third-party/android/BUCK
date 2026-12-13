@@ -5371,6 +5371,12 @@ alias(
 )
 
 alias(
+    name = "androidx-lifecycle-runtime-compose",
+    actual = ":androidx.lifecycle_lifecycle-runtime-compose",
+    visibility = ["PUBLIC"],
+)
+
+alias(
     name = "androidx-test-runner",
     actual = ":androidx.test_runner",
     visibility = ["PUBLIC"],

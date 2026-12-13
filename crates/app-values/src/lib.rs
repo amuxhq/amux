@@ -13,15 +13,16 @@ use std::path::PathBuf;
 pub use bridge::*;
 pub use code::*;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 pub use terminal::*;
 use ui_state::{AgentKey, Connection, InputState, Key, PhaseView, Refusal};
 use ui_view::{
-    AskCard, ChatAgents, ComposerView, ControlsSummary, FleetView, HostGroup, OnboardingView,
-    Overview, PLACEHOLDER, QueuedRow, Reach, RefusedPrompt, Repository, ReviewAnchor, ReviewChip,
-    ReviewPage, ReviewPagePatch, ReviewView, Row, SentPrompt, SettingsView, SetupStep, SignInView,
-    Splice,
+    AskCard, ChatAgents, ComposerView, ControlsSummary, DeviceLine, DevicePlace, FleetView,
+    OnboardingView, Overview, PLACEHOLDER, PairEnd, QueuedRow, Reach, RefusedPrompt, Repository,
+    ReviewAnchor, ReviewChip, ReviewPage, ReviewPagePatch, ReviewView, Row, SentPrompt,
+    SettingsView, SetupStep, SignInView, Splice,
 };
-use wire::{BlobRef, Platform, RouteKind};
+use wire::{BlobRef, Platform};
 
 /// What an embedded runtime starts from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
@@ -580,15 +581,28 @@ pub enum PageOutcome {
 pub struct HostView {
     pub host_id: wire::ByteKey,
     pub name: String,
-    /// This device.
-    pub local: bool,
-    pub trusted: bool,
-    /// Not paired: found nearby, or announced by the relay or a paired host.
-    pub candidate: bool,
+    /// Where a device list puts it.
+    pub place: DevicePlace,
+    /// What its row says of how it stands with this device.
+    pub line: DeviceLine,
+    /// New on the list, and not looked at yet.
+    #[uniffi(default = false)]
+    pub fresh: bool,
+    /// When this device paired with it; None when nobody kept it.
+    #[uniffi(default = None)]
+    pub paired_at_ms: Option<i64>,
+    /// When the two were last connected, when they have been and the time
+    /// was kept.
+    #[uniffi(default = None)]
+    pub last_seen_ms: Option<i64>,
+    /// The paired device that introduced it, by name.
+    #[uniffi(default = None)]
+    pub introduced_by: Option<String>,
+    /// The other paired devices that can be told to unpair it too, by name.
+    #[uniffi(default = [])]
+    pub unpair_others: Vec<String>,
     /// How this device reaches it now, and over which route.
     pub reach: Reach,
-    /// How a device list words its route and where it lists it.
-    pub group: HostGroup,
     /// How many links to it this device has read come up: one more each
     /// time it reads the host linked after reading it otherwise. Two
     /// listings that read it linked with the same count read the same
@@ -603,17 +617,6 @@ pub struct HostView {
     pub last_dial_error: Option<String>,
     /// Where discovery found it; what pairing dials.
     pub addrs: Vec<String>,
-    /// For a candidate no address reaches: the paired host announcing it,
-    /// which carries a pairing on any plan.
-    #[uniffi(default = None)]
-    pub through: Option<String>,
-    /// For a candidate: only the cloud relay reaches it, which carries a
-    /// pairing only on a paid plan.
-    pub relay_only: bool,
-    /// For a candidate: its network advertisement says a pairing window is
-    /// open on it, so a PIN can work now.
-    #[uniffi(default = false)]
-    pub pairing_open: bool,
     /// Whether it is signed in to an account: for this device, the account
     /// its profile is bound to, None while it was never bound; for another
     /// host, as its link handshake said, None until it has said.
@@ -655,6 +658,10 @@ pub struct HostProvider {
     /// Where its makers say how to install it; empty when amux knows none.
     #[uniffi(default = "")]
     pub install_url: String,
+    /// The command that signs in to it, to run on the host; empty when amux
+    /// knows none.
+    #[uniffi(default = "")]
+    pub sign_in_command: String,
 }
 
 impl From<&wire::ProviderOnHost> for HostProvider {
@@ -669,6 +676,8 @@ impl From<&wire::ProviderOnHost> for HostProvider {
             capabilities: offer.capabilities.unwrap_or_default().into(),
             installed: offer.installed,
             install_url: offer.install_url.clone(),
+            sign_in_command: wire::agents::provider(&offer.provider)
+                .map_or_else(String::new, |known| known.sign_in_command.to_owned()),
         }
     }
 }
@@ -724,19 +733,298 @@ pub struct FleetDelta {
     pub hosts: Option<Vec<HostView>>,
 }
 
-/// Pairing with a machine: the PIN its person reads out, or the link its
-/// QR code carries.
+/// The device a person asks to pair with.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum PairRequest {
-    Pin {
-        /// Empty when pairing by address alone.
-        #[serde(default)]
-        host_id: wire::ByteKey,
-        pin: String,
-        /// Where to dial it.
-        addrs: Vec<String>,
-    },
+pub enum PairTarget {
+    /// One on the device list.
+    Device(wire::ByteKey),
+    /// The one whose QR code this link came from.
     Link(String),
+}
+
+/// The device at the other end of a pairing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct PairingDevice {
+    pub host_id: wire::ByteKey,
+    pub name: String,
+    /// The operating system it runs, when it said.
+    #[uniffi(default = None)]
+    pub platform: Option<Platform>,
+}
+
+/// This device's other paired devices, which can be paired with a new one
+/// as well, each when it is next connected.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct PairOthers {
+    /// By name; empty when there is none to offer.
+    pub names: Vec<String>,
+    /// Whether the offer starts switched on.
+    pub on: bool,
+}
+
+impl From<Option<wire::PairOthers>> for PairOthers {
+    fn from(others: Option<wire::PairOthers>) -> Self {
+        let others = others.unwrap_or_default();
+        PairOthers {
+            names: others.names,
+            on: others.on,
+        }
+    }
+}
+
+/// A machine SSH reaches and nobody has paired, from this device's SSH
+/// config or its tailnet.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SshMachine {
+    /// What ssh is given.
+    pub target: String,
+    /// What the person calls it.
+    pub name: String,
+    /// Who ssh would sign in as.
+    pub user: String,
+    /// As its tailnet says. One on Windows cannot be added.
+    pub platform: Option<Platform>,
+    /// Known from the tailnet rather than only from the SSH config.
+    pub on_tailnet: bool,
+}
+
+impl From<wire::SshMachine> for SshMachine {
+    fn from(machine: wire::SshMachine) -> Self {
+        SshMachine {
+            platform: Some(machine.platform()).filter(|said| *said != Platform::Unspecified),
+            target: machine.target,
+            name: machine.name,
+            user: machine.user,
+            on_tailnet: machine.on_tailnet,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SshMachines {
+    pub machines: Vec<SshMachine>,
+    /// This device's others by name, which one added is paired with too.
+    pub others: Vec<String>,
+}
+
+/// A machine to add over SSH, and what it is given.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AddMachine {
+    /// A name ssh knows, or `user@host`.
+    pub target: String,
+    /// Who ssh would sign in as; empty when only ssh knows.
+    pub user: String,
+    /// What it is to be called, when amux is new there.
+    pub name: String,
+    /// Pairs it with this device's others too.
+    pub introduce: bool,
+    /// The account to sign it in to, unless it is signed in already.
+    pub account: Option<String>,
+    pub start_at_boot: bool,
+}
+
+/// Where adding a machine stands.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AddProgress {
+    /// Every step in order.
+    pub steps: Vec<AddStep>,
+    /// What ssh waits to be told.
+    pub question: Option<SshQuestion>,
+    /// It is paired: nothing more is coming.
+    pub added: Option<AddedMachine>,
+    /// Why it stopped, as a sentence to show: nothing more is coming.
+    pub failed: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AddStep {
+    pub state: ui_view::AddStepState,
+    pub words: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SshQuestion {
+    pub text: String,
+    /// The answer is not to be shown as it is typed.
+    pub secret: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AddedMachine {
+    pub host_id: wire::ByteKey,
+    /// What it is called, which is its own name when it had amux already.
+    pub name: String,
+    /// The account it had before, which is left alone.
+    pub own_account: Option<String>,
+    /// A command for the person to run there before amux starts by itself
+    /// when it restarts; none when it does.
+    pub run_there: Option<String>,
+    /// The others that will pair with it too.
+    pub others: Vec<String>,
+}
+
+impl From<&ui_view::Adding> for AddProgress {
+    fn from(adding: &ui_view::Adding) -> Self {
+        let steps = adding.steps().into_iter();
+        let (added, failed) = match &adding.end {
+            None => (None, None),
+            Some(ui_view::AddEnd::Failed(why)) => (None, Some(why.clone())),
+            Some(ui_view::AddEnd::Added(added)) => {
+                let peer = added.peer.clone().unwrap_or_default();
+                let added = AddedMachine {
+                    host_id: wire::ByteKey(peer.host_id),
+                    name: peer.name,
+                    own_account: adding.own_account().map(str::to_owned),
+                    run_there: Some(added.run_there.clone()).filter(|run| !run.is_empty()),
+                    others: added.others.clone(),
+                };
+                (Some(added), None)
+            }
+        };
+        AddProgress {
+            steps: steps
+                .map(|(state, words)| AddStep { state, words })
+                .collect(),
+            question: adding.question.clone().map(|question| SshQuestion {
+                text: question.text,
+                secret: question.secret,
+            }),
+            added,
+            failed,
+        }
+    }
+}
+
+impl From<wire::PairPeer> for PairingDevice {
+    fn from(peer: wire::PairPeer) -> Self {
+        PairingDevice {
+            platform: Some(peer.platform()).filter(|said| *said != Platform::Unspecified),
+            host_id: wire::ByteKey(peer.host_id),
+            name: peer.name,
+        }
+    }
+}
+
+impl From<wire::Peer> for PairingDevice {
+    fn from(peer: wire::Peer) -> Self {
+        PairingDevice {
+            platform: None,
+            host_id: wire::ByteKey(peer.host_id),
+            name: peer.name,
+        }
+    }
+}
+
+/// Where an ask this device made stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+pub enum PairProgress {
+    /// Still reaching the device.
+    Connecting,
+    /// It answered, and its person and this one's decide.
+    Compare {
+        /// What answers it.
+        token: wire::ByteKey,
+        device: PairingDevice,
+        /// What both screens show, "482 913"; none for a link, which already
+        /// proved the device.
+        #[uniffi(default = None)]
+        digits: Option<String>,
+        others: PairOthers,
+    },
+    Paired(PairingDevice),
+    Ended(PairEnd),
+}
+
+impl From<wire::ask_to_pair_response::News> for PairProgress {
+    fn from(news: wire::ask_to_pair_response::News) -> Self {
+        match news {
+            wire::ask_to_pair_response::News::Compare(compare) => PairProgress::Compare {
+                token: wire::ByteKey(compare.token),
+                device: compare.peer.unwrap_or_default().into(),
+                digits: compare.number.map(ui_view::pairing_digits),
+                others: compare.others.into(),
+            },
+            wire::ask_to_pair_response::News::Paired(peer) => PairProgress::Paired(peer.into()),
+        }
+    }
+}
+
+/// Where a code this device shows stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+pub enum InviteProgress {
+    /// On show: what the QR code says.
+    Open { link: String, others: PairOthers },
+    /// A device scanned it, and its person is deciding.
+    Joining(PairingDevice),
+    /// It paired, which uses the code up.
+    Paired(PairingDevice),
+}
+
+impl From<wire::invite_response::News> for InviteProgress {
+    fn from(news: wire::invite_response::News) -> Self {
+        match news {
+            wire::invite_response::News::Open(open) => InviteProgress::Open {
+                link: open.link,
+                others: open.others.into(),
+            },
+            wire::invite_response::News::Joining(peer) => InviteProgress::Joining(peer.into()),
+            wire::invite_response::News::Paired(peer) => InviteProgress::Paired(peer.into()),
+        }
+    }
+}
+
+/// A device asking to pair with this one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct WaitingAsk {
+    /// The profile it asks.
+    pub profile: String,
+    /// What answers it.
+    pub token: wire::ByteKey,
+    pub device: PairingDevice,
+    /// What both screens show, "482 913".
+    pub digits: String,
+    /// Somebody here said yes, and the other side has not yet.
+    pub answered: bool,
+    /// When it ends by itself, in Unix time.
+    pub until_ms: i64,
+    pub others: PairOthers,
+}
+
+impl From<wire::WaitingAsk> for WaitingAsk {
+    fn from(ask: wire::WaitingAsk) -> Self {
+        WaitingAsk {
+            profile: uuid_text(&ask.profile_id),
+            token: wire::ByteKey(ask.token),
+            device: ask.peer.unwrap_or_default().into(),
+            digits: ui_view::pairing_digits(ask.number),
+            answered: ask.answered,
+            until_ms: i64::try_from(ask.until_ms).unwrap_or(i64::MAX),
+            others: ask.others.into(),
+        }
+    }
+}
+
+/// What a person says to an ask, on either side of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+pub enum AskAnswer {
+    /// Yes; and with `introduce`, pair it with the others offered too.
+    Pair {
+        introduce: bool,
+    },
+    NotNow,
+    /// Not now, nor again.
+    Ignore,
+}
+
+impl From<AskAnswer> for wire::answer_ask_request::Answer {
+    fn from(answer: AskAnswer) -> Self {
+        use wire::answer_ask_request::Answer;
+        match answer {
+            AskAnswer::Pair { introduce } => Answer::Pair(wire::PairYes { introduce }),
+            AskAnswer::NotNow => Answer::No(wire::PairNo { ignore: false }),
+            AskAnswer::Ignore => Answer::No(wire::PairNo { ignore: true }),
+        }
+    }
 }
 
 /// An agent to start on a host.
@@ -1329,63 +1617,6 @@ impl From<OnboardingAnswer> for wire::answer_onboarding_request::Answer {
     }
 }
 
-/// A pairing window open on this machine: one that takes the PIN typed on
-/// a phone or the secret its QR code carries.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct PairingWindowView {
-    /// Six digits; empty when the window takes none.
-    pub pin: String,
-    /// What the QR code shows: a link that opens the app at the
-    /// confirmation, or sends a phone without it to the App Store.
-    pub qr_link: String,
-    /// How long the window stays open from when it opened.
-    pub ttl_seconds: u64,
-}
-
-impl From<&wire::PairingWindow> for PairingWindowView {
-    fn from(window: &wire::PairingWindow) -> Self {
-        PairingWindowView {
-            pin: window.pin.clone().unwrap_or_default(),
-            qr_link: window.qr_link.clone(),
-            ttl_seconds: window.ttl_seconds,
-        }
-    }
-}
-
-/// Where this machine's pairing window stands.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct PairingStatusView {
-    /// A window is open.
-    pub active: bool,
-    /// A device proved the window's secret and is confirming.
-    pub joining: bool,
-    /// Too many wrong codes closed the last window.
-    pub locked_out: bool,
-    /// The device the window's last pairing trusted.
-    #[uniffi(default = None)]
-    pub paired: Option<PairedDevice>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct PairedDevice {
-    pub host_id: wire::ByteKey,
-    pub name: String,
-}
-
-impl From<&wire::PairingStatus> for PairingStatusView {
-    fn from(status: &wire::PairingStatus) -> Self {
-        PairingStatusView {
-            active: status.window() == wire::pairing_status::Window::Open,
-            joining: status.joining,
-            locked_out: status.window() == wire::pairing_status::Window::LockedOut,
-            paired: status.paired.as_ref().map(|peer| PairedDevice {
-                host_id: wire::ByteKey(peer.host_id.clone()),
-                name: peer.name.clone(),
-            }),
-        }
-    }
-}
-
 /// The tab the subscription page was opened from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "snake_case")]
@@ -1401,21 +1632,6 @@ pub enum PaywallFrom {
 pub enum BillingInterval {
     Monthly,
     Yearly,
-}
-
-/// A machine a pairing has reached and authenticated, before this device
-/// trusts it: what the person compares and then accepts or turns away.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct PendingPair {
-    /// Names this attempt to confirm or abandon it.
-    pub token: wire::ByteKey,
-    pub host_id: wire::ByteKey,
-    pub name: String,
-    /// The machine's key, as hex of its SHA-256.
-    pub fingerprint: String,
-    /// When the machine stops holding this attempt open.
-    pub expires_at_ms: i64,
-    pub via: RouteKind,
 }
 
 /// This device as the machines it pairs with know it.
@@ -1441,6 +1657,37 @@ pub struct Roster {
     pub peers: Vec<PairedPeer>,
 }
 
+impl Roster {
+    /// What the daemon says of this device and its peers.
+    pub fn new(identity: &wire::DeviceIdentity, peers: Vec<wire::Peer>) -> Self {
+        let mut peers: Vec<PairedPeer> = peers
+            .into_iter()
+            .map(|peer| PairedPeer {
+                fingerprint: fingerprint(&peer.pubkey),
+                host_id: wire::ByteKey(peer.host_id),
+                name: peer.name,
+            })
+            .collect();
+        peers.sort_by_key(|peer| peer.name.to_lowercase());
+        Self {
+            identity: Identity {
+                fingerprint: fingerprint(&identity.pubkey),
+                host_id: wire::ByteKey(identity.host_id.clone()),
+                name: identity.name.clone(),
+            },
+            peers,
+        }
+    }
+}
+
+/// A key as a person compares it: hex of its SHA-256.
+pub fn fingerprint(pubkey: &[u8]) -> String {
+    Sha256::digest(pubkey)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 /// A machine the phone's own browser found on the local network.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct Found {
@@ -1449,10 +1696,8 @@ pub struct Found {
     /// Resolved addresses as `ip:port`, IPv6 in brackets.
     pub addrs: Vec<String>,
     pub scope: String,
-    /// Its TXT record carries `pair=1`: a pairing window is open on it.
-    #[serde(default)]
-    #[uniffi(default = false)]
-    pub pairing_open: bool,
+    /// The operating system its TXT record names as `os`.
+    pub os: String,
 }
 
 /// One of this device's profiles, one per account it signed in to, and the

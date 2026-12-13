@@ -76,8 +76,8 @@ struct AppWindow: View {
                 apps: model.folderApps, cardActions: cardActions(agent))
         } else if model.place.surface == .agents, model.place.agent == nil {
             newAgentPage
-        } else if model.place.surface == .hosts, let id = model.place.host, let host = host(id) {
-            hostPage(host, id: id)
+        } else if model.place.surface == .hosts {
+            DevicesCentre(content: main, place: model.place, actions: actions)
         } else if model.place.surface == .usage {
             UsagePane(page: model.usage, account: model.place.account, actions: usageActions)
         } else {
@@ -115,14 +115,6 @@ struct AppWindow: View {
         if let starting = model.starting {
             NewAgentPage(surface: starting).transition(.opacity)
         }
-    }
-
-    private func hostPage(_ host: HostView, id: [UInt8]) -> some View {
-        HostPage(
-            host: host,
-            revoke: { model.revoke($0) }
-        )
-        .id(id)
     }
 
     @ViewBuilder private var tools: some View {
@@ -204,12 +196,6 @@ struct AppWindow: View {
             previewDevice: { model.previewDevice(agent) })
     }
 
-    /// A host on the hosts surface, this Mac among them.
-    private func host(_ id: [UInt8]) -> HostView? {
-        guard let hosts = model.stores?.hosts else { return nil }
-        return ([hosts.local].compactMap { $0 } + hosts.hosts).first { $0.hostId == id }
-    }
-
     private func launch(_ state: LaunchState) -> some View {
         LaunchScreen(
             state: state, updateReady: model.update != nil,
@@ -223,7 +209,9 @@ struct AppWindow: View {
             fleet: FleetContent(
                 sections: stores?.fleet.sections ?? [], loaded: stores?.fleet.loaded ?? false,
                 now: stores?.fleet.orderedAt ?? Date()),
-            hosts: stores?.hosts.hosts ?? [], thisMac: stores?.hosts.local,
+            hosts: stores?.hosts.hosts ?? [], thisMac: stores?.hosts.local, ready: stores?.hosts.ready ?? [],
+            ignored: stores?.hosts.ignored ?? [], newDevices: stores?.hosts.anyNew ?? false,
+            asks: model.asks, started: model.started, code: model.shownCode, ssh: model.ssh,
             toFinish: model.setup?.toFinish ?? 0, offer: model.offer, usage: model.usage, problem: model.problem, note: model.note,
             signingIn: model.signingIn, signInCode: model.signInCode?.userCode,
             updateReady: model.update != nil,
@@ -253,6 +241,7 @@ struct AppWindow: View {
             openTrial: { model.openTrial() },
             restartToUpdate: { model.restartToUpdate() },
             newAgent: { model.newAgent() },
+            newAgentOn: { model.newAgent(on: $0) },
             search: { model.stores?.filterFleet(FleetFilter(words: $0, only: nil)) },
             act: { act, agent in Task { await model.request(act, on: agent) } },
             deleteWarning: { agent in
@@ -265,7 +254,14 @@ struct AppWindow: View {
             reveal: { agent in model.local(agent).map { model.reveal($0) } },
             folderApp: { model.folderApps.chosen.name },
             openFolder: { model.openFolder($0) },
-            unpair: { model.revoke($0) })
+            unpair: { await model.unpair($0, othersToo: $1) }, ignore: { model.ignore($0, $1) },
+            lookAtDevices: { model.lookAtDevices($0) },
+            pairing: PairingActions(
+                pair: { model.pair($0) }, agree: { model.stores?.agreeToPair(introduce: $0) }, leave: { model.leavePairing() },
+                answer: { model.answer($0, $1) }, showCode: { model.showCode(introduce: $0) }, hideCode: { model.hideCode() },
+                getPro: { model.openTrial() }),
+            ssh: SshActions(
+                add: { model.addOverSsh($0) }, answer: { model.answerSsh($0) }, stop: { model.stopAdding() }))
     }
 }
 

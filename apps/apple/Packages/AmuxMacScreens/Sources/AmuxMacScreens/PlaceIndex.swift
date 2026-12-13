@@ -33,7 +33,7 @@ public struct DevicePlaces: Equatable, Sendable {
     }
 
     var folders: [Directory] { repositories + recent + history }
-    var online: Bool { HostWords.online(host) }
+    var online: Bool { host.reach.online }
 
     /// "This Mac", or the device's name.
     var name: String { host.local ? "This Mac" : PlaceNames.host(host.name) }

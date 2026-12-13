@@ -325,7 +325,7 @@ Details:
   when it answers; otherwise report it down, and never install or start
   anything for it. Every `amux` command reads `AMUX_CONFIG` too.
 - **The login item.** Installing adds none. The `start_at_login` setting
-  ([settings](#6-settings-and-onboarding)) writes one (a LaunchAgent on macOS, a systemd
+  ([settings](#7-settings-and-onboarding)) writes one (a LaunchAgent on macOS, a systemd
   user unit on Linux, a `Run` value on Windows, which starts amux through
   `amux-launch.exe` with no window) that starts amux at every login from
   the next one on; ask the person, as onboarding's `keep_reachable` step
@@ -483,7 +483,49 @@ a delete can take the agent's worktree with it; the experiment's own
 `Workspaces1.PreviewDelete` says what it would take: the workspace and
 branch, and any work not committed.
 
-### 6. Settings and onboarding
+### 6. Pairing
+
+`InventoryService.SubscribeInventory` lists the devices that can be paired
+among its hosts, beside the ones that are. The daemon runs each pairing; a
+client shows the number and passes on the person's answer.
+
+**Asking.** `ProfileAdminService.AskToPair` takes a host on that list, an
+address, or the link another device's code holds. Its stream says `compare`
+once the other device answered, with six digits to show (write 48213 as
+`048 213`), and then `paired`. Answer `compare` with
+`InstallationService.AnswerAsk`, naming its `token`. Closing the stream
+withdraws the ask. Over a link there is no number: ask the person only
+whether to pair with the device it names.
+
+**Being asked.** `InstallationService.SubscribeAsks` sends every ask waiting
+on this machine, in any profile, each time one comes or goes. Every client
+shows them, and the first answer counts. Show the name, the number and the
+profile asked, and say to pair only if the other device shows the same
+number: that comparison is all that keeps a stranger out, so never answer
+yes without the person. `PairNo.ignore` also stops the device asking again.
+
+**Inviting.** `ProfileAdminService.Invite` opens a link that pairs whoever
+holds it; draw it as a QR code for a phone. It works while you hold the
+stream, and once.
+
+**Adding over SSH.** `ListSshMachines` lists the machines SSH reaches from
+here that aren't paired, and `AddOverSsh` installs amux on one, pairs it and
+signs it in. It says each stage as it starts, and sends a `question` when SSH
+asks its own, which you answer with a `reply` on the same call: show the words
+as given, and hide the answer while it's typed when `secret` is set. It ends
+with `added` or `failed`. Closing the call stops after the stage under way.
+
+A pairing that fails ends its call with a `PairingError` in the status's
+details: a `reason` for your own words.
+
+**Their other devices.** The number, an ask and an invitation each carry
+`others`: the person's devices that can be paired with the new one too, by
+name, and `on`, whether to have that chosen until they say otherwise. Put it
+beside the question, and send their choice as `introduce`. Nothing happens
+without it. Each of those devices pairs when it's next connected, so say that
+rather than that it's done. `Unpair` takes `others_too` the same way.
+
+### 7. Settings and onboarding
 
 The installation's everyday settings are on the front door: `GetSettings`
 answers them and `UpdateSettings` changes the fields it sets, leaving the
@@ -544,8 +586,7 @@ opens, the oldest. Each step is `needed`, `done`, `skipped` or
 and the account the other way round: the subscription carries `reach`, what
 the machine's own addresses say about where a phone could reach it. With no
 private address, or when the client itself runs over SSH, signing in first
-and pairing through the account works where a code on the same network
-can't. The subscription also carries `paired_phone`, the trusted phone's
+and pairing through the account works where the same network can't. The subscription also carries `paired_phone`, the trusted phone's
 name; `first_agent`, the first agent a paired device started here and which
 device did; `trial_days`, how many days of Pro home offers to try free (signed
 in on the free plan to an account that has never subscribed, an agent here has

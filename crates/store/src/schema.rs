@@ -351,4 +351,35 @@ CREATE TABLE host_providers (
 ALTER TABLE agents ADD COLUMN started_by_host BLOB;
 ALTER TABLE agents ADD COLUMN started_by_id BLOB;
 "#,
+    // 4: when each paired host was paired and last connected, and what this
+    // device remembers of hosts it is not paired with.
+    r#"
+ALTER TABLE trusted_hosts ADD COLUMN paired_at_ms INTEGER NOT NULL DEFAULT 0; -- 0: paired before amux kept it
+ALTER TABLE trusted_hosts ADD COLUMN last_seen_ms INTEGER; -- when a link of its own was last up; NULL: never since it was paired
+ALTER TABLE trusted_hosts ADD COLUMN introduced_by BLOB; -- the host that introduced it, when one did
+ALTER TABLE trusted_hosts ADD COLUMN seen INTEGER NOT NULL DEFAULT 1; -- a person has looked at the list since it was introduced
+-- A host paired before this column has connected at a time nobody kept.
+UPDATE trusted_hosts SET last_seen_ms = 0;
+
+-- Hosts this profile is not paired with and still knows something of: the
+-- person looked at the list while it was new there, or ignores it.
+CREATE TABLE known_devices (
+  host_id             BLOB    PRIMARY KEY, -- never a paired host
+  name                TEXT    NOT NULL,  -- what it last called itself
+  platform            INTEGER NOT NULL,  -- amux.v1.Platform, last it said one
+  ignored             INTEGER NOT NULL   -- 1: not offered, and its asks are declined
+) STRICT;
+
+-- What this host has still to tell a paired host about another of the
+-- person's: to pair with it, or to forget it. One row for each told and
+-- about, so a newer word replaces an older one.
+CREATE TABLE introductions (
+  told                BLOB    NOT NULL,  -- the paired host to tell
+  about               BLOB    NOT NULL,  -- the host it is told of
+  forget              INTEGER NOT NULL,  -- 0: pair with it; 1: forget it
+  stored              INTEGER,           -- NULL: not told yet. 1: it stored the key on our word; 0: it was paired already. Kept until the other half is told
+  unpaired_at_ms      INTEGER,           -- when the person unpaired the one to forget. NULL: an introduction taken back
+  PRIMARY KEY (told, about)
+) STRICT;
+"#,
 ];

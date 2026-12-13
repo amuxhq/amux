@@ -39,6 +39,8 @@ final class AppModel {
     /// which panes show.
     var place = Place() {
         didSet {
+            // "Paired with studio" is about the page it was said on.
+            if place.host != oldValue.host || place.surface != oldValue.surface { note = nil }
             guard place.agent != oldValue.agent else { return }
             // The person has gone elsewhere before the chat to resume came.
             resuming = nil
@@ -88,6 +90,21 @@ final class AppModel {
     /// Said once about something that just happened, such as the agent the
     /// phone started.
     private(set) var note: String?
+    /// The devices asking this Mac to pair, whichever profile they asked.
+    private(set) var asks: [WaitingAsk] = []
+    /// The app was opened only to say that a device is asking: it shows no
+    /// window, and quits once nobody waits, unless the person opens it.
+    private(set) var openedForAsk: Bool
+    @ObservationIgnored private let notices: Notices?
+    /// Whether a window of the app's is in front of the person, where an ask
+    /// is on screen already.
+    @ObservationIgnored private let inFront: @MainActor () -> Bool
+    @ObservationIgnored private let quit: @MainActor () -> Void
+    /// The pairing this Mac started, by the device asked.
+    private var asked: HostId?
+    /// The code "Add a device" shows.
+    private let code = CodeOnShow()
+    private let overSsh = MachinesOverSsh()
     private(set) var signingIn = false
     /// The browser device-flow code while a sign-in is waiting for approval.
     private(set) var signInCode: SignInCodeView?
@@ -132,6 +149,31 @@ final class AppModel {
         ProcessInfo.processInfo.environment[name].flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    /// `notices` is the system's in the app, and none in a test that does
+    /// not look at them.
+    init(
+        openedForAsk: Bool = false, notices: Notices? = nil,
+        inFront: @escaping @MainActor () -> Bool = { AppModel.windowInFront() },
+        quit: @escaping @MainActor () -> Void = { NSApplication.shared.terminate(nil) }
+    ) {
+        self.openedForAsk = openedForAsk
+        self.notices = notices
+        self.inFront = inFront
+        self.quit = quit
+    }
+
+    private static func windowInFront() -> Bool {
+        let app = NSApplication.shared
+        return app.isActive && app.windows.contains { $0.isVisible && $0.canBecomeMain }
+    }
+
+    /// Set by the daemon on the app it opens for a device asking to pair.
+    /// Taken out of the environment, so nothing the app starts inherits it.
+    static func takeOpenedForAsk() -> Bool {
+        defer { unsetenv("AMUX_OPENED_FOR_ASK") }
+        return environment("AMUX_OPENED_FOR_ASK") != nil
+    }
+
     /// Installs amux when this Mac has none, starts it when it is stopped,
     /// and attaches to it.
     func start() async {
@@ -156,7 +198,9 @@ final class AppModel {
             phase = .attaching
             let config = AttachConfig(config: Self.config)
             let attached = try await Task.detached { () throws(RuntimeFailure) -> Runtime in
-                try Runtime.attach(config) { [weak self] listed in self?.show(listed) }
+                try Runtime.attach(
+                    config, profilesMoved: { [weak self] listed in self?.show(listed) },
+                    asksMoved: { [weak self] asks in self?.asksMoved(asks) })
             }.value
             runtime = attached
             phase = .attached
@@ -168,6 +212,8 @@ final class AppModel {
             let reason = (error as? RuntimeFailure)?.description ?? String(describing: error)
             Self.log.error("attach failed: \(reason, privacy: .public)")
             phase = .failed(reason)
+            // Nothing to say without amux, and no window to say it in.
+            if openedForAsk { quit() }
         }
     }
 
@@ -215,6 +261,9 @@ final class AppModel {
         if signingIn { cancelSignIn() }
         setup?.close()
         setup = nil
+        code.hide()
+        overSsh.stop()
+        leavePairing()
         chat = nil
         feed = nil
         recent = []
@@ -290,7 +339,6 @@ final class AppModel {
             stores?.moved(moved)
             setup?.offersMoved(offers)
         case .onboarding(let state): setup?.stepsMoved(state)
-        case .pairing(let status): setup?.pairingMoved(status)
         }
     }
 
@@ -415,6 +463,12 @@ final class AppModel {
         place.open(nil, browsing: false)
         takeReturned()
         starting?.summon()
+    }
+
+    /// The same, for an agent on a device.
+    func newAgent(on host: [UInt8]) {
+        if let id = HostId(bytes: host) { stores?.point(at: id) }
+        newAgent()
     }
 
     /// Readies the profile's New Agent page with what was written there when
@@ -694,11 +748,168 @@ final class AppModel {
 
     func dismissNote() { note = nil }
 
-    /// Stops trusting a paired host, leaving its page.
-    func revoke(_ host: [UInt8]) {
-        if let id = HostId(bytes: host) { stores?.revoke(id) }
+    /// Stops trusting a paired device and leaves its page, or answers why it
+    /// is still paired; with `othersToo` the person's others forget it as
+    /// well.
+    func unpair(_ host: [UInt8], othersToo: Bool) async -> String? {
+        guard let id = HostId(bytes: host), let stores else { return "amux isn’t running" }
+        let others = othersToo ? stores.hosts.known(id)?.unpairOthers ?? [] : []
+        if let why = await stores.unpair(id, othersToo: othersToo) { return why.description }
         if place.host == host { place.host = nil }
+        // A note that it was paired would be untrue now.
+        note = nil
+        if !others.isEmpty { say(OthersWords.unpair.will(others)) }
+        return nil
     }
+
+    // MARK: - Pairing
+
+    var shownCode: ShownCode? { code.code }
+
+    /// The pairing this Mac started, as the window shows it.
+    var started: StartedPairing? {
+        guard let asked, let phase = stores?.pairing.phase else { return nil }
+        return StartedPairing(device: asked.bytes, phase: phase)
+    }
+
+    /// Asks a device to pair, its page saying where that stands. One whose
+    /// own ask waits here has its question opened instead.
+    func pair(_ host: [UInt8]) {
+        guard let id = HostId(bytes: host), let stores else { return }
+        place.surface = .hosts
+        place.host = host
+        guard !asks.contains(where: { $0.device.hostId == host && $0.profile == selected }) else { return }
+        asked = id
+        stores.pair(id)
+        watchPairing()
+    }
+
+    /// Once the two are paired the device's own page takes over.
+    private func watchPairing() {
+        guard let pairing = stores?.pairing else { return }
+        withObservationTracking { _ = pairing.phase } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.asked != nil, self.stores?.pairing === pairing else { return }
+                if case .paired(let device) = pairing.phase {
+                    self.say(PairingWords.paired(PlaceNames.host(device.name), will: pairing.introducing))
+                    self.leavePairing()
+                } else {
+                    self.watchPairing()
+                }
+            }
+        }
+    }
+
+    func leavePairing() {
+        asked = nil
+        stores?.leavePairing()
+    }
+
+    /// The asks waiting here moved: a new one is told to a person not looking
+    /// at amux, and one over or answered is told no longer.
+    func asksMoved(_ now: [WaitingAsk]) {
+        let before = waiting
+        asks = now
+        let over = Set(before.map(AskNotice.id)).subtracting(waiting.map(AskNotice.id))
+        if !over.isEmpty { notices?.withdraw(over.sorted()) }
+        for ask in waiting where !inFront() && !before.contains(where: { $0.token == ask.token }) {
+            let other = profiles.first { $0.id == ask.profile && $0.id != selected }
+            notices?.post(AskNotice(ask, profile: other))
+        }
+        if openedForAsk, waiting.isEmpty { quit() }
+    }
+
+    /// The asks nobody has said yes to.
+    private var waiting: [WaitingAsk] { asks.filter { !$0.answered } }
+
+    /// Opens what a notice was about: the question while it waits, else the
+    /// page of the device that asked.
+    func openAsk(profile: String, host: [UInt8]) {
+        if profiles.contains(where: { $0.id == profile }) { selected = profile }
+        place.surface = .hosts
+        place.host = host
+    }
+
+    /// Asks whether amux may notify the person, once a phone has paired: from
+    /// then on a device can ask while nobody looks at this Mac. The system
+    /// asks only the first time.
+    func offerNotices(after device: PairingDevice) {
+        if device.platform == .ios || device.platform == .android { notices?.askPermission() }
+    }
+
+    /// A window is opening, so the app is the person's from here on.
+    func shown() { openedForAsk = false }
+
+    /// Takes back what it told the person, which nobody would once it quit.
+    func withdrawNotices() { notices?.withdraw(waiting.map(AskNotice.id)) }
+
+    /// Answers a device asking this Mac, for the profile it asked.
+    func answer(_ ask: WaitingAsk, _ answer: AskAnswer) {
+        guard let runtime else { return }
+        Task {
+            let ended = await runtime.answerAsk(profile: ask.profile, token: ask.token, answer)
+            guard case .pair(let introduce) = answer else { return }
+            if let ended {
+                problem = PairingWords.ended(ended, with: PlaceNames.host(ask.device.name))
+            } else {
+                paired(ask.device, in: ask.profile, introducing: introduce ? ask.others.names : [])
+            }
+        }
+    }
+
+    /// Shows a code on "Add a device".
+    func showCode(introduce: Bool) {
+        guard let profile, let id = selected else { return }
+        code.show(profile, introduce: introduce) { [weak self] device, others in
+            self?.paired(device, in: id, introducing: others)
+        }
+    }
+
+    func hideCode() { code.hide() }
+
+    /// A device paired here by asking or scanning.
+    private func paired(_ device: PairingDevice, in profile: String, introducing: [String]) {
+        if profile == selected, setup?.step == .pairPhone {
+            setup?.phonePaired(device, introducing: introducing)
+            return
+        }
+        offerNotices(after: device)
+        if profile == selected, place.surface == .hosts { place.host = device.hostId }
+        say(PairingWords.paired(PlaceNames.host(device.name), will: introducing))
+    }
+
+    func ignore(_ host: [UInt8], _ ignored: Bool) {
+        if let id = HostId(bytes: host) { stores?.ignore(id, ignored) }
+    }
+
+    func lookAtDevices(_ looking: Bool) {
+        stores?.lookAtDevices(looking)
+        if looking, let profile { overSsh.look(profile) }
+    }
+
+    // MARK: - Machines over SSH
+
+    var ssh: SshContent { overSsh.content }
+
+    /// Adds a machine over SSH, its steps shown where devices are added and
+    /// its own page once it is paired.
+    func addOverSsh(_ machine: AddMachine) {
+        guard let profile else { return }
+        leavePairing()
+        place.surface = .hosts
+        place.host = nil
+        overSsh.add(machine, to: profile) { [weak self] added in
+            guard let self else { return }
+            if self.place.surface == .hosts, self.place.host == nil { self.place.host = added.hostId }
+            var said = PairingWords.paired(PlaceNames.host(added.name), will: added.others)
+            if let account = added.ownAccount { said += " It stays signed in as \(account)." }
+            self.say(said)
+        }
+    }
+
+    func answerSsh(_ reply: String) { profile?.answerSsh(reply) }
+
+    func stopAdding() { overSsh.stop() }
 
     /// An agent the person asked to settle when settling it cuts work short
     /// or ends a conversation nothing can reopen, so settling it waits for

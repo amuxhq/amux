@@ -92,8 +92,8 @@ public struct ListedStory: Decodable, Sendable {
 public enum Stories {
     /// Every story, in the list's order.
     public static let all: [Story] = [
-        launch, setup, fleet, hosts, usage, newAgent, chat, cards, turns, reviews, fileLists, tools, wideTools,
-        terminals, settings,
+        launch, setup, fleet, hosts, adding, usage, pairing, newAgent, chat, cards, turns, reviews, fileLists, tools,
+        wideTools, terminals, settings,
     ].flatMap { $0 }
 
     /// The list's Mac stories, in its order.
@@ -133,9 +133,15 @@ public enum Stories {
     // MARK: - Setting up
 
     private static let machine = "Ada’s MacBook Pro"
-    private static let phone = PairedDevice(hostId: Array(repeating: 7, count: 16), name: "Ada’s iPhone")
-    private static let window = PairingWindowView(
-        pin: "418207", qrLink: "https://amux.sh/pair#a-link-for-the-storybook", ttlSeconds: 600)
+    private static let phone = PairingDevice(hostId: Array(repeating: 7, count: 16), name: "Ada’s iPhone", platform: .ios)
+    private static let pairingLink = "https://amux.sh/pair#a-link-for-the-storybook"
+    private static let shown = ShownCode.open(link: pairingLink, others: PairOthers(names: [], on: true))
+
+    private static func ask(_ device: PairingDevice, profile: String, answered: Bool = false) -> WaitingAsk {
+        WaitingAsk(
+            profile: profile, token: [1], device: device, digits: "731 206", answered: answered, untilMs: 0,
+            others: PairOthers(names: ["winvm"], on: true))
+    }
 
     private static func home(_ path: String) -> String { NSHomeDirectory() + path }
 
@@ -164,36 +170,39 @@ public enum Stories {
             SetupStory(SetupContent(step: .welcome, machineName: machine, readiness: readiness, renaming: machine))
         },
         Story("onboarding.pair", window: .setup) {
-            SetupStory(SetupContent(step: .pairPhone, machineName: machine, pairing: PairingContent(window: window)))
-        },
-        Story("onboarding.pair-cant-find", window: .setup) {
-            SetupStory(
-                SetupContent(
-                    step: .pairPhone, wayRound: true, machineName: machine, pairing: PairingContent(window: window)))
+            SetupStory(SetupContent(step: .pairPhone, machineName: machine, code: shown))
         },
         Story("onboarding.pair-help", window: .setup) {
-            SetupStory(
-                SetupContent(
-                    step: .pairPhone, wayRound: true, helpOpen: true, machineName: machine,
-                    pairing: PairingContent(window: window)))
+            SetupStory(SetupContent(step: .pairPhone, helpOpen: true, machineName: machine, code: shown))
         },
         Story("onboarding.pair-through-account", window: .setup) {
             SetupStory(
                 SetupContent(
-                    step: .pairPhone, throughAccount: true, machineName: machine,
-                    pairing: PairingContent(window: window), account: "ada@example.com"))
+                    step: .pairPhone, throughAccount: true, machineName: machine, code: shown,
+                    account: "ada@example.com"))
         },
         Story("onboarding.pair-account-first-tailscale", window: .setup) {
             SetupStory(
                 SetupContent(
-                    step: .pairPhone, order: .accountFirst(directQr: true), machineName: machine,
-                    pairing: PairingContent(window: window), account: "ada@example.com"))
+                    step: .pairPhone, order: .accountFirst(directQr: true), machineName: machine, code: shown,
+                    account: "ada@example.com"))
         },
         Story("onboarding.pairing", window: .setup) {
             SetupStory(
+                SetupContent(step: .pairPhone, machineName: machine, code: .joining(link: pairingLink, phone)))
+        },
+        Story("onboarding.pair-asked", window: .setup) {
+            SetupStory(
+                SetupContent(step: .pairPhone, machineName: machine, code: shown, ask: ask(phone, profile: "p1")))
+        },
+        Story("onboarding.pair-answered", window: .setup) {
+            SetupStory(
                 SetupContent(
-                    step: .pairPhone, machineName: machine,
-                    pairing: PairingContent(window: window, joining: true)))
+                    step: .pairPhone, machineName: machine, code: shown,
+                    ask: ask(phone, profile: "p1", answered: true)))
+        },
+        Story("onboarding.paired-phone", window: .setup) {
+            SetupStory(SetupContent(step: .pairPhone, machineName: machine, paired: phone, introducing: ["winvm"]))
         },
         Story("onboarding.paired", window: .setup) {
             SetupStory(SetupContent(step: .keepReachable, machineName: machine, paired: phone))
@@ -424,44 +433,41 @@ public enum Stories {
 
     // MARK: - Hosts
 
+    /// The clock the stories' devices are read against.
+    private static func daysAgo(_ days: Double) -> Int64 {
+        Int64(FleetContent().now.addingTimeInterval(-86_400 * days).timeIntervalSince1970 * 1_000)
+    }
+
     private static func host(
-        _ number: UInt8, _ name: String, _ reach: Reach, platform: Platform = .macos, local: Bool = false
+        _ number: UInt8, _ name: String, _ reach: Reach = .online(.direct), platform: Platform = .macos,
+        place: DevicePlace = .paired, line: DeviceLine? = nil, fresh: Bool = false, paired: Double = 30,
+        seen: Double? = 1, introducedBy: String? = nil, addrs: [String] = []
     ) -> HostView {
-        HostView(
-            hostId: Array(repeating: number, count: 16),
-            name: name,
-            local: local,
-            trusted: true,
-            candidate: false,
-            reach: reach,
-            group: local ? .thisDevice : standInGroup(reach),
-            link: 0,
-            platform: platform,
-            version: "0.9.0",
-            lastDialError: nil,
-            addrs: [],
-            through: nil,
-            relayOnly: false,
-            pairingOpen: false,
-            signedIn: true,
-            current: true,
-            providers: agents)
+        .fixture(
+            Array(repeating: number, count: 16), name, place: place, line: line, fresh: fresh,
+            pairedAtMs: place == .paired ? daysAgo(paired) : nil,
+            lastSeenMs: place == .paired ? seen.map(daysAgo) : nil, introducedBy: introducedBy, reach: reach,
+            platform: platform, version: place == .ready || place == .ignored ? nil : "0.9.0", addrs: addrs,
+            signedIn: place == .paired ? true : nil, providers: place == .ready || place == .ignored ? [] : agents)
     }
 
     /// What a host offers: Claude and Codex, the built-in agents that speak
     /// ACP, one of them signed out there, and one a person added to the
     /// host's config.
     static let agents = [
-        offered("claude", "Claude", hint: "Run claude and sign in with /login.", can: .claude),
-        offered("codex", "Codex", hint: "Run codex login.", can: .codex),
+        offered("claude", "Claude", hint: "Run claude and sign in with /login.", can: .claude,
+            from: "https://code.claude.com/docs/en/setup", command: "claude auth login"),
+        offered("codex", "Codex", hint: "Run codex login.", can: .codex,
+            from: "https://developers.openai.com/codex/cli", command: "codex login"),
         offered("antigravity", "Antigravity", hint: "Log in with your Google account", can: .acp),
         offered("opencode", "OpenCode", hint: "Run opencode auth login in the terminal", can: .acp),
-        offered("grok", "Grok", hint: "Sign in with Grok", signedIn: false, can: .acp),
+        offered("grok", "Grok", hint: "Sign in with Grok", signedIn: false, can: .acp, command: "grok login"),
         offered("local-llm", "Local Llama", hint: "", can: .acp),
     ]
 
     private static func offered(
-        _ id: String, _ name: String, hint: String, signedIn: Bool = true, can: Capabilities
+        _ id: String, _ name: String, hint: String, signedIn: Bool = true, can: Capabilities, from installUrl: String = "",
+        command: String = ""
     ) -> HostProvider {
         HostProvider(
             provider: id,
@@ -469,15 +475,30 @@ public enum Stories {
             signInHint: hint,
             version: "",
             signedIn: signedIn,
-            capabilities: can)
+            capabilities: can,
+            installUrl: installUrl,
+            signInCommand: command)
     }
 
-    private static let thisMac = host(1, machine, .online(.direct), local: true)
+    private static let thisMac = host(1, machine, place: .thisDevice)
     private static let paired = [
         host(2, "build-box", .online(.direct), platform: .linux),
         host(3, "Ada’s iPhone", .online(.relay), platform: .ios),
         host(4, "studio.local", .offline(.plain)),
     ]
+
+    /// The phone somebody lost, which the Windows machine is paired with too.
+    private static var lost: HostView {
+        var phone = paired[1]
+        phone.unpairOthers = ["winvm"]
+        return phone
+    }
+
+    private static let ready = [
+        host(5, "mini", place: .ready, fresh: true),
+        host(6, "laptop", place: .ready, addrs: ["192.168.1.30:47821"]),
+    ]
+    private static let ignored = [host(10, "lab-3", platform: .linux, place: .ignored)]
 
     /// build-box, with what it says of itself.
     private static var buildBox: HostView {
@@ -491,15 +512,192 @@ public enum Stories {
         return box
     }
 
+    /// The first device ready to pair, as it names itself while pairing.
+    private static let studio = PairingDevice(hostId: ready[0].hostId, name: ready[0].name, platform: .macos)
+
+    private static func addingDevice(_ code: ShownCode?) -> some View {
+        MainStory(
+            MainContent(
+                profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: ready, code: code,
+                ssh: reached),
+            place: Place(surface: .hosts))
+    }
+
+    private static func machine(_ name: String, _ platform: Platform?, onTailnet: Bool = true) -> SshMachine {
+        SshMachine(target: name, name: name, user: "ada", platform: platform, onTailnet: onTailnet)
+    }
+
+    /// The machines SSH reaches: on the tailnet, in the SSH config, and one
+    /// that amux has to be installed on by hand.
+    private static let reached = SshContent(
+        machines: [machine("nova", .linux), machine("nova-test", nil, onTailnet: false), machine("winbox", .windows)],
+        others: ["Ada’s iPhone"])
+
+    /// nova being added, as far as `steps` says.
+    private static func addingNova(
+        _ steps: [(AddStepState, String)], asks question: SshQuestion? = nil, failed: String? = nil
+    ) -> some View {
+        var ssh = reached
+        ssh.adding = MachineAdding(
+            machine: AddMachine(
+                target: "nova", user: "ada", name: "nova", introduce: true, account: "ada@example.com",
+                startAtBoot: true),
+            progress: AddProgress(
+                steps: steps.map { AddStep(state: $0.0, words: $0.1) }, question: question, added: nil,
+                failed: failed))
+        return MainStory(
+            MainContent(
+                profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: ready, ssh: ssh),
+            place: Place(surface: .hosts))
+    }
+
+    private static func asking(_ phase: PairingPhase, ssh: SshContent = SshContent()) -> some View {
+        MainStory(
+            MainContent(
+                profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: ready,
+                started: StartedPairing(device: studio.hostId, phase: phase), ssh: ssh),
+            place: Place(surface: .hosts, host: studio.hostId))
+    }
+
     private static let hosts = [
         Story("hosts.list") {
             MainStory(
                 MainContent(profiles: [signedIn], fleet: busy, hosts: [buildBox] + paired.dropFirst(), thisMac: thisMac),
                 place: Place(surface: .hosts, host: buildBox.hostId))
         },
+        Story("hosts.ready") {
+            MainStory(
+                MainContent(
+                    profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: ready, ignored: ignored,
+                    newDevices: true),
+                place: Place(surface: .hosts, host: ready[1].hostId))
+        },
+        Story("hosts.ignored") {
+            var place = Place(surface: .hosts)
+            place.showsIgnored = true
+            return MainStory(
+                MainContent(
+                    profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: [ready[0]],
+                    ignored: ignored),
+                place: place)
+        },
+        // The ways a paired device is out of reach: one that has not heard
+        // about this Mac yet, and one that dropped it.
+        Story("hosts.unpaired") {
+            let dropped = host(7, "old-studio", .offline(.revoked), seen: 40)
+            return MainStory(
+                MainContent(
+                    profiles: [signedIn], fleet: busy,
+                    hosts: paired + [
+                        host(8, "nova", .online(.relay), platform: .linux, fresh: true, introducedBy: machine),
+                        host(9, "winvm", .offline(.plain), platform: .windows, line: .notYet, seen: nil), dropped,
+                    ], thisMac: thisMac),
+                place: Place(surface: .hosts, host: dropped.hostId))
+        },
+        Story("hosts.unpair") {
+            UnpairSheet(host: lost, now: FleetContent().now, unpair: { _, _ in nil }, done: {})
+                .background(Color(nsColor: .windowBackgroundColor))
+        },
+        Story("hosts.unpair-failed") {
+            UnpairSheet(
+                host: lost, now: FleetContent().now, failure: "amux isn’t running", unpair: { _, _ in nil }, done: {})
+        },
         Story("hosts.empty") {
             MainStory(MainContent(profiles: [work], thisMac: thisMac), place: Place(surface: .hosts))
         },
+    ]
+
+    // MARK: - Adding a machine over SSH
+
+    private static let adding = [
+        Story("add.machine") {
+            AddMachineSheet(reached.machines[0], account: "ada@example.com", others: reached.others)
+                .background(Color(nsColor: .windowBackgroundColor))
+        },
+        Story("add.question") {
+            addingNova(
+                [
+                    (.now, "Connecting over SSH"), (.next, "Installing amux"), (.next, "Starting amux"),
+                    (.next, "Pairing"), (.next, "Signing in"),
+                ], asks: SshQuestion(text: "ada@nova's password:", secret: true))
+        },
+        Story("add.steps") {
+            addingNova([
+                (.done, "Connected over SSH as ada"), (.done, "Installed amux 0.11.0"), (.done, "amux is running"),
+                (.now, "Pairing"), (.next, "Signing in"),
+            ])
+        },
+        Story("add.failed") {
+            addingNova(
+                [
+                    (.done, "Connected over SSH as ada"), (.failed, "Installing amux"), (.next, "Starting amux"),
+                    (.next, "Pairing"), (.next, "Signing in"),
+                ], failed: "Installing amux didn’t work: no space left on device.")
+        },
+        // Added, with Codex still to sign in to and one command to run.
+        Story("add.done") {
+            var ssh = reached
+            ssh.added = AddedMachine(
+                hostId: buildBox.hostId, name: buildBox.name, ownAccount: nil,
+                runThere: "sudo loginctl enable-linger ada", others: [])
+            return MainStory(
+                MainContent(
+                    profiles: [signedIn], fleet: busy, hosts: [buildBox] + paired.dropFirst(), thisMac: thisMac,
+                    ssh: ssh),
+                place: Place(surface: .hosts, host: buildBox.hostId))
+        },
+        // Neither of the tools most people start with is there.
+        Story("add.no-tools") {
+            var box = buildBox
+            box.providers = agents.prefix(2).map { agent in
+                var agent = agent
+                (agent.installed, agent.signedIn) = (false, nil)
+                return agent
+            }
+            return MainStory(
+                MainContent(
+                    profiles: [signedIn], fleet: busy, hosts: [box] + paired.dropFirst(), thisMac: thisMac),
+                place: Place(surface: .hosts, host: box.hostId))
+        },
+    ]
+
+    // MARK: - Pairing
+
+    private static let both = PairOthers(names: ["Ada’s iPhone", "winvm"], on: true)
+
+    private static let pairing = [
+        Story("pair.connecting") { asking(.connecting) },
+        Story("pair.compare") { asking(.comparing(studio, digits: "482 913", others: both)) },
+        Story("pair.waiting") { asking(.waiting(studio, digits: "482 913")) },
+        Story("pair.nobody") { asking(.ended(.unanswered)) },
+        Story("pair.nobody-over-ssh") {
+            asking(.ended(.unanswered), ssh: SshContent(machines: [machine(studio.name, .macos)]))
+        },
+        Story("pair.asked") {
+            MainStory(
+                MainContent(
+                    profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: ready,
+                    asks: [ask(phone, profile: signedIn.id)]),
+                place: Place(surface: .hosts))
+        },
+        Story("pair.asked-open") {
+            MainStory(
+                MainContent(
+                    profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: ready,
+                    asks: [ask(studio, profile: signedIn.id)]),
+                place: Place(surface: .hosts, host: studio.hostId))
+        },
+        // It asked a profile that is not the one on screen.
+        Story("pair.asked-other-profile") {
+            MainStory(
+                MainContent(
+                    profiles: [signedIn, work], profile: signedIn.id, fleet: busy, hosts: paired, thisMac: thisMac,
+                    ready: ready, asks: [ask(phone, profile: work.id, answered: true)]),
+                place: Place(surface: .hosts))
+        },
+        Story("pair.add") { addingDevice(.open(link: pairingLink, others: PairOthers(names: ["winvm"], on: true))) },
+        Story("pair.add-closed") { addingDevice(nil) },
+        Story("pair.add-no-code") { addingDevice(.failed) },
     ]
 
     // MARK: - Usage
@@ -2398,10 +2596,8 @@ private struct MainStory: View {
                 ChatPane(chat: chat, row: row, actions: actions, card: card(chat, row), apps: Self.apps)
             } else if place.surface == .agents, place.agent == nil {
                 NewAgentPage(surface: starting)
-            } else if place.surface == .hosts, let id = place.host,
-                let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
-            {
-                HostPage(host: host)
+            } else if place.surface == .hosts {
+                DevicesCentre(content: content, place: place)
             } else if place.surface == .usage {
                 UsagePane(
                     page: content.usage, account: place.account,
@@ -2452,19 +2648,4 @@ extension Capabilities {
     static let acp = Capabilities(
         stopsJob: false, resumable: true, sendsNow: false, images: true,
         passesUnknownCommands: true)
-}
-
-/// The group the runtime gives a host reached as `reach`, for fixtures: a
-/// host nobody paired reads Local when found nearby, else Relayed.
-private func standInGroup(_ reach: Reach, candidate: Bool = false, nearby: Bool = false) -> HostGroup {
-    if candidate { return nearby ? .local : .relayed }
-    switch reach {
-    case .online(.local): return .local
-    case .online(.direct): return .direct
-    case .online(.relay): return .relayed
-    case .online(.ssh): return .ssh
-    case .online(.unspecified): return .online
-    case .away: return .away
-    case .offline: return .offline
-    }
 }

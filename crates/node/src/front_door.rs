@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
 use agent_dir::local_socket::LocalListener;
-use futures_util::Stream;
+use futures_util::stream::FuturesUnordered;
+use futures_util::{Stream, StreamExt as _};
 use link_layer::auth::session::DeviceSignIn;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -16,12 +17,13 @@ use tonic::{Request, Response, Status};
 use uuid::Uuid;
 use wire::installation_service_server::{InstallationService, InstallationServiceServer};
 use wire::{
-    AnswerOnboardingRequest, AnswerOnboardingResponse, AnswerSignInRequest, AnswerSignInResponse,
-    BindProfileRequest, BindProfileResponse, CreateProfileRequest, CreateProfileResponse,
-    DeleteProfileRequest, DeleteProfileResponse, Empty, ErrorCode, GetInstallationRequest,
-    GetInstallationResponse, GetSettingsRequest, GetSettingsResponse, ListProfilesRequest,
-    ListProfilesResponse, RenameProfileRequest, RenameProfileResponse, ShutdownRequest,
-    ShutdownResponse, SignInEvent, SignInRequest, SignInResponse, SubscribeOnboardingRequest,
+    AnswerAskRequest, AnswerAskResponse, AnswerOnboardingRequest, AnswerOnboardingResponse,
+    AnswerSignInRequest, AnswerSignInResponse, BindProfileRequest, BindProfileResponse,
+    CreateProfileRequest, CreateProfileResponse, DeleteProfileRequest, DeleteProfileResponse,
+    Empty, ErrorCode, GetInstallationRequest, GetInstallationResponse, GetSettingsRequest,
+    GetSettingsResponse, ListProfilesRequest, ListProfilesResponse, RenameProfileRequest,
+    RenameProfileResponse, ShutdownRequest, ShutdownResponse, SignInEvent, SignInRequest,
+    SignInResponse, SubscribeAsksRequest, SubscribeAsksResponse, SubscribeOnboardingRequest,
     SubscribeOnboardingResponse, SubscribeProfilesRequest, SubscribeProfilesResponse,
     UpdateSettingsRequest, UpdateSettingsResponse, sign_in_event,
 };
@@ -196,6 +198,23 @@ pub(crate) fn failed(code: ErrorCode, message: impl Into<String>) -> Status {
     status(wire_error(code, message))
 }
 
+/// An ask waiting in the profile `id`, as every client shows it.
+fn waiting_ask(id: Uuid, ask: daemon_core::pairing::WaitingAsk) -> wire::WaitingAsk {
+    wire::WaitingAsk {
+        profile_id: id.as_bytes().to_vec(),
+        token: ask.token,
+        peer: Some(wire::PairPeer {
+            host_id: ask.host.0.to_vec(),
+            name: ask.name,
+            platform: ask.platform,
+        }),
+        number: ask.number,
+        answered: ask.answered,
+        until_ms: ask.until_ms,
+        others: Some(crate::edge::asking::wire_others(ask.others)),
+    }
+}
+
 fn profile_id(bytes: &[u8]) -> Result<Uuid, Status> {
     Uuid::from_slice(bytes)
         .map_err(|_| failed(ErrorCode::InvalidArgument, "a profile id is 16 bytes"))
@@ -205,6 +224,7 @@ fn profile_id(bytes: &[u8]) -> Result<Uuid, Status> {
 impl InstallationService for FrontDoor {
     type SubscribeProfilesStream = EventStream<SubscribeProfilesResponse>;
     type SignInStream = EventStream<SignInResponse>;
+    type SubscribeAsksStream = EventStream<SubscribeAsksResponse>;
     type SubscribeOnboardingStream = EventStream<SubscribeOnboardingResponse>;
 
     async fn get_settings(
@@ -337,6 +357,76 @@ impl InstallationService for FrontDoor {
             }
         });
         Ok(Response::new(receiving(received)))
+    }
+
+    async fn subscribe_asks(
+        &self,
+        _request: Request<SubscribeAsksRequest>,
+    ) -> Result<Response<Self::SubscribeAsksStream>, Status> {
+        let mut profiles = self.registry.subscribe()?;
+        let registry = self.registry.clone();
+        let (events, received) = mpsc::channel(4);
+        tokio::spawn(async move {
+            let mut said = None;
+            loop {
+                // Each watch is marked seen before it is read, so a change
+                // between the two rings again rather than being lost.
+                profiles.borrow_and_update();
+                let Ok(listed) = registry.list() else { return };
+                let mut watched: Vec<_> = listed
+                    .iter()
+                    .filter_map(|state| Some((state.id, registry.edge(state.id).ok()?)))
+                    .map(|(id, edge)| (id, edge.pairing_status()))
+                    .collect();
+                let asks = watched
+                    .iter_mut()
+                    .filter_map(|(id, status)| {
+                        let ask = status.borrow_and_update().ask.clone()?;
+                        Some(waiting_ask(*id, ask))
+                    })
+                    .collect();
+                let now = SubscribeAsksResponse { asks };
+                if said.as_ref() != Some(&now) {
+                    if events.send(Ok(now.clone())).await.is_err() {
+                        return;
+                    }
+                    said = Some(now);
+                }
+                // A profile that went ends its own watch, and the profiles'
+                // says so: its end alone is nothing to look at again for.
+                let mut moved: FuturesUnordered<_> = watched
+                    .iter_mut()
+                    .map(|(_, status)| async {
+                        if status.changed().await.is_err() {
+                            std::future::pending::<()>().await;
+                        }
+                    })
+                    .collect();
+                tokio::select! {
+                    changed = profiles.changed() => if changed.is_err() { return },
+                    Some(()) = moved.next() => {}
+                    () = events.closed() => return,
+                }
+            }
+        });
+        Ok(Response::new(receiving(received)))
+    }
+
+    async fn answer_ask(
+        &self,
+        request: Request<AnswerAskRequest>,
+    ) -> Result<Response<AnswerAskResponse>, Status> {
+        use daemon_core::pairing::Press;
+        use wire::answer_ask_request::Answer;
+        let request = request.into_inner();
+        let edge = self.registry.edge(profile_id(&request.profile_id)?)?;
+        let press = match request.answer {
+            Some(Answer::Pair(wire::PairYes { introduce })) => Press::Pair { introduce },
+            Some(Answer::No(wire::PairNo { ignore })) => Press::No { ignore },
+            None => return Err(failed(ErrorCode::InvalidArgument, "say yes or no")),
+        };
+        edge.answer_ask(request.token, press).await?;
+        Ok(Response::new(AnswerAskResponse {}))
     }
 
     async fn sign_in(

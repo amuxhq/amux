@@ -87,7 +87,7 @@ pub enum AttemptOutcome {
     Linked { addr: Option<SocketAddr> },
     /// No link came up, in the driver's words.
     Failed(String),
-    /// The host refused this one's certificate: it no longer trusts it.
+    /// The host refused this one's certificate: it does not trust it.
     Revoked,
     /// Something answered on `path` that ended the attempt before any other
     /// path could: a machine with another key where the host used to be,
@@ -539,6 +539,21 @@ impl Daemon {
         self.expect_link(host, out);
     }
 
+    /// A peer's list of who is there names `hosts`. Each hears from the
+    /// peer that this host has arrived, and leaves the dial to it (see
+    /// [`Daemon::expect_arrival`]), so a link this host was waiting for from
+    /// one of them will not come.
+    pub(crate) fn listed(&mut self, hosts: &BTreeSet<HostId>, out: &mut Vec<Output>) {
+        for host in hosts {
+            if let Some(reaching) = self.routing.reach.hosts.get_mut(host)
+                && reaching.pause == Some(Pause::Expecting)
+            {
+                reaching.pause = None;
+                self.cancel(TimerId::Retry(*host), out);
+            }
+        }
+    }
+
     fn cut_pause(&mut self, host: HostId, out: &mut Vec<Output>) {
         let Some(reaching) = self.routing.reach.hosts.get_mut(&host) else {
             return;
@@ -609,8 +624,11 @@ impl Daemon {
             }
             AttemptOutcome::Failed(error) => self.failed(host, error, out),
             AttemptOutcome::Revoked => {
-                self.peer_revoked(host);
-                self.failed(host, crate::payload::TRUST_REVOKED.to_owned(), out);
+                let error = match self.peer_revoked(host) {
+                    true => crate::payload::TRUST_REVOKED,
+                    false => "the host does not trust this machine yet",
+                };
+                self.failed(host, error.to_owned(), out);
             }
             // Not wanted any more: the run ends as any failure would.
             AttemptOutcome::TurnedAway { error, .. } => self.failed(host, error, out),
@@ -711,6 +729,16 @@ impl Daemon {
         let own_was = was.iter().any(Route::is_direct);
         let own_now = now.iter().any(Route::is_direct);
         let now_ms = self.timers.link_ms;
+        if own_now != own_was {
+            self.change_trust(
+                TrustChange::Linked {
+                    host: Uuid::from_bytes(host.0),
+                    at_ms: self.timers.now_ms as i64,
+                },
+                None,
+                out,
+            );
+        }
         if own_now && !own_was {
             let reaching = self.routing.reach.hosts.entry(host).or_default();
             reaching.linked_since_ms = Some(now_ms);

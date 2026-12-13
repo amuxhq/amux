@@ -1,5 +1,6 @@
 //! SSH stdio transport helpers.
 
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -8,6 +9,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, ReadBuf};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use super::{Result, TransportError};
@@ -15,7 +17,12 @@ use super::{Result, TransportError};
 /// What the far host runs: amux's own hidden commands, which every amux
 /// build answers to, so hosts on different releases still pair and link.
 const RELAY_ARGS: [&str; 2] = ["internal", "ssh-link"];
-const PAIR_RECV_ARGS: [&str; 2] = ["internal", "ssh-pair"];
+const ADD_ARGS: [&str; 2] = ["internal", "ssh-add"];
+
+/// The public installer, and what the far end says on its error stream as
+/// it starts running it.
+const INSTALL_URL: &str = "https://amux.sh/install";
+const INSTALLING: &str = "amux: installing";
 
 /// Where an install method puts `amux` when that place may not be on the
 /// PATH of a command run over SSH. sshd hands the command to the remote
@@ -33,8 +40,6 @@ const STDERR_KEPT: usize = 2048;
 /// asks what it said: long enough for ssh to finish writing why it gave up.
 const STDERR_PATIENCE: Duration = Duration::from_secs(1);
 
-pub type SshPairRecvIo = SshChildIo;
-
 pub struct SshChildIo {
     child: Child,
     stdout: ChildStdout,
@@ -50,6 +55,12 @@ impl SshChildIo {
     pub fn take_stderr(&mut self) -> Option<SshStderr> {
         self.stderr.take()
     }
+
+    /// Waits for the session to end: its exit status, the far command's or
+    /// 255 for ssh's own failures.
+    pub async fn ended(&mut self) -> Option<i32> {
+        self.child.wait().await.ok()?.code()
+    }
 }
 
 /// The tail of an SSH session's error stream, drained as it is written so
@@ -57,25 +68,57 @@ impl SshChildIo {
 pub struct SshStderr {
     kept: Arc<Mutex<Vec<u8>>>,
     reader: JoinHandle<()>,
+    installing: Arc<Notify>,
 }
 
 impl SshStderr {
     fn drain(mut stderr: ChildStderr) -> Self {
         let kept = Arc::new(Mutex::new(Vec::new()));
-        let sink = kept.clone();
+        let installing = Arc::new(Notify::new());
+        let (sink, told) = (kept.clone(), installing.clone());
         let reader = tokio::spawn(async move {
             let mut chunk = [0_u8; 512];
+            let mut said = false;
             while let Ok(read) = stderr.read(&mut chunk).await {
                 if read == 0 {
                     break;
                 }
                 let mut kept = sink.lock().unwrap();
                 kept.extend_from_slice(&chunk[..read]);
+                // Wherever the reads split it, and whatever came with it.
+                let marker = INSTALLING.as_bytes();
+                if !said && kept.windows(marker.len()).any(|bytes| bytes == marker) {
+                    said = true;
+                    told.notify_one();
+                }
                 let excess = kept.len().saturating_sub(STDERR_KEPT);
                 kept.drain(..excess);
             }
         });
-        Self { kept, reader }
+        Self {
+            kept,
+            reader,
+            installing,
+        }
+    }
+
+    /// Waits for the far end to start installing amux; never ends on one
+    /// that has it.
+    pub async fn installing(&self) {
+        self.installing.notified().await;
+    }
+
+    /// The last line the session said on its error stream: why it gave up,
+    /// after whatever an installer or a login banner said before it.
+    pub async fn last_line(self) -> String {
+        let _ = tokio::time::timeout(STDERR_PATIENCE, self.reader).await;
+        let kept = self.kept.lock().unwrap();
+        String::from_utf8_lossy(&kept)
+            .lines()
+            .map(str::trim)
+            .rfind(|line| !line.is_empty() && *line != INSTALLING)
+            .unwrap_or_default()
+            .to_owned()
     }
 
     /// What the session said on its error stream, as one line; empty when
@@ -123,12 +166,54 @@ pub fn spawn_ssh_relay(target: &str, profile: uuid::Uuid) -> Result<SshChildIo> 
     )
 }
 
-pub fn spawn_ssh_pair_recv(target: &str) -> Result<SshPairRecvIo> {
-    spawn_ssh_amux_command(
-        &ssh_program(&os::paths::current_path()),
-        target,
-        &PAIR_RECV_ARGS,
-        "SSH pairing",
+/// How an SSH session that a person is waiting on may ask them something.
+#[derive(Clone, Debug, Default)]
+pub struct Asking {
+    /// The program ssh runs to ask, with its question as the one argument
+    /// and the answer read from its output (`SSH_ASKPASS`).
+    pub program: PathBuf,
+    /// The SSH agent to use instead of this process's.
+    pub agent: Option<PathBuf>,
+}
+
+/// Runs `amux internal ssh-add` at `target`, installing amux first when the
+/// machine has none.
+pub fn spawn_ssh_add(target: &str, asking: &Asking) -> Result<SshChildIo> {
+    let mut ssh = Command::new(ssh_program(&os::paths::current_path()));
+    // A machine that is off or gone is said to be, not waited for.
+    ssh.args(["-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=15"]);
+    ssh.env("SSH_ASKPASS", &asking.program)
+        .env("SSH_ASKPASS_REQUIRE", "force");
+    // ssh before 8.4 runs the program only where there is a display.
+    if std::env::var_os("DISPLAY").is_none() {
+        ssh.env("DISPLAY", ":0");
+    }
+    if let Some(agent) = &asking.agent {
+        ssh.env("SSH_AUTH_SOCK", agent);
+    }
+    // Whoever lets go of it is done with the machine: ssh may be waiting for
+    // an answer that will not come.
+    ssh.kill_on_drop(true);
+    spawn_ssh(ssh, target, &add_command(), "adding over SSH")
+}
+
+/// What the far end runs to be added: the installer when amux is nowhere to
+/// be found, then amux, told that it is new. The installer is read whole
+/// before any of it runs, so a download cut short runs nothing, and what it
+/// prints goes to the error stream: the messages have the output to
+/// themselves.
+fn add_command() -> String {
+    let path = INSTALL_DIRS.join(":");
+    format!(
+        "sh -c 'PATH=\"$PATH:{path}\"; \
+         if ! command -v amux >/dev/null 2>&1; then \
+         echo \"{INSTALLING}\" >&2; \
+         if command -v curl >/dev/null 2>&1; then script=$(curl -fsSL {INSTALL_URL} </dev/null); \
+         else script=$(wget -qO- {INSTALL_URL} </dev/null); fi || exit 1; \
+         printf \"%s\\n\" \"$script\" | sh >&2 || exit 1; \
+         set -- \"$@\" --installed; fi; \
+         exec amux \"$@\"' amux {}",
+        ADD_ARGS.join(" ")
     )
 }
 
@@ -138,6 +223,17 @@ fn spawn_ssh_amux_command(
     amux_args: &[&str],
     label: &str,
 ) -> Result<SshChildIo> {
+    let command = remote_amux_command(amux_args).ok_or_else(|| {
+        TransportError::Config(format!("{label} has an argument a shell would read"))
+    })?;
+    let mut ssh = Command::new(program);
+    ssh.args(BATCH);
+    spawn_ssh(ssh, target, &command, label)
+}
+
+/// Starts `ssh`, which holds its options so far, running `command` at
+/// `target`.
+fn spawn_ssh(mut ssh: Command, target: &str, command: &str, label: &str) -> Result<SshChildIo> {
     if target.trim().is_empty() {
         return Err(TransportError::Config(format!(
             "{label} target must not be empty"
@@ -148,12 +244,8 @@ fn spawn_ssh_amux_command(
             "{label} target must not begin with '-'"
         )));
     }
-    let command = remote_amux_command(amux_args).ok_or_else(|| {
-        TransportError::Config(format!("{label} has an argument a shell would read"))
-    })?;
-
-    let mut child = Command::new(program)
-        .args(ssh_amux_args(target, &command))
+    let mut child = ssh
+        .args(["-T", "--", target, command])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -176,12 +268,8 @@ fn spawn_ssh_amux_command(
     })
 }
 
-fn ssh_amux_args(target: &str, command: &str) -> Vec<String> {
-    ["-T", "-o", "BatchMode=yes", "--", target, command]
-        .into_iter()
-        .map(str::to_string)
-        .collect()
-}
+/// Has ssh fail rather than ask: for a link nobody is watching.
+const BATCH: [&str; 2] = ["-o", "BatchMode=yes"];
 
 /// The command the far end runs: `amux ARGS`, with amux found on the PATH or
 /// in one of [`INSTALL_DIRS`], or a line saying where it was looked for.
@@ -326,17 +414,6 @@ mod tests {
     }
 
     #[test]
-    fn ssh_args_are_noninteractive_and_carry_one_command() {
-        let command = remote_amux_command(&PAIR_RECV_ARGS).unwrap();
-        assert_eq!(
-            ssh_amux_args("workstation", &command),
-            vec!["-T", "-o", "BatchMode=yes", "--", "workstation", &command]
-        );
-        assert!(command.starts_with("sh -c '"));
-        assert!(command.ends_with("' amux internal ssh-pair"));
-    }
-
-    #[test]
     fn the_script_survives_single_quotes_and_names_where_it_looks() {
         let script = remote_amux_script();
         assert!(!script.contains('\''), "{script}");
@@ -392,11 +469,10 @@ mod tests {
         std::fs::set_permissions(bin.join("amux"), std::fs::Permissions::from_mode(0o755)).unwrap();
         let ssh = fake_ssh(dir.path(), &home);
 
-        let mut io =
-            spawn_ssh_amux_command(ssh.as_os_str(), "far", &PAIR_RECV_ARGS, "test").unwrap();
+        let mut io = spawn_ssh_amux_command(ssh.as_os_str(), "far", &RELAY_ARGS, "test").unwrap();
         let mut out = String::new();
         io.read_to_string(&mut out).await.unwrap();
-        assert_eq!(out, "installed amux internal ssh-pair\n");
+        assert_eq!(out, "installed amux internal ssh-link\n");
     }
 
     #[cfg(not(windows))] // out of scope on Windows: SSH with a Windows far end
@@ -407,8 +483,7 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
         let ssh = fake_ssh(dir.path(), &home);
 
-        let mut io =
-            spawn_ssh_amux_command(ssh.as_os_str(), "far", &PAIR_RECV_ARGS, "test").unwrap();
+        let mut io = spawn_ssh_amux_command(ssh.as_os_str(), "far", &RELAY_ARGS, "test").unwrap();
         let stderr = io.take_stderr();
         let mut out = Vec::new();
         io.read_to_end(&mut out).await.unwrap();
@@ -416,6 +491,58 @@ mod tests {
         assert_eq!(
             with_said("the exchange ended".to_owned(), stderr).await,
             "the exchange ended; ssh: amux not found on PATH or in ~/.amux/bin"
+        );
+    }
+
+    /// The far end's `curl` and `sh`, with the installer it would fetch.
+    #[cfg(not(windows))] // out of scope on Windows: SSH with a Windows far end
+    #[tokio::test]
+    async fn a_machine_without_amux_gets_it_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let tools = dir.path().join("tools");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&tools).unwrap();
+        let write = |path: &std::path::Path, text: &str| {
+            std::fs::write(path, text).unwrap();
+            os::fs::make_executable(path).unwrap();
+        };
+        write(
+            &tools.join("curl"),
+            "#!/bin/sh\ncat <<'END'\necho Downloading\nmkdir -p ~/.amux/bin\n\
+             printf '#!/bin/sh\\necho \"new amux $*\"\\n' > ~/.amux/bin/amux\nchmod +x ~/.amux/bin/amux\nEND\n",
+        );
+        let add = async || {
+            let ran = Command::new("env")
+                .args(["-i", &format!("HOME={}", home.display())])
+                .arg(format!("PATH={}:/usr/bin:/bin", tools.display()))
+                .args(["sh", "-c", &add_command()])
+                .output()
+                .await
+                .unwrap();
+            [ran.stdout, ran.stderr].map(|said| String::from_utf8(said).unwrap())
+        };
+        assert_eq!(
+            add().await,
+            [
+                "new amux internal ssh-add --installed\n".to_owned(),
+                format!("{INSTALLING}\nDownloading\n"),
+            ]
+        );
+        assert_eq!(add().await, ["new amux internal ssh-add\n", ""]);
+
+        // A download that fails runs nothing, and says why last.
+        std::fs::remove_dir_all(home.join(".amux")).unwrap();
+        write(
+            &tools.join("curl"),
+            "#!/bin/sh\necho 'curl: (6) Could not resolve host: amux.sh' >&2\nexit 6\n",
+        );
+        assert_eq!(
+            add().await,
+            [
+                String::new(),
+                format!("{INSTALLING}\ncurl: (6) Could not resolve host: amux.sh\n")
+            ]
         );
     }
 }

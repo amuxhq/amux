@@ -172,16 +172,24 @@ pub enum Command {
     ProviderInput { agent: String },
     /// Run the real `amux` CLI against a host: `ctl amux desk -- ls`.
     ///
-    /// Standard input passes through, so `echo 123456 | ctl amux laptop --
-    /// pair desk` joins a pairing. Bare `pair` (the waiting side) runs in
-    /// the background and prints its PIN and address at once; its window
-    /// stays open up to five minutes. `pair <host>:<port>` naming a host
-    /// of this net is sent through the net's gate for the pair, so `sever`
-    /// can cut it later.
+    /// Standard input passes through, so `echo y | ctl amux laptop -- pair
+    /// desk` agrees to the number it shows, and `ctl answer desk` agrees on
+    /// the desk. Bare `pair` (a code on show) runs in the background and
+    /// prints its link at once; the code stays good until a device pairs by
+    /// it or the net goes down. `pair <host>:<port>` naming a host of this
+    /// net is sent through the net's gate for the pair, so `sever` can cut
+    /// it later.
     Amux {
         host: String,
         #[arg(last = true, required = true)]
         args: Vec<String>,
+    },
+    /// Say yes on HOST to the device asking to pair with it, waiting for one
+    /// to ask; with --no, refuse it. A yes waits for the other side's.
+    Answer {
+        host: String,
+        #[arg(long)]
+        no: bool,
     },
     /// Drive the real terminal client in a named pane, and see it.
     #[command(subcommand)]
@@ -697,6 +705,18 @@ fn run(folder: &Folder, command: Command) -> Result<Outcome, String> {
             ))
         }
         Command::Amux { host, args } => session::amux(folder, &host, &args),
+        Command::Answer { host, no } => {
+            let said = folder.call(json!({"AnswerAsk": {"host": host, "pair": !no}}))?;
+            Ok(Outcome::new(
+                format!(
+                    "{host} {} {}, which showed {}",
+                    if no { "refused" } else { "paired with" },
+                    said["from"].as_str().unwrap_or("a device"),
+                    said["number"].as_str().unwrap_or("no number"),
+                ),
+                said,
+            ))
+        }
         Command::Tui(command) => tui::run(folder, command),
         Command::Phone(command) => phone::run(folder, command),
         Command::Capture { name, note } => evidence::capture(folder, &name, note.as_deref()),

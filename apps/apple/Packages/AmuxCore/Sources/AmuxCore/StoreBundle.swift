@@ -72,6 +72,8 @@ public final class StoreBundle {
     @ObservationIgnored public var saw: (@MainActor (_ hosts: Int, _ attention: Int) -> Void)?
     /// Told whenever the fleet moves while this profile trusts a machine.
     @ObservationIgnored public var trusts: (@MainActor () -> Void)?
+    /// Follows the pairing this person started; ending it withdraws the ask.
+    @ObservationIgnored private var asking: Task<Void, Never>?
     /// What moved in the fleet while the launch's first frame was going up,
     /// applied once it is up.
     @ObservationIgnored private var held: FleetDelta?
@@ -100,7 +102,7 @@ public final class StoreBundle {
         self.warning = warning
         self.fleet = FleetStore(now: clock())
         self.hosts = HostsStore(clock: clock)
-        self.pairing = PairingStore(clock: clock)
+        self.pairing = PairingStore()
         self.newAgent = NewAgentStore()
         self.usage = UsageStore()
         self.offers = SignInOffers()
@@ -121,6 +123,7 @@ public final class StoreBundle {
     /// Starts drawing from a profile, opening its fleet whole, or stops
     /// when it is gone.
     public func attach(_ profile: Profile?) {
+        if profile == nil { leavePairing() }
         self.profile = profile
         usage.attach(profile)
         pruned = false
@@ -170,8 +173,8 @@ public final class StoreBundle {
             chats[delta.chat]?.moved(delta)
         case .signInOffers(let listed):
             offers.listed(listed)
-        case .onboarding, .pairing:
-            // The phone sets up on its own, and follows neither.
+        case .onboarding:
+            // The phone sets up on its own, and does not follow it.
             break
         }
     }
@@ -187,11 +190,11 @@ public final class StoreBundle {
         }
         if delta.hosts != nil {
             hosts.show(views)
+            sawDevices()
             usage.read()
             if !hosts.hosts.isEmpty { trusts?() }
             if !markedReconciled {
-                let trusted = views.filter { $0.trusted && !$0.local }
-                if !trusted.isEmpty, trusted.allSatisfy(\.current) {
+                if !hosts.hosts.isEmpty, hosts.hosts.allSatisfy(\.current) {
                     markedReconciled = true
                     Signposts.emitWhenPresented(.reconciled)
                 }
@@ -208,7 +211,7 @@ public final class StoreBundle {
             }
         }
         if delta.hosts != nil, listsEveryFolder { listEveryFolder() }
-        saw?(fleet.machines.filter(\.trusted).count, fleet.needYou)
+        saw?(fleet.machines.count, fleet.needYou)
         applied += 1
         keepSessions()
         if delta.hosts != nil, hosts.rosterBehind { Task { await refreshRoster() } }
@@ -404,56 +407,49 @@ public final class StoreBundle {
 
     // MARK: - Pairing
 
-    /// Reaches a machine with the six digits typed so far, once there are six.
+    /// Asks a device on the list to pair.
     @discardableResult
-    public func pair(digits typed: String) -> Bool {
-        pairing.enter(typed)
-        guard let request = pairing.request else { return false }
-        begin(request, relayOnly: pairing.machine?.relayOnly ?? true)
-        return true
+    public func pair(_ host: HostId) -> Bool {
+        ask(.device(host.bytes), named: hosts.known(host)?.name)
     }
 
-    /// Reaches the machine a pairing link names. A link that carries no
-    /// addresses reaches its machine only through the relay, so on an account
-    /// that does not buy the relay its refusal is the offer of a
-    /// subscription, as a code's is.
+    /// Takes up the link a device's code holds, which says which device.
     @discardableResult
-    public func pair(link: String, relayOnly: Bool = false) -> Bool {
-        guard profile != nil else { return false }
-        pairing.open()
-        begin(.link(link), relayOnly: relayOnly)
-        return true
+    public func pair(link: String, named device: String? = nil) -> Bool {
+        ask(.link(link), named: device)
     }
 
-    private func begin(_ request: PairRequest, relayOnly: Bool) {
-        guard let profile else { return }
-        let attempt = pairing.checking()
-        // A machine only the relay can reach is refused on an account that
-        // does not buy the relay; said as such rather than as a wrong code.
-        let unsubscribed = relayOnly && hosts.account?.pro == false
-        Task {
-            let reached = await profile.beginPair(request)
-            pairing.reached(reached, attempt: attempt, relayOnly: unsubscribed)
-        }
-    }
-
-    public func confirmPairing(_ pending: PendingPair) {
-        guard let profile else { return }
-        let attempt = pairing.checking()
-        Task {
-            let paired = await profile.confirmPair(token: pending.token)
-            if case .success = paired, let host = HostId(bytes: pending.hostId) {
-                offers.paired(host)
+    private func ask(_ target: PairTarget, named device: String?) -> Bool {
+        guard let profile else { return false }
+        asking?.cancel()
+        pairing.ask(target, named: device)
+        asking = Task {
+            for await progress in profile.pair(target) {
+                guard !Task.isCancelled else { return }
+                pairing.moved(progress)
+                if case .paired(let device) = progress {
+                    if let host = HostId(bytes: device.hostId) { offers.paired(host) }
+                    await refreshRoster()
+                }
             }
-            pairing.paired(paired.map { _ in pending.name }, attempt: attempt)
-            await refreshRoster()
+        }
+        return true
+    }
+
+    /// The person said yes to the device, and with `introduce` to pairing it
+    /// with their other devices too. What it comes to arrives with the ask.
+    public func agreeToPair(introduce: Bool) {
+        guard let profile, let token = pairing.agree(introduce: introduce) else { return }
+        Task {
+            _ = await profile.runtime.answerAsk(profile: profile.id, token: token, .pair(introduce: introduce))
         }
     }
 
-    public func abandonPairing(_ pending: PendingPair) {
-        pairing.abandoned()
-        guard let profile else { return }
-        Task { _ = await profile.abandonPair(token: pending.token) }
+    /// Leaves the pairing, withdrawing an ask still waiting.
+    public func leavePairing() {
+        asking?.cancel()
+        asking = nil
+        pairing.leave()
     }
 
     // MARK: - Offering the account across a pairing
@@ -481,14 +477,37 @@ public final class StoreBundle {
         }
     }
 
-    /// Stops trusting a machine at once; the row leaves when the profile
-    /// confirms.
-    public func revoke(_ host: HostId) {
+    // MARK: - The device list
+
+    /// Stops trusting a device, and with `othersToo` has the person's other
+    /// devices forget it as each is next connected. Its row leaves the list when the profile
+    /// says so; what went wrong comes back to be said, since a person who
+    /// unpairs a lost phone has to know whether it worked.
+    public func unpair(_ host: HostId, othersToo: Bool) async -> RuntimeFailure? {
+        guard let profile else { return RuntimeFailure(Bridge.stoppedReason) }
+        let outcome = await profile.unpair(hostId: host.bytes, othersToo: othersToo)
+        await refreshRoster()
+        if case .failure(let why) = outcome { return why }
+        return nil
+    }
+
+    /// Keeps a device nobody paired out of what is offered, or offers it
+    /// again.
+    public func ignore(_ host: HostId, _ ignored: Bool = true) {
         guard let profile else { return }
-        Task {
-            _ = await profile.unpair(hostId: host.bytes)
-            await refreshRoster()
-        }
+        Task { _ = await profile.setIgnored(hostId: host.bytes, ignored) }
+    }
+
+    /// The list came in front of somebody, or left: while it is, nothing on
+    /// it is new.
+    public func lookAtDevices(_ looking: Bool) {
+        hosts.look(looking)
+        sawDevices()
+    }
+
+    private func sawDevices() {
+        guard let profile, hosts.looking, hosts.anyNew else { return }
+        Task { _ = await profile.devicesSeen() }
     }
 
     // MARK: - Starting an agent

@@ -11,8 +11,9 @@ what the servers in the middle can see, and how to close it again.
 
 In short:
 
-- **Only what you paired, in person, gets in.** No account, server or
-  token stands in for pairing.
+- **Only what you paired gets in.** No account, server or
+  token stands in for pairing, and one device vouches for another only when you
+  tell it to.
 - **Your chats stay on your devices.** Traffic between your devices and phone is
   encrypted end to end, including through amux's relay.
 - **You can unpair at once,** on your own device, without asking
@@ -21,19 +22,44 @@ In short:
 ## Pairing is the only way in
 
 Until two devices are paired, neither can see or touch the other's agents,
-whatever account they share. Pairing happens once, with both devices in
-front of you. One shows a six-digit PIN or a QR code, and you enter or scan
-it on the other. Over SSH there's no PIN: your SSH login to the other
-device is the proof.
+whatever account they share. Pairing happens once. One device asks, both show
+the same six-digit number, and a person at each says it's the same one. Or a
+phone scans a QR code the other device shows. Over SSH your SSH login to the
+other device is the proof. If SSH asks for a password, amux hands your answer to
+SSH and keeps it nowhere.
 
-The PIN never crosses the network. The two devices use it in a
-password-authenticated key exchange that proves each is talking to the
-device in front of you, and someone listening learns nothing they can use.
-A PIN works once and expires when the pairing window closes: five minutes
-after `amux pair` opens one, or ten for the window setting up shows, which
-then opens a new one with a new PIN. Five wrong guesses close the window
-early: after that even the right PIN is refused, and pairing needs a new
-window. No pairing window survives amux restarting.
+The number isn't a password, and it's no use to anyone who sees it. It's
+worked out from both devices' keys and a random value from each, so if
+something sat between the two and swapped in its own keys, the two screens
+would show different numbers. It can't steer them to match: each side commits
+to its random value before it sees the other's, which leaves one chance in a
+million each time you're asked. That's why the number is worth reading, and
+why a number you didn't start asking for is one to turn down. The exchange
+rests on hashes alone, so a recording of it gives nothing away, to a quantum
+computer either.
+
+A QR code holds a secret too long to guess. It works once, and stops working
+when the code leaves the screen.
+
+A device can ask to pair only from a private network, over Tailscale, through
+the relay on your own account, or through a device you've paired: requests
+from a public address are refused. One request is shown at a time, and you can
+ignore a device that keeps asking. Nothing is trusted until you say yes, and
+phones are never asked: a phone only asks.
+
+### Bringing your other devices along
+
+When you pair a device, amux can pair it with your other paired devices too, so
+you don't have to walk to each. The question names them: **Also pair it with
+iPhone and winvm**. Leave it ticked and your device tells each of them about the
+new one, over their encrypted links, the next time they're connected. The new
+device then shows there with **Added by laptop** beside it.
+
+This never happens without you. A device doesn't pass on who it trusts by
+itself, only for a device you're pairing at that moment, and only if you leave
+the tick on. It starts off for a computer that isn't on your account while
+you're signed in, since that may be somebody else's. A device where you ignored
+the new one refuses it, and then neither of the two trusts the other.
 
 What pairing produces is small and stays on your devices: each device
 remembers the other's public key. From then on, every connection between
@@ -47,9 +73,10 @@ amux. It can open chats, send prompts, and start, stop and delete agents in
 any folder, with any permission settings. That means it can run commands as
 you, so **pair only devices you control.**
 
-amux itself gives a paired device no way to change who your device
-trusts, pair on your behalf or stop your amux. An agent it starts can still
-run any command you could.
+A paired device can also tell yours about another device, or to forget one,
+when the person at it says so. That gives it no power it didn't have: an agent
+it starts here can already run any command you could. amux gives it no way to
+answer a pairing question for you, or to stop your amux.
 
 Two more things to keep in mind:
 
@@ -101,6 +128,10 @@ Unpairing takes effect at once and needs no one's permission:
 amux unpair <device>
 ```
 
+If your other devices may trust the device too, as with a lost phone, they
+forget it as well the next time each is connected. The question says which.
+To unpair it here alone, untick that in an app, or add `--alone`.
+
 Your device forgets the other device's key. Every connection with it closes at
 once, later attempts fail, and its agents leave your fleet. On the device you
 unpaired, the other device shows as offline, marked **unpaired this
@@ -127,8 +158,8 @@ To sign out every device at once, see
 - **One rule decides access.** Every connection starts with both devices
   proving their keys to each other. The route underneath, whether local,
   direct, SSH or relayed, never grants anything.
-- **Some things are missing on purpose.** There's no trust passed along from
-  a friend of a friend, no central authority that can vouch for a device, and no
+- **Some things are missing on purpose.** Trust is never passed along
+  without you saying so for that device, there's no central authority that can vouch for a device, and no
   token that stands in for pairing. Each of those absences rules out a whole
   kind of attack.
 - **Unpairing is local.** It takes effect on your device the

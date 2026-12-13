@@ -56,7 +56,7 @@ class RouterTest {
     @Test
     fun pairingModalStepsAsideForPaywallAndReturns() {
         val router = Router()
-        router.presentPairing(PairingModal.Code(hostId))
+        router.presentPairing(PairingModal.Device(hostId))
         assertTrue(router.snapshot.showsPairing)
 
         router.push(Route.Paywall(Tab.Agents))
@@ -71,7 +71,7 @@ class RouterTest {
     fun leaveAccountClearsStacksAndCodePairingButKeepsLinkInvitation() {
         val router = Router()
         router.push(Route.Settled)
-        router.presentPairing(PairingModal.Code(hostId))
+        router.presentPairing(PairingModal.Device(hostId))
         router.leaveAccount()
 
         assertTrue(router.snapshot.agentsStack.isEmpty())

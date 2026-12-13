@@ -264,14 +264,17 @@ mod tests {
                 "ask_answered",
                 json!({"kind": "claude", "from": "paired_host", "remote_host": host, "surface": "ios", "ask": "permission"}),
             ),
-            ("pairing_started", json!({"role": "joiner", "method": "qr"})),
+            (
+                "pairing_started",
+                json!({"role": "joiner", "method": "invitation"}),
+            ),
             (
                 "pairing_succeeded",
-                json!({"role": "joiner", "method": "qr", "remote_host": host}),
+                json!({"role": "joiner", "method": "invitation", "remote_host": host}),
             ),
             (
                 "pairing_failed",
-                json!({"role": "offerer", "method": "pin", "reason": "wrong_secret"}),
+                json!({"role": "offerer", "method": "ask", "reason": "declined"}),
             ),
             ("signed_in", json!({"via": "paired_device"})),
             ("sign_in_failed", json!({"reason": "rejected"})),

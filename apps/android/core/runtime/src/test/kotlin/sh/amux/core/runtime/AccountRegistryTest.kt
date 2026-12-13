@@ -1,5 +1,6 @@
 package sh.amux.core.runtime
 
+import sh.amux.fixtures.deviceFixture
 import java.nio.file.Files
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -13,7 +14,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import sh.amux.appvalues.AccountBinding
 import sh.amux.appvalues.AccountView
-import sh.amux.uiview.HostGroup
 import sh.amux.appvalues.HostView
 import sh.amux.appvalues.ProfileView
 import sh.amux.uiview.Reach
@@ -170,20 +170,9 @@ class AccountRegistryTest {
         // SignInOffers prioritizes received offers, then newly paired signed-out hosts.
         val offers = SignInOffers()
         val deskId = HostId(UUID.fromString("12345678-1234-1234-1234-123456789abc"))
-        val host = HostView(
+        val host = deviceFixture(
             hostId = deskId.bytes,
-            link = 0uL,
             name = "desk",
-            local = false,
-            trusted = true,
-            candidate = false,
-            reach = Reach.Online(RouteKind.DIRECT),
-            group = HostGroup.DIRECT,
-            addrs = emptyList(),
-            relayOnly = false,
-            pairingOpen = false,
-            current = true,
-            providers = emptyList(),
             signedIn = false,
         )
         val hostsState = HostsState(

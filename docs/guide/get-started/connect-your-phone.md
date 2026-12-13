@@ -16,29 +16,29 @@ Pairing is a one-time step that makes your phone and a device trust each
 other. A paired phone can start agents on that device, which run as you, so
 pair only your own devices.
 
-**While setting up.** The **Connect your phone** screen shows a QR code and a
-six-digit code. Either:
+**While setting up.** The **Connect your phone** screen shows a QR code. Either:
 
-- **Scan the QR code** with your phone's camera. With the app installed, it
-  opens the app ready to pair, already showing the device's name. Without it,
+- **Scan it** with your phone's camera. With the app installed, it opens the
+  app and asks **Pair with laptop?**; tap **Pair** and it's done. Without it,
   it opens the App Store or Google Play; install the app and scan again.
-- **Enter the code in the app.** Open amux on your phone while it's on the
-  same Wi-Fi as the device. The app finds the device and asks
-  **Pair with laptop?** with the number pad already up. Type the six digits.
+- **Pair from the app.** Open amux on your phone while it's on the same Wi-Fi
+  as the device. The app lists the device; tap **Pair**. Both screens show the
+  same six-digit number: tap **They Match** on the phone and say the same on
+  the device.
 
-Either way, the phone shows the device's name and how it will reach it,
-**Local** or **Relayed**, before it trusts anything. Once it's paired, the
-device's agents appear in the app.
+Once it's paired, the device's agents appear in the app. If the device is
+paired with other computers, it offers to pair your phone with them too,
+and each does when it's next on.
 
-**Any time later**, on the device, run:
+**Any time later,** open amux on the device and press **Pair** on it in the
+phone's **Devices** tab, or scan a code. On a Mac, click **+** in **Devices**, then
+**Show QR Code**. In the terminal app, press **h** and then **a**. From the command line:
 
 ```sh
-amux pair          # shows a six-digit code
-amux pair --qr     # shows a QR code for the camera
+amux pair
 ```
 
-or choose **Finish setting up** on the terminal's home screen or in the Mac
-app. If the device is signed in to an amux account and your phone isn't, it
+If the device is signed in to an amux account and your phone isn't, it
 then offers to sign your phone in to the same account, and your phone asks you
 to confirm.
 
@@ -47,24 +47,24 @@ devices on your local network. Allow it: that's how the phone finds your
 Mac or Linux machine. If you said no, turn on **Local Network** for amux in
 the iPhone's Settings.
 
-A code works once, for a few minutes. After five wrong tries it stops
-working; open pairing again for a new one.
+A QR code works once, and only while it's on the screen. The number is
+different every time and waits two minutes.
 
-**If your phone can't find the device.** The phone and the device have to be
-on the same network to pair with a code, and some networks keep devices apart:
-a guest or office Wi-Fi, or a VPN on either one. After half a minute the setup
-screen says so, and offers **Pair through my account** instead: sign in to the
-same amux account on both, and the device appears on the phone's **Devices**
-tab. Tap it and enter the code the device shows. The phone says so too, with
-**Pair Through My Account**, when a code it scanned can't reach the device.
-Pairing this way connects through amux's relay, which is part of
-[Pro](https://amux.sh/docs/account/plans-and-billing/).
+**If the numbers don't match,** don't pair. Something between the phone and
+the device is interfering; move to a network you trust and try again.
+
+**If your phone can't find the device.** Some networks keep devices apart: a
+guest or office Wi-Fi, or a VPN on either one. Pair through your account
+instead: sign in to the same amux account on both, and the device appears on
+the phone's **Devices** tab, where you tap **Pair** and compare the number.
+The phone offers **Pair Through My Account** when a code it scanned can't
+reach the device. Pairing this way connects through amux's relay, which is
+part of [Pro](https://amux.sh/docs/account/plans-and-billing/).
 
 ## At home and away
 
-**On the same network,** your phone reaches your device directly. The
-pairing screen shows the device as **Local**, and once it's paired the
-connection reads **Local** too. This is free and needs no account.
+**On the same network,** your phone reaches your device directly, and the
+connection reads **Local**. This is free and needs no account.
 
 **Away from home,** your phone reaches your device through amux's relay, and
 the app shows the connection as **Relayed**. Pro relays connections when your
@@ -88,5 +88,5 @@ the QR code: it carries the device's Tailscale address. See
 
 - [The iPhone app](../use/iphone.md): everything the iPhone app does.
 - [The Android app](../use/android.md): everything the Android app does.
-- [Add another device](add-another-computer.md): your phone pairs with each
-  device on its own.
+- [Add another device](add-another-computer.md): pair a second computer, and
+  your phone along with it.

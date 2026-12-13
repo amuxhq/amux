@@ -239,6 +239,11 @@ impl Answers {
         }
     }
 
+    /// The call, as the core names it.
+    pub(crate) fn call(&self) -> CallId {
+        self.queue.call
+    }
+
     pub(crate) async fn next(&mut self) -> Option<Delivered> {
         match self.first.take() {
             Some(first) => Some(first),

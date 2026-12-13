@@ -30,7 +30,6 @@ use super::device::Phone;
 use super::driver::{Client, Driver, Tab};
 use super::golden::{Goldens, identifier};
 use super::{Record, Story, door, root};
-use crate::ctl::session::pin_in;
 
 pub(crate) const BUNDLE_ID: &str = "sh.amux.app";
 /// The pinned simulator kind every phone journey runs on.
@@ -47,7 +46,7 @@ const SCRATCH_LOCK: &str = "/tmp/amux-phone-journey.lock";
 /// built and reports nothing.
 const TAB_ROOTS: [(&str, &str); 2] = [("agents", "home."), ("hosts", "hosts.")];
 /// Pages pushed over a tab, which hide the tab's root beneath them.
-const PAGES: [&str; 3] = ["chat", "pin", "pair-confirm"];
+const PAGES: [&str; 2] = ["chat", "pair"];
 /// The served machines say what they did with each link and stream, so a
 /// reconciliation that took longer than its round trips can be read from
 /// their side too; a caller's own filter wins.
@@ -1197,17 +1196,6 @@ pub(crate) fn labelled(drawn: &Drawn, text: &str) -> bool {
 /// end (`chat.activity`).
 pub(crate) fn at_work(drawn: &Drawn) -> bool {
     drawn.has("chat.activity") || drawn.has("chat.live")
-}
-
-/// The six digits a machine's `amux pair` printed.
-pub(crate) fn printed_pin(process: &mut Printing) -> Result<String, String> {
-    process
-        .find(Duration::from_secs(60), |line| {
-            line.contains("Pairing PIN: ")
-                .then(|| pin_in(line))
-                .flatten()
-        })
-        .ok_or_else(|| "the machine printed no pairing PIN".to_owned())
 }
 
 fn elements_of(state: &Value) -> &[Value] {

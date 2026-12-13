@@ -6,10 +6,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import sh.amux.appvalues.HostView
-import sh.amux.appvalues.PairRequest
-import sh.amux.appvalues.PendingPair
+import sh.amux.appvalues.PairOthers
+import sh.amux.appvalues.PairProgress
+import sh.amux.appvalues.PairTarget
+import sh.amux.uiview.PairEnd
 import sh.amux.wire.ByteKey
+import sh.amux.wire.Platform
 
 /**
  * A validated QR pairing invitation (`https://<cloud>/p#<invitation>`).
@@ -95,53 +97,50 @@ data class PairingInvitation(
     }
 }
 
-/** Immutable UI snapshot of an in-progress pairing flow. */
+/**
+ * One pairing this person started, by pressing Pair on a device or opening
+ * the link its code holds, until the two devices trust each other.
+ */
 data class PairingState(
-    val digits: String = "",
-    val phase: PairingStore.Phase = PairingStore.Phase.Entering,
-    val machine: HostView? = null,
-    val refusal: String? = null,
-    val told: String? = null,
+    /** Null when nothing is being paired. */
+    val phase: PairingStore.Phase? = null,
+    val target: PairTarget? = null,
     /**
-     * The person chose to pair through their account after the device's
-     * addresses did not answer: the phone signs in, and the device shows
-     * under Devices to pair with its code.
+     * The device's name: as this phone knew it when it asked, until the
+     * device says its own.
      */
-    val throughAccount: Boolean = false,
+    val name: String? = null,
+    /** What the device says it is, once it answers. */
+    val platform: Platform? = null,
+    /** The person's other devices they said to pair it with too, by name. */
+    val introducing: List<String> = emptyList(),
 ) {
-    val taking: Boolean
-        get() = phase == PairingStore.Phase.Entering || phase == PairingStore.Phase.Refused
-
-    /** Builds a PIN [PairRequest] once all six digits have been entered. */
-    val request: PairRequest?
-        get() = if (digits.length == PairingStore.CODE_LENGTH) {
-            PairRequest.Pin(
-                pin = digits,
-                addrs = machine?.addrs.orEmpty(),
-                hostId = machine?.hostId ?: ByteKey.EMPTY,
-            )
-        } else {
-            null
-        }
+    /** The pairing was opened by a code rather than by pressing Pair. */
+    val scanned: Boolean
+        get() = target is PairTarget.Link
 }
 
 /**
- * Observable store driving two-step PIN and QR link pairing, refusal masking,
- * lockout prose pass-through, and stale-attempt cancellation.
+ * Where a pairing stands. Both devices show one number, and each person says
+ * the two match; the daemon runs the exchange and stores the trust, and this
+ * holds where it is and the person's one answer.
  */
-class PairingStore(
-    private val clock: () -> Long = System::currentTimeMillis,
-) {
+class PairingStore {
     sealed interface Phase {
-        data object Entering : Phase
-        data object Checking : Phase
-        data class Confirming(val pending: PendingPair) : Phase
-        data class Trusted(val name: String) : Phase
-        data object Refused : Phase
-        data object NeedsSubscription : Phase
+        /** Reaching the device. */
+        data object Connecting : Phase
 
-        /** None of the device's addresses answered: likely another network, or a VPN. */
-        data object Unreachable : Phase
+        /**
+         * The person's turn. Both screens show [digits]; a scanned code
+         * already proved the device, so it has none. [others] are the
+         * person's devices that can pair with it too.
+         */
+        data class Comparing(val digits: String?, val others: PairOthers) : Phase
+
+        /** They said yes, and the other device's person has not yet. */
+        data class Waiting(val digits: String?) : Phase
+        data object Paired : Phase
+        data class Ended(val end: PairEnd) : Phase
     }
 
     private val _state = MutableStateFlow(PairingState())
@@ -150,155 +149,41 @@ class PairingStore(
     val snapshot: PairingState
         get() = _state.value
 
-    private var attempt: Int = 0
+    private var token: ByteKey = ByteKey.EMPTY
 
-    val nowMs: Long
-        get() = clock()
-
-    fun open(machine: HostView? = null) {
-        attempt += 1
-        _state.value = PairingState(
-            digits = "",
-            phase = Phase.Entering,
-            machine = machine,
-            refusal = null,
-            told = null,
-        )
+    fun ask(target: PairTarget, name: String?) {
+        token = ByteKey.EMPTY
+        _state.value = PairingState(phase = Phase.Connecting, target = target, name = name?.takeIf { it.isNotEmpty() })
     }
 
-    fun enter(typed: String) {
-        val current = _state.value
-        if (!current.taking) return
-        val filtered = normalizeDigits(typed)
-        _state.update {
-            it.copy(
-                digits = filtered,
-                phase = if (filtered.isNotEmpty()) Phase.Entering else it.phase,
-            )
+    /** Where the daemon says the pairing stands. */
+    fun moved(progress: PairProgress) {
+        if (_state.value.phase == null) return
+        when (progress) {
+            // Where every ask starts already.
+            PairProgress.Connecting -> Unit
+            is PairProgress.Compare -> {
+                token = progress.token
+                _state.update { it.copy(phase = Phase.Comparing(progress.digits, progress.others), name = progress.device.name, platform = progress.device.platform) }
+            }
+            is PairProgress.Paired -> _state.update { it.copy(phase = Phase.Paired, name = progress.v1.name) }
+            is PairProgress.Ended -> _state.update { it.copy(phase = Phase.Ended(progress.v1)) }
         }
-    }
-
-    fun checking(): Int {
-        attempt += 1
-        val currentAttempt = attempt
-        _state.update { it.copy(phase = Phase.Checking, told = null) }
-        return currentAttempt
     }
 
     /**
-     * Records the outcome of a [PairRequest] attempt.
-     *
-     * Returns `true` if [attempt] is still the active attempt, or `false` if a
-     * newer attempt or cancellation superseded it.
+     * The person said yes, with [introduce] to pairing it with their other
+     * devices too: the token that answers the ask, once.
      */
-    fun reached(result: Result<PendingPair>, attempt: Int, relayOnly: Boolean = false): Boolean {
-        if (attempt != this.attempt) return false
-        result.fold(
-            onSuccess = { pending ->
-                _state.update { it.copy(phase = Phase.Confirming(pending)) }
-            },
-            onFailure = { err ->
-                val reason = err.failureDescription
-                _state.update {
-                    it.copy(
-                        refusal = reason,
-                        told = told(reason),
-                        digits = "",
-                        phase = when {
-                            relayOnly -> Phase.NeedsSubscription
-                            unreachable(reason) -> Phase.Unreachable
-                            else -> Phase.Refused
-                        },
-                    )
-                }
-            },
-        )
-        return true
+    fun agree(introduce: Boolean): ByteKey? {
+        val comparing = _state.value.phase as? Phase.Comparing ?: return null
+        val introducing = if (introduce) comparing.others.names else emptyList()
+        _state.update { it.copy(phase = Phase.Waiting(comparing.digits), introducing = introducing) }
+        return token
     }
 
-    fun paired(result: Result<String>, attempt: Int) {
-        if (attempt != this.attempt) return
-        result.fold(
-            onSuccess = { name ->
-                _state.update { it.copy(phase = Phase.Trusted(name)) }
-            },
-            onFailure = { err ->
-                val reason = err.failureDescription
-                _state.update {
-                    it.copy(
-                        refusal = reason,
-                        told = told(reason),
-                        digits = "",
-                        phase = Phase.Refused,
-                    )
-                }
-            },
-        )
-    }
-
-    /** "Pair Through My Account", after the device could not be reached. */
-    fun pairThroughAccount() {
-        _state.update { it.copy(throughAccount = true) }
-    }
-
-    fun abandoned() {
-        attempt += 1
-        _state.update {
-            it.copy(
-                digits = "",
-                told = null,
-                phase = Phase.Entering,
-            )
-        }
-    }
-
-    fun parseInvitation(link: String): PairingInvitation? = PairingInvitation.parse(link)
-
-    companion object {
-        const val CODE_LENGTH: Int = 6
-        const val OFFER_WINDOW: String = "5 minutes"
-
-        /**
-         * Normalizes any decimal digits (including localized Unicode digits such
-         * as Arabic-Indic) to ASCII `'0'..'9'` so the pairing PIN matches what
-         * the Rust core validates.
-         */
-        fun normalizeDigits(typed: String, maxLength: Int = CODE_LENGTH): String {
-            val out = StringBuilder(maxLength)
-            for (ch in typed) {
-                val digit = Character.digit(ch, 10)
-                if (digit in 0..9) {
-                    out.append(('0'.code + digit).toChar())
-                    if (out.length == maxLength) break
-                }
-            }
-            return out.toString()
-        }
-
-        /**
-         * Returns the core's message verbatim only when the core wrote it as a
-         * user-facing sentence (capitalized, followed by lowercase, ending in a
-         * period — e.g. lockout or already-paired prose). Codes like
-         * `INVALID_PIN` or lowercase fragments return `null` so the UI shows
-         * uniform copy that leaks nothing to a guesser.
-         */
-        /**
-         * The sentence the core says when no address or route reached the
-         * device (`ChannelError::NoPairingRoute`); the bridge carries refusals
-         * as their words.
-         */
-        const val UNREACHABLE_SAID: String = "Pairing couldn't reach that device."
-
-        /** Whether [reason] says no address or route reached the device. */
-        fun unreachable(reason: String): Boolean = reason.trim().startsWith(UNREACHABLE_SAID)
-
-        fun told(reason: String): String? {
-            val text = reason.trim()
-            if (text.length < 3) return null
-            if (!text[0].isUpperCase() || !text[1].isLowerCase() || !text.endsWith('.')) {
-                return null
-            }
-            return text
-        }
+    fun leave() {
+        token = ByteKey.EMPTY
+        _state.value = PairingState()
     }
 }

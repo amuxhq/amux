@@ -18,7 +18,7 @@ use super::common::*;
 use super::driver::{Client, Driver, Tab};
 use super::phone::{
     AppError, BUNDLE_ID, Drawn, Launch, PhoneJourney, Target, at_work, golden_udid, labelled,
-    printed_pin, simctl,
+    simctl,
 };
 use super::{
     Proved, items, negative_control, never_sent, phase, prompts, quoted, reflected_once, root,
@@ -394,27 +394,57 @@ fn reviewed(chat: &Value, comment: &str) -> Result<(Value, String), String> {
 
 // --- acts ----------------------------------------------------------------
 
-/// The phone's browser finds `host`; once `amux pair` opens its pairing
-/// window the phone offers the keypad by itself, the PIN it printed is typed
-/// there and the machine it names is trusted.
-pub(super) fn pair_by_code<D: Driver>(journey: &mut D, host: &str) -> Result<(), String> {
-    let host_id = journey.host_id(host);
+/// The phone's browser finds `host` and lists it as ready to pair; its Pair
+/// asks `host`, and the phone shows the number to compare.
+pub(super) fn compare_with<D: Driver>(journey: &mut D, host: &str) -> Result<(), String> {
     journey.tab(Tab::Devices)?;
-    journey.found(host, false)?;
-    journey.wait_for(&[&format!("hosts.found.{host_id}")])?;
-    let mut pairing = journey.amux(host, &["pair"])?;
-    let pin = printed_pin(&mut pairing)?;
-    journey.found(host, true)?;
-    journey.wait_for(&["pin.code"])?;
-    journey.type_text("pin.code", &pin)?;
-    journey.wait_for(&["pair-confirm.trust"])?;
-    journey.tap("pair-confirm.trust")?;
-    let row = format!("hosts.row.{host_id}");
+    journey.found(host)?;
+    let pair = format!("hosts.pair.{}", journey.host_id(host));
+    journey.wait_for(&[&pair])?;
+    journey.tap(&pair)?;
+    let name = host.to_owned();
     journey.wait(
-        |drawn| drawn.has(&row) && !drawn.has("pair-confirm"),
+        |drawn| drawn.has("pair.match") && drawn.value("pair.name") == name,
+        &format!("the number to compare with {host}"),
+    )?;
+    Ok(())
+}
+
+/// The person at the phone says the numbers match, and so does the one at
+/// `host`, whose own number is the phone's; the two are then paired.
+pub(super) fn agree_with<D: Driver>(journey: &mut D, host: &str) -> Result<(), String> {
+    let shown = journey
+        .wait_for(&["pair.number"])?
+        .value("pair.number")
+        .to_owned();
+    journey.tap("pair.match")?;
+    let asked = journey.request(
+        Control::AnswerAsk {
+            host: host.to_owned(),
+            pair: true,
+        },
+        None,
+    )?;
+    if asked["number"] != json!(shown) {
+        return Err(format!(
+            "{host} showed another number than {shown}: {asked}"
+        ));
+    }
+    journey.wait_for(&["pair.done"])?;
+    journey.tap("pair.done")?;
+    journey.tab(Tab::Devices)?;
+    let row = format!("hosts.row.{}", journey.host_id(host));
+    journey.wait(
+        |drawn| drawn.has(&row) && !drawn.has("pair"),
         &format!("{host} paired"),
     )?;
-    pairing.wait(Duration::from_secs(30))
+    Ok(())
+}
+
+/// Pairs with `host` by asking it.
+pub(super) fn pair_by_asking<D: Driver>(journey: &mut D, host: &str) -> Result<(), String> {
+    compare_with(journey, host)?;
+    agree_with(journey, host)
 }
 
 pub(super) fn open_agent<D: Driver>(journey: &mut D, name: &str) -> Result<String, String> {
@@ -593,51 +623,21 @@ fn reach_host<D: Driver>(journey: &mut D) -> Proved {
     }
     proved.extend(journey.self_checks()?);
 
-    // Unpaired: the phone's own browser finds the desk, and with no pairing
-    // window open there the fleet says where pairing starts.
-    journey.found("desk", false)?;
-    let found = format!("home.found.{desk}");
-    journey.wait_for(&[&found])?;
+    // Unpaired: the phone's own browser finds the desk, and a phone paired
+    // with nothing lists it on home, ready to pair.
+    journey.found("desk")?;
+    journey.wait_for(&[&format!("home.pair.{desk}")])?;
     journey.screen("found-not-paired", &[])?;
 
-    // `amux pair` opens the desk's pairing window and the phone offers the
-    // keypad by itself. Six digits the desk printed, typed there, reach the
-    // desk's own name and key before anything is trusted.
-    let mut pairing = journey.amux("desk", &["pair"])?;
-    let pin = printed_pin(&mut pairing)?;
-    journey.found("desk", true)?;
-    journey.wait(
-        |drawn| drawn.has("pin.code") && drawn.value("pin.title") == "Pair with desk?",
-        "the keypad raised for the desk",
-    )?;
-    journey.screen("pair-offered", &[])?;
-    journey.type_text("pin.code", &pin)?;
-    let card = journey.wait_for(&["pair-confirm.trust", "pair-confirm.fingerprint"])?;
-    if card.value("pair-confirm.name") != "desk" {
-        return Err(format!(
-            "the code reached {:?}, not the desk",
-            card.get("pair-confirm.name")
-        ));
-    }
-    journey.screen(
-        "pair-confirm",
-        &["pair-confirm.fingerprint", "pair-confirm.expiry"],
-    )?;
-    journey.tap("pair-confirm.trust")?;
-    // Trusting closes the sheet, with the desk already in the list.
-    journey.wait(
-        |drawn| !drawn.has("pair-confirm"),
-        "the pairing sheet closed",
-    )?;
-    journey.tab(Tab::Devices)?;
+    // Pair asks the desk, and the phone shows the number to compare. Saying
+    // yes here waits for the person at the desk, whose own yes pairs them.
+    compare_with(journey, "desk")?;
+    journey.screen("pair-compare", &[])?;
+    agree_with(journey, "desk")?;
     let row = format!("hosts.row.{desk}");
-    let drawn = journey.wait(
-        |drawn| drawn.has(&row) && !drawn.has("pair-confirm"),
-        "the desk paired",
-    )?;
+    let drawn = journey.wait_for(&[&row])?;
     trusted_as(&drawn, &desk, "desk")?;
     let control = negative_control(trusted_as(&drawn, &desk, "laptop"))?;
-    pairing.wait(Duration::from_secs(30))?;
     journey.screen("paired", &[])?;
 
     // The desk's agent is in the fleet; the phone opens it, writes, and the
@@ -681,9 +681,8 @@ fn reach_host<D: Driver>(journey: &mut D) -> Proved {
         "the fleet",
     )?;
     proved.extend([
-        "the phone's own browser found the desk in the net's scope and said to open amux there".to_owned(),
-        "the desk's open pairing window raised the keypad on the phone by itself".to_owned(),
-        "the PIN the desk printed, typed on the keypad, reached the desk's name and key before trust".to_owned(),
+        "the phone's own browser found the desk in the net's scope and listed it as ready to pair".to_owned(),
+        "the phone and the desk showed one number, and both people said yes before either trusted the other".to_owned(),
         control,
         format!("the phone lists desk {desk} as its host after Pair"),
         format!(
@@ -698,7 +697,7 @@ fn reach_host<D: Driver>(journey: &mut D) -> Proved {
 fn conversation_decision<D: Driver>(journey: &mut D) -> Proved {
     let agent = "decision-claude";
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     let agent_id = open_agent(journey, agent)?;
     send(journey, PROMPT)?;
     let card = journey.wait(
@@ -757,7 +756,7 @@ fn conversation_decision<D: Driver>(journey: &mut D) -> Proved {
 fn decide_plan<D: Driver>(journey: &mut D) -> Proved {
     let agent = "planner";
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     let agent_id = open_agent(journey, agent)?;
     send(journey, PLAN_PROMPT)?;
     let card = no_plan_file(journey.wait(
@@ -815,7 +814,7 @@ fn decide_plan<D: Driver>(journey: &mut D) -> Proved {
 fn decide_plan_codex<D: Driver>(journey: &mut D) -> Proved {
     let agent = "planner-codex";
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     let agent_id = open_agent(journey, agent)?;
     plan_mode(journey)?;
     send(journey, PLAN_PROMPT)?;
@@ -903,7 +902,7 @@ fn decide_plan_codex<D: Driver>(journey: &mut D) -> Proved {
 
 fn answer_questions<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     let asker = open_agent(journey, "asker")?;
     send(journey, "Add a settings screen.")?;
     let first = |drawn: &Drawn| asking(drawn, "How should the settings screen be laid out?");
@@ -1016,7 +1015,7 @@ fn answer_questions<D: Driver>(journey: &mut D) -> Proved {
 
 fn tool_server_asks<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     // A tool server's form, its fields in the order the server wrote.
     let filer = open_agent(journey, "filer")?;
     send(journey, "File the reconnect flake.")?;
@@ -1106,7 +1105,7 @@ fn tool_server_asks<D: Driver>(journey: &mut D) -> Proved {
 
 fn queue_and_steer<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     let worker = open_agent(journey, "worker")?;
     send(journey, RUN)?;
     journey.wait(
@@ -1174,7 +1173,7 @@ fn queue_and_steer<D: Driver>(journey: &mut D) -> Proved {
 
 fn send_while_away<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "cabin")?;
+    pair_by_asking(journey, "cabin")?;
     let backups = open_agent(journey, "backups")?;
     // The cabin goes out of reach: its daemon stops, its agent kept.
     journey.request(stop_daemon("cabin"), None)?;
@@ -1235,7 +1234,7 @@ const RETRY: &str = "Signed in elsewhere? Send a message to try again.";
 
 fn composer_limits<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     // Stopped at a usage limit, the composer says so and when it resets
     // where the next message is typed, and sending still works. A screen
     // does not record the composer's words, so they are checked here.
@@ -1306,7 +1305,7 @@ fn composer_limits<D: Driver>(journey: &mut D) -> Proved {
 
 fn manage_agent<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     let before = ids(&journey.wait_inventory("desk", |_| true, "inventory-before")?);
 
     // Created from the fleet: Claude on the desk, whose chat opens.
@@ -1519,7 +1518,7 @@ fn terminal<D: Driver>(journey: &mut D) -> Proved {
     .map_err(|error| error.to_string())?;
 
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     open_agent(journey, "builder")?;
     journey.tap("chat.more")?;
     journey.choose("Terminal")?;
@@ -1661,7 +1660,7 @@ fn attachment_or_review<D: Driver>(journey: &mut D) -> Proved {
     )?;
 
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     let reviewer = open_agent(journey, "reviewer")?;
 
     // Text, a long paste that becomes one chip, more text.
@@ -1825,7 +1824,7 @@ fn stopped_with_amux(drawn: &Drawn) -> bool {
 fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
     // A real first run makes the phone's replica of the desk's agent.
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     let keeper = open_agent(journey, "keeper")?;
     journey.wait(
         |drawn| labelled(drawn, FIRST) && drawn.has("chat.row.turn-line"),
@@ -2112,7 +2111,7 @@ fn keep_authority<D: Driver>(journey: &mut D) -> Proved {
     journey.close_settings()?;
     journey.tab(Tab::Devices)?;
     journey.wait(
-        |drawn| labelled(drawn, "signed out"),
+        |drawn| labelled(drawn, "sign in to reach it"),
         "the hosts tab naming the sign-out",
     )?;
     journey.screen("blocked-hosts", &[])?;
@@ -2477,7 +2476,7 @@ fn account_sign_in<D: Driver>(journey: &mut D) -> Proved {
 /// account with one tap.
 fn one_tap_sign_in<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     journey.screen("paired", &[])?;
 
     // The desk offers the phone it just paired its account, as its own
@@ -2511,7 +2510,7 @@ fn one_tap_sign_in<D: Driver>(journey: &mut D) -> Proved {
     let drawn = journey.wait_for(&[&format!("hosts.row.{desk}")])?;
     trusted_as(&drawn, &desk, "desk")?;
     Ok(vec![
-        "signed out, the phone paired with the desk on the keypad with the PIN `amux pair` printed".to_owned(),
+        "signed out, the phone asked the desk to pair and both showed one number".to_owned(),
         format!("the desk offered the phone its account, and the phone asked {} in a sheet naming the desk", quoted(question)),
         "one tap on Sign In put the sheet away and Settings showed the phone signed in as ada, with nothing else pressed".to_owned(),
         "the phone still lists the desk under its own name".to_owned(),
@@ -2529,7 +2528,7 @@ fn purchase_restore(journey: &mut PhoneJourney) -> Proved {
     // subscription rather than called a bad invitation.
     let (pairing, link) = journey.pairing_link("desk")?;
     open_link(journey, &link, Some(&unpaid))?;
-    journey.wait_for(&["pair-confirm.subscribe"])?;
+    journey.wait_for(&["pair.subscribe"])?;
     journey.screen("needs-subscription", &[])?;
 
     // Bought at the App Store while amux.sh cannot be reached: the purchase
@@ -2541,7 +2540,7 @@ fn purchase_restore(journey: &mut PhoneJourney) -> Proved {
         journey,
         json!({"entitlement": "none", "recordPurchase": "network"}),
     )?;
-    journey.tap("pair-confirm.subscribe.buy")?;
+    journey.tap("pair.subscribe")?;
     journey.wait(
         |drawn| drawn.has("paywall.restore") && drawn.enabled("paywall.buy"),
         "the paywall with a plan to buy",
@@ -2584,10 +2583,9 @@ fn purchase_restore(journey: &mut PhoneJourney) -> Proved {
     // invitation, still offered by the desk, pairs it through the relay.
     pair_by_link(journey, &link)?;
     pairing.wait(Duration::from_secs(30))?;
-    journey.wait(
-        |drawn| !drawn.has("pair-confirm"),
-        "the pairing sheet closed",
-    )?;
+    journey.wait_for(&["pair.done"])?;
+    journey.tap("pair.done")?;
+    journey.wait(|drawn| !drawn.has("pair"), "the pairing sheet closed")?;
     journey.screen("paired", &[])?;
     journey.tab(Tab::Devices)?;
     let drawn = journey.wait_for(&[&format!("hosts.row.{desk}")])?;
@@ -2752,7 +2750,7 @@ fn report<D: Driver>(journey: &mut D) -> Proved {
 fn accessibility<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     let size = journey.large_text()?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     let agent = open_agent(journey, "decision-claude")?;
     journey.screen("chat", &[])?;
     journey.bars("chat-bars")?;
@@ -2812,7 +2810,7 @@ fn accessibility<D: Driver>(journey: &mut D) -> Proved {
     journey.screen("you", &[])?;
     Ok(vec![
         format!("the app says it draws at {size}"),
-        "at that size the desk was paired on the keypad and the agent's chat opened".to_owned(),
+        "at that size the desk was paired by comparing the number and the agent's chat opened".to_owned(),
         format!(
             "the permission card offered Allow, which was tapped; the desk holds {} once and answered",
             quoted(PROMPT)
@@ -2876,7 +2874,7 @@ fn apart(drawn: &Drawn, names: &[&str]) -> Result<(), String> {
 
 fn local_network(journey: &mut PhoneJourney) -> Proved {
     let desk = journey.host_id("desk");
-    let offer = format!("hosts.found.{desk}");
+    let offer = format!("hosts.pair.{desk}");
     // Refused, the system's browser finds nothing, which the launch stands
     // in for by letting it report no machine.
     journey.launch(Launch {
@@ -2912,34 +2910,29 @@ fn local_network(journey: &mut PhoneJourney) -> Proved {
     journey.screen("granted", &[])?;
 
     // The link the desk printed, scanned with the camera, starts the app on
-    // the desk's name and key before anything is trusted.
+    // the desk's name, asking before anything is trusted.
     let (pairing, link) = journey.pairing_link("desk")?;
     open_link(journey, &link, None)?;
     // The relaunch the link starts the app with finds the desk again behind
     // the sheet; the screen is read once it has.
-    let card = journey.wait(
-        |drawn| {
-            drawn.has("pair-confirm.trust")
-                && drawn.has("pair-confirm.fingerprint")
-                && labelled(drawn, "Enter the code amux shows there")
-        },
-        "the link's card over the desk found",
+    let asked = journey.wait(
+        |drawn| drawn.has("pair.match") && drawn.has(&format!("home.pair.{desk}")),
+        "the link's question over the desk found",
     )?;
-    if card.value("pair-confirm.name") != "desk" {
+    if asked.value("pair.name") != "desk" {
         return Err(format!(
             "the link reached {:?}, not the desk",
-            card.get("pair-confirm.name")
+            asked.get("pair.name")
         ));
     }
-    journey.screen(
-        "link-confirm",
-        &["pair-confirm.fingerprint", "pair-confirm.expiry"],
-    )?;
-    journey.tap("pair-confirm.trust")?;
-    journey.wait(
-        |drawn| !drawn.has("pair-confirm"),
-        "the pairing sheet closed",
-    )?;
+    if asked.has("pair.number") {
+        return Err("the link, which proved the desk, still asked for a number".to_owned());
+    }
+    journey.screen("link-confirm", &[])?;
+    journey.tap("pair.match")?;
+    journey.wait_for(&["pair.done"])?;
+    journey.tap("pair.done")?;
+    journey.wait(|drawn| !drawn.has("pair"), "the pairing sheet closed")?;
     pairing.wait(Duration::from_secs(30))?;
     journey.tab(Tab::Devices)?;
     let drawn = journey.wait_for(&[&format!("hosts.row.{desk}")])?;
@@ -2955,7 +2948,7 @@ fn local_network(journey: &mut PhoneJourney) -> Proved {
     Ok(lines(&[
         "with the local network refused the Hosts tab said so, offered Settings and listed no machine",
         "granted, the phone's browser found the desk and offered it",
-        "the desk's pairing link started the app on the desk's name and key before trust, and paired it",
+        "the desk's pairing link started the app on the desk's name, asked without a number to compare, and paired it",
         "the desk received 'Hello from the phone.' once and answered",
     ]))
 }
@@ -3026,7 +3019,7 @@ fn push_wake(journey: &mut PhoneJourney) -> Proved {
     let bystander = journey.agent_id("bystander");
     let (asker_row, bystander_row) = (format!("home.row.{asker}"), format!("home.row.{bystander}"));
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     journey.tab(Tab::Agents)?;
     journey.wait_for(&[&asker_row, &bystander_row])?;
     // A push needs the app's notifications let through: from iOS 27 the
@@ -3427,7 +3420,7 @@ fn resume(journey: &mut PhoneJourney) -> Proved {
     connect(journey, "ada")?;
     journey.record().actions.push("signed in as ada".to_owned());
     for host in RESUME_HOSTS {
-        pair_by_code(journey, host)?;
+        pair_by_asking(journey, host)?;
     }
     let first = reconciled_launch(journey, "first", 0, Judged::FirstUp)?;
     for (host, fields) in machine_lines(journey, &logged_since(journey, 0)?, "up") {
@@ -3553,7 +3546,7 @@ fn shoot<D: Driver>(journey: &mut D, label: &str) -> Result<(), String> {
 /// Claude agent: the phone's half of the `fold-turns` story.
 fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
 
     // A second agent nobody prompted opens on an empty chat.
     open_agent(journey, "quiet")?;
@@ -3803,7 +3796,7 @@ const PAGE_READING: &str = "({title: document.title, \
 /// from the desk's files.
 fn preview_localhost<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     open_agent(journey, "builder")?;
     journey.wait(
         |drawn| labelled(drawn, "The site is running at"),
@@ -3894,7 +3887,7 @@ const NOTES_READING: &str = "({title: document.title, \
 /// calls its API by a literal `localhost` address gets the notice.
 fn preview_vite<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     open_agent(journey, "builder")?;
     journey.wait(
         |drawn| labelled(drawn, "The app is running at"),

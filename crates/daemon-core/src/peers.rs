@@ -1,7 +1,7 @@
 //! Calls between paired hosts.
 //!
 //! A paired host's call arrives as [`Input::PeerCall`](crate::Input) and is
-//! answered only about this host's own agents: what this host holds of
+//! answered only about this host itself and its own agents: what this host holds of
 //! another host's agents is that host's to tell, so a call naming one is
 //! not found here rather than passed on.
 //!
@@ -49,6 +49,12 @@ pub(crate) enum Waiting {
         #[serde(with = "codec::agent_key")]
         parent: store::AgentKey,
         id: Vec<u8>,
+    },
+    /// What `told` was told of `about`: to pair with it, or to forget it.
+    Introduction {
+        told: HostId,
+        about: HostId,
+        forget: bool,
     },
 }
 
@@ -150,7 +156,13 @@ impl Pending {
 impl Daemon {
     /// A paired host's read. A report it hands over reaches the core as a
     /// message.
-    pub(crate) fn peer_call(&mut self, call: CallId, request: PeerRead, out: &mut Vec<Output>) {
+    pub(crate) fn peer_call(
+        &mut self,
+        from: HostId,
+        call: CallId,
+        request: PeerRead,
+        out: &mut Vec<Output>,
+    ) {
         let own = self.store.own_host().to_vec();
         let answered = match request {
             PeerRead::FollowAgents => self.subscribe_inventory(call, Some(own), out),
@@ -171,6 +183,10 @@ impl Daemon {
             PeerRead::ListEntries(request) => self
                 .own(&request.agent_id)
                 .and_then(|()| self.list_entries(call, &request, out)),
+            PeerRead::Introduce(device) => {
+                self.introduced(call, from, device, out);
+                Ok(())
+            }
         };
         self.end_unanswered(call, answered, out);
     }
@@ -199,6 +215,11 @@ impl Daemon {
             Waiting::Source { agent } => self.source_answered(&agent, made, answer, out),
             Waiting::Page(page) => self.page_answered(*page, answer, out),
             Waiting::Report { parent, id } => self.report_answered(&parent, &id, answer, out),
+            Waiting::Introduction {
+                told,
+                about,
+                forget,
+            } => self.introduction_answered(told, about, forget, answer, out),
         }
     }
 }

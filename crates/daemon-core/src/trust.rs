@@ -94,6 +94,10 @@ fn entry_to_row(entry: &TrustEntry, host_id: Uuid) -> TrustedHost {
         direct: serde_json::to_string(&entry.direct).expect("addresses serialize"),
         listed: serde_json::to_string(&entry.listed).expect("addresses serialize"),
         push_key: entry.push_key.clone(),
+        paired_at_ms: entry.paired_at_ms,
+        last_seen_ms: entry.last_seen_ms,
+        introduced_by: entry.introduced_by.map(|host| host.0.to_vec()),
+        seen: entry.seen,
     }
 }
 
@@ -110,6 +114,10 @@ fn entry_from_row(row: &TrustedHost) -> Result<(Uuid, TrustEntry), String> {
         platform: wire::Platform::try_from(row.platform).unwrap_or_default(),
         listed: cached_addresses(host, "listed", &row.listed),
         push_key: row.push_key.clone(),
+        paired_at_ms: row.paired_at_ms,
+        last_seen_ms: row.last_seen_ms,
+        introduced_by: row.introduced_by.as_deref().and_then(HostId::from_slice),
+        seen: row.seen,
     };
     Ok((host, entry))
 }
@@ -123,22 +131,25 @@ pub enum TrustChanged {
     Removed(TrustEntry),
     /// A remembered fact or address.
     Remembered,
-    /// A pairing's commit undone.
-    Restored,
     /// Nothing needed writing.
     Unchanged,
 }
 
 /// Who waits for a change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) enum Waiter {
     Call(CallId),
     Pairing(PairingId),
-    /// An SSH pairing's call, for `host`, this host the side it was.
+    /// An SSH pairing's call, for `host`.
     Ssh {
         call: CallId,
         host: HostId,
-        role: crate::pairing::Role,
+        over: crate::pairing::OverSsh,
+    },
+    /// A paired host's call, which introduced `host`.
+    Introduced {
+        call: CallId,
+        host: HostId,
     },
 }
 
@@ -236,13 +247,18 @@ impl Daemon {
     }
 
     fn start_trust_change(&mut self, queued: Queued, out: &mut Vec<Output>) {
+        if let TrustChange::Linked { host, at_ms } = queued.change {
+            return self.linked_at(host, at_ms);
+        }
         let mut staged = self.trust.store.clone();
         let changed = match &queued.change {
             TrustChange::Pair {
                 host,
                 pubkey,
                 name,
+                platform,
                 reachability,
+                introduced_by,
             } => {
                 let paired = staged.upsert_paired_peer(
                     *host,
@@ -250,6 +266,9 @@ impl Daemon {
                     name.clone(),
                     reachability.clone(),
                 );
+                staged.paired_at(*host, self.timers.now_ms as i64);
+                staged.remember_platform(*host, *platform);
+                staged.introduced(*host, *introduced_by);
                 // A host the relay claimed before this profile trusted it,
                 // as one on the account is from sign-in, is not claimed
                 // again when the pairing lands: the relay reaching it is
@@ -260,10 +279,20 @@ impl Daemon {
                 }
                 paired.map(TrustChanged::Paired)
             }
-            TrustChange::Remove { host } => staged
+            TrustChange::Remove { host, .. } => staged
                 .remove(*host)
                 .map(TrustChanged::Removed)
                 .ok_or(TrustError::NotTrusted(*host)),
+            TrustChange::Forget {
+                host,
+                by,
+                unpaired_at_ms,
+            } => Ok(match staged.forgets(*host, *by, *unpaired_at_ms) {
+                true => staged
+                    .remove(*host)
+                    .map_or(TrustChanged::Unchanged, TrustChanged::Removed),
+                false => TrustChanged::Unchanged,
+            }),
             TrustChange::DirectAddrs { host, addrs } => {
                 Ok(if staged.replace_direct_addrs(*host, addrs.clone()) {
                     TrustChanged::Remembered
@@ -303,10 +332,12 @@ impl Daemon {
             } else {
                 TrustChanged::Unchanged
             }),
-            TrustChange::Restore { host, entry } => {
-                staged.restore(*host, entry.clone());
-                Ok(TrustChanged::Restored)
-            }
+            TrustChange::Looked { host } => Ok(if staged.look(*host) {
+                TrustChanged::Remembered
+            } else {
+                TrustChanged::Unchanged
+            }),
+            TrustChange::Linked { .. } => unreachable!("kept apart, above"),
         };
         let changed = match changed {
             Ok(TrustChanged::Unchanged) => {
@@ -349,6 +380,16 @@ impl Daemon {
         if let TrustChanged::Paired(_) | TrustChanged::Removed(_) = &changed {
             self.trust_committed(id, out);
         }
+        if let TrustChanged::Removed(entry) = &changed {
+            let others_too = matches!(
+                queued.change,
+                TrustChange::Remove {
+                    others_too: true,
+                    ..
+                }
+            );
+            self.unpaired(id, entry.platform, others_too);
+        }
         // Unpairing is a rare security-sensitive revocation: kick off an
         // immediate off-thread WAL checkpoint (or queue an immediate follow-up
         // if one is already landing) so a sudden power cut cannot resurrect a
@@ -374,6 +415,20 @@ impl Daemon {
         self.trusted_if_moved(self.trust.store.paired_hosts(), out);
     }
 
+    /// A link of a paired host's own came up, or its last went down.
+    /// Written apart from the other facts of it: each of those publishes
+    /// every paired host to the handshakes and looks at its paths again,
+    /// and this moves each time a phone is put away.
+    fn linked_at(&mut self, host: Uuid, at_ms: i64) {
+        if !self.trust.store.saw(host, at_ms) {
+            return;
+        }
+        if let Err(error) = self.store.set_last_seen(host.as_bytes(), at_ms) {
+            tracing::warn!(%error, %host, "cannot keep when a host was last seen");
+        }
+        self.touched.host_set = true;
+    }
+
     fn trust_change_ended(
         &mut self,
         waiter: Option<Waiter>,
@@ -395,10 +450,13 @@ impl Daemon {
             },
             Some(Waiter::Pairing(session)) => {
                 self.pairing_committed(session, result, out);
-                self.publish_status(out);
+                self.publish_pairing(out);
             }
-            Some(Waiter::Ssh { call, host, role }) => {
-                self.ssh_committed(call, host, role, result, out)
+            Some(Waiter::Ssh { call, host, over }) => {
+                self.ssh_committed(call, host, &over, result, out)
+            }
+            Some(Waiter::Introduced { call, host }) => {
+                self.introduction_committed(call, host, result, out)
             }
         }
     }

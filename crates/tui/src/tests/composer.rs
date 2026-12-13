@@ -412,16 +412,7 @@ fn a_host_out_of_reach_while_this_machine_is_signed_out_names_this_machines_sign
         "{screen}"
     );
 
-    let screen: Vec<String> = crate::hosts::modal_rows(&fleet, b"laptop", theme())
-        .iter()
-        .map(|line| {
-            line.spans
-                .iter()
-                .map(|span| span.content.as_ref())
-                .collect()
-        })
-        .collect();
-    let screen = screen.join("\n");
+    let screen = devices_window(&fleet, b"laptop");
     assert!(
         screen.contains("offline · this device is signed out"),
         "{screen}"
@@ -478,16 +469,7 @@ fn a_host_away_on_the_free_plan_names_the_plan() {
         "{screen}"
     );
 
-    let rows: Vec<String> = crate::hosts::modal_rows(&fleet, b"laptop", theme())
-        .iter()
-        .map(|line| {
-            line.spans
-                .iter()
-                .map(|span| span.content.as_ref())
-                .collect()
-        })
-        .collect();
-    let rows = rows.join("\n");
+    let rows = devices_window(&fleet, b"laptop");
     assert!(
         rows.contains("away · relayed connections need Pro"),
         "{rows}"
@@ -532,24 +514,13 @@ fn a_host_that_revoked_trust_says_so_instead_of_not_signed_in() {
                 ..Default::default()
             })),
             current: false,
+            ..Default::default()
         }));
     }
     inventory(&mut fleet, desk);
 
-    let screen: Vec<String> = crate::hosts::modal_rows(&fleet, b"laptop", theme())
-        .iter()
-        .map(|line| {
-            line.spans
-                .iter()
-                .map(|span| span.content.as_ref())
-                .collect()
-        })
-        .collect();
-    let screen = screen.join("\n");
-    assert!(
-        screen.contains("offline · unpaired this device"),
-        "{screen}"
-    );
+    let screen = devices_window(&fleet, b"laptop");
+    assert!(screen.contains("unpaired this device"), "{screen}");
     assert!(!screen.contains("not signed in"), "{screen}");
 
     let mut state = chat(replies(1, 5));
@@ -571,10 +542,7 @@ fn a_host_that_revoked_trust_says_so_instead_of_not_signed_in() {
         ..Default::default()
     });
     let screen = fleet_screen(&mut fleet_view, &fleet);
-    assert!(
-        screen.contains("desk unpaired this device · amux pair desk"),
-        "{screen}"
-    );
+    assert!(screen.contains("desk unpaired this device · h"), "{screen}");
     assert!(!screen.contains("away"), "{screen}");
 }
 
@@ -645,75 +613,472 @@ pub(super) fn host(id: &[u8], name: &str, reads: Reads) -> wire::inventory_event
     })
 }
 
-/// A host nobody paired that the named neighbors announce, each with
-/// whether this machine admitted it as the cloud relay.
-fn announced(id: &[u8], name: &str, by: &[(&str, bool)]) -> wire::inventory_event::Of {
-    let by = by
-        .iter()
-        .map(|(name, relay)| wire::Host {
-            host_id: name.as_bytes().to_vec(),
-            name: (*name).to_owned(),
-            capabilities: Some(wire::HostCapabilities {
-                cloud_relay: *relay,
-            }),
-            ..wire::Host::default()
-        })
-        .collect();
-    wire::inventory_event::Of::Host(wire::HostEntry {
-        standing: Some(wire::host_entry::Standing::Candidate(wire::Candidate {
-            announced_by: by,
-            ..wire::Candidate::default()
-        })),
-        ..wire::HostEntry::candidate_host(id, name, Vec::new())
-    })
+/// The devices window as `local` reads it.
+fn devices_window(fleet: &FleetState, local: &[u8]) -> String {
+    window(&crate::devices::Devices::default(), fleet, local)
 }
 
-#[test]
-fn the_hosts_overlay_draws_trusted_hosts_and_candidates() {
-    let mut fleet = FleetState::new();
-    inventory(&mut fleet, host(b"a", "studio", Reads::Online));
-    inventory(&mut fleet, host(b"b", "laptop", Reads::Offline));
-    inventory(&mut fleet, host(b"c", "den mac", Reads::Candidate));
-    inventory(&mut fleet, announced(b"d", "nova", &[("s1.amux.sh", true)]));
-    inventory(
-        &mut fleet,
-        announced(b"e", "nas", &[("studio", false), ("s1.amux.sh", true)]),
-    );
-    let lines = crate::hosts::modal_rows(&fleet, b"a", theme());
-    let screen: Vec<String> = lines
+fn window(devices: &crate::devices::Devices, fleet: &FleetState, local: &[u8]) -> String {
+    devices
+        .draw(fleet, local, &Default::default(), theme())
         .iter()
         .map(|line| {
             line.spans
                 .iter()
                 .map(|span| span.content.as_ref())
-                .collect()
+                .collect::<String>()
         })
-        .collect();
-    let screen = screen.join("\n");
-    let row = |name: &str| {
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn candidate(
+    id: &[u8],
+    name: &str,
+    change: impl FnOnce(&mut wire::Candidate),
+) -> wire::inventory_event::Of {
+    let mut entry = wire::HostEntry::candidate_host(id, name, Vec::new());
+    if let Some(wire::host_entry::Standing::Candidate(candidate)) = &mut entry.standing {
+        change(candidate);
+    }
+    wire::inventory_event::Of::Host(entry)
+}
+
+/// The window lists the paired devices, the ones ready to pair and, folded
+/// into one row, the ignored; keys act on the one under the highlight, which
+/// starts on the first there is to pair.
+#[test]
+fn the_devices_window_lists_every_device_and_acts_on_one() {
+    use crate::devices::{Devices, DevicesAct};
+    let mut fleet = FleetState::new();
+    inventory(&mut fleet, host(b"a", "studio", Reads::Online));
+    inventory(&mut fleet, host(b"b", "laptop", Reads::Offline));
+    inventory(&mut fleet, host(b"c", "den mac", Reads::Candidate));
+    inventory(
+        &mut fleet,
+        candidate(b"d", "nova", |nova| nova.needs_pro = true),
+    );
+    inventory(
+        &mut fleet,
+        candidate(b"e", "work", |work| work.ignored = true),
+    );
+    let mut devices = Devices::default();
+    let screen = window(&devices, &fleet, b"a");
+    let row = |screen: &str, name: &str| {
         screen
             .lines()
-            .find(|line| line.trim_start().starts_with(name))
+            .find(|line| line.trim_start_matches(['›', ' ']).starts_with(name))
             .unwrap_or_else(|| panic!("{name}\n{screen}"))
             .to_owned()
     };
-    assert!(row("laptop").ends_with("offline"), "{screen}");
-    assert!(row("studio").ends_with("this device"), "{screen}");
+    assert!(row(&screen, "studio").ends_with("this device"), "{screen}");
+    assert!(row(&screen, "laptop").ends_with("offline"), "{screen}");
+    assert!(row(&screen, "den mac").starts_with("› "), "{screen}");
+    assert!(row(&screen, "den mac").ends_with("nearby"), "{screen}");
+    assert!(row(&screen, "nova").ends_with("needs Pro"), "{screen}");
     assert!(
-        row("den mac").ends_with("found nearby · amux pair 'den mac'"),
+        screen.contains("enter pair   i ignore   a add another   esc close"),
+        "{screen}"
+    );
+    assert!(screen.contains("1 ignored"), "{screen}");
+    assert!(!screen.contains("work"), "{screen}");
+    let at = |words: &str| screen.find(words).unwrap();
+    assert!(at("laptop") < at("Ready to pair") && at("Ready to pair") < at("den mac"));
+
+    let mut press = |code| devices.key(&fleet, b"a", &Default::default(), key(code));
+    assert_eq!(
+        press(KeyCode::Enter),
+        Some(DevicesAct::Pair {
+            host: b"c".to_vec(),
+            name: "den mac".into()
+        })
+    );
+    assert_eq!(press(KeyCode::Char('a')), Some(DevicesAct::AddAnother));
+    assert_eq!(
+        press(KeyCode::Char('i')),
+        Some(DevicesAct::Ignore {
+            host: b"c".to_vec(),
+            ignored: true
+        })
+    );
+    // Unfolded, an ignored device is restored by the same key.
+    for code in [KeyCode::Down, KeyCode::Down, KeyCode::Enter, KeyCode::Down] {
+        assert_eq!(press(code), None);
+    }
+    assert_eq!(
+        press(KeyCode::Char('i')),
+        Some(DevicesAct::Ignore {
+            host: b"e".to_vec(),
+            ignored: false
+        })
+    );
+    // Unpairing asks first.
+    for _ in 0..4 {
+        press(KeyCode::Up);
+    }
+    assert_eq!(press(KeyCode::Char('x')), None);
+    let asking = window(&devices, &fleet, b"a");
+    assert!(
+        asking.contains("Unpair laptop? It can no longer reach this device."),
+        "{asking}"
+    );
+    assert_eq!(
+        devices.key(&fleet, b"a", &Default::default(), key(KeyCode::Enter)),
+        Some(DevicesAct::Unpair {
+            host: b"b".to_vec(),
+            will: None,
+        })
+    );
+}
+
+/// The person's other devices may unpair one too: those that can be paired
+/// with it, unless the tick is turned off.
+#[test]
+fn unpairing_can_have_the_others_unpair_it_too() {
+    use crate::devices::{Devices, DevicesAct};
+    let mut fleet = FleetState::new();
+    inventory(&mut fleet, host(b"a", "studio", Reads::Online));
+    for (id, name, platform) in [
+        (b"b", "iPhone", wire::Platform::Ios),
+        (b"c", "old phone", wire::Platform::Android),
+        (b"d", "winvm", wire::Platform::Windows),
+        (b"e", "laptop", wire::Platform::Macos),
+    ] {
+        let mut host = host(id, name, Reads::Online);
+        if let wire::inventory_event::Of::Host(entry) = &mut host {
+            entry.host.as_mut().unwrap().platform = platform as i32;
+        }
+        inventory(&mut fleet, host);
+    }
+    let mut devices = Devices::default();
+    let press =
+        |devices: &mut Devices, code| devices.key(&fleet, b"a", &Default::default(), key(code));
+    press(&mut devices, KeyCode::Char('x'));
+    let asking = window(&devices, &fleet, b"a");
+    assert!(
+        asking.contains("[x] Unpair it from laptop and winvm too"),
+        "{asking}"
+    );
+    assert_eq!(
+        press(&mut devices, KeyCode::Enter),
+        Some(DevicesAct::Unpair {
+            host: b"b".to_vec(),
+            will: Some("laptop and winvm will unpair it too when they’re next on.".into()),
+        })
+    );
+    press(&mut devices, KeyCode::Char('x'));
+    press(&mut devices, KeyCode::Char(' '));
+    let asking = window(&devices, &fleet, b"a");
+    assert!(asking.contains("[ ] Unpair it from"), "{asking}");
+    assert_eq!(
+        press(&mut devices, KeyCode::Enter),
+        Some(DevicesAct::Unpair {
+            host: b"b".to_vec(),
+            will: None,
+        })
+    );
+}
+
+/// A device nobody has looked at yet shows on home's top line and is marked
+/// in the window.
+#[test]
+fn a_new_device_shows_on_home_until_the_window_is_looked_at() {
+    let mut fleet = FleetState::new();
+    inventory(&mut fleet, host(b"a", "studio", Reads::Online));
+    let mut den = host(b"c", "den mac", Reads::Candidate);
+    if let wire::inventory_event::Of::Host(entry) = &mut den {
+        entry.fresh = true;
+    }
+    inventory(&mut fleet, den);
+    let mut home = crate::home::Home::new(crate::home::Place {
+        local_host: b"a".to_vec(),
+        ..Default::default()
+    });
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("• new device · h"), "{screen}");
+    assert_eq!(
+        home.key(&fleet, key(KeyCode::Char('h'))),
+        vec![crate::home::FleetEffect::AddOverSsh(
+            crate::add_machine::AddAct::Look
+        )]
+    );
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("den mac •"), "{screen}");
+    assert_eq!(
+        home.key(&fleet, key(KeyCode::Esc)),
+        vec![crate::home::FleetEffect::DevicesSeen]
+    );
+}
+
+/// A machine SSH reaches is added from the devices window: what to call it
+/// and give it, what ssh asks, and each step as it is done.
+#[test]
+fn a_machine_is_added_over_ssh_from_the_devices_window() {
+    use wire::add_over_ssh_response::News;
+
+    use crate::add_machine::{AddAct, SshMachines};
+    use crate::home::FleetEffect;
+    let mut fleet = FleetState::new();
+    inventory(&mut fleet, host(b"a", "studio", Reads::Online));
+    inventory(&mut fleet, host(b"c", "den mac", Reads::Candidate));
+    let mut home = crate::home::Home::new(crate::home::Place {
+        local_host: b"a".to_vec(),
+        ..Default::default()
+    });
+    let machine = |name: &str, platform: wire::Platform, on_tailnet| wire::SshMachine {
+        target: name.into(),
+        name: name.into(),
+        user: "ada".into(),
+        platform: platform as i32,
+        on_tailnet,
+        in_config: !on_tailnet,
+    };
+    home.ssh = SshMachines {
+        machines: vec![
+            machine("den mac", wire::Platform::Macos, true),
+            machine("nova", wire::Platform::Linux, true),
+            machine("nova-test", wire::Platform::Unspecified, false),
+            machine("winvm", wire::Platform::Windows, true),
+        ],
+        others: vec!["iPhone".into()],
+        account: Some("ada@example.com".into()),
+    };
+    let added = |act| vec![FleetEffect::AddOverSsh(act)];
+    home.key(&fleet, key(KeyCode::Char('h')));
+    home.key(&fleet, key(KeyCode::Down));
+    let screen = fleet_screen(&mut home, &fleet);
+    assert_eq!(screen.matches("den mac").count(), 1, "{screen}");
+    for words in [
+        "Add over SSH",
+        "› nova ",
+        "linux · tailscale",
+        "ssh config",
+        "windows · install amux there",
+        "enter add",
+    ] {
+        assert!(screen.contains(words), "{words}\n{screen}");
+    }
+    home.key(&fleet, key(KeyCode::Enter));
+    let screen = fleet_screen(&mut home, &fleet);
+    for words in [
+        "ada@nova",
+        "[x] Sign it in to your account, ada@example.com",
+        "[x] Also pair it with iPhone",
+        "[x] Start amux when it restarts",
+    ] {
+        assert!(screen.contains(words), "{words}\n{screen}");
+    }
+    // The last tick is turned off and the name is added to.
+    for code in [
+        "-2".chars().map(KeyCode::Char).collect(),
+        vec![KeyCode::Down; 3],
+    ]
+    .concat()
+    {
+        home.key(&fleet, key(code));
+    }
+    home.key(&fleet, key(KeyCode::Char(' ')));
+    let started = home.key(&fleet, key(KeyCode::Enter));
+    let Some(FleetEffect::AddOverSsh(AddAct::Start(asked))) = started.first() else {
+        panic!("{started:?}");
+    };
+    assert_eq!((&*asked.target, &*asked.name), ("nova", "nova-2"));
+    assert!(asked.sign_in && asked.introduce && !asked.start_at_boot);
+    // What ssh asks is answered without being shown.
+    home.add_news(News::Question(wire::SshQuestion {
+        text: "ada@nova's password:".into(),
+        secret: true,
+    }));
+    for c in "pw".chars() {
+        home.key(&fleet, key(KeyCode::Char(c)));
+    }
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("ada@nova's password:"), "{screen}");
+    assert!(screen.contains("› ••"), "{screen}");
+    assert_eq!(
+        home.key(&fleet, key(KeyCode::Enter)),
+        added(AddAct::Reply("pw".into()))
+    );
+    home.add_news(News::Failed(wire::AddFailed {
+        stage: wire::AddStage::Install as i32,
+        reason: wire::AddFailure::Unspecified as i32,
+        message: "no space left on device".into(),
+    }));
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("✓ Connected over SSH as ada"), "{screen}");
+    assert!(
+        screen.contains("Installing amux didn’t work: no space left on device."),
+        "{screen}"
+    );
+    // Tried again, as it was asked for the first time.
+    assert_eq!(home.key(&fleet, key(KeyCode::Enter)), started);
+    home.add_news(News::Added(wire::AddedMachine {
+        others: vec!["iPhone".into()],
+        ..Default::default()
+    }));
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(
+        screen.contains("✓ Signed in as ada@example.com"),
         "{screen}"
     );
     assert!(
-        row("nova").ends_with("on your account · relayed connections need Pro · amux pair nova"),
+        screen.contains("iPhone will pair with it when it’s next on."),
         "{screen}"
     );
-    assert!(
-        row("nas").ends_with("through studio · amux pair nas"),
-        "a paired host pairs it on any plan: {screen}"
+    assert_eq!(home.key(&fleet, key(KeyCode::Enter)), added(AddAct::Look));
+    // One that is not listed is typed in, from the window `a` opens.
+    home.key(&fleet, key(KeyCode::Char('a')));
+    assert_eq!(
+        home.key(&fleet, key(KeyCode::Char('s'))),
+        vec![FleetEffect::Pair(crate::pair::PairAct::Stop)]
     );
-    let studio = screen.find("studio").unwrap();
-    let candidate = screen.find("den mac").unwrap();
-    assert!(studio < candidate, "trusted hosts come first");
+    for c in "root@box".chars() {
+        home.key(&fleet, key(KeyCode::Char(c)));
+    }
+    let started = home.key(&fleet, key(KeyCode::Enter));
+    assert!(
+        matches!(&started[..], [FleetEffect::AddOverSsh(AddAct::Start(asked))] if asked.target == "root@box"),
+        "{started:?}"
+    );
+    assert_eq!(home.key(&fleet, key(KeyCode::Esc)), added(AddAct::Stop));
+}
+
+/// Pairing from the devices window: both screens show one number, only `y`
+/// agrees to it, and how it ends is said in the window.
+#[test]
+fn a_device_is_asked_to_pair_from_the_devices_window() {
+    use crate::home::FleetEffect;
+    use crate::pair::{Offer, PairAct, PairNews};
+    let mut fleet = FleetState::new();
+    inventory(&mut fleet, host(b"a", "studio", Reads::Online));
+    inventory(&mut fleet, host(b"c", "den mac", Reads::Candidate));
+    let mut home = crate::home::Home::new(crate::home::Place {
+        local_host: b"a".to_vec(),
+        ..Default::default()
+    });
+    home.key(&fleet, key(KeyCode::Char('h')));
+    let ask = vec![FleetEffect::Pair(PairAct::Ask(b"c".to_vec()))];
+    assert_eq!(home.key(&fleet, key(KeyCode::Enter)), ask);
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("Getting a number to compare"), "{screen}");
+    home.pair_news(PairNews::Compare {
+        token: b"t".to_vec(),
+        name: "den mac".into(),
+        number: Some(482_913),
+        offer: Offer::pair(Some(wire::PairOthers {
+            names: vec!["winvm".into()],
+            on: true,
+        })),
+    });
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(
+        screen.contains("Does den mac show this number?"),
+        "{screen}"
+    );
+    assert!(screen.contains("482 913"), "{screen}");
+    assert!(screen.contains("[x] Also pair it with winvm"), "{screen}");
+    assert!(screen.contains("When winvm is next on"), "{screen}");
+    assert_eq!(home.key(&fleet, key(KeyCode::Enter)), vec![]);
+    assert_eq!(
+        home.key(&fleet, key(KeyCode::Char('y'))),
+        vec![FleetEffect::Pair(PairAct::Answer {
+            profile: Vec::new(),
+            token: b"t".to_vec(),
+            answer: wire::answer_ask_request::Answer::Pair(wire::PairYes { introduce: true }),
+            will: Some("winvm will pair with it when it’s next on.".into()),
+        })]
+    );
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("Waiting for den mac"), "{screen}");
+    home.pair_news(PairNews::Ended(ui_view::PairEnd::Unanswered));
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("Nobody answered on den mac."), "{screen}");
+    assert_eq!(home.key(&fleet, key(KeyCode::Enter)), ask);
+    // Leaving withdraws the ask and goes back to the devices.
+    assert_eq!(
+        home.key(&fleet, key(KeyCode::Esc)),
+        vec![FleetEffect::Pair(PairAct::Stop)]
+    );
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("Ready to pair"), "{screen}");
+}
+
+/// A device asking to pair is the first line of home, and is answered from
+/// there; pressing Pair on that device opens the same ask.
+#[test]
+fn an_ask_waits_at_the_top_of_home() {
+    use wire::answer_ask_request::Answer;
+
+    use crate::home::FleetEffect;
+    use crate::pair::PairAct;
+    let mut fleet = FleetState::new();
+    inventory(&mut fleet, host(b"a", "studio", Reads::Online));
+    inventory(&mut fleet, host(b"c", "laptop", Reads::Candidate));
+    inventory(&mut fleet, agent_row(b"p", "planner", Phase::Working, None));
+    let mut home = crate::home::Home::new(crate::home::Place {
+        local_host: b"a".to_vec(),
+        ..Default::default()
+    });
+    let ask = wire::WaitingAsk {
+        profile_id: b"work".to_vec(),
+        token: b"t".to_vec(),
+        peer: Some(wire::PairPeer {
+            host_id: b"c".to_vec(),
+            name: "laptop".into(),
+            ..Default::default()
+        }),
+        number: 731_206,
+        ..Default::default()
+    };
+    home.asks_changed(vec![ask.clone()]);
+    let screen = fleet_screen(&mut home, &fleet);
+    let at = |words: &str| {
+        screen
+            .find(words)
+            .unwrap_or_else(|| panic!("{words}\n{screen}"))
+    };
+    assert!(at("laptop wants to pair · 731 206") < at("New Agent"));
+    home.key(&fleet, key(KeyCode::Char('g')));
+    assert_eq!(home.key(&fleet, key(KeyCode::Enter)), vec![]);
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(
+        screen.contains("It can then run agents here as you."),
+        "{screen}"
+    );
+    let no = |ignore| {
+        vec![FleetEffect::Pair(PairAct::Answer {
+            profile: b"work".to_vec(),
+            token: b"t".to_vec(),
+            answer: Answer::No(wire::PairNo { ignore }),
+            will: None,
+        })]
+    };
+    assert_eq!(home.key(&fleet, key(KeyCode::Char('i'))), no(true));
+
+    home.key(&fleet, key(KeyCode::Char('h')));
+    assert_eq!(home.key(&fleet, key(KeyCode::Enter)), vec![]);
+    // Withdrawn over there, the window says so rather than take an answer.
+    home.asks_changed(Vec::new());
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("laptop is no longer asking."), "{screen}");
+    assert_eq!(home.key(&fleet, key(KeyCode::Char('y'))), vec![]);
+    home.key(&fleet, key(KeyCode::Esc));
+
+    // Answered on the Mac app, the window waits with it and goes once the
+    // ask is over.
+    home.asks_changed(vec![ask.clone()]);
+    home.key(&fleet, key(KeyCode::Char('g')));
+    home.key(&fleet, key(KeyCode::Enter));
+    let answered = wire::WaitingAsk {
+        answered: true,
+        ..ask
+    };
+    home.asks_changed(vec![answered]);
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("Waiting for laptop"), "{screen}");
+    home.asks_changed(Vec::new());
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(!screen.contains("wants to pair"), "{screen}");
 }
 
 pub(super) fn agent_row(

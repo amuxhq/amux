@@ -71,3 +71,43 @@ To give them the whole window, click the expand button beside the tools button
 (⇧⌥⌘I), and again to bring the chat back. If the agent needs you while the
 chat is hidden, a mark appears beside its name; click it to see what it's
 asking.
+
+## Devices
+
+Click the devices button on the rail at the left to see this Mac, the devices
+you've paired and how this Mac reaches each one. Click a device for its
+details: its coding tools and whether they're signed in, when you paired it, when
+it was last connected, and its addresses. A tool that isn't signed in comes with
+the command to run there.
+
+**Ready to pair** lists devices running amux that you haven't paired yet. A dot
+on the devices button says a new one has turned up, and goes once you've
+looked. If one isn't yours, click it and then **Ignore**; it moves to
+**Ignored** at the foot of the list, where **Restore** brings it back.
+
+To pair one, click **Pair**. Both devices show the same six-digit number; check
+that it matches, click **They Match**, and confirm it on the other device too.
+Leave **Also pair it with…** ticked and your other devices pair with it too,
+as each is next on.
+
+When another device asks to pair with this Mac, its number shows at the top of
+the list, and a notification appears if amux isn't in front. Click it to see
+the question. The notification comes with the app quit, too: amux opens without
+a window to show it, and quits again if you don't click. The app asks to send
+notifications once you've paired a phone; change it later in **System
+Settings** > **Notifications**.
+
+To pair a phone, click **+**, then **Show QR Code**, and scan it with the
+phone. See
+[Connect your phone](../get-started/connect-your-phone.md) and
+[Add another device](../get-started/add-another-computer.md).
+
+To add a server or another machine you reach with SSH, click **+**, then
+**Add…** beside it under **Add over SSH**. amux installs itself there, pairs,
+and signs the machine in. See
+[Over SSH](../get-started/add-another-computer.md#over-ssh).
+
+To unpair a device, click **Unpair** at the end of its page. It can no longer
+reach this Mac, and this Mac can no longer reach it, until you pair them again.
+For a lost phone, leave **Unpair it from … too** ticked so your other devices
+forget it as well.

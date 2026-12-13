@@ -17,8 +17,9 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::experiments::SUSPENSION_1_RUNS;
 use crate::{
-    AgentKey, AgentRow, Delivery, Item, Notification, RecentDirectories, Snapshot, StoreError,
-    TrustedHost, Turn, decode_attachments, decode_keys, encode_attachments, encode_keys,
+    AgentKey, AgentRow, Delivery, Introduction, Item, KnownDevice, Notification, RecentDirectories,
+    Snapshot, StoreError, TrustedHost, Turn, decode_attachments, decode_keys, encode_attachments,
+    encode_keys,
 };
 
 macro_rules! agent_columns {
@@ -1520,7 +1521,8 @@ impl Rows<'_> {
     pub(crate) fn trusted_hosts(&self) -> Result<Vec<TrustedHost>, StoreError> {
         let mut read = self.conn.prepare_cached(
             "SELECT host_id, pubkey, name, on_account, signed_in, platform, ssh, direct, listed, \
-             push_key FROM trusted_hosts ORDER BY host_id",
+             push_key, paired_at_ms, last_seen_ms, introduced_by, seen \
+             FROM trusted_hosts ORDER BY host_id",
         )?;
         let hosts = read
             .query_map([], |row| {
@@ -1535,6 +1537,10 @@ impl Rows<'_> {
                     direct: row.get(7)?,
                     listed: row.get(8)?,
                     push_key: row.get(9)?,
+                    paired_at_ms: row.get(10)?,
+                    last_seen_ms: row.get(11)?,
+                    introduced_by: row.get(12)?,
+                    seen: row.get(13)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -1545,12 +1551,15 @@ impl Rows<'_> {
         self.conn
             .prepare_cached(
                 "INSERT INTO trusted_hosts (host_id, pubkey, name, on_account, \
-                 signed_in, platform, ssh, direct, listed, push_key) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
+                 signed_in, platform, ssh, direct, listed, push_key, paired_at_ms, last_seen_ms, \
+                 introduced_by, seen) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
                  ON CONFLICT (host_id) DO UPDATE SET pubkey = excluded.pubkey, \
                  name = excluded.name, on_account = excluded.on_account, signed_in = excluded.signed_in, \
                  platform = excluded.platform, ssh = excluded.ssh, direct = excluded.direct, \
-                 listed = excluded.listed, push_key = excluded.push_key",
+                 listed = excluded.listed, push_key = excluded.push_key, \
+                 paired_at_ms = excluded.paired_at_ms, last_seen_ms = excluded.last_seen_ms, \
+                 introduced_by = excluded.introduced_by, seen = excluded.seen",
             )?
             .execute(params![
                 host.host_id,
@@ -1563,11 +1572,111 @@ impl Rows<'_> {
                 host.direct,
                 host.listed,
                 host.push_key,
+                host.paired_at_ms,
+                host.last_seen_ms,
+                host.introduced_by,
+                host.seen,
+            ])?;
+        self.remove_known_device(&host.host_id)
+    }
+
+    pub(crate) fn set_last_seen(&self, host: &[u8], at_ms: i64) -> Result<(), StoreError> {
+        self.conn
+            .prepare_cached("UPDATE trusted_hosts SET last_seen_ms = ?2 WHERE host_id = ?1")?
+            .execute(params![host, at_ms])?;
+        Ok(())
+    }
+
+    pub(crate) fn introductions(&self) -> Result<Vec<Introduction>, StoreError> {
+        let mut read = self.conn.prepare_cached(
+            "SELECT told, about, forget, stored, unpaired_at_ms FROM introductions \
+             ORDER BY told, about",
+        )?;
+        let rows = read
+            .query_map([], |row| {
+                Ok(Introduction {
+                    told: row.get(0)?,
+                    about: row.get(1)?,
+                    forget: row.get(2)?,
+                    stored: row.get(3)?,
+                    unpaired_at_ms: row.get(4)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    pub(crate) fn put_introduction(&self, row: &Introduction) -> Result<(), StoreError> {
+        self.conn
+            .prepare_cached(
+                "INSERT OR REPLACE INTO introductions \
+                 (told, about, forget, stored, unpaired_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?
+            .execute(params![
+                row.told,
+                row.about,
+                row.forget,
+                row.stored,
+                row.unpaired_at_ms
             ])?;
         Ok(())
     }
 
+    pub(crate) fn remove_introduction(&self, told: &[u8], about: &[u8]) -> Result<(), StoreError> {
+        self.conn
+            .prepare_cached("DELETE FROM introductions WHERE told = ?1 AND about = ?2")?
+            .execute(params![told, about])?;
+        Ok(())
+    }
+
+    pub(crate) fn known_devices(&self) -> Result<Vec<KnownDevice>, StoreError> {
+        let mut read = self.conn.prepare_cached(
+            "SELECT host_id, name, platform, ignored FROM known_devices ORDER BY host_id",
+        )?;
+        let known = read
+            .query_map([], |row| {
+                Ok(KnownDevice {
+                    host_id: row.get(0)?,
+                    name: row.get(1)?,
+                    platform: row.get(2)?,
+                    ignored: row.get(3)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(known)
+    }
+
+    pub(crate) fn put_known_device(&self, device: &KnownDevice) -> Result<(), StoreError> {
+        self.conn
+            .prepare_cached(
+                "INSERT INTO known_devices (host_id, name, platform, ignored) \
+                 VALUES (?1, ?2, ?3, ?4) \
+                 ON CONFLICT (host_id) DO UPDATE SET name = excluded.name, \
+                 platform = excluded.platform, ignored = excluded.ignored",
+            )?
+            .execute(params![
+                device.host_id,
+                device.name,
+                device.platform,
+                device.ignored,
+            ])?;
+        Ok(())
+    }
+
+    pub(crate) fn remove_known_device(&self, host: &[u8]) -> Result<(), StoreError> {
+        self.conn
+            .prepare_cached("DELETE FROM known_devices WHERE host_id = ?1")?
+            .execute(params![host])?;
+        Ok(())
+    }
+
     pub(crate) fn remove_trusted_host(&self, host: &[u8]) -> Result<(), StoreError> {
+        self.conn
+            .prepare_cached(
+                "INSERT INTO known_devices (host_id, name, platform, ignored) \
+                 SELECT host_id, name, platform, 0 FROM trusted_hosts WHERE host_id = ?1",
+            )?
+            .execute(params![host])?;
         self.conn
             .prepare_cached("DELETE FROM trusted_hosts WHERE host_id = ?1")?
             .execute(params![host])?;

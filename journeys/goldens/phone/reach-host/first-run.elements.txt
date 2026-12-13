@@ -4,21 +4,14 @@ home.empty.firstRun |  | Pair your first device | 16,204,249,34
 home.empty.explain |  |  | 16,246,351,39
 home.localNetwork.primer |  |  | 16,309,357,39
 home.localNetwork.look | Look for Devices |  | 16,358,161,44
-home.empty.howToPair |  |  | 16,426,370,157
-home.empty.sendLink | Send Link |  | 52,481,108,44
-home.empty.signIn | Sign In |  | 185,594,50,46
+home.empty.signIn | Sign In |  | 185,413,50,46
 home.accounts | Switch account |  | 25,66,26,36
  | Pair your first device |  | 16,204,249,34
  | amux runs agents on your devices. Pair one and its agents appear here. |  | 16,246,351,39
  | amux looks for your devices on this network, so iOS asks for local network access next. |  | 16,309,357,39
  | Look for Devices |  | 16,358,161,44
- | 1 |  | 25,430,6,17
- | Get amux on the device your agents will run on. |  | 52,427,297,42
- | Send Link |  | 52,481,108,44
- | 2 |  | 24,544,9,17
- | Open amux there, and this phone offers to pair. |  | 52,542,292,42
- | Have an amux account? |  | 16,607,165,20
- | Sign In |  | 185,594,50,46
+ | Have an amux account? |  | 16,426,165,20
+ | Sign In |  | 185,413,50,46
  | Agents |  | 16,126,118,44
  | Switch account |  | 25,66,26,36
  | Agents |  | 111,795,94,54

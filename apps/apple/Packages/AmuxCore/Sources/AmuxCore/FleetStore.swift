@@ -60,9 +60,9 @@ public final class FleetStore {
     public func show(_ view: FleetView, hosts views: [HostView]) {
         loaded = true
         hosts = Dictionary(
-            views.filter(\.trusted).compactMap { view in view.id.map { ($0, view) } },
+            views.filter { !$0.unpaired }.compactMap { view in view.id.map { ($0, view) } },
             uniquingKeysWith: { _, last in last })
-        machines = views.filter { $0.trusted && !$0.local }
+        machines = views.filter { $0.place == .paired }
         sections = view.sections
         rows = sections.flatMap(\.rows)
         needYou = Int(view.needYou)
@@ -162,7 +162,7 @@ public final class FleetStore {
 
     /// A host the relay would reach if this account paid for it.
     public var awayHost: String? {
-        machines.first { $0.group == .away }?.name
+        machines.first { $0.line == .away }?.name
     }
 
     private func holdAway() {

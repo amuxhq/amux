@@ -55,6 +55,12 @@ message HostEntry {
   // Claude Code and Codex ran in lately outside amux. Each path once, at
   // most a few dozen. Clients search it themselves.
   repeated Folder folders = 7;
+  // New on this machine's device list and not looked at yet: a host to pair
+  // with nearby or on the account, or one a paired host introduced. The
+  // daemon decides, so every client draws the same dot; DevicesSeen clears
+  // it. In an office, where more than three unpaired hosts are nearby, only
+  // those on the account are new.
+  bool fresh = 8;
   // What experiments say about the host, each entry keyed by an
   // experiment's version and holding an encoded amux.experimental message.
   // A build reads only the entries of the versions it implements and
@@ -123,6 +129,14 @@ message Trusted {
   // they were remembered. Cleared when the host is lost; a client that
   // reads every trusted host current has reconciled with its fleet.
   bool current = 5;
+  // When it was paired, on this machine's clock; 0 when nobody kept it.
+  int64 paired_at_ms = 6;
+  // When a link of its own was last up, on this machine's clock. Absent
+  // until the first since it was paired: the two have never connected. 0
+  // when nobody kept the time.
+  optional int64 last_seen_ms = 7;
+  // The paired host that introduced it, by name; empty for one paired here.
+  string introduced_by = 8;
 }
 
 message Here {}
@@ -153,9 +167,12 @@ message Candidate {
   // link, not from what the neighbor said: the cloud relay forwards only for
   // a paid account, and a paired host forwards on any plan.
   repeated Host announced_by = 2;
-  // The host's discovery advertisement says a pairing window is open on it,
-  // so a PIN or QR secret can succeed now.
-  bool pairing_open = 3;
+  // The person ignores it: listed apart, whether or not it is around, and
+  // never new.
+  bool ignored = 3;
+  // Only the cloud relay reaches it and this machine's account does not pay
+  // for what the relay would carry, so pairing with it needs Pro.
+  bool needs_pro = 4;
 }
 
 // One agent program a host runs. Kind-neutral, so in the inventory and

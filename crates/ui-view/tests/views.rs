@@ -1203,6 +1203,7 @@ fn host_entry(host: &str, signed_in: Option<bool>) -> FleetMsg {
                     wire::RouteKind::Unspecified,
                 ))),
                 current: false,
+                ..Default::default()
             })),
             ..Default::default()
         })),
@@ -1214,6 +1215,7 @@ fn reads(entry: &mut wire::HostEntry, reach: wire::trusted::Reach) {
     entry.standing = Some(wire::host_entry::Standing::Trusted(wire::Trusted {
         reach: Some(reach),
         current: false,
+        ..Default::default()
     }));
 }
 
@@ -4230,17 +4232,60 @@ fn known_host(entry: wire::HostEntry) -> FleetMsg {
     }))
 }
 
-/// Every device list groups a host by how it is reached, in the words the
-/// docs give routes, and lists this machine first, then the trusted hosts
-/// nearest first, then those nobody paired, by name within each.
+/// Each device's name, place and line, in the list's order.
+fn device_list(
+    fleet: &FleetState,
+    dialling: &HashSet<Vec<u8>>,
+) -> Vec<(String, DevicePlace, DeviceLine)> {
+    devices(fleet, b"phone", dialling)
+        .into_iter()
+        .map(|device| (device.entry.name().to_owned(), device.place, device.line))
+        .collect()
+}
+
+fn offline(change: impl FnOnce(&mut wire::Offline)) -> wire::trusted::Reach {
+    let mut offline = wire::Offline::default();
+    change(&mut offline);
+    wire::trusted::Reach::Offline(offline)
+}
+
+fn candidate(id: &str, change: impl FnOnce(&mut wire::Candidate)) -> wire::HostEntry {
+    let mut entry = wire::HostEntry::candidate_host(id, id, vec![]);
+    let Some(wire::host_entry::Standing::Candidate(candidate)) = &mut entry.standing else {
+        unreachable!()
+    };
+    change(candidate);
+    entry
+}
+
+/// The list has this machine first, then the paired devices nearest first,
+/// then the ones ready to pair, then the ignored, by name within each; and
+/// each says in one line how it stands with this machine.
 #[test]
-fn devices_are_grouped_by_route_and_listed_nearest_first() {
+fn the_device_list_places_and_words_every_device_once() {
     use wire::trusted::Reach as Trusted;
     let online = |route: wire::RouteKind| Trusted::Online(wire::Online::via(route));
+    let relay = wire::Host {
+        host_id: b"relay".to_vec(),
+        capabilities: Some(wire::HostCapabilities { cloud_relay: true }),
+        ..Default::default()
+    };
+    let studio = wire::Host {
+        host_id: b"studio".to_vec(),
+        name: "Studio".into(),
+        ..Default::default()
+    };
+    let mut introduced = wire::HostEntry::trusted_host("nova", "nova", offline(|_| {}));
+    if let Some(wire::host_entry::Standing::Trusted(trusted)) = &mut introduced.standing {
+        trusted.last_seen_ms = None;
+    }
+    let nearby = vec!["192.168.1.9:4000".to_owned()];
     let mut fleet = FleetState::new();
     for entry in [
         wire::HostEntry::trusted_host("phone", "Phone", Trusted::Here(wire::Here {})),
-        wire::HostEntry::trusted_host("zed", "zed", Trusted::Offline(wire::Offline::default())),
+        wire::HostEntry::trusted_host("zed", "zed", offline(|_| {})),
+        wire::HostEntry::trusted_host("gone", "gone", offline(|offline| offline.revoked = true)),
+        introduced,
         wire::HostEntry::trusted_host("cabin", "cabin", Trusted::Away(wire::Away {})),
         wire::HostEntry::trusted_host("studio", "Studio", online(wire::RouteKind::Relay)),
         wire::HostEntry::trusted_host("box", "box", online(wire::RouteKind::Ssh)),
@@ -4248,35 +4293,55 @@ fn devices_are_grouped_by_route_and_listed_nearest_first() {
         wire::HostEntry::trusted_host("desk", "desk", online(wire::RouteKind::Local)),
         wire::HostEntry::trusted_host("attic", "Attic", online(wire::RouteKind::Local)),
         wire::HostEntry::trusted_host("new", "new", online(wire::RouteKind::Unspecified)),
-        wire::HostEntry::candidate_host("far", "far", vec![]),
-        wire::HostEntry::candidate_host("den", "den", vec!["192.168.1.9:4000".into()]),
+        // On this network too: the account is what tells it from a
+        // stranger's machine of the same name.
+        candidate("mine", |candidate| {
+            candidate.addrs = nearby.clone();
+            candidate.announced_by = vec![studio.clone(), relay.clone()];
+        }),
+        candidate("den", |candidate| candidate.addrs = nearby.clone()),
+        candidate("nas", |candidate| candidate.announced_by = vec![studio]),
+        candidate("far", |candidate| {
+            candidate.announced_by = vec![relay];
+            candidate.needs_pro = true;
+        }),
+        candidate("cafe", |candidate| candidate.ignored = true),
+        candidate("work", |candidate| {
+            candidate.addrs = nearby;
+            candidate.ignored = true;
+        }),
     ] {
         fleet.update(known_host(entry));
     }
-    let none = HashSet::new();
-    let group = |host: &str| host_group(&fleet, b"phone", &none, host.as_bytes());
-    assert_eq!(group("phone"), HostGroup::ThisDevice);
-    assert_eq!(group("desk"), HostGroup::Local);
-    assert_eq!(group("vps"), HostGroup::Direct);
-    assert_eq!(group("box"), HostGroup::Ssh);
-    assert_eq!(group("studio"), HostGroup::Relayed);
-    assert_eq!(group("new"), HostGroup::Online);
-    assert_eq!(group("cabin"), HostGroup::Away);
-    assert_eq!(group("zed"), HostGroup::Offline);
-    // Found on this network, a host nobody paired reads Local; one only
-    // the relay or a paired host announces, Relayed.
-    assert_eq!(group("den"), HostGroup::Local);
-    assert_eq!(group("far"), HostGroup::Relayed);
-
-    let order: Vec<&str> = devices(&fleet, b"phone", &none)
-        .into_iter()
-        .map(|entry| entry.name())
-        .collect();
+    use DevicePlace::{Ignored, Paired, Ready, ThisDevice};
+    let expected = [
+        ("Phone", ThisDevice, DeviceLine::ThisDevice),
+        ("Attic", Paired, DeviceLine::Local),
+        ("desk", Paired, DeviceLine::Local),
+        ("vps", Paired, DeviceLine::Direct),
+        ("box", Paired, DeviceLine::Ssh),
+        ("Studio", Paired, DeviceLine::Relayed),
+        ("new", Paired, DeviceLine::Online),
+        ("cabin", Paired, DeviceLine::Away),
+        ("gone", Paired, DeviceLine::Unpaired),
+        ("nova", Paired, DeviceLine::NotYet),
+        ("zed", Paired, DeviceLine::Offline),
+        ("mine", Ready, DeviceLine::OnAccount),
+        ("den", Ready, DeviceLine::Nearby),
+        (
+            "nas",
+            Ready,
+            DeviceLine::Through {
+                name: "Studio".into(),
+            },
+        ),
+        ("far", Ready, DeviceLine::NeedsPro),
+        ("work", Ignored, DeviceLine::Nearby),
+        ("cafe", Ignored, DeviceLine::NotAround),
+    ];
     assert_eq!(
-        order,
-        [
-            "Phone", "Attic", "desk", "vps", "box", "Studio", "new", "cabin", "zed", "den", "far"
-        ]
+        device_list(&fleet, &HashSet::new()),
+        expected.map(|(name, place, line)| (name.to_owned(), place, line))
     );
 }
 
@@ -4292,24 +4357,14 @@ fn a_device_still_being_dialled_lists_with_the_reachable_ones() {
     let mut fleet = FleetState::new();
     for entry in [
         wire::HostEntry::trusted_host("phone", "Phone", Trusted::Here(wire::Here {})),
-        wire::HostEntry::trusted_host("attic", "attic", Trusted::Offline(wire::Offline::default())),
-        wire::HostEntry::trusted_host("zed", "zed", Trusted::Offline(wire::Offline::default())),
+        wire::HostEntry::trusted_host("attic", "attic", offline(|_| {})),
+        wire::HostEntry::trusted_host("zed", "zed", offline(|_| {})),
         wire::HostEntry::trusted_host(
             "barn",
             "barn",
-            Trusted::Offline(wire::Offline {
-                last_dial_error: Some("connection refused".into()),
-                ..wire::Offline::default()
-            }),
+            offline(|offline| offline.last_dial_error = Some("connection refused".into())),
         ),
-        wire::HostEntry::trusted_host(
-            "gone",
-            "gone",
-            Trusted::Offline(wire::Offline {
-                revoked: true,
-                ..wire::Offline::default()
-            }),
-        ),
+        wire::HostEntry::trusted_host("gone", "gone", offline(|offline| offline.revoked = true)),
         wire::HostEntry::trusted_host("cabin", "cabin", Trusted::Away(wire::Away {})),
         wire::HostEntry::trusted_host(
             "studio",
@@ -4323,22 +4378,36 @@ fn a_device_still_being_dialled_lists_with_the_reachable_ones() {
         .into_iter()
         .map(|host| host.as_bytes().to_vec())
         .collect();
-    let group = |host: &str| host_group(&fleet, b"phone", &dialling, host.as_bytes());
-    assert_eq!(group("attic"), HostGroup::Connecting);
-    assert_eq!(group("zed"), HostGroup::Offline, "not being dialled");
-    assert_eq!(group("barn"), HostGroup::Offline, "its dial failed");
-    assert_eq!(group("gone"), HostGroup::Offline, "it unpaired this phone");
-    assert_eq!(group("cabin"), HostGroup::Away);
-    assert_eq!(group("studio"), HostGroup::Relayed, "it answered");
-
-    let order: Vec<&str> = devices(&fleet, b"phone", &dialling)
+    let lines: Vec<(String, DeviceLine)> = device_list(&fleet, &dialling)
         .into_iter()
-        .map(|entry| entry.name())
+        .map(|(name, _, line)| (name, line))
         .collect();
     assert_eq!(
-        order,
-        ["Phone", "attic", "studio", "cabin", "barn", "gone", "zed"]
+        lines,
+        [
+            ("Phone", DeviceLine::ThisDevice),
+            ("attic", DeviceLine::Connecting),
+            ("studio", DeviceLine::Relayed),
+            ("cabin", DeviceLine::Away),
+            ("barn", DeviceLine::Offline),
+            ("gone", DeviceLine::Unpaired),
+            ("zed", DeviceLine::Offline),
+        ]
+        .map(|(name, line)| (name.to_owned(), line))
     );
+}
+
+#[test]
+fn a_day_reads_as_today_yesterday_or_its_date() {
+    let now: jiff::Zoned = "2026-12-12T09:00[Europe/Paris]".parse().unwrap();
+    let said = |at: &str| {
+        let at: jiff::Zoned = format!("{at}[Europe/Paris]").parse().unwrap();
+        day_words(at.timestamp().as_millisecond(), &now).unwrap()
+    };
+    assert_eq!(said("2026-12-12T00:01"), "today");
+    assert_eq!(said("2026-12-11T23:59"), "yesterday");
+    assert_eq!(said("2026-11-06T12:00"), "6 Nov");
+    assert_eq!(said("2025-12-31T12:00"), "31 Dec 2025");
 }
 
 /// A row's state is read in one order: a kind this build cannot read, then

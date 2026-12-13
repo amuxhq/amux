@@ -104,11 +104,10 @@ class ShellPlatformExportTest {
     }
 
     @Test
-    fun aSharedPageIsTheFileUnderItsNameInPlaceOfTheLastOne() {
+    fun aSharedFileGoesOutUnderItsNameInPlaceOfTheLastOne() {
         val app = RuntimeEnvironment.getApplication()
-        ShellPlatform.writeSharedPage(app.cacheDir, "old.rs", "old".encodeToByteArray())
-        val file = ShellPlatform.writeSharedPage(app.cacheDir, "app.ts", "let x".encodeToByteArray())
-        assertEquals("let x", file.readText())
+        ShellPlatform.sharedFile(app.cacheDir, "old.rs").writeText("old")
+        val file = ShellPlatform.sharedFile(app.cacheDir, "app.ts").apply { writeText("let x") }
         assertEquals(listOf("app.ts"), file.parentFile!!.list()!!.toList())
         assertEquals(File(app.cacheDir, "exports"), file.parentFile!!.parentFile)
 

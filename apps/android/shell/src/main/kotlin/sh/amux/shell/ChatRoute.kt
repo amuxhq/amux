@@ -1,5 +1,6 @@
 package sh.amux.shell
 
+import sh.amux.core.runtime.FilesOf
 import sh.amux.appvalues.TerminalListView
 import sh.amux.features.OverviewLesson
 import android.content.Context
@@ -387,6 +388,7 @@ internal fun ChatRoute(
             onToggleTurn = { turn -> model.toggleTurn(turn) },
             onOpenAgent = { target -> router.push(Route.Conversation(target)) },
             onOpenReview = { router.push(Route.Review(agent)) },
+            onOpenFiles = { router.push(Route.Folder(FilesOf(agent))) },
             onOpenTerminal = { id -> router.push(Route.Terminal(agent, id)) },
             onDiscardReviewDrafts = { model.discardReviewDrafts() },
             onOpenRound = { sent, text -> model.open(SentRound(sent = sent, text = text)) },

@@ -76,6 +76,14 @@ internal class FileLines(private val text: String) {
         return low
     }
 
+    /** The text of [wanted], as the file has it. */
+    fun text(wanted: IntRange): String {
+        if (rowCount == 0) return ""
+        val last = rowOf(wanted.last + 1)
+        val end = if (numbers[last] > wanted.last) starts[last] else text.length
+        return text.substring(starts[rowOf(wanted.first)], end).trimEnd('\n', '\r')
+    }
+
     private fun endOfLine(from: Int): Int = text.indexOf('\n', from).let { if (it < 0) text.length else it }
 
     /** Where the piece from [from] ends, no later than [end] and never inside a character. */

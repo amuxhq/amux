@@ -32,6 +32,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlin.math.max
@@ -62,8 +63,9 @@ import sh.amux.testsupport.Story
  * - Every interactive node exposes a non-empty TalkBack label (`ContentDescription`,
  *   `Text`, or `EditableText`).
  * - Every interactive node meets Android's 48.dp minimum touch target in both width
- *   and height (a review's diff lines excepted, as a dense listing).
- * - No two touch targets overlap unless one holds the other.
+ *   and height (lines of code excepted, as a dense listing).
+ * - No two touch targets overlap unless one holds the other, or one is a line of
+ *   code scrolled under its file's pinned head.
  * - No visible interactive node has zero width/height or clips outside the viewport
  *   horizontally.
  * - Every screen exposes heading semantics for TalkBack heading navigation.
@@ -75,6 +77,9 @@ import sh.amux.testsupport.Story
 class AccessibilityAuditTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    /** A control and where it takes touches. */
+    private data class Target(val name: String, val bounds: Rect, val isCodeLine: Boolean)
 
     private data class AuditSlot(
         val story: Story,
@@ -129,6 +134,10 @@ class AccessibilityAuditTest {
                 composeRule.waitForIdle()
                 for (tag in story.taps) {
                     composeRule.onNodeWithTag(tag, useUnmergedTree = true).performClick()
+                    composeRule.waitForIdle()
+                }
+                story.typed?.let { (field, words) ->
+                    composeRule.onNodeWithTag(field, useUnmergedTree = true).performTextInput(words)
                     composeRule.waitForIdle()
                 }
 
@@ -265,7 +274,7 @@ class AccessibilityAuditTest {
     ) {
         val minTouchDp = ThumbTarget.MinSize.value - TOUCH_TARGET_TOLERANCE_DP
         var headingCount = 0
-        val targets = mutableListOf<Pair<String, Rect>>()
+        val targets = mutableListOf<Target>()
 
         fun walk(node: SemanticsNode, inHorizontalScroll: Boolean) {
             val config = node.config
@@ -307,11 +316,11 @@ class AccessibilityAuditTest {
                     val widthDp = target.width / density
                     val heightDp = target.height / density
                     val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
-                    // A diff reads as a listing, each line its text's height,
+                    // Code reads as a listing, each line its text's height,
                     // as iOS draws it, and lines touch, so nothing widens their
                     // targets; growing each to 48 dp would spread a hunk over
                     // pages. Every line still answers to its whole width.
-                    val denseListing = tag.startsWith(DIFF_LINE_TAG_PREFIX)
+                    val denseListing = CODE_LINE_TAG_PREFIXES.any(tag::startsWith)
                     if (!denseListing && (widthDp < minTouchDp || heightDp < minTouchDp)) {
                         violations += AuditViolation(
                             storyId = storyId,
@@ -332,7 +341,7 @@ class AccessibilityAuditTest {
                     val touchable = if (clipped) target.intersect(bounds) else target
                     val floating = tag == FLOATING_TAG
                     if (touchable.width > 0f && touchable.height > 0f && !floating) {
-                        targets += descriptor to touchable
+                        targets += Target(descriptor, touchable, isCodeLine = denseListing)
                     }
 
                     // 4. Horizontal clipping check for visible items outside horizontal scrollables.
@@ -372,8 +381,10 @@ class AccessibilityAuditTest {
         //    aimed at.
         for (i in targets.indices) {
             for (j in i + 1 until targets.size) {
-                val (aName, a) = targets[i]
-                val (bName, b) = targets[j]
+                val (aName, a, aIsLine) = targets[i]
+                val (bName, b, bIsLine) = targets[j]
+                // A file's head stays over its lines as they scroll under it.
+                if (aIsLine != bIsLine) continue
                 val overlap = a.intersect(b)
                 if (overlap.width <= CLIP_TOLERANCE_PX || overlap.height <= CLIP_TOLERANCE_PX) continue
                 if (a.holds(b) || b.holds(a)) continue
@@ -526,8 +537,8 @@ class AccessibilityAuditTest {
          */
         private const val FLOATING_TAG = TestTags.HOME_NEW_AGENT
 
-        /** The test tags of a review's diff lines, drawn as a dense listing. */
-        private const val DIFF_LINE_TAG_PREFIX = "review.line."
+        /** The test tags of lines of code, in a review and in a file, drawn as dense listings. */
+        private val CODE_LINE_TAG_PREFIXES = listOf("review.line.", "file.line.")
         private const val CLIP_TOLERANCE_PX = 1.5f
     }
 }

@@ -31,6 +31,8 @@ data class ChatCard(
      * parent's to review.
      */
     val reviews: Boolean,
+    /** The row that opens its folder's files, which a subagent in its parent's folder has no more than the review. */
+    val files: Boolean,
     val changes: ChangeTotals?,
     val parent: FleetCard?,
     val tasks: TasksView?,
@@ -88,6 +90,7 @@ data class ChatCard(
                     ?: Head.Folder(folder.trimEnd('/').substringAfterLast('/')),
                 folder = folder,
                 reviews = git != null && !native,
+                files = folder.isNotEmpty() && !native,
                 changes = changes,
                 parent = family?.parent,
                 tasks = overview?.tasks?.takeIf { it.entries.isNotEmpty() },

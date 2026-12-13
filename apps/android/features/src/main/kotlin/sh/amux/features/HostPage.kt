@@ -1,5 +1,6 @@
 package sh.amux.features
 
+import sh.amux.words.FilesWords
 import sh.amux.design.AmuxIcon
 import sh.amux.design.Icon
 import sh.amux.wire.ByteKey
@@ -79,6 +80,7 @@ object HostPageTags {
     const val FINGERPRINT_SECTION: String = "host.fingerprint"
     const val FINGERPRINT_ROW: String = "host.fingerprint.row"
     const val COPIED_BADGE: String = "host.copied"
+    const val BROWSE: String = "host.files"
     const val SUBSCRIBE: String = "host.subscribe"
     const val OFFER_SIGN_IN: String = "host.offer-sign-in"
     const val PAIR: String = "host.pair"
@@ -117,6 +119,8 @@ sealed interface HostPageAction {
     /** Keep a device nobody paired out of what is offered, or offer it again. */
     data class Ignore(val hostId: ByteKey, val ignored: Boolean) : HostPageAction
     data class Revoke(val hostId: ByteKey, val othersToo: Boolean = false) : HostPageAction
+    /** Looks through its files, from its home folder. */
+    data class BrowseFiles(val hostId: ByteKey) : HostPageAction
     data object DismissFailure : HostPageAction
     data object Subscribe : HostPageAction
     data class OfferSignIn(val hostId: ByteKey) : HostPageAction
@@ -240,6 +244,36 @@ fun HostPage(
                                 .semantics { contentDescription = subscribeSpoken }
                                 .testTag(HostPageTags.SUBSCRIBE),
                         )
+                    }
+
+                    // First on a device that can answer: what is on it.
+                    if (host.online) {
+                        AmuxRowCard(modifier = Modifier.padding(horizontal = Space.margin)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(role = Role.Button) { onAction(HostPageAction.BrowseFiles(host.hostId)) }
+                                    .heightIn(min = ThumbTarget.MinSize)
+                                    .padding(horizontal = Space.l, vertical = Space.m)
+                                    .testTag(HostPageTags.BROWSE),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Space.m),
+                            ) {
+                                Icon(
+                                    icon = AmuxIcon.Folder,
+                                    contentDescription = null,
+                                    tint = colors.inkMuted,
+                                    modifier = Modifier.size(IconSize.Row),
+                                )
+                                Text(
+                                    text = FilesWords.BROWSE,
+                                    style = AmuxTheme.typography.body,
+                                    color = colors.ink,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                AmuxDisclosureChevron()
+                            }
+                        }
                     }
 
                     // Everything known about it, in one surface: what it is,

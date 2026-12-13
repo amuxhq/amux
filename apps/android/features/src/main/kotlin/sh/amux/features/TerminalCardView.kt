@@ -106,7 +106,7 @@ internal fun TerminalCardView(
 /** Rows in the terminal's colours, each on one line however long, as a terminal shows them. */
 @Composable
 private fun TerminalRows(rows: List<List<TerminalSpan>>) {
-    val painter = rememberTerminalPainter(scale = CARD_SCALE)
+    val painter = rememberTerminalPainter(sp = CARD_SIZE)
     val lines = remember(rows) {
         rows.map { TerminalLine(spans = it, wrapped = false, mark = null, links = emptyList()) }
     }
@@ -138,4 +138,4 @@ private fun TerminalRows(rows: List<List<TerminalSpan>>) {
 }
 
 /** Under the terminal's own size, for a line to show more of itself in a message's width. */
-private const val CARD_SCALE = 0.88f
+private const val CARD_SIZE = 11f

@@ -26,6 +26,7 @@ import sh.amux.appvalues.ProfileView
 import sh.amux.appvalues.SignInOfferView
 import sh.amux.appvalues.StartConfig
 import sh.amux.appvalues.Stepped
+import sh.amux.uiview.FilesDelta
 import sh.amux.uiview.PairEnd
 
 /** What moved in an open profile during a runtime step. */
@@ -111,6 +112,7 @@ class CoreLoop internal constructor(
     private val stopping = AtomicBoolean(false)
     private val released = AtomicBoolean(false)
     private val fleetListeners = ConcurrentHashMap<ULong, (FleetEvent) -> Unit>()
+    private val filesListeners = ConcurrentHashMap<ULong, (FilesDelta) -> Unit>()
     private val waitingTickets = ConcurrentHashMap<ULong, CompletableFuture<ActResult>>()
     private val pairings = ConcurrentHashMap<ULong, SendChannel<PairProgress>>()
 
@@ -288,6 +290,15 @@ class CoreLoop internal constructor(
         fleetListeners.remove(fleetId)
     }
 
+    /** Has [listener] hear what moves in the look through files numbered [id]. */
+    fun watchFiles(id: ULong, listener: (FilesDelta) -> Unit) {
+        filesListeners[id] = listener
+    }
+
+    fun unwatchFiles(id: ULong) {
+        filesListeners.remove(id)
+    }
+
     /**
      * Stops the wake watcher, stops the native runtime on the core thread,
      * resolves any pending act tickets as stopped, and shuts down the core
@@ -341,6 +352,7 @@ class CoreLoop internal constructor(
             }
         } finally {
             fleetListeners.clear()
+            filesListeners.clear()
             failPendingTickets()
             executor.shutdown()
         }
@@ -404,6 +416,7 @@ class CoreLoop internal constructor(
             stepped.profiles != null ||
             stepped.fleets.isNotEmpty() ||
             stepped.chats.isNotEmpty() ||
+            stepped.files.isNotEmpty() ||
             stepped.signInOffers.isNotEmpty() ||
             stepped.onboarding.isNotEmpty() ||
             stepped.pairing.isNotEmpty()
@@ -416,6 +429,9 @@ class CoreLoop internal constructor(
                     }
                     for (moved in stepped.chats) {
                         fleetListeners[moved.fleet]?.invoke(FleetEvent.Chat(moved.delta))
+                    }
+                    for (moved in stepped.files) {
+                        filesListeners[moved.files]?.invoke(moved.delta)
                     }
                     for (moved in stepped.signInOffers) {
                         fleetListeners[moved.fleet]?.invoke(FleetEvent.SignInOffers(moved.offers))

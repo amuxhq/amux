@@ -1,5 +1,6 @@
 package sh.amux.features
 
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -13,7 +14,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -56,29 +56,19 @@ import sh.amux.design.MonoTypefaces
 import sh.amux.design.Space
 import sh.amux.design.TerminalPalette
 
-/** How the grid stands on the phone: what the person scrolled, pinched and selected, none of which the terminal knows. */
+/** How the grid stands on the phone: what the person scrolled and selected, none of which the terminal knows. */
 @Stable
 internal class TerminalViewport(
     selection: TerminalSelection? = null,
-    scale: Float = 1f,
 ) {
     /** The history row at the top of the view, while looking back; null keeps to the newest. */
     var top: Float? by mutableStateOf(null)
 
-    /** The type's size over the app's code size. */
-    var scale: Float by mutableFloatStateOf(scale)
-
-    /** [scale] as the last pinch left it, which the terminal is sized for. */
-    var settledScale: Float by mutableFloatStateOf(scale)
     var selection: TerminalSelection? by mutableStateOf(selection)
     var area: IntSize by mutableStateOf(IntSize.Zero)
 
-    /** A pinch is changing [scale]. */
+    /** A pinch is changing the size of the type. */
     var pinching: Boolean by mutableStateOf(false)
-
-    companion object {
-        val SCALES = 0.6f..3f
-    }
 }
 
 /** Where a terminal's cells are on the screen. */
@@ -216,28 +206,30 @@ internal fun TerminalGrid(
         (place.top - to) * now.painter.cellHeight
     }
 
+    val size = LocalCodeSize.current
     Canvas(
         modifier = modifier
             .clipToBounds()
             .onSizeChanged { viewport.area = it }
-            .pointerInput(viewport) {
+            .pointerInput(viewport, size) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     var pinched = false
+                    var sp = size.sp
                     do {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if (event.changes.count { it.pressed } > 1) {
                             pinched = true
                             viewport.pinching = true
-                            viewport.scale = (viewport.scale * event.calculateZoom())
-                                .coerceIn(TerminalViewport.SCALES)
+                            sp = (sp * event.calculateZoom()).coerceIn(CodeSize.SMALLEST, CodeSize.LARGEST)
+                            size.set(sp)
                         }
                         // A second finger's lift is no drag or tap of the first's.
                         if (pinched) event.changes.forEach { it.consume() }
                     } while (event.changes.any { it.pressed })
                     if (pinched) {
                         viewport.pinching = false
-                        viewport.settledScale = viewport.scale
+                        size.settle()
                     }
                 }
             }
@@ -320,18 +312,18 @@ private class Held(
     }
 }
 
+/** What draws a terminal's cells in type of [sp]. */
 @Composable
-internal fun rememberTerminalPainter(scale: Float): TerminalPainter {
+internal fun rememberTerminalPainter(sp: Float): TerminalPainter {
     val context = LocalContext.current
     val density = LocalDensity.current
     val colors = AmuxTheme.colors
     val appearance = AmuxTheme.appearance
-    val size = AmuxTheme.typography.monoSmall.fontSize
     val faces = remember(context) { MonoTypefaces(context) }
-    return remember(faces, density, colors, appearance, size, scale) {
+    return remember(faces, density, colors, appearance, sp) {
         TerminalPainter(
             faces = faces,
-            fontPx = with(density) { size.toPx() } * scale,
+            fontPx = with(density) { sp.sp.toPx() },
             palette = TerminalPalette.of(appearance),
             failed = colors.removed.toArgb(),
             ran = colors.hairline.toArgb(),
@@ -346,12 +338,13 @@ internal fun rememberTerminalPainter(scale: Float): TerminalPainter {
  */
 @Composable
 internal fun rememberGridPainter(viewport: TerminalViewport, header: TerminalHeader): TerminalPainter {
-    val normal = rememberTerminalPainter(viewport.scale)
+    val size = LocalCodeSize.current.sp
+    val normal = rememberTerminalPainter(size)
     val room = viewport.area.width - 2 * with(LocalDensity.current) { Space.margin.toPx() }
     val columns = header.cols.toInt()
     if (header.sizedHere || room <= 0f || columns * normal.cellWidth <= room) return normal
     val cell = floor(room / columns).coerceAtLeast(1f)
-    return rememberTerminalPainter(viewport.scale * cell / normal.cellWidth)
+    return rememberTerminalPainter(size * cell / normal.cellWidth)
 }
 
 /** The columns and rows a terminal of this type has in [area]. */
@@ -368,7 +361,7 @@ internal fun TerminalPainter.fit(area: IntSize, density: Density): IntSize = wit
  */
 @Composable
 internal fun TerminalSizing(viewport: TerminalViewport, onSize: (cols: Int, rows: Int) -> Unit) {
-    val painter = rememberTerminalPainter(viewport.settledScale)
+    val painter = rememberTerminalPainter(LocalCodeSize.current.settled)
     val density = LocalDensity.current
     val area = viewport.area
     val said = remember { mutableStateOf<IntSize?>(null) }

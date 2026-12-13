@@ -1,5 +1,8 @@
 package sh.amux.features
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import sh.amux.wire.ByteKey
 
 import androidx.compose.ui.test.assertIsDisplayed
@@ -173,6 +176,19 @@ class HostPageTest {
         composeRule.onNodeWithTag(HostPageTags.SUBSCRIBE).assertIsDisplayed()
         composeRule.onNodeWithTag(HostPageTags.SUBSCRIBE).performClick()
         assertEquals(HostPageAction.Subscribe, actions.single())
+    }
+
+    @Test
+    fun aDevicesFilesOpenWhileItCanBeReached() {
+        val actions = mutableListOf<HostPageAction>()
+        var state by mutableStateOf(HostPageState(host = host()))
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) { HostPage(state = state, onAction = { actions += it }) }
+        }
+        composeRule.onNodeWithTag(HostPageTags.BROWSE).performScrollTo().performClick()
+        assertEquals(listOf<HostPageAction>(HostPageAction.BrowseFiles(host().hostId)), actions)
+        state = HostPageState(host = host(reach = Reach.Offline(Offline.PLAIN)))
+        composeRule.onNodeWithTag(HostPageTags.BROWSE).assertDoesNotExist()
     }
 
     @Test

@@ -122,9 +122,12 @@ class OverviewTest {
         assertEquals(OverviewAction.Copy("android"), actions.last())
     }
 
+    /** The files are there whether or not the agent changed any. */
     @Test
-    fun withNothingChangedThereIsNothingToOpen() {
+    fun withNothingChangedThereIsNothingToReviewAndTheFilesStillOpen() {
         show(changes = null)
+        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_FILES).performClick()
+        assertEquals(listOf<OverviewAction>(OverviewAction.Files), actions)
         composeRule.onNodeWithText("No changes yet").assertIsDisplayed()
         composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_CHANGES).assertDoesNotExist()
     }

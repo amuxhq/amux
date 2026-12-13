@@ -19,7 +19,6 @@ import sh.amux.appvalues.CommandOutcome
 import sh.amux.uiview.CommandView
 import sh.amux.uistate.DeleteWarning
 import sh.amux.appvalues.Directories
-import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormProblem
 import sh.amux.uiview.FormValue
@@ -174,6 +173,10 @@ object Bridge {
     fun filePath(folder: String, path: String): String =
         sh.amux.uiview.filePath(folder = folder, path = path)
 
+    /** How a message names lines [first] to [last] of the file at [place]. */
+    fun fileReference(place: String, first: UInt?, last: UInt?): String =
+        sh.amux.uiview.fileReference(path = place, first = first, last = last)
+
     /** The name an attachment is saved under to be opened: a safe one, with the ending its type has. */
     fun savedFileName(name: String, mime: String): String =
         sh.amux.uiview.savedFileName(name = name, mime = mime)
@@ -327,12 +330,6 @@ object Bridge {
 
     internal fun expectPageFile(result: ActResult): Result<PageFile> = when (result) {
         is ActResult.PageFile -> Result.success(result.v1)
-        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
-        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
-    }
-
-    internal fun expectFile(result: ActResult): Result<FilePage> = when (result) {
-        is ActResult.File -> Result.success(result.v1)
         is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }

@@ -11,8 +11,6 @@ import sh.amux.wire.ByteKey
 import sh.amux.appvalues.ChatDelta
 import sh.amux.appvalues.CommandOutcome
 import sh.amux.appvalues.Draft
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormValue
 import sh.amux.appvalues.KeysMoved
 import sh.amux.appvalues.PageFile
@@ -21,8 +19,8 @@ import sh.amux.uiview.QuestionResponse
 import sh.amux.uiview.ReviewAnchor
 import sh.amux.appvalues.ReviewChange
 import sh.amux.appvalues.ReviewChoice
-import sh.amux.uiview.ReviewContextAsk
 import sh.amux.appvalues.ReviewOutcome
+import sh.amux.uiview.ReviewFound
 import sh.amux.uiview.ReviewPage
 import sh.amux.uiview.Row
 import sh.amux.appvalues.SendOutcome
@@ -72,9 +70,6 @@ interface ChatSource {
     fun blobFailed(hash: ByteKey): Boolean = false
     fun fetchBlob(hash: ByteKey) {}
 
-    /** Reads the file [link] names off the agent's host, as it is now. */
-    suspend fun readFile(link: FileLink): Result<FilePage>
-
     /** A file a page opened from the chat asks for, by its absolute path on the agent's device. */
     suspend fun pageFile(path: String): Result<PageFile> =
         Result.failure(RuntimeFailure("This chat reads no pages."))
@@ -90,7 +85,10 @@ interface ChatSource {
     suspend fun openReview(baseBranch: String?, refresh: Boolean): ReviewOutcome? = ReviewOutcome.Unavailable
     suspend fun reviewFiles(paths: List<String>): ReviewOutcome? = ReviewOutcome.Unavailable
     fun prioritizeReviewFiles(paths: List<String>) {}
-    suspend fun reviewContext(ask: ReviewContextAsk): ReviewOutcome? = ReviewOutcome.Unavailable
+
+    /** Shows lines [start] to [end] of [path], as one of its breaks offers them. */
+    suspend fun reviewLines(path: String, start: UInt, end: UInt): ReviewOutcome? = ReviewOutcome.Unavailable
+    fun findInReview(words: String): ReviewFound? = null
     suspend fun editReview(changes: List<ReviewChange>): ReviewOutcome? = ReviewOutcome.Unavailable
     fun chooseInReview(choice: ReviewChoice) {}
     fun reviewPage(): ReviewPage? = null
@@ -304,9 +302,6 @@ class Chat internal constructor(
     override suspend fun pageOlder(): PageOutcome? =
         Bridge.expectPageOutcome(ticketed { it.pageOlder() }).getOrNull()
 
-    override suspend fun readFile(link: FileLink): Result<FilePage> =
-        Bridge.expectFile(ticketed { it.readFile(link = link) })
-
     override suspend fun pageFile(path: String): Result<PageFile> =
         Bridge.expectPageFile(ticketed { it.pageFile(path = path) })
 
@@ -332,8 +327,11 @@ class Chat internal constructor(
         withOpen(Unit) { it.prioritizeReviewFiles(paths = paths) }
     }
 
-    override suspend fun reviewContext(ask: ReviewContextAsk): ReviewOutcome? =
-        Bridge.expectReviewOutcome(ticketed { it.reviewContext(ask = ask) }).getOrNull()
+    override suspend fun reviewLines(path: String, start: UInt, end: UInt): ReviewOutcome? =
+        Bridge.expectReviewOutcome(ticketed { it.reviewLines(path = path, start = start, end = end) }).getOrNull()
+
+    override fun findInReview(words: String): ReviewFound? =
+        withOpen(null) { it.findInReview(words = words) }
 
     override suspend fun editReview(changes: List<ReviewChange>): ReviewOutcome? =
         Bridge.expectReviewOutcome(ticketed { it.editReview(changes = changes) }).getOrNull()

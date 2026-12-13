@@ -28,8 +28,6 @@ import sh.amux.uiview.ComposerView
 import sh.amux.uistate.Connection
 import sh.amux.uiview.ControlsSummary
 import sh.amux.appvalues.Draft
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormValue
 import sh.amux.uistate.InputState
 import sh.amux.appvalues.KeysMoved
@@ -92,8 +90,6 @@ class StoreBundleChatCacheTest {
         override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<sh.amux.wire.BlobRef> =
             Result.failure(RuntimeFailure("unused"))
         override fun blob(hash: ByteKey): ByteArray? = null
-        override suspend fun readFile(link: FileLink): Result<FilePage> =
-            Result.failure(RuntimeFailure("no files"))
         override fun keptDraft(): Draft? = initialDraft
         override fun keep(draft: Draft) {
             keptDrafts.add(draft)

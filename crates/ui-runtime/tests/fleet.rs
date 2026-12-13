@@ -963,3 +963,25 @@ async fn a_parked_chat_stays_off_screen_without_narrowing_its_window() {
         ui_runtime::HELD_ENTRIES as usize
     );
 }
+
+/// The turn an agent finishes in the chat in front of the person is told to
+/// its host as seen, and reads so here without waiting for the answer.
+#[tokio::test]
+async fn a_turn_finished_in_the_chat_in_front_is_told_to_its_host() {
+    let (fleet, mut calls, inventory) = fleet_of(vec![]).await;
+    let mut streams = Streams::default();
+    inventory.send(inventory_agent(named(b"a")));
+    streams.answer(&mut calls).await;
+    fleet.set_front(Some(key(b"a")));
+    let mut finished = named(b"a");
+    finished.unseen_turn = 4;
+    inventory.send(inventory_agent(finished));
+    let (request, _reply) = calls.mark_seen().await;
+    assert_eq!((request.agent_id.as_slice(), request.turn), (&b"a"[..], 4));
+    let host = uuid::Uuid::from_slice(HOST_A).unwrap();
+    assert_eq!(calls.addressed("MarkSeen"), [wire::authority(&host)]);
+    let state = fleet.state();
+    let agent = state.agent(&key(b"a")).unwrap();
+    assert_eq!(agent.unseen_turn, 4, "the host has not answered yet");
+    assert!(!state.unseen(agent));
+}

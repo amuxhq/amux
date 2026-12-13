@@ -20,9 +20,8 @@
     <string name="home_subtitle_needs_you">%1$d need you</string>
     <string name="home_new_agent">New Agent</string>
     <string name="home_search_button">Search</string>
-    <string name="home_working_chip">Working %1$d</string>
-    <string name="home_working_show">Show %1$d agents at work</string>
-    <string name="home_working_hide">Hide agents at work</string>
+    <string name="home_section_working">Working</string>
+    <string name="home_working_spoken">Working, %1$d agents</string>
     <string name="home_search_placeholder">Search</string>
     <string name="home_search_close">Close Search</string>
     <string name="fold_state_open">Open</string>
@@ -35,7 +34,7 @@
     <string name="home_section_settled">Settled</string>
     <string name="home_row_spoken_pinned">pinned</string>
     <string name="home_row_spoken_member_needs_you">a subagent needs you</string>
-    <string name="home_row_spoken_ago">%1$s ago</string>
+    <string name="home_row_spoken_new">new</string>
     <string name="home_settled_row">Settled, %1$d</string>
     <string name="home_row_settle_held">Settle held · sends when %1$s is back</string>
     <string name="home_no_matches_title">No agents match</string>

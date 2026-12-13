@@ -144,23 +144,27 @@ panel, repository tiles, rows, tabs, chips, cards).
   asks when it needs the person, its card lit while one of them is open,
   and they are reached from its chat. A card is three lines. The first is
   where it works — the repository's tile and name, a pin when pinned — and
-  at its end either its state or its age: "Needs you" in blue with a
-  raised hand, "Working 2m" in plain grey words (work going on is the
-  normal state, so it carries no glyph), Starting,
-  "Failed" in red, Offline when its host cannot be reached. The second is
-  its name; an agent at rest recedes a step. The third is what it is doing,
-  asking, or why it stopped, and at rest its branch and its host when that
-  is not this Mac, with the provider's glyph at the end. Hovering a card
-  swaps its age for pin and settle buttons; its right-click menu is the
+  at its end the mark of its state: a blue speech bubble when it needs the
+  person, a tick when it finished with something they have not looked
+  at and nothing of its is left running, red when it failed, a slash when
+  its host cannot be reached, nothing for an agent at rest. The second is
+  its name, bright only for the first two and for one that finished with a
+  job still running; every other recedes a step. The third is what it is
+  doing, asking, or why it stopped, and at rest what it last said, with the
+  provider's glyph at the end. No card says how long: its tooltip does.
+  A chat in front of the person, in the window in use, counts as looked at.
+  Hovering a card shows pin and settle buttons; its right-click menu is the
   agent's menu. Delete asks in a sheet rather than a system dialog, because
   its words change once the agent's host has looked at the worktree: it
   says what goes in the phone's words (`DeleteWords`, from the runtime's
   delete warning), with a spinner while the host is checking. The agents
-  at work are left out of the list, since work going on is not news until
-  it stops: "Working 2" beside the search, in the rows' own word, brings
-  them back in their places, lit while they show. The agent open in the
-  centre, a pinned agent, one with a member waiting on the person, and
-  anything a search finds stay in the list.
+  at work, which are not news until they stop, are a line each under
+  "Working 3" at the foot, over Settled, quieter than any card: fixed
+  there, so finding one never takes scrolling past the rest, and scrolling
+  on their own past a third of the sidebar. A click on the heading folds
+  them, and they fold by themselves while a card (the trial, the phone) is
+  over the foot, whose room the two share; the open one still shows. What a
+  search finds is all in the list, in full.
   The settled agents sit behind one row anchored at the foot, which swaps
   the sidebar to them as a denser list of one-line rows. The same row then
   leads back ("‹ Agents"), so one spot goes there and back; Escape does too

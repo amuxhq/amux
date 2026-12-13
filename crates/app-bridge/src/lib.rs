@@ -1700,6 +1700,13 @@ impl AmuxProfile {
         });
     }
 
+    pub fn set_front(&self, agent: Option<AgentKey>) {
+        self.with_inner(|inner| {
+            let _entered = inner.shared.handle().enter();
+            inner.app.set_front(agent);
+        });
+    }
+
     pub fn dialling(&self, hosts: Vec<ByteKey>) {
         self.with_inner(|inner| {
             inner

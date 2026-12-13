@@ -209,6 +209,13 @@ pub struct AgentRow {
     /// The agent that started this one with no parent, when an agent did.
     /// The registry owns it; a replica copies its origin's.
     pub started_by: Option<AgentKey>,
+    /// The newest finished turn the person has not seen; 0 when they have
+    /// seen them all. An own row's is written by the commit of a turn's end
+    /// and by [`Sqlite::mark_seen`], and a registry write leaves it; a
+    /// replica's is its origin's.
+    pub unseen_turn: u64,
+    /// That turn failed or was cut short. Written with it.
+    pub unseen_failed: bool,
 }
 
 impl AgentRow {
@@ -287,6 +294,8 @@ impl AgentRow {
             provider: String::new(),
             parent_incarnation: 0,
             started_by: None,
+            unseen_turn: 0,
+            unseen_failed: false,
         }
     }
 

@@ -86,9 +86,12 @@ does not work, since SwiftUI sets it back.
 The fleet is the system's `List`, for the system's row actions: a row
 swiped left settles (or, once settled, un-settles, beside Delete), swiped
 right pins, and held offers the same with Rename. The settled agents sit
-behind one row at the list's foot, on a page of their own; a search finds
+behind one row at the list's head, on a page of their own; a search finds
 them under the rest, and the narrowings (needs you, working, a host) are the
-search field's scopes. **Usage**, in the account menu beside **Settings**,
+search field's scopes. The agents at work are last, a line each under a
+**Working** heading. Rows say no time, and only one that needs the person or
+finished with something they have not looked at has its name in full ink; a
+chat counts as looked at while it is on screen with the app in front. **Usage**, in the account menu beside **Settings**,
 pushes `UsageScreen`: what is left of each provider account, then what the
 agents used, with an account's own page pushed from its row. Pushed pages keep the system's back button, chevron
 only, so its edge swipe follows the finger and can be changed mid-way.

@@ -113,6 +113,8 @@ class StoreBundle(
         val model: ChatModel,
     )
 
+    /** The chat the person has in front of them. */
+    private var front: AgentKey? = null
     private var listedView: FleetView? = null
     private var listedHosts: List<HostView>? = null
     private var hostsShown = false
@@ -171,6 +173,7 @@ class StoreBundle(
             closeChats()
             leavePairing()
         } else {
+            front?.let(profile::setFront)
             // A profile opened afresh holds no machines as being dialled.
             val connecting = hosts.snapshot.connecting
             if (connecting.isNotEmpty()) {
@@ -180,6 +183,24 @@ class StoreBundle(
         }
         usage.attach(profile)
         _profileVersion.value += 1
+    }
+
+    /**
+     * The person has [agent]'s chat in front of them, or none: on screen, in
+     * the app they are using.
+     */
+    fun lookAt(agent: AgentKey?) {
+        if (agent == front) return
+        front = agent
+        profile?.setFront(agent)
+    }
+
+    /**
+     * [agent]'s chat left the screen. Its leaving can come after the next
+     * chat's coming, which stays in front.
+     */
+    fun lookAway(agent: AgentKey) {
+        if (front == agent) lookAt(null)
     }
 
     /**

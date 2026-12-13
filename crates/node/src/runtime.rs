@@ -2082,6 +2082,14 @@ impl ProfileRuntime {
             .await
     }
 
+    /// The person has seen the agent's finished turns up to `turn`.
+    pub async fn mark_seen(&self, id: AgentId, turn: u64) -> Result<(), RegistryError> {
+        let agent = core_agent(id);
+        self.registry(id, ClientRequest::MarkSeen { agent, turn })
+            .await
+            .map(drop)
+    }
+
     /// Kills a live agent's process group at once, writing nothing more,
     /// as the stop deadline does. For tearing a runtime down: no client
     /// call reaches it.

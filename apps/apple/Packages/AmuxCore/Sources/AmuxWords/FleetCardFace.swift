@@ -3,9 +3,10 @@ import Foundation
 
 /// A fleet card's three lines, as every client draws them: where the agent
 /// works (its repository, its device too when the list holds agents from
-/// more than one, a pin when pinned) with its status or else its age at the
-/// right; its name; then the agent's own words for where it stands, with
-/// its provider's mark at the right.
+/// more than one, a pin when pinned) with the mark of its status at the right;
+/// its name; then the agent's own words for where it stands, with its
+/// provider's mark at the right. No time is said: what is new reads bright,
+/// and the order says the rest.
 ///
 /// The Mac's sidebar and the phone's home draw the same face in their own
 /// type and colours, and Android words it the same way, so an agent reads
@@ -16,6 +17,9 @@ public struct FleetCardFace: Equatable, Sendable {
     /// icons, with the status's word kept for the screen reader.
     public enum Mark: Equatable, Sendable {
         case needsYou
+        case working
+        /// Finished, not seen yet, and with nothing left running.
+        case done
         case failed
         case offline
     }
@@ -26,6 +30,8 @@ public struct FleetCardFace: Equatable, Sendable {
         case you
         /// At work.
         case working
+        /// Finished and not seen yet.
+        case done
         case failure
         case caution
         /// Secondary words.
@@ -35,28 +41,21 @@ public struct FleetCardFace: Equatable, Sendable {
     }
 
     public struct Status: Equatable, Sendable {
-        public let mark: Mark?
+        public let mark: Mark
         public let word: String
         public let tone: Tone
-        /// When the state began, for a status that counts up from it
-        /// ("Working 4m"); nil for one that says the word alone.
-        public let since: Int64?
-
-        /// The words at `now`.
-        public func text(at now: Date) -> String {
-            guard let since else { return word }
-            return "\(word) \(FleetCardFace.since(since, at: now))"
-        }
     }
 
     /// The first line's words: where the agent works, "amux", or "amux ·
     /// build-box" when the list names devices (`FleetCard.placeAndDevice`).
     public let place: String
     public let pinned: Bool
-    /// The status the age gives way to; nil for an agent at rest.
+    /// Nil for an agent at rest with nothing new, and for one that finished
+    /// with something of its left running.
     public let status: Status?
     public let name: String
-    /// An agent at rest reads quieter than one at work or waiting.
+    /// Every agent but one that needs the person or stopped with something
+    /// they have not seen.
     public let dimmed: Bool
     /// The agent's own words: what it asks (or a subagent of its asks), the
     /// step it is on, why it failed, else what it last said. Nil when it
@@ -68,17 +67,11 @@ public struct FleetCardFace: Equatable, Sendable {
 
     public init(row: FleetRow, now: Date) {
         let card = row.card
-        let state = row.state
         place = card.placeAndDevice
         pinned = row.pinned
         name = row.name
         status = Self.status(row)
-        dimmed = {
-            switch state {
-            case .settled, .idle, .exited(.ended), .exited(.finished): return true
-            default: return false
-            }
-        }()
+        dimmed = row.state != .needsYou && !card.unseen
         words = Self.words(row, now: now)
         provider = row.native ? nil : (card.provider, card.providerName)
     }
@@ -91,22 +84,20 @@ public struct FleetCardFace: Equatable, Sendable {
     }
 
     private static func status(_ row: FleetRow) -> Status? {
-        if row.state == .needsYou {
-            return Status(mark: .needsYou, word: String(localized: "Needs you"), tone: .you, since: nil)
-        }
         switch row.state {
+        case .needsYou:
+            return Status(mark: .needsYou, word: String(localized: "Needs you"), tone: .you)
         case .working:
-            return Status(
-                mark: nil, word: String(localized: "Working"), tone: .working,
-                since: row.card.phaseSinceMs > 0 ? row.card.phaseSinceMs : nil)
+            return Status(mark: .working, word: String(localized: "Working"), tone: .working)
         case .starting:
-            return Status(mark: nil, word: String(localized: "Starting"), tone: .working, since: nil)
+            return Status(mark: .working, word: String(localized: "Starting"), tone: .working)
         case .exited(.failed):
-            return Status(mark: .failed, word: String(localized: "Failed"), tone: .failure, since: nil)
+            return Status(mark: .failed, word: String(localized: "Failed"), tone: .failure)
         case .hostOffline, .hostAway:
-            return Status(mark: .offline, word: String(localized: "Offline"), tone: .faint, since: nil)
+            return Status(mark: .offline, word: String(localized: "Offline"), tone: .faint)
         default:
-            return nil
+            return row.card.done
+                ? Status(mark: .done, word: String(localized: "Done"), tone: .done) : nil
         }
     }
 
@@ -124,35 +115,5 @@ public struct FleetCardFace: Equatable, Sendable {
             return (row.state.word(machine: PlaceNames.host(row.hostName)), .quiet)
         }
         return nil
-    }
-
-    /// How long since `ms`, in the card's short form: "21s", "4m", "1h".
-    public static func since(_ ms: Int64, at date: Date) -> String {
-        let seconds = max(0, Int(date.timeIntervalSince1970) - Int(ms / 1000))
-        if seconds < 60 { return "\(seconds)s" }
-        if seconds < 3600 { return "\(seconds / 60)m" }
-        return "\(seconds / 3600)h"
-    }
-}
-
-extension FleetRow {
-    /// An agent at work, which is not news until it stops: a list leaves
-    /// it out unless the person shows the agents at work. Never a pinned
-    /// one, which stays where the person put it. One speaking for a
-    /// subagent waiting on the person reads as needing them, not at work.
-    public var atWork: Bool {
-        guard !pinned else { return false }
-        switch state {
-        case .working, .starting: return true
-        default: return false
-        }
-    }
-
-    /// Whether a list leaves this row out: at work while the person has not
-    /// asked to see the agents at work, unless a search is showing
-    /// everything it finds, or it is the agent open now, whose row stays
-    /// for the way back to it.
-    public func hiddenAtWork(showing: Bool, searching: Bool, open: AgentKey?) -> Bool {
-        !showing && !searching && atWork && card.agent != open
     }
 }

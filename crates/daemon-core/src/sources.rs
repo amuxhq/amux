@@ -1799,6 +1799,8 @@ pub fn from_wire(agent: &Agent) -> AgentRow {
     row.filing = agent.filing;
     row.filed_at_ms = agent.filed_at_ms;
     row.parent_incarnation = agent.parent_incarnation;
+    row.unseen_turn = agent.unseen_turn;
+    row.unseen_failed = agent.unseen_failed;
     row.started_by = agent
         .started_by
         .as_ref()

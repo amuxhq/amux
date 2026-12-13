@@ -6,6 +6,7 @@ import contextlib
 import datetime
 import importlib.util
 import io
+import json
 import os
 import subprocess
 import sys
@@ -35,6 +36,8 @@ IDENTITY = {
     "GIT_COMMITTER_EMAIL": "lander@example.com",
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_CONFIG_NOSYSTEM": "1",
+    # No ledger: a landing stopped here is not this machine's flake.
+    "AMUX_FLAKE_LOG": "",
 }
 
 
@@ -283,6 +286,32 @@ class ClientTest(Repos):
         self.assertEqual(status, 1)
         self.assertIn("land: stopped: the gate failed", err.getvalue())
         self.assertIn("nope", err.getvalue())
+
+    def test_a_flake_that_stopped_the_queue_is_recorded_here(self):
+        commit(self.dev, "a", "1\n", "One")
+        said = self.root / "said"
+        # Longer than the end of the log the verdict carries.
+        said.write_text(
+            "✗ Fail: root//crates/node:integration-3 (29.5s)\n"
+            "FLAKY SIGNAL  daemon::ring (failed in 0.15s, PASSED retry in 0.10s; run still fails)\n"
+            "Tests finished: Pass 1. Fail 1.\n" + "more\n" * (queue.TAIL_LINES + 1),
+            encoding="utf-8",
+        )
+        ledger = self.root / "flakes.jsonl"
+        served = threading.Thread(target=self.serve_one, kwargs={"premerge": f"cat '{said.as_posix()}'; exit 1"})
+        served.start()
+        err = io.StringIO()
+        with mock_env({"AMUX_FLAKE_LOG": str(ledger)}), patched(client, CHECKOUT=self.dev, POLL_SECONDS=0.05), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            client.land_through(str(self.inbox), git(self.dev, "rev-parse", "HEAD"), "Add a feature", "feature")
+        served.join(timeout=30)
+
+        [row] = [json.loads(line) for line in ledger.read_text().splitlines()]
+        self.assertEqual(
+            (row["source"], row["target"], row["test"], row["branch"]),
+            ("landing", "//crates/node:integration-3", "daemon::ring", "feature"),
+        )
+        self.assertIn("flaky, now in `just flakes`: daemon::ring", err.getvalue())
 
     def test_a_request_already_answered_is_not_counted_ahead(self):
         commit(self.dev, "a", "1\n", "One")

@@ -72,6 +72,28 @@ Tests finished: Pass 164. Fail 2.
             self.assertIn("2x  REPEAT //crates/os:unit :: tether::prompt", report)
             self.assertNotIn("old::flake", report)
 
+    def test_a_test_that_flaked_in_two_shards_of_its_suite_is_one_repeat(self):
+        def sample(shard: int) -> str:
+            return (
+                f"✗ Fail: root//crates/node:integration-{shard} (4.2s)\n"
+                "FLAKY SIGNAL  daemon::ring (failed in 0.15s, PASSED retry in 0.10s; run still fails)\n"
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "flakes.jsonl"
+            now = datetime.datetime.now(datetime.timezone.utc)
+            flake_log.record_from_text(sample(2), root=ROOT, log_path=log_path)
+            flake_log.record_landing(
+                sample(3), at=now - datetime.timedelta(hours=1), branch="feature", sha="abc", log_path=log_path
+            )
+            entries = flake_log.load_entries(log_path)
+            report = flake_log.format_report(entries, log_path=log_path, days=14, include_confirmed=False)
+
+        self.assertEqual([row["source"] for row in entries], ["landing", "test"])
+        self.assertIsNone(entries[0]["loadavg"])
+        self.assertIn("2x  REPEAT //crates/node:integration :: daemon::ring", report)
+        self.assertIn("(landing, feature)", report)
+
 
 if __name__ == "__main__":
     unittest.main()

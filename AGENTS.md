@@ -63,8 +63,9 @@ freely, and nothing gets a shim for a shape no release shipped.
   then passed on its diagnostic retry), or when you have ruled out your
   branch's changes in an unrelated suite.
 - **Do not immediately stress-test a one-off local `FLAKY SIGNAL`.** Local
-  `FLAKY SIGNAL`s are logged automatically (`just flakes`). If an unrelated
-  test prints `FLAKY SIGNAL` under heavy local load:
+  `FLAKY SIGNAL`s, and those of landings sent from this machine, are logged
+  automatically (`just flakes`). If an unrelated test prints `FLAKY SIGNAL`
+  under heavy local load:
   1. Check `just flakes --test <name>` to see whether it is a repeat offender.
   2. If it is a first-time occurrence, re-run that single target uncontended
      once (`just test <target>`). If it passes cleanly, move on — do not run

@@ -103,24 +103,17 @@ panel, repository tiles, rows, tabs, chips, cards).
 - **The rail** down the frame's left edge switches between surfaces:
   Agents and Devices today, with room for more. Its buttons are 36-point
   rounded squares; the open surface's sits on the hover fill. Its foot
-  holds the usage glyph (below), Settings and the open profile's picture, whose menu signs in or out
+  holds the usage button (below), Settings and the open profile's picture, whose menu signs in or out
   and switches profiles. A blue count on Agents says how many threads of
   work need the person. Hiding the sidebar leaves the rail.
-- **The usage glyph** (⌘3) is one ring showing the provider account nearest
-  its limit among those used in the last week: the solid arc is what is left
-  of its tightest window, the faint one the next tightest, and it empties
-  clockwise as a timer does. It is grey until a window is nearly out, then
-  yellow, and only a red tip once one is spent. It answers one question,
-  whether anything is about to stop work; resting the pointer on it opens a
-  popover with every account and window, and a click opens Usage. One ring
-  per provider was tried and dropped: three concentric rings at this size
-  say which provider is which to nobody, and a person with two accounts of
-  one provider breaks it. With no limits to show, for someone who pays by
-  use, it is a bar chart that claims no level.
+- **The usage button** (⌘3) is a bar chart. Resting the pointer on it opens a
+  popover with every account and window, and a click opens Usage. A ring that
+  emptied as the account nearest its limit ran out was tried and dropped, as
+  was one ring per provider: what is left is a glance away in the popover.
 - **Usage** lists the accounts in the sidebar and shows everything, or one
   account, in the pane: the windows with their pace, the resets to redeem,
   and the activity with its chart and lists. A meter fills with what is
-  left, so it and the ring always agree.
+  left.
 - **The agents sidebar** lists threads of work and which of them need the
   person. Its bar is search (Edit ▸ Find, ⌘F, which brings the sidebar
   back and switches to Agents first); under it, fixed over the list, the way

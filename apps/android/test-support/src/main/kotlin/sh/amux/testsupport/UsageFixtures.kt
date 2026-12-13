@@ -19,7 +19,6 @@ import sh.amux.uiview.Repository
 import sh.amux.uiview.RepositoryUse
 import sh.amux.uiview.ResetView
 import sh.amux.uiview.UsageAccount
-import sh.amux.uiview.UsageRing
 import sh.amux.uiview.UsageView
 import sh.amux.uiview.UsedView
 import sh.amux.wire.ByteKey
@@ -84,14 +83,14 @@ object UsageFixtures {
 
     /** Codex's week nearly out, with two resets to redeem. */
     val nearlyOut = UsageView(
-        ring = UsageRing(account = 1u, leftPercent = 9u, nextLeftPercent = 34u, standing = LimitStanding.NEARLY_OUT),
+        nearest = 1u,
         accounts = listOf(claude, codex, antigravity, apiKey),
         activityMark = 1uL,
     )
 
     /** Claude's five hours used up, so it refuses work until they reset. */
     val blocked = UsageView(
-        ring = UsageRing(account = 0u, leftPercent = 0u, nextLeftPercent = 46u, standing = LimitStanding.BLOCKED),
+        nearest = 0u,
         accounts = listOf(
             claude.copy(
                 limits = listOf(limit(300, left = 0, standing = LimitStanding.BLOCKED, resets = 47)) + claude.limits.drop(1),
@@ -104,13 +103,13 @@ object UsageFixtures {
 
     /** Everyone well within their limits. */
     val fine = UsageView(
-        ring = UsageRing(account = 0u, leftPercent = 46u, nextLeftPercent = 58u, standing = LimitStanding.FINE),
+        nearest = 0u,
         accounts = listOf(claude, antigravity),
         activityMark = 1uL,
     )
 
     /** Paid by use alone, so there is no level to show. */
-    val noLimits = UsageView(ring = null, accounts = listOf(apiKey, bedrock), activityMark = 1uL)
+    val noLimits = UsageView(nearest = null, accounts = listOf(apiKey, bedrock), activityMark = 1uL)
 
     fun page(
         usage: UsageView,

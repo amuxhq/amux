@@ -77,22 +77,31 @@ final class PageStackTests: XCTestCase {
         }, line: line)
     }
 
-    func testOnlyAPageHasTheStacksTitleBar() async throws {
-        let stack = try XCTUnwrap(stack)
-        XCTAssertTrue(stack.isNavigationBarHidden)
+    /// The title bar of the page on top.
+    private var bar: UINavigationController? {
+        stack?.topViewController?.children.first as? UINavigationController
+    }
+
+    func testAPageBringsItsOwnTitleBar() async throws {
         place.path = ["chat"]
         try await rests(on: 1)
-        XCTAssertFalse(stack.isNavigationBarHidden)
-        place.path = []
-        try await rests(on: 0)
-        XCTAssertTrue(stack.isNavigationBarHidden)
+        XCTAssertEqual(stack?.navigationBar.isHidden, true)
+        XCTAssertEqual(bar?.navigationBar.isHidden, false)
     }
 
     func testTheBackButtonIsNamedAfterTheTabOnScreen() async throws {
-        let tabs = try XCTUnwrap(stack?.viewControllers.first)
-        XCTAssertEqual(tabs.navigationItem.title, "agents")
         place.tab = "hosts"
-        try await until { tabs.navigationItem.title == "hosts" }
+        place.path = ["laptop"]
+        try await rests(on: 1)
+        XCTAssertEqual(bar?.navigationBar.backItem?.title, "hosts")
+    }
+
+    func testAPagesBackButtonLeavesThePage() async throws {
+        place.path = ["chat", "changes"]
+        try await rests(on: 2)
+        bar?.popViewController(animated: true)
+        try await rests(on: 1)
+        XCTAssertEqual(place.path, ["chat"])
     }
 
     func testGoingBackIsWrittenToThePath() async throws {

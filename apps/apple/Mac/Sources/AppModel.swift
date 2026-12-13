@@ -171,7 +171,7 @@ final class AppModel {
         }
     }
 
-    /// What the usage glyph and page draw.
+    /// What the usage popover and page draw.
     var usage: UsagePage {
         guard let stores else { return UsagePage() }
         let usage = stores.usage

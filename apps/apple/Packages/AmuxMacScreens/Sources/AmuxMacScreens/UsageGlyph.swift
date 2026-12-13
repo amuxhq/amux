@@ -31,46 +31,6 @@ extension Palette {
     }
 }
 
-/// How much is left of the account nearest its limit, as one ring: the
-/// solid arc is its tightest window, the faint one behind it the next
-/// tightest. It empties clockwise, as a timer does.
-///
-/// With no limits to show, which is as ordinary as having them, it is a
-/// bar chart of the same size, which claims no level.
-struct UsageGlyph: View {
-    let ring: UsageRing?
-    /// The colour of a level with nothing to say, for the button's state.
-    var ink: Color = Palette.textSecondary
-    var size: CGFloat = 18
-    var solid = false
-
-    var body: some View {
-        if let ring {
-            let width = size * 0.16
-            ZStack {
-                Circle().stroke(ink.opacity(0.18), lineWidth: width)
-                if let next = ring.nextLeftPercent { arc(next, width: width).foregroundStyle(ink.opacity(0.35)) }
-                // Never less than a tip, so a limit that is used up still
-                // has something to be red.
-                arc(max(ring.leftPercent, 8), width: width)
-                    .foregroundStyle(ring.standing == .fine ? ink : Palette.level(ring.standing))
-            }
-            .padding(width / 2 + size * 0.08)
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
-        } else {
-            Icon(.usage, size: size, solid: solid).foregroundStyle(ink)
-        }
-    }
-
-    private func arc(_ percent: UInt8, width: CGFloat) -> some View {
-        Circle()
-            .trim(from: 1 - Double(min(percent, 100)) / 100, to: 1)
-            .stroke(style: StrokeStyle(lineWidth: width, lineCap: .butt))
-            .rotationEffect(.degrees(-90))
-    }
-}
-
 /// What is left of one window, filled from the left, with a tick where it
 /// would stand had it been used evenly since it started: a fill short of
 /// the tick is being used faster than it lasts.
@@ -131,7 +91,7 @@ struct LimitLine: View {
     }
 }
 
-/// The rail's way to the Usage page, at its foot: the glyph, and while the
+/// The rail's way to the Usage page, at its foot, and while the
 /// pointer rests on it, every account behind it.
 struct UsageButton: View {
     let page: UsagePage
@@ -142,8 +102,8 @@ struct UsageButton: View {
 
     var body: some View {
         Button(action: action) {
-            UsageGlyph(
-                ring: page.usage?.ring, ink: selected ? Palette.text : Palette.textSecondary, solid: selected)
+            Icon(.usage, size: 18, solid: selected)
+                .foregroundStyle(selected ? Palette.text : Palette.textSecondary)
                 .frame(width: Metrics.railButton, height: Metrics.railButton)
                 .background(
                     RoundedRectangle(cornerRadius: Radius.rail, style: .continuous)
@@ -162,7 +122,7 @@ struct UsageButton: View {
     }
 }
 
-/// Every account signed in to and every window of it, beside the glyph
+/// Every account signed in to and every window of it, beside the button
 /// while the pointer rests there.
 struct UsagePopover: View {
     let page: UsagePage

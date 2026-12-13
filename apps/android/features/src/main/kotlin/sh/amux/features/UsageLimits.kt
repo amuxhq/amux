@@ -17,18 +17,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import sh.amux.design.AmuxIcon
 import sh.amux.design.AmuxTheme
-import sh.amux.design.Icon
 import sh.amux.design.Ramp
 import sh.amux.design.Space
 import sh.amux.uiview.LimitStanding
 import sh.amux.uiview.LimitView
-import sh.amux.uiview.UsageRing
 import sh.amux.words.UsageWords
 
 /**
@@ -56,46 +51,6 @@ internal object LimitInk {
         LimitStanding.FINE -> AmuxTheme.colors.ink
         LimitStanding.NEARLY_OUT -> words.color(AmuxTheme.appearance)
         LimitStanding.BLOCKED -> AmuxTheme.colors.removed
-    }
-}
-
-/**
- * How much is left of the account nearest its limit, as one ring: the solid
- * arc is its tightest window, the faint one behind it the next tightest. It
- * empties clockwise, as a timer does.
- *
- * With no limits to show, which is as ordinary as having them, it is a bar
- * chart of the same size, which claims no level. Whoever draws it says what it
- * shows to TalkBack.
- */
-@Composable
-internal fun UsageGlyph(ring: UsageRing?, modifier: Modifier = Modifier, size: Dp = 24.dp) {
-    val ink = AmuxTheme.colors.inkMuted
-    if (ring == null) {
-        Icon(icon = AmuxIcon.Usage, contentDescription = null, tint = ink, modifier = modifier.size(size))
-        return
-    }
-    val level = if (ring.standing == LimitStanding.FINE) ink else LimitInk.level(ring.standing)
-    Canvas(modifier.size(size)) {
-        val width = this.size.width * 0.14f
-        val inset = width / 2 + this.size.width * 0.1f
-        fun arc(percent: Float, color: Color) {
-            val sweep = 360f * percent.coerceIn(0f, 100f) / 100f
-            drawArc(
-                color = color,
-                startAngle = 270f - sweep,
-                sweepAngle = sweep,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = Size(this.size.width - inset * 2, this.size.height - inset * 2),
-                style = Stroke(width),
-            )
-        }
-        arc(100f, ink.copy(alpha = 0.22f))
-        ring.nextLeftPercent?.let { arc(it.toFloat(), ink.copy(alpha = 0.4f)) }
-        // Never less than a tip, so a limit that is used up still has
-        // something to be red.
-        arc(maxOf(ring.leftPercent.toFloat(), 8f), level)
     }
 }
 

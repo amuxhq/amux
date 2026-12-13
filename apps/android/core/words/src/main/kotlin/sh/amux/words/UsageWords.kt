@@ -158,13 +158,6 @@ object UsageWords {
         return "${account.providerName} resets your limits now.$left This can’t be undone."
     }
 
-    /** What the glyph says to someone who cannot see it: `"Usage: Codex, 9% left"`. */
-    fun glyph(usage: UsageView?): String {
-        val account = usage?.ring?.let { usage.accounts.getOrNull(it.account.toInt()) }
-        val tightest = account?.tightestLimit ?: return "Usage"
-        return "Usage: ${account.providerName}, ${left(tightest)}"
-    }
-
     // Activity
 
     fun range(range: ActivityRange): String = when (range) {

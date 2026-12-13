@@ -444,7 +444,7 @@ impl AppRuntime {
     }
 
     /// Every provider account the fleet knows with what is left of it, and
-    /// the one the glyph shows, as they stand now: see [`Fleet::usage`].
+    /// the one nearest its limit, as they stand now: see [`Fleet::usage`].
     pub fn usage(&self) -> ui_view::UsageView {
         self.fleet.usage(&self.local_host)
     }

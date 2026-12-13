@@ -68,7 +68,7 @@ public struct UsageFixtures {
     /// Codex's week nearly out, with two resets to redeem.
     public var nearlyOut: UsageView {
         UsageView(
-            ring: UsageRing(account: 1, leftPercent: 9, nextLeftPercent: 34, standing: .nearlyOut),
+            nearest: 1,
             accounts: [claude, codex, antigravity, key], activityMark: 1)
     }
 
@@ -78,14 +78,14 @@ public struct UsageFixtures {
         spent.limits[0] = limit(300, left: 0, .blocked, resets: 47)
         spent.tightest = 0
         return UsageView(
-            ring: UsageRing(account: 0, leftPercent: 0, nextLeftPercent: 46, standing: .blocked),
+            nearest: 0,
             accounts: [spent, antigravity], activityMark: 1)
     }
 
     /// Everyone well within their limits.
     public var fine: UsageView {
         UsageView(
-            ring: UsageRing(account: 0, leftPercent: 46, nextLeftPercent: 58, standing: .fine),
+            nearest: 0,
             accounts: [claude, antigravity], activityMark: 1)
     }
 

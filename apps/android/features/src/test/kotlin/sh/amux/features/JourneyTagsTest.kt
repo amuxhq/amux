@@ -181,6 +181,7 @@ class JourneyTagsTest {
                     onSelectAccount = { picked += "select $it" },
                     onSignInAgain = { picked += "sign in $it" },
                     onAddAccount = {},
+                    onOpenUsage = { picked += "usage" },
                     onOpenSettings = { picked += "settings" },
                 )
             }
@@ -193,8 +194,9 @@ class JourneyTagsTest {
 
         composeRule.onNodeWithTag(TestTags.accountRow("bob@example.com")).performClick()
         composeRule.onNodeWithTag(ada).performClick()
+        composeRule.onNodeWithTag(TestTags.ACCOUNTS_USAGE).performClick()
         composeRule.onNodeWithTag(TestTags.ACCOUNTS_SETTINGS).performClick()
-        assertEquals(listOf("sign in b1", "select a1", "settings"), picked)
+        assertEquals(listOf("sign in b1", "select a1", "usage", "settings"), picked)
     }
 
     @Test

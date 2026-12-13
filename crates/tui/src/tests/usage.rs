@@ -180,7 +180,7 @@ fn home_says_what_is_left_of_the_account_nearest_running_out() {
         [FleetEffect::Usage]
     );
     // No account has limits: the way in stays, and claims no level.
-    home.usage.ring = None;
+    home.usage.nearest = None;
     let drawn = home_screen(&mut home, &fleet, theme());
     assert!(drawn.lines().nth(1).unwrap().contains("usage"), "{drawn}");
 }

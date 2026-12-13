@@ -240,7 +240,7 @@ async fn send_with_review(
     session: &Session,
     review: &Review,
     agent_id: Vec<u8>,
-    text: String,
+    mut text: String,
     mut attachments: Vec<Attachment>,
 ) -> Option<AppEvent> {
     let summary = match review.read().await {
@@ -263,9 +263,11 @@ async fn send_with_review(
         .cloned()
         .collect();
     if !drafts.is_empty() {
+        // An attachment the text holds no place for never reaches the agent.
+        text.push(attachments::PLACEHOLDER);
         attachments.push(ui_view::sent_review::attachment(&summary, &drafts));
     }
-    if text.trim().is_empty() && attachments.is_empty() {
+    if text.trim().is_empty() {
         return None;
     }
     let sent = session.send_prompt(&text, attachments).await;

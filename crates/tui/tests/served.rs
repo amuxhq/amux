@@ -1359,7 +1359,9 @@ async fn a_person_on_the_laptop_reviews_the_desks_agent() {
         let chat = app.chat.as_ref()?;
         let state = chat.session.state();
         state.inputs().iter().find_map(|input| match &input.what {
-            ui_state::InputWhat::Prompt { text, attachments } if text == "have a look" => {
+            ui_state::InputWhat::Prompt { text, attachments }
+                if text.starts_with("have a look") =>
+            {
                 attachments.iter().find_map(|attachment| {
                     Some((ui_view::sent_review::entry(attachment)?, attachment.clone()))
                 })
@@ -1395,6 +1397,11 @@ async fn a_person_on_the_laptop_reviews_the_desks_agent() {
         screen.contains("have a look [review · 1 comment]") && screen.contains("Read it.")
     })
     .await;
+    let given = net.provider_input("worker").unwrap().join("\n");
+    assert!(
+        given.contains("have a look") && given.contains("say why the store must open"),
+        "the agent was not given the comment: {given}"
+    );
     click_sent_review(&mut app, &screen);
     let screen = until(&mut app, "the round", |app, _| {
         round_page(app).is_some_and(|page| {

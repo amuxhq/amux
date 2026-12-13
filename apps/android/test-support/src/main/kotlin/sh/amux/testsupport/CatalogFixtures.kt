@@ -17,9 +17,8 @@ import sh.amux.wire.BackgroundKind
 import sh.amux.uiview.CallPhase
 import sh.amux.uiview.CardState
 import sh.amux.wire.ChangeTotals
-import sh.amux.uiview.ChangedFile
 import sh.amux.uiview.Changeability
-import sh.amux.uiview.Changes
+import sh.amux.appvalues.BranchView
 import sh.amux.appvalues.ChatFrame
 import sh.amux.uiview.Choice
 import sh.amux.uiview.ChoiceOutcome
@@ -30,6 +29,8 @@ import sh.amux.appvalues.Directory
 import sh.amux.uiview.EffortChoice
 import sh.amux.uistate.ExitCause
 import sh.amux.uiview.ExploreVerb
+import sh.amux.uiview.ChildStanding
+import sh.amux.uiview.FamilyChild
 import sh.amux.uiview.FamilyHeader
 import sh.amux.uiview.FileChangeView
 import sh.amux.uiview.FileRow
@@ -39,7 +40,6 @@ import sh.amux.uiview.HunkStart
 import sh.amux.uiview.FilePatch
 import sh.amux.wire.Filing
 import sh.amux.uiview.FleetCard
-import sh.amux.uiview.Folder
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormFieldKind
 import sh.amux.uiview.FormValue
@@ -124,7 +124,8 @@ internal object CatalogFixtures {
         name = "refactor-auth",
         host = "Studio",
         directory = "/Users/ada/src/amux",
-        branch = "ada/refactor-auth",
+        cardPlace = "amux · Studio",
+        place = "amux",
         reach = Reach.Online(RouteKind.DIRECT),
     )
     val closedSubject = subject.copy(filing = Filing.CLOSED)
@@ -135,32 +136,8 @@ internal object CatalogFixtures {
         reach = Reach.Away,
     )
 
-    val changes = Changes(
-        base = "main",
-        totals = ChangeTotals(files = 5u, added = 56u, removed = 20u),
-        folders = listOf(
-            Folder(
-                path = "",
-                files = listOf(
-                    ChangedFile(path = "README.md", name = "README.md", added = 2u, removed = 0u, status = FileStatus.MODIFIED, binary = false, language = "markdown"),
-                ),
-            ),
-            Folder(
-                path = "crates/amux-ui/src/",
-                files = listOf(
-                    ChangedFile(path = "crates/amux-ui/src/errors.rs", name = "errors.rs", added = 20u, removed = 0u, status = FileStatus.ADDED, binary = false, language = "rust"),
-                    ChangedFile(path = "crates/amux-ui/src/pairing.rs", name = "pairing.rs", added = 25u, removed = 8u, status = FileStatus.MODIFIED, binary = false, language = "rust"),
-                    ChangedFile(path = "crates/amux-ui/src/strip.rs", name = "strip.rs", added = 0u, removed = 12u, status = FileStatus.DELETED, binary = false, language = "rust"),
-                ),
-            ),
-            Folder(
-                path = "docs/",
-                files = listOf(
-                    ChangedFile(path = "docs/PAIRING.md", name = "PAIRING.md", added = 9u, removed = 0u, status = FileStatus.ADDED, binary = false, language = "markdown"),
-                ),
-            ),
-        ),
-    )
+    val changes = ChangeTotals(files = 5u, added = 56u, removed = 20u)
+    val git = BranchView(name = "ada/refactor-auth", base = "main")
 
     /**
      * A busy chat's surroundings: two jobs, five changed files and a tool
@@ -168,8 +145,7 @@ internal object CatalogFixtures {
      */
     val surroundings: ScriptedChat.Surroundings = ScriptedChat.strip(
         failedServers = listOf(ServerView(name = "github", error = "The token expired.", needsAuth = true)),
-        totals = changes.totals,
-        changes = changes,
+        totals = changes,
     ).let { strip ->
         strip.copy(
             overview = strip.overview.copy(
@@ -187,7 +163,6 @@ internal object CatalogFixtures {
                         stop = JobStop.Stopping,
                     ),
                 ),
-                changes = changes,
             ),
         )
     }
@@ -612,14 +587,17 @@ internal object CatalogFixtures {
     /** The agents a parent started: one waiting on the person, one working. */
     val family = FamilyHeader(
         children = listOf(
-            startedCard(3, "worker-2", Kind.CLAUDE, Attention.NEEDS_YOU, "Laptop"),
-            startedCard(4, "worker-3", Kind.CODEX, Attention.WORKING, "Studio"),
+            FamilyChild(startedCard(3, "worker-2", Kind.CLAUDE, Attention.NEEDS_YOU, "Laptop"), ChildStanding.WAITING),
+            FamilyChild(startedCard(4, "worker-3", Kind.CODEX, Attention.WORKING, "Studio"), ChildStanding.RUNNING),
         ),
         attention = Attention.NEEDS_YOU,
         needYou = 1u,
     )
 
-    val docsSweep = startedCard(5, "docs-sweep", Kind.CLAUDE, Attention.EXITED, "Studio", ExitCause.Finished)
+    val docsSweep = FamilyChild(
+        startedCard(5, "docs-sweep", Kind.CLAUDE, Attention.EXITED, "Studio", ExitCause.Finished),
+        ChildStanding.OVER,
+    )
 
     // --- Settings -----------------------------------------------------------
 

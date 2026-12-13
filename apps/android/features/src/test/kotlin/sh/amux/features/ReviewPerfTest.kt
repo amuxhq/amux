@@ -36,7 +36,6 @@ import sh.amux.uiview.FilePage
 import sh.amux.uiview.FileStatus
 import sh.amux.uiview.FormValue
 import sh.amux.uiview.LineKind
-import sh.amux.uiview.Overview
 import sh.amux.uiview.QuestionResponse
 import sh.amux.uiview.ReviewAnchor
 import sh.amux.uiview.ReviewCodeLine
@@ -481,8 +480,6 @@ class ReviewPerfTest {
             Result.failure(RuntimeFailure("no blobs"))
         override fun blob(hash: ByteKey): ByteArray? = null
         override suspend fun readFile(link: FileLink): Result<FilePage> =
-            Result.failure(RuntimeFailure("no"))
-        override suspend fun openOverview(): Result<Overview> =
             Result.failure(RuntimeFailure("no"))
     }
 }

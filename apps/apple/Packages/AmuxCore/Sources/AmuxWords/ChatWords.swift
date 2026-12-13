@@ -1118,25 +1118,32 @@ public enum ChatWords {
 
     // MARK: - The overview
 
-    /// What the changed files are counted against and how many there are:
-    /// "Since main · 6 files".
-    public static func changes(_ changes: Changes) -> String {
-        "\(against(changes.base ?? "")) · \(files(Int(changes.totals.files)))"
+    /// "5 files changed".
+    public static func filesChanged(_ count: UInt32) -> String {
+        count == 1 ? String(localized: "1 file changed") : String(localized: "\(Int(count)) files changed")
     }
 
-    /// A changed file's row under its folder: its name, and where it came
-    /// from when it was renamed ("old/path.rs → name.rs"), so the row's head
-    /// is what a narrow row cuts.
-    public static func changedFile(_ file: ChangedFile) -> String {
-        guard file.status == .renamed, let old = file.oldPath else { return file.name }
-        return "\(old) \u{2192} \(file.name)"
+    /// Where an agent works, under its branch's name: "from main · amux on
+    /// Studio", leaving out what is not known.
+    public static func workplace(base: String?, place: String, device: String) -> String {
+        let device = PlaceNames.host(device)
+        let at = switch (place.isEmpty, device.isEmpty) {
+        case (false, false): String(localized: "\(place) on \(device)")
+        case (true, false): String(localized: "On \(device)")
+        default: place
+        }
+        guard let base, !base.isEmpty else { return at }
+        let from = String(localized: "from \(base)")
+        return at.isEmpty ? from : "\(from) · \(at)"
     }
 
-    /// A changed file as a whole path, renamed from where it was:
-    /// "src/new.rs, renamed from src/old.rs".
-    public static func changedPath(_ file: ChangedFile) -> String {
-        guard file.status == .renamed, let old = file.oldPath else { return file.path }
-        return String(localized: "\(file.path), renamed from \(old)")
+    /// A task's mark, said.
+    public static func taskMark(_ mark: TaskMark) -> String {
+        switch mark {
+        case .done: String(localized: "Done")
+        case .current: String(localized: "Under way")
+        case .todo: String(localized: "To do")
+        }
     }
 
     /// A file's counts with a zero side left out: "+20", "−12", "+25 −8".

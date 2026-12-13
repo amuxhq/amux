@@ -108,6 +108,41 @@ final class PhoneDecisionsTests: XCTestCase {
             needYou: 0)
     }
 
+    // MARK: - The overview
+
+    /// The tab is there only for work under way, and brings in the card,
+    /// whose rows ask the chat for what they open and put it away.
+    func testTheOverviewComesInByItsTabAndItsRowsPutItAway() async throws {
+        _ = try await chat(ScriptedChat(
+            rows: CatalogFixtures.conversation, frame: ScriptedChat.frame(phase: .idle, git: CatalogFixtures.git),
+            strip: ScriptedChat.strip(
+                failedServers: [ServerView(name: "github", error: "spawn ENOENT", needsAuth: false)],
+                totals: CatalogFixtures.changes)))
+        XCTAssertNil(element("chat.tab"), "changed files and a tool server that failed are not under way")
+        try await accessible()
+        try activate("chat.title")
+        await spin()
+        XCTAssertNotNil(element("chat.overview"), "the agent's name opens it all the same")
+
+        tearDownWindow()
+        _ = try await chat(
+            ScriptedChat(
+                rows: CatalogFixtures.conversation, frame: ScriptedChat.frame(phase: .idle, git: CatalogFixtures.git),
+                strip: ScriptedChat.strip(totals: CatalogFixtures.changes)),
+            family: CatalogFixtures.family)
+        XCTAssertEqual(element("chat.tab")?.value, "worker-2 needs you")
+        XCTAssertNil(element("chat.overview"), "the card is not built while it is shut")
+        try activate("chat.tab")
+        await spin()
+        XCTAssertNil(element("chat.tab"), "the tab has gone with the edge it was")
+        XCTAssertEqual(element("chat.overview")?.value, "subagents")
+        XCTAssertEqual(element("chat.overview.branch")?.value, "ada/refactor-auth")
+        try activate("chat.overview.changes")
+        await spin()
+        XCTAssertEqual(acted.last, .review)
+        XCTAssertNil(element("chat.overview"))
+    }
+
     // MARK: - Close, delete, interrupt
 
     /// An agent the person has not closed is closed, not deleted, exited
@@ -193,7 +228,7 @@ final class PhoneDecisionsTests: XCTestCase {
     /// A settled agent in a worktree amux made: only its host can say
     /// whether the worktree goes with it and what it holds.
     private let suspendedInWorktree = ChatSubject(
-        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", branch: "ada/refactor-auth",
+        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux",
         reach: .online(.direct), filing: .closed)
 
     /// The host's preview: the worktree goes, with what it holds.

@@ -58,27 +58,30 @@
     <!-- Refusal reasons -->
 
     <!-- Chat overview sheet & strip -->
-    <string name="overview_label_host">Device</string>
-    <string name="overview_label_directory">Directory</string>
-    <string name="overview_label_branch">Branch</string>
+    <string name="overview_title">Overview</string>
+    <string name="overview_no_branch">No branch</string>
+    <string name="overview_head_hold">Copy the branch or folder</string>
+    <string name="overview_copy_branch">Copy Branch</string>
+    <string name="overview_copy_folder">Copy Folder Path</string>
+    <string name="overview_changes_none">No changes yet</string>
+    <string name="overview_opens_review">Open the review</string>
+    <string name="overview_started_by">Started by %1$s</string>
+    <string name="overview_new_agent">New agent</string>
+    <string name="overview_agent_spoken">%1$s, %2$s</string>
     <string name="overview_section_tasks">Tasks</string>
-    <string name="overview_section_agents">Agents</string>
-    <string name="overview_started_this">Started this agent</string>
-    <string name="overview_back">Back to the chat</string>
-    <string name="overview_grip">Agent Info</string>
+    <string name="overview_tasks_count">%1$d of %2$d</string>
+    <string name="overview_done">%1$d done</string>
     <string name="overview_section_background">Background</string>
-    <string name="overview_section_servers">Tool servers</string>
-    <string name="overview_section_changes">Changes</string>
+    <string name="overview_explains">Show what went wrong</string>
     <string name="overview_stop">Stop</string>
-    <string name="overview_stop_job_description">Stop %1$s</string>
-    <string name="overview_review_changes">Review changes</string>
-    <string name="overview_changes_listing">Listing the changed files…</string>
-    <string name="overview_changes_failed">Could not list changed files: %1$s</string>
-    <string name="overview_changes_none">Nothing changed</string>
-    <string name="overview_strip_open">Open Overview</string>
-    <string name="overview_strip_spoken">%1$s, %2$s</string>
-    <string name="overview_strip_failed_one">1 tool server failed</string>
-    <string name="overview_strip_failed_many">%1$d tool servers failed</string>
+    <string name="overview_section_subagents">Subagents</string>
+    <string name="overview_over">%1$d finished</string>
+    <string name="overview_section_terminals">Terminals</string>
+    <string name="overview_terminal">Terminal</string>
+    <string name="overview_terminal_failed">failed</string>
+    <string name="overview_terminal_exited">exited</string>
+    <string name="overview_folds">Fold it away</string>
+    <string name="overview_unfolds">Show them</string>
 
     <!-- Chat settings sheet -->
     <string name="chat_settings_title">Agent Settings</string>

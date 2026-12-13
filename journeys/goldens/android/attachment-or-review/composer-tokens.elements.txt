@@ -2,7 +2,6 @@ shell |  |  | 0,0,411,923
 chat |  |  | 0,0,411,923
 chat.feed |  |  | 0,118,411,595
 chat.empty | Nothing here yet. Write to the agent below to start. |  | 16,146,379,20
-chat.grip | Agent Info |  | 363,525,48,76
 chat.composer | <bar> | 
 chat.attachments |  |  | 28,731,355,48
 chat.review.chip | Review · 1 comment |  | 28,731,149,48

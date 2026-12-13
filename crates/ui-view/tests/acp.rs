@@ -615,7 +615,7 @@ fn an_acp_agents_failed_servers_are_in_the_overview() {
         },
         None,
     );
-    let failed: Vec<(String, bool)> = overview(&state, None)
+    let failed: Vec<(String, bool)> = overview(&state)
         .failed_servers
         .into_iter()
         .map(|server| (server.name, server.needs_auth))

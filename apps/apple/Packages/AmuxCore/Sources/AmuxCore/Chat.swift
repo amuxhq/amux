@@ -263,10 +263,6 @@ public final class Chat: ChatSource, @unchecked Sendable {
 
     // MARK: - Files
 
-    public func openOverview() async -> Result<Overview, RuntimeFailure> {
-        Bridge.expectOverview(await ticketed { $0.openOverview() })
-    }
-
     /// A file a page opened from the chat asked for, by its absolute path
     /// on the agent's device.
     public func pageFile(_ path: String) async -> Result<PageFile, RuntimeFailure> {

@@ -1,7 +1,6 @@
 shell |  | agents | 0,62,402,778
 chat |  | reviewer | 0,116,402,724
 chat.blank | Nothing here yet. Write to the agent below to start. | shown | 16,124,370,56
-chat.grip | Agent Info | shown | 378,505,24,76
 chat.review.chip | Review · 1 comment |  | 37,712,140,17
 chat.review.discard | Discard Drafts |  | 167,698,44,44
 chat.field | <bar> | Please check  against
@@ -15,7 +14,6 @@ chat.changes | +2 −1 |  | 280,66,50,36
 chat.more | <bar> | 
 chat.header | <bar> | live
 chat.title | <bar> | reviewer
- | Agent Info |  | 378,505,24,76
  | Review · 1 comment |  | 37,704,140,33
  | Discard Drafts |  | 167,699,44,44
  | Remove Pasted text · 12 lines |  | 255,740,45,45

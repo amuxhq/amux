@@ -16,7 +16,7 @@ import sh.amux.uiview.AskCard
 import sh.amux.appvalues.AskMoved
 import sh.amux.wire.BackgroundKind
 import sh.amux.wire.BlobRef
-import sh.amux.uiview.Changes
+import sh.amux.appvalues.BranchView
 import sh.amux.uiview.ChatAgents
 import sh.amux.appvalues.ChatDelta
 import sh.amux.uiview.CallPhase
@@ -34,7 +34,6 @@ import sh.amux.uiview.FileLink
 import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormValue
 import sh.amux.wire.ChangeTotals
-import sh.amux.uiview.GroupState
 import sh.amux.uistate.InputState
 import sh.amux.uiview.JobRow
 import sh.amux.uistate.JobStop
@@ -111,7 +110,6 @@ class ScriptedChat(
         val controls: ControlsSummary,
         val signIn: SignInView? = null,
         val totals: ChangeTotals? = null,
-        val changes: Changes? = null,
     ) {
         internal fun appliedTo(frame: ChatFrame): ChatFrame = frame.copy(
             controls = controls,
@@ -145,7 +143,6 @@ class ScriptedChat(
     private var current: ChatFrame = strip.appliedTo(frame)
     private var card: AskCard? = card
     private var facts: Overview = strip.overview
-    private var files: Changes? = strip.changes
     private var offered: SettingsView? = settings
     private var agents: ChatAgents = agents
     private val images = images.toMutableMap()
@@ -302,7 +299,6 @@ class ScriptedChat(
             }
             if (strip != null) {
                 facts = strip.overview
-                files = strip.changes
                 current = strip.appliedTo(current)
             }
             if (settings != null) offered = settings
@@ -566,11 +562,6 @@ class ScriptedChat(
         lock.withLock { retried.add(hash) }
     }
 
-    override suspend fun openOverview(): Result<Overview> = lock.withLock {
-        facts = facts.copy(changes = files)
-        Result.success(facts)
-    }
-
     // --- The files ---------------------------------------------------------
 
     /** What reading a file answers, by its path as the agent wrote it; one not here is no file. */
@@ -766,6 +757,7 @@ class ScriptedChat(
             refused: List<RefusedPrompt> = emptyList(),
             ended: String? = null,
             reviewChip: ReviewChip? = null,
+            git: BranchView? = null,
         ): ChatFrame = ChatFrame(
             agent = agent,
             name = name,
@@ -790,7 +782,7 @@ class ScriptedChat(
             underway = underway,
             refused = refused,
             askInput = null,
-            git = null,
+            git = git,
             ended = ended,
             changes = null,
             reviewChip = reviewChip,
@@ -807,7 +799,6 @@ class ScriptedChat(
             signIn: SignInView? = null,
             background: Int? = null,
             totals: ChangeTotals? = null,
-            changes: Changes? = null,
         ): Surroundings {
             val jobs = List(background ?: 0) { index ->
                 JobRow(
@@ -822,7 +813,6 @@ class ScriptedChat(
                 overview = Overview(
                     jobs = jobs,
                     failedServers = failedServers,
-                    changes = null,
                     tasks = tasks,
                     limitReached = limit,
                 ),
@@ -834,7 +824,6 @@ class ScriptedChat(
                 ),
                 signIn = signIn,
                 totals = totals,
-                changes = changes,
             )
         }
 

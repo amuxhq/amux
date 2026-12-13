@@ -1,5 +1,12 @@
 package sh.amux.features
 
+import sh.amux.words.LiveWork
+import sh.amux.words.ChatCard
+import sh.amux.appvalues.TerminalItem
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import sh.amux.appvalues.Draft
 import sh.amux.words.EMPTY_DRAFT
 import sh.amux.words.PlaceNames
@@ -8,11 +15,9 @@ import sh.amux.words.draftOf
 import sh.amux.words.isBlank
 import sh.amux.words.words
 import androidx.compose.runtime.CompositionLocalProvider
-import sh.amux.uistate.Attention
 
 import androidx.compose.ui.layout.onSizeChanged
 
-import androidx.compose.runtime.mutableFloatStateOf
 
 import sh.amux.wire.ByteKey
 
@@ -114,7 +119,6 @@ object ChatScreenTags {
     const val TITLE: String = "chat.title"
     const val HEADER: String = "chat.header"
     const val CHANGES: String = "chat.changes"
-    const val OVERVIEW_ACTION: String = "chat.overview.action"
     const val MORE: String = "chat.more"
     const val MENU_OVERVIEW: String = "chat.menu.overview"
     const val MENU_SETTINGS: String = "chat.menu.settings"
@@ -128,7 +132,8 @@ object ChatScreenTags {
     const val MENU_CANCEL_STOP: String = "chat.menu.cancelStop"
     const val MENU_DELETE: String = "chat.menu.delete"
     const val FAMILY_PARENT: String = "chat.family.parent"
-    const val GRIP: String = "chat.grip"
+    const val TAB: String = "chat.tab"
+    const val TAB_WORDS: String = "chat.tab.words"
     const val HELD_STOP: String = "chat.settleHeld"
     const val HELD_STOP_CANCEL: String = "chat.settleHeld.cancel"
     const val ENDED_BANNER: String = "chat.ended"
@@ -157,7 +162,7 @@ object ChatScreenTags {
     const val DELETE_DIALOG: String = "chat.delete.dialog"
     const val DELETE_CONFIRM: String = "chat.delete.confirm"
 
-    fun familyChild(name: String): String = "chat.family.child.$name"
+    fun familyChild(name: String): String = "chat.family.$name"
     fun landing(index: Int): String = "chat.landing.$index"
 }
 
@@ -173,7 +178,8 @@ data class ChatSubject(
      * the fleet has its card.
      */
     val cardPlace: String = "",
-    val branch: String? = null,
+    /** Its workspace's name alone, as its fleet card says it. */
+    val place: String = "",
     val reach: Reach = Reach.Online(RouteKind.DIRECT),
     val connecting: Boolean = false,
     val descendants: Int = 0,
@@ -190,14 +196,6 @@ data class ChatSubject(
     /** The card's place; the device alone before the fleet has the card. */
     val located: String
         get() = cardPlace.ifEmpty { PlaceNames.host(host) }
-
-
-    fun toOverviewUi(): ChatSubjectUi = ChatSubjectUi(
-        name = name,
-        host = host,
-        directory = directory,
-        branch = branch,
-    )
 }
 
 /** Top-edge history paging status rendered above the oldest transcript row. */
@@ -224,8 +222,6 @@ data class ChatScreenState(
     val frame: ChatFrame? = null,
     val ask: AskCard? = null,
     val overview: Overview? = null,
-    val overviewChangesLoading: Boolean = false,
-    val overviewChangesError: String? = null,
     val settings: SettingsView? = null,
     val openedAgents: Map<ByteKey, OpenedAgent> = emptyMap(),
     val liveSubagents: GroupState = EMPTY_GROUP_STATE,
@@ -255,6 +251,8 @@ data class ChatScreenState(
     val changes: ChangeTotals? = null,
     /** The agent's device runs terminals in its workspace for this phone. */
     val terminalsOffered: Boolean = false,
+    /** The terminals open in its workspace. */
+    val terminals: List<TerminalItem> = emptyList(),
     val slashMatches: List<CommandMatch> = emptyList(),
     val activitySubject: String? = null,
     val landingInFeed: List<SentPrompt> = emptyList(),
@@ -281,16 +279,6 @@ data class ChatScreenState(
 
     val newActivity: Boolean
         get() = !following && arrivalsHeld
-
-    val hasOverviewHighlights: Boolean
-        get() {
-            val ov = overview ?: return false
-            val hasTasks = ov.tasks?.let { it.total > 0u || it.entries.isNotEmpty() } == true
-            return hasTasks ||
-                ov.jobs.isNotEmpty() ||
-                ov.failedServers.isNotEmpty() ||
-                (ov.changes?.totals?.files ?: 0u) > 0u
-        }
 }
 
 /** Pure Kotlin agent-name validation matching the host rules for offline tests/previews. */
@@ -328,8 +316,8 @@ data class ChatScreenCallbacks(
      * the host's reviews experiment off the page itself says so.
      */
     val onOpenReview: () -> Unit = {},
-    /** Opens a terminal in the agent's workspace, from the menu. */
-    val onOpenTerminal: () -> Unit = {},
+    /** Opens a terminal in the agent's workspace: the one named, from the overview, or any, from the menu. */
+    val onOpenTerminal: (id: String?) -> Unit = {},
     /** Discards the review's drafts, confirmed from the composer's chip. */
     val onDiscardReviewDrafts: () -> Unit = {},
     /** Raises the round a sent review closed, from its chip in the chat. */
@@ -366,9 +354,7 @@ data class ChatScreenCallbacks(
     val onAskAction: (AskAction) -> Unit = {},
     val onAskDraftChange: (askKey: String, AskDraft) -> Unit = { _, _ -> },
     val askReducer: AskReducer? = null,
-    val onRetryChangedFiles: () -> Unit = {},
     val onChangeSetting: (SettingChange) -> Unit = {},
-    val onOverviewOpenChange: (Boolean) -> Unit = {},
     val onClearRequestedOverlay: () -> Unit = {},
     val onPin: () -> Unit = {},
     val onUnpin: () -> Unit = {},
@@ -437,6 +423,7 @@ fun ChatScreen(
     callbacks: ChatScreenCallbacks = ChatScreenCallbacks(),
     modifier: Modifier = Modifier,
     clock: ElapsedClock = ElapsedClock.Still,
+    lesson: OverviewLesson? = null,
 ) {
     val chatIdentity: Any = state.subject.key
         ?: state.frame?.agent
@@ -451,6 +438,7 @@ fun ChatScreen(
                 rowSource = rowSource,
                 callbacks = callbacks,
                 clock = clock,
+                lesson = lesson,
                 modifier = modifier,
             )
         }
@@ -464,6 +452,7 @@ private fun ChatScreenContent(
     rowSource: ChatRowSource,
     callbacks: ChatScreenCallbacks,
     clock: ElapsedClock,
+    lesson: OverviewLesson?,
     modifier: Modifier = Modifier,
 ) {
     val colors = AmuxTheme.colors
@@ -476,19 +465,19 @@ private fun ChatScreenContent(
     val currentCallbacks by rememberUpdatedState(callbacks)
     val currentFollowing by rememberUpdatedState(state.following)
 
-    val page = rememberPageReveal()
-    var pageWidthPx by remember { mutableFloatStateOf(1f) }
+    val overview = rememberOverviewReveal()
+    var dockPx by remember { mutableIntStateOf(0) }
+    var topBarPx by remember { mutableIntStateOf(0) }
+    val focus = LocalFocusManager.current
+    // The card stands where the keyboard would cover it.
+    val overviewInHand = overview.open || overview.dragging
+    LaunchedEffect(overviewInHand) { if (overviewInHand) focus.clearFocus() }
     var settingsOpen by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
     var settleConfirmCuts by remember { mutableStateOf<String?>(null) }
     var deleteOpen by remember { mutableStateOf(false) }
     var pendingCommandPrefix by remember { mutableStateOf<String?>(null) }
     var localPreview by remember { mutableStateOf<ChatOpenedAttachmentUi?>(null) }
-
-    val pageShowing = page.showing
-    LaunchedEffect(pageShowing) {
-        currentCallbacks.onOverviewOpenChange(pageShowing)
-    }
 
     LaunchedEffect(state.requestedOverlay) {
         when (state.requestedOverlay) {
@@ -505,7 +494,7 @@ private fun ChatScreenContent(
     }
 
     val descendants = remember(state.subject.descendants, state.family) {
-        val fromFamily = state.family?.children?.sumOf { it.members.toInt() } ?: 0
+        val fromFamily = state.family?.children?.sumOf { it.card.members.toInt() } ?: 0
         maxOf(state.subject.descendants.toInt(), fromFamily)
     }
 
@@ -778,32 +767,31 @@ private fun ChatScreenContent(
     AmuxGround(
         modifier = modifier
             .fillMaxSize()
-            .onSizeChanged { pageWidthPx = it.width.toFloat().coerceAtLeast(1f) }
             .testTag(TestTags.SCREEN_CHAT),
     ) {
         Scaffold(
-            // Modal as the sheet it replaced was: TalkBack stays on the page.
-            modifier = if (page.showing) Modifier.clearAndSetSemantics {} else Modifier,
+            // Modal: TalkBack stays on the card.
+            modifier = if (overview.open) Modifier.clearAndSetSemantics {} else Modifier,
             containerColor = Color.Transparent,
             contentColor = colors.ink,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 val transcriptScrolled by remember { derivedStateOf { listState.canScrollBackward } }
                 ChatTopBar(
+                    modifier = Modifier.onSizeChanged { topBarPx = it.height },
                     scrolled = transcriptScrolled,
                     subject = state.subject,
                     placeLine = placeLine,
                     detached = detached,
                     unconfirmed = detached || !state.subject.reachable,
                     changes = state.changes,
-                    hasOverviewHighlights = state.hasOverviewHighlights,
                     settingsAvailable = state.settings != null,
                     terminalsOffered = state.terminalsOffered,
                     onBack = callbacks.onBack,
-                    onOpenOverview = { page.open() },
+                    onOpenOverview = overview::open,
                     onOpenSettings = { settingsOpen = true },
                     onOpenReview = callbacks.onOpenReview,
-                    onOpenTerminal = callbacks.onOpenTerminal,
+                    onOpenTerminal = { callbacks.onOpenTerminal(null) },
                     onPin = callbacks.onPin,
                     onUnpin = callbacks.onUnpin,
                     onOpenRename = { renameOpen = true },
@@ -856,20 +844,6 @@ private fun ChatScreenContent(
                                 clearance = if (state.newActivity || jumps) FloatingClearance else 0.dp,
                             )
 
-                            // The agent's page's handle, while it holds something live.
-                            val gripShown = gripShown(state)
-                            // Kept while a finger holds it, even if what it
-                            // stood for ends mid-drag, so the page settles.
-                            if ((gripShown || page.dragging) && !page.open) {
-                                PageGrip(
-                                    reveal = page,
-                                    widthPx = pageWidthPx,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(bottom = GripLift),
-                                )
-                            }
-
                             if (state.newActivity) {
                                 NewActivityPill(
                                     onClick = callbacks.onJumpToNewest,
@@ -889,41 +863,66 @@ private fun ChatScreenContent(
                     },
                     dock = {
                         // The open ask in the composer's place, or the composer and its dock.
-                        ChatBottomDock(
-                            state = state,
-                            callbacks = callbacks,
-                            clock = clock,
-                            onOpenSettings = { settingsOpen = true },
-                        )
+                        Box(Modifier.onSizeChanged { dockPx = it.height }) {
+                            ChatBottomDock(
+                                state = state,
+                                callbacks = callbacks,
+                                clock = clock,
+                                onOpenSettings = { settingsOpen = true },
+                            )
+                        }
                     },
                 )
             }
         }
 
-        AgentPageLayer(reveal = page, widthPx = pageWidthPx) {
-            AgentPageContent(
-                state = ChatOverviewState(
-                    subject = state.subject.toOverviewUi(),
-                    overview = state.overview,
-                    changesLoading = state.overviewChangesLoading,
-                    changesError = state.overviewChangesError,
-                    changeTotals = state.changes,
-                    family = state.family,
-                    nowMs = clock.nowMs(),
+        val card = remember(state.frame?.git, state.subject, state.changes, state.overview, state.family, state.terminals) {
+            ChatCard.of(
+                git = state.frame?.git,
+                folder = state.subject.directory,
+                native = state.subject.native,
+                changes = state.changes,
+                overview = state.overview,
+                family = state.family,
+                terminals = state.terminals,
+            )
+        }
+        val below = WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
+        val (above, dock) = with(LocalDensity.current) { topBarPx.toDp() to dockPx.toDp() }
+        OverviewLayer(
+            reveal = overview,
+            live = LiveWork.of(card, state.frame?.phase),
+            agent = state.subject.key,
+            insets = PaddingValues(top = above, bottom = below),
+            dock = dock,
+            onOpen = overview::open,
+            lesson = lesson,
+        ) { room ->
+            OverviewCard(
+                state = OverviewState(
+                    card = card,
+                    name = state.subject.name,
+                    place = state.subject.place,
+                    device = state.subject.host,
                 ),
+                clock = clock,
+                room = room,
                 onAction = { action ->
                     when (action) {
-                        is ChatOverviewAction.StopJob -> callbacks.onStopJob(action.key)
-                        ChatOverviewAction.RetryChanges -> callbacks.onRetryChangedFiles()
-                        ChatOverviewAction.OpenReview -> {
-                            page.close()
+                        is OverviewAction.StopJob -> callbacks.onStopJob(action.key)
+                        is OverviewAction.Copy -> callbacks.onCopyCode(action.text)
+                        OverviewAction.Review -> {
+                            overview.close()
                             callbacks.onOpenReview()
                         }
-                        is ChatOverviewAction.OpenAgent -> {
-                            page.close()
+                        is OverviewAction.OpenAgent -> {
+                            overview.close()
                             callbacks.onOpenAgent(action.agent)
                         }
-                        ChatOverviewAction.Dismiss -> page.close()
+                        is OverviewAction.OpenTerminal -> {
+                            overview.close()
+                            callbacks.onOpenTerminal(action.id)
+                        }
                     }
                 },
             )
@@ -1176,14 +1175,3 @@ private fun isNearTranscriptBottom(listState: LazyListState): Boolean {
     val overflow = (lastVisible.offset + lastVisible.size) - info.viewportEndOffset
     return overflow <= 24
 }
-
-/** How far above the feed's bottom the grip sits: the lower third, near the thumb, clear of the jump button. */
-private val GripLift = 112.dp
-
-/**
- * Whether the grip shows: the page holds something live, a background job,
- * a subagent at work, or changes.
- */
-private fun gripShown(state: ChatScreenState): Boolean =
-    !state.overview?.jobs.isNullOrEmpty() || state.changes != null ||
-        state.family?.children.orEmpty().any { it.attention == Attention.WORKING } == true

@@ -13,28 +13,17 @@ chat.attach | <bar> | closed
 chat.model | <bar> | 
 chat.dictate | <bar> | idle
 chat.send | <bar> |  (disabled)
-chat.overview |  |  | 0,116,402,724
-chat.place | reviewer |  | 24,140,348,131
-chat.overview.branch | Branch | main | 91,254,31,17
-chat.overview.file.deploy.sh | deploy.sh | +2 −1 | 24,320,354,19
-chat.overview.review | Review changes |  | 24,349,125,44
+chat.overview |  |  | 44,710,346,120
+chat.overview.branch | work on desk | main | 44,718,346,60
+chat.overview.changes | 1 file changed | +2 −1 | 44,778,346,44
 chat.changes | +2 −1 |  | 280,66,50,36
 chat.more | <bar> | 
 chat.header | <bar> | live
 chat.title | <bar> | reviewer
-chat.page.back | Back to the chat |  | 20,66,40,36
- | reviewer |  | 24,140,104,34
- | Device |  | 24,186,40,17
- | desk |  | 91,186,31,17
- | Directory |  | 24,212,55,17
- | /private/tmp/amux-phone-journey/net/desk/work |  | 91,211,281,34
- | Branch |  | 24,254,42,17
- | main |  | 75,238,63,49
- | CHANGES, Since main · 1 file |  | 26,293,352,17
- | deploy.sh, +2, −1 |  | 24,320,354,19
- | Review changes |  | 24,349,125,44
+ | main, work on desk |  | 44,718,346,60
+ | 1 file, 2 added, 1 removed |  | 44,778,346,44
  | Please check, Pasted text · 12 lines, against, Review · 1 comment |  | 68,124,318,283
  | Worked for <t> |  | 16,419,370,44
  | I read the review. |  | 16,478,370,21
- | Back to the chat |  | 20,66,40,36
+BackButton | Agents |  | 16,62,44,44
  | 1 file, 2 added, 1 removed |  | 292,76,34,17

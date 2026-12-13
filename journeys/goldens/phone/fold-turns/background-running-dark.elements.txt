@@ -22,16 +22,16 @@ chat.row.turn-line | <volatile>
 chat.row.turn-line:6 | Worked for <t> | folded | 16,612,370,44
 chat.row.prose | The nightly build is running in the background; I'll say when it finishes. | final | 16,671,370,59
 chat.prose.render |  | rendered | 16,671,370,47
-chat.grip | Agent Info | shown | 378,542,24,76
 chat.field | <bar> | 
 chat.attach | <bar> | closed
 chat.model | <bar> | 
 chat.dictate | <bar> | idle
 chat.send | <bar> |  (disabled)
+chat.tab | Overview | 1 in background | 358,666,44,56
 chat.more | <bar> | 
 chat.header | <bar> | live
 chat.title | <bar> | tour
- | Agent Info |  | 378,542,24,76
+ | Overview | 1 in background | 358,666,44,64
  | Worked for <t> | folded | 16,-39,370,44
  | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,20,370,47
  | Draft the release notes for 0.11. |  | 134,79,252,41

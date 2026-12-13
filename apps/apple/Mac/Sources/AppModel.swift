@@ -565,7 +565,7 @@ final class AppModel {
             previews: place.tabs.compactMap { tab in
                 guard case .browser(let id) = tab, let title = titles[id] else { return nil }
                 return (id, title)
-            })
+            }).worthShowing
     }
 
     /// Tools left at full width hide the chat, so an agent opened while it

@@ -1046,9 +1046,58 @@ pub fn fleet_card(fleet: &FleetState, local_host: &[u8], agent_id: &[u8]) -> Opt
 pub struct FamilyHeader {
     #[uniffi(default = None)]
     pub parent: Option<FleetCard>,
-    pub children: Vec<FleetCard>,
+    /// The agents it started: those waiting on the person first, those that
+    /// are over last, and otherwise in the fleet's order.
+    pub children: Vec<FamilyChild>,
     pub attention: Attention,
     pub need_you: u32,
+}
+
+/// An agent another one started, as its parent's overview lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct FamilyChild {
+    pub card: FleetCard,
+    pub standing: ChildStanding,
+}
+
+/// How an agent stands to the one that started it: by its whole family, so
+/// a child whose own child waits on the person is waiting too. All but
+/// `Over` are worth a row of their own; those that are over are one line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+pub enum ChildStanding {
+    Waiting,
+    Running,
+    /// It failed, and stays until the person settles it.
+    Failed,
+    /// It was going when its host was last reached.
+    Away,
+    /// It finished, was stopped, or sits idle: there is nothing to wait for.
+    Over,
+}
+
+impl ChildStanding {
+    fn of(card: &FleetCard) -> Self {
+        let going = match card.family_attention {
+            Attention::NeedsYou => Self::Waiting,
+            Attention::Working | Attention::Starting => Self::Running,
+            Attention::Idle | Attention::Exited => Self::Over,
+        };
+        match &card.state {
+            RowState::Exited(ExitCause::Failed(_)) if going != Self::Waiting => Self::Failed,
+            RowState::Unsupported => Self::Over,
+            RowState::HostAway | RowState::HostOffline if going != Self::Over => Self::Away,
+            _ => going,
+        }
+    }
+
+    /// Waiting first and over last; the rest keep the fleet's order.
+    fn rank(self) -> u8 {
+        match self {
+            Self::Waiting => 0,
+            Self::Running | Self::Failed | Self::Away => 1,
+            Self::Over => 2,
+        }
+    }
 }
 
 /// None for an agent with no parent and no children.
@@ -1063,11 +1112,18 @@ pub fn family_header(
     let parent = fleet
         .parent(&at)
         .map(|parent| card(fleet, local_host, parent, names_devices));
-    let children: Vec<FleetCard> = fleet
+    let mut children: Vec<FamilyChild> = fleet
         .listed_children(&at)
         .filter_map(|child| fleet.agent(child))
-        .map(|child| card(fleet, local_host, child, names_devices))
+        .map(|child| {
+            let card = card(fleet, local_host, child, names_devices);
+            FamilyChild {
+                standing: ChildStanding::of(&card),
+                card,
+            }
+        })
         .collect();
+    children.sort_by_key(|child| child.standing.rank());
     if parent.is_none() && children.is_empty() {
         return None;
     }

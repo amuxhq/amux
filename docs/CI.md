@@ -312,6 +312,10 @@ whose Nix C library the build host's Linux binaries are linked against,
 through the Linux actions' toolchain (`nix build .#actions`), which the job
 realizes on the runner first.
 
+The sanitizer jobs reach the build host the same way, for one library:
+Cargo builds and runs everything else on the runner, but the terminal
+emulator's is Buck2's to build (`crates/ghostty-vt/build.rs`).
+
 Every job runs to its end whatever the others do, and every step of a kind
 runs whichever failed before it; the job's last line names the kind and
 what failed. GitHub mails a run that fails to whoever's token started it.

@@ -1,5 +1,7 @@
 package sh.amux.shell
 
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.onRoot
 import sh.amux.wire.ByteKey
 
 import androidx.compose.runtime.Recomposer
@@ -58,11 +60,7 @@ import sh.amux.core.runtime.OpenChat
 import sh.amux.core.runtime.PairingInvitation
 import sh.amux.core.runtime.PaywallStore
 import sh.amux.core.runtime.Plan
-import sh.amux.core.runtime.RemovalStore
 import sh.amux.core.runtime.ReportCapture
-import sh.amux.core.runtime.ReportReceipt
-import sh.amux.core.runtime.ReportSending
-import sh.amux.core.runtime.ReportState
 import sh.amux.core.runtime.ReportStore
 import sh.amux.core.runtime.RuntimeFailure
 import sh.amux.core.runtime.SignInIntent
@@ -123,7 +121,6 @@ import sh.amux.uiview.ControlsSummary
 import sh.amux.appvalues.Directories
 import sh.amux.appvalues.Directory
 import sh.amux.appvalues.Draft
-import sh.amux.appvalues.DraftAttachment
 import sh.amux.wire.Filing
 import sh.amux.uiview.FleetCard
 import sh.amux.uiview.FleetRow
@@ -159,7 +156,6 @@ import sh.amux.uiview.RowKind
 import sh.amux.uiview.RowState
 import sh.amux.uiview.SecondLine
 import sh.amux.uiview.SectionKind
-import sh.amux.uiview.Segment
 import sh.amux.appvalues.SendOutcome
 import sh.amux.uiview.SettingChange
 import sh.amux.uiview.SettingsView
@@ -521,8 +517,8 @@ class ShellTest {
         // Open Overview sheet from header title, then close
         composeRule.onNodeWithTag(ChatScreenTags.TITLE).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_SHEET).assertIsDisplayed()
-        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_CLOSE).performClick()
+        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW).assertIsDisplayed()
+        composeRule.onRoot().performTouchInput { swipeRight() }
         composeRule.waitForIdle()
 
         // Open Settings sheet from overflow menu, then close
@@ -1619,7 +1615,7 @@ class ShellTest {
             ask = AskMoved(card = null),
             frame = initialFrame,
             keys = KeysMoved.Reload(initialRows.map { it.id }),
-            overview = Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, limitReached = null),
+            overview = Overview(jobs = emptyList(), failedServers = emptyList(), tasks = null, limitReached = null),
             settings = initialSettings,
         )
         override fun follow(following: Boolean) {}
@@ -1653,7 +1649,5 @@ class ShellTest {
         override fun blob(hash: ByteKey): ByteArray? = null
         override suspend fun readFile(link: FileLink): Result<FilePage> =
             Result.failure(RuntimeFailure("no files"))
-        override suspend fun openOverview(): Result<Overview> =
-            Result.success(Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, limitReached = null))
     }
 }

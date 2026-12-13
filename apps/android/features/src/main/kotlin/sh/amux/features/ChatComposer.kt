@@ -404,7 +404,7 @@ private fun SignInNoticeCard(
  * What docks above the composer, in one card with hairlines between its
  * parts: the queued prompts, this phone's prompts not yet in the chat, and
  * the ones refused, each acted on where it was typed. Everything else around
- * the chat is on the agent's page. The card goes when every part is empty.
+ * the chat is in the overview. The card goes when every part is empty.
  */
 @Composable
 private fun ChatDockCard(

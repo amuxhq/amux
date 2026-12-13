@@ -1,12 +1,12 @@
 shell |  | agents | 0,62,402,778
 review |  | 0 drafts | 0,116,402,724
-review.hunk | Line 1 |  | 0,176,402,27
-review.line.l/deploy.sh/1/1 | #!/bin/sh |  | 0,203,402,19
-review.line.l/deploy.sh/2/2 | echo deploying |  | 0,223,402,19
-review.line.l/deploy.sh/3/0 | rsync build/ prod:/srv |  | 0,242,402,19
-review.line.l/deploy.sh/0/3 | rsync --delete build/ prod:/srv | selected | 0,261,402,19
-review.line.l/deploy.sh/0/4 | echo done |  | 0,281,402,19
-review.file | deploy.sh | open | 0,132,402,44
+review.file | deploy.sh | open | 0,116,402,44
+review.hunk | Line 1 |  | 0,160,402,28
+review.line.l/deploy.sh/1/1 | #!/bin/sh |  | 0,188,402,20
+review.line.l/deploy.sh/2/2 | echo deploying |  | 0,208,402,20
+review.line.l/deploy.sh/3/0 | rsync build/ prod:/srv |  | 0,228,402,20
+review.line.l/deploy.sh/0/3 | rsync --delete build/ prod:/srv | selected | 0,248,402,20
+review.line.l/deploy.sh/0/4 | echo done |  | 0,268,402,20
 review.deselect | Cancel |  | 28,780,83,44
 review.commentOn | Comment on 1 line |  | 199,780,175,44
 review.summary | Since main, 1 file · +2 −1 |  | 76,66,140,36
@@ -14,13 +14,7 @@ review.files | Files |  | 294,66,36,36
 review.more | More |  | 346,66,36,36
  | Cancel |  | 28,780,83,44
  | Comment on 1 line |  | 199,780,175,44
- | deploy.sh | Open | 0,132,402,44
- | Line 1 |  | 0,176,402,27
- | Line 1: #!/bin/sh |  | 0,203,402,19
- | Line 2: echo deploying |  | 0,223,402,19
- | Line 3, removed: rsync build/ prod:/srv |  | 0,242,402,19
- | Line 3, added: rsync --delete build/ prod:/srv |  | 0,261,402,19
- | Line 4, added: echo done |  | 0,281,402,19
+ | deploy.sh | open | 0,116,402,44
 BackButton | Back |  | 16,62,44,44
  | Since main, 1 file · +2 −1 |  | 76,66,140,36
  | Files |  | 294,66,36,36

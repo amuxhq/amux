@@ -95,7 +95,7 @@ struct LineageItems: View {
             }
             if !family.children.isEmpty {
                 Section("Agents it started") {
-                    ForEach(family.children, id: \.agent) { child in
+                    ForEach(family.children.map(\.card), id: \.agent) { child in
                         Button("\(name(child)) · \(ChatWords.childState(child))") { open(child.agent) }
                     }
                 }

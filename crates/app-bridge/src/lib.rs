@@ -2224,12 +2224,6 @@ impl AmuxChat {
         self.start_act(|chat| async move { ActResult::PageOutcome(chat.page_older().await) })
     }
 
-    pub fn open_overview(&self) -> u64 {
-        self.start_act(
-            |chat| async move { map_result(chat.open_overview().await, ActResult::Overview) },
-        )
-    }
-
     pub fn read_file(&self, link: ui_view::FileLink) -> u64 {
         self.start_act(
             move |chat| async move { map_result(chat.file(&link).await, ActResult::File) },

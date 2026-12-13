@@ -64,13 +64,13 @@ final class ChatColumnTests: XCTestCase {
 final class ChatCardTests: XCTestCase {
     private func card(
         git: BranchView? = BranchView(name: "grand-falcon", base: "main"), here: Bool = true, native: Bool = false,
-        overview: Overview? = nil, parent: FleetCard? = nil, children: [FleetCard] = [],
+        overview: Overview? = nil, parent: FleetCard? = nil, children: [FamilyChild] = [],
         terminals: [TerminalItem] = [], previews: Int = 0
     ) -> ChatCard? {
         ChatCard(
             git: git, folder: "/src/amux", here: here, native: native, changes: nil, overview: overview,
             family: FamilyHeader(parent: parent, children: children, attention: .working, needYou: 0),
-            terminals: terminals, previews: (0..<previews).map { _ in (id: UUID(), title: "localhost:5173") })
+            terminals: terminals, previews: (0..<previews).map { _ in (id: UUID(), title: "localhost:5173") }).worthShowing
     }
 
     private func overview(jobs: [JobRow] = [], servers: [ServerView] = [], tasks: TasksView? = nil) -> Overview {
@@ -84,12 +84,16 @@ final class ChatCardTests: XCTestCase {
     private let server = ServerView(name: "linear", error: "connection refused", needsAuth: false)
     private let signedOut = ServerView(name: "drive", error: "", needsAuth: true)
 
-    private func child(_ number: UInt8, _ state: RowState, family: Attention) -> FleetCard {
+    private func child(_ number: UInt8, _ standing: ChildStanding) -> FamilyChild {
+        FamilyChild(card: agent(number), standing: standing)
+    }
+
+    private func agent(_ number: UInt8) -> FleetCard {
         FleetCard(
             agent: AgentKey(host: [1], agent: [number]), name: "agent-\(number)", handle: "agent-\(number)",
-            kind: .claude, provider: "claude", providerName: "Claude", attention: family, state: state,
+            kind: .claude, provider: "claude", providerName: "Claude", attention: .working, state: .working,
             exitCause: nil, branch: "main", folder: "/src/amux", repository: nil, phaseSinceMs: 0, host: "studio",
-            hostReach: .online(.direct), place: "amux", placeAndDevice: "amux", familyAttention: family, members: 1,
+            hostReach: .online(.direct), place: "amux", placeAndDevice: "amux", familyAttention: .working, members: 1,
             descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: false, native: false)
     }
 
@@ -97,7 +101,7 @@ final class ChatCardTests: XCTestCase {
         let card = try XCTUnwrap(card())
         XCTAssertEqual(card.head, .branch(name: "grand-falcon", base: "main"))
         XCTAssertTrue(card.reviews)
-        XCTAssertEqual(card.folder, "/src/amux")
+        XCTAssertEqual(card.editable, "/src/amux")
         XCTAssertEqual(card.sections, [])
     }
 
@@ -108,7 +112,7 @@ final class ChatCardTests: XCTestCase {
             ])
         let full = try XCTUnwrap(card(
             overview: overview(jobs: [job(.shell), job(.monitor)], tasks: tasks),
-            children: [child(2, .working, family: .working)], terminals: [terminal()], previews: 1))
+            children: [child(2, .running)], terminals: [terminal()], previews: 1))
         XCTAssertEqual(full.sections, [.tasks, .background, .subagents, .tools])
         XCTAssertEqual(full.sections.map(full.count), ["1 of 2", "2", "1", "2"])
         XCTAssertEqual(try XCTUnwrap(card(previews: 1)).sections, [.tools])
@@ -129,47 +133,41 @@ final class ChatCardTests: XCTestCase {
     }
 
     func testOnAnotherDeviceThereIsNoEditorToOpenItsFolderIn() throws {
-        XCTAssertNil(try XCTUnwrap(card(here: false)).folder)
+        XCTAssertNil(try XCTUnwrap(card(here: false)).editable)
         XCTAssertNil(card(git: nil, here: false), "a folder's name alone is no card")
-        let sectioned = try XCTUnwrap(card(git: nil, here: false, children: [child(2, .working, family: .working)]))
+        let sectioned = try XCTUnwrap(card(git: nil, here: false, children: [child(2, .running)]))
         XCTAssertEqual(sectioned.head, .folder("amux"))
     }
 
     /// Its provider says nothing of its branch, and the folder's changes are
     /// its parent's to review.
     func testAProvidersOwnSubagentSaysWhereItWorksAndWhoStartedIt() throws {
-        let parent = child(1, .working, family: .working)
+        let parent = agent(1)
         let card = try XCTUnwrap(card(git: nil, native: true, parent: parent))
         XCTAssertEqual(card.head, .folder("amux"))
-        XCTAssertEqual(card.folder, "/src/amux")
+        XCTAssertEqual(card.editable, "/src/amux")
         XCTAssertEqual(card.parent, parent)
         XCTAssertFalse(card.reviews)
         let elsewhere = try XCTUnwrap(self.card(git: nil, here: false, native: true, parent: parent))
-        XCTAssertNil(elsewhere.folder)
+        XCTAssertNil(elsewhere.editable)
         XCTAssertEqual(elsewhere.parent, parent, "its parent is worth a card by itself")
     }
 
-    func testSubagentsThatEndedLeaveAndThoseWaitingComeFirst() throws {
-        let card = try XCTUnwrap(card(children: [
-            child(2, .working, family: .working),
-            child(3, .exited(.finished), family: .exited),
-            child(4, .exited(.failed("exit 1")), family: .exited),
-            child(5, .needsYou, family: .needsYou),
-            child(6, .exited(.ended), family: .exited),
-            child(7, .hostAway, family: .working),
-            child(8, .idle, family: .idle),
-        ]))
-        XCTAssertEqual(card.subagents.map(\.card.name), ["agent-5", "agent-2", "agent-4", "agent-7"])
-        XCTAssertEqual(card.subagents.map(\.mark), [.waiting, nil, .failed, .away])
+    func testSubagentsThatAreOverLeaveTheList() throws {
+        let card = try XCTUnwrap(card(children: [child(5, .waiting), child(2, .running), child(3, .over)]))
+        XCTAssertEqual(card.subagents.map(\.card.name), ["agent-5", "agent-2"])
+        XCTAssertEqual(card.over.map(\.name), ["agent-3"])
+        XCTAssertEqual(card.count(.subagents), "2")
+        XCTAssertEqual(try XCTUnwrap(self.card(children: [child(3, .over)])).sections, [])
     }
 
     func testAFoldedHeadingKeepsItsMostUrgentMark() throws {
-        let waiting = child(5, .needsYou, family: .needsYou)
-        let failed = child(4, .exited(.failed("exit 1")), family: .exited)
-        let working = child(2, .working, family: .working)
+        let waiting = child(5, .waiting)
+        let failed = child(4, .failed)
+        let running = child(2, .running)
         XCTAssertEqual(try XCTUnwrap(card(children: [failed, waiting])).urgent(.subagents), .waiting)
-        XCTAssertEqual(try XCTUnwrap(card(children: [working, failed])).urgent(.subagents), .failed)
-        XCTAssertNil(try XCTUnwrap(card(children: [working])).urgent(.subagents))
+        XCTAssertEqual(try XCTUnwrap(card(children: [running, failed])).urgent(.subagents), .failed)
+        XCTAssertNil(try XCTUnwrap(card(children: [running])).urgent(.subagents))
         XCTAssertEqual(
             try XCTUnwrap(card(overview: overview(jobs: [job(.shell)], servers: [server]))).urgent(.background), .server)
         XCTAssertNil(try XCTUnwrap(card(overview: overview(jobs: [job(.shell)]))).urgent(.background))

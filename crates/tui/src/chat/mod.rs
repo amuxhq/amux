@@ -34,7 +34,7 @@ use draw::{boxed_composer, hint_line, marked_edge_in};
 use ratatui::layout::Rect;
 use ratatui::text::Line;
 use ui_state::{Composer, InputState, InputWhat, Key, SessionState};
-use ui_view::{AskCard, CardState, Reach, ask_card, overview, queue_rows};
+use ui_view::{AskCard, CardState, Reach, ask_card, queue_rows};
 use wire::{Attachment, GetChangesResponse};
 use words::{
     Hint, edge_title, ended_box, ends_with_exit, exit_words, has_draft, key_event, native_box,
@@ -768,8 +768,9 @@ impl ChatView {
         (card.state != CardState::Dismissed).then_some(card)
     }
 
-    fn overview(&self, state: &SessionState) -> ui_view::Overview {
-        overview(state, self.changes.as_ref())
+    /// The changed files by folder, once the agent's host has listed them.
+    fn changed_files(&self) -> Option<ui_view::Changes> {
+        self.changes.as_ref().map(ui_view::changes)
     }
 
     /// Whether to ask the agent's host for its changed files: while the

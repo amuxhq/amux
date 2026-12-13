@@ -15,7 +15,6 @@ import sh.amux.uiview.CallPhase
 import sh.amux.uiview.Choice
 import sh.amux.uiview.ChoiceOutcome
 import sh.amux.uiview.CommandView
-import sh.amux.uiview.Changes
 import sh.amux.uistate.Composer
 import sh.amux.uiview.ControlsSummary
 import sh.amux.uiview.Decision
@@ -1239,9 +1238,30 @@ object ChatWords {
 
     // The overview
 
-    /** What the changed files are counted against and how many there are: `"Since main · 6 files"`. */
-    fun changes(changes: Changes): String =
-        "${against(changes.base.orEmpty())} · ${files(changes.totals.files.toInt())}"
+    /** `"5 files changed"`. */
+    fun filesChanged(count: Int): String = if (count == 1) "1 file changed" else "$count files changed"
+
+    /**
+     * Where an agent works, under its branch's name: `"from main · amux on
+     * Studio"`, leaving out what is not known.
+     */
+    fun workplace(base: String?, place: String, device: String): String {
+        val on = PlaceNames.host(device)
+        val at = when {
+            place.isNotEmpty() && on.isNotEmpty() -> "$place on $on"
+            on.isNotEmpty() -> "On $on"
+            else -> place
+        }
+        if (base.isNullOrEmpty()) return at
+        return if (at.isEmpty()) "from $base" else "from $base · $at"
+    }
+
+    /** A task's mark, said. */
+    fun taskMark(mark: TaskMark): String = when (mark) {
+        TaskMark.DONE -> "Done"
+        TaskMark.CURRENT -> "Under way"
+        TaskMark.TODO -> "To do"
+    }
 
     /** A file's counts with a zero side left out: `"+20"`, `"−12"`, `"+25 −8"`. */
     fun counts(added: Int, removed: Int): String =

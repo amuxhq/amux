@@ -821,14 +821,6 @@ public enum Bridge {
         }
     }
 
-    static func expectOverview(_ result: ActResult) -> Result<Overview, RuntimeFailure> {
-        switch result {
-        case .overview(let value): .success(value)
-        case .err(let reason): .failure(RuntimeFailure(reason))
-        default: .failure(RuntimeFailure(unexpectedReason))
-        }
-    }
-
     static func expectPreview(_ result: ActResult) -> Result<PreviewProxy, RuntimeFailure> {
         switch result {
         case .preview(let value): .success(value)

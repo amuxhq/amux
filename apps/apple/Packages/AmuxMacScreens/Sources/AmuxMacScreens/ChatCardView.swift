@@ -124,7 +124,7 @@ struct ChatCardView: View, @MainActor Equatable {
                 BackgroundRow(job: job, stop: actions.stopJob)
             }
         case .subagents:
-            ForEach(card.subagents) { subagent in
+            ForEach(card.subagents, id: \.card.agent) { subagent in
                 SubagentRow(subagent: subagent) { actions.openAgent(subagent.card.agent) }
             }
         case .tools:
@@ -160,7 +160,7 @@ struct ChatCardView: View, @MainActor Equatable {
                 Text(name).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 4)
-            if let folder = card.folder {
+            if let folder = card.editable {
                 EditorButton(apps: apps, folder: folder, branch: branch).padding(.trailing, -4)
             }
         }
@@ -429,7 +429,7 @@ private struct ServerRow: View {
 
 /// An agent this one started. One simply running carries no mark.
 private struct SubagentRow: View {
-    let subagent: ChatCard.Subagent
+    let subagent: FamilyChild
     let open: @MainActor () -> Void
 
     var body: some View {
@@ -457,23 +457,23 @@ private struct SubagentRow: View {
     }
 
     private var word: String {
-        switch subagent.mark {
+        switch subagent.standing {
         case .waiting: "Waiting on you"
         case .failed: "Failed"
         case .away: "Its device is away"
-        case nil: "Running"
+        case .running, .over: "Running"
         }
     }
 
     @ViewBuilder private var mark: some View {
-        switch subagent.mark {
+        switch subagent.standing {
         case .waiting:
             NeedsYouMark().padding(.trailing, -4)
         case .failed:
             Icon(.failed, size: 14, optical: false).foregroundStyle(Palette.failure)
         case .away:
             Icon(.offline, size: 14, optical: false).foregroundStyle(Palette.textTertiary)
-        case nil: EmptyView()
+        case .running, .over: EmptyView()
         }
     }
 }

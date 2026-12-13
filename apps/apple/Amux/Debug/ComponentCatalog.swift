@@ -814,7 +814,7 @@ enum ComponentCatalog {
             chat("changes", chat: {
                 ScriptedChat(
                     rows: F.conversation, frame: ScriptedChat.frame(phase: .idle),
-                    strip: ScriptedChat.strip(totals: F.changes.totals))
+                    strip: ScriptedChat.strip(totals: F.changes))
             }),
             chat("plan", chat: {
                 ScriptedChat(
@@ -881,18 +881,23 @@ enum ComponentCatalog {
 extension ComponentCatalog {
     // MARK: - Overview
 
-    /// What runs around a chat: background jobs, the changed files by folder
-    /// and a tool server that failed.
+    /// The overview's card: with everything in it, with a stop asked about,
+    /// with what went wrong, and in a chat with nothing under way.
     fileprivate static let overview: [ComponentExample] = {
         typealias F = CatalogFixtures
         return [
-            overview("overview") { F.surroundings },
-            // The page with the task list and the agents this one started.
+            overview("overview") {
+                var strip = F.surroundings
+                strip.overview.tasks = F.pairingTasks
+                return strip
+            },
             overview("overview-family", family: FamilyHeader(
-                parent: nil, children: F.family.children + [F.docsSweep], attention: .needsYou, needYou: 1)) {
-                ScriptedChat.strip(tasks: F.pairingTasks, model: "opus 4.6", effort: "high")
+                parent: nil, children: F.family.children + [FamilyChild(card: F.docsSweep, standing: .over)],
+                attention: .needsYou, needYou: 1)) {
+                ScriptedChat.strip(tasks: F.pairingTasks, model: "opus 4.6", effort: "high", totals: F.changes)
             },
             overview("overview-stop", confirming: 0) { F.surroundings },
+            overview("overview-quiet") { ScriptedChat.strip() },
         ]
     }()
 
@@ -902,18 +907,25 @@ extension ComponentCatalog {
         strip: @escaping @MainActor () -> ScriptedChat.Surroundings
     ) -> ComponentExample {
         ComponentExample(
-            id: "chat.\(id)", family: .chat, canvas: CGSize(width: 390, height: 844),
-            readinessIdentifier: strip().changes == nil ? nil : "chat.overview.review", readinessValue: ""
+            id: "chat.\(id)", family: .chat, canvas: CGSize(width: 402, height: 874),
+            readinessIdentifier: nil, readinessValue: ""
         ) {
             CatalogChat(source: ScriptedChat(
-                rows: CatalogFixtures.conversation, frame: ScriptedChat.frame(phase: .working),
-                strip: strip())
+                rows: CatalogFixtures.conversation,
+                frame: ScriptedChat.frame(phase: .working, git: CatalogFixtures.git), strip: strip())
             ) { model in
                 let job = confirming.map { strip().overview.jobs[$0] }
-                AgentPage(
-                    model: model, subject: CatalogFixtures.subject, now: CatalogFixtures.now,
-                    family: family, confirming: job
-                ) {}
+                OverviewCard(
+                    model: model, subject: CatalogFixtures.subject,
+                    card: ChatCard(
+                        git: model.frame?.git, folder: CatalogFixtures.subject.directory, native: false,
+                        changes: model.changes, overview: model.overview, family: family, terminals: []),
+                    room: 704, confirming: job
+                ) { _ in }
+                    .frame(width: 346)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(.trailing, 12)
+                    .padding(.bottom, 44)
             }
         }
     }
@@ -1470,22 +1482,8 @@ enum CatalogFixtures {
         return Activity(kind: kind, sinceMs: since, turnSinceMs: since)
     }
 
-    static let changes = Changes(
-        base: "main",
-        totals: ChangeTotals(files: 5, added: 56, removed: 20),
-        folders: [
-            Folder(path: "", files: [
-                ChangedFile(path: "README.md", oldPath: nil, name: "README.md", added: 2, removed: 0, status: .modified, binary: false, language: ""),
-            ]),
-            Folder(path: "crates/amux-ui/src/", files: [
-                ChangedFile(path: "crates/amux-ui/src/errors.rs", oldPath: nil, name: "errors.rs", added: 20, removed: 0, status: .added, binary: false, language: ""),
-                ChangedFile(path: "crates/amux-ui/src/pairing.rs", oldPath: nil, name: "pairing.rs", added: 25, removed: 8, status: .modified, binary: false, language: ""),
-                ChangedFile(path: "crates/amux-ui/src/strip.rs", oldPath: nil, name: "strip.rs", added: 0, removed: 12, status: .deleted, binary: false, language: ""),
-            ]),
-            Folder(path: "docs/", files: [
-                ChangedFile(path: "docs/PAIRING.md", oldPath: nil, name: "PAIRING.md", added: 9, removed: 0, status: .added, binary: false, language: ""),
-            ]),
-        ])
+    static let changes = ChangeTotals(files: 5, added: 56, removed: 20)
+    static let git = BranchView(name: "ada/refactor-auth", base: "main")
 
     /// A busy chat's surroundings: two jobs, five changed files and a tool
     /// server that needs signing in.
@@ -1493,7 +1491,7 @@ enum CatalogFixtures {
         let ms = Int64(now.timeIntervalSince1970 * 1_000)
         var strip = ScriptedChat.strip(
             failedServers: [ServerView(name: "github", error: "The token expired.", needsAuth: true)],
-            totals: changes.totals, changes: changes)
+            totals: changes)
         strip.overview.jobs = [
             JobRow(step: nil, command: "npm run dev -- --port 5173", startedAtMs: ms - 14 * 60_000, kind: .shell, stop: .offered(key: "b1")),
             JobRow(step: nil, command: "cargo watch -x 'test -p amux-ui'", startedAtMs: ms - 40_000, kind: .shell, stop: .stopping),
@@ -1515,31 +1513,32 @@ enum CatalogFixtures {
     }()
 
     static let subject = ChatSubject(
-        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", branch: "ada/refactor-auth",
+        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", cardPlace: "amux · Studio",
+        workplace: "amux",
         reach: .online(.direct))
     /// Working, with 2 background jobs and a subagent, which settling cuts.
     static let workingSubject = ChatSubject(
-        name: subject.name, host: subject.host, directory: subject.directory, branch: subject.branch,
+        name: subject.name, host: subject.host, directory: subject.directory, workplace: subject.workplace,
         reach: subject.reach,
         settle: SettleWarning(turn: .working, backgroundJobs: 2, subagents: 1, resumable: true, providerSubagent: false, cutsSummary: .workingAndBoth(jobs: 2, subagents: 1)))
     static let closedSubject = ChatSubject(
-        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", branch: "ada/refactor-auth",
+        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", workplace: "amux",
         reach: .online(.direct), filing: .closed)
     /// Closed in a worktree amux made, which deleting it removes with its
     /// uncommitted changes.
     static let worktreeSubject = ChatSubject(
-        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", branch: "ada/refactor-auth",
+        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", workplace: "amux",
         reach: .online(.direct), filing: .closed)
     /// The host's preview of what deleting it takes with it.
     static let counted = DeleteWarning.goes(
-        WorkspaceGoes(uncommitted: ChangeTotals(files: 3, added: 42, removed: 7), branch: closedSubject.branch, branchCommits: nil))
+        WorkspaceGoes(uncommitted: ChangeTotals(files: 3, added: 42, removed: 7), branch: git.name, branchCommits: nil))
     /// A host asked what a delete takes that has not answered yet.
     static func unanswered() async -> Result<DeleteWarning?, RuntimeFailure> {
         try? await Task.sleep(for: .seconds(86_400))
         return .success(nil)
     }
     static let subagentSubject = ChatSubject(
-        name: "refactor-auth-tests", host: "Studio", directory: "/Users/ada/src/amux", branch: "ada/refactor-auth",
+        name: "refactor-auth-tests", host: "Studio", directory: "/Users/ada/src/amux", workplace: "amux",
         reach: .online(.direct), topLevel: false)
     static let awaySubject = ChatSubject(
         name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", reach: .away)
@@ -1848,7 +1847,7 @@ enum CatalogFixtures {
     static let family = FamilyHeader(
         parent: nil,
         children: [
-            FleetCard(
+            FamilyChild(card: FleetCard(
                       agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 3, count: 16)),
                       name: "worker-2",
                       handle: "worker-2",
@@ -1872,8 +1871,8 @@ enum CatalogFixtures {
                       closeHeld: false,
                       filing: .open,
                       topLevel: true,
-                      native: false),
-            FleetCard(
+                      native: false), standing: .waiting),
+            FamilyChild(card: FleetCard(
                       agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 4, count: 16)),
                       name: "worker-3",
                       handle: "worker-3",
@@ -1897,7 +1896,7 @@ enum CatalogFixtures {
                       closeHeld: false,
                       filing: .open,
                       topLevel: true,
-                      native: false),
+                      native: false), standing: .running),
         ],
         attention: .needsYou,
         needYou: 1)

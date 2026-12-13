@@ -11,7 +11,6 @@ chat.row.turn-line | <volatile>
 chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,471,379,33
 chat.row.kind.prose |  |  | 16,471,379,21
 markdown.root | I read the review. |  | 16,471,379,21
-chat.grip | Agent Info |  | 363,603,48,76
 chat.composer | <bar> | 
 chat.field | <bar> | 
 chat.attach | <bar> | 

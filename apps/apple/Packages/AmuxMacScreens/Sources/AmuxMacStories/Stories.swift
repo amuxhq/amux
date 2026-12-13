@@ -1184,12 +1184,12 @@ public enum Stories {
 
     private static func helper(
         _ number: UInt8, _ name: String, _ attention: Attention, agent: HostProvider = agents[0], exit: ExitCause? = nil,
-        reach: Reach = .online(.direct), state: RowState? = nil
-    ) -> FleetCard {
+        reach: Reach = .online(.direct), state: RowState? = nil, standing: ChildStanding = .running
+    ) -> FamilyChild {
         var helper = card(
             number, name, on: machine, attention, exit: exit, branch: name, reach: reach, state: state, agent: agent)
         helper.topLevel = false
-        return helper
+        return FamilyChild(card: helper, standing: standing)
     }
 
     private static let watchedTest = job("just test //crates/ui-view:", minutes: 4)
@@ -1202,8 +1202,8 @@ public enum Stories {
                 tasks: todo(2, cardTasks, doing: "Writing the card view"),
                 jobs: [watchedTest, job("Watching CI on #812", minutes: 12, kind: .monitor)], failedServers: servers),
             children: [
+                helper(50, "tidy-wren", .needsYou, agent: agents[1], standing: .waiting),
                 helper(51, "quiet-heron", .working), helper(52, "Explore the store code", .working),
-                helper(50, "tidy-wren", .needsYou, agent: agents[1]),
             ],
             terminals: [
                 TerminalStills.item("npm", state: .running, command: "npm run dev"),
@@ -1215,12 +1215,12 @@ public enum Stories {
     private static func aCard(
         git: BranchView? = BranchView(name: "grand-falcon", base: "main"), folder: String = "/src/amux",
         here: Bool = true, changes: ChangeTotals? = nil, overview: Overview? = nil, parent: FleetCard? = nil,
-        children: [FleetCard] = [], terminals: [TerminalItem] = [], previews: [String] = []
+        children: [FamilyChild] = [], terminals: [TerminalItem] = [], previews: [String] = []
     ) -> ChatCard? {
         ChatCard(
             git: git, folder: home(folder), here: here, native: false, changes: changes, overview: overview,
             family: FamilyHeader(parent: parent, children: children, attention: .working, needYou: 0),
-            terminals: terminals, previews: previews.map { (id: UUID(), title: $0) })
+            terminals: terminals, previews: previews.map { (id: UUID(), title: $0) }).worthShowing
     }
 
     /// The chat with `card` beside it, in a window this wide.
@@ -1265,11 +1265,11 @@ public enum Stories {
                         ServerView(name: "linear-server", error: "connection refused", needsAuth: false),
                     ]),
                 children: [
-                    helper(53, "payment-tests", .exited, agent: agents[1], exit: .failed("the build failed")),
-                    helper(54, "Check Windows build", .working, reach: .away, state: .hostAway),
+                    helper(53, "payment-tests", .exited, agent: agents[1], exit: .failed("the build failed"), standing: .failed),
+                    helper(54, "Check Windows build", .working, reach: .away, state: .hostAway, standing: .away),
                     helper(51, "quiet-heron", .working),
                     // Finished, so it has left the list.
-                    helper(55, "Read the pairing spec", .exited, exit: .finished),
+                    helper(55, "Read the pairing spec", .exited, exit: .finished, standing: .over),
                 ],
                 terminals: [
                     TerminalStills.item("just", command: "just fast", exit: 101),
@@ -2350,7 +2350,7 @@ private struct MainStory: View {
             terminals: terminal?.terminals?.terminals ?? [],
             previews: pages.sorted { $0.key.uuidString < $1.key.uuidString }.map {
                 (id: $0.key, title: $0.value.title.isEmpty ? $0.value.label : $0.value.title)
-            })
+            }).worthShowing
     }
 
     /// The editors on the Mac drawing the story stand in for the person's.

@@ -721,9 +721,10 @@ impl ChatView {
 
     /// The pane's items in its order, as this frame would draw them.
     fn pane_items(&self, state: &SessionState) -> Vec<pane::PaneItem> {
-        let overview = self.overview(state);
+        let overview = ui_view::overview(state);
         pane::Contents {
             overview: &overview,
+            changes: self.changed_files().as_ref(),
             folded: &self.pane_folds,
         }
         .items()

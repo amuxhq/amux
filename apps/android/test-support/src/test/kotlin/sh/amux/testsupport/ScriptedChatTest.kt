@@ -116,9 +116,6 @@ class ScriptedChatTest {
         model.change(SettingChange.Effort("high"))!!.join()
         assertEquals(listOf(SettingChange.Effort("high")), scripted.changed)
 
-        model.showOverview(true)
-        model.listingJob!!.join()
-
         // A file opens on the lines its link names; one not scripted is not there.
         val readme = FilePage(path = "/repo/README.md", name = "README.md", size = 2uL, cut = false, body = FileBody.Text("hi"))
         scripted.filePages = mapOf("README.md" to readme)

@@ -17,7 +17,6 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     private var card: AskCard?
     private var facts: Overview
     /// The changed files the overview lists once it asks for them.
-    private var files: Changes?
     private var offered: SettingsView?
     /// How the agents the rows open stand, as the fleet would say.
     private var agents: ChatAgents
@@ -65,7 +64,6 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         current = strip.applied(to: frame)
         self.card = card
         facts = strip.overview
-        files = strip.changes
         offered = settings
         self.images = images
     }
@@ -102,7 +100,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         name: String = "refactor-auth", kind: Kind = .claude, phase: PhaseView = .idle,
         mode: Composer = .send, activity: Activity? = nil, caughtUp: Bool = true,
         hasOlder: Bool = false, queue: [QueuedRow] = [], underway: [SentPrompt] = [],
-        refused: [RefusedPrompt] = [], reviewChip: ReviewChip? = nil
+        refused: [RefusedPrompt] = [], reviewChip: ReviewChip? = nil, git: BranchView? = nil
     ) -> ChatFrame {
         let (provider, capabilities) = provider(of: kind)
         return ChatFrame(
@@ -115,7 +113,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             composer: ComposerView(mode: mode, activity: activity),
             controls: ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil),
             changes: nil,
-            git: nil,
+            git: git,
             signIn: nil,
             connection: .live,
             caughtUp: caughtUp,
@@ -136,8 +134,6 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         public var controls: ControlsSummary
         public var signIn: SignInView?
         public var totals: ChangeTotals?
-        /// What the overview lists once it asks for the changed files.
-        public var changes: Changes?
 
         /// The frame reporting these facts.
         func applied(to frame: ChatFrame) -> ChatFrame {
@@ -153,7 +149,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         tasks: TasksView? = nil, model: String? = nil,
         effort: String? = nil, mode: String? = nil, limit: LimitReached? = nil,
         failedServers: [ServerView] = [], signIn: SignInView? = nil, background: UInt32? = nil,
-        totals: ChangeTotals? = nil, changes: Changes? = nil
+        totals: ChangeTotals? = nil
     ) -> Surroundings {
         let jobs = (0..<(background ?? 0)).map {
             JobRow(step: nil, command: "job \($0 + 1)", startedAtMs: 0, kind: .shell, stop: .unavailable)
@@ -163,14 +159,13 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
                 tasks: tasks,
                 jobs: jobs,
                 failedServers: failedServers,
-                limitReached: limit,
-                changes: nil),
+                limitReached: limit),
             controls: ControlsSummary(
                 model: model,
                 effort: effort,
                 permission: mode.flatMap(Self.unusual),
                 mode: nil),
-            signIn: signIn, totals: totals, changes: changes)
+            signIn: signIn, totals: totals)
     }
 
     /// A permission by its provider value as the controls summary carries
@@ -350,8 +345,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             if let card { self.card = card }
             if let strip {
                 facts = strip.overview
-                files = strip.changes
-                current = strip.applied(to: current)
+                        current = strip.applied(to: current)
             }
             if let settings { offered = settings }
             pending.session = true
@@ -692,13 +686,6 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     public func blobFailed(_ hash: [UInt8]) -> Bool { lock.withLock { failed.contains(hash) } }
 
     public func fetchBlob(_ hash: [UInt8]) { lock.withLock { retried.append(hash) } }
-
-    public func openOverview() async -> Result<Overview, RuntimeFailure> {
-        .success(lock.withLock {
-            facts.changes = files
-            return facts
-        })
-    }
 
     /// The files this chat's host has, by the path a link names. One that is
     /// not here is not on the host.

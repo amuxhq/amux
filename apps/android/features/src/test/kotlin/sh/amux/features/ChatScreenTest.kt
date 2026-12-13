@@ -1,5 +1,18 @@
 package sh.amux.features
 
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.OnBackPressedDispatcher
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.geometry.Offset
+import sh.amux.wire.BackgroundKind
+import sh.amux.uistate.JobStop
+import sh.amux.uiview.JobRow
+import sh.amux.uiview.ChildStanding
+import sh.amux.uiview.FamilyChild
 import sh.amux.words.draftOf
 import sh.amux.words.words
 import sh.amux.wire.ByteKey
@@ -293,7 +306,6 @@ class ChatScreenTest {
             overview = Overview(
                 jobs = emptyList(),
                 failedServers = emptyList(),
-                changes = null,
                 tasks = TasksView(1u, 2u, "Verify", listOf(TaskLine("Verify", TaskMark.CURRENT))),
                 limitReached = null,
             ),
@@ -316,8 +328,9 @@ class ChatScreenTest {
         // Overview from overflow menu
         composeRule.onNodeWithTag(ChatScreenTags.MORE).performClick()
         composeRule.onNodeWithTag(ChatScreenTags.MENU_OVERVIEW).performClick()
-        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_SHEET).assertIsDisplayed()
-        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_CLOSE).performClick()
+        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW).assertIsDisplayed()
+        composeRule.onRoot().performTouchInput { swipeRight() }
+        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW).assertDoesNotExist()
 
         // Settings from overflow menu
         composeRule.onNodeWithTag(ChatScreenTags.MORE).performClick()
@@ -387,12 +400,12 @@ class ChatScreenTest {
     }
 
     @Test
-    fun agentPageListsStartedAgentsAndOpensOne() {
+    fun overviewListsStartedAgentsAndOpensOne() {
         val opened = mutableListOf<AgentKey>()
         val state = ChatScreenState(
             subject = ChatSubject(name = "head-agent", host = "desk"),
             family = FamilyHeader(
-                children = listOf(sampleFleetCard(childKey, "worker-a", Attention.NEEDS_YOU)),
+                children = listOf(FamilyChild(sampleFleetCard(childKey, "worker-a", Attention.NEEDS_YOU), ChildStanding.WAITING)),
                 attention = Attention.NEEDS_YOU,
                 needYou = 1u,
                 parent = null,
@@ -410,12 +423,12 @@ class ChatScreenTest {
             }
         }
 
-        // The agents this one started are on its page, which the title opens.
+        // The agents this one started are in its overview, which the title opens.
         composeRule.onNodeWithTag(ChatScreenTags.familyChild("worker-a")).assertDoesNotExist()
         composeRule.onNodeWithTag(ChatScreenTags.TITLE).performClick()
         composeRule.onNodeWithTag(ChatScreenTags.familyChild("worker-a")).assertIsDisplayed().performClick()
         assertEquals(listOf(childKey), opened)
-        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_SHEET).assertDoesNotExist()
+        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW).assertDoesNotExist()
     }
 
     @Test
@@ -518,13 +531,15 @@ class ChatScreenTest {
     }
 
     @Test
-    fun gripShowsWhileThereAreChangesAndOpensThePage() {
+    fun theTabShowsWhileSomethingIsLiveAndBringsTheOverviewIn() {
         val state = ChatScreenState(
             subject = ChatSubject(name = "refactor-auth", host = "desk", key = agentKey),
             frame = baseFrame(),
         )
         var shown by mutableStateOf(state)
+        var back: OnBackPressedDispatcher? = null
         composeRule.setContent {
+            back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 ChatScreen(
                     state = shown,
@@ -533,14 +548,37 @@ class ChatScreenTest {
                 )
             }
         }
+        val tab = composeRule.onNodeWithTag(ChatScreenTags.TAB)
+        val card = composeRule.onNodeWithTag(AskReviewTags.OVERVIEW)
 
-        // Nothing live, no grip; changes bring it, and a tap opens the page.
-        composeRule.onNodeWithTag(ChatScreenTags.GRIP).assertDoesNotExist()
+        // Changed files are in the overview, but nothing about them is live.
+        tab.assertDoesNotExist()
         shown = state.copy(changes = ChangeTotals(files = 2u, added = 18u, removed = 4u))
-        composeRule.onNodeWithTag(ChatScreenTags.GRIP).assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_SHEET).assertIsDisplayed()
-        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_CLOSE).performClick()
-        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_SHEET).assertDoesNotExist()
+        tab.assertDoesNotExist()
+
+        val job = JobRow(command = "npm run dev", startedAtMs = 0L, kind = BackgroundKind.SHELL, stop = JobStop.Unavailable)
+        shown = state.copy(overview = Overview(jobs = listOf(job), failedServers = emptyList()))
+        tab.assertIsDisplayed()
+        composeRule.onNodeWithTag(ChatScreenTags.TAB_WORDS, useUnmergedTree = true).assertExists()
+
+        // A drag brings the card in; one too short springs back.
+        tab.performTouchInput { swipe(center, center - Offset(60.dp.toPx(), 0f), durationMillis = 600) }
+        card.assertDoesNotExist()
+        tab.performTouchInput { swipe(center, center - Offset(240.dp.toPx(), 0f), durationMillis = 600) }
+        card.assertIsDisplayed()
+        tab.assertDoesNotExist()
+
+        // A swipe to the right over it, a tap on the chat and Back each put it away.
+        card.performTouchInput { swipe(center, center + Offset(150.dp.toPx(), 0f), durationMillis = 200) }
+        card.assertDoesNotExist()
+        tab.performClick()
+        card.assertIsDisplayed()
+        composeRule.onRoot().performTouchInput { click(Offset(4.dp.toPx(), height / 2f)) }
+        card.assertDoesNotExist()
+        tab.performClick()
+        card.assertIsDisplayed()
+        composeRule.runOnUiThread { back!!.onBackPressed() }
+        card.assertDoesNotExist()
     }
 
     @Test

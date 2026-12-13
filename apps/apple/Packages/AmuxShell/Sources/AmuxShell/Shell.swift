@@ -736,11 +736,12 @@ private struct ChatPage: View {
         // subagent has one though home lists no row for it.
         let card = row?.card ?? stores.profile?.card(agent)
         let subject = ChatSubject(
+            agent: agent,
             name: name.isEmpty ? agent.description : name,
             host: host?.name ?? row?.hostName ?? "",
             directory: row?.workingDirectory ?? card?.folder ?? "",
             cardPlace: card?.placeAndDevice ?? "",
-            branch: card?.branch,
+            workplace: card?.place ?? "",
             reach: host?.reach ?? row?.hostReach ?? .offline(.plain),
             connecting: host?.line == .connecting,
             descendants: Int(card?.descendants ?? 0),
@@ -780,7 +781,7 @@ private struct ChatPage: View {
         case .openWeb(let url): router.open(web: url, of: agent, stores.previews, else: openURL)
         case .openAsPreview(let url): router.open(.browser(agent, .asWritten(url)))
         case .review: router.open(.changes(agent))
-        case .terminal: router.open(.terminal(agent))
+        case .terminal(let id): router.open(.terminal(agent, id))
         case .dictate:
             if let model { speech.toggle(model) }
         case .dictationSettings:

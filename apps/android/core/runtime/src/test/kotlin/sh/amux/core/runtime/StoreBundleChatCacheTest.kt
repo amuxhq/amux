@@ -35,7 +35,6 @@ import sh.amux.uistate.InputState
 import sh.amux.appvalues.KeysMoved
 import sh.amux.uiview.Splice
 import sh.amux.wire.Kind
-import sh.amux.uiview.Overview
 import sh.amux.appvalues.PageOutcome
 import sh.amux.uistate.PhaseView
 import sh.amux.uiview.QuestionResponse
@@ -93,8 +92,6 @@ class StoreBundleChatCacheTest {
         override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<sh.amux.wire.BlobRef> =
             Result.failure(RuntimeFailure("unused"))
         override fun blob(hash: ByteKey): ByteArray? = null
-        override suspend fun openOverview(): Result<Overview> =
-            Result.success(Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, limitReached = null))
         override suspend fun readFile(link: FileLink): Result<FilePage> =
             Result.failure(RuntimeFailure("no files"))
         override fun keptDraft(): Draft? = initialDraft

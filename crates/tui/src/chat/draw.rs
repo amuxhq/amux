@@ -248,11 +248,13 @@ impl ChatView {
         self.host = state.host().map(|host| host.name().to_owned());
         let host = self.host.clone().unwrap_or_else(|| "its device".into());
 
-        let overview = self.overview(state);
+        let overview = ui_view::overview(state);
+        let changes = self.changed_files();
         let sign_in = ui_view::sign_in(state);
         let summary = ui_view::controls(state);
         let items = pane::Contents {
             overview: &overview,
+            changes: changes.as_ref(),
             folded: &self.pane_folds,
         }
         .items();
@@ -962,7 +964,8 @@ impl ChatView {
             if self.file.is_some() {
                 self.draw_file(paint, rect, theme);
             } else {
-                self.draw_side_pane(paint, rect, &overview, lit.as_ref(), now_ms, theme);
+                let contents = (&overview, changes.as_ref());
+                self.draw_side_pane(paint, rect, contents, lit.as_ref(), now_ms, theme);
             }
             let body = self.pane_body.unwrap_or_default();
             let cells = ScreenCells::capture(paint.buffer_mut(), body, Vec::new());
@@ -1161,7 +1164,7 @@ impl ChatView {
         &mut self,
         paint: &mut Paint<'_>,
         rect: Rect,
-        overview: &ui_view::Overview,
+        (overview, changes): (&ui_view::Overview, Option<&ui_view::Changes>),
         lit: Option<&pane::PaneItem>,
         now_ms: i64,
         theme: Theme,
@@ -1178,6 +1181,7 @@ impl ChatView {
         let content = pane::pane_lines(
             &pane::Contents {
                 overview,
+                changes,
                 folded: &self.pane_folds,
             },
             lit,

@@ -782,7 +782,7 @@ async fn a_settings_pick_reaches_the_agent_and_the_frame_shows_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn opening_the_overview_lists_the_changed_files_by_folder() {
+async fn a_file_the_agent_names_is_read_off_its_host() {
     let topology = Topology::new().host("desk").agent(
         AgentDecl::new("worker", "desk")
             .kind(FakeKind::Claude)
@@ -795,39 +795,13 @@ async fn opening_the_overview_lists_the_changed_files_by_folder() {
     let folder = net.host("desk").unwrap().work.join("project");
     std::fs::create_dir_all(folder.join("notes")).unwrap();
     std::fs::write(folder.join("notes/plan.md"), "one\ntwo\n").unwrap();
-    std::fs::write(folder.join("README.md"), "hello\n").unwrap();
     let (runtime, mut host) = open(&net).await;
     let chat = opened(&runtime, &worker(&net)).await;
     until(&mut host, &chat, "the first turn", |chat| {
         chat.frame().caught_up && says(chat, "turn one")
     })
     .await;
-    assert_eq!(chat.overview().changes, None, "nothing fetched yet");
-    let opened = chat.open_overview().await.unwrap();
-    let changes = opened.changes.expect("the files were fetched");
-    let folders: Vec<(&str, Vec<&str>)> = changes
-        .folders
-        .iter()
-        .map(|folder| {
-            let names = folder.files.iter().map(|file| file.name.as_str()).collect();
-            (folder.path.as_str(), names)
-        })
-        .collect();
-    assert_eq!(
-        folders,
-        vec![("", vec!["README.md"]), ("notes/", vec!["plan.md"])]
-    );
-    assert_eq!((changes.totals.files, changes.totals.added), (2, 3));
-    assert_eq!(
-        chat.overview().changes.map(|changes| changes.totals),
-        Some(changes.totals),
-        "the overview keeps what it fetched"
-    );
-    // On its base branch with no upstream, the host's rule counts the
-    // uncommitted work alone, from HEAD, and reports no base branch.
-    assert_eq!(changes.base, None, "{changes:?}");
-    // A file the agent names is read off its host, a relative path from the
-    // agent's folder.
+    // A relative path is from the agent's folder.
     let link = ui_view::FileLink::whole("notes/plan.md");
     let page = chat.file(&link).await.unwrap();
     assert_eq!(page.name, "plan.md");
@@ -838,71 +812,6 @@ async fn opening_the_overview_lists_the_changed_files_by_folder() {
     let missing = chat.file(&ui_view::FileLink::whole("notes/none.md")).await;
     let missing = missing.unwrap_err().to_string();
     assert!(missing.contains("there is no file at"), "{missing}");
-    net.shutdown().await.unwrap();
-}
-
-/// Runs git in `dir` as a committer named amux.
-fn git(dir: &std::path::Path, args: &[&str]) {
-    let ran = std::process::Command::new("git")
-        .args(["-c", "user.name=amux", "-c", "user.email=amux@example.com"])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .unwrap();
-    assert!(ran.status.success(), "git {args:?}: {ran:?}");
-}
-
-/// The worker's folder on desk, on `main` with an upstream it was pushed
-/// to (README.md) and one commit not pushed yet (plan.md).
-fn main_ahead_of_its_upstream(net: &Net) {
-    let work = net.host("desk").unwrap().work.clone();
-    let folder = work.join("project");
-    std::fs::write(folder.join("README.md"), "hello\n").unwrap();
-    git(&folder, &["add", "README.md"]);
-    git(&folder, &["commit", "--quiet", "-m", "pushed"]);
-    git(&work, &["init", "--quiet", "--bare", "remote.git"]);
-    git(&folder, &["remote", "add", "origin", "../remote.git"]);
-    git(&folder, &["push", "--quiet", "-u", "origin", "main"]);
-    std::fs::write(folder.join("plan.md"), "one\ntwo\n").unwrap();
-    git(&folder, &["add", "plan.md"]);
-    git(&folder, &["commit", "--quiet", "-m", "not pushed"]);
-}
-
-/// An agent working on its base branch, with commits not yet pushed to
-/// the branch's upstream: the host counts the branch from the upstream,
-/// and the overview lists the commits not pushed yet.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_overview_lists_what_is_not_pushed_on_a_branch_with_an_upstream() {
-    let topology = Topology::new().host("desk").agent(
-        AgentDecl::new("worker", "desk")
-            .kind(FakeKind::Claude)
-            .cwd("project")
-            .branch("main")
-            .steps(vec![text("turn one"), Step::TurnEnd])
-            .prompt("go"),
-    );
-    let net = Net::start(topology).await.unwrap();
-    main_ahead_of_its_upstream(&net);
-
-    let (runtime, mut host) = open(&net).await;
-    let chat = opened(&runtime, &worker(&net)).await;
-    until(&mut host, &chat, "the first turn", |chat| {
-        chat.frame().caught_up && says(chat, "turn one")
-    })
-    .await;
-    let listed = chat
-        .open_overview()
-        .await
-        .unwrap()
-        .changes
-        .expect("the files were fetched");
-    assert_eq!(listed.base.as_deref(), Some("origin/main"), "{listed:?}");
-    let paths: Vec<&str> = listed
-        .folders
-        .iter()
-        .flat_map(|folder| folder.files.iter().map(|file| file.path.as_str()))
-        .collect();
-    assert_eq!(paths, vec!["plan.md"]);
     net.shutdown().await.unwrap();
 }
 

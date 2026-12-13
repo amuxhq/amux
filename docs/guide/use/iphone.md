@@ -126,14 +126,17 @@ Tap an agent to open its chat.
   finishes the agent usually starts a turn of its own to report on it.
 - **Reading back:** scroll up and an arrow above the message box takes you back
   to the newest message. It says **New activity** once something has arrived.
-- **Agent Info:** tap the chat's title, choose **Agent Info** in the **…** menu,
-  or swipe in from the right edge of the screen to bring in the agent's page:
-  where it works, its task list, the agents it started (tap one to open its
-  chat), its background jobs (which you can stop), the files it changed,
-  and tool servers that failed. Back, or a swipe in from the left edge,
-  returns to the chat. The handle at the right edge only shows while the agent
-  has changes or work running, and takes the accent colour while something
-  runs. You can drag it too.
+- **Overview:** a card of what's going on around the chat: the branch the agent
+  works on, how much it has changed (tap to review it), its task list, what it
+  left running in the background (which you can stop), its subagents (tap one to
+  open its chat), tool servers that failed, and the terminals open in its folder.
+  While something is under way, a small tab at the right edge says what, such as
+  **3 of 7 tasks**, then shrinks to a handle. Drag the tab to pull the card in, or
+  tap it. The tab turns blue when a subagent needs you. When there's no tab, swipe
+  in from the right edge of the screen, tap the agent's name, or choose
+  **Overview** in the **…** menu. Swipe the card to the right, or tap the chat
+  behind it, to put it away. Press and hold the branch to copy its name or its
+  folder's path.
 - **Selecting text:** press and hold the agent's words, or your own, to
   select them in place. When you lift your finger, the menu offers
   **Reply**, which quotes the selection into the message box, and **Copy
@@ -173,7 +176,7 @@ above the keyboard, and sending a command's output into the chat.
 ## Reviewing changes
 
 Open an agent's changes from its chat: the changes count at the top, the
-agent page's **Review changes**, or the review chip in the message box. Reviews
+changes in its **Overview**, or the review chip in the message box. Reviews
 need the reviews experiment on the agent's device;
 [Reviewing changes](reviews.md) explains how to switch it on, and how
 comments, rounds and **Since your last review** work. On the phone:

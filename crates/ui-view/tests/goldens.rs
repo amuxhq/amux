@@ -440,7 +440,7 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> (String, String) {
     for row in crate::support::all_rows(&state) {
         let _ = writeln!(out, "  {}", describe_row(&row));
     }
-    let _ = writeln!(out, "== overview {:?}", overview(&state, None));
+    let _ = writeln!(out, "== overview {:?}", overview(&state));
     let _ = writeln!(out, "== sign-in {:?}", sign_in(&state));
     describe_settings(&mut out, &state);
     for agent in &started {
@@ -461,7 +461,7 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> (String, String) {
         for row in crate::support::all_rows(&sub.state) {
             let _ = writeln!(out, "  {}", describe_row(&row));
         }
-        let _ = writeln!(out, "== overview {:?}", overview(&sub.state, None));
+        let _ = writeln!(out, "== overview {:?}", overview(&sub.state));
         let _ = writeln!(
             out,
             "  changes: {} commands={}",

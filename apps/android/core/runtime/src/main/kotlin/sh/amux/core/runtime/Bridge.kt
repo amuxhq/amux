@@ -28,7 +28,6 @@ import sh.amux.appvalues.MachineSettings
 import sh.amux.uiview.NewAgentChoices
 import sh.amux.uiview.NewAgentPick
 import sh.amux.appvalues.OnboardingState
-import sh.amux.uiview.Overview
 import sh.amux.appvalues.PageFile
 import sh.amux.appvalues.PageOutcome
 import sh.amux.uiview.PatchHunk
@@ -312,12 +311,6 @@ object Bridge {
 
     internal fun expectPageOutcome(result: ActResult): Result<PageOutcome> = when (result) {
         is ActResult.PageOutcome -> Result.success(result.v1)
-        is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
-        else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
-    }
-
-    internal fun expectOverview(result: ActResult): Result<Overview> = when (result) {
-        is ActResult.Overview -> Result.success(result.v1)
         is ActResult.Err -> Result.failure(RuntimeFailure(result.v1))
         else -> Result.failure(RuntimeFailure(UNEXPECTED_REASON))
     }

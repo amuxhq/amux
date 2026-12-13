@@ -1,5 +1,8 @@
 package sh.amux.shell
 
+import sh.amux.appvalues.TerminalListView
+import sh.amux.features.OverviewLesson
+import android.content.Context
 import android.provider.Settings
 
 import android.net.Uri
@@ -11,7 +14,6 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,9 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -46,7 +46,6 @@ import sh.amux.core.runtime.RuntimeFailure
 import sh.amux.core.runtime.SentRound
 import sh.amux.core.runtime.StoreBundle
 import sh.amux.core.runtime.failureDescription
-import sh.amux.design.AmuxGround
 import androidx.compose.ui.res.stringResource
 import sh.amux.features.AskAction
 import sh.amux.features.AttachChoice
@@ -56,10 +55,8 @@ import sh.amux.features.ChatRowSource
 import sh.amux.features.ChatScreen
 import sh.amux.features.ChatScreenCallbacks
 import sh.amux.features.ChatPlaceholderScreen
-import sh.amux.features.TestTags
 import sh.amux.features.defaultValidateAgentName
 import sh.amux.uistate.AgentKey
-import sh.amux.wire.AgentNameProblem
 import sh.amux.wire.BlobRef
 import sh.amux.uiview.DeviceLine
 import sh.amux.uiview.Row
@@ -284,14 +281,14 @@ internal fun ChatRoute(
     val chatState by model.state.collectAsState()
 
     // Heard while the chat is up, for its menu to know whether the agent's
-    // device offers a terminal.
+    // device offers a terminal and its overview to list those open.
     DisposableEffect(model) {
         model.terminal.follow()
         onDispose { model.terminal.unfollow() }
     }
-    val terminalsOffered by remember(model) {
-        model.terminal.state.map { it.list?.offered == true }.distinctUntilChanged()
-    }.collectAsState(initial = model.terminal.state.value.list?.offered == true)
+    val terminals by remember(model) {
+        model.terminal.state.map { it.list?.standing() }.distinctUntilChanged()
+    }.collectAsState(initial = model.terminal.state.value.list?.standing())
 
     // The clock ticks only while something on screen counts time; the screen
     // hands it to the few leaves that print a time, so a tick redraws those.
@@ -362,7 +359,7 @@ internal fun ChatRoute(
     // (its workspace made, its device's tunnels turned on or off).
     val previewTarget = remember(stores, agent, fleetRow) { stores.previewTarget(agent) }
     val currentPreviewTarget by rememberUpdatedState(previewTarget)
-    val screenState = remember(chatState, subject, family, openedAttachmentUi, dictationAvailable, previewTarget, terminalsOffered) {
+    val screenState = remember(chatState, subject, family, openedAttachmentUi, dictationAvailable, previewTarget, terminals) {
         val askKey = chatState.ask?.key
         ChatMappers.toChatScreenState(
             chat = chatState,
@@ -371,7 +368,11 @@ internal fun ChatRoute(
             keptAskDraft = askKey?.let(model::askDraft),
             openedAttachment = openedAttachmentUi,
             dictationEnabled = dictationAvailable,
-        ).copy(previewDevice = previewTarget?.device, terminalsOffered = terminalsOffered)
+        ).copy(
+            previewDevice = previewTarget?.device,
+            terminalsOffered = terminals?.offered == true,
+            terminals = terminals?.terminals.orEmpty(),
+        )
     }
 
     val callbacks = remember(model, stores, agent, router, context, dictation) {
@@ -386,7 +387,7 @@ internal fun ChatRoute(
             onToggleTurn = { turn -> model.toggleTurn(turn) },
             onOpenAgent = { target -> router.push(Route.Conversation(target)) },
             onOpenReview = { router.push(Route.Review(agent)) },
-            onOpenTerminal = { router.push(Route.Terminal(agent)) },
+            onOpenTerminal = { id -> router.push(Route.Terminal(agent, id)) },
             onDiscardReviewDrafts = { model.discardReviewDrafts() },
             onOpenRound = { sent, text -> model.open(SentRound(sent = sent, text = text)) },
             onRoundRaised = { model.roundRaised() },
@@ -521,9 +522,7 @@ internal fun ChatRoute(
                 model.keepAskDraft(askKey, draft)
             },
             askReducer = model.askReducer,
-            onRetryChangedFiles = { model.retryChangedFiles() },
             onChangeSetting = { setting -> model.change(setting) },
-            onOverviewOpenChange = { shown -> model.showOverview(shown) },
             onClearRequestedOverlay = { model.clearAsk() },
             onPin = { coroutineScope.launch { stores.pin(agent) } },
             onUnpin = { coroutineScope.launch { stores.unfile(agent) } },
@@ -549,13 +548,25 @@ internal fun ChatRoute(
         )
     }
 
+    // Kept for the whole app: a person who knows the overview in one chat
+    // knows it in every other.
+    val lesson = remember(context) {
+        OverviewLesson(context.getSharedPreferences(OVERVIEW_PREFS, Context.MODE_PRIVATE))
+    }
     ChatScreen(
         state = screenState,
         rowSource = rowSource,
         callbacks = callbacks,
         clock = clock,
+        lesson = lesson,
     )
 }
+
+private const val OVERVIEW_PREFS = "overview"
+
+/** The list without what moves with every line a terminal prints, which would draw the whole chat again. */
+private fun TerminalListView.standing(): TerminalListView =
+    copy(terminals = terminals.map { it.copy(lastLine = "", usedAtMs = 0uL) })
 
 /** The core's check of a new agent name, or the local one when the core is not loaded. */
 internal fun validateAgentName(candidate: String) =

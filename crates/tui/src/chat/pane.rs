@@ -107,6 +107,8 @@ pub fn stop_key(job: &JobRow) -> Option<&str> {
 /// What the pane shows, read once a frame.
 pub struct Contents<'a> {
     pub overview: &'a Overview,
+    /// The files the agent has changed, once its host has listed them.
+    pub changes: Option<&'a ui_view::Changes>,
     pub folded: &'a HashSet<Section>,
 }
 
@@ -120,12 +122,7 @@ impl Contents<'_> {
         if !self.overview.jobs.is_empty() {
             sections.push(Section::Background);
         }
-        if self
-            .overview
-            .changes
-            .as_ref()
-            .is_some_and(|changes| changes.totals.files > 0)
-        {
+        if self.changes.is_some_and(|changes| changes.totals.files > 0) {
             sections.push(Section::Changes);
         }
         if !self.overview.failed_servers.is_empty() {
@@ -151,9 +148,8 @@ impl Contents<'_> {
                         .map(|job| PaneItem::Job(job.clone())),
                 ),
                 Section::Changes => items.extend(
-                    self.overview
-                        .changes
-                        .iter()
+                    self.changes
+                        .into_iter()
                         .flat_map(super::changes::ordered)
                         .map(PaneItem::File),
                 ),
@@ -254,9 +250,7 @@ pub fn pane_lines(
                 .unwrap_or_default(),
             Section::Background => contents.overview.jobs.len().to_string(),
             Section::Changes => contents
-                .overview
                 .changes
-                .as_ref()
                 .map(|changes| changes.totals.files.to_string())
                 .unwrap_or_default(),
             Section::Servers => contents.overview.failed_servers.len().to_string(),
@@ -278,7 +272,7 @@ pub fn pane_lines(
         let words_end = INSET + text::line_width(&line);
         push(&mut line, format!(" {count} "), theme.faint(), inner);
         if section == Section::Changes
-            && let Some(changes) = &contents.overview.changes
+            && let Some(changes) = contents.changes
         {
             let against = match &changes.base {
                 Some(base) => format!("since {base} "),
@@ -380,7 +374,7 @@ pub fn pane_lines(
             Section::Changes => {
                 // The shared changes list; only files take the keys, and a
                 // click (or Enter) opens the review page at one.
-                let Some(changes) = &contents.overview.changes else {
+                let Some(changes) = contents.changes else {
                     continue;
                 };
                 let list = super::changes::changes_lines(changes, inner, theme);

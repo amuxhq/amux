@@ -79,10 +79,10 @@ pub use feed::{
 pub use file_link::{FileLink, file_path};
 pub use file_page::{FileBody, FilePage, file_page};
 pub use fleet::{
-    ExitCause, FamilyHeader, FleetCard, FleetFilter, FleetOnly, FleetRow, FleetSection, FleetView,
-    LastStep, Offline, Reach, RowState, SecondLine, SectionKind, SessionLine, SettleTurn,
-    SettleWarning, family_header, fleet_card, fleet_view, matches, reach, session_line,
-    settle_warning,
+    ChildStanding, ExitCause, FamilyChild, FamilyHeader, FleetCard, FleetFilter, FleetOnly,
+    FleetRow, FleetSection, FleetView, LastStep, Offline, Reach, RowState, SecondLine, SectionKind,
+    SessionLine, SettleTurn, SettleWarning, family_header, fleet_card, fleet_view, matches, reach,
+    session_line, settle_warning,
 };
 pub use form::{
     FieldProblem, FormField, FormFieldKind, FormProblem, FormValue, form_answer, form_fields,

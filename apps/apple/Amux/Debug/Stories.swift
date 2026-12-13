@@ -348,7 +348,7 @@ struct StoryApp: View {
             opener: { _ in
                 let chat = ScriptedChat(
                     rows: CatalogFixtures.conversation, frame: ScriptedChat.frame(phase: chatPhase),
-                    strip: ScriptedChat.strip(model: "opus 4.6", totals: CatalogFixtures.changes.totals))
+                    strip: ScriptedChat.strip(model: "opus 4.6", totals: CatalogFixtures.changes))
                 chat.reviewOnOpening = ReviewStory.page()
                 chat.roundOnOpening = ReviewStory.round()
                 return chat

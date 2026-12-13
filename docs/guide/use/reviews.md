@@ -29,8 +29,8 @@ the device the agent runs on.
 amux restarts itself to apply the switch, a few seconds later; your agents
 keep running. Your phone has no switch of its own: it reviews agents on any
 device that has reviews on. Where an agent's device doesn't, its review
-says reviews aren't offered there, and the agent's page still lists the
-files it changed.
+says reviews aren't offered there; the terminal's overview still lists the
+files it changed, and the apps count them.
 
 As with every experiment, how reviews work may change in any release. If you
 switch reviews off, the device deletes its reviews as amux restarts to
@@ -47,7 +47,7 @@ From the agent's chat:
   or show the tools (⌥⌘I) and pick **Review**. The review chip in the message
   box opens it too.
 - **iPhone and Android:** tap the changes count at the top of the chat,
-  **Review changes** on the agent's page (**Agent Info**), or the review
+  the changes in the agent's **Overview**, or the review
   chip in the message box.
 
 The review shows everything on the agent's branch since it left its base

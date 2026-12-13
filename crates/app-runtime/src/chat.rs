@@ -12,7 +12,7 @@ use ui_view::{
     AskCard, Feed, FilePage, FoldState, FormValue, Overview, QuestionResponse, Row, SettingChange,
     SettingsView,
 };
-use wire::{BlobRef, GetChangesResponse, send_input_response};
+use wire::{BlobRef, send_input_response};
 
 use crate::coalesce::{Coalescer, WakeFn};
 use crate::delta::Sent;
@@ -57,8 +57,6 @@ pub struct Chat {
     fleet: Weak<Fleet>,
     changes: Arc<Coalescer<Key>>,
     watcher: JoinHandle<()>,
-    /// The changed files the overview last fetched.
-    changed_files: Mutex<Option<GetChangesResponse>>,
     /// The reader's fold: the turns, runs and groups opened.
     fold: Mutex<FoldState>,
     /// The folded turns' rows the last feed built, which the next reuses:
@@ -152,7 +150,6 @@ impl Chat {
             fleet,
             changes,
             watcher,
-            changed_files: Mutex::new(None),
             fold: Mutex::new(FoldState::default()),
             feed_cache: Mutex::new(ui_view::FeedCache::default()),
             kept: Arc::new(Mutex::new(Kept::Reading)),
@@ -347,24 +344,8 @@ impl Chat {
         ui_view::ask_card(&self.session.state())
     }
 
-    /// The overview, with the changed files [`Chat::open_overview`] last
-    /// fetched.
     pub fn overview(&self) -> Overview {
-        let files = self.changed_files.lock().unwrap().clone();
-        ui_view::overview(&self.session.state(), files.as_ref())
-    }
-
-    /// Asks the agent's host which files it has changed, and answers the
-    /// overview with them. A provider subagent, which has no folder of its
-    /// own, lists none.
-    pub async fn open_overview(&self) -> Result<Overview, client::RpcError> {
-        let files = if ui_view::lists_changes(&self.session.state()) {
-            Some(self.session.changes().await?)
-        } else {
-            None
-        };
-        *self.changed_files.lock().unwrap() = files;
-        Ok(self.overview())
+        ui_view::overview(&self.session.state())
     }
 
     /// The file `link` names in this chat, read off the agent's host now.
@@ -458,7 +439,6 @@ impl Chat {
     /// `touched` are the items the session says changed since.
     fn moved(&self, sent: &mut Sent, reloaded: bool, touched: &[Key]) -> ChatDelta {
         let ended = self.session.ended().map(|error| error.to_string());
-        let files = self.changed_files.lock().unwrap().clone();
         let state = self.session.state();
         let mut fold = self.fold.lock().unwrap();
         // Every opened turn whose work the window lacks is read; a read
@@ -486,7 +466,6 @@ impl Chat {
         );
         let (keys, rows) = sent.feed_moved(feed, reloaded, touched);
         let views = Views {
-            files,
             ended,
             card,
             agents,
@@ -513,7 +492,7 @@ impl Chat {
             frame: sent.frame(frame),
             ask: sent.ask(views.card).map(|card| AskMoved { card }),
             live: sent.live(views.live).map(|row| LiveMoved { row }),
-            overview: sent.overview(ui_view::overview(state, views.files.as_ref())),
+            overview: sent.overview(ui_view::overview(state)),
             settings: sent.settings(ui_view::settings(state)),
             agents: sent.agents(views.agents),
             review: None,
@@ -1139,7 +1118,6 @@ fn opens_agents(session: &Session) -> bool {
 /// The views around the rows that one read of the session also reads the
 /// feed for.
 struct Views {
-    files: Option<GetChangesResponse>,
     ended: Option<String>,
     card: Option<ui_view::AskCard>,
     agents: ui_view::ChatAgents,

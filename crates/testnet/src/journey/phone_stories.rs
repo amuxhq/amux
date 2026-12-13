@@ -1768,15 +1768,14 @@ fn attachment_or_review<D: Driver>(journey: &mut D) -> Proved {
     })?;
     journey.screen("reopened", &["chat.row.turn-line"])?;
 
-    // The agent's page names the branch its folder is on. The changed
-    // files list arrives after the branch, so the screen waits for it too:
-    // captured on the branch alone, it shows the list loading or loaded
-    // depending on timing.
+    // The overview names the branch the agent's folder is on and counts the
+    // files changed there. The count can arrive after the branch, so the
+    // screen waits for both.
     journey.tap("chat.more")?;
-    journey.choose("Agent Info")?;
+    journey.choose("Overview")?;
     let drawn = journey.wait(
-        |drawn| drawn.has("chat.overview.branch") && drawn.has("chat.overview.file.deploy.sh"),
-        "the overview's branch and changed file",
+        |drawn| drawn.has("chat.overview.branch") && drawn.has("chat.overview.changes"),
+        "the overview's branch and its changes",
     )?;
     on_branch(&drawn, "main")?;
     let branch_control = negative_control(on_branch(&drawn, "develop"))?;
@@ -3533,7 +3532,7 @@ fn shoot<D: Driver>(journey: &mut D, label: &str) -> Result<(), String> {
         "chat.live",
         "chat.row.command",
         // How long the job has run.
-        "chat.overview.job.0",
+        "chat.overview.job.0.age.volatile",
     ];
     journey.reduce_motion(true)?;
     journey.screen(label, &volatile)?;
@@ -3695,27 +3694,27 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     shoot(journey, "failed")?;
 
     // A background shell outlives its turn. The agent is at rest, so no
-    // line says it works; the grip says its page holds something live, and
-    // the page lists the job. Its notification opens the next turn, and the
-    // grip goes with it.
+    // line says it works; the overview's tab says so in words, then keeps
+    // only its handle, and the overview lists the job. Its notification
+    // opens the next turn, and the tab goes with it.
     send(journey, TOUR_NIGHTLY)?;
     let running = |drawn: &Drawn| {
-        labelled(drawn, TOUR_NIGHTLY_STARTED) && !at_work(drawn) && drawn.has("chat.grip")
+        labelled(drawn, TOUR_NIGHTLY_STARTED)
+            && !at_work(drawn)
+            && drawn.has("chat.tab")
+            && !drawn.has("chat.tab.words")
     };
     journey.wait(running, "the shell running past its turn")?;
     reopen(journey, &tour, running)?;
     shoot(journey, "background-running")?;
-    journey.tap("chat.grip")?;
+    journey.tap("chat.tab")?;
     journey.wait_for(&["chat.overview.job.0"])?;
     shoot(journey, "background-job")?;
-    journey.tap("chat.page.back")?;
-    journey.wait(
-        |drawn| !drawn.has("chat.overview"),
-        "the agent's page closed",
-    )?;
+    journey.tap("chat.title")?;
+    journey.wait(|drawn| !drawn.has("chat.overview"), "the overview closed")?;
     journey.request(open_gate("nightly-done"), None)?;
     let notified = |drawn: &Drawn| {
-        labelled(drawn, TOUR_NIGHTLY_DONE) && !at_work(drawn) && !drawn.has("chat.grip")
+        labelled(drawn, TOUR_NIGHTLY_DONE) && !at_work(drawn) && !drawn.has("chat.tab")
     };
     journey.wait(notified, "the notification's turn folded")?;
     reopen(journey, &tour, notified)?;

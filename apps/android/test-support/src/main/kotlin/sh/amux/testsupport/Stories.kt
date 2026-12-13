@@ -1,5 +1,9 @@
 package sh.amux.testsupport
 
+import sh.amux.words.ChatCard
+import sh.amux.uiview.JobRow
+import sh.amux.design.AmuxGround
+import androidx.compose.foundation.layout.width
 import sh.amux.wire.ByteKey
 
 import sh.amux.design.Backdrop
@@ -39,9 +43,8 @@ import sh.amux.features.AgentsHome
 import sh.amux.features.AgentsHomeState
 import sh.amux.features.AskReviewTags
 import sh.amux.features.ElapsedClock
-import sh.amux.features.AgentPageContent
-import sh.amux.features.ChatOverviewState
-import sh.amux.features.StopJobCard
+import sh.amux.features.OverviewCard
+import sh.amux.features.OverviewState
 import sh.amux.appvalues.PreviewProblemKind
 import sh.amux.features.BrowserNotice
 import sh.amux.features.BrowserScreen
@@ -109,17 +112,13 @@ import sh.amux.uiview.ChoiceOutcome
 import sh.amux.uistate.Composer
 import sh.amux.uistate.ExitCause
 import sh.amux.uiview.FamilyHeader
-import sh.amux.uiview.FileStatus
-import sh.amux.wire.Filing
 import sh.amux.uiview.GroupState
 import sh.amux.uistate.JobStop
 import sh.amux.wire.Kind
-import sh.amux.uiview.LineKind
 import sh.amux.uiview.OpenedAgent
 import sh.amux.uistate.PhaseView
 import sh.amux.uiview.DevicePlace
 import sh.amux.uiview.Reach
-import sh.amux.wire.RouteKind
 import sh.amux.uiview.ProsePart
 import sh.amux.uiview.Row
 import sh.amux.uiview.RowKind
@@ -630,37 +629,39 @@ object Stories {
         Story(
             id = "chat.overview",
             area = "Chat",
-            title = "Agent page",
-            description = "The agent's page: two background jobs, a tool server to sign in to, three usage windows and the changed files.",
+            title = "Overview",
+            description = "The overview's card: the branch and its changes, a task list under way, two background jobs and a tool server to sign in to.",
         ) {
-            AgentPageContent(state = overviewOf(overviewChat().state), onAction = {})
+            StoryOverview(overviewChat(strip = F.surroundings.let { it.copy(overview = it.overview.copy(tasks = F.pairingTasks)) }))
         },
         Story(
             id = "chat.overview-family",
             area = "Chat",
-            title = "Agent page with its family",
-            description = "The agent's page with its task list and the agents it started, each a row that opens its chat.",
+            title = "Overview with subagents",
+            description = "The overview with the agents this one started: one waiting on the person, one at work, one finished.",
         ) {
-            // The dock's counted background jobs carry no start of their
-            // own; iOS's story of this page lists none either.
-            val state = overviewOf(dockChat().state)
-            AgentPageContent(state = state.copy(overview = state.overview?.copy(jobs = emptyList())), onAction = {})
+            StoryOverview(
+                overviewChat(
+                    strip = ScriptedChat.strip(tasks = F.pairingTasks, totals = F.changes),
+                    family = F.family.copy(children = F.family.children + F.docsSweep),
+                ),
+            )
         },
         Story(
             id = "chat.overview-stop",
             area = "Chat",
-            title = "Stop background job dialog",
-            description = "Confirming stopping a background job from overview while keeping the agent running.",
+            title = "Stop a background job",
+            description = "Stopping a background job asks first, under its row, and says the agent keeps running.",
         ) {
-            val chat = overviewChat()
-            val job = F.surroundings.overview.jobs.first()
-            DialogStoryFrame(
-                background = {
-                    AgentPageContent(state = overviewOf(chat.state), onAction = {})
-                },
-            ) {
-                StopJobCard(job = job, onConfirm = {}, onDismiss = {})
-            }
+            StoryOverview(overviewChat(), confirming = F.surroundings.overview.jobs.first())
+        },
+        Story(
+            id = "chat.overview-quiet",
+            area = "Chat",
+            title = "Overview with nothing under way",
+            description = "The overview of a chat with no changes and nothing running: where its agent works.",
+        ) {
+            StoryOverview(overviewChat(strip = ScriptedChat.strip()))
         },
         Story(
             id = "chat.settings",
@@ -728,7 +729,7 @@ object Stories {
             id = "chat.dock",
             area = "Chat",
             title = "Dock above the composer",
-            description = "A working parent with jobs in the background and subagents: a queued prompt in the dock, and the agent page's grip tinted at the chat's edge.",
+            description = "A working parent with jobs in the background and subagents: a queued prompt in the dock, and the overview's tab at the chat's edge, in the accent for the one that needs the person.",
         ) {
             StoryChatScreen(dockChat())
         },
@@ -2059,7 +2060,7 @@ object Stories {
                 phase = PhaseView.Exited(ExitCause.Failed("ended while amux was stopped")),
                 mode = Composer.Resume,
             ),
-            strip = ScriptedChat.strip(model = "opus 4.6", totals = F.changes.totals),
+            strip = ScriptedChat.strip(model = "opus 4.6", totals = F.changes),
             subject = ChatSubject(
                 name = first.name,
                 host = first.host,
@@ -2072,17 +2073,44 @@ object Stories {
         )
     }
 
-    private fun overviewChat(): StoryChat =
-        chat(rows = F.conversation, frame = ScriptedChat.frame(phase = PhaseView.Working), strip = F.surroundings)
+    private fun overviewChat(strip: ScriptedChat.Surroundings = F.surroundings, family: FamilyHeader? = null): StoryChat =
+        chat(
+            rows = F.conversation,
+            frame = ScriptedChat.frame(phase = PhaseView.Working, git = F.git),
+            strip = strip,
+            family = family,
+        )
 
-    /** The overview state the chat screen builds for its sheet. */
-    private fun overviewOf(state: ChatScreenState): ChatOverviewState = ChatOverviewState(
-        subject = state.subject.toOverviewUi(),
-        overview = state.overview,
-        changeTotals = state.changes,
-        family = state.family,
-        nowMs = NOW_MS,
-    )
+    /** The overview's card as it stands over [chat], at the screen's foot. */
+    @Composable
+    private fun StoryOverview(chat: StoryChat, confirming: JobRow? = null) {
+        val state = chat.state
+        AmuxGround(modifier = Modifier.fillMaxSize()) {
+            OverviewCard(
+                state = OverviewState(
+                    card = ChatCard.of(
+                        git = state.frame?.git,
+                        folder = state.subject.directory,
+                        native = false,
+                        changes = state.changes,
+                        overview = state.overview,
+                        family = state.family,
+                        terminals = emptyList(),
+                    ),
+                    name = state.subject.name,
+                    place = state.subject.place,
+                    device = state.subject.host,
+                ),
+                onAction = {},
+                clock = { NOW_MS },
+                confirming = confirming,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = Space.m, bottom = Space.xl)
+                    .width(346.dp),
+            )
+        }
+    }
 
     /** An ask docked over a chat that has only just been asked something. */
     private fun askStory(

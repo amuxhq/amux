@@ -93,6 +93,20 @@ pushes `UsageScreen`: what is left of each provider account, then what the
 agents used, with an account's own page pushed from its row. Pushed pages keep the system's back button, chevron
 only, so its edge swipe follows the finger and can be changed mid-way.
 
+A chat's overview is a card over it (`OverviewCard`), listing what the Mac's
+card does: both read `ChatCard` in `AmuxWords`. `LiveWork`, beside it, decides
+whether the overview's tab shows and what it says: a subagent waiting for the
+person, else the agent's tasks while it works, its subagents still going, or
+its background jobs. Changed files, servers and open terminals never bring the
+tab up, so a tab always means something is under way. The first time the tab
+shows in a chat the card leans in with it, to teach the drag; it does so in
+three chats at most, and never again once the overview has been opened
+(`OverviewLesson`). The tab, the card and the right edge are dragged with UIKit
+recognizers (`EdgeSwipe`, `CardSwipe`), because a SwiftUI drag beside the
+navigation bar's own pans is cancelled under the finger; while the card is open
+the system's swipe back is off, so the left edge puts the card away and not the
+chat.
+
 `Composition` builds one `RuntimeCoordinator` per process. The coordinator
 starts the installation under Application Support (`amux/installation`),
 reading the phone's own store before any network is dialled, so the first
@@ -891,8 +905,8 @@ At accessibility text sizes the phone reflows rather than cuts:
   nothing of their own; its rows are settings rows, and its last row always
   scrolls clear of the Start bar, whose height it measures.
 - The chat header pill stops growing at the largest ordinary size, as the
-  system's own bars do. A tap opens the overview, which gives the place in
-  full. The composer's model
+  system's own bars do. A tap opens the overview, which gives the branch and
+  its place in full. The composer's model
   chip gets a line of its own and wraps.
 - A step row stacks its verb, its subject (two lines, cut in the middle) and
   its counts, so a file keeps its name.

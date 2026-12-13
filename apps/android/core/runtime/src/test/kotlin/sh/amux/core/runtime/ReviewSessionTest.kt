@@ -26,7 +26,6 @@ import sh.amux.uiview.FormValue
 import sh.amux.uistate.InputState
 import sh.amux.appvalues.KeysMoved
 import sh.amux.uiview.LineKind
-import sh.amux.uiview.Overview
 import sh.amux.appvalues.PageOutcome
 import sh.amux.uiview.QuestionResponse
 import sh.amux.uiview.ReviewAnchor
@@ -141,8 +140,6 @@ internal class ReviewChat : ChatSource {
     override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef> =
         Result.failure(RuntimeFailure("no blobs"))
     override fun blob(hash: ByteKey): ByteArray? = null
-    override suspend fun openOverview(): Result<Overview> =
-        Result.failure(RuntimeFailure("no overview"))
     /** What reading a file answers; held back while it is not complete. */
     var file: CompletableDeferred<Result<FilePage>> = CompletableDeferred(Result.failure(RuntimeFailure("no files")))
     val filesRead = mutableListOf<FileLink>()

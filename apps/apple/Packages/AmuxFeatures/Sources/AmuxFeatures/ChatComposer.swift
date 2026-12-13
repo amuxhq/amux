@@ -461,7 +461,7 @@ struct DraftChipElements: View {
 /// What docks above the composer: the prompts the person sent that the
 /// agent has not taken yet, queued (Send Now, Withdraw) or on their way
 /// (Resend, Discard where one may not have arrived), each acted on where
-/// it was typed. Everything else around the chat is on the agent's page.
+/// it was typed. Everything else around the chat is in the overview.
 struct ChatDock: View {
     @Environment(\.design) private var design
     let model: ChatModel

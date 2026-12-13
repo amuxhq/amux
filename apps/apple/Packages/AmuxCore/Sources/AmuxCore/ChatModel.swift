@@ -53,9 +53,6 @@ public protocol ChatSource: AnyObject, Sendable {
     func blob(_ hash: [UInt8]) -> Data?
     func blobFailed(_ hash: [UInt8]) -> Bool
     func fetchBlob(_ hash: [UInt8])
-    /// Fetches the files the agent has changed; the overview lists them from
-    /// then on.
-    func openOverview() async -> Result<Overview, RuntimeFailure>
     /// Reads a file the agent named off its host, as it is there now.
     func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure>
     /// A file a page opened from the chat asked for, by its absolute path
@@ -431,9 +428,6 @@ public final class ChatModel: TerminalSurface {
     public private(set) var sending = false
     /// What went wrong with the last thing the person did, until the next.
     public private(set) var notice: String?
-    /// Whether the overview is on screen: its changed files are fetched only
-    /// then, and again when their totals move.
-    @ObservationIgnored private var overviewShown = false
     /// Whether the opening is in; deltas before it wait in `early`.
     @ObservationIgnored private var openingIn = true
     /// The model has no chat to act on yet. A page drawn meanwhile, such as
@@ -853,7 +847,6 @@ public final class ChatModel: TerminalSurface {
         // unless the person has started another meanwhile.
         if let kept = delta.keptDraft, !hasDraft { reopen(kept) }
         if let agents = delta.agents { hold(agents) }
-        if latestFrame?.changes != before?.changes { listChangedFiles() }
     }
 
     /// How the agents the rows open stand moved: the rows that draw them
@@ -882,28 +875,6 @@ public final class ChatModel: TerminalSurface {
     /// What the agent has changed as of its last turn end, as its review
     /// counts it; nil with nothing to count.
     public var changes: ChangeTotals? { frame?.changes }
-
-    /// The overview came on screen or left it.
-    public func showOverview(_ shown: Bool) {
-        overviewShown = shown
-        if shown { listChangedFiles() }
-    }
-
-    /// The newest listing of the changed files, so a test can wait for its
-    /// answer to land rather than guess how long the host takes.
-    @ObservationIgnored private(set) var listing: Task<Void, Never>?
-
-    /// Asks the agent's host for the changed files while the overview shows
-    /// them.
-    private func listChangedFiles() {
-        guard overviewShown else { return }
-        listing?.cancel()
-        listing = Task { [weak self] in
-            guard let self, case .success(let overview) = await self.source.openOverview(), !Task.isCancelled
-            else { return }
-            if self.overview != overview { self.overview = overview }
-        }
-    }
 
     /// A file the agent named, for a page to read and show.
     public func file(_ link: FileLink) -> OpenFile {
@@ -1818,7 +1789,6 @@ private final class Unopened: ChatSource, @unchecked Sendable {
         .failure(notOpen)
     }
     func blob(_ hash: [UInt8]) -> Data? { nil }
-    func openOverview() async -> Result<Overview, RuntimeFailure> { .failure(notOpen) }
     func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(notOpen) }
 }
 

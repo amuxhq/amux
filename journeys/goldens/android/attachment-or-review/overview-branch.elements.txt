@@ -1,8 +1,5 @@
 shell |  |  | 0,0,411,923
 chat |  |  | 0,0,411,923
-chat.overview | reviewer, CHANGES, Since main · 1 file |  | 0,0,411,923
-chat.overview.close | Back to the chat |  | 8,66,40,40
-chat.place | Device, desk, Directory, /private/tmp/amux-android-journey/net/desk/work |  | 16,126,379,91
-chat.overview.branch | Branch | main | 16,199,379,18
-chat.overview.file.deploy.sh | deploy.sh, +2 −1 |  | 0,282,411,48
-chat.overview.review | Review changes |  | 8,340,140,48
+chat.overview |  |  | 53,765,346,124
+chat.overview.branch | work on desk | main | 53,773,346,60
+chat.overview.changes | 1 file changed | +2 −1 | 53,834,346,48

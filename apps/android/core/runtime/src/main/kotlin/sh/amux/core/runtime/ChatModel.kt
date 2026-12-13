@@ -10,7 +10,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -309,8 +308,6 @@ data class ChatUiState(
     val uploading: Int = 0,
     val sending: Boolean = false,
     val notice: String? = null,
-    val overviewChangesLoading: Boolean = false,
-    val overviewChangesError: String? = null,
     val asks: ChatAsk? = null,
     val openedAttachment: File? = null,
     val dictation: DictationState = DictationState(),
@@ -396,7 +393,7 @@ data class ChatUiState(
  * one item recomposes only that cell. Manages following/history, top-edge
  * paging, daemon-backed draft persistence, attachment validation, paste-as-
  * attachment, slash-command autocomplete and client commands, ask unsent state,
- * overview changed-file listings, and in-progress diff reviews.
+ * and in-progress diff reviews.
  *
  * [scope] must run on the main thread, where the model's state is read and
  * written. The model's work runs in a scope of its own on the same thread,
@@ -436,8 +433,6 @@ class ChatModel(
     private var frame: ChatFrame? = null
     private var ask: AskCard? = null
     private var overview: Overview? = null
-    private var overviewChangesLoading: Boolean = false
-    private var overviewChangesError: String? = null
     private var settings: SettingsView? = null
     private var openedAgents: Map<ByteKey, OpenedAgent> = emptyMap()
     private var liveSubagents: GroupState = EMPTY_GROUP_STATE
@@ -480,10 +475,6 @@ class ChatModel(
     private var slashMatches: List<CommandMatch> = emptyList()
 
     private var askKept: Pair<String, AskDraft>? = null
-
-    private var overviewShown: Boolean = false
-    var listingJob: Job? = null
-        private set
 
     /**
      * The agent's review page while it is open on the chat: the review read
@@ -571,10 +562,9 @@ class ChatModel(
         keeping = null
     }
 
-    /** Stops everything this model started: sends, uploads, listings and timers. */
+    /** Stops everything this model started: sends, uploads and timers. */
     fun close() {
         loadingHintJob = null
-        listingJob = null
         savingAttachment = null
         cancelledWithParent?.dispose()
         work.cancel()
@@ -884,7 +874,6 @@ class ChatModel(
     }
 
     private fun show(delta: ChatDelta) {
-        val before = frame
         delta.frame?.let { incoming ->
             val cleaned = if (incoming.refused.isNotEmpty()) {
                 incoming.refused.forEach(::takeBack)
@@ -908,9 +897,6 @@ class ChatModel(
         delta.overview?.let { overview = it }
         delta.settings?.let { settings = it }
         delta.agents?.let { holdAgents(it) }
-        if (frame?.changes != before?.changes) {
-            listChangedFiles()
-        }
     }
 
     private fun holdAgents(agents: ChatAgents) {
@@ -995,45 +981,6 @@ class ChatModel(
                 is PageOutcome.Failed -> ChatPaging.Failed(outcome.v1)
                 null -> ChatPaging.Failed(ChatNotices.PAGING_CLOSED)
             }
-            publish()
-        }
-    }
-
-    // --- Changes & Overview ------------------------------------------------
-
-    /** Called when the overview comes on screen or leaves it: its changed files are fetched only while it shows. */
-    fun showOverview(shown: Boolean) {
-        overviewShown = shown
-        if (shown) {
-            listChangedFiles()
-        } else {
-            listingJob?.cancel()
-            listingJob = null
-            if (overviewChangesLoading) {
-                overviewChangesLoading = false
-                publish()
-            }
-        }
-    }
-
-    /** Asks for the changed files again after they could not be listed. */
-    fun retryChangedFiles() = listChangedFiles()
-
-    /** Asks the agent's host for the changed files while the overview shows them. */
-    private fun listChangedFiles() {
-        if (!overviewShown) return
-        listingJob?.cancel()
-        overviewChangesLoading = true
-        overviewChangesError = null
-        publish()
-        listingJob = scope.launch {
-            val result = source.openOverview()
-            ensureActive()
-            overviewChangesLoading = false
-            result.fold(
-                onSuccess = { fetched -> overview = fetched },
-                onFailure = { failure -> overviewChangesError = failure.failureDescription },
-            )
             publish()
         }
     }
@@ -1691,8 +1638,6 @@ class ChatModel(
             frame = frame,
             ask = ask,
             overview = overview,
-            overviewChangesLoading = overviewChangesLoading,
-            overviewChangesError = overviewChangesError,
             settings = settings,
             openedAgents = openedAgents,
             liveSubagents = liveSubagents,

@@ -15,7 +15,6 @@ import sh.amux.uiview.FileLink
 import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormValue
 import sh.amux.appvalues.KeysMoved
-import sh.amux.uiview.Overview
 import sh.amux.appvalues.PageFile
 import sh.amux.appvalues.PageOutcome
 import sh.amux.uiview.QuestionResponse
@@ -72,7 +71,6 @@ interface ChatSource {
     fun blob(hash: ByteKey): ByteArray?
     fun blobFailed(hash: ByteKey): Boolean = false
     fun fetchBlob(hash: ByteKey) {}
-    suspend fun openOverview(): Result<Overview>
 
     /** Reads the file [link] names off the agent's host, as it is now. */
     suspend fun readFile(link: FileLink): Result<FilePage>
@@ -305,9 +303,6 @@ class Chat internal constructor(
 
     override suspend fun pageOlder(): PageOutcome? =
         Bridge.expectPageOutcome(ticketed { it.pageOlder() }).getOrNull()
-
-    override suspend fun openOverview(): Result<Overview> =
-        Bridge.expectOverview(ticketed { it.openOverview() })
 
     override suspend fun readFile(link: FileLink): Result<FilePage> =
         Bridge.expectFile(ticketed { it.readFile(link = link) })

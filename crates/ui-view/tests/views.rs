@@ -541,10 +541,89 @@ fn a_settled_child_is_not_counted_in_its_family() {
         header
             .children
             .iter()
-            .map(|child| child.name.as_str())
+            .map(|child| child.card.name.as_str())
             .collect::<Vec<_>>(),
         ["working"]
     );
+}
+
+/// A parent's overview lists first the children that wait on the person, and
+/// last those it has nothing more to wait for.
+#[test]
+fn a_familys_children_stand_by_what_they_wait_for() {
+    let ended = |id: &str, end: wire::IncarnationEnd| {
+        let mut agent = fleet_entry("a", id, Phase::Idle, Some("parent"), 60);
+        agent.lifecycle = wire::Lifecycle::Exited as i32;
+        agent.exit = Some(end);
+        listed(agent)
+    };
+    let mut fleet = FleetState::new();
+    for msg in [
+        host_entry("a", None),
+        host_entry("b", None),
+        fleet_row("a", "parent", Phase::Working, None, 100),
+        ended(
+            "finished",
+            wire::IncarnationEnd::new(wire::ExitCause::Finished, None),
+        ),
+        fleet_row("a", "running", Phase::Working, Some("parent"), 50),
+        ended(
+            "failed",
+            wire::IncarnationEnd::provider_exited(Some(1), None),
+        ),
+        ended(
+            "failed-above",
+            wire::IncarnationEnd::provider_exited(Some(1), None),
+        ),
+        fleet_row("a", "asking", Phase::NeedsYou, Some("failed-above"), 45),
+        fleet_row("a", "idle", Phase::Idle, Some("parent"), 40),
+        fleet_row("a", "waiting", Phase::NeedsYou, Some("parent"), 30),
+    ] {
+        fleet.update(msg);
+    }
+    let header = family_header(&fleet, b"a", b"parent").unwrap();
+    let mut standings: Vec<_> = header
+        .children
+        .iter()
+        .map(|child| (child.card.name.as_str(), child.standing))
+        .collect();
+    assert!(
+        standings[..2]
+            .iter()
+            .all(|(_, standing)| *standing == ChildStanding::Waiting),
+        "{standings:?}"
+    );
+    assert!(
+        standings[4..]
+            .iter()
+            .all(|(_, standing)| *standing == ChildStanding::Over),
+        "{standings:?}"
+    );
+    standings.sort_by_key(|(name, _)| *name);
+    assert_eq!(
+        standings,
+        [
+            ("failed", ChildStanding::Failed),
+            // What it started waits on the person, however it ended itself.
+            ("failed-above", ChildStanding::Waiting),
+            ("finished", ChildStanding::Over),
+            ("idle", ChildStanding::Over),
+            ("running", ChildStanding::Running),
+            ("waiting", ChildStanding::Waiting),
+        ]
+    );
+    // A host that goes offline leaves what was going as it was last known.
+    set_host(&mut fleet, "a", |entry| {
+        reads(
+            entry,
+            wire::trusted::Reach::Offline(wire::Offline::default()),
+        );
+    });
+    let header = family_header(&fleet, b"b", b"parent").unwrap();
+    for child in &header.children {
+        let going = matches!(child.card.name.as_str(), "running" | "waiting");
+        assert_eq!(child.standing == ChildStanding::Away, going, "{child:?}");
+    }
 }
 
 #[test]
@@ -635,7 +714,7 @@ fn the_fleet_places_families_by_filing_then_by_their_loudest_member_newest_first
         (Attention::NeedsYou, 1)
     );
     assert_eq!(
-        header.children[0].agent,
+        header.children[0].card.agent,
         AgentKey {
             host: b"a".to_vec(),
             agent: b"child".to_vec()
@@ -897,7 +976,7 @@ fn authored(kind: Kind) -> String {
                 let _ = writeln!(out, "  ask none");
             }
         }
-        let _ = writeln!(out, "  overview {:?}", overview(state, None));
+        let _ = writeln!(out, "  overview {:?}", overview(state));
         let _ = writeln!(out, "  sign-in {:?}", sign_in(state));
     };
     state.update(snapshot_of(
@@ -1105,7 +1184,7 @@ fn unknown_renders_one_way() {
     for kind in KINDS {
         let mut state = SessionState::new(agent(kind, Phase::Working), CAP);
         state.update(snapshot(kind, Phase::Starting, vec![], vec![]));
-        assert_eq!(overview(&state, None), Overview::default());
+        assert_eq!(overview(&state), Overview::default());
         assert_eq!(sign_in(&state), None);
     }
 }
@@ -2816,19 +2895,6 @@ fn changed_files_group_by_folder_with_root_files_first() {
     assert_eq!(
         (renamed.status, renamed.old_path.as_deref()),
         (FileStatus::Renamed, Some("src/old.rs"))
-    );
-}
-
-#[test]
-fn the_overview_holds_the_changes_it_is_given() {
-    let mut state = SessionState::new(agent(Kind::Codex, Phase::Working), CAP);
-    state.update(snapshot(Kind::Codex, Phase::Idle, vec![], vec![]));
-    assert_eq!(overview(&state, None).changes, None);
-    let clean = wire::GetChangesResponse::default();
-    assert_eq!(
-        overview(&state, Some(&clean)).changes,
-        Some(Changes::default()),
-        "a fetched clean tree is no changes, not unknown"
     );
 }
 
@@ -4909,7 +4975,7 @@ fn a_job_offers_its_own_stop_by_its_key() {
             },
             vec![],
         ));
-        overview(&state, None)
+        overview(&state)
             .jobs
             .into_iter()
             .map(|row| row.stop)

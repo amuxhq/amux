@@ -31,7 +31,6 @@ chat.row.turn-line | <volatile>
 chat.row.msg_fake<run>0000000000000042:0 |  |  | 16,724,379,55
 chat.row.kind.prose |  |  | 16,724,379,43
 markdown.root | The nightly build is running in the background; I'll say when it finishes. |  | 16,724,379,43
-chat.grip | Agent Info |  | 363,603,48,76
 chat.composer | <bar> | 
 chat.field | <bar> | 
 chat.attach | <bar> | 
@@ -42,5 +41,5 @@ chat.topBar | <bar> |
 nav.back | Back |  | 8,66,40,40
 chat.title | <bar> | tour
 chat.header | <bar> | live
-chat.overview.action | Open agent info |  | 315,66,40,40
 chat.more | <bar> | 
+chat.tab | Overview | 1 in background | 363,727,48,64

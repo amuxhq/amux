@@ -28,6 +28,8 @@ public final class TerminalScreen {
     @ObservationIgnored private var asked: Set<UInt64> = []
     @ObservationIgnored private let read: (UInt64, UInt64) -> [TerminalHistoryLine]
     static let page: UInt64 = 200
+    /// Until the terminal answers its reopening, or has taken too long to.
+    @ObservationIgnored private var answering: Task<Void, Never>?
 
     /// A screen reading history through `history(first, count)`, which
     /// answers the rows it holds and fetches the rest.
@@ -62,7 +64,22 @@ public final class TerminalScreen {
     /// How many history rows are above the screen.
     public var scrollback: UInt64 { header?.scrollback ?? 0 }
 
+    /// Shown as it was left while its terminal is asked for again. One that
+    /// takes longer to answer than a moment is out of reach, and says so.
+    public func reopen() {
+        answering = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self else { return }
+            self.header?.connected = false
+            self.revision &+= 1
+        }
+    }
+
+    /// Nobody views it now.
+    public func leave() { answering?.cancel() }
+
     public func apply(_ delta: TerminalDelta) {
+        answering?.cancel()
         let rows = Int(delta.header.rows)
         if delta.full || lines.count != rows {
             lines = Array(repeating: TerminalLine.blank, count: rows)

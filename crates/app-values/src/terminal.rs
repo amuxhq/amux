@@ -302,6 +302,11 @@ pub struct TerminalCursorRoom {
 #[derive(Clone, Debug, PartialEq, Serialize, uniffi::Enum)]
 pub enum TerminalOutcome {
     Done,
+    /// The terminal an open found or made, though another was asked for or
+    /// its view left since.
+    Opened {
+        id: String,
+    },
     /// A capture: the attachment, ready for the composer.
     Captured {
         attachment: crate::DraftAttachment,

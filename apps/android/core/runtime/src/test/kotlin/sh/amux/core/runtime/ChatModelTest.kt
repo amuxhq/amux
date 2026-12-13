@@ -1286,6 +1286,11 @@ class ChatModelTest {
             assertNotNull(opened)
             assertEquals("screen.png", opened!!.name)
             assertEquals("png!", opened.readText())
+
+            // One named in words gets its type's ending, which picks its viewer.
+            model.openAttachment(shot.copy(name = "The new page"))
+            runCurrent()
+            assertEquals("The new page.png", model.snapshot.openedAttachment!!.name)
             model.apply(ChatDelta(chat = 0uL, rows = listOf(imageRow)))
             assertEquals(beforeAttRev + 1, cell.attachmentRevision)
         } finally {

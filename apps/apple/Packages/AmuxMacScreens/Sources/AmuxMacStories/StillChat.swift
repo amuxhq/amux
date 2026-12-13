@@ -294,6 +294,8 @@ final class StillChat: ChatSurface {
     }
     func closeFile() { file = nil }
 
+    let fileReading = FileReading()
+
     var reviewPage: (any ReviewPageSurface)? { page }
     func openReviewPage() {}
     func closeReviewPage() {}
@@ -315,6 +317,7 @@ final class StillReviewPage: ReviewPageSurface {
     private var from: Int?
     var writing: Bool
     var words: String
+    @ObservationIgnored let reading = ReviewReading()
     var waiting = 0
     var notice: String?
 

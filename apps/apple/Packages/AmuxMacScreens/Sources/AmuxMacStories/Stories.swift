@@ -2089,7 +2089,7 @@ public enum Stories {
                 MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
                 place: {
                     var place = Place(agent: flaky.card.agent)
-                    place.show(.terminal)
+                    place.show(.terminal(storyTerminal))
                     return place
                 }(),
                 chat: StillChat(
@@ -2203,7 +2203,7 @@ public enum Stories {
                 builders(waiting ? card(40, "Mac app UI improvements", on: machine, .needsYou, branch: "grand-falcon") : nil),
                 place: {
                     var place = Place(agent: builder.card.agent, sidebar: wide, tool: .review)
-                    place.show(.terminal)
+                    place.show(.terminal(storyTerminal))
                     place.select(.review)
                     place.toolsWide = wide
                     return place
@@ -2292,6 +2292,9 @@ public enum Stories {
     ]
 }
 
+/// The tab a story's terminal is in.
+private let storyTerminal = UUID()
+
 /// A setting-up screen whose choices can be flipped in the storybook.
 private struct SetupStory: View {
     let content: SetupContent
@@ -2317,7 +2320,8 @@ private struct MainStory: View {
         if place.surface == .agents, place.agent != nil {
             opened.opened = OpenAgentBar(
                 family: family, file: chat?.file?.name,
-                terminals: terminal?.terminals, terminal: terminal?.terminal?.header?.item,
+                terminals: terminal?.terminals,
+                terminalTabs: (terminal?.terminal?.header?.item).map { [storyTerminal: $0] } ?? [:],
                 previewDevice: previewDevice, browserTitles: pages.mapValues { $0.blank ? "Browser" : $0.title.isEmpty ? $0.label : $0.title },
                 actions: actions)
         }
@@ -2335,7 +2339,8 @@ private struct MainStory: View {
                 chat?.closeFile()
                 place.close(.file)
             },
-            closeTerminal: { place.close(.terminal) },
+            closeReview: { place.close(.review) },
+            closeTerminal: { place.close(.terminal($0)) },
             closeBrowser: { id in place.close(.browser(id)) },
             previewDevice: { previewDevice })
     }
@@ -2411,16 +2416,24 @@ private struct MainStory: View {
                     ChangesPane(chat: chat)
                 case .file:
                     if let file = chat.file {
-                        FilePane(file: file, open: actions.openFile, here: .init(edit: { _ in }, reveal: { _ in }))
+                        FilePane(
+                            file: file, reading: chat.fileReading, open: actions.openFile,
+                            here: .init(edit: { _ in }, reveal: { _ in }))
                     }
                 case .terminal:
-                    if let terminal { TerminalPane(surface: terminal, focus: $place.focusingTerminal) }
+                    if let terminal {
+                        TerminalPane(
+                            surface: terminal, terminal: terminal.terminal?.header?.id,
+                            focus: $place.focusingTerminal)
+                    }
                 case .browser(let id):
                     if let page = pages[id] { PreviewPane(page: page).id(id) }
                 case .newTab, nil:
                     ToolsPage(
-                        reviews: true, terminals: terminal?.terminals, device: previewDevice,
-                        openReview: { place.show(.review) }, openTerminal: { place.show(.terminal) }, openBrowser: {})
+                        reviews: true, terminals: terminal?.terminals,
+                        untabbed: place.tab == nil ? [] : terminal?.terminals?.terminals ?? [], device: previewDevice,
+                        openReview: { place.show(.review) },
+                        openTerminal: { _ in place.show(.terminal(storyTerminal)) }, openBrowser: {})
                 }
             }
         }

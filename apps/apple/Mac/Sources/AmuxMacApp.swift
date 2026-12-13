@@ -151,7 +151,7 @@ private struct AppCommands: Commands {
                 .keyboardShortcut("i", modifiers: [.shift, .option, .command])
                 .disabled(!ready || !model.place.showsTools)
             Button(model.place.showsTerminal ? "Hide Terminal" : "Terminal") {
-                if model.place.showsTerminal { model.place.toolsOpen = false } else { model.place.show(.terminal) }
+                if model.place.showsTerminal { model.place.toolsOpen = false } else { model.showTerminal() }
             }
             .keyboardShortcut("`", modifiers: .control)
             .disabled(!ready || !model.offersTerminals)

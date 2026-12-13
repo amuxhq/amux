@@ -28,16 +28,17 @@ doesn't open them: you're in a terminal already.
 
 ## Open a terminal
 
-- **Mac:** press ⌃`, or show the tools (⌥⌘I) and pick **Terminal**. It's a
-  tab there, beside Review and your pages. The
-  [chat's card](mac.md#the-chats-card) lists the terminals you have open;
-  click one to go back to it.
-- **iPhone and Android:** choose **Terminal** from the chat's menu.
+- **Mac:** show the tools (⌥⌘I) and pick **Terminal** to start one. Each has
+  a tab of its own, beside Review and your pages; start another with ⌘T, or
+  **+** and **Terminal**. ⌃` goes back to the last one. Terminals without a
+  tab, such as one you opened on your phone, are listed under **Terminal**
+  there and on the [chat's card](mac.md#the-chats-card); click one to open it.
+- **iPhone and Android:** choose **Terminal** from the chat's menu. You get
+  the one you used last, or a new one if there isn't one. Tap its name (the
+  list button on Android) to switch to another or start a new one.
 
-You get the workspace's terminal you used last, or a new one if there isn't
-one. Click its name (the list button on Android) to switch to another or start
-a new one (⌘T on the Mac). The menus there also end a terminal and, on the Mac
-and iPhone, rename it. Agents that share a workspace share its terminals.
+The terminal's menu (**⋯** on the Mac) also ends it and, on the Mac and
+iPhone, renames it. Agents that share a workspace share its terminals.
 
 A terminal keeps running when you leave it. Close its tab on the Mac while
 it's waiting at its prompt and it ends; close it while a command runs and the

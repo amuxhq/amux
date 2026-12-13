@@ -2131,7 +2131,7 @@ impl App {
                 self.spawn(async move {
                     let opening = name.clone();
                     let opened =
-                        tokio::task::spawn_blocking(move || open_attachment(&opening, &bytes))
+                        tokio::task::spawn_blocking(move || open_attachment(&opening, "", &bytes))
                             .await
                             .unwrap_or_else(|error| Err(std::io::Error::other(error)));
                     opened.err().map(|error| {
@@ -2144,10 +2144,12 @@ impl App {
                 self.spawn(async move {
                     let result = match session.attachment(&blob.hash).await {
                         Ok(bytes) => {
-                            let name = blob.name.clone();
-                            tokio::task::spawn_blocking(move || open_attachment(&name, &bytes))
-                                .await
-                                .unwrap_or_else(|error| Err(std::io::Error::other(error)))
+                            let (name, mime) = (blob.name.clone(), blob.mime.clone());
+                            tokio::task::spawn_blocking(move || {
+                                open_attachment(&name, &mime, &bytes)
+                            })
+                            .await
+                            .unwrap_or_else(|error| Err(std::io::Error::other(error)))
                         }
                         Err(error) => Err(std::io::Error::other(error.to_string())),
                     };
@@ -2856,9 +2858,10 @@ fn open_url(url: &str) -> std::io::Result<()> {
 
 /// Saves an attachment and hands it to the system: straight to its app when
 /// it only shows its content, otherwise into view in its folder.
-fn open_attachment(name: &str, bytes: &[u8]) -> std::io::Result<()> {
-    let path = open::save(name, bytes)?;
-    match open::opening(name) {
+fn open_attachment(name: &str, mime: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let name = ui_view::saved_file_name(name, mime);
+    let path = open::save(&name, bytes)?;
+    match open::opening(&name) {
         open::Opening::Open => crate::platform::system_open(&path.to_string_lossy()),
         open::Opening::Reveal => crate::platform::reveal(&path),
     }

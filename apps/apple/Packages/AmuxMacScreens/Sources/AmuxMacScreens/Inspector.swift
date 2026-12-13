@@ -6,13 +6,11 @@ import SwiftUI
 /// comment on line by line. The tab and the toggle that closes it are on
 /// the title row above.
 ///
-/// Each time it shows it opens the agent's review for a look, and draws
-/// that page while it is open. Where the agent's host offers no reviews,
-/// the page says so.
+/// Each time it shows it looks at the agent's review anew. The page stays
+/// open behind another tab or chat, as it was left, until its tab closes.
+/// Where the agent's host offers no reviews, the page says so.
 public struct ChangesPane: View {
     let chat: any ChatSurface
-    /// The review has been asked to open, so its page is drawn.
-    @State private var opened = false
 
     public init(chat: any ChatSurface) {
         self.chat = chat
@@ -20,19 +18,14 @@ public struct ChangesPane: View {
 
     public var body: some View {
         Group {
-            if opened, let page = chat.reviewPage {
+            if let page = chat.reviewPage {
                 ReviewPagePane(review: page)
             } else {
                 Color.clear
             }
         }
-        .onAppear {
-            chat.openReviewPage()
-            opened = true
-        }
-        .onDisappear { chat.closeReviewPage() }
-        // Another agent's chat is another review: the page shut here opens
-        // there.
+        .onAppear { chat.openReviewPage() }
+        // Another agent's chat is another review, looked at as it shows.
         .id(ObjectIdentifier(chat))
     }
 }

@@ -1879,7 +1879,10 @@ async fn a_terminal_opens_on_a_chat_and_a_command_goes_to_the_composer() {
     .await;
 
     let opened = chat.open_terminal(None, false, 80, 24, true).await;
-    assert_eq!(opened, TerminalOutcome::Done);
+    assert!(
+        matches!(opened, TerminalOutcome::Opened { .. }),
+        "{opened:?}"
+    );
     drawn_until(
         &mut host,
         &chat,
@@ -1967,7 +1970,10 @@ async fn a_terminal_opens_on_a_chat_and_a_command_goes_to_the_composer() {
     // ⌃D ends a shell whatever its last command answered, and says the view
     // closes with it.
     let opened = chat.open_terminal(None, true, 80, 24, true).await;
-    assert_eq!(opened, TerminalOutcome::Done);
+    assert!(
+        matches!(opened, TerminalOutcome::Opened { .. }),
+        "{opened:?}"
+    );
     chat.press_terminal(TerminalKeyPress::Text {
         text: "false\r".to_owned(),
     });
@@ -2035,7 +2041,10 @@ async fn an_opening_terminal_takes_keys_and_a_copy_is_whole() {
         chat.press_terminal(typed("seq 1 900"));
         chat.resize_terminal(90, 30);
     });
-    assert_eq!(opened, TerminalOutcome::Done);
+    assert!(
+        matches!(opened, TerminalOutcome::Opened { .. }),
+        "{opened:?}"
+    );
     chat.press_terminal(typed("\r"));
     drawn_until(
         &mut host,
@@ -2093,6 +2102,7 @@ async fn an_opening_terminal_takes_keys_and_a_copy_is_whole() {
     assert!(whole.contains(count.trim_end()), "{whole}");
 
     // Left for another tab it runs on; its own tab closed then ends it.
+    let left = terminal.id().to_owned();
     drop(terminal);
     chat.close_terminal(false);
     drawn_until(&mut host, &chat, &mut drawn, "nobody viewing it", |drawn| {
@@ -2102,7 +2112,7 @@ async fn an_opening_terminal_takes_keys_and_a_copy_is_whole() {
             .is_some_and(|list| list.terminals.len() == 1 && list.terminals[0].views == 0)
     })
     .await;
-    chat.close_terminal(true);
+    chat.close_left_terminal(left);
     drawn_until(&mut host, &chat, &mut drawn, "it ended", |drawn| {
         drawn
             .terminals
@@ -2115,7 +2125,10 @@ async fn an_opening_terminal_takes_keys_and_a_copy_is_whole() {
     let (opened, ()) = tokio::join!(chat.open_terminal(None, true, 80, 24, true), async {
         chat.close_terminal(false);
     });
-    assert_eq!(opened, TerminalOutcome::Done);
+    assert!(
+        matches!(opened, TerminalOutcome::Opened { .. }),
+        "{opened:?}"
+    );
     assert!(chat.terminal().is_none());
     drawn_until(&mut host, &chat, &mut drawn, "the idle shell", |drawn| {
         drawn
@@ -2125,6 +2138,7 @@ async fn an_opening_terminal_takes_keys_and_a_copy_is_whole() {
     })
     .await;
     let id = drawn.terminals.as_ref().unwrap().terminals[0].id.clone();
+    assert_eq!(opened, TerminalOutcome::Opened { id: id.clone() });
     assert_eq!(chat.end_terminal(&id).await, TerminalOutcome::Done);
     net.shutdown().await.unwrap();
 }

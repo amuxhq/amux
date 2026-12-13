@@ -2313,6 +2313,12 @@ impl AmuxChat {
         self.read(|chat| chat.close_terminal(on_purpose));
     }
 
+    /// Closes the tab of terminal `id`, left earlier for another tab: it
+    /// ends when it waits at its prompt and no other device views it.
+    pub fn close_left_terminal(&self, id: String) {
+        self.read(|chat| chat.close_left_terminal(id));
+    }
+
     pub fn end_terminal(&self, id: String) -> u64 {
         self.start_act(move |chat| async move {
             ActResult::TerminalOutcome(chat.end_terminal(&id).await)

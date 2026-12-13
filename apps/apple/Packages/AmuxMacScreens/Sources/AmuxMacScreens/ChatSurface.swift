@@ -144,14 +144,15 @@ public protocol ChatSurface: DraftSurface {
 
     // MARK: The agent's review
 
-    /// The agent's review page, read and written at the agent's host, while
-    /// the tool window shows it; nil before it opens. On a host that offers
-    /// no reviews the page says so.
+    /// The agent's review page, read and written at the agent's host, from
+    /// its tab opening until it is closed. On a host that offers no reviews
+    /// the page says so.
     var reviewPage: (any ReviewPageSurface)? { get }
-    /// Opens the review page for a look; it follows the agent's row until
-    /// it is closed.
+    /// The review page comes on screen: opened, or for one open already,
+    /// looked at again, which brings it up to date unless a comment is
+    /// being written on it.
     func openReviewPage()
-    /// The page left the screen. The review and its drafts stay.
+    /// The page's tab closed. The review and its drafts stay.
     func closeReviewPage()
     /// The composer's chip while the agent's review holds drafts, which
     /// the next send carries.
@@ -217,6 +218,8 @@ public protocol ReviewPageSurface: AnyObject {
     /// The comment being written on the selection, while its field is open.
     var writing: Bool { get set }
     var words: String { get set }
+    /// The page as its reader has it, kept while another tab or chat shows.
+    var reading: ReviewReading { get }
 
     /// Takes a new snapshot, moving any drafts onto it.
     func refresh()
@@ -236,6 +239,23 @@ public protocol ReviewPageSurface: AnyObject {
     func startOver()
     /// Prioritizes fetching the given unfetched file paths near the viewport.
     func prioritize(_ paths: [String])
+}
+
+/// How a review page is being read: its rows laid out and scrolled, the
+/// file at the top, and the comments open for editing.
+@MainActor
+public final class ReviewReading {
+    let feed = ReviewFeedView()
+    /// The file at the top of the page, which the list of files lights.
+    let following = FollowedFile()
+    /// The comments being edited, whose rows come and go as the page
+    /// scrolls.
+    let edits = CommentEdits()
+
+    public init() {}
+
+    /// Whether a comment on the page is being edited.
+    public var editing: Bool { !edits.drafts.isEmpty }
 }
 
 extension ReviewPageSurface {

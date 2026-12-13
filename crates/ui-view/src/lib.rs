@@ -35,6 +35,7 @@ mod repository;
 mod review_page;
 mod rows;
 mod run;
+mod saved_file;
 mod segments;
 mod settings;
 mod status;
@@ -111,6 +112,7 @@ pub use rows::{
 pub use run::{
     Run, RunClause, RunClauseKind, RunCount, RunCounts, run_clauses, run_is_open, toggle_run,
 };
+pub use saved_file::saved_file_name;
 pub use segments::{
     AttachmentView, ProsePart, Segment, SentReviewRef, THUMBNAIL_SIZE_LIMIT, prose_parts, segments,
 };

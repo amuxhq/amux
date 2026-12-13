@@ -134,9 +134,13 @@ struct TabRow: Layout {
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let widths = widths(proposal, subviews)
+        // No wider than the titles ask, even for tabs whose titles are
+        // shorter than the narrowest a tab goes: a stack that asks for the
+        // least they take would keep that much, with a gap before the +.
+        let width = min(
+            widths(proposal, subviews).reduce(0, +), widths(.unspecified, subviews).reduce(0, +))
         return CGSize(
-            width: widths.reduce(0, +) + Self.gap * CGFloat(max(0, widths.count - 1)),
+            width: width + Self.gap * CGFloat(max(0, subviews.count - 1)),
             height: subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0)
     }
 

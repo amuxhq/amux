@@ -64,6 +64,9 @@ public final class StoreBundle {
     /// unless a test hands one in.
     @ObservationIgnored private let warning: (@MainActor (AgentKey) async -> Result<DeleteWarning?, RuntimeFailure>)?
     @ObservationIgnored public let now: @MainActor () -> Date
+    /// Whether the app keeps an agent's chat open though no page shows it,
+    /// as the Mac does while its tool window has tabs.
+    @ObservationIgnored public var keeps: (@MainActor (AgentKey) -> Bool)?
     /// Told how many machines this account has paired and how many of its
     /// agents need the person, each time the fleet moves.
     @ObservationIgnored public var saw: (@MainActor (_ hosts: Int, _ attention: Int) -> Void)?
@@ -349,7 +352,8 @@ public final class StoreBundle {
 
     /// Which chat sessions exist, after every move of the fleet. A shown
     /// chat keeps its own; a chat viewed within the retention keeps its
-    /// own; a chat a push is bringing current keeps its own until it is;
+    /// own; a chat a push is bringing current keeps its own until it is; and
+    /// one the app says it keeps does, until it no longer says so;
     /// nothing else is opened or kept, not even for an agent that
     /// needs the person, because the runtime keeps every listed agent's
     /// rows current without a session and a chat opens from those rows.
@@ -360,6 +364,7 @@ public final class StoreBundle {
         for (agent, open) in models
         where !shown.contains(agent) && !warming.contains(agent) {
             if let last = viewed[agent], at.timeIntervalSince(last) < retention { continue }
+            if keeps?(agent) == true { continue }
             models.removeValue(forKey: agent)
             viewed.removeValue(forKey: agent)
             if let chat = open.chat { closeChat(chat) }

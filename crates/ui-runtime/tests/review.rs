@@ -523,8 +523,87 @@ async fn the_open_page_keeps_its_files_apart_from_the_cache() {
     });
     let (_, reply) = calls.review_open().await;
     reply.send(Ok(summary("s2", &want))).ok();
+    answer_files(&mut calls).await;
     refreshing.await.unwrap().unwrap();
     assert!(review.fetched(&all_of("s1")).is_empty());
+}
+
+/// Answers the next read of files with every one it asks for, and says
+/// which those were.
+async fn answer_files(calls: &mut Calls) -> Vec<String> {
+    let (request, reply) = calls.review_files().await;
+    let asked: Vec<String> = request.files.into_iter().map(|file| file.path).collect();
+    reply
+        .send(Ok(ReviewGetFilesResponse {
+            files: asked.iter().map(|path| file(path)).collect(),
+            ..Default::default()
+        }))
+        .ok();
+    asked
+}
+
+/// Opened again after the agent changed files, the page stays as it was
+/// until what it had loaded is loaded of the new snapshot; a comment
+/// written meanwhile is on the one that takes its place.
+#[tokio::test]
+async fn a_page_opened_again_changes_once_the_new_snapshot_is_loaded() {
+    let (client, mut calls) = runtime();
+    let review = review(&client, &ReviewCache::new(CACHE_BYTES));
+    let want = paths(3);
+    opened(&review, &mut calls, summary("s1", &want)).await;
+    // The third was never scrolled to.
+    read_all(&review, &mut calls, &all_of("s1"), &want[..2]).await;
+
+    let again = |review: &Arc<Review>| {
+        let review = review.clone();
+        tokio::spawn(async move { review.open(None, false).await })
+    };
+    let opening = again(&review);
+    let (_, reply) = calls.review_open().await;
+    // The first of them is no longer changed.
+    reply.send(Ok(summary("s2", &want[1..]))).ok();
+    let (request, reply) = calls.review_files().await;
+    assert_eq!(request.snapshot, "s2");
+    assert_eq!(request.files.len(), 1, "only what was loaded and still is");
+    assert_eq!(request.files[0].path, want[1]);
+    assert_eq!(review.summary().unwrap().snapshot, "s1");
+    assert_eq!(review.fetched(&all_of("s1")).len(), 2);
+    reply
+        .send(Ok(ReviewGetFilesResponse {
+            files: vec![file(&want[1])],
+            ..Default::default()
+        }))
+        .ok();
+    assert_eq!(opening.await.unwrap().unwrap().snapshot, "s2");
+    assert_eq!(review.fetched(&all_of("s2")).len(), 1);
+
+    let opening = again(&review);
+    let (_, reply) = calls.review_open().await;
+    reply.send(Ok(summary("s3", &want[1..]))).ok();
+    let (_, files) = calls.review_files().await;
+    let editing = tokio::spawn({
+        let review = review.clone();
+        async move { review.edit(Vec::new()).await }
+    });
+    let (_, reply) = calls.review_edit().await;
+    let mut written = summary("s3", &want[1..]);
+    written.comments = vec![ReviewerComment {
+        id: b"new".to_vec(),
+        ..ReviewerComment::default()
+    }];
+    reply.send(Ok(written.clone())).ok();
+    let shown = editing.await.unwrap().unwrap();
+    assert_eq!((shown.snapshot.as_str(), shown.comments.len()), ("s2", 1));
+    files
+        .send(Ok(ReviewGetFilesResponse {
+            files: vec![file(&want[1])],
+            ..Default::default()
+        }))
+        .ok();
+    let (request, reply) = calls.review_open().await;
+    assert!(request.read_only);
+    reply.send(Ok(written.clone())).ok();
+    assert_eq!(*opening.await.unwrap().unwrap(), written);
 }
 
 /// An edit's answer on a newer snapshot than the page's: the page stays on

@@ -1045,6 +1045,14 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: opened), Data("png!".utf8))
     }
 
+    func testAPictureNamedInWordsOpensAsAPicture() throws {
+        let source = FakeChat(rows: [], frame: frame())
+        source.landed[Self.shot.hash] = Data("png!".utf8)
+        let model = ChatModel(source: source)
+        model.open(attachment: BlobRef(hash: Self.shot.hash, name: "The new page", mime: "image/png", size: 4))
+        XCTAssertEqual(model.opened?.lastPathComponent, "The new page.png")
+    }
+
     func testAnAttachmentAskedForBeforeItLandsOpensWhenItDoes() {
         let source = FakeChat(rows: [], frame: frame())
         let model = ChatModel(source: source)

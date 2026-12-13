@@ -35,9 +35,6 @@ struct OpenTerminal {
     /// The view's size and appearance, whatever is open.
     size: wire::experimental::TerminalSize,
     dark: bool,
-    /// The terminal last left without closing it, which closing its tab
-    /// still ends.
-    left: Option<String>,
     /// The last thing asked was to close, on purpose.
     closed: bool,
 }
@@ -576,6 +573,9 @@ impl Chat {
             })
             .clone()
         };
+        // What the process last loaded of the review shows while the host
+        // answers.
+        self.changes.push(Vec::new(), false, true);
         page.open(base_branch, refresh).await
     }
 
@@ -690,7 +690,6 @@ impl Chat {
             open.size = size;
             open.dark = dark;
             open.early = Some(Vec::new());
-            open.left = None;
             open.closed = false;
             let before = open.session.take();
             (open.asked, before.map(|session| session.id().to_owned()))
@@ -698,14 +697,17 @@ impl Chat {
         let opened = self.find_terminal(&terminals, id, new, size).await;
         let mut open = self.terminal.lock().unwrap();
         if open.asked != asked {
-            if let (Ok(id), true) = (opened, open.closed) {
-                self.close_left(&open, id);
+            let Ok(id) = opened else {
+                return TerminalOutcome::Done;
+            };
+            if open.closed {
+                self.close_left(&open, id.clone());
             }
-            return TerminalOutcome::Done;
+            return TerminalOutcome::Opened { id };
         }
         let early = open.early.take().unwrap_or_default();
         let (id, early, outcome) = match (opened, before) {
-            (Ok(id), _) => (id, early, TerminalOutcome::Done),
+            (Ok(id), _) => (id.clone(), early, TerminalOutcome::Opened { id }),
             // Back to the one open before; what was typed was not for it.
             (Err(error), Some(before)) => (before, Vec::new(), crate::terminal::failure(&error)),
             (Err(error), None) => return crate::terminal::failure(&error),
@@ -771,27 +773,24 @@ impl Chat {
 
     /// Leaves the terminal open on the chat, or on its way. `on_purpose`
     /// (its tab closed, not the app backgrounded) ends it too when it waits
-    /// at its prompt and no other device views it; so does closing the tab
-    /// of one left earlier, as another tab was chosen.
+    /// at its prompt and no other device views it.
     pub fn close_terminal(&self, on_purpose: bool) {
         let mut open = self.terminal.lock().unwrap();
         open.asked += 1;
         open.early = None;
         open.closed = on_purpose;
-        match (open.session.take(), on_purpose) {
-            (Some(terminal), true) => {
-                if !terminal.close() {
-                    self.close_left(&open, terminal.id().to_owned());
-                }
-            }
-            (Some(terminal), false) => open.left = Some(terminal.id().to_owned()),
-            (None, true) => {
-                if let Some(left) = open.left.take() {
-                    self.close_left(&open, left);
-                }
-            }
-            (None, false) => {}
+        if let Some(terminal) = open.session.take()
+            && on_purpose
+            && !terminal.close()
+        {
+            self.close_left(&open, terminal.id().to_owned());
         }
+    }
+
+    /// The person closed the tab of terminal `id`, left earlier as another
+    /// tab was chosen: it ends as closing the one on screen would end it.
+    pub fn close_left_terminal(&self, id: String) {
+        self.close_left(&self.terminal.lock().unwrap(), id);
     }
 
     /// Ends a terminal, killing what runs in it.

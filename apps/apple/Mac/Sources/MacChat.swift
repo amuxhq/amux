@@ -129,8 +129,68 @@ final class MacChat: ChatSurface {
     // MARK: A file the agent named
 
     private(set) var file: OpenFile?
-    func open(file link: FileLink) { file = model.file(link) }
+    /// The file as its reader has it, behind another tab too.
+    private(set) var fileReading = FileReading()
+    func open(file link: FileLink) {
+        file = model.file(link)
+        fileReading = FileReading()
+    }
     func closeFile() { file = nil }
+
+    // MARK: The terminals in tabs
+
+    /// A terminal's tab in the tool window.
+    struct TerminalTab {
+        /// The terminal it shows; nil until one is found or made.
+        var terminal: String?
+        /// With none yet, a new one is made rather than the one used last
+        /// opened.
+        var new: Bool
+    }
+
+    /// The terminal tabs open, by their ids.
+    private(set) var terminalTabs: [UUID: TerminalTab] = [:]
+
+    /// What the workspace's list says of the terminal in each tab, else how
+    /// its screen was left.
+    var terminalItems: [UUID: TerminalItem] {
+        terminalTabs.compactMapValues { tab in
+            guard let id = tab.terminal else { return nil }
+            return model.terminals?.terminals.first { $0.id == id } ?? model.terminalScreen(id)?.header?.item
+        }
+    }
+
+    /// The workspace's terminals no tab shows.
+    var untabbedTerminals: [TerminalItem] {
+        let tabbed = Set(terminalTabs.values.compactMap(\.terminal))
+        return (model.terminals?.terminals ?? []).filter { $0.state != .exited && !tabbed.contains($0.id) }
+    }
+
+    /// A tab on `terminal`: the one it has, or a new one; with none named,
+    /// a new tab for a `new` terminal, or for the one used last.
+    func terminalTab(of terminal: String?, new: Bool) -> UUID {
+        if let terminal, let tab = terminalTabs.first(where: { $0.value.terminal == terminal })?.key { return tab }
+        let tab = UUID()
+        terminalTabs[tab] = TerminalTab(terminal: terminal, new: new)
+        return tab
+    }
+
+    /// The terminal `tab` asked for was found or made. One whose tab closed
+    /// meanwhile is closed with it.
+    func opened(_ terminal: String, in tab: UUID) {
+        if terminalTabs[tab] == nil {
+            model.closeTerminal(terminal)
+        } else {
+            terminalTabs[tab]?.terminal = terminal
+        }
+    }
+
+    /// Closes a terminal's tab, which ends one left idle at its prompt
+    /// unless `kept`, as another chat's tab shows it too.
+    func closeTerminal(_ tab: UUID, kept: Bool) {
+        guard let terminal = terminalTabs.removeValue(forKey: tab)?.terminal, !kept else { return }
+        model.closeTerminal(terminal)
+    }
 
     // MARK: The agent's review
 
@@ -145,8 +205,16 @@ final class MacChat: ChatSurface {
         return shown
     }
 
-    func openReviewPage() { model.openReviewPage() }
-    func closeReviewPage() { model.closeReviewPage() }
+    func openReviewPage() {
+        // The page says the agent has changed files since, and stays put
+        // under the comment.
+        if let shown, shown.session === model.reviewPage, shown.writing || shown.reading.editing { return }
+        model.openReviewPage()
+    }
+    func closeReviewPage() {
+        model.closeReviewPage()
+        shown = nil
+    }
     var reviewChip: ReviewChip? { model.reviewChip }
     func discardReviewDrafts() { model.discardReviewDrafts() }
     func reviewRound(_ sent: SentReviewRef) async -> ReviewPage? { await model.reviewRound(sent) }
@@ -167,6 +235,7 @@ final class MacReviewPage: ReviewPageSurface {
     @ObservationIgnored private var cachedSections: [ReviewSectionSnapshot] = []
     var writing = false
     var words = ""
+    @ObservationIgnored let reading = ReviewReading()
 
     init(session: ReviewSession) { self.session = session }
 

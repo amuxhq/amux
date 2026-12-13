@@ -1,13 +1,14 @@
 //! The review page: an agent's changes as one snapshot of its working tree
-//! shows them, with the person's comments placed on their lines.
+//! shows them, with the person's comments placed on their lines, and beside
+//! it the map of the change, which leads to every file and function in it.
 //!
-//! The page is ui-view's [`review_page`], composed from what the agent's
+//! The page is ui-view's [`ReviewPage`], composed from what the agent's
 //! review last fetched and the person's own choices; this module draws its
 //! rows exactly as that composition places them and owns only the cursor,
-//! the range being selected, the scroll, the comment editor and the windows
-//! that ask before discarding drafts or starting over. Nothing here does
-//! I/O: keys answer [`ReviewAction`]s, which the chat hands to the app to
-//! carry out against the review, and what the review fetches comes back
+//! the range being selected, the scroll, the map, the comment editor and the
+//! windows that ask before discarding drafts or starting over. Nothing here
+//! does I/O: keys answer [`ReviewAction`]s, which the chat hands to the app
+//! to carry out against the review, and what the review fetches comes back
 //! through [`Page::update`].
 //!
 //! The same page shows, to read only, the round a review sent into the chat
@@ -17,28 +18,26 @@
 //! snapshot; or, when the agent's host no longer holds the round, the text
 //! the agent read ([`Page::round`]).
 
+mod draw;
+mod map;
+
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame as Paint;
-use ratatui::layout::{Position, Rect};
-use ratatui::style::Modifier;
+use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 use ui_view::{
-    LineKind, ReviewAnchor, ReviewBanner, ReviewCodeLine, ReviewCommentAt, ReviewCommentRow,
-    ReviewCommentState, ReviewContextAsk, ReviewEmpty, ReviewFileFlag, ReviewFileHead, ReviewGap,
-    ReviewHeader, ReviewNoLines, ReviewNotice, ReviewPage, ReviewPageComposer, ReviewPageState,
-    ReviewRow, ReviewRowOf, ReviewView,
+    LineKind, ReviewAnchor, ReviewBreak, ReviewCommentAt, ReviewCommentRow, ReviewCommentState,
+    ReviewContextAsk, ReviewFileHead, ReviewFound, ReviewHeader, ReviewLines, ReviewNotice,
+    ReviewPage, ReviewPageComposer, ReviewPageState, ReviewRow, ReviewRowOf, ReviewView,
 };
-use wire::experimental::{
-    ReviewEdit, ReviewFileDiff, ReviewLine, ReviewPutComment, ReviewSummary, review_edit,
-};
+use wire::{ReviewEdit, ReviewFileDiff, ReviewLine, ReviewPutComment, ReviewSummary, review_edit};
 
-use super::composer::editor_lines;
+use super::tool::{ListAt, Spots};
 use crate::editor::Editor;
-use crate::text::{self, push};
+use crate::text;
 use crate::theme::Theme;
 
 /// What the page draws from, as the agent's review last fetched it.
@@ -69,8 +68,23 @@ pub enum ReviewAction {
         edits: Vec<ReviewEdit>,
         reopen: bool,
     },
-    /// Read these lines for more context.
-    Context(ReviewContextAsk),
+    /// Read these lines out of the file's breaks.
+    Context(Vec<ReviewContextAsk>),
+    /// Mark this file read, or not.
+    Mark {
+        path: String,
+        read: bool,
+    },
+    /// One step out: from full size to beside the chat, and from there to
+    /// the chat.
+    Back,
+    /// Full size, or beside the chat again.
+    Size,
+    /// The whole file in Files, from this line.
+    WholeFile {
+        path: String,
+        line: Option<u32>,
+    },
     /// Say this on the notice line.
     Notice(&'static str),
 }
@@ -169,7 +183,7 @@ impl Asking {
 struct Composing {
     /// The row the editor opens under, by its key.
     under: String,
-    anchor: wire::experimental::ReviewAnchor,
+    anchor: wire::ReviewAnchor,
     /// The comment's id: made now for a new one.
     id: Vec<u8>,
     /// An existing draft's words are being changed.
@@ -196,6 +210,34 @@ struct Round {
     unreachable: bool,
 }
 
+/// What a click on the page or its map does.
+#[derive(Clone, Debug)]
+enum Hit {
+    Size,
+    Close,
+    View(ReviewView),
+    /// Marks the file read, or not.
+    Read(String),
+    /// What Enter does on the row: folds or opens a file, opens a break.
+    Open(usize),
+    Row(usize),
+    /// The sticky head: up to the file's own.
+    Head(usize),
+    /// A row of the map.
+    Map(usize),
+    /// A file's arrow in the map.
+    Unfold(String),
+}
+
+/// The rows' places among the lines of the page, at one width.
+#[derive(Debug, Default)]
+struct Laid {
+    width: usize,
+    /// Each row's height, with the blank line above a file's head.
+    heights: Vec<u16>,
+    digits: usize,
+}
+
 #[derive(Debug, Default)]
 pub struct Page {
     fetched: Fetched,
@@ -204,27 +246,45 @@ pub struct Page {
     state: ReviewPageState,
     page: ReviewPage,
     composer: ReviewPageComposer,
+    /// The rows that are files' heads.
+    heads: Vec<usize>,
     /// The row the keys are on, by index and by key, so it stays on its
     /// row as the page is composed again.
     cursor: usize,
     cursor_key: Option<String>,
+    /// The file and the line it is on, for when that row goes.
+    cursor_at: Option<(String, u32)>,
+    /// The row to go to once the page has it: its file was folded, or is
+    /// still on its way.
+    wanted: Option<String>,
     /// Where a range being selected started, by key.
     mark: Option<String>,
-    /// The first body line on screen.
+    /// The first body line on screen, and the cursor's line counted from it:
+    /// however the rows around it change, the line being read stays where it
+    /// is.
     scroll: usize,
+    screen: usize,
+    /// The cursor was sent somewhere: the next draw puts it near the top.
+    high: bool,
+    laid: Option<Laid>,
     /// The body's height at the last draw, for paging.
     height: usize,
     composing: Option<Composing>,
     asking: Option<Asking>,
-    /// Whose changes these are, for the header: the agent's name and where
-    /// it works, as the chat's header says them.
-    owner: (String, String),
+    /// The map has the keys, and beside the chat the page's place.
+    listing: bool,
+    list: ListAt,
+    /// Files opened in the map to their functions; the one being read is
+    /// always.
+    unfolded: HashSet<String>,
+    /// Words being searched for in the change, in the map's place.
+    finding: Option<Editor>,
+    found: ReviewFound,
     /// Where the body was last drawn, the columns of each of its rows that
-    /// are a diff's gutter rather than code, and the page row each body
-    /// line on screen belongs to.
+    /// are a diff's gutter rather than code.
     stream_area: Rect,
     stream_gutters: Vec<u16>,
-    rows_on_screen: Vec<Option<usize>>,
+    spots: Spots<Hit>,
 }
 
 impl Page {
@@ -278,7 +338,7 @@ impl Page {
                         self.state.notices.push(notice);
                     }
                 }
-                self.state.toggled_files = read.state.toggled_files;
+                self.state.folds = read.state.folds;
                 self.update(Fetched {
                     summary: Some(Arc::new(read.summary)),
                     all: read
@@ -304,11 +364,6 @@ impl Page {
     /// The page as composed now.
     pub fn page(&self) -> &ReviewPage {
         &self.page
-    }
-
-    /// What the page was last handed.
-    pub fn fetched(&self) -> &Fetched {
-        &self.fetched
     }
 
     /// The row the keys are on.
@@ -358,11 +413,19 @@ impl Page {
         &self.state.asked
     }
 
-    /// An ask for more context that could not be answered: the gap offers
-    /// it again.
+    /// An ask for more lines that could not be answered: the break offers
+    /// them again.
     pub fn unask(&mut self, ask: &ReviewContextAsk) {
         self.state.asked.retain(|asked| asked != ask);
         self.compose();
+    }
+
+    /// The bodies fetched for the view shown.
+    fn bodies(&self) -> &BTreeMap<String, Arc<ReviewFileDiff>> {
+        match self.view() {
+            ReviewView::All => &self.fetched.all,
+            ReviewView::SinceLast => &self.fetched.since_last,
+        }
     }
 
     fn compose(&mut self) {
@@ -381,19 +444,25 @@ impl Page {
             &fetched.context,
             &self.state,
         );
-        let stops = self.stops();
-        let kept = self
-            .cursor_key
-            .as_ref()
-            .and_then(|key| self.row_index(key))
-            .filter(|at| stops.contains(at));
-        self.cursor = match kept {
-            Some(at) => at,
-            // A page just come in starts on its first change: that is what
-            // it is for.
-            None => self.first_change().unwrap_or(0),
-        };
-        self.cursor_key = self.page.rows.get(self.cursor).map(|row| row.key.clone());
+        let rows = &self.page.rows;
+        self.heads = (rows.iter().enumerate())
+            .filter(|(_, row)| matches!(row.of, ReviewRowOf::File(_)))
+            .map(|(at, _)| at)
+            .collect();
+        self.laid = None;
+        self.search();
+        if let Some(wanted) = self.wanted.take() {
+            match self.row_index(&wanted) {
+                Some(at) => {
+                    self.high = true;
+                    self.set_cursor(at);
+                }
+                None => self.wanted = Some(wanted),
+            }
+        }
+        let kept = self.cursor_key.as_ref().and_then(|key| self.row_index(key));
+        let at = kept.or_else(|| self.nearest()).unwrap_or(0);
+        self.set_cursor(at);
         if self
             .mark
             .as_ref()
@@ -403,43 +472,76 @@ impl Page {
         }
     }
 
+    /// The row nearest the one the cursor was on, which has gone: the next
+    /// line of its file, else its file's head.
+    fn nearest(&self) -> Option<usize> {
+        let (path, line) = self.cursor_at.as_ref()?;
+        self.line_of(path, *line)
+            .or_else(|| self.row_index(&format!("f/{path}")))
+    }
+
+    /// The row of the first line of `path` at or after `line` of the
+    /// snapshot.
+    fn line_of(&self, path: &str, line: u32) -> Option<usize> {
+        self.page.rows.iter().position(|row| {
+            matches!(&row.of, ReviewRowOf::Line(code)
+                if code.path == path && code.new_line.is_some_and(|new| new >= line))
+        })
+    }
+
     fn row_index(&self, key: &str) -> Option<usize> {
         self.page.rows.iter().position(|row| row.key == key)
     }
 
-    /// The rows the cursor stops on: what a key can act on.
-    fn stops(&self) -> Vec<usize> {
-        self.page
-            .rows
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| {
-                matches!(
-                    row.of,
-                    ReviewRowOf::File(_)
-                        | ReviewRowOf::Line(_)
-                        | ReviewRowOf::Comment(_)
-                        | ReviewRowOf::Gap(_)
-                )
-            })
-            .map(|(at, _)| at)
-            .collect()
-    }
-
-    fn first_change(&self) -> Option<usize> {
-        let stops = self.stops();
-        stops
-            .iter()
-            .copied()
-            .find(|at| {
-                matches!(&self.page.rows[*at].of, ReviewRowOf::Line(line) if line.kind != LineKind::Context)
-            })
-            .or_else(|| stops.first().copied())
+    /// Whether the cursor stops on a row: what a key can act on.
+    fn stops(&self, at: usize) -> bool {
+        (self.page.rows.get(at)).is_some_and(|row| {
+            !matches!(
+                row.of,
+                ReviewRowOf::Loading { .. } | ReviewRowOf::NoLines { .. }
+            )
+        })
     }
 
     fn set_cursor(&mut self, at: usize) {
         self.cursor = at;
         self.cursor_key = self.page.rows.get(at).map(|row| row.key.clone());
+        self.cursor_at = self.page.rows.get(at).and_then(|row| match &row.of {
+            ReviewRowOf::Line(line) => Some((
+                line.path.clone(),
+                line.new_line.or(line.old_line).unwrap_or(0),
+            )),
+            ReviewRowOf::File(head) => Some((head.path.clone(), 0)),
+            ReviewRowOf::Break(gap) => Some((gap.path.clone(), 0)),
+            ReviewRowOf::Comment(comment) => Some((comment.path.clone(), 0)),
+            _ => None,
+        });
+    }
+
+    /// Goes to a row, which the next draw puts near the top.
+    fn go(&mut self, at: usize) {
+        self.mark = None;
+        self.high = true;
+        self.set_cursor(at);
+    }
+
+    /// Goes to the row `key` names in the file at `path`, opening the file
+    /// when it is folded.
+    fn go_to(&mut self, path: &str, key: String) {
+        self.mark = None;
+        if self.file(path).is_some_and(|head| head.folded) {
+            self.state.folds.insert(path.to_owned(), false);
+            self.compose();
+        }
+        match self.row_index(&key) {
+            Some(at) => self.go(at),
+            None => {
+                if let Some(head) = self.row_index(&format!("f/{path}")) {
+                    self.go(head);
+                }
+                self.wanted = Some(key);
+            }
+        }
     }
 
     /// Moves the cursor `by` stops; over the text of a gone round, scrolls
@@ -449,39 +551,60 @@ impl Page {
             self.scroll = self.scroll.saturating_add_signed(by);
             return;
         }
-        let stops = self.stops();
-        if stops.is_empty() {
-            return;
+        let mut at = self.cursor;
+        let mut left = by.unsigned_abs();
+        while left > 0 {
+            // A range passes over the comments among its lines.
+            let stops = |at: &usize| {
+                let comment = matches!(self.page.rows[*at].of, ReviewRowOf::Comment(_));
+                self.stops(*at) && !(comment && self.mark.is_some())
+            };
+            let next = if by > 0 {
+                (at + 1..self.page.rows.len()).find(stops)
+            } else {
+                (0..at).rev().find(stops)
+            };
+            let Some(next) = next else { break };
+            // A range stays on the lines of one file.
+            if self.mark.is_some() && !self.same_run(at, next) {
+                break;
+            }
+            at = next;
+            left -= 1;
         }
-        let here = stops
-            .iter()
-            .position(|at| *at >= self.cursor)
-            .unwrap_or(stops.len() - 1);
-        let next = here.saturating_add_signed(by).min(stops.len() - 1);
-        self.set_cursor(stops[next]);
+        self.set_cursor(at);
     }
 
-    /// Moves to the next or previous stop after a row `starts` picks.
-    fn jump(&mut self, forward: bool, starts: impl Fn(&ReviewRowOf) -> bool) {
-        let stops = self.stops();
-        // Each group's first stop: the row that starts it, or the first
-        // stop after a row the cursor cannot stop on.
-        let groups: Vec<usize> = self
-            .page
-            .rows
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| starts(&row.of))
-            .filter_map(|(at, _)| stops.iter().copied().find(|stop| *stop >= at))
-            .collect();
-        let found = if forward {
-            groups.into_iter().find(|at| *at > self.cursor)
-        } else {
-            groups.into_iter().rev().find(|at| *at < self.cursor)
+    /// Whether two rows are both lines of code of one file, with nothing
+    /// hidden between them.
+    fn same_run(&self, a: usize, b: usize) -> bool {
+        let path = |at: usize| match self.page.rows.get(at).map(|row| &row.of) {
+            Some(ReviewRowOf::Line(line)) => Some(&line.path),
+            _ => None,
         };
+        let between = a.min(b) + 1..a.max(b);
+        path(a).is_some()
+            && path(a) == path(b)
+            && !between
+                .into_iter()
+                .any(|at| matches!(self.page.rows[at].of, ReviewRowOf::Break(_)))
+    }
+
+    /// Goes to the next or previous of the rows `starts` picks.
+    fn jump(&mut self, forward: bool, starts: impl Fn(&[ReviewRow], usize) -> bool) -> bool {
+        let rows = &self.page.rows;
+        let found = if forward {
+            (self.cursor + 1..rows.len()).find(|at| starts(rows, *at))
+        } else {
+            (0..self.cursor.min(rows.len()))
+                .rev()
+                .find(|at| starts(rows, *at))
+        };
+        self.mark = None;
         if let Some(at) = found {
             self.set_cursor(at);
         }
+        found.is_some()
     }
 
     /// The selected rows, first and last: the range being selected, or the
@@ -503,25 +626,101 @@ impl Page {
         self.page.rows.get(self.cursor)
     }
 
-    /// Whether a comment editor has the keys and holds text, for Ctrl+C.
-    pub fn editing(&self) -> bool {
-        self.composing
-            .as_ref()
-            .is_some_and(|composing| !composing.editor.is_empty())
+    fn files(&self) -> impl DoubleEndedIterator<Item = &ReviewFileHead> {
+        self.heads
+            .iter()
+            .filter_map(|at| match &self.page.rows.get(*at)?.of {
+                ReviewRowOf::File(head) => Some(head),
+                _ => None,
+            })
     }
 
-    /// Ctrl+C in the comment editor clears it as a kill.
-    pub fn kill_field(&mut self) -> bool {
-        self.composing
-            .as_mut()
-            .is_some_and(|composing| composing.editor.kill_all())
+    fn file(&self, path: &str) -> Option<&ReviewFileHead> {
+        self.files().find(|head| head.path == path)
     }
 
-    /// A bracketed paste types into the comment being written.
-    pub fn paste(&mut self, text: &str) {
-        if let Some(composing) = self.composing.as_mut().filter(|c| !c.saving) {
-            composing.editor.insert_str(text);
+    /// The head of the file a row is in: its row and what it says.
+    fn head_of(&self, at: usize) -> Option<(usize, &ReviewFileHead)> {
+        let head = *self.heads.get(
+            self.heads
+                .partition_point(|head| *head <= at)
+                .checked_sub(1)?,
+        )?;
+        match &self.page.rows.get(head)?.of {
+            ReviewRowOf::File(of) => Some((head, of)),
+            _ => None,
         }
+    }
+
+    /// The path of the file the cursor is in.
+    fn here(&self) -> Option<&str> {
+        self.head_of(self.cursor)
+            .map(|(_, head)| head.path.as_str())
+    }
+
+    /// The line of the snapshot the cursor is at.
+    fn line_here(&self) -> Option<u32> {
+        let (from, _) = self.head_of(self.cursor)?;
+        let line = |at: usize| match &self.page.rows.get(at)?.of {
+            ReviewRowOf::Line(line) => line.new_line,
+            _ => None,
+        };
+        let end = self.heads.iter().find(|at| **at > from);
+        let end = end.copied().unwrap_or(self.page.rows.len());
+        (self.cursor..end)
+            .chain((from..self.cursor).rev())
+            .find_map(line)
+    }
+
+    /// The field with the keys, when one is open: the comment being written,
+    /// or the words searched for.
+    fn field(&mut self) -> Option<&mut Editor> {
+        match &mut self.composing {
+            Some(composing) => Some(&mut composing.editor),
+            None => self.finding.as_mut(),
+        }
+    }
+
+    /// Whether a field has the keys and holds text, for Ctrl+C.
+    pub fn editing(&self) -> bool {
+        match &self.composing {
+            Some(composing) => !composing.editor.is_empty(),
+            None => self.finding.as_ref().is_some_and(|words| !words.is_empty()),
+        }
+    }
+
+    /// Ctrl+C in a field clears it as a kill.
+    pub fn kill_field(&mut self) -> bool {
+        let killed = self.field().is_some_and(Editor::kill_all);
+        self.search();
+        killed
+    }
+
+    /// A bracketed paste types into the field with the keys.
+    pub fn paste(&mut self, text: &str) {
+        if self
+            .composing
+            .as_ref()
+            .is_some_and(|composing| composing.saving)
+        {
+            return;
+        }
+        if let Some(field) = self.field() {
+            field.insert_str(text);
+            self.search();
+        }
+    }
+
+    /// Searches the change for the words typed.
+    fn search(&mut self) {
+        self.found = match &self.finding {
+            Some(words) => {
+                let words = words.text().to_owned();
+                let files = self.bodies().values().map(Arc::as_ref);
+                self.composer.find(&words, files)
+            }
+            None => ReviewFound::default(),
+        };
     }
 
     /// The answer to the last edit sent: a comment being saved closes, or
@@ -539,24 +738,72 @@ impl Page {
         }
     }
 
-    /// Takes the cursor to the head of the file at `path`, when the page
-    /// lists it.
-    pub fn show_file(&mut self, path: &str) {
-        let key = format!("f/{path}");
-        if let Some(at) = self.row_index(&key) {
-            self.mark = None;
-            self.set_cursor(at);
+    /// Takes the cursor to the file at `path`, when the page lists it: to
+    /// the line of the snapshot named, or the next one shown after it, and
+    /// otherwise to its head.
+    pub fn show_file(&mut self, path: &str, line: Option<u32>) {
+        self.listing = false;
+        self.finding = None;
+        if line.is_some() && self.file(path).is_some_and(|head| head.folded) {
+            self.state.folds.insert(path.to_owned(), false);
+            self.compose();
+        }
+        let at = line
+            .and_then(|line| self.line_of(path, line))
+            .or_else(|| self.row_index(&format!("f/{path}")));
+        match at {
+            Some(at) => self.go(at),
+            None => self.wanted = Some(format!("f/{path}")),
         }
     }
 
-    /// Whose changes these are: the agent's name and its place, for the
-    /// header.
-    pub fn set_owner(&mut self, name: &str, place: &str) {
-        self.owner = (name.to_owned(), place.to_owned());
+    /// The wheel: the page or the map under the pointer moves, and the
+    /// cursor only to stay on screen.
+    pub fn scroll_by(&mut self, over_list: bool, by: isize) {
+        if over_list {
+            self.list.scroll_by(by);
+            return;
+        }
+        if self.gone().is_some() {
+            return self.step(by);
+        }
+        if self.composing.is_some() || self.height == 0 {
+            return;
+        }
+        let Some(starts) = self.laid.as_ref().map(Laid::starts) else {
+            return;
+        };
+        let last = starts.last().copied().unwrap_or(0);
+        let most = last.saturating_sub(self.height);
+        self.scroll = self.scroll.saturating_add_signed(by).min(most);
+        // The file's head covers the first line on screen.
+        let (top, end) = (self.scroll + 1, self.scroll + self.height);
+        let first = |at: usize| starts[at + 1] - self.lines_of_row(at);
+        if first(self.cursor) < top {
+            let next =
+                (self.cursor..self.page.rows.len()).find(|at| first(*at) >= top && self.stops(*at));
+            if let Some(at) = next {
+                self.set_cursor(at);
+            }
+        } else if starts[self.cursor + 1] > end {
+            let before = (0..self.cursor)
+                .rev()
+                .find(|at| starts[at + 1] <= end && self.stops(*at));
+            if let Some(at) = before {
+                self.set_cursor(at);
+            }
+        }
     }
 
-    pub fn scroll_by(&mut self, delta: isize) {
-        self.step(delta);
+    /// How many lines a row itself takes, without the blank above a head.
+    fn lines_of_row(&self, at: usize) -> usize {
+        let blank = usize::from(at > 0 && self.heads.binary_search(&at).is_ok());
+        let laid = self.laid.as_ref();
+        usize::from(
+            laid.and_then(|laid| laid.heights.get(at).copied())
+                .unwrap_or(0),
+        )
+        .saturating_sub(blank)
     }
 
     /// Where a drag selects text.
@@ -569,21 +816,38 @@ impl Page {
         &self.stream_gutters
     }
 
-    /// A click on the page puts the cursor on the row under it.
-    pub fn click(&mut self, x: u16, y: u16) {
-        if self.asking.is_some()
-            || self.composing.is_some()
-            || !self.stream_area.contains(Position::new(x, y))
-        {
-            return;
+    /// A click on the page or its map.
+    pub fn click(&mut self, x: u16, y: u16) -> ReviewAction {
+        if self.asking.is_some() || self.composing.is_some() {
+            return ReviewAction::None;
         }
-        let line = usize::from(y - self.stream_area.y);
-        if let Some(Some(at)) = self.rows_on_screen.get(line).copied()
-            && self.stops().contains(&at)
-        {
-            self.mark = None;
-            self.set_cursor(at);
+        let Some(hit) = self.spots.at(x, y) else {
+            return ReviewAction::None;
+        };
+        match hit {
+            Hit::Size => return ReviewAction::Size,
+            Hit::Close => return ReviewAction::Close,
+            Hit::View(view) => self.show_view(view),
+            Hit::Read(path) => return self.mark_read(&path),
+            Hit::Row(at) => {
+                self.listing = false;
+                self.mark = None;
+                self.set_cursor(at);
+            }
+            Hit::Open(at) => {
+                self.listing = false;
+                self.mark = None;
+                self.set_cursor(at);
+                return self.enter();
+            }
+            Hit::Head(at) => self.go(at),
+            Hit::Unfold(path) => self.unfold(&path),
+            Hit::Map(at) => {
+                self.list.go(at);
+                self.map_enter();
+            }
         }
+        ReviewAction::None
     }
 
     /// Asks before discarding the drafts, when there are any.
@@ -613,15 +877,58 @@ impl Page {
         if self.composing.is_some() {
             return self.composing_key(key);
         }
-        if self.round.is_some() {
-            return self.round_key(key);
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if ctrl && !(self.listing && self.finding.is_some()) {
+            return ReviewAction::None;
+        }
+        if self.listing {
+            return self.map_key(key);
         }
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let page = self.height.saturating_sub(3).max(1) as isize;
         match key.code {
             KeyCode::Esc if self.mark.is_some() => self.mark = None,
-            KeyCode::Char('q') | KeyCode::Esc => return ReviewAction::Close,
+            KeyCode::Esc => return ReviewAction::Back,
+            KeyCode::Char('q') => return ReviewAction::Close,
+            KeyCode::Char('f') => return ReviewAction::Size,
+            KeyCode::Down | KeyCode::Up if shift && self.round.is_none() => {
+                if self.mark.is_none() && self.on_line() {
+                    self.mark = self.cursor_key.clone();
+                }
+                self.step(if key.code == KeyCode::Down { 1 } else { -1 });
+            }
+            KeyCode::Char('j') | KeyCode::Down => self.step(1),
+            KeyCode::Char('k') | KeyCode::Up => self.step(-1),
+            KeyCode::PageDown | KeyCode::Char(' ') => self.step(page),
+            KeyCode::PageUp => self.step(-page),
+            KeyCode::Char('g') | KeyCode::Home => self.step(isize::MIN / 2),
+            KeyCode::Char('G') | KeyCode::End => self.step(isize::MAX / 2),
+            KeyCode::Char(c @ ('J' | 'K')) => {
+                self.jump(c == 'J', starts_change);
+            }
+            KeyCode::Char(c @ (']' | '[')) => {
+                let head =
+                    |rows: &[ReviewRow], at: usize| matches!(rows[at].of, ReviewRowOf::File(_));
+                self.high = self.jump(c == ']', head);
+            }
+            KeyCode::Enter => return self.enter(),
+            _ if self.gone().is_some() => {}
+            KeyCode::Char('h') | KeyCode::Tab => self.open_map(false),
+            KeyCode::Char('/') => self.open_map(true),
+            KeyCode::Char('+' | '=') => return self.open_break(true),
+            KeyCode::Char('-') => self.only_changes(),
+            KeyCode::Char('s') => return self.switch_view(),
+            KeyCode::Char('o') => {
+                if let Some(path) = self.here() {
+                    return ReviewAction::WholeFile {
+                        path: path.to_owned(),
+                        line: self.line_here(),
+                    };
+                }
+            }
+            // A sent round is read and changes nothing.
+            _ if self.round.is_some() => {}
             KeyCode::Char('r') => return ReviewAction::Open { refresh: true },
-            KeyCode::Tab => return self.switch_view(),
             KeyCode::Char('D') => {
                 if !self.ask_discard() {
                     return ReviewAction::Notice("no drafts to discard");
@@ -630,72 +937,33 @@ impl Page {
             KeyCode::Char('S') if self.header().is_some_and(|header| header.start_over) => {
                 self.asking = Some(Asking::new(Confirm::StartOver));
             }
-            KeyCode::Down | KeyCode::Up if shift => {
-                if self.mark.is_none() {
-                    self.mark = self.cursor_key.clone();
-                }
-                self.step(if key.code == KeyCode::Down { 1 } else { -1 });
-            }
             KeyCode::Char('v') => {
                 self.mark = match self.mark {
-                    Some(_) => None,
-                    None => self.cursor_key.clone(),
+                    None if self.on_line() => self.cursor_key.clone(),
+                    _ => None,
                 };
             }
-            KeyCode::Char('j') | KeyCode::Down => self.step(1),
-            KeyCode::Char('k') | KeyCode::Up => self.step(-1),
-            KeyCode::PageDown | KeyCode::Char(' ') => {
-                self.step(self.height.saturating_sub(2).max(1) as isize)
+            KeyCode::Char('x') => {
+                if let Some(path) = self.here().map(str::to_owned) {
+                    return self.mark_read(&path);
+                }
             }
-            KeyCode::PageUp => self.step(-(self.height.saturating_sub(2).max(1) as isize)),
-            KeyCode::Char('g') | KeyCode::Home => self.step(isize::MIN / 2),
-            KeyCode::Char('G') | KeyCode::End => self.step(isize::MAX / 2),
-            KeyCode::Char('J') => self.jump(true, |row| matches!(row, ReviewRowOf::Hunk(_))),
-            KeyCode::Char('K') => self.jump(false, |row| matches!(row, ReviewRowOf::Hunk(_))),
-            KeyCode::Char(']') => self.jump(true, |row| matches!(row, ReviewRowOf::File(_))),
-            KeyCode::Char('[') => self.jump(false, |row| matches!(row, ReviewRowOf::File(_))),
             KeyCode::Char('c') => return self.compose_new(),
-            KeyCode::Char('e') => return self.expand(false),
             KeyCode::Char('d') => return self.delete(),
-            KeyCode::Enter => return self.enter(),
+            // The drafts are on the composer, where the message is written.
+            KeyCode::Char('w') if self.header().is_some_and(|header| header.drafts > 0) => {
+                return ReviewAction::Close;
+            }
             _ => {}
         }
         ReviewAction::None
     }
 
-    /// A key on a sent round's page: it moves, folds and goes back, and
-    /// changes nothing.
-    fn round_key(&mut self, key: KeyEvent) -> ReviewAction {
-        let page = self.height.saturating_sub(2).max(1) as isize;
-        match key.code {
-            KeyCode::Char('q') | KeyCode::Esc => return ReviewAction::Close,
-            KeyCode::Char('j') | KeyCode::Down => self.step(1),
-            KeyCode::Char('k') | KeyCode::Up => self.step(-1),
-            KeyCode::PageDown | KeyCode::Char(' ') => self.step(page),
-            KeyCode::PageUp => self.step(-page),
-            KeyCode::Char('g') | KeyCode::Home => self.step(isize::MIN / 2),
-            KeyCode::Char('G') | KeyCode::End => self.step(isize::MAX / 2),
-            KeyCode::Char(']') => self.jump(true, |row| matches!(row, ReviewRowOf::File(_))),
-            KeyCode::Char('[') => self.jump(false, |row| matches!(row, ReviewRowOf::File(_))),
-            KeyCode::Enter => match self.row().map(|row| row.of.clone()) {
-                Some(ReviewRowOf::File(head)) => {
-                    self.state.toggle_file(&head.path);
-                    self.compose();
-                }
-                Some(ReviewRowOf::Comment(comment))
-                    if comment.folded || comment.at == ReviewCommentAt::Outdated =>
-                {
-                    self.state.toggle_comment(&comment.id);
-                    self.compose();
-                }
-                _ => {}
-            },
-            _ => {}
-        }
-        ReviewAction::None
+    fn on_line(&self) -> bool {
+        matches!(self.row().map(|row| &row.of), Some(ReviewRowOf::Line(_)))
     }
 
-    /// Tab: the other view, where there are two.
+    /// `s`: the other view, where there are two.
     fn switch_view(&mut self) -> ReviewAction {
         let Some(header) = self.header() else {
             return ReviewAction::None;
@@ -703,24 +971,75 @@ impl Page {
         if header.views.len() < 2 {
             return ReviewAction::Notice("since your last review shows once a review is sent");
         }
-        let next = match header.view {
+        self.show_view(match header.view {
             ReviewView::All => ReviewView::SinceLast,
             ReviewView::SinceLast => ReviewView::All,
-        };
-        self.state.view = Some(next);
+        });
+        ReviewAction::None
+    }
+
+    fn show_view(&mut self, view: ReviewView) {
+        if self.view() == view {
+            return;
+        }
+        self.state.view = Some(view);
         self.mark = None;
         self.cursor_key = None;
-        self.scroll = 0;
+        self.cursor_at = None;
+        self.high = true;
         self.compose();
-        ReviewAction::None
+    }
+
+    /// Marks a file read, which folds it, and goes on to the next one that
+    /// is not; or takes its mark away.
+    fn mark_read(&mut self, path: &str) -> ReviewAction {
+        let Some(head) = self.file(path).filter(|_| self.round.is_none()) else {
+            return ReviewAction::None;
+        };
+        if !head.in_change {
+            return ReviewAction::Notice("this file is no longer part of the change");
+        }
+        let read = !head.read;
+        // It folds or opens with its mark, whatever was done to it before.
+        self.state.folds.remove(path);
+        if read {
+            let order: Vec<(&str, bool)> = self
+                .files()
+                .map(|head| (head.path.as_str(), head.in_change && !head.read))
+                .collect();
+            let at = order
+                .iter()
+                .position(|(each, _)| *each == path)
+                .unwrap_or(0);
+            let next = (order.iter().skip(at + 1))
+                .chain(order.iter().take(at))
+                .find(|(_, unread)| *unread)
+                .map(|(each, _)| (*each).to_owned());
+            let to = next.unwrap_or_else(|| path.to_owned());
+            if let Some(at) = self.row_index(&format!("f/{to}")) {
+                self.go(at);
+            }
+            if self.listing {
+                self.map_to_here();
+            }
+        }
+        ReviewAction::Mark {
+            path: path.to_owned(),
+            read,
+        }
+    }
+
+    /// Folds a file, or opens it.
+    fn fold(&mut self, head: &ReviewFileHead) {
+        self.state.folds.insert(head.path.clone(), !head.folded);
+        self.compose();
     }
 
     /// Enter does what the row under the cursor is for.
     fn enter(&mut self) -> ReviewAction {
         match self.row().map(|row| row.of.clone()) {
-            Some(ReviewRowOf::File(head)) if self.mark.is_none() => {
-                self.state.toggle_file(&head.path);
-                self.compose();
+            Some(ReviewRowOf::File(head)) => {
+                self.fold(&head);
                 ReviewAction::None
             }
             Some(ReviewRowOf::Comment(comment)) => {
@@ -730,36 +1049,90 @@ impl Page {
                     return ReviewAction::None;
                 }
                 match comment.state {
+                    _ if self.round.is_some() => ReviewAction::None,
                     ReviewCommentState::Draft => self.compose_edit(&comment),
                     ReviewCommentState::Sent { .. } => {
                         ReviewAction::Notice("a sent comment stays as it was sent; d deletes it")
                     }
                 }
             }
-            Some(ReviewRowOf::Gap(_)) => self.expand(true),
+            Some(ReviewRowOf::Break(_)) => self.open_break(false),
+            _ if self.round.is_some() => ReviewAction::None,
             _ => self.compose_new(),
         }
     }
 
-    /// Loads more context from the gap under the cursor: upward from the
-    /// code below it, or downward from the code above.
-    fn expand(&mut self, up: bool) -> ReviewAction {
-        let Some(ReviewRowOf::Gap(gap)) = self.row().map(|row| &row.of) else {
+    /// Shows lines out of the break under the cursor: what it offers first,
+    /// or `few` of them from both its ends. The cursor goes to the code
+    /// beside it, which stays where it is on screen.
+    fn open_break(&mut self, few: bool) -> ReviewAction {
+        let Some(ReviewRowOf::Break(gap)) = self.row().map(|row| &row.of) else {
             return ReviewAction::None;
         };
         if gap.loading {
             return ReviewAction::None;
         }
-        let ask = match up {
-            true => gap.up.clone().or_else(|| gap.down.clone()),
-            false => gap.down.clone().or_else(|| gap.up.clone()),
+        let path = gap.path.clone();
+        let wanted: Vec<ReviewLines> = if few && gap.all.is_none() {
+            gap.up.iter().chain(&gap.down).cloned().collect()
+        } else {
+            offer(gap)
+                .map(|(lines, _)| lines.clone())
+                .into_iter()
+                .collect()
         };
-        let Some(ask) = ask else {
+        let Some(hold) = wanted.first().map(|lines| lines.hold.clone()) else {
             return ReviewAction::None;
         };
-        self.state.asked.push(ask.clone());
+        let Some(snapshot) = self.header().map(|header| header.snapshot.clone()) else {
+            return ReviewAction::None;
+        };
+        let Some(diff) = self.bodies().get(&path).cloned() else {
+            return ReviewAction::None;
+        };
+        let mut asks = Vec::new();
+        for lines in wanted {
+            let (start, end) =
+                ui_view::lines_to_show(&diff, &self.state.asked, lines.start, lines.end);
+            let ask = ReviewContextAsk {
+                path: path.clone(),
+                commit: snapshot.clone(),
+                start,
+                end,
+            };
+            if !self.state.asked.contains(&ask) {
+                self.state.asked.push(ask.clone());
+                asks.push(ask);
+            }
+        }
+        if let Some(at) = self.row_index(&hold) {
+            let (from, to) = (self.cursor, at);
+            self.screen = self.screen_line(from, to);
+            self.set_cursor(at);
+        }
         self.compose();
-        ReviewAction::Context(ask)
+        ReviewAction::Context(asks)
+    }
+
+    /// Where the row `to` is on screen, the cursor's being known.
+    fn screen_line(&self, from: usize, to: usize) -> usize {
+        let Some(starts) = self.laid.as_ref().map(Laid::starts) else {
+            return self.screen;
+        };
+        let first = |at: usize| starts[at + 1] - self.lines_of_row(at);
+        (self.screen + first(to)).saturating_sub(first(from))
+    }
+
+    /// `-`: the file's changes alone again, the line being read kept.
+    fn only_changes(&mut self) {
+        let Some(path) = self.here().map(str::to_owned) else {
+            return;
+        };
+        let before = self.state.asked.len();
+        self.state.asked.retain(|ask| ask.path != path);
+        if self.state.asked.len() != before {
+            self.compose();
+        }
     }
 
     /// `c`: a comment on the selected lines, or on the whole file from its
@@ -859,881 +1232,59 @@ impl Page {
         composing.editor.key(key);
         ReviewAction::None
     }
+}
 
-    /// Paints the page over the whole of `area`. `footer` replaces the key
-    /// hint when the app has something to say.
-    pub fn draw(
-        &mut self,
-        paint: &mut Paint<'_>,
-        area: Rect,
-        footer: Option<Line<'static>>,
-        theme: Theme,
-    ) {
-        let width = usize::from(area.width);
-        let height = usize::from(area.height);
-        let top = self.top_lines(width, theme);
-        let body = self.body(width, theme);
-        let hint = footer.unwrap_or_else(|| self.hint_line(width, theme));
-        let room = height.saturating_sub(1);
-        let body_height = room.saturating_sub(top.len());
-        self.height = body_height;
-        // The cursor's row in view, and the comment editor under it.
-        let (first, last) = self.selected();
-        let mut wanted = (
-            body.spans.get(first).map_or(0, |span| span.0),
-            body.spans.get(last).map_or(0, |span| span.1),
-        );
-        if let Some(end) = body.editor_end {
-            wanted.1 = wanted.1.max(end);
-        }
-        // A gone round's text scrolls by itself, with no rows to follow.
-        let follows = self.gone().is_none();
-        if follows && wanted.0 < self.scroll {
-            self.scroll = wanted.0;
-        } else if follows && wanted.1 + 1 > self.scroll + body_height {
-            self.scroll = (wanted.1 + 1).saturating_sub(body_height).min(wanted.0);
-        }
-        self.scroll = self
-            .scroll
-            .min(body.lines.len().saturating_sub(body_height));
-        let shown = self.scroll..(self.scroll + body_height).min(body.lines.len());
-        self.stream_gutters = shown
-            .clone()
-            .map(|line| {
-                if body.code.contains(&line) {
-                    body.gutter as u16
-                } else {
-                    0
-                }
-            })
-            .collect();
-        self.rows_on_screen = shown
-            .clone()
-            .map(|line| {
-                body.spans
-                    .iter()
-                    .position(|(from, to)| (*from..=*to).contains(&line))
-            })
-            .collect();
-        let body_top = top.len();
-        let mut lines = top;
-        lines.extend(body.lines[shown].iter().cloned());
-        while lines.len() < room {
-            lines.push(Line::default());
-        }
-        lines.push(hint);
-        paint.render_widget(Paragraph::new(lines), area);
-        self.stream_area = Rect {
-            x: area.x,
-            y: area.y + body_top as u16,
-            width: area.width,
-            height: body_height as u16,
-        };
-        if let Some((line, col)) = body.cursor
-            && line >= self.scroll
-            && line < self.scroll + body_height
-        {
-            let y = area.y as usize + body_top + line - self.scroll;
-            let x = area.x as usize + col.min(width.saturating_sub(1));
-            paint.set_cursor_position(Position::new(x as u16, y as u16));
-        }
-        if let Some(asking) = &self.asking {
-            asking.draw(paint, area, theme);
-        }
-    }
-
-    /// The lines above the body: a blank keeping the header off the
-    /// terminal's edge, the header, the switch between the views when
-    /// there are two, and the banners.
-    fn top_lines(&self, width: usize, theme: Theme) -> Vec<Line<'static>> {
-        let mut lines = vec![Line::default(), self.title(width, theme)];
-        if let Some(header) = self.header()
-            && header.views.len() > 1
-        {
-            lines.push(views_line(header, width, theme));
-        }
-        lines.push(Line::default());
-        if !self.page.banners.is_empty() {
-            for banner in &self.page.banners {
-                lines.extend(banner_lines(banner, width, theme));
-            }
-            lines.push(Line::default());
-        }
-        lines
-    }
-
-    /// Like the chat's header: whose changes at the left (`name │ path`),
-    /// what they are and their counts at the right ("review · since main
-    /// at 4f2a1c9 │ 3 files · +12 −4 · 2 drafts").
-    fn title(&self, width: usize, theme: Theme) -> Line<'static> {
-        let bar = || Span::styled(" │ ", theme.faint());
-        let mut right = Vec::new();
-        if let Some(round) = &self.round {
-            let mut about = format!("review · round {}", round.number);
-            if let Some(header) = self.header().filter(|_| round.gone.is_none()) {
-                let snapshot: String = header.snapshot.chars().take(7).collect();
-                about.push_str(&format!(" at {snapshot}"));
-                right = vec![
-                    Span::styled(about, theme.faint()),
-                    bar(),
-                    Span::styled(counted(header.sent, "comment"), theme.muted()),
-                ];
-            } else {
-                right = vec![Span::styled(about, theme.faint())];
-            }
-        } else if let Some(header) = self.header() {
-            let about = match header.view {
-                ReviewView::SinceLast => "since your last review".to_owned(),
-                ReviewView::All if header.base_branch.is_empty() => "uncommitted".to_owned(),
-                ReviewView::All => format!("since {}", header.base_branch),
-            };
-            let snapshot: String = header.snapshot.chars().take(7).collect();
-            let mut counts = format!(
-                "{} · +{} −{}",
-                counted(header.files, "file"),
-                header.added,
-                header.removed
-            );
-            if header.drafts > 0 {
-                counts.push_str(&format!(" · {}", counted(header.drafts, "draft")));
-            }
-            if header.sent > 0 {
-                counts.push_str(&format!(" · {} sent", header.sent));
-            }
-            right = vec![
-                Span::styled(format!("review · {about} at {snapshot}"), theme.faint()),
-                bar(),
-                Span::styled(counts, theme.muted()),
-            ];
-        }
-        let right_width: usize = right.iter().map(|s| text::str_width(&s.content)).sum();
-        let right_at = width.saturating_sub(2 + right_width);
-        let mut line = Line::from(Span::raw("  "));
-        let room = right_at.saturating_sub(2);
-        let (name, place) = &self.owner;
-        let name = if name.is_empty() { "Review" } else { name };
-        push(&mut line, name, theme.bright(), room);
-        if !place.is_empty() && text::line_width(&line) + 6 < room {
-            line.spans.push(bar());
-            push(&mut line, place.clone(), theme.faint(), room);
-        }
-        if !right.is_empty() && text::line_width(&line) + 2 <= right_at {
-            text::pad_to(&mut line, right_at);
-            line.spans.extend(right);
-        }
-        line
-    }
-
-    /// Every row as lines, with where each row's lines are.
-    fn body(&self, width: usize, theme: Theme) -> Body {
-        let digits = self
-            .page
-            .rows
-            .iter()
-            .filter_map(|row| match &row.of {
-                ReviewRowOf::Line(line) => line.new_line.or(line.old_line),
-                _ => None,
-            })
-            .max()
-            .unwrap_or(0)
-            .to_string()
-            .len()
-            .max(3);
-        // "▌ " + number + " " + sign + " "
-        let gutter = 2 + digits + 3;
-        let mut body = Body {
-            gutter,
-            ..Body::default()
-        };
-        let (first, last) = self.selected();
-        let draw = Draw {
-            width,
-            digits,
-            gutter,
-            theme,
-            round: self.round.is_some(),
-            since_rounds: self
-                .header()
-                .is_some_and(|header| header.view == ReviewView::All && header.rounds > 0),
-        };
-        if let Some(text) = self.gone() {
-            let room = width.saturating_sub(4).max(1);
-            let why = if self.round.as_ref().is_some_and(|round| round.unreachable) {
-                "The agent's device can't be reached and none of this round was loaded, so this \
-                 is what the agent read."
-            } else {
-                "The agent's device no longer holds this round, so this is what the agent read."
-            };
-            for part in text::wrap(why, room) {
-                let mut line = Line::from(Span::raw("  "));
-                push(&mut line, part, theme.muted(), width);
-                body.lines.push(line);
-            }
-            body.lines.push(Line::default());
-            for part in text.lines().flat_map(|line| text::wrap(line, room)) {
-                let mut line = Line::from(Span::raw("  "));
-                push(&mut line, part, theme.text(), width);
-                body.lines.push(line);
-            }
-            return body;
-        }
-        if self.page.opening {
-            let mut line = Line::from(Span::raw("  "));
-            let words = match self.round {
-                Some(_) => "Reading the round…",
-                None => "Opening the review…",
-            };
-            push(&mut line, words, theme.muted(), width);
-            body.lines.push(line);
-        }
-        if let Some(empty) = self.page.empty {
-            let words = match empty {
-                ReviewEmpty::Nothing => "Nothing to review: no changes and no comments.",
-                ReviewEmpty::NothingSince => {
-                    "Nothing changed since your last review. Tab shows all changes."
-                }
-            };
-            let mut line = Line::from(Span::raw("  "));
-            push(&mut line, words, theme.muted(), width);
-            body.lines.push(line);
-            if !self.page.rows.is_empty() {
-                body.lines.push(Line::default());
-            }
-        }
-        for (at, row) in self.page.rows.iter().enumerate() {
-            let selected = (first..=last).contains(&at);
-            let start = body.lines.len();
-            match &row.of {
-                ReviewRowOf::File(head) => {
-                    if at > 0 {
-                        body.lines.push(Line::default());
-                        body.lines.push(Line::default());
-                    }
-                    let start = body.lines.len();
-                    body.lines.extend(draw.file(head, selected));
-                    body.spans.push((start, body.lines.len() - 1));
-                    self.editor_under(row, &draw, &mut body);
-                    continue;
-                }
-                ReviewRowOf::Hunk(hunk) => {
-                    // Where a hunk sits: the definitions it is in, after a
-                    // blank. A hunk that is the whole of a new file, in no
-                    // definition, needs no saying where.
-                    let after_gap =
-                        at > 0 && matches!(self.page.rows[at - 1].of, ReviewRowOf::Gap(_));
-                    if !after_gap {
-                        body.lines.push(Line::default());
-                    }
-                    let start = body.lines.len();
-                    if !hunk.scope.is_empty() || hunk.new_start > 1 || hunk.old_start > 1 {
-                        body.lines
-                            .push(draw.break_line(&hunk.scope.join(" › "), theme.muted()));
-                    }
-                    body.spans
-                        .push((start, body.lines.len().saturating_sub(1).max(start)));
-                    continue;
-                }
-                ReviewRowOf::Line(line) => {
-                    body.code.insert(body.lines.len());
-                    body.lines.push(draw.code(line, selected));
-                }
-                ReviewRowOf::Gap(gap) => body.lines.push(draw.gap(gap, selected)),
-                ReviewRowOf::Comment(comment) => body.lines.extend(draw.comment(comment, selected)),
-                ReviewRowOf::Loading { .. } => {
-                    let mut line = Line::from(Span::raw(" ".repeat(gutter)));
-                    push(&mut line, "loading…", theme.faint(), width);
-                    body.lines.push(line);
-                }
-                ReviewRowOf::NoLines { why, .. } => {
-                    let mut line = Line::from(Span::raw(" ".repeat(gutter)));
-                    let words = match why {
-                        ReviewNoLines::Binary => "a binary file: no lines to show",
-                        ReviewNoLines::TooLarge => "too large a change to show here",
-                    };
-                    push(&mut line, words, theme.faint(), width);
-                    body.lines.push(line);
-                }
-            }
-            body.spans.push((start, body.lines.len().saturating_sub(1)));
-            self.editor_under(row, &draw, &mut body);
-        }
-        body
-    }
-
-    /// The comment editor, when it opens under `row`.
-    fn editor_under(&self, row: &ReviewRow, draw: &Draw, body: &mut Body) {
-        let Some(composing) = self.composing.as_ref().filter(|c| c.under == row.key) else {
-            return;
-        };
-        let theme = draw.theme;
-        let indent = draw.gutter;
-        let placeholder = match (composing.editing, composing.whole_file) {
-            (true, _) => "change the draft; empty deletes it",
-            (false, true) => "a comment for the agent on this file",
-            (false, false) => "a comment for the agent on these lines",
-        };
-        let room = draw.width.saturating_sub(indent).max(4);
-        let (editor, at) = editor_lines(&composing.editor, placeholder, room, theme);
-        body.cursor = (!composing.saving).then_some((body.lines.len() + at.0, indent + at.1));
-        for line in editor {
-            let mut spans = vec![Span::raw(" ".repeat(indent))];
-            spans.extend(line.spans);
-            body.lines.push(Line::from(spans));
-        }
-        let said = match (&composing.failed, composing.saving) {
-            (Some(why), _) => Some((format!("not saved: {why}"), theme.error())),
-            (None, true) => Some(("saving…".to_owned(), theme.faint())),
-            (None, false) => None,
-        };
-        if let Some((words, ink)) = said {
-            let mut line = Line::from(Span::raw(" ".repeat(indent + 2)));
-            push(&mut line, words, ink, draw.width);
-            body.lines.push(line);
-        }
-        body.editor_end = Some(body.lines.len() - 1);
-    }
-
-    /// The keys for what the cursor is on: the key reads first, its action
-    /// recedes, as on every hint line.
-    fn hint_line(&self, width: usize, theme: Theme) -> Line<'static> {
-        let mut keys: Vec<(&str, &str)> = Vec::new();
-        if self.gone().is_some() {
-            keys.extend([("j/k", "scroll"), ("q", "back")]);
-        } else if self.round.is_some() {
-            keys.push(("j/k", "move"));
-            match self.row().map(|row| &row.of) {
-                Some(ReviewRowOf::File(head)) => {
-                    keys.push(("enter", if head.folded { "open" } else { "fold" }));
-                }
-                Some(ReviewRowOf::Comment(comment)) if comment.folded => {
-                    keys.push(("enter", "open"));
-                }
-                _ => {}
-            }
-            keys.extend([("]/[", "file"), ("q", "back")]);
-        } else if let Some(composing) = &self.composing {
-            if composing.saving {
-                keys.push(("esc", "close"));
-            } else {
-                keys.extend([("enter", "save"), ("ctrl+j", "newline"), ("esc", "cancel")]);
-            }
-        } else if self.mark.is_some() {
-            keys.extend([
-                ("j/k", "extend"),
-                ("c", "comment on the lines"),
-                ("esc", "clear"),
-            ]);
-        } else if self.header().is_none() {
-            keys.extend([("r", "try again"), ("q", "back")]);
-        } else {
-            keys.push(("j/k", "move"));
-            match self.row().map(|row| &row.of) {
-                Some(ReviewRowOf::File(head)) => {
-                    keys.push(("c", "comment on the file"));
-                    keys.push(("enter", if head.folded { "open" } else { "fold" }));
-                }
-                Some(ReviewRowOf::Line(_)) => {
-                    keys.push(("c", "comment"));
-                    keys.push(("v", "range"));
-                }
-                Some(ReviewRowOf::Comment(comment)) => {
-                    if comment.folded {
-                        keys.push(("enter", "open"));
-                    } else if comment.at == ReviewCommentAt::Outdated {
-                        keys.push(("enter", "fold"));
-                    } else if comment.state == ReviewCommentState::Draft {
-                        keys.push(("enter", "edit"));
-                    }
-                    keys.push(("d", "delete"));
-                }
-                Some(ReviewRowOf::Gap(gap)) if !gap.loading => {
-                    if gap.up.is_some() {
-                        keys.push(("enter", "more ↑"));
-                    }
-                    if gap.down.is_some() {
-                        keys.push(("e", "more ↓"));
-                    }
-                }
-                _ => {}
-            }
-            let header = self.header().expect("checked above");
-            if header.views.len() > 1 {
-                keys.push(("tab", "view"));
-            }
-            if self.page.banners.iter().any(|banner| {
-                matches!(
-                    banner,
-                    ReviewBanner::ChangedSince | ReviewBanner::ChangedSinceYouStarted
-                )
-            }) {
-                keys.push(("r", "refresh"));
-            }
-            keys.push(("]/[", "file"));
-            if header.discard_drafts {
-                keys.push(("D", "discard drafts"));
-            }
-            if header.start_over {
-                keys.push(("S", "start over"));
-            }
-            keys.push(("q", "back"));
-        }
-        let mut line = Line::from(Span::raw("  "));
-        text::push_hints(&mut line, &keys, width.saturating_sub(4), theme);
-        line
+impl Laid {
+    /// The line each row starts at, and the end of the last.
+    fn starts(&self) -> Vec<usize> {
+        let mut at = 0;
+        std::iter::once(0)
+            .chain(self.heights.iter().map(|height| {
+                at += usize::from(*height);
+                at
+            }))
+            .collect()
     }
 }
 
-/// The body's lines, and where each row of the page is among them.
-#[derive(Default)]
-struct Body {
-    lines: Vec<Line<'static>>,
-    /// Each row's first and last line, in row order.
-    spans: Vec<(usize, usize)>,
-    /// The lines that are code, whose gutter a copy leaves out.
-    code: HashSet<usize>,
-    /// The comment editor's cursor: line and column.
-    cursor: Option<(usize, usize)>,
-    /// The comment editor's last line.
-    editor_end: Option<usize>,
-    gutter: usize,
+/// Whether a row is the first of lines changed together.
+fn starts_change(rows: &[ReviewRow], at: usize) -> bool {
+    let changed = |at: usize| matches!(&rows[at].of, ReviewRowOf::Line(line) if line.kind != LineKind::Context);
+    // Comments sit among the lines they are on.
+    let before = (0..at)
+        .rev()
+        .find(|at| !matches!(rows[*at].of, ReviewRowOf::Comment(_)));
+    changed(at) && !before.is_some_and(changed)
 }
 
-/// How rows are drawn at one width.
-struct Draw {
-    width: usize,
-    digits: usize,
-    gutter: usize,
-    theme: Theme,
-    /// All changes, after a round has been sent: a file says when it
-    /// changed since then.
-    since_rounds: bool,
-    /// A sent round: its files are where its comments are, not the change
-    /// as it stands, so a head says nothing of how the file changes now.
-    round: bool,
-}
-
-impl Draw {
-    fn bar(&self, selected: bool) -> Span<'static> {
-        if selected {
-            Span::styled("▌ ", self.theme.focus_bar())
-        } else {
-            Span::raw("  ")
-        }
+/// What Enter opens of a break, and what that is called.
+fn offer(gap: &ReviewBreak) -> Option<(&ReviewLines, String)> {
+    use ui_view::ReviewWholeOf;
+    if let Some(all) = &gap.all {
+        return Some((all, format!("show {}", counted(gap.hidden, "line"))));
     }
-
-    /// A file's landmark: folded or open, its path bright, how it changed
-    /// and its counts, a hairline to the margin; under it, the definitions
-    /// its change is in.
-    fn file(&self, head: &ReviewFileHead, selected: bool) -> Vec<Line<'static>> {
-        let (theme, width) = (self.theme, self.width);
-        let mut line = Line::from(self.bar(selected));
-        push(
-            &mut line,
-            if head.folded { "▸ " } else { "▾ " },
-            theme.muted(),
-            width,
-        );
-        let path = match &head.old_path {
-            Some(old) => format!("{old} → {}", head.path),
-            None => head.path.clone(),
+    if let Some(whole) = &gap.whole {
+        let of = match whole.of {
+            ReviewWholeOf::Function => "function",
+            ReviewWholeOf::Type => "type",
+            ReviewWholeOf::Value => "value",
         };
-        push(&mut line, path, theme.bright(), width);
-        // Groups of words after the path, set apart by dots: how it changed,
-        // its counts, what it is, its comments.
-        let mut said: Vec<Vec<(String, ratatui::style::Style)>> = Vec::new();
-        match head.status {
-            ui_view::FileStatus::Added => said.push(vec![("new".into(), theme.faint())]),
-            ui_view::FileStatus::Deleted => said.push(vec![("deleted".into(), theme.faint())]),
-            _ => {}
-        }
-        if head.binary {
-            said.push(vec![("binary".into(), theme.faint())]);
-        }
-        if head.in_change && (head.added > 0 || head.removed > 0) {
-            let mut counts = Vec::new();
-            if head.added > 0 {
-                counts.push((format!("+{}", head.added), theme.ok()));
-            }
-            if head.removed > 0 {
-                let gap = if head.added > 0 { " " } else { "" };
-                counts.push((format!("{gap}\u{2212}{}", head.removed), theme.error()));
-            }
-            said.push(counts);
-        }
-        for flag in &head.flags {
-            said.push(vec![(
-                match flag {
-                    ReviewFileFlag::Generated => "generated",
-                    ReviewFileFlag::Lockfile => "lock file",
-                    ReviewFileFlag::Vendored => "vendored",
-                    ReviewFileFlag::Large => "large",
-                }
-                .into(),
-                theme.faint(),
-            )]);
-        }
-        if head.comments > 0 {
-            said.push(vec![(counted(head.comments, "comment"), theme.attention())]);
-        }
-        if self.round {
-            // Nothing of how the file changes now.
-        } else if !head.in_change {
-            said.push(vec![("no longer changed".into(), theme.faint())]);
-        } else if self.since_rounds && head.changed_since_last {
-            said.push(vec![(
-                "changed since your last review".into(),
-                theme.faint(),
-            )]);
-        }
-        for (at, group) in said.into_iter().enumerate() {
-            let gap = if at == 0 { "  " } else { " · " };
-            push(&mut line, gap, theme.faint(), width);
-            for (words, ink) in group {
-                push(&mut line, words, ink, width);
-            }
-        }
-        line.spans.push(Span::raw(" "));
-        let rule = width.saturating_sub(text::line_width(&line) + 2);
-        push(&mut line, "─".repeat(rule), theme.hairline(), width);
-        let mut lines = vec![line];
-        let touched: Vec<&str> = head
-            .outline
-            .iter()
-            .filter(|entry| entry.row.is_some())
-            .map(|entry| entry.label.as_str())
-            .collect();
-        if !head.folded && !touched.is_empty() {
-            let mut line = Line::from(Span::raw("    "));
-            push(&mut line, "in ", theme.faint(), width);
-            push(&mut line, touched.join(" · "), theme.muted(), width);
-            lines.push(line);
-        }
-        lines
+        return Some((&whole.lines, format!("whole {of}, {} lines", whole.count)));
     }
-
-    /// A break in the code: `⋯` in the number column, then `words` and a
-    /// hairline to the margin, as where a hunk sits.
-    fn break_line(&self, words: &str, ink: ratatui::style::Style) -> Line<'static> {
-        let (theme, width, digits) = (self.theme, self.width, self.digits);
-        let mut line = Line::from(Span::raw("  "));
-        push(
-            &mut line,
-            format!("{:>digits$}   ", "⋯"),
-            theme.muted(),
-            width,
-        );
-        if !words.is_empty() {
-            let room = width.saturating_sub(text::line_width(&line) + 4);
-            let words = text::expand_tabs(words);
-            push(&mut line, text::clip_to_width(&words, room), ink, width);
-            push(&mut line, " ", theme.faint(), width);
-        }
-        let rule = width.saturating_sub(text::line_width(&line) + 2);
-        push(&mut line, "─".repeat(rule), theme.hairline(), width);
-        line
-    }
-
-    /// A gap: how many lines it holds and how far each ask reaches.
-    fn gap(&self, gap: &ReviewGap, selected: bool) -> Line<'static> {
-        let reach = |ask: &ReviewContextAsk, arrow: &str| match &ask.definition {
-            // Upward an ask reaches a definition's start; downward, its end.
-            Some(label) if arrow == "↑" => format!("{arrow} to {label}"),
-            Some(label) => format!("{arrow} to the end of {label}"),
-            None => format!(
-                "{arrow} {}",
-                counted(ask.end.saturating_sub(ask.start) + 1, "line")
-            ),
-        };
-        let mut words = match gap.hidden {
-            Some(hidden) => counted(hidden, "line"),
-            None => "the rest of the file".to_owned(),
-        };
-        if gap.loading {
-            words.push_str(" · loading…");
-        } else {
-            if let Some(up) = &gap.up {
-                words.push_str(&format!(" · {}", reach(up, "↑")));
-            }
-            if let Some(down) = &gap.down {
-                words.push_str(&format!(" · {}", reach(down, "↓")));
-            }
-        }
-        let digits = self.digits;
-        let mut line = Line::from(self.bar(selected));
-        push(
-            &mut line,
-            format!("{:>digits$}   ", "⋮"),
-            self.theme.faint(),
-            self.width,
-        );
-        push(&mut line, words, self.theme.faint(), self.width);
-        line
-    }
-
-    /// One line of code: its number, its sign, its words coloured as the
-    /// host highlighted them, the words that changed from its partner
-    /// heavier; a commented line's number in the attention ink.
-    fn code(&self, code: &ReviewCodeLine, selected: bool) -> Line<'static> {
-        let (theme, width, digits) = (self.theme, self.width, self.digits);
-        let (sign, base) = match code.kind {
-            LineKind::Added => ('+', theme.diff_added()),
-            LineKind::Removed => ('-', theme.diff_removed()),
-            LineKind::Context => (' ', theme.diff_context()),
-        };
-        let mut row = Line::from(self.bar(selected));
-        let number = match code.new_line.or(code.old_line) {
-            Some(number) => format!("{number:>digits$}"),
-            None => " ".repeat(digits),
-        };
-        let ink = if code.commented {
-            theme.attention()
-        } else {
-            theme.muted()
-        };
-        push(&mut row, number, ink, width);
-        push(&mut row, " ", theme.muted(), width);
-        push(&mut row, format!("{sign} "), base, width);
-        row.spans
-            .extend(self.runs(code, base, width.saturating_sub(text::line_width(&row))));
-        if code.kind != LineKind::Context {
-            text::fill(&mut row, base, width);
-        }
-        row
-    }
-
-    /// A line's runs as spans within `room` columns, tabs widened.
-    fn runs(
-        &self,
-        code: &ReviewCodeLine,
-        base: ratatui::style::Style,
-        room: usize,
-    ) -> Vec<Span<'static>> {
-        let theme = self.theme;
-        let mut pieces: Vec<(String, ratatui::style::Style)> = code
-            .run_slices()
-            .into_iter()
-            .map(|(slice, kind, changed)| {
-                let mut style = theme.syntax_on_diff(base, kind);
-                if changed {
-                    style = style.add_modifier(Modifier::BOLD);
-                }
-                (slice.to_owned(), style)
-            })
-            .collect();
-        // Tabs to the next stop, counted across runs.
-        let mut column = 0;
-        for (words, _) in &mut pieces {
-            if words.contains('\t') {
-                let mut out = String::new();
-                for c in words.chars() {
-                    if c == '\t' {
-                        let to = (column / 4 + 1) * 4;
-                        out.extend(std::iter::repeat_n(' ', to - column));
-                        column = to;
-                    } else {
-                        out.push(c);
-                        column += text::str_width(c.encode_utf8(&mut [0; 4]));
-                    }
-                }
-                *words = out;
-            } else {
-                column += text::str_width(words);
-            }
-        }
-        let mut line = Line::default();
-        text::push_runs(&mut line, &pieces, room);
-        line.spans
-    }
-
-    /// A comment under its lines: a rail in the attention ink for a draft
-    /// and the muted one for a sent comment, a line saying which it is and
-    /// where it sits, the code it was written on when that is not drawn
-    /// above it, then its words. An outdated comment folds to one line.
-    fn comment(&self, comment: &ReviewCommentRow, selected: bool) -> Vec<Line<'static>> {
-        let (theme, width) = (self.theme, self.width);
-        let indent = self.gutter;
-        let rail = match comment.state {
-            ReviewCommentState::Draft => theme.attention(),
-            ReviewCommentState::Sent { .. } => theme.muted(),
-        };
-        let lead = |selected: bool| {
-            let mut line = Line::from(self.bar(selected));
-            line.spans.push(Span::raw(" ".repeat(indent - 2)));
-            push(&mut line, "│ ", rail, width);
-            line
-        };
-        let mut about: Vec<(String, ratatui::style::Style)> = vec![match comment.state {
-            ReviewCommentState::Draft => ("Draft".into(), theme.attention()),
-            ReviewCommentState::Sent { round } => (format!("Sent in round {round}"), theme.muted()),
-        }];
-        match comment.at {
-            ReviewCommentAt::Lines { start, end } if !comment.snippet.is_empty() => {
-                about.push((lines_words(start, end), theme.faint()));
-            }
-            ReviewCommentAt::Lines { .. } => {}
-            ReviewCommentAt::File => about.push(("on the file".into(), theme.faint())),
-            ReviewCommentAt::Outdated => about.push(("outdated".into(), theme.warning())),
-        }
-        if comment.changed_near {
-            about.push(("the code near it changed".into(), theme.warning()));
-        }
-        if !comment.scope.is_empty() && !comment.snippet.is_empty() {
-            about.push((format!("in {}", comment.scope.join(" › ")), theme.faint()));
-        }
-        let mut head = lead(selected);
-        if comment.folded {
-            push(&mut head, "▸ ", theme.muted(), width);
-        }
-        for (at, (words, ink)) in about.into_iter().enumerate() {
-            if at > 0 {
-                push(&mut head, " · ", theme.faint(), width);
-            }
-            push(&mut head, words, ink, width);
-        }
-        if comment.folded {
-            let first = text::first_line(&comment.text);
-            push(&mut head, " · ", theme.faint(), width);
-            push(&mut head, first, theme.text(), width);
-            return vec![head];
-        }
-        let mut lines = vec![head];
-        for code in &comment.snippet {
-            let (sign, base) = match code.kind {
-                LineKind::Added => ('+', theme.diff_added()),
-                LineKind::Removed => ('-', theme.diff_removed()),
-                LineKind::Context => (' ', theme.diff_context()),
-            };
-            let mut line = lead(selected);
-            push(&mut line, format!("{sign} "), base, width);
-            let room = width.saturating_sub(text::line_width(&line) + 1);
-            line.spans.extend(self.runs(code, base, room));
-            lines.push(line);
-        }
-        let room = width.saturating_sub(indent + 3).max(1);
-        for part in text::wrap(&comment.text, room) {
-            let mut line = lead(selected);
-            push(&mut line, part, theme.text(), width);
-            lines.push(line);
-        }
-        lines
-    }
-}
-
-/// The switch between the views: the one shown bright, each with the files
-/// it lists.
-fn views_line(header: &ReviewHeader, width: usize, theme: Theme) -> Line<'static> {
-    let mut line = Line::from(Span::raw("  "));
-    for (at, tab) in header.views.iter().enumerate() {
-        if at > 0 {
-            push(&mut line, "   ", theme.faint(), width);
-        }
-        let name = match tab.view {
-            ReviewView::All => "All changes",
-            ReviewView::SinceLast => "Since your last review",
-        };
-        let ink = if tab.view == header.view {
-            theme.emphasis()
-        } else {
-            theme.muted()
-        };
-        push(&mut line, name, ink, width);
-        push(&mut line, format!(" {}", tab.files), theme.faint(), width);
-    }
-    line
-}
-
-/// A banner: a mark, what it says, and the key that acts on it.
-fn banner_lines(banner: &ReviewBanner, width: usize, theme: Theme) -> Vec<Line<'static>> {
-    let (words, ink, key): (String, _, Option<(&str, &str)>) = match banner {
-        ReviewBanner::ChangedSinceYouStarted => (
-            "Changed since you started. Refreshing moves your drafts to the code as it is now."
-                .into(),
-            theme.warning(),
-            Some(("r", "refresh")),
-        ),
-        ReviewBanner::ChangedSince => (
-            "The agent changed code since this snapshot.".into(),
-            theme.warning(),
-            Some(("r", "refresh")),
-        ),
-        ReviewBanner::MovedDrafts { count } => (
-            format!(
-                "Refreshing moved {}; any whose lines were edited are now on their files.",
-                counted(*count, "draft")
-            ),
-            theme.muted(),
-            None,
-        ),
-        ReviewBanner::MergeUnderway => (
-            "A merge or rebase was under way: conflicted files hold their markers.".into(),
-            theme.warning(),
-            None,
-        ),
-        ReviewBanner::NotOffered => (
-            "Reviews aren't offered on this agent's device: its reviews experiment is off, or \
-             its amux predates them."
-                .into(),
-            theme.muted(),
-            None,
-        ),
-        ReviewBanner::NotARepository => (
-            "This agent's folder isn't a git repository, so it has no review.".into(),
-            theme.muted(),
-            None,
-        ),
-        ReviewBanner::RoundGone => (
-            "The round's snapshot is gone from the agent's device: its comments show with \
-             the code saved with them."
-                .into(),
-            theme.muted(),
-            None,
-        ),
-        ReviewBanner::SnapshotFailed { message } => (
-            format!("Couldn't take a snapshot of the working tree: {message}"),
-            theme.error(),
-            Some(("r", "try again")),
-        ),
-        ReviewBanner::Unreachable => (
-            "This agent's device can't be reached: what was loaded still reads, and comments \
-             can't be saved until it's back."
-                .into(),
-            theme.warning(),
-            None,
-        ),
+    let lines = gap.up.as_ref().or(gap.down.as_ref())?;
+    let count = lines.end - lines.start + 1;
+    let words = match count == gap.hidden {
+        true => format!("show {count} lines"),
+        false => format!("{count} more"),
     };
-    let room = width.saturating_sub(6).max(1);
-    let mut lines = Vec::new();
-    for (at, part) in text::wrap(&words, room).into_iter().enumerate() {
-        let mut line = Line::from(Span::raw("  "));
-        push(&mut line, if at == 0 { "● " } else { "  " }, ink, width);
-        push(&mut line, part, theme.text(), width);
-        lines.push(line);
-    }
-    if let Some((key, action)) = key
-        && let Some(last) = lines.last_mut()
-        && text::line_width(last) + 4 + key.len() + action.len() <= width
-    {
-        push(last, "  ", theme.faint(), width);
-        push(last, key, theme.emphasis(), width);
-        push(last, format!(" {action}"), theme.faint(), width);
-    }
-    lines
+    Some((lines, words))
 }
 
 /// "1 file", "3 files".
 fn counted(count: u32, noun: &str) -> String {
     match count {
         1 => format!("1 {noun}"),
-        n => format!("{n} {noun}s"),
-    }
-}
-
-/// "line 41", "lines 41–42".
-fn lines_words(start: u32, end: u32) -> String {
-    if start == end {
-        format!("line {start}")
-    } else {
-        format!("lines {start}–{end}")
+        n => format!("{} {noun}s", text::thousands(n as usize)),
     }
 }
 

@@ -28,7 +28,6 @@ use ratatui::layout::Rect;
 use serde::Deserialize;
 use tui::Theme;
 use tui::chat::ChatView;
-use tui::chat::review::Page as ReviewPage;
 use tui::pair::{Offer, PairNews};
 use tui::report::Report;
 use tui::sessions::{agent, caught_up, host_entry, offered, offered_providers};
@@ -98,7 +97,6 @@ pub enum Scene {
     Usage(Box<UsageScene>),
     Home(Box<HomeScene>),
     Chat(Box<ChatScene>),
-    Review(Box<ReviewPage>),
     /// Report a problem, over the screen it froze: the screen is drawn
     /// first and frozen as drawn, as the client freezes it at the key.
     Report(Box<Scene>),
@@ -112,7 +110,6 @@ impl Scene {
             Scene::Usage(usage) => usage.draw(frame, area, theme),
             Scene::Home(home) => home.draw(frame, area, theme),
             Scene::Chat(chat) => chat.draw(frame, area, theme),
-            Scene::Review(page) => page.draw(frame, area, None, theme),
             Scene::Report(under) => {
                 under.draw(frame, area, theme);
                 let frozen = frame.buffer_mut().clone();
@@ -360,6 +357,19 @@ pub fn all() -> Vec<Story> {
             home.offer("claude", &claude_offer());
             home.key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
             home.key(KeyCode::Char('d'));
+            home.home.take_choices(tui::vocabulary::used_folders());
+            Scene::Home(Box::new(home))
+        }),
+        story("new-agent.path", || {
+            let mut home = tui::vocabulary::authored_home();
+            home.key(KeyCode::Char('n'));
+            home.offer("claude", &claude_offer());
+            home.key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+            home.key(KeyCode::Char('d'));
+            for c in "~/src/".chars() {
+                home.key(KeyCode::Char(c));
+            }
+            home.home.take_choices(tui::vocabulary::typed_folders());
             Scene::Home(Box::new(home))
         }),
         story("new-agent.agents", || {
@@ -429,22 +439,56 @@ pub fn all() -> Vec<Story> {
         }),
         // Review.
         story("review.page", || {
-            Scene::Review(Box::new(tui::vocabulary::review_first_look()))
+            Scene::Chat(Box::new(tui::vocabulary::reviewing(
+                tui::vocabulary::review_first_look(),
+            )))
+        }),
+        story("review.offer", || {
+            Scene::Chat(Box::new(tui::vocabulary::reviewing(
+                tui::vocabulary::review_offer(),
+            )))
+        }),
+        story("review.search", || {
+            Scene::Chat(Box::new(tui::vocabulary::reviewing(
+                tui::vocabulary::review_search(),
+            )))
+        }),
+        story("review.beside", || {
+            Scene::Chat(Box::new(tui::vocabulary::review_beside()))
         }),
         story("review.since-last", || {
-            Scene::Review(Box::new(tui::vocabulary::review_since_last()))
+            Scene::Chat(Box::new(tui::vocabulary::reviewing(
+                tui::vocabulary::review_since_last(),
+            )))
         }),
         story("review.drafts-stale", || {
-            Scene::Review(Box::new(tui::vocabulary::review_drafts_stale()))
+            Scene::Chat(Box::new(tui::vocabulary::reviewing(
+                tui::vocabulary::review_drafts_stale(),
+            )))
         }),
         story("review.empty", || {
-            Scene::Review(Box::new(tui::vocabulary::review_empty()))
-        }),
-        story("review.not-offered", || {
-            Scene::Review(Box::new(tui::vocabulary::review_not_offered()))
+            Scene::Chat(Box::new(tui::vocabulary::reviewing(
+                tui::vocabulary::review_empty(),
+            )))
         }),
         story("review.round", || {
-            Scene::Review(Box::new(tui::vocabulary::review_round()))
+            Scene::Chat(Box::new(tui::vocabulary::reviewing_round()))
+        }),
+        // Files.
+        story("files.tree", || {
+            Scene::Chat(Box::new(tui::vocabulary::files_tree()))
+        }),
+        story("file.page", || {
+            Scene::Chat(Box::new(tui::vocabulary::files_file()))
+        }),
+        story("files.full", || {
+            Scene::Chat(Box::new(tui::vocabulary::files_full()))
+        }),
+        story("files.offline", || {
+            Scene::Chat(Box::new(tui::vocabulary::files_offline()))
+        }),
+        story("files.refused", || {
+            Scene::Chat(Box::new(tui::vocabulary::files_refused()))
         }),
         // Settings.
         story("settings.machine", || {

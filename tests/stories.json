@@ -581,6 +581,12 @@
       "clients": ["phone", "terminal", "mac"]
     },
     {
+      "name": "new-agent.path",
+      "shows": "A path typed for the folder a new agent starts in: the folders it leads to, and the one typed as it stands.",
+      "clients": ["terminal"],
+      "why": "The phones and the Mac show it in their own component examples and walks."
+    },
+    {
       "name": "new-agent.agents",
       "shows": "Choosing which agent a new agent is: every agent the host offers by name, Claude and Codex and the ACP agents set up there, one of them not signed in with what to do about it.",
       "clients": ["terminal"],
@@ -987,20 +993,57 @@
       "clients": ["phone", "terminal", "mac"]
     },
     {
-      "name": "review.not-offered",
-      "shows": "The review page for an agent whose computer does not run reviews: it says so, with nothing of the review to draw.",
-      "clients": ["phone", "terminal", "mac"]
-    },
-    {
       "name": "review.round",
       "shows": "What a review sent into the chat opens: the round it closed, its whole diff from the base to the round's snapshot with each comment it sent on its lines, and a way to the review as it is now.",
       "clients": ["phone", "terminal", "mac"]
     },
     {
+      "name": "review.offer",
+      "shows": "The lines hidden between two changes, with the keys that show more of them.",
+      "clients": ["terminal"],
+      "why": "The phones and the Mac show it in their own component examples and walks."
+    },
+    {
+      "name": "review.search",
+      "shows": "Review's files searched for a word: files, changed functions and the lines it is on.",
+      "clients": ["terminal"],
+      "why": "The phones and the Mac show it in their own component examples and walks."
+    },
+    {
+      "name": "review.beside",
+      "shows": "Review beside the chat, one of its page and its files at a time.",
+      "clients": ["terminal"],
+      "why": "The phones and the Mac show it in their own component examples and walks."
+    },
+    {
+      "name": "files.tree",
+      "shows": "Files open beside a chat: the folder's tree with a folder open and what the agent changed marked.",
+      "clients": ["terminal"],
+      "why": "The phones and the Mac show it in their own component examples and walks."
+    },
+    {
+      "name": "files.full",
+      "shows": "Files with the window to itself and a search typed: the file being read, and the files and lines found.",
+      "clients": ["terminal"],
+      "why": "The phones and the Mac show it in their own component examples and walks."
+    },
+    {
+      "name": "files.offline",
+      "shows": "Files for an agent whose device cannot be reached.",
+      "clients": ["terminal"],
+      "why": "The phones and the Mac show it in their own component examples and walks."
+    },
+    {
+      "name": "files.refused",
+      "shows": "Files in a home folder, where some folders say why they have nothing to show and others are empty or still being read.",
+      "clients": ["terminal"],
+      "why": "The phones and the Mac show it in their own component examples and walks."
+    },
+    {
       "name": "file.page",
       "shows": "A file the agent named, open beside its chat on the line it named.",
-      "clients": ["mac"],
-      "why": "The terminal and the phone draw the page alone, as component examples."
+      "clients": ["terminal", "mac"],
+      "why": "The phone draws the page alone, as a component example."
     },
     {
       "name": "review.files",

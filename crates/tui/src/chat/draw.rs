@@ -12,14 +12,15 @@ use ui_view::{AskBody, CardState, FamilyHeader, Reach, RowKind, composer as comp
 use super::composer::{COMPOSER_LINES, edge_row, editor_lines};
 use super::layout::{Anchor, Laid};
 use super::selection::ScreenCells;
+use super::tool::{Place, Tool};
 use super::{
-    CHAT_MIN, ChatView, ComposerSpot, FILE_MIN, HeaderControl, HeaderSpots, Hint, LOADING_HINT_MS,
-    PANE_MAX, PANE_MIN, PanelEntry, QueuedSpot, Selection, ask, commands, composer, edge_title,
+    CHAT_MIN, ChatView, ComposerSpot, HeaderControl, HeaderSpots, Hint, LOADING_HINT_MS, PANE_MAX,
+    PANE_MIN, PanelEntry, QueuedSpot, Selection, TOOL_MIN, ask, commands, composer, edge_title,
     ended_box, ends_with_exit, exit_words, feed, key_event, keys, layout, native_box, native_hint,
     pane, problem_words, quiet_activity, rows, settled, sign_in_notice, turn_hint,
 };
 use crate::editor::Editor;
-use crate::text::{self, pad_to, push};
+use crate::text::{self, push};
 use crate::theme::Theme;
 
 impl ChatView {
@@ -44,32 +45,14 @@ impl ChatView {
             self.follow();
             self.page_asked = None;
         }
-        let shown = match &mut self.round {
-            Some((_, page)) => Some(page),
-            None if self.review_page_open => self.review_page.as_mut(),
-            None => None,
-        };
-        if let Some(page) = shown {
-            let name = ui_state::shown_name(state.agent()).to_owned();
-            let folder = &state.agent().folder;
-            let place = if self.local {
-                text::tilde(folder)
-            } else {
-                folder.clone()
-            };
-            page.set_owner(&name, &place);
-            let footer = footer.or_else(|| self.screen_footer(usize::from(area.width), theme));
-            let page = match &mut self.round {
-                Some((_, page)) => page,
-                None => self.review_page.as_mut().expect("open"),
-            };
-            page.draw(paint, area, footer, theme);
-            let cells = ScreenCells::capture(
-                paint.buffer_mut(),
-                page.stream_area(),
-                page.stream_gutters().to_vec(),
-            );
-            self.keep_screen(paint, cells, theme);
+        let full = usize::from(area.width);
+        self.tool_fits = full.saturating_sub(TOOL_MIN.max(full / 2)) >= CHAT_MIN;
+        self.tool_covers = self.tool.is_some() && (self.tool_full || !self.tool_fits);
+        if self.tool_covers {
+            self.draw_over(paint, area, state, footer, theme);
+            if let Some(ask) = &self.discard_ask {
+                ask.draw(paint, area, theme);
+            }
             return false;
         }
         let page = self.draw_turns(paint, area, state, family, footer, now_ms, theme);
@@ -88,9 +71,7 @@ pub(super) type ChipSpot = (u16, (u16, u16), (u16, u16));
 
 /// The agent's review entry's change counter, from its row.
 pub(super) fn review_counter(state: &SessionState) -> Option<u64> {
-    wire::experimental::REVIEW_ROW
-        .get(&state.agent().experimental)
-        .map(|entry| entry.counter)
+    state.agent().review.clone().map(|entry| entry.counter)
 }
 
 /// The review chip laid on the composer box's top edge, from the review's
@@ -135,22 +116,100 @@ fn review_chip_line(
 }
 
 impl ChatView {
-    /// The key line while text dragged over on a full-screen page is held.
-    fn screen_footer(&self, width: usize, theme: Theme) -> Option<Line<'static>> {
-        if !matches!(self.selection, Some(Selection::Screen(_))) {
-            return None;
-        }
-        let mut pairs = Vec::new();
-        if !self.copy_on_select && !self.copied {
-            pairs.push(("c", "copy"));
-        }
-        pairs.push(("esc", "clear"));
-        let hint = if self.copied {
-            Hint::Noted("copied", keys(&pairs))
-        } else {
-            Hint::Keys(keys(&pairs))
+    /// A tool at full size: the chat's header, the tool under it, and its
+    /// keys.
+    fn draw_over(
+        &mut self,
+        paint: &mut Paint<'_>,
+        area: Rect,
+        state: &SessionState,
+        footer: Option<Line<'static>>,
+        theme: Theme,
+    ) {
+        let width = usize::from(area.width);
+        // Nothing of the chat is on screen to click.
+        self.pane_spots.clear();
+        self.panel_spots.clear();
+        self.queued_spots.clear();
+        self.ask_spots.clear();
+        self.pane_rect = None;
+        self.row_spot = None;
+        self.chip_spot = None;
+        self.mode_spot = None;
+        self.composer_spot = None;
+        self.pin_spot = None;
+        self.jump_spot = None;
+        self.host = state.host().map(|host| host.name().to_owned());
+        let header = self.header(state, area, theme);
+        paint.render_widget(Paragraph::new(vec![Line::default(), header]), area);
+        let keys = match self.selection {
+            Some(Selection::Screen(_)) => self.selection_hint(state),
+            _ => None,
         };
-        Some(hint_line(&hint, width, theme).0)
+        let hint = keys.unwrap_or_else(|| Hint::Keys(self.tool_hints()));
+        let (hint, spots) = match footer {
+            Some(footer) => (footer, Vec::new()),
+            None => hint_line(&hint, width, theme),
+        };
+        let bottom = area.y + area.height.saturating_sub(1);
+        self.hint_spots = spots
+            .into_iter()
+            .map(|((from, to), key)| (bottom, (area.x + from as u16, area.x + to as u16), key))
+            .collect();
+        let line = Rect {
+            y: bottom,
+            height: 1.min(area.height),
+            ..area
+        };
+        paint.render_widget(Paragraph::new(hint), line);
+        let top = 3.min(area.height);
+        let place = Place {
+            area: Rect {
+                y: area.y + top,
+                height: area.height.saturating_sub(top + 1),
+                ..area
+            },
+            full: true,
+            sizes: self.tool_fits,
+            keys: true,
+        };
+        self.draw_tool(paint, place, theme);
+    }
+
+    /// The tool where it goes, and the text in it a drag can select.
+    fn draw_tool(&mut self, paint: &mut Paint<'_>, place: Place, theme: Theme) {
+        if self.tool == Some(Tool::Files) {
+            if let Some(files) = &mut self.files {
+                files.draw(paint, place, theme);
+            }
+        } else if let Some(page) = self.shown_page() {
+            page.draw(paint, place, theme);
+        }
+        let body = self.tool_area();
+        self.pane_body = Some(body);
+        let cells = ScreenCells::capture(paint.buffer_mut(), body, self.tool_gutters());
+        self.keep_screen(paint, cells, theme);
+    }
+
+    /// The header's line, its controls noted for a click.
+    fn header(&mut self, state: &SessionState, area: Rect, theme: Theme) -> Line<'static> {
+        // An agent is named once its host makes it; until then it is new.
+        let name = Some(ui_state::shown_name(state.agent()))
+            .filter(|name| !name.is_empty())
+            .unwrap_or("new agent");
+        let (header, controls) = self.top_line(state, name, usize::from(area.width), theme);
+        // A blank line above the header keeps it off the terminal's edge.
+        self.header_spots = controls
+            .into_iter()
+            .map(|((from, to), control)| {
+                (
+                    area.y + 1,
+                    (area.x + from as u16, area.x + to as u16),
+                    control,
+                )
+            })
+            .collect();
+        header
     }
 }
 
@@ -220,15 +279,11 @@ impl ChatView {
         // header, unless the chat would be left too narrow: then it lies
         // over the feed's right side instead.
         let full = usize::from(area.width);
-        let side = self.pane_open || self.file.is_some();
-        let pane_width = match &self.file {
+        let side = self.pane_open || self.tool.is_some();
+        let pane_width = match &self.tool {
             None => (full / 3).clamp(PANE_MIN, PANE_MAX).min(full),
-            // A file is for reading: half the terminal, or all of the feed
-            // when the chat would be left too narrow.
-            Some(_) if full.saturating_sub(FILE_MIN.max(full / 2)) >= CHAT_MIN => {
-                FILE_MIN.max(full / 2)
-            }
-            Some(_) => full,
+            // A tool is for reading: half the terminal.
+            Some(_) => TOOL_MIN.max(full / 2),
         };
         let beside = side && full.saturating_sub(pane_width) >= CHAT_MIN;
         let width = if beside { full - pane_width } else { full };
@@ -258,8 +313,8 @@ impl ChatView {
             folded: &self.pane_folds,
         }
         .items();
-        let file_keys = self.file_has_keys();
-        let pane_keys = self.file.is_none() && self.pane_open && self.pane_keys;
+        let tool_keys = self.tool_has_keys();
+        let pane_keys = self.tool.is_none() && self.pane_open && self.pane_keys;
         if pane_keys {
             self.pane_focus = self.pane_at(&items).map(|at| items[at].clone());
         }
@@ -271,18 +326,7 @@ impl ChatView {
             .clone()
             .filter(|hovered| items.contains(hovered))
             .or(self.pane_focus.clone().filter(|_| pane_keys));
-        let (header, controls) = self.top_line(state, &name, full, theme);
-        // A blank line above the header keeps it off the terminal's edge.
-        self.header_spots = controls
-            .into_iter()
-            .map(|((from, to), control)| {
-                (
-                    area.y + 1,
-                    (area.x + from as u16, area.x + to as u16),
-                    control,
-                )
-            })
-            .collect();
+        let header = self.header(state, area, theme);
         let mut top: Vec<Line<'static>> = vec![Line::default(), header];
         if let Some(family) = family {
             let mut line = family_line(family, width, theme);
@@ -488,7 +532,7 @@ impl ChatView {
                 editor,
                 &invite,
                 &summary,
-                !pane_keys && !file_keys,
+                !pane_keys && !tool_keys,
                 width,
                 theme,
             );
@@ -500,9 +544,7 @@ impl ChatView {
             boxed_at = Some((at, boxed));
         };
         let legend = || {
-            if let Some(open) = self.file.as_ref().filter(|open| open.keys) {
-                Hint::Keys(keys(&open.hints()))
-            } else if pane_keys {
+            if pane_keys {
                 let stoppable = matches!(
                     &self.pane_focus,
                     Some(pane::PaneItem::Job(job)) if pane::stop_key(job).is_some()
@@ -610,6 +652,9 @@ impl ChatView {
                     None => legend(),
                 };
             }
+        }
+        if tool_keys {
+            hint = Hint::Keys(self.tool_hints());
         }
         // Ctrl+S: its legend, at once; a picker: its keys.
         if let Some(picker) = &self.picker {
@@ -864,7 +909,6 @@ impl ChatView {
             _ => None,
         };
         self.pane_spots.clear();
-        self.file_spots.clear();
         self.pane_rect = None;
         self.mode_spot = None;
         self.composer_spot = None;
@@ -961,15 +1005,21 @@ impl ChatView {
                 paint.render_widget(ratatui::widgets::Clear, cleared);
             }
             self.pane_rect = Some(rect);
-            if self.file.is_some() {
-                self.draw_file(paint, rect, theme);
+            if self.tool.is_some() {
+                let place = Place {
+                    area: rect,
+                    full: false,
+                    sizes: true,
+                    keys: tool_keys,
+                };
+                self.draw_tool(paint, place, theme);
             } else {
                 let contents = (&overview, changes.as_ref());
                 self.draw_side_pane(paint, rect, contents, lit.as_ref(), now_ms, theme);
+                let body = self.pane_body.unwrap_or_default();
+                let cells = ScreenCells::capture(paint.buffer_mut(), body, Vec::new());
+                self.keep_screen(paint, cells, theme);
             }
-            let body = self.pane_body.unwrap_or_default();
-            let cells = ScreenCells::capture(paint.buffer_mut(), body, Vec::new());
-            self.keep_screen(paint, cells, theme);
         }
         // A pane that closed takes its selection with it.
         if !side && matches!(self.selection, Some(Selection::Screen(_))) {
@@ -1037,7 +1087,7 @@ impl ChatView {
         }
         // While the pane has the keys, the composer shows no cursor.
         if let Some((row, col)) =
-            cursor.filter(|_| !pane_keys && !file_keys && self.picker.is_none())
+            cursor.filter(|_| !pane_keys && !tool_keys && self.picker.is_none())
         {
             let y = area.y as usize + bottom_start + row;
             let x = area.x as usize + col.min(width.saturating_sub(1));
@@ -1071,90 +1121,6 @@ impl ChatView {
             .extend(ui_view::settle_fold(state, &mut self.fold));
         self.rows = layout::Rows::new(ui_view::feed_with(state, &self.fold, &mut self.feed_cache));
         self.rows_read = Some((state.revision(), self.fold.clone()));
-    }
-
-    /// The file beside the chat: the pane's rule, the file's name and path,
-    /// then its body, each line where its scroll has it.
-    fn draw_file(&mut self, paint: &mut Paint<'_>, rect: Rect, theme: Theme) {
-        // The rule and a blank column, then the margin at the right.
-        const LEFT: u16 = 3;
-        const RIGHT: u16 = 2;
-        // The name, the path and the blank under them.
-        const HEAD: u16 = 3;
-        const CLOSE: &str = "[x]";
-        let Some(file) = &mut self.file else {
-            return;
-        };
-        let rule_ink = if file.keys {
-            theme.muted()
-        } else {
-            theme.hairline()
-        };
-        let rule: Vec<Line<'static>> = (0..rect.height)
-            .map(|_| Line::from(Span::styled("│", rule_ink)))
-            .collect();
-        paint.render_widget(
-            Paragraph::new(rule),
-            Rect {
-                width: 1.min(rect.width),
-                ..rect
-            },
-        );
-        let x = rect.x + LEFT;
-        let inner = rect.width.saturating_sub(LEFT + RIGHT);
-        let width = usize::from(inner);
-        let close_at = width.saturating_sub(text::str_width(CLOSE));
-        let [mut name, _] = file.heading(close_at.saturating_sub(1), theme);
-        let [_, path] = file.heading(width, theme);
-        pad_to(&mut name, close_at);
-        push(&mut name, CLOSE, theme.muted(), width);
-        self.file_spots
-            .push((rect.y, (x + close_at as u16, x + inner), None));
-        paint.render_widget(
-            Paragraph::new(vec![name, path]),
-            Rect {
-                x,
-                width: inner,
-                height: 2.min(rect.height),
-                ..rect
-            },
-        );
-        let height = rect.height.saturating_sub(HEAD);
-        let (body, top) = file.body(width, usize::from(height), theme);
-        let y = rect.y + HEAD;
-        let shown: Vec<Line<'static>> = body
-            .lines
-            .iter()
-            .skip(top)
-            .take(usize::from(height))
-            .cloned()
-            .collect();
-        for (line, (from, to), link) in &body.links {
-            if (top..top + usize::from(height)).contains(line) {
-                self.file_spots.push((
-                    y + (line - top) as u16,
-                    (x + *from as u16, x + *to as u16),
-                    Some(link.clone()),
-                ));
-            }
-        }
-        paint.render_widget(
-            Paragraph::new(shown),
-            Rect {
-                x,
-                y,
-                width: inner,
-                height,
-            },
-        );
-        // A drag selects the file's words without its line numbers.
-        let gutter = (body.gutter as u16).min(inner);
-        self.pane_body = Some(Rect {
-            x: x + gutter,
-            y,
-            width: inner - gutter,
-            height,
-        });
     }
 
     /// The pane beside the chat: a hairline rule down its left edge, then
@@ -1415,11 +1381,17 @@ impl ChatView {
         if !self.local && !host.is_empty() {
             place = format!("{place} · {host}");
         }
+        let mut spots = Vec::new();
         if !place.is_empty() && text::line_width(&line) + 6 < room {
             line.spans.push(bar());
-            push(&mut line, place, theme.faint(), room);
+            let from = text::line_width(&line);
+            let ink = match self.hover {
+                Some(HeaderControl::Files) => theme.muted(),
+                _ => theme.faint(),
+            };
+            push(&mut line, place, ink, room);
+            spots.push(((from, text::line_width(&line)), HeaderControl::Files));
         }
-        let mut spots = Vec::new();
         if text::line_width(&line) + 2 <= right_at {
             text::pad_to(&mut line, right_at);
             let mut at = right_at;

@@ -1299,43 +1299,38 @@ fn home_offers_to_finish_setting_up_and_takes_the_settings_key() {
     assert!(drawn.contains("enter finish   x dismiss"), "{drawn}");
 }
 
+/// With no folder chosen on its device, a new agent starts where one last
+/// did there, and in a workspace of its own only inside a repository.
 #[test]
-fn the_picker_offers_the_hosts_folders_in_its_order() {
-    let mut setup = crate::setup::Setup::defaults("/src/here", b"desk");
-    // As the host's entry lists them: repositories, then recent folders.
+fn a_new_agent_starts_where_one_last_did() {
+    use crate::setup::{Item, OfferedFolder, Setup};
+    let mut setup = Setup::defaults("/src/here", b"desk");
     let offered = [
         ("/src/app", true, None),
         ("/src/lib", true, Some(2)),
-        ("/src/recent", false, Some(1)),
+        ("/notes", false, Some(1)),
     ]
-    .map(|(path, pinned, last_used_ms)| crate::setup::OfferedFolder {
+    .map(|(path, repository, last_used_ms)| OfferedFolder {
         path: path.to_owned(),
-        pinned,
         last_used_ms,
+        repository,
     });
-    let paths = |setup: &crate::setup::Setup| -> Vec<String> {
-        let choices = setup.folder_choices();
-        choices.into_iter().map(|(path, _)| path).collect()
-    };
-    assert!(!setup.holds_folders(b"desk", &offered));
     setup.take_folders(b"desk", &offered);
     assert!(setup.holds_folders(b"desk", &offered));
-    assert_eq!(
-        paths(&setup),
-        ["/src/here", "/src/app", "/src/lib", "/src/recent"],
-        "the folder the client started in, then the host's folders"
-    );
-    // A folder the host lists keeps its place among the others.
-    setup.pick(crate::setup::Item::Folder, "/src/lib");
-    assert_eq!(paths(&setup), ["/src/app", "/src/lib", "/src/recent"]);
-    // On another host the folder is the one last used there, a repository
-    // or not, and the first it offers when none was.
-    setup.pick(crate::setup::Item::Host, "6c6170746f70");
+    assert_eq!(setup.folder, "/src/here", "where the client started");
+    assert!(setup.offers(Item::Worktree), "not known to be outside one");
+
+    setup.pick(Item::Host, "6c6170746f70");
     assert!(!setup.holds_folders(b"laptop", &offered));
     setup.take_folders(b"laptop", &offered);
     assert_eq!(setup.folder, "/src/lib");
+    setup.pick(Item::Worktree, "");
+    assert!(setup.worktree);
+    setup.pick(Item::Folder, "/notes");
+    assert!(!setup.offers(Item::Worktree));
+
     setup.folder.clear();
-    let unused = offered.map(|folder| crate::setup::OfferedFolder {
+    let unused = offered.map(|folder| OfferedFolder {
         last_used_ms: None,
         ..folder
     });
@@ -1343,40 +1338,109 @@ fn the_picker_offers_the_hosts_folders_in_its_order() {
     assert_eq!(setup.folder, "/src/app");
 }
 
-/// Ctrl+X in the folder list takes the one under the pointer off it: a
-/// recent folder is removed, a repository let go, and the folder the client
-/// started in, which the host does not offer, is neither.
-#[test]
-fn ctrl_x_takes_a_folder_off_the_list() {
+mod folder_panel {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ui_view::{FolderChoice, FolderChoices};
 
-    use crate::setup::{Item, Pick, Picker, Setup};
-    let mut setup = Setup::defaults("/src/here", b"desk");
-    setup.take_folders(
-        b"desk",
-        &[("/src/app", true), ("/src/recent", false)].map(|(path, pinned)| {
-            crate::setup::OfferedFolder {
-                path: path.to_owned(),
-                pinned,
-                last_used_ms: None,
-            }
-        }),
-    );
-    let choices = setup.choices(Item::Folder, &ui_state::FleetState::default());
-    let mut picker = Picker::new(Item::Folder, "Folder", choices, true);
-    let ctrl_x = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL);
-    let hinted = |picker: &Picker| picker.hints().contains(&("ctrl+x", "remove"));
-    assert!(!hinted(&picker));
-    assert_eq!(picker.key(ctrl_x), Pick::None);
-    for (folder, pinned) in [("/src/app", true), ("/src/recent", false)] {
-        picker.key(KeyCode::Down.into());
-        assert!(hinted(&picker));
+    use crate::setup::{FolderPick, FolderPicker};
+    use crate::vocabulary::{typed_folders, used_folders};
+
+    fn panel(choices: FolderChoices) -> FolderPicker {
+        let mut panel = FolderPicker::new("studio".into());
+        panel.take(choices);
+        panel
+    }
+
+    fn taken(pick: FolderPick) -> FolderChoice {
+        match pick {
+            FolderPick::Take(folder) => folder,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Enter takes a folder used before; Ctrl+X takes it off the list, a
+    /// repository the device keeps or one it remembers.
+    #[test]
+    fn a_folder_used_before_is_one_press() {
+        let mut panel = panel(used_folders());
+        let folder = taken(panel.key(KeyCode::Enter.into()));
+        assert_eq!(folder.path, "/home/ana/src/amux");
+        assert!(folder.in_repository);
+
+        let ctrl_x = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL);
+        for (folder, pinned) in [
+            ("/home/ana/src/amux", true),
+            ("/home/ana/src/infra", true),
+            ("/home/ana/work/acme/website", false),
+            ("/home/ana/notes", false),
+        ] {
+            assert!(panel.hints().contains(&("ctrl+x", "remove")));
+            assert_eq!(
+                panel.key(ctrl_x),
+                FolderPick::Remove {
+                    folder: folder.into(),
+                    pinned
+                }
+            );
+            panel.key(KeyCode::Down.into());
+        }
+        // The last row walks from home.
+        assert_eq!(panel.key(ctrl_x), FolderPick::None);
+        assert_eq!(panel.key(KeyCode::Enter.into()), FolderPick::None);
+        assert_eq!(panel.asks(), ("", Some("~")));
+    }
+
+    /// Typing a path: Enter opens a plain folder by going on with the path,
+    /// Tab completes any, and the folder typed can be used as it stands.
+    #[test]
+    fn a_path_is_completed_as_it_is_typed() {
+        let mut panel = panel(used_folders());
+        for c in "~/src/".chars() {
+            panel.key(KeyCode::Char(c).into());
+        }
+        assert_eq!(panel.asks(), ("~/src/", None));
+        panel.take(typed_folders());
+        panel.key(KeyCode::Down.into());
+        assert_eq!(panel.key(KeyCode::Enter.into()), FolderPick::None);
+        assert_eq!(panel.asks(), ("~/src/experiments/", None));
+
+        // An answer to words typed over is not taken.
+        panel.take(typed_folders());
+        for _ in 0.."experiments/".len() {
+            panel.key(KeyCode::Backspace.into());
+        }
+        panel.take(typed_folders());
+        panel.key(KeyCode::Tab.into());
+        assert_eq!(panel.asks(), ("~/src/amux/", None));
+        for _ in 0.."amux/".len() {
+            panel.key(KeyCode::Backspace.into());
+        }
+        panel.take(typed_folders());
+        for _ in 0..8 {
+            panel.key(KeyCode::Down.into());
+        }
+        let folder = taken(panel.key(KeyCode::Enter.into()));
+        assert_eq!(folder.path, "/home/ana/src");
+        assert!(!folder.in_repository);
+    }
+
+    /// Folders arriving leave the pointer at the top until it is moved, and
+    /// then on the folder it is on.
+    #[test]
+    fn the_pointer_stays_on_its_folder() {
+        let mut panel = panel(FolderChoices::default());
+        panel.take(used_folders());
         assert_eq!(
-            picker.key(ctrl_x),
-            Pick::Remove {
-                folder: folder.to_owned(),
-                pinned
-            }
+            taken(panel.key(KeyCode::Enter.into())).path,
+            "/home/ana/src/amux"
+        );
+        panel.key(KeyCode::Down.into());
+        let mut fewer = used_folders();
+        fewer.folders.remove(0);
+        panel.take(fewer);
+        assert_eq!(
+            taken(panel.key(KeyCode::Enter.into())).path,
+            "/home/ana/src/infra"
         );
     }
 }

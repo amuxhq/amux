@@ -1114,23 +1114,21 @@ impl Store {
 }
 ";
 
-/// A desk running the reviews experiment with `worker` in its repository
-/// `site`, and a laptop linked to it, without the experiment, whose
-/// terminal client has the worker's chat open.
-async fn review_from_the_laptop() -> (Net, tui::App, std::path::PathBuf) {
-    review_from_the_laptop_with(true).await
+/// [`STORE`] with enough after it that a change near its top leaves lines
+/// hidden.
+fn store() -> String {
+    let notes: String = (11..=60).map(|line| format!("// note {line}\n")).collect();
+    format!("{STORE}{notes}")
 }
 
-/// [`review_from_the_laptop`], with the desk running the reviews
-/// experiment only when `reviews`.
-async fn review_from_the_laptop_with(reviews: bool) -> (Net, tui::App, std::path::PathBuf) {
-    use std::sync::Arc;
-
+/// A desk with `worker` in its repository `site`, and a laptop linked to it
+/// whose terminal client has the worker's chat open.
+async fn worker_from_the_laptop() -> (Net, tui::App, std::path::PathBuf) {
     let topology = Topology::new()
         .host_decl(net_harness::HostDecl {
             name: "desk".to_owned(),
             repositories: vec!["site".to_owned()],
-            files: [("site/src/store.rs".to_owned(), STORE.to_owned())].into(),
+            files: [("site/src/store.rs".to_owned(), store())].into(),
             ..net_harness::HostDecl::default()
         })
         .host("laptop")
@@ -1147,16 +1145,7 @@ async fn review_from_the_laptop_with(reviews: bool) -> (Net, tui::App, std::path
                 ])
                 .prompt("go")
         });
-    let options = net_harness::NetOptions {
-        launch: Some(Arc::new(move |host: &str, launch: &mut node::Launch| {
-            if host == "desk" && reviews {
-                launch.experiments =
-                    settings::experiments::Enabled::of(&[&settings::experiments::REVIEWS]);
-            }
-        })),
-        ..net_harness::NetOptions::default()
-    };
-    let net = Net::start_with(topology, options).await.unwrap();
+    let net = Net::start(topology).await.unwrap();
     net.settle("worker").await.unwrap();
     let site = net
         .host("desk")
@@ -1167,7 +1156,7 @@ async fn review_from_the_laptop_with(reviews: bool) -> (Net, tui::App, std::path
     // The agent's change: the open no longer unwraps.
     std::fs::write(
         site.join("src/store.rs"),
-        STORE.replace(
+        store().replace(
             "File::open(path).unwrap();",
             "File::open(path).expect(\"the store opens\");",
         ),
@@ -1219,7 +1208,7 @@ fn review_page(app: &tui::App) -> Option<&tui::chat::review::Page> {
     chat.view
         .review_page
         .as_ref()
-        .filter(|_| chat.view.review_page_open)
+        .filter(|_| chat.view.tool() == Some(tui::chat::tool::Tool::Review))
 }
 
 /// The sent round open over the chat.
@@ -1260,17 +1249,23 @@ fn row_key(app: &tui::App) -> String {
 }
 
 fn drafts(app: &tui::App) -> Vec<String> {
-    review_page(app)
-        .and_then(|page| page.fetched().summary.clone())
-        .map(|summary| {
-            summary
-                .comments
-                .iter()
-                .filter(|comment| comment.round.is_none())
-                .map(|comment| comment.text.clone())
-                .collect()
+    use ui_view::{ReviewCommentState, ReviewRowOf};
+    let Some(page) = review_page(app) else {
+        return Vec::new();
+    };
+    (page.page().rows.iter())
+        .filter_map(|row| match &row.of {
+            ReviewRowOf::Comment(comment) if comment.state == ReviewCommentState::Draft => {
+                Some(comment.text.clone())
+            }
+            _ => None,
         })
-        .unwrap_or_default()
+        .collect()
+}
+
+/// The snapshot the review page shows.
+fn snapshot(app: &tui::App) -> Option<String> {
+    Some(review_page(app)?.page().header.as_ref()?.snapshot.clone())
 }
 
 /// docs/guide/use/terminal.md, "Reviewing changes": a person on the laptop
@@ -1285,7 +1280,7 @@ fn drafts(app: &tui::App) -> Vec<String> {
 async fn a_person_on_the_laptop_reviews_the_desks_agent() {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    let (net, mut app, _site) = review_from_the_laptop().await;
+    let (net, mut app, _site) = worker_from_the_laptop().await;
     // The leader, then `r`.
     app.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
     press(&mut app, KeyCode::Char('r'));
@@ -1305,28 +1300,26 @@ async fn a_person_on_the_laptop_reviews_the_desks_agent() {
         screen.contains("File::open(path).expect(\"the store opens\");"),
         "{screen}"
     );
-    assert!(screen.contains("1 file · +1 −1"), "{screen}");
+    assert!(screen.contains("0 of 1 read"), "{screen}");
 
-    // More lines below the change, read from the snapshot.
-    for _ in 0..20 {
-        if row_key(&app).starts_with("g/src/store.rs/") && row_key(&app) != "g/src/store.rs/0" {
+    // Hidden lines below the change, read from the snapshot.
+    let hidden = |app: &tui::App| {
+        let page = review_page(app).expect("the page is open");
+        page.page().rows.iter().find_map(|row| match &row.of {
+            ui_view::ReviewRowOf::Break(gap) => Some(gap.hidden),
+            _ => None,
+        })
+    };
+    let before = hidden(&app).expect("lines are hidden below the change");
+    for _ in 0..40 {
+        if row_key(&app).starts_with("b/") {
             break;
         }
         press(&mut app, KeyCode::Char('j'));
     }
-    let gap = row_key(&app);
-    assert!(
-        gap.starts_with("g/"),
-        "the cursor reached the gap below: {gap}"
-    );
-    press(&mut app, KeyCode::Char('e'));
-    until(&mut app, "the lines below the change", |app, _| {
-        review_page(app).is_some_and(|page| {
-            page.page()
-                .rows
-                .iter()
-                .any(|row| row.key.starts_with("l/src/store.rs/") && row.key.ends_with("/10"))
-        })
+    press(&mut app, KeyCode::Enter);
+    until(&mut app, "twenty lines more", |app, screen| {
+        hidden(app) == Some(before - 20) && screen.contains("// note 20")
     })
     .await;
 
@@ -1347,8 +1340,8 @@ async fn a_person_on_the_laptop_reviews_the_desks_agent() {
         drafts(app) == ["say why the store must open"] && !screen.contains("saving…")
     })
     .await;
-    assert!(screen.contains("│ Draft"), "{screen}");
-    assert!(screen.contains("│ say why the store must open"), "{screen}");
+    assert!(screen.contains("▎ Draft"), "{screen}");
+    assert!(screen.contains("▎ say why the store must open"), "{screen}");
 
     // Back in the chat, the chip comes from the laptop's copy of the row.
     press(&mut app, KeyCode::Char('q'));
@@ -1413,9 +1406,9 @@ async fn a_person_on_the_laptop_reviews_the_desks_agent() {
         })
     })
     .await;
-    assert!(screen.contains("review · round 1 at"), "{screen}");
+    assert!(screen.contains("Review, round 1"), "{screen}");
     assert!(screen.contains("src/store.rs"), "{screen}");
-    assert!(screen.contains("│ say why the store must open"), "{screen}");
+    assert!(screen.contains("▎ say why the store must open"), "{screen}");
     assert!(
         !screen.contains("delete"),
         "a round is read only:\n{screen}"
@@ -1438,22 +1431,13 @@ async fn a_person_on_the_laptop_reviews_the_desks_agent() {
         review_page(app).is_some()
     })
     .await;
-    let before = review_page(&app)
-        .and_then(|page| page.fetched().summary.clone())
-        .map(|summary| summary.id.clone())
-        .expect("a review");
     press(&mut app, KeyCode::Char('S'));
     press(&mut app, KeyCode::Enter);
     let screen = until(&mut app, "a first look after starting over", |app, _| {
-        review_page(app)
-            .and_then(|page| page.fetched().summary.clone())
-            .is_some_and(|summary| {
-                !summary.id.is_empty()
-                    && summary.id != before
-                    && summary.comments.is_empty()
-                    && summary.rounds.is_empty()
-                    && !summary.files.is_empty()
-            })
+        let header = review_page(app).and_then(|page| page.page().header.as_ref());
+        header.is_some_and(|header| {
+            (header.rounds, header.sent, header.drafts) == (0, 0, 0) && header.files > 0
+        })
     })
     .await;
     assert!(!screen.contains("Draft"), "{screen}");
@@ -1480,29 +1464,84 @@ async fn a_person_on_the_laptop_reviews_the_desks_agent() {
         .unwrap();
 }
 
-/// An agent whose computer runs no reviews: the review page opens and says
-/// so, with nothing of a review to draw, and asking again keeps it open.
+/// docs/guide/use/files.md: a person on the laptop looks through the files
+/// of an agent on the desk, carried there like any host service: finds one
+/// by name and one by what it says, reads what the agent changed in it, and
+/// puts lines of it in the message; and marks the change read in Review.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_desk_without_reviews_has_the_page_say_so() {
+async fn a_person_on_the_laptop_looks_through_the_desks_files() {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    let (net, mut app, _site) = review_from_the_laptop_with(false).await;
-    let open_review = |app: &mut tui::App| {
-        app.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
-        press(app, KeyCode::Char('r'));
-    };
-    open_review(&mut app);
-    let offered_none = |app: &tui::App, screen: &str| {
-        review_page(app).is_some_and(|page| page.page().rows.is_empty())
-            && screen.contains("Reviews aren't offered on this agent's device")
-    };
-    let screen = until(&mut app, "the page saying reviews are off", offered_none).await;
-    assert!(!screen.contains("src/store.rs"), "{screen}");
+    let (net, mut app, _site) = worker_from_the_laptop().await;
+    let leader = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL);
+    app.key(leader);
+    press(&mut app, KeyCode::Char('f'));
+    until(&mut app, "the folder's tree", |_, screen| {
+        screen.contains("Files") && screen.contains("▸ src/")
+    })
+    .await;
 
+    // By name, then into it: the agent's changed line marked.
+    press(&mut app, KeyCode::Char('/'));
+    for c in "store".chars() {
+        press(&mut app, KeyCode::Char(c));
+    }
+    until(&mut app, "the file by its name", |_, screen| {
+        screen.contains("store.rs  src") && screen.contains("+1 −1")
+    })
+    .await;
+    press(&mut app, KeyCode::Enter);
+    let screen = until(&mut app, "the file", |_, screen| {
+        screen.contains("File::open(path).expect(\"the") && screen.contains("7▎")
+    })
+    .await;
+    assert!(screen.contains("src/store.rs"), "{screen}");
+
+    // By what it says.
+    press(&mut app, KeyCode::Char('/'));
+    for c in "note 33".chars() {
+        press(&mut app, KeyCode::Char(c));
+    }
+    until(&mut app, "the line it is on", |_, screen| {
+        screen.contains("store.rs:33") && screen.contains("// note 33")
+    })
+    .await;
+    press(&mut app, KeyCode::Enter);
+    until(&mut app, "the file at that line", |_, screen| {
+        screen.contains("33  // note 33") && screen.contains("34  // note 34")
+    })
+    .await;
+
+    // Two lines of it into the message.
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Char('j'));
+    press(&mut app, KeyCode::Char('a'));
+    until(&mut app, "the lines in the message", |_, screen| {
+        screen.contains("› src/store.rs:33-34")
+    })
+    .await;
+
+    // The change, read.
+    app.key(leader);
+    press(&mut app, KeyCode::Char('r'));
+    until(&mut app, "the review", |_, screen| {
+        screen.contains("0 of 1 read")
+    })
+    .await;
+    press(&mut app, KeyCode::Char('x'));
+    until(&mut app, "the mark", |_, screen| {
+        screen.contains("1 of 1 read")
+    })
+    .await;
+    // It is the desk's: the page opened again has it.
     press(&mut app, KeyCode::Char('q'));
-    assert!(review_page(&app).is_none(), "q goes back to the chat");
-    open_review(&mut app);
-    until(&mut app, "the page again", offered_none).await;
+    app.key(leader);
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::Char('r'));
+    until(&mut app, "the mark kept", |_, screen| {
+        screen.contains("1 of 1 read")
+    })
+    .await;
 
     drop(app);
     tokio::time::timeout(Duration::from_secs(60), net.shutdown())
@@ -1518,7 +1557,7 @@ async fn a_desk_without_reviews_has_the_page_say_so() {
 async fn the_open_review_follows_the_agents_row() {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    let (net, mut app, site) = review_from_the_laptop().await;
+    let (net, mut app, site) = worker_from_the_laptop().await;
     app.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
     press(&mut app, KeyCode::Char('r'));
     until(&mut app, "the review's files", |app, _| {
@@ -1526,11 +1565,7 @@ async fn the_open_review_follows_the_agents_row() {
             .is_some_and(|page| page.to_fetch().is_empty() && page.page().header.is_some())
     })
     .await;
-    let first = review_page(&app)
-        .and_then(|page| page.fetched().summary.clone())
-        .unwrap()
-        .snapshot
-        .clone();
+    let first = snapshot(&app);
 
     // The agent changes more and ends a turn: its row says the tree moved.
     std::fs::write(site.join("src/new.rs"), "pub fn new() {}\n").unwrap();
@@ -1550,20 +1585,11 @@ async fn the_open_review_follows_the_agents_row() {
         !screen.contains("src/new.rs"),
         "nothing changes under the reader:\n{screen}"
     );
-    assert_eq!(
-        review_page(&app)
-            .and_then(|page| page.fetched().summary.clone())
-            .unwrap()
-            .snapshot,
-        first
-    );
+    assert_eq!(snapshot(&app), first);
 
     press(&mut app, KeyCode::Char('r'));
     let screen = until(&mut app, "the refreshed page", |app, screen| {
-        screen.contains("src/new.rs")
-            && review_page(app)
-                .and_then(|page| page.fetched().summary.clone())
-                .is_some_and(|summary| summary.snapshot != first)
+        screen.contains("src/new.rs") && snapshot(app) != first
     })
     .await;
     assert!(!screen.contains("changed code since"), "{screen}");

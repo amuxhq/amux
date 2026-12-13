@@ -209,7 +209,7 @@ pub(crate) fn highlight(line: &mut Line<'static>, from: usize, to: usize, style:
 }
 
 /// Columns between tab stops in an agent's code.
-const TAB_STOP: usize = 4;
+pub(crate) const TAB_STOP: usize = 4;
 
 /// `text` with each tab widened to spaces up to the next tab stop: a
 /// terminal cell cannot hold a tab, and drawn as nothing it glues the words

@@ -77,7 +77,7 @@ letter to change one:
 | `a` | The agent: Claude, Codex, or another agent set up on that device, such as OpenCode |
 | `m`, `e` | The model and the reasoning effort |
 | `p` | The permission and the mode, such as plan, in one list with a section for each the agent has |
-| `d` | The folder. Your repositories come first, then folders your agents used lately, or type a path. `ctrl+x` takes a folder off the list until an agent next starts there. |
+| `d` | The folder. Your repositories come first, then folders your agents used lately. Type to narrow them, type a path (`~/…` or `/…`), or pick **Browse** to look through the device's folders. `ctrl+x` takes a folder off the list until an agent next starts there. |
 | `h` | The device, to start the agent on another of your devices |
 | `w` | A new worktree of the folder's repository, so the agent works without touching your checkout |
 | `n` | The name, which is optional. Leave it and the agent goes by the title the agent gives the conversation. |
@@ -162,9 +162,8 @@ stay in the diff's own green and red, so they still read as changes.
 
 When the agent names a file, such as `src/main.rs:12`, it has a dotted
 underline: click it to read the file beside the chat, on the line the agent
-named. It works for an agent on another of your devices too. Press `r` to read
-the file again after the agent changes it, `m` to switch a markdown file
-between the page and its source, and Esc to close it.
+named. It works for an agent on another of your devices too. To look through
+all of them, see [Looking through files](#looking-through-files).
 
 Attachments in the chat are underlined: click one to open it. Pictures,
 PDFs and plain text open in their usual app, and anything else is shown in its
@@ -241,6 +240,7 @@ and pause, and the keys it offers appear above the key line.
 | Ctrl+A, then `s` | Back to home |
 | Ctrl+A, then `n` | A new agent in the same folder, on the same device |
 | Ctrl+A, then `r` | Review the agent's changes |
+| Ctrl+A, then `f` | Look through the files where the agent works |
 | Ctrl+A, then `x` | Settle the agent and go home, asking first if that would cut work short or end a conversation that can't be resumed |
 | Ctrl+A, then `d` | Leave for the shell |
 | Ctrl+A, then `?` | Every key |
@@ -273,10 +273,10 @@ one at a time and end on a review of your answers.
 ## Reviewing changes
 
 Press Ctrl+A then `r`, or click `[Diff]` in the header, to open the review; a
-file in the overview opens it at that file. Reviews need the reviews
-experiment on the agent's device; [Reviewing changes](reviews.md) explains
-how to switch it on, and how comments, rounds and **Since your last review**
-work.
+file in the overview opens it at that file. It opens beside the chat; `f`
+gives it the whole width, with the list of files at its side. [Reviewing
+changes](reviews.md) explains how comments, rounds and **Since your last
+review** work.
 
 The review holds still while you read: if the agent changes code meanwhile,
 the page says so and `r` refreshes it.
@@ -286,16 +286,24 @@ the page says so and `r` refreshes it.
 | `j` `k` | Next or previous line |
 | `J` `K` | Next or previous change |
 | `]` `[` | Next or previous file |
+| `h` | The list of files and the functions changed in them, and back |
+| `/` | Search the change: file names, functions and changed lines |
+| `x` | Mark the file read and go to the next, or unread |
 | `c` or Enter | Comment on the line; `c` on a file's heading comments on the whole file |
 | `v`, or Shift+↓ ↑ | Select several lines, then `c` to comment on all of them |
 | Enter on a draft | Change its words; empty them to delete it |
 | `d` | Delete the comment under the cursor |
 | Enter on a file's heading | Fold or open the file |
-| Enter or `e` on hidden lines | Show more lines above or below |
-| Tab | Switch between All changes and Since your last review |
+| Enter on hidden lines | Show the whole function, or all of them, or the next twenty, as the line says |
+| `+` on hidden lines | Show a few lines at both ends |
+| `-` | Show only the file's changes again |
+| `o` | Open the whole file, at this line; Esc comes back |
+| `s` | Switch between All changes and Since your last review |
 | `r` | Refresh to the code as it is now |
 | `D` | Discard your draft comments, asking first |
 | `S` | Start the review over, asking first |
+| `w` | Write the message your comments go with |
+| `f` | The whole width, or beside the chat |
 | `q` | Back to the chat |
 
 While you have drafts, the message box shows `[review · 3 comments ✕]`:
@@ -311,6 +319,27 @@ folds it, and `q` goes back to the chat.
 
 The header counts what the review shows: everything since the agent's branch left its base, such as `main`, committed or
 not. The count is of the agent's whole folder, so agents sharing one checkout count the same changes: it updates when any of them finishes a turn.
+
+## Looking through files
+
+Press Ctrl+A then `f` to look through the files where the agent works, on
+whichever device that is. Folders open in place, and the files the agent
+changed say how much. It opens beside the chat; `f` gives it the whole width.
+[Looking through files](files.md) covers searching and what you can do from a
+file.
+
+| Key | What it does |
+|---|---|
+| `j` `k` | Move through the folders, or down a file |
+| Enter | Open the file or folder; `h` folds it, and from a file goes back to the list |
+| `/` | Find a file by a few letters of its name, or text in any file |
+| `v`, or Shift+↓ ↑ | Select lines of the file |
+| `a` | Add the file, or the lines you selected, to your message |
+| `d` | See what the agent changed in it, in the review |
+| `m` | Switch a markdown file between the page and its source |
+| `o` | Open a picture |
+| `r` | Refresh, to see files as they are now |
+| Esc, `q` | Back a step; close |
 
 ## Settings
 

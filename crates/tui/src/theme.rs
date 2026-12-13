@@ -598,11 +598,6 @@ impl Theme {
         Style::default().fg(self.color(self.tokens.attention))
     }
 
-    /// The bar marking the focused feed block.
-    pub(crate) fn focus_bar(self) -> Style {
-        Style::default().fg(self.color(self.tokens.focus))
-    }
-
     /// Added diff content and its tint.
     pub(crate) fn diff_added(self) -> Style {
         Style::default()
@@ -1222,7 +1217,6 @@ mod tests {
         assert_eq!(theme.classify(theme.error()), 'x');
         assert_eq!(theme.classify(theme.user_surface()), 'U');
         assert_eq!(theme.classify(attention_on_surface(theme)), 'A');
-        assert_eq!(theme.classify(theme.focus_bar()), 'F');
         assert_eq!(theme.classify(theme.diff_added()), '+');
         assert_eq!(theme.classify(theme.diff_removed()), '-');
         assert_eq!(theme.classify(theme.diff_context()), '.');

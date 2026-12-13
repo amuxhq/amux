@@ -54,7 +54,7 @@ enum Capture {
 
 /// The sizes a capture draws, and the fixed ones `s` cycles through after
 /// the terminal's own.
-const SIZES: [(u16, u16); 3] = [(80, 24), (110, 34), (60, 24)];
+const SIZES: [(u16, u16); 4] = [(80, 24), (110, 34), (60, 24), (150, 42)];
 
 fn main() -> anyhow_free::Result {
     let cli = Cli::parse();

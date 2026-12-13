@@ -181,15 +181,12 @@ fn a_queued_prompt_can_be_withdrawn_or_sent_now() {
 fn a_withdrawn_prompt_comes_back_without_the_review_it_carried() {
     let mut state = chat(replies(1, 3));
     let mut agent = state.agent().clone();
-    wire::experimental::REVIEW_ROW.put(
-        &mut agent.experimental,
-        &wire::experimental::ReviewRowEntry {
-            drafts: 1,
-            counter: 4,
-            moved: false,
-            review_id: b"review".to_vec(),
-        },
-    );
+    agent.review = Some(wire::AgentReview {
+        drafts: 1,
+        counter: 4,
+        moved: false,
+        review_id: b"review".to_vec(),
+    });
     state.update(Msg::Entry(agent));
     let mut view = ChatView::new(b"agent".to_vec(), 0);
     let chip = |view: &mut ChatView, state: &SessionState| {
@@ -205,12 +202,12 @@ fn a_withdrawn_prompt_comes_back_without_the_review_it_carried() {
     assert!(!chip(&mut view, &state), "the send took the chip");
 
     // The prompt waits in the queue, with the review and a note it carried.
-    let summary = wire::experimental::ReviewSummary {
+    let summary = wire::ReviewSummary {
         id: b"review".to_vec(),
         snapshot: "5".repeat(40),
         ..Default::default()
     };
-    let draft = wire::experimental::ReviewerComment {
+    let draft = wire::ReviewComment {
         id: b"d1".to_vec(),
         text: "say why".into(),
         revision: 1,

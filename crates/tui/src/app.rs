@@ -14,7 +14,8 @@ use ratatui::Frame as Paint;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use tokio::sync::mpsc;
-use ui_runtime::review::{Comparison, Followed, Review, ReviewError, RowMark, Unavailable};
+use ui_runtime::files::Files;
+use ui_runtime::review::{Comparison, Followed, Review, ReviewError, RowMark};
 use ui_runtime::{FirstMessage, Fleet, InputError, NotMade, Session, Window, inputs};
 use ui_state::{AgentKey, Composer, PhaseView};
 use ui_view::family_header;
@@ -24,6 +25,7 @@ mod desk;
 mod usage;
 pub use desk::DeskConfig;
 
+use crate::chat::files::FilesAsk;
 use crate::chat::layout::CAP;
 use crate::chat::{ChatEffect, ChatView};
 use crate::clipboard::read_clipboard;
@@ -208,7 +210,7 @@ fn sync_review_page(chat: &mut OpenChat) {
         .asks()
         .iter()
         .filter_map(|ask| {
-            let lines = wire::experimental::ReviewLineRange {
+            let lines = wire::ReviewLineRange {
                 start: ask.start,
                 end: ask.end,
             };
@@ -216,18 +218,13 @@ fn sync_review_page(chat: &mut OpenChat) {
             Some((ask.clone(), held.to_vec()))
         })
         .collect();
-    let unavailable = review.unavailable();
-    page.notice(
-        ui_view::ReviewNotice::NotOffered,
-        unavailable == Some(Unavailable::NotOffered),
-    );
     page.notice(
         ui_view::ReviewNotice::NotARepository,
-        unavailable == Some(Unavailable::NotARepository),
+        review.not_a_repository(),
     );
     page.update(crate::chat::review::Fetched {
-        all: fetched(wire::experimental::ReviewView::All),
-        since_last: fetched(wire::experimental::ReviewView::SinceLast),
+        all: fetched(wire::ReviewView::All),
+        since_last: fetched(wire::ReviewView::SinceLast),
         summary,
         context,
     });
@@ -259,7 +256,7 @@ async fn send_with_review(
             });
         }
     };
-    let drafts: Vec<wire::experimental::ReviewerComment> = summary
+    let drafts: Vec<wire::ReviewComment> = summary
         .comments
         .iter()
         .filter(|comment| comment.round.is_none())
@@ -284,6 +281,12 @@ pub enum Tone {
     Info,
     Warn,
 }
+
+/// The words folders were asked for by, and the folder walked to.
+type Asked = Option<(String, Option<String>)>;
+
+/// A file of the change, and a line of it.
+type At = (String, Option<u32>);
 
 /// What a finished task reports.
 pub enum AppEvent {
@@ -336,8 +339,8 @@ pub enum AppEvent {
     ReviewOpened {
         agent_id: Vec<u8>,
         result: Result<(), ReviewError>,
-        /// The file to open the page at.
-        at: Option<String>,
+        /// The file to open the page at, and the line of it.
+        at: Option<At>,
         first: bool,
     },
     /// What the agent's review page draws from changed.
@@ -383,11 +386,17 @@ pub enum AppEvent {
         agent_id: Vec<u8>,
         result: Result<Followed, ReviewError>,
     },
-    /// A file read off the agent's host, or why it was not.
+    /// What an open chat's look through the files draws from moved.
+    FilesMoved {
+        agent_id: Vec<u8>,
+    },
+    /// The folders offered for a new agent moved.
+    ChoicesMoved,
+    /// A file read off the agent's device, or why it was not.
     File {
         agent_id: Vec<u8>,
         link: ui_view::FileLink,
-        read: Result<ui_view::FilePage, String>,
+        read: Result<ui_view::FilePage, ui_view::FilesProblem>,
     },
     /// The files the agent has changed, for the chat's overview.
     Changes {
@@ -433,6 +442,9 @@ pub struct OpenChat {
     servers_shown: tool_servers::Shown,
     /// The agent's review, made when its page or its chip first needs it.
     review: Option<ReviewLink>,
+    /// The look through its device's files, made when they are first asked
+    /// for.
+    files: Option<Arc<Files>>,
 }
 
 /// An open chat's hold on its agent's review: the calls in flight, and the
@@ -468,6 +480,9 @@ pub struct App {
     client: Client,
     pub fleet: Arc<Fleet>,
     pub home: Home,
+    /// A new agent's folder being chosen: the look through its device's
+    /// folders, and the words and folder last asked by.
+    choosing: Option<(Arc<Files>, Asked)>,
     pub chat: Option<OpenChat>,
     /// Recently left chats kept open in LRU order (newest last).
     warm: Vec<OpenChat>,
@@ -589,6 +604,7 @@ impl App {
             client,
             fleet: Arc::new(fleet),
             home,
+            choosing: None,
             chat: None,
             warm: Vec::new(),
             config,
@@ -849,6 +865,7 @@ impl App {
                             agent,
                             servers_shown: tool_servers::Shown::default(),
                             review: None,
+                            files: None,
                         });
                     }
                     Err(error) => {
@@ -1025,6 +1042,21 @@ impl App {
                     }
                 }
             }
+            AppEvent::FilesMoved { agent_id } => {
+                if let Some(chat) = self.review_chat(&agent_id)
+                    && let Some(files) = &chat.files
+                    && let Some(pane) = &mut chat.view.files
+                {
+                    pane.moved(files.take());
+                }
+            }
+            AppEvent::ChoicesMoved => {
+                if let Some((files, _)) = &self.choosing
+                    && let Some(choices) = files.take().choices
+                {
+                    self.home.take_choices(choices);
+                }
+            }
             AppEvent::File {
                 agent_id,
                 link,
@@ -1034,9 +1066,9 @@ impl App {
                     .chat
                     .as_mut()
                     .filter(|chat| chat.view.agent_id == agent_id)
-                    && let Some(file) = &mut chat.view.file
+                    && let Some(files) = &mut chat.view.files
                 {
-                    file.read(&link, read);
+                    files.read(&link, read);
                 }
             }
             AppEvent::Changes { agent_id, changes } => {
@@ -1141,6 +1173,7 @@ impl App {
                     agent,
                     servers_shown: tool_servers::Shown::default(),
                     review: None,
+                    files: None,
                 });
                 return;
             }
@@ -1468,6 +1501,10 @@ impl App {
                 drop(state);
                 self.review(None);
             }
+            KeyCode::Char('f') => {
+                drop(state);
+                self.open_files();
+            }
             // Bare `x` only: Ctrl+X interrupts in a chat, and Ctrl held
             // through the leader must not turn an interrupt into a settle.
             KeyCode::Char('x') if !ctrl_held(&key) => {
@@ -1509,7 +1546,7 @@ impl App {
     /// `<leader> r`, or a `[diff]` clicked: the agent's review page, at the
     /// file `at` when one is named. Where the agent's host does not run
     /// reviews, the page says so.
-    fn review(&mut self, at: Option<String>) {
+    fn review(&mut self, at: Option<At>) {
         let Some(chat) = &mut self.chat else {
             return;
         };
@@ -1527,7 +1564,8 @@ impl App {
         if first {
             self.notice("opening the review…", Tone::Info);
         } else {
-            let page = chat.view.open_review_page(at.as_deref());
+            let at = at.as_ref().map(|(path, line)| (path.as_str(), *line));
+            let page = chat.view.open_review_page(at);
             page.notice(ui_view::ReviewNotice::Unreachable, false);
         }
         self.open_review(false, at, first);
@@ -1535,7 +1573,7 @@ impl App {
 
     /// Opens the agent's review at its host; `first` decides from the
     /// answer which page shows.
-    fn open_review(&mut self, refresh: bool, at: Option<String>, first: bool) {
+    fn open_review(&mut self, refresh: bool, at: Option<At>, first: bool) {
         let Some(review) = self.review_link().map(|link| link.review.clone()) else {
             return;
         };
@@ -1588,6 +1626,59 @@ impl App {
         chat.review.as_mut()
     }
 
+    /// The open chat's look through its device's files, made on first use,
+    /// with a task telling the loop each time what it draws from moves.
+    fn files(&mut self) -> Option<Arc<Files>> {
+        let events = self.events.clone();
+        let fleet = self.fleet.clone();
+        let chat = self.chat.as_mut()?;
+        Some(
+            chat.files
+                .get_or_insert_with(|| {
+                    let files = fleet.files(&chat.agent.host, Some(&chat.agent));
+                    let mut changed = files.changed();
+                    let agent_id = chat.view.agent_id.clone();
+                    // Ends when the look goes with the chat.
+                    tokio::spawn(async move {
+                        while changed.changed().await.is_ok() {
+                            let agent_id = agent_id.clone();
+                            if events.send(AppEvent::FilesMoved { agent_id }).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                    let begun = files.clone();
+                    tokio::spawn(async move { begun.begin().await });
+                    files
+                })
+                .clone(),
+        )
+    }
+
+    /// `<leader> f`, or the folder in the header clicked.
+    fn open_files(&mut self) {
+        if self.files().is_some()
+            && let Some(chat) = &mut self.chat
+        {
+            chat.view.open_files();
+        }
+    }
+
+    /// Asks what the reader wants of the files.
+    fn ask_files(&mut self, ask: FilesAsk) {
+        let Some(files) = self.files() else {
+            return;
+        };
+        match ask {
+            FilesAsk::Toggle(path) => files.toggle(&path),
+            FilesAsk::Search(words) => files.search(words.as_deref()),
+            FilesAsk::Whole(path) => files.whole(&path),
+            FilesAsk::Refresh => {
+                tokio::spawn(async move { files.refresh().await });
+            }
+        }
+    }
+
     /// The open chat, when it is `agent_id`'s.
     fn review_chat(&mut self, agent_id: &[u8]) -> Option<&mut OpenChat> {
         self.chat
@@ -1599,9 +1690,10 @@ impl App {
         &mut self,
         agent_id: &[u8],
         result: Result<(), ReviewError>,
-        at: Option<String>,
+        at: Option<At>,
         first: bool,
     ) {
+        let at = at.as_ref().map(|(path, line)| (path.as_str(), *line));
         let Some(chat) = self
             .chat
             .as_mut()
@@ -1621,7 +1713,7 @@ impl App {
             return;
         }
         if first {
-            chat.view.open_review_page(at.as_deref());
+            chat.view.open_review_page(at);
             self.notice = None;
         }
         let Some(page) = &mut chat.view.review_page else {
@@ -1648,10 +1740,10 @@ impl App {
         }
         sync_review_page(chat);
         if first
-            && let Some(path) = at.as_deref()
+            && let Some((path, line)) = at
             && let Some(page) = &mut chat.view.review_page
         {
-            page.show_file(path);
+            page.show_file(path, line);
         }
     }
 
@@ -2079,7 +2171,7 @@ impl App {
                 });
             }
             ChatEffect::Review => self.review(None),
-            ChatEffect::ReviewAt(path) => self.review(Some(path)),
+            ChatEffect::ReviewAt { path, line } => self.review(Some((path, line))),
             ChatEffect::ReviewOpen { refresh } => self.open_review(refresh, None, false),
             ChatEffect::ReviewEdit { edits, reopen } => {
                 let review = self.review_link().map(|link| link.review.clone())?;
@@ -2092,6 +2184,25 @@ impl App {
                     })
                 });
             }
+            ChatEffect::ReviewMark { path, read } => {
+                let review = self.review_link().map(|link| link.review.clone())?;
+                self.spawn(async move {
+                    let result = review.mark(&path, read).await;
+                    Some(AppEvent::ReviewEdited {
+                        agent_id,
+                        result,
+                        reopen: false,
+                    })
+                });
+            }
+            ChatEffect::OpenFiles => self.open_files(),
+            ChatEffect::Files(ask) => self.ask_files(ask),
+            ChatEffect::AddToMessage(words) => {
+                let added = chat.view.add_to_message(&session.state(), &words);
+                if let Err(why) = added {
+                    self.notice(why, Tone::Info);
+                }
+            }
             ChatEffect::ReviewContext(ask) => {
                 let comparison = chat
                     .view
@@ -2101,12 +2212,12 @@ impl App {
                     .map(Comparison::of_page)?;
                 let review = self.review_link().map(|link| link.review.clone())?;
                 self.spawn(async move {
-                    let lines = wire::experimental::ReviewLineRange {
+                    let lines = wire::ReviewLineRange {
                         start: ask.start,
                         end: ask.end,
                     };
                     let result = review
-                        .context(&comparison, &ask.commit, &ask.path, lines)
+                        .context(&comparison, &ask.path, lines)
                         .await
                         .map(drop);
                     Some(AppEvent::ReviewContext {
@@ -2144,9 +2255,13 @@ impl App {
                     })
                 });
             }
-            ChatEffect::ReadFile(link) => {
+            ChatEffect::ReadFile { link, from_top } => {
+                let files = self.files()?;
                 self.spawn(async move {
-                    let read = session.file(&link).await.map_err(|error| error.to_string());
+                    let read = match from_top {
+                        true => files.read_from_top(&link).await,
+                        false => files.read(&link).await,
+                    };
                     Some(AppEvent::File {
                         agent_id,
                         link,
@@ -2293,6 +2408,7 @@ impl App {
         }
         self.ask_host_offers();
         self.ask_folders();
+        self.ask_choices();
         let Some(chat) = &mut self.chat else {
             return;
         };
@@ -2341,14 +2457,44 @@ impl App {
                     .iter()
                     .map(|folder| OfferedFolder {
                         path: folder.path.clone(),
-                        pinned: folder.kind() == wire::FolderKind::Pinned,
                         last_used_ms: folder.last_used_ms,
+                        repository: folder.checkout.is_some(),
                     })
                     .collect()
             })
             .unwrap_or_default();
         if !setup.holds_folders(&host, &folders) {
             self.home.take_folders(&host, &folders);
+        }
+    }
+
+    /// While a new agent's folder is being chosen: the folders on its
+    /// device that answer what is typed.
+    fn ask_choices(&mut self) {
+        let Some((host, words, inside)) = self.home.choosing_folder() else {
+            self.choosing = None;
+            return;
+        };
+        let asked = Some((words.to_owned(), inside.map(str::to_owned)));
+        if (self.choosing.as_ref()).is_none_or(|(files, _)| files.host() != host) {
+            let files = self.fleet.files(host, None);
+            let mut changed = files.changed();
+            let events = self.events.clone();
+            // Ends when the look goes.
+            tokio::spawn(async move {
+                while changed.changed().await.is_ok() {
+                    if events.send(AppEvent::ChoicesMoved).is_err() {
+                        break;
+                    }
+                }
+            });
+            self.choosing = Some((files, None));
+        }
+        if let Some((files, last)) = &mut self.choosing
+            && *last != asked
+        {
+            files.choose(words, inside);
+            *last = asked;
         }
     }
 
@@ -2557,6 +2703,10 @@ impl App {
         for turn in owed {
             self.chat_effect(ChatEffect::OpenTurn(turn));
         }
+        let owed = self.chat.as_mut().and_then(|chat| chat.view.owed_ask());
+        if let Some(ask) = owed {
+            self.ask_files(ask);
+        }
     }
 
     /// The report's dump with this client's parts and the record of every
@@ -2657,6 +2807,7 @@ fn sibling_setup(
         folder: agent.map(|agent| agent.folder.clone()).unwrap_or_default(),
         host: agent.map(|agent| agent.host_id.clone()).unwrap_or_default(),
         local_host: local_host.to_vec(),
+        place: None,
         worktree: false,
         copied: (None, None),
         folders: None,
@@ -2704,6 +2855,7 @@ pub(crate) fn panel_entries() -> Vec<crate::chat::PanelEntry> {
         entry("amux", "b", "bug report", 'b'),
         entry("amux", "?", "all keys", '?'),
         entry("this chat", "r", "review changes", 'r'),
+        entry("this chat", "f", "files", 'f'),
         entry("this chat", "x", "settle: done with this agent", 'x'),
     ]
 }
@@ -2776,7 +2928,7 @@ pub(crate) fn help_lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'
         ("Leader", String::new()),
     ]);
     // The leader's chords, by their whole keys.
-    let chords: [(&str, &str); 10] = [
+    let chords: [(&str, &str); 11] = [
         ("s", "home"),
         ("n", "new agent, starting from this chat's settings"),
         ("h", "devices"),
@@ -2785,6 +2937,7 @@ pub(crate) fn help_lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'
         ("d", "quit to the shell; agents keep running"),
         ("b", "report a problem: mark the screen, write a note"),
         ("r", "review changes; comments go in the draft"),
+        ("f", "the files of its folder, to find, read and refer to"),
         (
             "x",
             "settle the agent; asks before cutting work short or ending it for good",

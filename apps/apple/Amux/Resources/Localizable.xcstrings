@@ -2377,14 +2377,14 @@
         }
       }
     },
-    "Added by %@ · %@" : {
+    "Added by %@" : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/DeviceWords.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Added by %@ · %@"
+            "value" : "Added by %@"
           }
         }
       }

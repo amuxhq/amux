@@ -88,6 +88,11 @@ public struct StartedPairing: Equatable, Sendable {
     public var device: [UInt8]
     public var phase: PairingPhase
 
+    /// It has not come to its end.
+    var underWay: Bool {
+        if case .ended = phase { false } else { true }
+    }
+
     public init(device: [UInt8], phase: PairingPhase) {
         self.device = device
         self.phase = phase

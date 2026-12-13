@@ -125,7 +125,8 @@ struct HostsSidebar: View {
     @ViewBuilder private func offer(_ host: HostView) -> some View {
         if host.line == .needsPro {
             Button("Get Pro") { actions.pairing.getPro() }.buttonStyle(PillButtonStyle(small: true))
-        } else if content.started?.device != host.hostId, !content.asks.contains(where: { $0.device.hostId == host.hostId }) {
+        } else if !(content.started?.device == host.hostId && content.started?.underWay == true),
+            !content.asks.contains(where: { $0.device.hostId == host.hostId }) {
             Button("Pair") { actions.pairing.pair(host.hostId) }.buttonStyle(PillButtonStyle(small: true))
         }
     }

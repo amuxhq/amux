@@ -86,8 +86,16 @@ To pair one, click **Pair**. Both devices show the same six-digit number; check
 that it matches, click **They Match**, and confirm it on the other device too.
 Leave **Also pair it with…** ticked and your other devices pair with it too,
 as each is next on.
+
 When another device asks to pair with this Mac, its number shows at the top of
-the list. To pair a phone, click **+**, then **Show QR Code**, and scan it with the phone. See
+the list, and a notification appears if amux isn't in front. Click it to see
+the question. The notification comes with the app quit, too: amux opens without
+a window to show it, and quits again if you don't click. The app asks to send
+notifications once you've paired a phone; change it later in **System
+Settings** > **Notifications**.
+
+To pair a phone, click **+**, then **Show QR Code**, and scan it with the
+phone. See
 [Connect your phone](../get-started/connect-your-phone.md) and
 [Add another device](../get-started/add-another-computer.md).
 

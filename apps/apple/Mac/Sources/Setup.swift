@@ -335,6 +335,7 @@ final class Setup {
         pairing.hide()
         paired = phone
         self.introducing = introducing
+        app.offerNotices(after: phone)
     }
 
     /// Renames this Mac, as every paired device will see it.

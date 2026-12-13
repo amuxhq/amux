@@ -705,7 +705,7 @@ private struct Asked: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("\(ask.device.name) wants to pair").font(.ui(.display, weight: .semibold))
+            Text(AskWords.wants(ask.device.name)).font(.ui(.display, weight: .semibold))
             PairingNumber(digits: ask.digits)
             Text("Does \(ask.device.name) show the same number? Confirm on both.")
                 .font(.ui(.title))

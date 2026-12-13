@@ -34,6 +34,18 @@ public enum ShownCode: Equatable, Sendable {
     }
 }
 
+/// What a device asking this Mac to pair is said to do, on its card and in
+/// the notification.
+public enum AskWords {
+    public static func wants(_ device: String) -> String { "\(device) wants to pair" }
+    public static func check(_ device: String, shows digits: String) -> String {
+        "Check that \(device) shows \(digits)."
+    }
+    /// Which profile it asks, when that is not the one on screen.
+    static func asks(_ profile: String) -> String { "It asks your \(profile) profile." }
+    public static func asks(_ profile: ProfileView) -> String { asks(Words.profileName(profile)) }
+}
+
 /// What the pairing screens can ask for.
 public struct PairingActions {
     /// Asks a device on the list to pair, by its id's bytes.
@@ -292,7 +304,7 @@ struct AskedPage: View {
     var body: some View {
         let name = PlaceNames.host(ask.device.name)
         PairingPage(icon: HostWords.symbol(ask.device.platform)) {
-            PairingTitle("\(name) wants to pair")
+            PairingTitle(AskWords.wants(name))
             PairingNumber(digits: ask.digits)
             Question("Does \(name) show the same number?\nConfirm on both.")
             if ask.answered {
@@ -323,11 +335,11 @@ struct PairingAskCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Icon(HostWords.symbol(ask.device.platform), size: 16)
-                Text("\(name) wants to pair").font(.ui(.row, weight: .semibold)).lineLimit(2)
+                Text(AskWords.wants(name)).font(.ui(.row, weight: .semibold)).lineLimit(2)
             }
             PairingNumber(digits: ask.digits, size: .heading)
             VStack(alignment: .leading, spacing: 4) {
-                if let profile { Text("It asks your \(profile) profile.").fontWeight(.medium) }
+                if let profile { Text(AskWords.asks(profile)).fontWeight(.medium) }
                 Text(
                     "Pair only if you just started this on \(name) and it shows this number. It can then run agents here as you.")
                 .foregroundStyle(Palette.textSecondary)
@@ -422,9 +434,9 @@ private struct DeviceTile: View {
 }
 
 private struct PairingTitle: View {
-    let words: LocalizedStringKey
+    let words: String
 
-    init(_ words: LocalizedStringKey) { self.words = words }
+    init(_ words: String) { self.words = words }
 
     var body: some View {
         Text(words)

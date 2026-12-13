@@ -12,6 +12,8 @@ mod browser;
 mod browser_host;
 mod config;
 mod connect;
+#[cfg(target_os = "macos")]
+mod mac_app;
 mod pairing;
 mod profiles;
 mod relaunch;

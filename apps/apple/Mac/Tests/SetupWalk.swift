@@ -31,7 +31,8 @@ final class SetupWalk: XCTestCase {
         setenv("AMUX_CONFIG", daemon.config.path, 1)
         defer { unsetenv("AMUX_CONFIG") }
 
-        let model = AppModel()
+        let notices = PostedNotices()
+        let model = AppModel(notices: notices)
         await model.start()
         XCTAssertEqual(model.phase, .attached)
         try await until("setting up opens at Welcome") {
@@ -53,7 +54,9 @@ final class SetupWalk: XCTestCase {
         XCTAssertEqual(qr(in: pair), setup.content?.code?.link, "the code on screen is the daemon's link")
 
         let phone = PairingDevice(hostId: Array(repeating: 7, count: 16), name: "Jordan’s iPhone", platform: .ios)
+        XCTAssertEqual(notices.permission, 0)
         setup.phonePaired(phone, introducing: [])
+        XCTAssertEqual(notices.permission, 1, "with a phone paired, a device can ask while nobody looks")
         XCTAssertEqual(setup.step, .pairPhone, "the screen says who paired until the person goes on")
         XCTAssertNil(setup.content?.code, "and its code is put away")
         setup.actions.confirmPaired()
@@ -234,6 +237,9 @@ final class ScratchDaemon {
     private var environment: [String: String] {
         ["HOME": home.path, "AMUX_CONFIG": config.path, "AMUX_TEST_DISCOVERY_MODE": "disabled"]
     }
+
+    /// Runs an amux command against it.
+    func run(_ arguments: [String]) { Self.run(Self.amux, arguments, environment: environment) }
 
     func stop() {
         Self.run(Self.amux, ["server", "stop"], environment: environment)

@@ -174,7 +174,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   longer reach this Mac, offers to have the person's other devices forget it
   too, and stays up with the reason when it fails. A machine
   that already unpaired this Mac has nothing left to lose and is removed
-  without asking.
+  without asking. A device asking this Mac to pair stands at the top of the
+  list as a card with the number and its answers, whichever profile it asks.
 - **New Agent** is one page per profile, always there, drawn as the chat it
   is about to be: the composer stands where every chat has it, in the same
   column and with the same controls, and the empty space above asks "What
@@ -655,6 +656,37 @@ it installed, attached and listed under the `sh.amux.desktop` subsystem:
 log show --predicate 'subsystem == "sh.amux.desktop"' --last 5m
 ```
 
+## A device asking while nobody looks
+
+The daemon does the pairing, with the app open or not, and the app is where a
+person sees the question. With no window of the app's in front, it posts a
+notification when a device asks any of this Mac's profiles: "laptop wants to
+pair. Check that laptop shows 482 913.", naming the profile when it is not the
+one on screen. There is no button to pair, because the number has to be
+checked; clicking opens the question, in the profile asked, or the device's
+page once the ask is over. It goes when the ask ends or somebody says yes
+anywhere. macOS asks whether amux may notify right after the first phone pairs.
+
+With the app quit, the daemon has macOS open it
+(`crates/amux/src/mac_app.rs`), in the background and with
+`AMUX_OPENED_FOR_ASK` set. The app then shows no window, posts the
+notification, and quits when nobody is waiting any more, unless the person
+opened it meanwhile. Four things about that opening:
+
+- The scene's launch behaviour is what keeps the window away, and it cannot
+  stop macOS putting back the window of an app that last ended without
+  quitting, so it is opened fresh (`open -F`).
+- After such a launch macOS's own reopening, a click in the Dock, makes no
+  window, so the app makes it.
+- An app already running is not opened again: that would bring back a window
+  the person closed. It hears of the ask over its own stream.
+- Only the installed `~/.amux/bin/amux` running the default installation opens
+  the app, as the app opens that installation. Nothing else is ever opened,
+  another maker's client included.
+
+`just mac ask-launch` checks the opening on the real app against two daemons of
+its own. It opens the app hidden, so only a Dock icon comes and goes.
+
 ## Storybook
 
 The storybook is the app's whole screens by name, each drawn from values with
@@ -779,6 +811,5 @@ publishes the disk image as `Amux.dmg` beside the manifest, so
 
 ## Not yet
 
-- Pairing another phone or host after setting up, and a host's fingerprint
-  on its page.
+- A host's fingerprint on its page.
 - The app's copy in the string catalogue.

@@ -88,6 +88,14 @@ final class AppModel {
     private(set) var note: String?
     /// The devices asking this Mac to pair, whichever profile they asked.
     private(set) var asks: [WaitingAsk] = []
+    /// The app was opened only to say that a device is asking: it shows no
+    /// window, and quits once nobody waits, unless the person opens it.
+    private(set) var openedForAsk: Bool
+    @ObservationIgnored private let notices: Notices?
+    /// Whether a window of the app's is in front of the person, where an ask
+    /// is on screen already.
+    @ObservationIgnored private let inFront: @MainActor () -> Bool
+    @ObservationIgnored private let quit: @MainActor () -> Void
     /// The pairing this Mac started, by the device asked.
     private var asked: HostId?
     /// The code "Add a device" shows.
@@ -138,6 +146,31 @@ final class AppModel {
         ProcessInfo.processInfo.environment[name].flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    /// `notices` is the system's in the app, and none in a test that does
+    /// not look at them.
+    init(
+        openedForAsk: Bool = false, notices: Notices? = nil,
+        inFront: @escaping @MainActor () -> Bool = { AppModel.windowInFront() },
+        quit: @escaping @MainActor () -> Void = { NSApplication.shared.terminate(nil) }
+    ) {
+        self.openedForAsk = openedForAsk
+        self.notices = notices
+        self.inFront = inFront
+        self.quit = quit
+    }
+
+    private static func windowInFront() -> Bool {
+        let app = NSApplication.shared
+        return app.isActive && app.windows.contains { $0.isVisible && $0.canBecomeMain }
+    }
+
+    /// Set by the daemon on the app it opens for a device asking to pair.
+    /// Taken out of the environment, so nothing the app starts inherits it.
+    static func takeOpenedForAsk() -> Bool {
+        defer { unsetenv("AMUX_OPENED_FOR_ASK") }
+        return environment("AMUX_OPENED_FOR_ASK") != nil
+    }
+
     /// Installs amux when this Mac has none, starts it when it is stopped,
     /// and attaches to it.
     func start() async {
@@ -164,7 +197,7 @@ final class AppModel {
             let attached = try await Task.detached { () throws(RuntimeFailure) -> Runtime in
                 try Runtime.attach(
                     config, profilesMoved: { [weak self] listed in self?.show(listed) },
-                    asksMoved: { [weak self] asks in self?.asks = asks })
+                    asksMoved: { [weak self] asks in self?.asksMoved(asks) })
             }.value
             runtime = attached
             phase = .attached
@@ -176,6 +209,8 @@ final class AppModel {
             let reason = (error as? RuntimeFailure)?.description ?? String(describing: error)
             Self.log.error("attach failed: \(reason, privacy: .public)")
             phase = .failed(reason)
+            // Nothing to say without amux, and no window to say it in.
+            if openedForAsk { quit() }
         }
     }
 
@@ -722,6 +757,44 @@ final class AppModel {
         stores?.leavePairing()
     }
 
+    /// The asks waiting here moved: a new one is told to a person not looking
+    /// at amux, and one over or answered is told no longer.
+    func asksMoved(_ now: [WaitingAsk]) {
+        let before = waiting
+        asks = now
+        let over = Set(before.map(AskNotice.id)).subtracting(waiting.map(AskNotice.id))
+        if !over.isEmpty { notices?.withdraw(over.sorted()) }
+        for ask in waiting where !inFront() && !before.contains(where: { $0.token == ask.token }) {
+            let other = profiles.first { $0.id == ask.profile && $0.id != selected }
+            notices?.post(AskNotice(ask, profile: other))
+        }
+        if openedForAsk, waiting.isEmpty { quit() }
+    }
+
+    /// The asks nobody has said yes to.
+    private var waiting: [WaitingAsk] { asks.filter { !$0.answered } }
+
+    /// Opens what a notice was about: the question while it waits, else the
+    /// page of the device that asked.
+    func openAsk(profile: String, host: [UInt8]) {
+        if profiles.contains(where: { $0.id == profile }) { selected = profile }
+        place.surface = .hosts
+        place.host = host
+    }
+
+    /// Asks whether amux may notify the person, once a phone has paired: from
+    /// then on a device can ask while nobody looks at this Mac. The system
+    /// asks only the first time.
+    func offerNotices(after device: PairingDevice) {
+        if device.platform == .ios || device.platform == .android { notices?.askPermission() }
+    }
+
+    /// A window is opening, so the app is the person's from here on.
+    func shown() { openedForAsk = false }
+
+    /// Takes back what it told the person, which nobody would once it quit.
+    func withdrawNotices() { notices?.withdraw(waiting.map(AskNotice.id)) }
+
     /// Answers a device asking this Mac, for the profile it asked.
     func answer(_ ask: WaitingAsk, _ answer: AskAnswer) {
         guard let runtime else { return }
@@ -752,6 +825,7 @@ final class AppModel {
             setup?.phonePaired(device, introducing: introducing)
             return
         }
+        offerNotices(after: device)
         if profile == selected, place.surface == .hosts { place.host = device.hostId }
         say(PairingWords.paired(PlaceNames.host(device.name), will: introducing))
     }

@@ -13,9 +13,16 @@ import SwiftUI
 struct AmuxMacApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     init() {
-        let model = AppModel()
+        let notices = SystemNotices()
+        let model = AppModel(openedForAsk: AppModel.takeOpenedForAsk(), notices: notices)
+        notices.clicked = { [weak model] profile, host in
+            model?.openAsk(profile: profile, host: host)
+            AppDelegate.openWindow?()
+            NSApplication.shared.activate()
+        }
         _model = State(initialValue: model)
         AppDelegate.model = model
         // Started with the app, not with a window: a launch that restores no
@@ -24,6 +31,7 @@ struct AmuxMacApp: App {
     }
 
     var body: some Scene {
+        let _ = AppDelegate.openWindow = { [openWindow] in openWindow(id: AppWindow.id) }
         // One window holds the whole app: a second would show the same
         // place, so there is no New Window and no tabs, and ⌘N reopens
         // this one when it was closed.
@@ -37,7 +45,9 @@ struct AmuxMacApp: App {
                 // Paths, names, model ids and messages to agents are typed
                 // in this window's fields: the Mac must not rewrite them.
                 .autocorrectionDisabled()
+                .onAppear { model.shown() }
         }
+        .defaultLaunchBehavior(model.openedForAsk ? .suppressed : .automatic)
         // The app draws its own title row: the system's title and its band
         // must never come back over it.
         .windowStyle(.hiddenTitleBar)
@@ -55,11 +65,21 @@ struct AmuxMacApp: App {
 /// app quits, however it quits.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var model: AppModel?
+    @MainActor static var openWindow: (() -> Void)?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // One window, so View › Show Tab Bar would only make a second one
         // showing the same place.
         NSWindow.allowsAutomaticWindowTabbing = false
+    }
+
+    /// The Dock and a second launch bring the window back. After a launch
+    /// that showed none, the system's own way of doing so opens nothing.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        // A window in the Dock comes back out of it the system's way.
+        guard !hasVisibleWindows, !sender.windows.contains(where: \.isMiniaturized) else { return true }
+        MainActor.assumeIsolated { Self.openWindow?() }
+        return false
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -71,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated {
+            Self.model?.withdrawNotices()
             Self.model?.keepDraft()
             Self.model?.applyUpdate()
         }

@@ -25,7 +25,8 @@ in the Mac app's **Devices**, or in the terminal app, where **h** opens the
 devices. On either one, press **Pair** (**Enter** in the terminal).
 
 Both devices then show the same six-digit number. Check that it matches, and
-say so on each: **They Match** in the app, **y** in the terminal. That's it.
+say so on each: **They Match** in the app, **y** in the terminal. That's it. If
+amux isn't open on the other Mac, a notification there says who is asking.
 
 From the command line, `amux devices` lists the devices this one can see, each
 with the command that pairs it:

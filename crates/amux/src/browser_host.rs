@@ -187,14 +187,9 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> io::Result<bool> {
 
 /// The hosts the installed binary registers, when this process is it.
 pub fn installed(config: Option<&Path>) -> Option<Hosts> {
-    let binary =
-        crate::setup::install_dir()
-            .ok()?
-            .join(if cfg!(windows) { "amux.exe" } else { "amux" });
-    let here = std::env::current_exe().ok()?;
-    let same = std::fs::canonicalize(&here).ok()? == std::fs::canonicalize(&binary).ok()?;
+    let binary = crate::setup::running_installed()?;
     let home = binary.parent()?.parent()?.parent()?.to_owned();
-    same.then(|| Hosts {
+    Some(Hosts {
         binary,
         config: config.map(Path::to_owned),
         home,

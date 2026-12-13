@@ -210,7 +210,11 @@ pub fn run_daemon(
                 })
                 .await
         };
-        tokio::pin!(gone, signalled, restart);
+        #[cfg(target_os = "macos")]
+        let asks = crate::mac_app::follow_asks(named, daemon.front_door());
+        #[cfg(not(target_os = "macos"))] // The Mac app is the only one opened for an ask.
+        let asks = std::future::pending::<()>();
+        tokio::pin!(gone, signalled, restart, asks);
         let mut asked: Option<tokio::time::Instant> = None;
         loop {
             tokio::select! {
@@ -221,6 +225,7 @@ pub fn run_daemon(
                 // Never resolves: each change of the machine's interfaces
                 // moves every profile's links onto the paths that work now.
                 () = daemon.follow_interfaces() => {}
+                () = &mut asks => {}
                 () = &mut signalled => {
                     tracing::info!("signalled to stop");
                     break Ended::Stop;

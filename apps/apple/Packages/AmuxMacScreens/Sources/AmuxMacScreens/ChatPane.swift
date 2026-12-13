@@ -38,7 +38,7 @@ public struct ChatPane: View {
             let column = ChatColumn(room: pane.size.width, card: card != nil)
             VStack(spacing: 0) {
                 Feed(
-                    chat: chat, feed: feed, host: host, actions: actions, carded: card != nil,
+                    chat: chat, feed: feed, host: host, actions: actions, column: column,
                     shift: column.shift(in: pane.size.width))
                 Footer(chat: chat, row: row, host: host, openReview: actions.openChanges)
                     .frame(width: column.width)
@@ -55,7 +55,11 @@ public struct ChatPane: View {
                         .transition(.opacity)
                 }
             }
-            .animation(.easeOut(duration: 0.12), value: column.showsCard)
+            // The column moves over as the card comes or goes, unless the
+            // window is sliding anyway: then it all moves together.
+            .transaction(value: column.showsCard) {
+                if $0.animation == nil, !$0.disablesAnimations { $0.animation = .easeOut(duration: 0.12) }
+            }
         }
     }
 
@@ -69,8 +73,7 @@ private struct Feed: View {
     let feed: ChatFeedView?
     let host: String
     let actions: AgentActions
-    /// A card stands beside the rows, where there is room.
-    let carded: Bool
+    let column: ChatColumn
     /// How far the rows' column is from the middle.
     let shift: CGFloat
     @State private var openedSentReview: SentReviewChip.Sent?
@@ -79,7 +82,7 @@ private struct Feed: View {
 
     var body: some View {
         ChatFeed(
-            chat: chat, kept: feed, host: host, carded: carded,
+            chat: chat, kept: feed, host: host, column: column,
             actions: FeedActions(
                 openChanges: actions.openChanges,
                 openAgent: actions.openAgent,

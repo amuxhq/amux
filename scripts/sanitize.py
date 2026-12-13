@@ -99,6 +99,12 @@ def main() -> int:
     flags = f"-Zsanitizer={args.kind}"
     env = dict(os.environ, RUSTFLAGS=flags, RUSTDOCFLAGS=flags,
                TESTNET_BINARIES=str(target_dir / triple / "debug"))
+    if sys.platform == "linux":
+        # An amux terminal opens $SHELL. `nix develop` sets it to a bash built
+        # without line editing, which leaves keys typed before its first
+        # prompt on a line of their own, so a command's output starts on the
+        # prompt's row.
+        env["SHELL"] = "/bin/bash"
     if args.kind == "thread":
         suppressions = ROOT / "scripts" / "sanitize-thread.supp"
         env["TSAN_OPTIONS"] = f"suppressions={suppressions} {env.get('TSAN_OPTIONS', '')}".strip()

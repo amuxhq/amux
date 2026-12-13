@@ -1123,6 +1123,8 @@ fn network_changed_rebinds_the_link_socket_and_tells_every_path_machine() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+    drop(phone);
+    tokio.block_on(net.shutdown()).unwrap();
 }
 
 /// What the loop's shape promises: the cores step on the app's queue and

@@ -8,5 +8,5 @@ it. A rehearsal passes the numbers it would use instead, with
 (docs/RELEASE.md).
 """
 
-MARKETING_VERSION = "1.0.45"
-BUILD_NUMBER = "55"
+MARKETING_VERSION = "1.0.46"
+BUILD_NUMBER = "56"

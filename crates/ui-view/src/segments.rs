@@ -53,6 +53,9 @@ pub fn prose_parts(segments: Vec<Segment>, streaming: bool) -> Vec<ProsePart> {
 #[derive(Clone, Debug, PartialEq, Serialize, uniffi::Enum)]
 pub enum AttachmentView {
     Image(BlobRef),
+    /// A file that holds a video. Its type always starts `video/`, whatever
+    /// the host that stored it knew of it.
+    Video(BlobRef),
     File(BlobRef),
     /// Pasted text: its name, its length in lines, and the text itself,
     /// which a sent message shows in place of the chip.
@@ -102,7 +105,13 @@ impl AttachmentView {
                 TerminalCard::of(capture, &text.name, Some(text.text.clone()), None),
             ),
             Some(Of::Image(blob)) => AttachmentView::Image(named(blob)),
-            Some(Of::File(blob)) => AttachmentView::File(named(blob)),
+            Some(Of::File(blob)) => {
+                let blob = named(blob);
+                match attachments::video_type(&blob.name, &blob.mime) {
+                    Some(mime) => AttachmentView::Video(BlobRef { mime, ..blob }),
+                    None => AttachmentView::File(blob),
+                }
+            }
             Some(Of::Text(text)) if let Some(sent) = sent_review::entry(attachment) => {
                 AttachmentView::SentReview {
                     comments: sent.comments.len() as u32,
@@ -151,8 +160,8 @@ pub struct SentReviewRef {
     pub input_id: wire::ByteKey,
 }
 
-/// The largest image a client downloads by itself to draw its thumbnail. A
-/// chat full of big images should not spend someone's mobile data before
+/// The largest image or video a client downloads by itself to draw its
+/// thumbnail. A chat full of big ones should not spend someone's mobile data before
 /// they ask; a larger one stays a chip until it is opened. The phone keeps
 /// this number too, in `Thumbnail.sizeLimit`.
 pub const THUMBNAIL_SIZE_LIMIT: u64 = 16 * 1024 * 1024;

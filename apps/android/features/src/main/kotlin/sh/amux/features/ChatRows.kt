@@ -93,6 +93,7 @@ import sh.amux.words.words
 import sh.amux.words.ChatWords
 import sh.amux.words.OpenableLink
 import sh.amux.words.RailJoin
+import sh.amux.words.pictured
 import sh.amux.words.subagentGroupParts
 
 /**
@@ -386,7 +387,6 @@ private fun ChatRowKindView(
                     expanded = expanded,
                     onToggleExpand = { callbacks.onToggleExpand(row.id) },
                     imageBytes = imageBytes,
-                    onOpenImage = callbacks.onOpenImage,
                     onOpenAttachment = callbacks.onOpenAttachment,
                     onOpenLink = callbacks.onOpenLink,
                     onCopyCode = callbacks.onCopyCode,
@@ -403,7 +403,6 @@ private fun ChatRowKindView(
                     streaming = kind.streaming,
                     workingNote = kind.workingNote,
                     imageBytes = imageBytes,
-                    onOpenImage = callbacks.onOpenImage,
                     onOpenAttachment = callbacks.onOpenAttachment,
                     onOpenLink = callbacks.onOpenLink,
                     onCopyCode = callbacks.onCopyCode,
@@ -765,7 +764,6 @@ internal fun PromptBubbleRow(
     expanded: Boolean,
     onToggleExpand: (() -> Unit)?,
     imageBytes: (BlobRef) -> ByteArray?,
-    onOpenImage: (ByteKey, String) -> Unit,
     onOpenAttachment: (AttachmentView) -> Unit,
     onOpenLink: (OpenableLink) -> Unit,
     onCopyCode: (String) -> Unit,
@@ -796,7 +794,6 @@ internal fun PromptBubbleRow(
                     parts = parts,
                     expanded = expanded,
                     imageBytes = imageBytes,
-                    onOpenImage = onOpenImage,
                     onOpenAttachment = onOpenAttachment,
                     onOpenLink = onOpenLink,
                     onCopyCode = onCopyCode,
@@ -821,7 +818,6 @@ private fun ProseRowView(
     streaming: Boolean,
     workingNote: Boolean,
     imageBytes: (BlobRef) -> ByteArray?,
-    onOpenImage: (ByteKey, String) -> Unit,
     onOpenAttachment: (AttachmentView) -> Unit,
     onOpenLink: (OpenableLink) -> Unit,
     onCopyCode: (String) -> Unit,
@@ -832,7 +828,6 @@ private fun ProseRowView(
         workingNote = workingNote,
         streaming = streaming,
         imageBytes = imageBytes,
-        onOpenImage = onOpenImage,
         onOpenAttachment = onOpenAttachment,
         onOpenLink = onOpenLink,
         onCopyCode = onCopyCode,
@@ -850,7 +845,6 @@ private fun ProsePartsColumn(
     workingNote: Boolean,
     streaming: Boolean,
     imageBytes: (BlobRef) -> ByteArray?,
-    onOpenImage: (ByteKey, String) -> Unit,
     onOpenAttachment: (AttachmentView) -> Unit,
     onOpenLink: (OpenableLink) -> Unit,
     onCopyCode: (String) -> Unit,
@@ -880,13 +874,13 @@ private fun ProsePartsColumn(
                     // The agent's attachments stand as blocks of their own:
                     // a picture drawn large, anything else as a chip.
                     val view = part.v1
-                    val blob = (view as? AttachmentView.Image)?.v1
+                    val blob = view.pictured
                     if (blob != null && drawsPicture(blob)) {
                         PictureTile(
                             blob = blob,
                             alone = true,
                             imageBytes = imageBytes,
-                            onOpen = { onOpenImage(blob.hash, blob.name) },
+                            onOpen = { onOpenAttachment(view) },
                             largest = ProsePicture,
                         )
                     } else {

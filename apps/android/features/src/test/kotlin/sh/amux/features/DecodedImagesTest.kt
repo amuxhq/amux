@@ -23,4 +23,9 @@ class DecodedImagesTest {
         assertEquals(128, DecodedImages.sampleSize(width = 12_000, height = 1_000, maxPx = 72))
         assertEquals(8, DecodedImages.sampleSize(width = 12_000, height = 1_000, maxPx = 72, crop = true))
     }
+
+    @Test
+    fun aVideosLengthReadsAsAPlayersDoes() {
+        assertEquals(listOf("0:00", "0:04", "1:15", "1:02:30"), listOf(0L, 3_767L, 75_000L, 3_750_000L).map(DecodedImages::clock))
+    }
 }

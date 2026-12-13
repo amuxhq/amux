@@ -61,6 +61,34 @@ pub fn native_image_type(mime: &str) -> bool {
         .any(|native| essence.eq_ignore_ascii_case(native))
 }
 
+/// The type of a file that holds a video, or None for any other: what its
+/// label says, else what its name ends in, since an agent's host may know
+/// no more of a file than that it is bytes.
+pub fn video_type(name: &str, mime: &str) -> Option<String> {
+    let essence = mime.split(';').next().unwrap_or_default().trim();
+    if essence
+        .get(..6)
+        .is_some_and(|start| start.eq_ignore_ascii_case("video/"))
+    {
+        return Some(essence.to_ascii_lowercase());
+    }
+    if !essence.is_empty() && !essence.eq_ignore_ascii_case("application/octet-stream") {
+        return None;
+    }
+    let (_, extension) = name.rsplit_once('.')?;
+    Some(
+        match extension.to_ascii_lowercase().as_str() {
+            "mp4" => "video/mp4",
+            "m4v" => "video/x-m4v",
+            "mov" => "video/quicktime",
+            "webm" => "video/webm",
+            "mkv" => "video/x-matroska",
+            _ => return None,
+        }
+        .to_owned(),
+    )
+}
+
 /// [`native_image`] of the file at `path`, from its first bytes; None when
 /// it cannot be read.
 pub fn native_image_at(path: &Path) -> Option<&'static str> {

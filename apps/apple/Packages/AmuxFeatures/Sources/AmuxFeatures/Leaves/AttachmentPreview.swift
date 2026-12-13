@@ -1,9 +1,11 @@
+import AVKit
 import AmuxDesign
 import AmuxWords
 import ImageIO
 import QuickLook
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 extension View {
     /// Shows a file over the whole screen, put away by its close button or
@@ -14,8 +16,10 @@ extension View {
     /// sees it, and its own swipe down never fires for a picture. On a sheet,
     /// the preview took the sheet's swipe too, so the picture slid around
     /// inside it. So a picture is drawn here, zoomable, and pulled down
-    /// anywhere while it is not zoomed in; any other file keeps the system's
-    /// preview under a bar of ours, which takes the pull.
+    /// anywhere while it is not zoomed in, and a video plays in the system's
+    /// player, where the preview embedded in a page of ours stays blank; any
+    /// other file keeps the system's preview under a bar of ours, which
+    /// takes the pull.
     func attachmentPreview(_ url: Binding<URL?>) -> some View {
         background(AttachmentPresenter(url: url))
     }
@@ -61,7 +65,8 @@ private struct AttachmentPresenter: UIViewControllerRepresentable {
 }
 
 /// One file over the whole screen: its name, share and close on a bar, and
-/// below it the picture, or the system's preview of anything else.
+/// below it the picture, the video playing, or the system's preview of
+/// anything else.
 private final class AttachmentViewer: UIViewController, UIGestureRecognizerDelegate, UIScrollViewDelegate,
     QLPreviewControllerDataSource
 {
@@ -72,6 +77,7 @@ private final class AttachmentViewer: UIViewController, UIGestureRecognizerDeleg
     private let page = UIView()
     private let picture: UIImage?
     private let zoom = PictureZoom()
+    private var player: AVPlayer?
     private var pictureView: UIImageView { zoom.picture }
 
     init(url: URL, design: Design, size: DynamicTypeSize) {
@@ -136,19 +142,40 @@ private final class AttachmentViewer: UIViewController, UIGestureRecognizerDeleg
 
         if let picture {
             showPicture(picture, in: body)
+        } else if UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true {
+            let player = AVPlayer(url: url)
+            let screen = AVPlayerViewController()
+            screen.player = player
+            show(screen, in: body)
+            self.player = player
         } else {
             let preview = QLPreviewController()
             preview.dataSource = self
-            addChild(preview)
-            preview.view.frame = body.bounds
-            preview.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            body.addSubview(preview.view)
-            preview.didMove(toParent: self)
+            show(preview, in: body)
         }
 
         let pull = UIPanGestureRecognizer(target: self, action: #selector(pulled))
         pull.delegate = self
         page.addGestureRecognizer(pull)
+    }
+
+    private func show(_ child: UIViewController, in body: UIView) {
+        addChild(child)
+        child.view.frame = body.bounds
+        child.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        body.addSubview(child.view)
+        child.didMove(toParent: self)
+    }
+
+    // The play button on the video's picture was the ask to play it.
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if isBeingPresented { player?.play() }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isBeingDismissed { player?.pause() }
     }
 
     private func makeBar() -> UIView {

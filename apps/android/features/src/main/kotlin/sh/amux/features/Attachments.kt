@@ -107,6 +107,7 @@ fun AttachmentChip(
 
 internal fun attachmentKindIcon(kind: ChatWords.AttachmentKind): AmuxIcon = when (kind) {
     ChatWords.AttachmentKind.Image -> AmuxIcon.Image
+    ChatWords.AttachmentKind.Video -> AmuxIcon.Play
     ChatWords.AttachmentKind.File -> AmuxIcon.FileText
     ChatWords.AttachmentKind.Text -> AmuxIcon.FileText
     ChatWords.AttachmentKind.Review -> AmuxIcon.Review

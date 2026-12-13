@@ -26,7 +26,7 @@ struct MessageLinks {
     /// Opens what a chip names, if it opens.
     func open(_ view: AttachmentView) {
         switch view {
-        case .image(let blob), .file(let blob): open(blob)
+        case .image(let blob), .video(let blob), .file(let blob): open(blob)
         case .sentReview(let comments, let sent, let text):
             openReview(SentReviewChip.Sent(comments: comments, sent: sent, text: text))
         case .terminal(let card): if let file = card.file { open(file) }
@@ -300,8 +300,8 @@ final class MacPicturesView: NSView {
     }
 }
 
-/// One attached picture, drawn once its bytes are here and opened with a
-/// click; until then the room it will take, marked as a picture.
+/// One attached picture or video, drawn once its bytes are here and opened
+/// with a click; until then the room it will take, marked as what it is.
 @MainActor
 final class MacPictureView: NSView {
     private let blob: BlobRef

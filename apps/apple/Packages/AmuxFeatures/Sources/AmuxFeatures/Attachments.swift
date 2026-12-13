@@ -1,4 +1,5 @@
 import AmuxCore
+import AmuxWords
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -37,7 +38,7 @@ extension EnvironmentValues {
 /// Decodes an image without reaching for a platform image type, once for each
 /// image however often its row is drawn.
 public enum Thumbnail {
-    /// The largest image fetched by itself to show its picture: a bigger one
+    /// The largest image or video fetched by itself to show its picture: a bigger one
     /// waits to be opened, so a chat cannot spend someone's mobile data
     /// unasked. The terminal keeps this number too, `THUMBNAIL_SIZE_LIMIT`.
     static let sizeLimit: UInt64 = 16 * 1024 * 1024
@@ -95,7 +96,12 @@ public enum Thumbnail {
         let hash = blob.hash
         waiting[hash] = [ready]
         Task {
-            let made = await Task.detached(priority: .userInitiated) { make(data, hash: hash) != nil }.value
+            let made = await Task.detached(priority: .userInitiated) {
+                guard blob.isVideo else { return make(data, hash: hash) != nil }
+                guard let frame = await VideoStill.frame(data, of: blob, within: 900) else { return false }
+                cache.setObject(Made(frame), forKey: key(hash))
+                return true
+            }.value
             if !made { unreadable.insert(hash) }
             waiting.removeValue(forKey: hash)?.forEach { $0() }
         }
@@ -122,10 +128,22 @@ public enum Thumbnail {
         if blob.size > sizeLimit { return .unreadable }
         if let shape = shapes[blob.hash] { return shape }
         guard let data = bytes(blob) else { return .waiting }
-        let shape = shape(of: data)
+        let shape: Shape
+        if blob.isVideo {
+            headers[blob.hash] = VideoHeader(data)
+            shape = headers[blob.hash].map { .sized($0.size) } ?? .unreadable
+        } else {
+            shape = Self.shape(of: data)
+        }
         shapes[blob.hash] = shape
         return shape
     }
+
+    @MainActor private static var headers: [[UInt8]: VideoHeader] = [:]
+
+    /// What a video's file said of it, once its shape was read.
+    @MainActor
+    static func header(_ blob: BlobRef) -> VideoHeader? { headers[blob.hash] }
 
     private static func shape(of data: Data) -> Shape {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),

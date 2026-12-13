@@ -885,7 +885,10 @@ fn store_file(dir: &Path, path: &Path, name: String) -> Result<Attachment, Strin
     let blob = BlobRef {
         hash,
         name,
-        mime: image.unwrap_or_else(|| mime_type(path)).to_owned(),
+        mime: image
+            .map(str::to_owned)
+            .or_else(|| attachments::video_type(&path.to_string_lossy(), ""))
+            .unwrap_or_else(|| mime_type(path).to_owned()),
         size: bytes.len() as u64,
     };
     Ok(Attachment {
@@ -1267,8 +1270,8 @@ fn optional(arguments: &Value, name: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The type a viewer opens a file that is not a native image as, from its
-/// extension.
+/// The type a viewer opens a file that is neither a native image nor a
+/// video as, from its extension.
 fn mime_type(path: &Path) -> &'static str {
     let extension = path
         .extension()

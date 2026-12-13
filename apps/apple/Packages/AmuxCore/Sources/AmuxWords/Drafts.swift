@@ -108,7 +108,7 @@ extension DraftAttachment {
     public var view: AttachmentView {
         switch self {
         case .image(let blob): .image(blob)
-        case .file(let blob): .file(blob)
+        case .file(let blob): blob.isVideo ? .video(blob) : .file(blob)
         case .text(let name, let text): .text(name: name, lines: UInt32(Self.lines(text)), text: text)
         case .terminal(let capture):
             .terminal(

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 /// decide.
 const SHOWN_DIRECTLY: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tif", "tiff", "pdf", "txt", "md", "log",
-    "json", "csv", "tsv", "diff", "patch",
+    "json", "csv", "tsv", "diff", "patch", "mp4", "m4v", "mov", "webm", "mkv",
 ];
 
 /// What to do with a saved attachment.
@@ -69,9 +69,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pictures_and_documents_open_and_anything_that_could_run_is_revealed() {
+    fn pictures_videos_and_documents_open_and_anything_that_could_run_is_revealed() {
         assert_eq!(opening("shot.PNG"), Opening::Open);
         assert_eq!(opening("report.pdf"), Opening::Open);
+        assert_eq!(opening("demo.mp4"), Opening::Open);
         for name in ["run.command", "Thing.app", "setup.sh", "page.html", "plain"] {
             assert_eq!(opening(name), Opening::Reveal, "{name}");
         }

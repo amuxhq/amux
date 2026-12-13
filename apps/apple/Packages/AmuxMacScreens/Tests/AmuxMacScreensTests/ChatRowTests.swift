@@ -74,6 +74,9 @@ final class ChatRowTests: XCTestCase {
         let beside = pieces([.attachment(.image(one)), Self.said(" "), .attachment(.image(two))])
         guard beside.count == 1, case .pictures([one, two]) = beside[0] else { return XCTFail("\(beside)") }
 
+        let video = pieces([Self.said("Watch:"), .attachment(.video(one))])
+        guard video.count == 2, case .pictures([one]) = video[1] else { return XCTFail("\(video)") }
+
         let chip = pieces([.attachment(.image(Self.blob("raw.tiff", size: Thumbnails.limit + 1)))])
         guard chip.count == 1, case .words(let name) = chip[0] else { return XCTFail("\(chip)") }
         XCTAssertEqual(name.wordsWithChips, "[raw.tiff]", "one too large to draw is its chip")

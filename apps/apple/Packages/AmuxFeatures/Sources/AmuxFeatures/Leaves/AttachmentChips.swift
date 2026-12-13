@@ -91,7 +91,7 @@ final class IOSAttachmentChip: NSTextAttachment, @unchecked Sendable {
     var opens: Bool {
         guard drafted == nil else { return false }
         switch view {
-        case .image, .file, .sentReview: return true
+        case .image, .video, .file, .sentReview: return true
         case .text, .page, .terminal, .empty: return false
         }
     }
@@ -133,7 +133,7 @@ final class IOSAttachmentChip: NSTextAttachment, @unchecked Sendable {
         format.scale = traits.displayScale > 0 ? traits.displayScale : 3
         format.opaque = false
         var picture: CGImage?
-        if case .image(let blob) = view { picture = Thumbnail.picture(blob, bytes: bytes, ready: ready) }
+        if let blob = view.pictured { picture = Thumbnail.picture(blob, bytes: bytes, ready: ready) }
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in
             traits.performAsCurrent {
                 let frame = CGRect(origin: .zero, size: size)
@@ -232,7 +232,7 @@ final class IOSPictureAttachment: NSTextAttachment, @unchecked Sendable {
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in
             traits.performAsCurrent {
                 let box = CGRect(origin: .zero, size: size).insetBy(dx: Self.margin, dy: 0)
-                ChipDrawing.picture(picture, in: box, radius: 6, style: style)
+                ChipDrawing.picture(picture, of: blob, in: box, radius: 6, style: style)
             }
         }
     }
@@ -269,14 +269,17 @@ enum ChipDrawing {
     }
 
     /// The picture filling `box`, or the box marked as a picture until it
-    /// is read.
-    static func picture(_ image: CGImage?, in box: CGRect, radius: CGFloat, style: ChipStyle, glyph: AmuxIcon = .image) {
+    /// is read. A video has its play button on either.
+    static func picture(_ image: CGImage?, of blob: BlobRef, in box: CGRect, radius: CGFloat, style: ChipStyle, glyph: AmuxIcon = .image) {
         let shape = UIBezierPath(roundedRect: box, cornerRadius: radius)
         style.waiting.setFill()
         shape.fill()
         if let image {
             fill(box, with: image, radius: radius)
-        } else {
+        }
+        if blob.isVideo, glyph == .image, let context = UIGraphicsGetCurrentContext() {
+            VideoStill.mark(box, in: context, length: Thumbnail.header(blob)?.clock)
+        } else if image == nil {
             symbol(glyph, size: min(20, box.height * 0.3), in: box, tint: style.faint)
         }
         style.border.setStroke()

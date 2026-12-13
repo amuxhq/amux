@@ -129,11 +129,23 @@ val DraftAttachment.blob: BlobRef?
         is DraftAttachment.Terminal -> null
     }
 
+/** Whether it holds a video: the shared view gives every attached video a type that says so. */
+val BlobRef.isVideo: Boolean
+    get() = mime.startsWith("video/")
+
+/** The file drawn as itself where its bytes are here: a picture, or a video by one of its frames. */
+val AttachmentView.pictured: BlobRef?
+    get() = when (this) {
+        is AttachmentView.Image -> v1
+        is AttachmentView.Video -> v1
+        else -> null
+    }
+
 /** The attachment as a chip shows it. */
 val DraftAttachment.view: AttachmentView
     get() = when (this) {
         is DraftAttachment.Image -> AttachmentView.Image(v1)
-        is DraftAttachment.File -> AttachmentView.File(v1)
+        is DraftAttachment.File -> if (v1.isVideo) AttachmentView.Video(v1) else AttachmentView.File(v1)
         is DraftAttachment.Text -> AttachmentView.Text(name = name, lines = lines(text).toUInt(), text = text)
         // The rows its card draws stay in the bytes the host made: a draft
         // shows a chip, which names it.

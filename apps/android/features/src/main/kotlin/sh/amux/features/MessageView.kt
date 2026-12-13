@@ -3,17 +3,20 @@ package sh.amux.features
 import sh.amux.design.AmuxIcon
 import sh.amux.design.Icon
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -26,6 +29,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -43,6 +50,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxFonts
 import sh.amux.design.AmuxTheme
@@ -54,10 +62,11 @@ import sh.amux.uiview.Markdown
 import sh.amux.uiview.ProseBlock
 import sh.amux.uiview.ProsePart
 import sh.amux.wire.BlobRef
-import sh.amux.wire.ByteKey
 import sh.amux.words.ChatWords
 import sh.amux.words.OpenableLink
+import sh.amux.words.isVideo
 import sh.amux.words.lines
+import sh.amux.words.pictured
 
 /** What a sent message is drawn as, top to bottom. */
 @Immutable
@@ -113,7 +122,7 @@ internal fun drawsPicture(blob: BlobRef): Boolean = blob.size <= RowGridMetrics.
  */
 internal fun messagePieces(parts: List<ProsePart>): List<MessagePiece> {
     fun drawn(part: ProsePart): BlobRef? =
-        ((part as? ProsePart.Attachment)?.v1 as? AttachmentView.Image)?.v1?.takeIf(::drawsPicture)
+        (part as? ProsePart.Attachment)?.v1?.pictured?.takeIf(::drawsPicture)
 
     val inLine = parts.indices.any { drawn(parts[it]) != null && goesOn(after = it, parts = parts, past = { p -> drawn(p) != null }) }
     val pieces = mutableListOf<MessagePiece>()
@@ -136,7 +145,7 @@ internal fun messagePieces(parts: List<ProsePart>): List<MessagePiece> {
                     flush()
                     pieces += MessagePiece.Terminal(view)
                 }
-                is AttachmentView.Image -> {
+                is AttachmentView.Image, is AttachmentView.Video -> {
                     val blob = drawn(part)
                     when {
                         blob == null -> line += WordsItem.Chip(view)
@@ -263,7 +272,6 @@ internal fun MessageBody(
     parts: List<ProsePart>,
     expanded: Boolean,
     imageBytes: (BlobRef) -> ByteArray?,
-    onOpenImage: (ByteKey, String) -> Unit,
     onOpenAttachment: (AttachmentView) -> Unit,
     onOpenLink: (OpenableLink) -> Unit,
     onCopyCode: (String) -> Unit,
@@ -278,7 +286,6 @@ internal fun MessageBody(
                 is MessagePiece.Words -> MessageWords(
                     items = piece.items,
                     imageBytes = imageBytes,
-                    onOpenImage = onOpenImage,
                     onOpenAttachment = onOpenAttachment,
                     onOpenLink = onOpenLink,
                 )
@@ -301,7 +308,7 @@ internal fun MessageBody(
                 is MessagePiece.Pictures -> MessagePictures(
                     blobs = piece.blobs,
                     imageBytes = imageBytes,
-                    onOpenImage = onOpenImage,
+                    onOpenAttachment = onOpenAttachment,
                 )
             }
         }
@@ -310,7 +317,7 @@ internal fun MessageBody(
 
 /** What a tap on an attachment in a message does, when it does anything. */
 internal fun opensAttachment(view: AttachmentView): Boolean = when (view) {
-    is AttachmentView.Image, is AttachmentView.File, is AttachmentView.SentReview -> true
+    is AttachmentView.Image, is AttachmentView.Video, is AttachmentView.File, is AttachmentView.SentReview -> true
     // Output short enough to travel in the message opens in its card.
     is AttachmentView.Terminal -> view.v1.file != null
     is AttachmentView.Text, is AttachmentView.Page, AttachmentView.Empty -> false
@@ -324,7 +331,6 @@ private val InlinePictureWidths = 40.dp..140.dp
 private fun MessageWords(
     items: List<WordsItem>,
     imageBytes: (BlobRef) -> ByteArray?,
-    onOpenImage: (ByteKey, String) -> Unit,
     onOpenAttachment: (AttachmentView) -> Unit,
     onOpenLink: (OpenableLink) -> Unit,
 ) {
@@ -343,7 +349,7 @@ private fun MessageWords(
             imageBytes(item.blob)
         }
     }
-    val chipThumbs = items.filterIsInstance<WordsItem.Chip>().mapNotNull { (it.view as? AttachmentView.Image)?.v1 }.associate { blob ->
+    val chipThumbs = items.filterIsInstance<WordsItem.Chip>().mapNotNull { it.view.pictured }.associate { blob ->
         blob.hash to rememberDecodedImage(key = blob.hash, maxPx = thumbPx, revision = imageBytes, crop = true) {
             imageBytes(blob).takeIf { drawsPicture(blob) }
         }.bitmapOrNull
@@ -373,7 +379,7 @@ private fun MessageWords(
                                 view = view,
                                 metrics = metrics,
                                 removable = false,
-                                thumbnail = (view as? AttachmentView.Image)?.v1?.hash?.let(chipThumbs::get),
+                                thumbnail = view.pictured?.hash?.let(chipThumbs::get),
                                 modifier = Modifier.testTag(ChatRowTags.ATTACHMENT_CHIP),
                             )
                         }
@@ -398,9 +404,14 @@ private fun MessageWords(
                                 placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
                             ),
                         ) {
-                            PictureFace(bitmap = bitmap, crop = true, modifier = Modifier.fillMaxSize().padding(vertical = 2.dp))
+                            PictureFace(
+                                image = pictures[blob.hash],
+                                video = blob.isVideo,
+                                crop = true,
+                                modifier = Modifier.fillMaxSize().padding(vertical = 2.dp),
+                            )
                         }
-                        opening(id = id, said = blob.name, open = { onOpenImage(blob.hash, blob.name) })
+                        opening(id = id, said = blob.name, open = { onOpenAttachment(blob.view) })
                     }
                 }
             }
@@ -442,9 +453,18 @@ private fun AnnotatedString.Builder.opening(id: String, said: String, open: (() 
     }
 }
 
-/** A picture's bytes drawn, or the picture's mark while they are on their way. */
+/** The attachment a drawn picture or video came as. */
+private val BlobRef.view: AttachmentView
+    get() = if (isVideo) AttachmentView.Video(this) else AttachmentView.Image(this)
+
+/**
+ * A picture's bytes drawn, or the picture's mark while they are on their
+ * way. A [video] has its play button on either, and its length in the corner
+ * once it is known and there is room to read it.
+ */
 @Composable
-private fun PictureFace(bitmap: androidx.compose.ui.graphics.ImageBitmap?, crop: Boolean, modifier: Modifier = Modifier) {
+private fun PictureFace(image: DecodedImage?, video: Boolean, crop: Boolean, modifier: Modifier = Modifier) {
+    val bitmap = image?.bitmapOrNull
     val colors = AmuxTheme.colors
     val metrics = AmuxTheme.metrics
     Box(
@@ -460,12 +480,51 @@ private fun PictureFace(bitmap: androidx.compose.ui.graphics.ImageBitmap?, crop:
                 contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
-        } else {
+        } else if (!video) {
             Icon(
                 icon = AmuxIcon.Image,
                 contentDescription = null,
                 tint = colors.inkFaint,
                 modifier = Modifier.size(20.dp),
+            )
+        }
+        if (video) VideoMark(length = (image as? DecodedImage.Ready)?.length)
+    }
+}
+
+/** Dark enough to show the white on any frame. */
+private val VideoShade = Color.Black.copy(alpha = 0.55f)
+
+/** The play button in the middle of a video's picture, and its [length] in the corner. */
+@Composable
+private fun VideoMark(length: String?) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val side = (minOf(maxWidth, maxHeight) * 0.36f).coerceIn(18.dp, 52.dp)
+        Canvas(modifier = Modifier.size(side)) {
+            drawCircle(VideoShade)
+            // Its corners are round by the line drawn about it, and it sits
+            // a little right of the middle, where its weight looks centred.
+            val (wide, tall) = size.width * 0.28f to size.height * 0.34f
+            val left = center.x - wide * 0.40f
+            val arrow = Path().apply {
+                moveTo(left, center.y - tall / 2)
+                lineTo(left + wide, center.y)
+                lineTo(left, center.y + tall / 2)
+                close()
+            }
+            drawPath(arrow, Color.White)
+            drawPath(arrow, Color.White, style = Stroke(width = size.width * 0.07f, join = StrokeJoin.Round))
+        }
+        if (length != null && maxWidth >= 80.dp && maxHeight >= 80.dp) {
+            Text(
+                text = length,
+                style = AmuxTheme.typography.caption.copy(fontFeatureSettings = "tnum"),
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .background(VideoShade, CircleShape)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
     }
@@ -481,7 +540,7 @@ private val SeveralPictures = 120.dp to 88.dp
 private fun MessagePictures(
     blobs: List<BlobRef>,
     imageBytes: (BlobRef) -> ByteArray?,
-    onOpenImage: (ByteKey, String) -> Unit,
+    onOpenAttachment: (AttachmentView) -> Unit,
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(Space.xs),
@@ -492,7 +551,7 @@ private fun MessagePictures(
                 blob = blob,
                 alone = blobs.size == 1,
                 imageBytes = imageBytes,
-                onOpen = { onOpenImage(blob.hash, blob.name) },
+                onOpen = { onOpenAttachment(blob.view) },
             )
         }
     }
@@ -527,9 +586,11 @@ internal fun PictureTile(
             if (byHeight <= maxWidth) byHeight.coerceAtLeast(48.dp) to maxHeight else maxWidth to (maxWidth / aspect).coerceAtLeast(48.dp)
         }
     }
-    val openDescription = stringResource(R.string.chat_row_image_open_named, blob.name)
+    val openDescription =
+        stringResource(if (blob.isVideo) R.string.chat_row_video_play_named else R.string.chat_row_image_open_named, blob.name)
     PictureFace(
-        bitmap = bitmap,
+        image = image,
+        video = blob.isVideo,
         crop = !alone,
         modifier = Modifier
             .size(width = width, height = height)

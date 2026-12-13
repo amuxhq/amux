@@ -63,27 +63,42 @@ struct ChatCardView: View, @MainActor Equatable {
             head
             if card.reviews { changes }
             if let parent = card.parent { startedBy(parent) }
-            ForEach(card.sections, id: \.self) { section in
+            ForEach(parts) { part in
+                let section = part.id
                 if section == .tools {
                     Rectangle().fill(Palette.line).frame(height: 2).padding(.vertical, 6)
-                } else if !follows(section) {
+                } else if !part.follows {
                     Rectangle().fill(Palette.line).frame(height: 1).padding(.horizontal, 8).padding(.vertical, 4)
                 }
                 SectionHead(
                     title: Self.title(section), count: card.count(section), urgent: card.urgent(section),
-                    current: section == .tasks ? card.tasks?.current : nil, folded: folds.contains(section)
+                    current: section == .tasks ? card.tasks?.current : nil, folded: part.folded
                 ) { folds.toggle(section) }
-                if !folds.contains(section) { content(section) }
+                if !part.folded { content(section) }
             }
         }
         .padding(4)
         .font(.ui(.body))
     }
 
-    /// Two folded headings read as one list, with no rule between them.
-    private func follows(_ section: ChatCard.Section) -> Bool {
-        guard folds.contains(section), let at = card.sections.firstIndex(of: section), at > 0 else { return false }
-        return folds.contains(card.sections[at - 1])
+    /// A section and how it stands. The list is of these rather than of the
+    /// sections: SwiftUI leaves a row of a list as it was while its element
+    /// is the same, so a fold read inside the row showed only by chance.
+    private struct Part: Identifiable {
+        let id: ChatCard.Section
+        let folded: Bool
+        /// Under another folded heading and folded too: the two read as one
+        /// list, with no rule between them.
+        let follows: Bool
+    }
+
+    private var parts: [Part] {
+        var above = false
+        return card.sections.map { section in
+            let folded = folds.contains(section)
+            defer { above = folded }
+            return Part(id: section, folded: folded, follows: folded && above)
+        }
     }
 
     private static func title(_ section: ChatCard.Section) -> String {

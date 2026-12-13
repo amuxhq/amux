@@ -3,57 +3,43 @@
 //! screens drawn from values alone, such as the Mac's storybook, colour
 //! their code as the app does.
 
-use ui_code::Highlighter;
 use ui_view::{HighlightedCode, PatchHunk};
 
 #[uniffi::export]
-pub fn highlight_block(code: String, info: String, streaming: bool) -> HighlightedCode {
-    ui_code::highlight_block(Highlighter::shared(), &code, &info, streaming)
+pub fn highlight_block(code: String, info: String) -> HighlightedCode {
+    ui_code::highlight_block(&code, &info)
 }
 
 #[uniffi::export]
 pub fn highlight_patch(path: String, hunks: Vec<PatchHunk>) -> HighlightedCode {
-    ui_code::highlight_patch(Highlighter::shared(), &path, &hunks)
+    ui_code::highlight_patch(&path, &hunks)
 }
 
 #[uniffi::export]
 pub fn highlight_file(path: String, text: String) -> HighlightedCode {
-    ui_code::highlight_file(Highlighter::shared(), &path, &text)
+    ui_code::highlight_file(&path, &text)
 }
 
 #[cfg(test)]
 mod tests {
-    use ui_code::Language;
     use ui_view::{HunkStart, LineKind, PatchLine};
 
     use super::*;
 
     #[test]
-    #[cfg_attr(
-        miri,
-        ignore = "colours through tree-sitter's grammars, which are C code Miri cannot run"
-    )]
     fn code_is_coloured_by_the_shared_view() {
-        // Grammars build in the background on first use; built here, every
-        // answer is settled and coloured.
-        for language in [Language::Rust, Language::Python] {
-            Highlighter::shared().prepare(language);
-        }
         let block = highlight_block(
             "fn main() {}\n// done\n".into(),
             "rust title=main.rs".into(),
-            false,
         );
-        assert!(block.settled);
         assert_eq!(block.lines.len(), 2);
         assert_eq!(block.hashes.len(), 2);
         // Line 0 starts with `fn` (bytes 0..2, Keyword tag 1); line 1 is `// done` (bytes 0..7, Comment tag 6).
         assert_eq!(&block.lines[0][0..3], &[0, 2, 1]);
         assert_eq!(block.lines[1], vec![0, 7, 6]);
 
-        // No language is plain, and settled: nothing will colour it.
-        let plain = highlight_block("fn main() {}\n// done\n".into(), String::new(), true);
-        assert!(plain.settled);
+        // No language is plain.
+        let plain = highlight_block("fn main() {}\n// done\n".into(), String::new());
         assert!(plain.lines[0].is_empty());
 
         let hunks = vec![
@@ -87,7 +73,6 @@ mod tests {
             },
         ];
         let patch = highlight_patch("src/pair.py".into(), hunks);
-        assert!(patch.settled);
         assert_eq!(
             patch.lines.len(),
             4,

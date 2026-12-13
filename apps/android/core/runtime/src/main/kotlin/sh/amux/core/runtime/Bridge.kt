@@ -118,8 +118,8 @@ object Bridge {
     fun commandMatches(commands: List<CommandView>, draft: String): List<CommandMatch> =
         sh.amux.bridge.commandMatches(commands = commands, draft = draft)
 
-    fun highlightBlock(code: String, info: String, streaming: Boolean): HighlightedCode =
-        sh.amux.appvalues.highlightBlock(code = code, info = info, streaming = streaming)
+    fun highlightBlock(code: String, info: String): HighlightedCode =
+        sh.amux.appvalues.highlightBlock(code = code, info = info)
 
     fun highlightPatch(path: String, hunks: List<PatchHunk>): HighlightedCode =
         sh.amux.appvalues.highlightPatch(path = path, hunks = hunks)

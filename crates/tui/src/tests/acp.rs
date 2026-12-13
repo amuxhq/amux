@@ -518,7 +518,6 @@ fn an_edit_with_no_place_in_the_file_claims_no_line() {
 fn an_acp_agents_landed_edit_is_coloured_as_its_files_code() {
     use prost::Message as _;
     use ui_view::TokenKind;
-    crate::code::highlighter().preload();
     let agent = wire::Agent {
         folder: "/work".into(),
         provider: "opencode".into(),

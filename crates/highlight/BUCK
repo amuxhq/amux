@@ -4,6 +4,6 @@ DEPS = cargo_deps()
 
 amux_rust_library(
     deps = DEPS,
-    srcs = native.glob(["src/**", "queries/**"]),
+    srcs = native.glob(["src/**"]),
     test_srcs = native.glob(["testdata/**"]),
 )

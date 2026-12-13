@@ -620,16 +620,18 @@ fn a_comment_ending_a_line_of_code_is_not_the_next_definitions() {
 }
 
 #[test]
-fn a_language_without_a_query_has_no_definitions() {
+fn a_language_without_definitions_has_none() {
     let code = "fn main() {}\nclass Foo:\n    pass\n";
     for language in [
-        Language::Shell,
         Language::Json,
         Language::Yaml,
         Language::Toml,
         Language::Html,
         Language::Css,
         Language::Markdown,
+        Language::Xml,
+        Language::Dockerfile,
+        Language::Ini,
         Language::Diff,
     ] {
         assert!(!Definitions::supported(language), "{language:?}");
@@ -642,35 +644,202 @@ fn a_language_without_a_query_has_no_definitions() {
 }
 
 #[test]
-fn every_query_compiles_and_names_known_kinds() {
-    for grammar in &GRAMMARS {
-        match compile(grammar.id) {
-            Ok(compiled) => assert_eq!(
-                compiled.is_some(),
-                grammar.definitions.is_some(),
-                "{}",
-                grammar.name
-            ),
-            Err(error) => panic!("{}: {error}", grammar.name),
-        }
-    }
+fn every_language_reports_expected_definitions_support() {
     for language in Language::ALL {
-        let expected = matches!(
+        let expected = !matches!(
             language,
-            Language::Rust
-                | Language::TypeScript
-                | Language::Tsx
-                | Language::JavaScript
-                | Language::Python
-                | Language::Go
-                | Language::Swift
-                | Language::C
-                | Language::Cpp
-                | Language::Java
-                | Language::Kotlin
+            Language::Json
+                | Language::Yaml
+                | Language::Toml
+                | Language::Html
+                | Language::Css
+                | Language::Markdown
+                | Language::Xml
+                | Language::Dockerfile
+                | Language::Ini
+                | Language::Diff
         );
         assert_eq!(Definitions::supported(language), expected, "{language:?}");
     }
+}
+
+#[test]
+fn new_code_and_schema_languages_extract_definitions() {
+    // SQL
+    check(
+        Language::Sql,
+        "-- Users table.\nCREATE TABLE users (\n  id INT PRIMARY KEY\n);\nCREATE OR REPLACE FUNCTION get_user(uid INT) RETURNS TEXT AS $$\n  SELECT 'ok';\n$$ LANGUAGE sql;\n",
+        "\
+Struct table users 1-4
+Function function get_user 5-7
+",
+        &[(3, "table users"), (6, "function get_user")],
+    );
+
+    // Ruby
+    check(
+        Language::Ruby,
+        "module Storage\n  MAX_SIZE = 1024\n  class Store\n    def initialize(path)\n      @path = path\n    end\n    def read(name)\n      name\n    end\n  end\nend\n",
+        "\
+Module module Storage 1-11
+  Constant MAX_SIZE 2-2
+  Class class Store 3-10
+    Constructor def initialize 4-6
+    Method def read 7-9
+",
+        &[(8, "module Storage › class Store › def read")],
+    );
+
+    // Protobuf
+    check(
+        Language::Protobuf,
+        "syntax = \"proto3\";\nmessage Blob {\n  oneof payload {\n    bytes raw = 1;\n  }\n}\nenum Kind {\n  SMALL = 0;\n}\nservice Store {\n  rpc Put(Blob) returns (Blob);\n}\n",
+        "\
+Struct message Blob 2-6
+  Union oneof payload 3-5
+Enum enum Kind 7-9
+Interface service Store 10-12
+  Method rpc Put 11-11
+",
+        &[
+            (4, "message Blob › oneof payload"),
+            (11, "service Store › rpc Put"),
+        ],
+    );
+
+    // Zig
+    check(
+        Language::Zig,
+        "const MAX = 10;\nconst Store = struct {\n    pub fn open() void {\n    }\n};\npub fn main() void {}\ntest \"basic\" {\n}\n",
+        "\
+Constant const MAX 1-1
+Struct struct Store 2-5
+  Method fn open 3-4
+Function fn main 6-6
+Function test \"basic\" 7-8
+",
+        &[(3, "struct Store › fn open")],
+    );
+
+    // C#
+    check(
+        Language::CSharp,
+        "namespace Amux {\n    public class Store {\n        public const int Limit = 10;\n        public Store() {}\n        public void Open() {\n        }\n    }\n}\n",
+        "\
+Module namespace Amux 1-8
+  Class class Store 2-7
+    Constant Limit 3-3
+    Constructor Store() 4-4
+    Method Open() 5-6
+",
+        &[(5, "namespace Amux › class Store › Open()")],
+    );
+
+    // PHP
+    check(
+        Language::Php,
+        "<?php\nclass Store {\n    const LIMIT = 4;\n    public function __construct() {}\n    public function open() {\n    }\n}\nfunction helper() {}\n",
+        "\
+Class class Store 2-7
+  Constant const LIMIT 3-3
+  Constructor function __construct 4-4
+  Method function open 5-6
+Function function helper 8-8
+",
+        &[(5, "class Store › function open")],
+    );
+
+    // Lua
+    check(
+        Language::Lua,
+        "local function helper(x)\n  return x\nend\nfunction Store:open()\n  return 1\nend\n",
+        "\
+Function function helper 1-3
+Method function Store:open 4-6
+",
+        &[(5, "function Store:open")],
+    );
+
+    // Elixir
+    check(
+        Language::Elixir,
+        "defmodule Store do\n  def open(path) do\n    path\n  end\n  defp check(x), do: x\nend\n",
+        "\
+Module defmodule Store 1-6
+  Method def open 2-4
+  Method defp check 5-5
+",
+        &[(3, "defmodule Store › def open")],
+    );
+
+    // Scala
+    check(
+        Language::Scala,
+        "object Store {\n  def open(): Unit = {\n  }\n}\ncase class Blob(name: String)\n",
+        "\
+Class object Store 1-4
+  Method def open 2-3
+Class class Blob 5-5
+",
+        &[(2, "object Store › def open")],
+    );
+
+    // GraphQL
+    check(
+        Language::GraphQL,
+        "scalar Date\ntype User {\n  id: ID!\n}\nquery GetUser {\n  user { id }\n}\n",
+        "\
+TypeAlias scalar Date 1-1
+Struct type User 2-4
+Function query GetUser 5-7
+",
+        &[(3, "type User"), (6, "query GetUser")],
+    );
+
+    // HCL
+    check(
+        Language::Hcl,
+        "variable \"region\" {\n  default = \"us-east-1\"\n}\nresource \"aws_s3_bucket\" \"blobs\" {\n  bucket = \"amux\"\n}\n",
+        "\
+Static variable region 1-3
+Struct resource aws_s3_bucket.blobs 4-6
+",
+        &[(5, "resource aws_s3_bucket.blobs")],
+    );
+
+    // Nix
+    check(
+        Language::Nix,
+        "{\n  mkStore = { path }: path;\n  version = \"1.0\";\n}\n",
+        "\
+Function mkStore 2-2
+Constant version 3-3
+",
+        &[(2, "mkStore")],
+    );
+
+    // Shell
+    check(
+        Language::Shell,
+        "readonly MAX_TRIES=3\nfunction setup() {\n  echo ok\n}\ncleanup() {\n  rm -rf tmp\n}\n",
+        "\
+Constant readonly MAX_TRIES 1-1
+Function function setup 2-4
+Function cleanup() 5-7
+",
+        &[(3, "function setup"), (6, "cleanup()")],
+    );
+
+    // Makefile
+    check(
+        Language::Makefile,
+        "CC := clang\n# Compile\nbuild: main.c\n\t$(CC) main.c\n",
+        "\
+Constant CC 1-1
+Function build: 2-4
+",
+        &[(4, "build:")],
+    );
 }
 
 #[test]
@@ -695,4 +864,70 @@ fn kinds_keep_their_numbers() {
     for (kind, number) in numbered {
         assert_eq!(kind as u32, number, "{kind:?}");
     }
+}
+
+#[test]
+fn review_regressions_definitions() {
+    // 1. Trailing `typedef` at EOF in C must not panic.
+    check(Language::C, "typedef", "", &[]);
+
+    // 2. Rust `impl` with `Fn() -> i32` in generic bounds must not mismatch `<` / `>`.
+    check(
+        Language::Rust,
+        "impl<F: Fn() -> i32> Runner for F {\n    fn run(&self) -> i32 {\n        self()\n    }\n}\n",
+        "\
+Impl impl Runner for F 1-5
+  Method fn run 2-4
+",
+        &[(3, "impl Runner for F › fn run")],
+    );
+
+    // 3. Kotlin multiline `fun` and multiline primary-constructor `class`.
+    check(
+        Language::Kotlin,
+        "class Store(\n    val path: String,\n) : Backend {\n    fun write(\n        key: String,\n        value: ByteArray,\n    ) {\n        save(key, value)\n    }\n}\n",
+        "\
+Class class Store 1-10
+  Method fun write 4-9
+",
+        &[(8, "class Store › fun write")],
+    );
+
+    // 4. Scala multiline `def` with type params and curried param lists.
+    check(
+        Language::Scala,
+        "class Store(\n  path: String\n) {\n  def write[T](\n    key: String\n  )(value: T): Unit = {\n    save(key, value)\n  }\n}\n",
+        "\
+Class class Store 1-9
+  Method def write 4-8
+",
+        &[(7, "class Store › def write")],
+    );
+
+    // 5. Python multiline signature and column-0 continuation inside triple-quoted string.
+    check(
+        Language::Python,
+        "class Store:\n    def write(\n        self,\n        key: str,\n    ) -> None:\n        \"\"\"Docstring\ncolumn zero line\n\"\"\"\n        return None\n\ndef top() -> int:\n    return 1\n",
+        "\
+Class class Store 1-9
+  Method def write 2-9
+Function def top 11-12
+",
+        &[(9, "class Store › def write"), (12, "def top")],
+    );
+
+    // 6. Semicolon-free JavaScript / TypeScript `const`, `type`, and class fields.
+    check(
+        Language::TypeScript,
+        "type Id = string\ntype Mode =\n  | \"read\"\n  | \"write\"\nconst LIMIT = 10\nconst greet = (name: string) => {\n  return name\n}\nclass Store {\n  count = 0\n  open() {\n    return this.count\n  }\n}\n",
+        "\
+TypeAlias type Id 1-1
+TypeAlias type Mode 2-4
+Constant const LIMIT 5-5
+Function const greet 6-8
+Class class Store 9-14
+  Method open() 11-13
+",
+        &[(7, "const greet"), (12, "class Store › open()")],
+    );
 }

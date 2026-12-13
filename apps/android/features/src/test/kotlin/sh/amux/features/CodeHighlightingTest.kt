@@ -25,29 +25,39 @@ class CodeHighlightingTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private val block = CodeHighlighting.Request.Block(code = "let x", info = "rust", streaming = false)
+    private val block = CodeHighlighting.Request.Block(code = "let x", info = "rust")
     private val coloured = HighlightedCode(
         lines = listOf(listOf(0u, 3u, 1u)),
         hashes = listOf(lineHash("let x")),
-        settled = true,
     )
 
-    /** An unsettled answer is drawn and asked for again; a settled one is kept and never asked for twice. */
+    /** A block's answer is kept on the first call and never crosses the bridge twice. */
     @Test
-    fun anUnsettledAnswerIsAskedAgainAndASettledOneKept() = runBlocking {
+    fun anAnswerIsKeptAndNotAskedTwice() = runBlocking {
         var asked = 0
         val highlighting = CodeHighlighting { _ ->
             asked += 1
-            if (asked == 1) coloured.copy(settled = false) else coloured
+            coloured
         }
         val drawn = mutableListOf<HighlightedCode?>()
         highlighting.follow(block) { drawn += it }
-        assertEquals(listOf(false, true), drawn.map { it?.settled })
-        assertEquals(2, asked)
+        assertEquals(listOf<HighlightedCode?>(coloured), drawn)
+        assertEquals(1, asked)
         assertEquals(coloured, highlighting.kept(block))
 
         highlighting.follow(block) { drawn += it }
-        assertEquals("a kept answer does not cross the bridge again", 2, asked)
+        assertEquals("a kept answer does not cross the bridge again", 1, asked)
+    }
+
+    /** A whole file's colours are not kept in the shared cache. */
+    @Test
+    fun aFilesColoursAreNotKept() = runBlocking {
+        val file = CodeHighlighting.Request.File(path = "/app/main.rs", text = "let x")
+        val highlighting = CodeHighlighting { _ -> coloured }
+        val drawn = mutableListOf<HighlightedCode?>()
+        highlighting.follow(file) { drawn += it }
+        assertEquals(listOf<HighlightedCode?>(coloured), drawn)
+        assertNull(highlighting.kept(file))
     }
 
     @Test
@@ -71,42 +81,17 @@ class CodeHighlightingTest {
     }
 
     /**
-     * Streaming a long block asks for a new text on every delta; none of it
-     * is kept, so the answers worth keeping are not pushed out by it.
-     */
-    @Test
-    fun streamingALongBlockDoesNotPushOutSettledAnswers() = runBlocking {
-        val asked = mutableMapOf<CodeHighlighting.Request, Int>()
-        val highlighting = CodeHighlighting { request ->
-            asked[request] = (asked[request] ?: 0) + 1
-            coloured
-        }
-        highlighting.follow(block) {}
-        val code = StringBuilder()
-        repeat(400) { line ->
-            code.append("let x$line = $line;\n")
-            val growing = CodeHighlighting.Request.Block(code = code.toString(), info = "rust", streaming = true)
-            highlighting.follow(growing) {}
-            assertNull("a streaming block's answer is not kept", highlighting.kept(growing))
-        }
-        assertEquals(coloured, highlighting.kept(block))
-        highlighting.follow(block) {}
-        assertEquals("the settled block is still kept", 1, asked[block])
-    }
-
-    /**
      * A block that moves on, as a streaming message's does on every delta,
      * draws on with its last colours until the new text is answered rather
      * than flashing plain in between.
      */
     @Test
     fun aBlockThatMovesOnKeepsItsColoursUntilTheNewTextIsAnswered() {
-        val first = CodeHighlighting.Request.Block(code = "let x", info = "rust", streaming = true)
-        val second = CodeHighlighting.Request.Block(code = "let x\nlet", info = "rust", streaming = true)
+        val first = CodeHighlighting.Request.Block(code = "let x", info = "rust")
+        val second = CodeHighlighting.Request.Block(code = "let x\nlet", info = "rust")
         val grown = HighlightedCode(
             lines = coloured.lines + listOf(listOf(0u, 3u, 1u)),
             hashes = coloured.hashes + listOf(lineHash("let")),
-            settled = true,
         )
         val answered = CountDownLatch(1)
         val highlighting = CodeHighlighting { request ->

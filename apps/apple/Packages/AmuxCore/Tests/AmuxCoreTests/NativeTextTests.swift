@@ -171,8 +171,7 @@ final class NativeTextTests: XCTestCase {
         // "fn" = 0..2 (keyword=1)
         let highlighted = HighlightedCode(
             lines: [[0, 3, 1, 12, 14, 3], [0, 2, 1]],
-            hashes: [HighlightedCode.lineHash(l0), HighlightedCode.lineHash(l1)],
-            settled: true)
+            hashes: [HighlightedCode.lineHash(l0), HighlightedCode.lineHash(l1)])
         let red: NativeColor = .systemRed
         let blue: NativeColor = .systemBlue
         let attr = NativeText.highlightedCode(
@@ -200,8 +199,7 @@ final class NativeTextTests: XCTestCase {
         let code = "let x = 1\r\nfn run() {}\r\n"
         let highlighted = HighlightedCode(
             lines: [[0, 3, 1], [0, 2, 1]],
-            hashes: [HighlightedCode.lineHash("let x = 1"), HighlightedCode.lineHash("fn run() {}")],
-            settled: true)
+            hashes: [HighlightedCode.lineHash("let x = 1"), HighlightedCode.lineHash("fn run() {}")])
         let red: NativeColor = .systemRed
         let attr = NativeText.highlightedCode(
             code,
@@ -220,23 +218,22 @@ final class NativeTextTests: XCTestCase {
         var state = CodeBlockHighlightState()
         let first = HighlightedCode(
             lines: [[0, 3, 1]],
-            hashes: [HighlightedCode.lineHash("let x = 1")],
-            settled: false)
+            hashes: [HighlightedCode.lineHash("let x = 1")])
         let highlighting = CodeHighlighting { _ in first }
-        let p1 = state.prepare(language: "rust", text: "let x = 1", streaming: true, highlighting: highlighting)
+        let p1 = state.prepare(language: "rust", text: "let x = 1", highlighting: highlighting)
         XCTAssertFalse(p1.unchanged)
         XCTAssertTrue(p1.shouldFollow)
         XCTAssertTrue(state.recordAnswer(first, for: p1.request))
 
         // Streaming next token: request changes and isn't cached yet, so prior
         // answer MUST be preserved rather than flashing plain.
-        let p2 = state.prepare(language: "rust", text: "let x = 1\nlet y", streaming: true, highlighting: highlighting)
+        let p2 = state.prepare(language: "rust", text: "let x = 1\nlet y", highlighting: highlighting)
         XCTAssertFalse(p2.unchanged)
         XCTAssertEqual(p2.resolvedAnswer, first)
         XCTAssertTrue(p2.shouldFollow)
 
         // Language change clears the prior answer.
-        let p3 = state.prepare(language: "python", text: "let x = 1\nlet y", streaming: true, highlighting: highlighting)
+        let p3 = state.prepare(language: "python", text: "let x = 1\nlet y", highlighting: highlighting)
         XCTAssertNil(p3.resolvedAnswer)
     }
 }

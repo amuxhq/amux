@@ -219,9 +219,8 @@ impl FilePane {
         let body = match kept {
             Some(body) => body,
             None => {
-                let (body, settled) = self.lay(width.max(1), theme);
-                let body = Rc::new(body);
-                self.laid = settled.then(|| (width, theme, body.clone()));
+                let body = Rc::new(self.lay(width.max(1), theme));
+                self.laid = Some((width, theme, body.clone()));
                 body
             }
         };
@@ -239,20 +238,17 @@ impl FilePane {
         (body, self.scroll)
     }
 
-    /// The whole file drawn, and whether its colours are settled.
-    fn lay(&self, width: usize, theme: Theme) -> (Body, bool) {
+    /// The whole file drawn.
+    fn lay(&self, width: usize, theme: Theme) -> Body {
         let said = |words: &str, style| {
             let lines = text::wrap(words, width)
                 .into_iter()
                 .map(|line| Line::from(Span::styled(line, style)))
                 .collect();
-            (
-                Body {
-                    lines,
-                    ..Body::default()
-                },
-                true,
-            )
+            Body {
+                lines,
+                ..Body::default()
+            }
         };
         let Some(page) = &self.page else {
             return match &self.failed {
@@ -272,7 +268,7 @@ impl FilePane {
                             .map(|(from, to, link)| (at, (*from, *to), link.clone())),
                     );
                 }
-                (body, !crate::code::drew_unsettled())
+                body
             }
             FileBody::Prose { markdown } => numbered(page, &markdown.source, width, theme),
             FileBody::Text { text } if text.is_empty() => said("The file is empty.", theme.faint()),
@@ -291,9 +287,9 @@ impl FilePane {
 
 /// The file's lines with their numbers, the ones the agent named marked. A
 /// line too long wraps under itself, past the numbers.
-fn numbered(page: &FilePage, text: &str, width: usize, theme: Theme) -> (Body, bool) {
+fn numbered(page: &FilePage, text: &str, width: usize, theme: Theme) -> Body {
     let text = text::expand_tabs(text);
-    let (code, settled) = crate::code::file(&page.path, &text, theme);
+    let code = crate::code::file(&page.path, &text, theme);
     let digits = code.len().to_string().len();
     let gutter = digits + 2;
     let room = width.saturating_sub(gutter).max(1);
@@ -346,7 +342,7 @@ fn numbered(page: &FilePage, text: &str, width: usize, theme: Theme) -> (Body, b
             }
         }
     }
-    (body, settled)
+    body
 }
 
 #[cfg(test)]

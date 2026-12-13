@@ -563,7 +563,6 @@ async fn summary(
         ),
     );
     let wire_files = wire_files?;
-    warm_grammars(&wire_files);
     let maps = maps.map_err(compare_refused)?;
     let since_last = match last_shown(review) {
         Some(last) => {
@@ -635,30 +634,6 @@ async fn summary(
         moved_drafts,
         index,
     })
-}
-
-/// Pre-warms tree-sitter grammars for the languages present in `files` on
-/// background threads as soon as `Open` knows the file list, overlapping
-/// one-time grammar compilation with the summary round-trip and client setup.
-fn warm_grammars(files: &[ChangedFile]) {
-    let highlighter = highlight::Highlighter::shared();
-    let mut seen = Vec::new();
-    for file in files {
-        let Some(lang) = Language::from_path(&file.path) else {
-            continue;
-        };
-        if !seen.contains(&lang) && !highlighter.is_ready(lang) {
-            seen.push(lang);
-        }
-    }
-    if seen.is_empty() {
-        return;
-    }
-    for lang in seen {
-        tokio::task::spawn_blocking(move || {
-            highlight::Highlighter::shared().prepare(lang);
-        });
-    }
 }
 
 /// Every file that changed from `from` to the snapshot `taken`, as the

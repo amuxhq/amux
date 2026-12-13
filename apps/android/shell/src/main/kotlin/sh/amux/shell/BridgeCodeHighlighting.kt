@@ -15,7 +15,6 @@ val BridgeCodeHighlighting: CodeHighlighting = CodeHighlighting { request ->
             is CodeHighlighting.Request.Block -> Bridge.highlightBlock(
                 code = request.code,
                 info = request.info,
-                streaming = request.streaming,
             )
             is CodeHighlighting.Request.Patch -> Bridge.highlightPatch(
                 path = request.path,

@@ -65,7 +65,7 @@ final class FilePaneTests: XCTestCase {
         view.frame = NSRect(x: 0, y: 0, width: 420, height: 300)
         let colours = CodeHighlighting { request in
             guard case .file = request else { return nil }
-            return HighlightedCode(lines: [[0, 2, 1]], hashes: [HighlightedCode.lineHash(line)], settled: true)
+            return HighlightedCode(lines: [[0, 2, 1]], hashes: [HighlightedCode.lineHash(line)])
         }
         view.show(FileLines(text: line, path: "/a/b.rs", line: nil, lastLine: nil, highlighting: colours))
         func ink(_ at: Int) -> NSColor? {

@@ -14,7 +14,6 @@ os = { workspace = true }
 # the client itself never links.
 interpret = { workspace = true, features = ["golden"] }
 settings = { workspace = true }
-ui-code = { workspace = true }
 ui-state = { workspace = true }
 ui-view = { workspace = true }
 wire = { workspace = true }

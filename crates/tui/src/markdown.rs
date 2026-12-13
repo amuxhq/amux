@@ -132,15 +132,12 @@ pub(crate) fn markdown_lines(
     }) {
         return lines;
     }
-    let (lines, settled) = if streaming && markdown.blocks.len() > 1 {
+    let lines = if streaming && markdown.blocks.len() > 1 {
         render_streaming(&markdown.blocks, width, theme)
     } else {
-        render(&markdown.blocks, streaming, width, theme)
+        render(&markdown.blocks, width, theme)
     };
     let lines = Rc::new(lines);
-    if !settled {
-        return lines;
-    }
     KEPT.with(|kept| {
         let mut kept = kept.borrow_mut();
         if kept.len() > 512 {
@@ -163,7 +160,7 @@ fn fill_copy_to(lines: &mut [MdLine]) {
 
 /// Renders a streaming multi-block message by caching the rendered prefix
 /// `blocks[..len - 1]` and resuming `Drawer` on only the trailing block.
-fn render_streaming(blocks: &[ProseBlock], width: usize, theme: Theme) -> (Vec<MdLine>, bool) {
+fn render_streaming(blocks: &[ProseBlock], width: usize, theme: Theme) -> Vec<MdLine> {
     struct PrefixEntry {
         width: usize,
         theme: Theme,
@@ -171,28 +168,21 @@ fn render_streaming(blocks: &[ProseBlock], width: usize, theme: Theme) -> (Vec<M
         out: Vec<MdLine>,
         last_blank: bool,
         under_heading: bool,
-        settled: bool,
     }
     thread_local! {
         static PREFIX: RefCell<Option<PrefixEntry>> = const { RefCell::new(None) };
     }
     let (prefix, last) = (&blocks[..blocks.len() - 1], &blocks[blocks.len() - 1]);
-    let (mut out, last_blank, under_heading, prefix_settled) = PREFIX.with(|cell| {
+    let (mut out, last_blank, under_heading) = PREFIX.with(|cell| {
         let mut slot = cell.borrow_mut();
         if let Some(entry) = slot.as_ref()
             && entry.width == width
             && entry.theme == theme
             && entry.blocks == prefix
-            && entry.settled
         {
-            return (
-                entry.out.clone(),
-                entry.last_blank,
-                entry.under_heading,
-                entry.settled,
-            );
+            return (entry.out.clone(), entry.last_blank, entry.under_heading);
         }
-        let mut drawer = Drawer::new(width, theme, true);
+        let mut drawer = Drawer::new(width, theme);
         drawer.blocks(prefix);
         drawer.flush();
         fill_copy_to(&mut drawer.out);
@@ -203,25 +193,16 @@ fn render_streaming(blocks: &[ProseBlock], width: usize, theme: Theme) -> (Vec<M
             out: drawer.out.clone(),
             last_blank: drawer.last_blank,
             under_heading: drawer.under_heading,
-            settled: drawer.settled,
         };
-        let result = (
-            drawer.out,
-            drawer.last_blank,
-            drawer.under_heading,
-            drawer.settled,
-        );
-        if entry.settled {
-            *slot = Some(entry);
-        }
+        let result = (drawer.out, drawer.last_blank, drawer.under_heading);
+        *slot = Some(entry);
         result
     });
     let prefix_len = out.len();
-    let mut drawer = Drawer::new(width, theme, true);
+    let mut drawer = Drawer::new(width, theme);
     drawer.out = out;
     drawer.last_blank = last_blank;
     drawer.under_heading = under_heading;
-    drawer.settled = prefix_settled;
     drawer.block(last);
     drawer.flush();
     fill_copy_to(&mut drawer.out[prefix_len..]);
@@ -232,17 +213,12 @@ fn render_streaming(blocks: &[ProseBlock], width: usize, theme: Theme) -> (Vec<M
     {
         out.pop();
     }
-    (out, drawer.settled)
+    out
 }
 
-/// The blocks' lines, and whether every code block in them is settled.
-fn render(
-    blocks: &[ProseBlock],
-    streaming: bool,
-    width: usize,
-    theme: Theme,
-) -> (Vec<MdLine>, bool) {
-    let mut drawer = Drawer::new(width, theme, streaming);
+/// The blocks' lines.
+fn render(blocks: &[ProseBlock], width: usize, theme: Theme) -> Vec<MdLine> {
+    let mut drawer = Drawer::new(width, theme);
     drawer.blocks(blocks);
     drawer.flush();
     let mut out = drawer.out;
@@ -253,7 +229,7 @@ fn render(
         out.pop();
     }
     fill_copy_to(&mut out);
-    (out, drawer.settled)
+    out
 }
 
 /// What encloses the text being drawn, outermost first.
@@ -281,9 +257,6 @@ struct Table {
 struct Drawer {
     width: usize,
     theme: Theme,
-    /// The message is still being written, so its unclosed code block is
-    /// the one still arriving.
-    streaming: bool,
     out: Vec<MdLine>,
     runs: Vec<Run>,
     containers: Vec<Container>,
@@ -291,8 +264,6 @@ struct Drawer {
     heading: u32,
     /// The item's task is done: its words recede.
     done: bool,
-    /// Every code block drawn so far is coloured as far as it will be.
-    settled: bool,
     /// Nothing has been drawn since the current list item began.
     fresh_item: bool,
     /// The last block drawn was a heading: the next sits right under it.
@@ -301,17 +272,15 @@ struct Drawer {
 }
 
 impl Drawer {
-    fn new(width: usize, theme: Theme, streaming: bool) -> Drawer {
+    fn new(width: usize, theme: Theme) -> Drawer {
         Drawer {
             width,
             theme,
-            streaming,
             out: Vec::new(),
             runs: Vec::new(),
             containers: Vec::new(),
             heading: 0,
             done: false,
-            settled: true,
             fresh_item: false,
             under_heading: false,
             last_blank: true,
@@ -426,14 +395,9 @@ impl Drawer {
                 self.flush();
                 self.containers.pop();
             }
-            ProseBlock::Code {
-                language,
-                code,
-                closed,
-            } => {
+            ProseBlock::Code { language, code, .. } => {
                 self.part();
-                let open = self.streaming && !closed;
-                self.code_block(language, code, open);
+                self.code_block(language, code);
             }
             ProseBlock::List {
                 ordered,
@@ -669,11 +633,9 @@ impl Drawer {
 
     /// A code block: no fences and no box, two columns in from the text,
     /// coloured by kind of token; long lines keep their spacing and wrap.
-    /// `open` is for the block still being written.
-    fn code_block(&mut self, language: &str, code: &str, open: bool) {
+    fn code_block(&mut self, language: &str, code: &str) {
         let code = &crate::text::expand_tabs(code);
-        let (lines, settled) = crate::code::block(code, language, open, self.theme);
-        self.settled &= settled;
+        let lines = crate::code::block(code, language, self.theme);
         let (first, rest) = self.prefixes();
         let indent = Span::raw("  ");
         let room = self.width.saturating_sub(spans_width(&rest) + 2).max(1);
@@ -1183,9 +1145,8 @@ mod tests {
     use super::*;
 
     fn texts(source: &str, width: usize) -> Vec<String> {
-        let (lines, _) = render(
+        let lines = render(
             &Markdown::parse(source, false).blocks,
-            false,
             width,
             Theme::default(),
         );
@@ -1254,12 +1215,7 @@ mod tests {
     fn a_table_measures_its_rules_by_width() {
         // Three columns of 12 and two rules of 3 fit 42 exactly.
         let source = "| aaaaaaaaaaaa | bbbbbbbbbbbb | cccccccccccc |\n| --- | --- | --- |\n| x | y | [link](https://amux.sh) |";
-        let (lines, _) = render(
-            &Markdown::parse(source, false).blocks,
-            false,
-            42,
-            Theme::default(),
-        );
+        let lines = render(&Markdown::parse(source, false).blocks, 42, Theme::default());
         let text: Vec<String> = lines
             .iter()
             .map(|line| {
@@ -1317,7 +1273,7 @@ mod tests {
     fn heading_levels_differ_and_code_keeps_its_surroundings() {
         let theme = Theme::default();
         let source = "# a1\n\n### a3\n\n##### a5\n\n## with `code`\n\n*aside `slanted`*";
-        let (lines, _) = render(&Markdown::parse(source, false).blocks, false, 80, theme);
+        let lines = render(&Markdown::parse(source, false).blocks, 80, theme);
         let one = styles_of(&lines, "a1")[0];
         let three = styles_of(&lines, "a3")[0];
         let five = styles_of(&lines, "a5")[0];
@@ -1350,7 +1306,7 @@ mod tests {
     fn a_record_s_keys_take_the_ink_around_them() {
         let theme = Theme::default();
         let source = "> | Key | Value |\n> | --- | --- |\n> | one | a long value that wraps |";
-        let (lines, _) = render(&Markdown::parse(source, false).blocks, false, 20, theme);
+        let lines = render(&Markdown::parse(source, false).blocks, 20, theme);
         let key = styles_of(&lines, "Key")[0];
         assert_eq!(key, theme.muted().add_modifier(Modifier::BOLD));
     }
@@ -1365,56 +1321,21 @@ mod tests {
     }
 
     #[test]
-    fn a_streaming_message_streams_only_its_open_block() {
-        // The background work is held and run here, so what each frame
-        // shows does not hang on a thread's speed.
-        let held = ui_code::HeldJobs::default();
-        crate::code::draw_with(held.highlighter());
+    fn a_streaming_message_colours_both_closed_and_open_blocks_immediately() {
         let theme = Theme::default();
         let keyword = theme.syntax(ui_view::TokenKind::Keyword);
-        let plain = theme.syntax(ui_view::TokenKind::Plain);
         let source = "Closed:\n\n```rust\nstruct Closed;\n```\n\nOpen:\n\n```rust\nstruct Open;\nenum Partial";
 
-        // Until the grammar is built, every block is plain.
         let parsed = Markdown::parse(source, true);
-        let (building, settled) = render(&parsed.blocks, true, 80, theme);
-        assert!(!settled);
-        assert_eq!(styles_of(&building, "struct Closed;"), vec![plain]);
-        held.run();
-
-        // The closed block is highlighted whole at once; the open one is
-        // plain until its background pass comes back.
-        let (first, settled) = render(&parsed.blocks, true, 80, theme);
-        assert!(!settled);
-        assert_eq!(styles_of(&first, "struct"), vec![keyword]);
-        assert_eq!(styles_of(&first, "struct Open;"), vec![plain]);
-        assert_eq!(styles_of(&first, "enum Partial"), vec![plain]);
-        assert_eq!(held.len(), 1, "the open block's pass is under way");
-        crate::code::begin_frame();
-        let again = markdown_lines(&parsed, true, 80, theme);
-        assert!(
-            crate::code::drew_unsettled(),
-            "the frame asks to be drawn again"
-        );
-        assert!(
-            !Rc::ptr_eq(&again, &markdown_lines(&parsed, true, 80, theme)),
-            "an unsettled message is not kept"
-        );
-
-        held.run();
-        let (passed, settled) = render(&parsed.blocks, true, 80, theme);
-        assert!(settled);
-        assert_eq!(styles_of(&passed, "struct"), vec![keyword, keyword]);
-        // The last line, not complete yet, waits for the block to grow.
-        assert_eq!(styles_of(&passed, "enum Partial"), vec![plain]);
+        let rendered = render(&parsed.blocks, 80, theme);
+        assert_eq!(styles_of(&rendered, "struct"), vec![keyword, keyword]);
+        assert_eq!(styles_of(&rendered, "enum"), vec![keyword]);
         let kept = markdown_lines(&parsed, true, 80, theme);
         assert!(Rc::ptr_eq(&kept, &markdown_lines(&parsed, true, 80, theme)));
 
-        // Finished, the same words are highlighted whole.
         let done = Markdown::parse(source, false);
-        let (done, settled) = render(&done.blocks, false, 80, theme);
-        assert!(settled);
-        assert_eq!(styles_of(&done, "struct"), vec![keyword, keyword]);
-        assert!(styles_of(&done, "enum Partial").is_empty());
+        let done_rendered = render(&done.blocks, 80, theme);
+        assert_eq!(styles_of(&done_rendered, "struct"), vec![keyword, keyword]);
+        assert_eq!(styles_of(&done_rendered, "enum"), vec![keyword]);
     }
 }

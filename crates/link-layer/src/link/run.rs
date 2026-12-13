@@ -803,7 +803,7 @@ async fn run_established(
     // Hand the link to the path driver only after `Up` is written, so a
     // fast punch never writes `PathChanged` ahead of `Up` in the link log.
     ctx.links
-        .path_up(&link, peer_host.id, link_role, Some(&carrier));
+        .path_up(&link, peer_host.id, link_role, &carrier, logged.path);
     ctx.report_frame(link, peer_frame);
     if let Some(auth) = &ctx.connector_auth {
         ctx.report(auth.credential(link));

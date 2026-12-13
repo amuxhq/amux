@@ -33,12 +33,16 @@ public enum Tool: Hashable, Sendable {
     case review
     /// The file last opened from the chat.
     case file
-    /// The workspace's terminals, one showing at a time.
-    case terminal
+    /// A terminal, by its tab's id; the chat holds which one it shows.
+    case terminal(UUID)
     /// A browser tab, by its id; the app holds its page.
     case browser(UUID)
     /// The tools to open one from, as the tool window shows with no tabs.
     case newTab
+
+    public var isTerminal: Bool {
+        if case .terminal = self { true } else { false }
+    }
 }
 
 /// Where the window is: the surface, what is open on it, and which panes
@@ -105,9 +109,6 @@ public struct Place: Equatable, Sendable {
     /// The person asked for the terminal, so it takes the keyboard once it
     /// shows, and lowers this.
     public var focusingTerminal = false
-    /// The terminal the pane is to show, by its id, where the person asked
-    /// for one rather than for the one used last. The pane lowers this.
-    public var openingTerminal: String?
 
     /// Edit ▸ Find asked for the agents' search: the agents sidebar
     /// focuses its field once it shows, and lowers this.
@@ -155,7 +156,17 @@ public struct Place: Equatable, Sendable {
     public var showsToolsWide: Bool { showsTools && toolsWide }
 
     /// Whether the tool window shows a terminal.
-    public var showsTerminal: Bool { showsTools && tab == .terminal }
+    public var showsTerminal: Bool { showsTools && tab?.isTerminal == true }
+
+    /// The agents with something open in their tool windows, whichever is
+    /// on screen: their tabs stay as they are until they are closed.
+    public var withTools: [AgentKey] { toolsOf.filter { $0.value.tabs.contains { $0 != .newTab } }.map(\.key) }
+
+    /// The tabs open for an agent, on screen or not.
+    public func tabs(of agent: AgentKey) -> [Tool] { toolsOf[agent]?.tabs ?? [] }
+
+    /// Closes an agent's tool window and every tab in it.
+    public mutating func forgetTools(of agent: AgentKey) { toolsOf[agent] = nil }
 
     /// Opens `tool` in a tab, or shows the tab it has, opening the tool
     /// window if it is shut. A new tab that was showing gives way to it.
@@ -171,20 +182,14 @@ public struct Place: Equatable, Sendable {
         }
         tools.tab = tool
         tools.open = true
-        focusingTerminal = tool == .terminal
-    }
-
-    /// Opens one of the workspace's terminals in the terminal's tab.
-    public mutating func show(terminal id: String) {
-        openingTerminal = id
-        show(.terminal)
+        focusingTerminal = tool.isTerminal
     }
 
     /// Shows one of the tabs open, leaving the others as they are.
     public mutating func select(_ tab: Tool) {
         guard tools.tabs.contains(tab) else { return }
         tools.tab = tab
-        focusingTerminal = tab == .terminal
+        focusingTerminal = tab.isTerminal
     }
 
     /// Closes a tab; the one after it shows in its place, else the one

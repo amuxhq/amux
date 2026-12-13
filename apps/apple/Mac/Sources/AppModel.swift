@@ -45,6 +45,7 @@ final class AppModel {
             // A note says why an agent opened; another agent makes it old.
             note = nil
             showChat(place.agent, leaving: oldValue.agent)
+            closeGoneTools()
             showIfWaiting()
             if place.agent != justSent { justSent = nil }
             if place.agent == nil {
@@ -59,9 +60,10 @@ final class AppModel {
     private(set) var feed: ChatFeedView?
     /// The chats opened lately, newest last, each with its feed: going back
     /// to one while its session is held hands the pane the same feed, laid
-    /// out and with the reader's place where they left it.
+    /// out and with the reader's place where they left it. One with tabs in
+    /// its tool window stays for as long as they do, with what they show.
     @ObservationIgnored private var recent: [(agent: AgentKey, chat: MacChat, feed: ChatFeedView)] = []
-    /// How many chats keep their feed.
+    /// How many chats without tabs keep their feed.
     static let keptFeeds = 6
     /// The editors on this Mac, looked for again each time the app comes
     /// forward: one may have been installed or deleted since.
@@ -96,8 +98,6 @@ final class AppModel {
     /// The browser tabs open for any agent, by id: the place names them,
     /// the model holds their pages.
     private(set) var pages: [UUID: PreviewPage] = [:]
-    /// Whose chat each was opened from.
-    private var pageAgents: [UUID: AgentKey] = [:]
     /// The open profile's previews: each workspace's web data and proxy.
     private var previews: Previews? { stores?.previews }
 
@@ -224,7 +224,6 @@ final class AppModel {
         starting = nil
         for page in pages.values { page.close() }
         pages = [:]
-        pageAgents = [:]
         stores?.closeChats()
         stores?.attach(nil)
         stores = nil
@@ -251,6 +250,7 @@ final class AppModel {
             self?.resume()
             self?.placeNewAgent()
         }
+        stores.keeps = { [weak self] agent in self?.place.withTools.contains(agent) == true }
         self.stores = stores
         prepareNewAgent(id)
         Task {
@@ -283,7 +283,7 @@ final class AppModel {
         switch moved {
         case .fleet:
             stores?.moved(moved)
-            closeGonePages()
+            closeGoneTools()
         case .chat:
             stores?.moved(moved)
         case .signInOffers(let offers):
@@ -365,11 +365,12 @@ final class AppModel {
             }()
             recent.removeAll { $0.agent == agent }
             recent.append(entry)
-            if recent.count > Self.keptFeeds { recent.removeFirst(recent.count - Self.keptFeeds) }
+            let tabbed = place.withTools
+            for old in recent.filter({ !tabbed.contains($0.agent) }).dropLast(Self.keptFeeds) {
+                recent.removeAll { $0.agent == old.agent }
+            }
             chat = entry.chat
             feed = entry.feed
-            // A chat drawn anew has no file open.
-            if entry.chat.file == nil { place.close(.file) }
         } catch {
             problem = error.description
         }
@@ -499,13 +500,7 @@ final class AppModel {
         }
         let device = PlaceNames.host(row.hostName)
         guard let previews else { return }
-        let held = chat.model.source
-        let page = previews.page(file: read.path, name: read.name, agent: agent, device: device) { [weak self] in
-            // The chat open now, since the session this one began on closes
-            // some time after the person leaves it.
-            guard let self, self.place.agent == agent, let chat = self.chat else { return held }
-            return chat.model.source
-        }
+        let page = previews.page(file: read.path, name: read.name, agent: agent, device: device) { chat.model.source }
         show(page, from: agent)
     }
 
@@ -514,15 +509,56 @@ final class AppModel {
         place.close(.browser(id))
     }
 
-    private func drop(_ id: UUID) {
-        pages.removeValue(forKey: id)?.close()
-        pageAgents[id] = nil
+    private func drop(_ id: UUID) { pages.removeValue(forKey: id)?.close() }
+
+    /// Closes the tabs of agents settled or deleted since, once they are off
+    /// the screen: nobody is coming back to them.
+    private func closeGoneTools() {
+        guard stores?.fleet.loaded == true else { return }
+        for agent in place.withTools where agent != place.agent && row(agent)?.closed != false {
+            closeTools(of: agent)
+        }
     }
 
-    /// Closes the pages of agents deleted since: no chat shows their tabs.
-    private func closeGonePages() {
-        guard stores?.fleet.loaded == true else { return }
-        for (id, agent) in pageAgents where row(agent) == nil { drop(id) }
+    private func closeTools(of agent: AgentKey) {
+        for case .browser(let id) in place.tabs(of: agent) { drop(id) }
+        if let chat = recent.first(where: { $0.agent == agent })?.chat {
+            for tab in chat.terminalTabs.keys { close(terminal: tab, in: chat) }
+            chat.closeReviewPage()
+            chat.closeFile()
+        }
+        place.forgetTools(of: agent)
+    }
+
+    // MARK: - Terminals
+
+    /// Opens one of the workspace's terminals in the tab it has, or in a
+    /// new one; with none named, a new terminal.
+    func openTerminal(_ terminal: String? = nil) {
+        guard let chat else { return }
+        place.show(.terminal(chat.terminalTab(of: terminal, new: terminal == nil)))
+    }
+
+    /// Shows the terminal open last, in its tab if any has one.
+    func showTerminal() {
+        guard let chat else { return }
+        let tab = place.tab.flatMap { $0.isTerminal ? $0 : nil } ?? place.tabs.last(where: \.isTerminal)
+        place.show(tab ?? .terminal(chat.terminalTab(of: nil, new: false)))
+    }
+
+    func closeTerminal(_ tab: UUID) {
+        if let chat { close(terminal: tab, in: chat) }
+        place.close(.terminal(tab))
+    }
+
+    /// Two agents in one folder share its terminals, so a terminal closed
+    /// in one chat may still be in a tab of the other's.
+    private func close(terminal tab: UUID, in chat: MacChat) {
+        let terminal = chat.terminalTabs[tab]?.terminal
+        let kept = terminal != nil && recent.contains { other in
+            other.chat !== chat && other.chat.terminalTabs.values.contains { $0.terminal == terminal }
+        }
+        chat.closeTerminal(tab, kept: kept)
     }
 
     /// What each of the open agent's browser tabs is called.
@@ -540,7 +576,6 @@ final class AppModel {
         let id = UUID()
         page.openElsewhere = { [weak self] in self?.openWeb($0, from: agent) }
         pages[id] = page
-        pageAgents[id] = agent
         place.show(.browser(id))
     }
 
@@ -580,6 +615,7 @@ final class AppModel {
     /// It never takes the place of something written there since: it waits
     /// for that to be sent or cleared. One who is elsewhere is told.
     func startFailed(_ refused: RefusedStart) {
+        closeTools(of: refused.agent)
         recent.removeAll { $0.agent == refused.agent }
         // The page says why only beside the message it was about.
         stores?.newAgent.refusalSaid()

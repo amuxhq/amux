@@ -4,6 +4,8 @@ import AmuxValues
 import AppKit
 import XCTest
 
+@testable import AmuxMacScreens
+
 /// A terminal in the Mac app, on a daemon of the test's own: opened from an
 /// agent's chat into the tool window, typed in with the keyboard, its failed
 /// command sent to the chat and read by the agent, the same shell still
@@ -35,41 +37,12 @@ final class TerminalWalk: XCTestCase {
     }
 
     func testATerminalIsOpenedTypedInSentToTheChatAndOutlivesTheDaemon() async throws {
-        let script = try ScratchDaemon.directory().appending(path: "helper.json")
-        try #"""
-        {"steps": [
-            {"text": {"chunks": ["The folder is ready."]}}, "turn_end",
-            {"text": {"chunks": ["The second case fails: it exits with 3."]}}, "turn_end"
-        ]}
-        """#.write(to: script, atomically: true, encoding: .utf8)
-        let daemon = try ScratchDaemon(
-            extra: """
-                [experiments]
-                enabled = ["terminals", "workspaces", "tunnels"]
-
-                [agents.helper]
-                name = "Helper"
-                command = "\(ScratchDaemon.fakeAcp.path)"
-                args = ["acp"]
-                env = { AMUX_FAKE_SCRIPT = "\(script.path)" }
-
-                """)
-        self.daemon = daemon
-        let folder = daemon.home.appending(path: "src/amux")
+        let (model, daemon, folder) = try await attached(
+            experiments: ["terminals", "workspaces", "tunnels"],
+            saying: ["The folder is ready.", "The second case fails: it exits with 3."])
         try #"printf 'case one \033[32mok\033[0m\ncase two \033[31mFAILED\033[0m\n'; exit 3"#
             .write(to: folder.appending(path: "check.sh"), atomically: true, encoding: .utf8)
-        // Its own prompt, not the person's, and no first-run question.
-        try "PS1='%1~ %# '\n".write(to: daemon.home.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
-        setenv("AMUX_CONFIG", daemon.config.path, 1)
         defer { unsetenv("AMUX_CONFIG") }
-
-        let model = AppModel()
-        self.model = model
-        await model.start()
-        XCTAssertEqual(model.phase, .attached)
-        try await until("setting up") { model.setup?.step != nil }
-        while model.setup?.step != nil { model.setup?.later() }
-        model.setup?.close()
         let stage = Stage(AppWindow(model: model), size: CGSize(width: 1280, height: 760))
         defer { stage.close() }
         try await start("helper", in: folder, model)
@@ -77,7 +50,7 @@ final class TerminalWalk: XCTestCase {
         // Opened, it is a shell in the agent's folder, with the keyboard.
         let chat = try XCTUnwrap(model.chat).model
         try await until("the device offers terminals") { chat.terminals?.offered == true }
-        model.place.show(.terminal)
+        model.openTerminal()
         try await until("a prompt in the agent's folder") {
             chat.terminal?.header?.item.state == .prompt && chat.terminal?.text.contains("amux %") == true
         }
@@ -143,7 +116,7 @@ final class TerminalWalk: XCTestCase {
         try await until("the served page") { model.browserTitles.values.contains("Served from the terminal") }
         XCTAssertEqual(model.place.tabs.count, 2)
         try await stage.keep("mac-terminal-preview")
-        model.place.select(.terminal)
+        model.place.select(try XCTUnwrap(model.place.tabs.first(where: \.isTerminal)))
         try await until("the terminal with the page's request") {
             self.grid(in: stage) != nil && chat.terminal?.text.contains("\"GET / HTTP/1.1\" 200") == true
         }
@@ -153,9 +126,188 @@ final class TerminalWalk: XCTestCase {
         try await until("the prompt") { chat.terminal?.header?.item.state == .prompt }
         model.place.show(.review)
         try await until("the review over the terminal") { chat.terminal == nil }
-        chat.closeTerminal()
-        model.place.close(.terminal)
+        model.closeTerminal(try XCTUnwrap(model.chat?.terminalTabs.keys.first))
         try await until("no terminals left") { chat.terminals?.terminals.isEmpty == true }
+        XCTAssertEqual(model.place.tabs.filter(\.isTerminal), [])
+    }
+
+    /// A tab is left as it stands when another tab or another chat shows,
+    /// and is there at once, so, come back to: the review scrolled and with
+    /// its comment half written, each terminal with its own screen. The
+    /// review takes the agent's newer files once they are loaded, and a tab
+    /// closed behind the others ends its terminal.
+    func testTabsStayAsTheyWereLeftBehindOtherTabsAndChats() async throws {
+        let (model, _, folder) = try await attached(
+            experiments: ["terminals", "reviews"], saying: ["The folder is ready."])
+        defer { unsetenv("AMUX_CONFIG") }
+        let lines = (1...200).map { "let value\($0) = \($0)" }
+        let source = folder.appending(path: "values.swift")
+        try lines.joined(separator: "\n").write(to: source, atomically: true, encoding: .utf8)
+        let git = ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-C", folder.path]
+        let binary = URL(filePath: "/usr/bin/git")
+        ScratchDaemon.run(binary, git + ["init", "-q", "-b", "main"], environment: [:])
+        ScratchDaemon.run(binary, git + ["commit", "-q", "--allow-empty", "-m", "Begin"], environment: [:])
+        let stage = Stage(AppWindow(model: model), size: CGSize(width: 1280, height: 760))
+        defer { stage.close() }
+        try await start("helper", in: folder, model)
+        let agent = try XCTUnwrap(model.place.agent)
+        let chat = try XCTUnwrap(model.chat)
+        try await until("the device offers terminals") { chat.model.terminals?.offered == true }
+
+        // The review, read halfway down with a comment begun.
+        model.place.show(.review)
+        try await until("the file's lines") { (chat.reviewPage?.page.rows.count ?? 0) > 200 }
+        let page = try XCTUnwrap(chat.reviewPage)
+        let scroll = page.reading.feed
+        try await until("the review laid out") { (scroll.documentView?.frame.height ?? 0) > 3000 }
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 1500))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        let row = try XCTUnwrap(page.page.rows.firstIndex { if case .line(let line) = $0.of { line.newLine == 95 } else { false } })
+        page.select(row)
+        page.writing = true
+        page.words = "Why ninety"
+        try await Task.sleep(for: .milliseconds(300))
+        let read = scroll.documentVisibleRect.minY
+        XCTAssertGreaterThan(read, 1000)
+        try await stage.keep("mac-tabs-review")
+
+        func reviewIsAsItWasLeft(_ when: String) {
+            XCTAssertTrue(chat.reviewPage === page, when)
+            XCTAssertNotNil(page.page.header, when)
+            XCTAssertTrue(scroll.window === stage.window, "\(when): the same rows on screen")
+            XCTAssertEqual(scroll.documentVisibleRect.minY, read, accuracy: 1, when)
+            XCTAssertTrue(page.writing, when)
+            XCTAssertEqual(page.words, "Why ninety", when)
+        }
+
+        // Two terminals, a tab each, with their own screens.
+        var tabs: [UUID] = []
+        for (at, word) in ["first", "second"].enumerated() {
+            model.openTerminal()
+            guard case .terminal(let tab)? = model.place.tab else { return XCTFail("no terminal's tab") }
+            tabs.append(tab)
+            try await until("the \(word) prompt") {
+                chat.terminalItems[tab]?.state == .prompt && chat.model.terminal?.text.contains("amux %") == true
+                    && self.grid(in: stage) != nil
+            }
+            XCTAssertEqual(chat.model.terminals?.terminals.count, at + 1)
+            try press("echo \(word)-$((6*7))\r", in: stage)
+            try await until("the \(word) answer") { chat.model.terminal?.text.contains("\(word)-42") == true }
+        }
+        XCTAssertEqual(model.place.tabs, [.review, .terminal(tabs[0]), .terminal(tabs[1])])
+        let terminals = try tabs.map { try XCTUnwrap(chat.terminalTabs[$0]?.terminal) }
+        XCTAssertNotEqual(terminals[0], terminals[1])
+        try await stage.keep("mac-tabs-terminals")
+
+        model.place.select(.terminal(tabs[0]))
+        try await settle()
+        XCTAssertTrue(chat.model.terminalScreen(terminals[0])?.text.contains("first-42") == true)
+        try await stage.keep("mac-tabs-first-terminal-at-once")
+        try await until("the first terminal again") {
+            chat.model.terminal?.header?.id == terminals[0] && self.grid(in: stage) != nil
+        }
+        XCTAssertFalse(chat.model.terminal?.text.contains("second-42") == true)
+
+        model.place.select(.review)
+        try await settle()
+        reviewIsAsItWasLeft("behind a terminal")
+        let writing = try XCTUnwrap(stage.window.firstResponder as? NSTextView, "the comment has the keyboard")
+        XCTAssertEqual(writing.selectedRange(), NSRange(location: 10, length: 0), "to go on at its end")
+        try await stage.keep("mac-tabs-review-again")
+
+        // Another chat, its tools shut, and back.
+        try await start("helper", in: folder, model)
+        let other = try XCTUnwrap(model.place.agent)
+        XCTAssertNotEqual(other, agent)
+        XCTAssertFalse(model.place.showsTools)
+        model.place.agent = agent
+        try await settle()
+        XCTAssertTrue(model.chat === chat)
+        XCTAssertEqual(model.place.tab, .review)
+        reviewIsAsItWasLeft("behind another chat")
+
+        // The agent changes a file. Under the comment the page only says so;
+        // with none begun, what replaces it is already loaded.
+        let before = page.page.header?.snapshot
+        try (["// Values."] + lines).joined(separator: "\n").write(to: source, atomically: true, encoding: .utf8)
+        model.place.select(.terminal(tabs[0]))
+        try await settle()
+        model.place.select(.review)
+        try await Task.sleep(for: .milliseconds(1500))
+        reviewIsAsItWasLeft("with the agent's change waiting")
+        XCTAssertEqual(page.page.header?.snapshot, before)
+        page.clearSelection()
+        model.place.select(.terminal(tabs[0]))
+        try await settle()
+        model.place.select(.review)
+        try await until("the agent's change", each: .milliseconds(2)) {
+            XCTAssertGreaterThan(page.page.rows.count, 200, "its lines never leave the page")
+            return page.page.header?.snapshot != before
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertGreaterThan(scroll.documentVisibleRect.minY, 1000, "still halfway down")
+
+        // Closed behind the review, the first terminal ends; the second,
+        // closed at work, runs on and can be opened again.
+        model.closeTerminal(tabs[0])
+        try await until("one terminal left") { chat.model.terminals?.terminals.map(\.id) == [terminals[1]] }
+        model.place.select(.terminal(tabs[1]))
+        try await until("the second terminal again") {
+            chat.model.terminal?.header?.id == terminals[1] && self.grid(in: stage) != nil
+        }
+        try press("sleep 600\r", in: stage)
+        try await until("the command running") { chat.terminalItems[tabs[1]]?.state == .running }
+        model.closeTerminal(tabs[1])
+        try await until("nobody viewing it") { chat.untabbedTerminals.first?.views == 0 }
+        XCTAssertEqual(chat.untabbedTerminals.map(\.id), terminals.suffix(1))
+        model.place.show(.newTab)
+        try await stage.keep("mac-tabs-new-tab")
+        model.openTerminal(terminals[1])
+        try await until("the command again") { chat.model.terminal?.header?.item.command == "sleep 600" }
+
+        // Settled and left, the agent has no tabs.
+        await model.act(.close, on: agent)
+        model.place.agent = other
+        try await until("its tabs gone") { model.place.tabs(of: agent).isEmpty }
+        XCTAssertNil(chat.reviewPage)
+        XCTAssertTrue(chat.terminalTabs.isEmpty)
+    }
+
+    /// Lets what was just asked for be drawn, and nothing more.
+    private func settle() async throws { try await Task.sleep(for: .milliseconds(50)) }
+
+    /// An app on a daemon with `experiments` on, whose agent answers with
+    /// each of `words` in turn, and a folder for it to work in.
+    private func attached(
+        experiments: [String], saying words: [String]
+    ) async throws -> (AppModel, ScratchDaemon, URL) {
+        let script = try ScratchDaemon.directory().appending(path: "helper.json")
+        let steps = words.map { #"{"text": {"chunks": ["\#($0)"]}}, "turn_end""# }.joined(separator: ",")
+        try "{\"steps\": [\(steps)]}".write(to: script, atomically: true, encoding: .utf8)
+        let daemon = try ScratchDaemon(
+            extra: """
+                [experiments]
+                enabled = [\(experiments.map { "\"\($0)\"" }.joined(separator: ", "))]
+
+                [agents.helper]
+                name = "Helper"
+                command = "\(ScratchDaemon.fakeAcp.path)"
+                args = ["acp"]
+                env = { AMUX_FAKE_SCRIPT = "\(script.path)" }
+
+                """)
+        self.daemon = daemon
+        // Its own prompt, not the person's, and no first-run question.
+        try "PS1='%1~ %# '\n".write(to: daemon.home.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
+        setenv("AMUX_CONFIG", daemon.config.path, 1)
+        let model = AppModel()
+        self.model = model
+        await model.start()
+        XCTAssertEqual(model.phase, .attached)
+        try await until("setting up") { model.setup?.step != nil }
+        while model.setup?.step != nil { model.setup?.later() }
+        model.setup?.close()
+        return (model, daemon, daemon.home.appending(path: "src/amux"))
     }
 
     private func mark(_ command: String, in chat: ChatModel) -> TerminalMarkView? {
@@ -195,7 +347,9 @@ final class TerminalWalk: XCTestCase {
         try await until("\(provider) started") { model.row(agent) != nil }
     }
 
-    private func until(_ what: String, _ check: () -> Bool) async throws {
+    private func until(
+        _ what: String, each pause: Duration = .milliseconds(50), _ check: () -> Bool
+    ) async throws {
         let deadline = Date().addingTimeInterval(30)
         while !check() {
             if Date() > deadline {
@@ -204,7 +358,7 @@ final class TerminalWalk: XCTestCase {
                 XCTFail("never saw \(what); the terminal:\n\(model?.chat?.model.terminal?.text ?? "none")")
                 throw Waited(what: what)
             }
-            try await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(for: pause)
         }
     }
 

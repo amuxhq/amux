@@ -3,18 +3,26 @@ import AmuxValues
 import AmuxWords
 import SwiftUI
 
-/// The tool window's terminal: the one open, with the workspace's others a
-/// menu away. It opens the one used last, or a new one when there is none,
-/// and leaves it when the pane goes.
+/// One of the tool window's terminals: what its tab is of, or a new one. It
+/// is left as the pane goes, so a terminal nobody looks at takes its size
+/// from whoever does; come back to, it shows as it was left until it
+/// answers.
 public struct TerminalPane: View {
     let surface: any TerminalSurface
+    /// The terminal the tab shows; nil until one is found or made.
+    let terminal: String?
+    /// With no terminal yet, makes a new one rather than open the one used
+    /// last.
+    let new: Bool
     /// Takes the keyboard as it shows: the person asked for the terminal
     /// rather than came to an agent whose tools were left on it.
     @Binding var focus: Bool
-    /// The terminal asked for by its id, opened and lowered here.
-    @Binding var wanted: String?
+    /// The terminal the tab shows from now.
+    let opened: @MainActor (String) -> Void
+    /// ⌘T: another terminal, in a tab of its own.
+    let another: () -> Void
     let openLink: (TerminalLink) -> Void
-    /// Closes the terminal's tab, once its shell finished.
+    /// Closes the tab, once its shell finished.
     let close: () -> Void
 
     @Environment(\.colorScheme) private var scheme
@@ -28,18 +36,23 @@ public struct TerminalPane: View {
     @State private var ending: TerminalItem?
 
     public init(
-        surface: any TerminalSurface, focus: Binding<Bool> = .constant(false),
-        wanted: Binding<String?> = .constant(nil),
-        openLink: @escaping (TerminalLink) -> Void = { _ in }, close: @escaping () -> Void = {}
+        surface: any TerminalSurface, terminal: String? = nil, new: Bool = true,
+        focus: Binding<Bool> = .constant(false), opened: @escaping @MainActor (String) -> Void = { _ in },
+        another: @escaping () -> Void = {}, openLink: @escaping (TerminalLink) -> Void = { _ in },
+        close: @escaping () -> Void = {}
     ) {
         self.surface = surface
+        self.terminal = terminal
+        self.new = new
         _focus = focus
-        _wanted = wanted
+        self.opened = opened
+        self.another = another
         self.openLink = openLink
         self.close = close
     }
 
-    private var header: TerminalHeader? { surface.terminal?.header }
+    private var screen: TerminalScreen? { terminal.flatMap { surface.terminalScreen($0) } }
+    private var header: TerminalHeader? { screen?.header }
 
     public var body: some View {
         VStack(spacing: 0) {
@@ -49,7 +62,6 @@ public struct TerminalPane: View {
             if let header, header.exited { exited(header) }
         }
         .onDisappear { if let opening { surface.leaveTerminal(opening) } }
-        .onChange(of: wanted) { if size != nil { openWanted() } }
         .onChange(of: header?.finished) { _, finished in if finished == true { close() } }
         .alert("End Terminal?", isPresented: endingShown, presenting: ending) { item in
             Button("Cancel", role: .cancel) { ending = nil }
@@ -80,13 +92,13 @@ public struct TerminalPane: View {
 
     private var grid: some View {
         TerminalGrid(
-            surface: surface, screen: surface.terminal, revision: surface.terminal?.revision ?? 0,
+            surface: surface, screen: screen, revision: screen?.revision ?? 0,
             fontSize: CGFloat(fontSize), dark: scheme == .dark, focus: focus, focused: { focus = false },
             sized: { cols, rows in sized(cols, rows) },
-            another: { open(nil, new: true) }, zoom: { fontSize = TerminalZoom.stepped(fontSize, $0) }, openLink: openLink
+            another: another, zoom: { fontSize = TerminalZoom.stepped(fontSize, $0) }, openLink: openLink
         )
         .opacity(header?.connected == false ? 0.45 : 1)
-        .overlay { if surface.terminal == nil { coming } }
+        .overlay { if screen == nil { coming } }
         .onChange(of: scheme) { _, scheme in surface.terminalAppearance(dark: scheme == .dark) }
     }
 
@@ -94,18 +106,14 @@ public struct TerminalPane: View {
     private func sized(_ cols: Int, _ rows: Int) {
         let first = size == nil
         size = (cols, rows)
-        if first { openWanted(elseLast: true) } else { surface.resizeTerminal(cols: cols, rows: rows) }
+        if first { open(new: terminal == nil && new) } else { surface.resizeTerminal(cols: cols, rows: rows) }
     }
 
-    private func openWanted(elseLast: Bool = false) {
-        guard wanted != nil || elseLast else { return }
-        open(wanted)
-        wanted = nil
-    }
-
-    private func open(_ id: String?, new: Bool = false) {
+    /// Opens the tab's terminal, or one for it.
+    private func open(new: Bool) {
         guard let size else { return }
-        opening = surface.openTerminal(id, new: new, cols: size.cols, rows: size.rows, dark: scheme == .dark)
+        opening = surface.openTerminal(
+            new ? nil : terminal, new: new, cols: size.cols, rows: size.rows, dark: scheme == .dark, opened: opened)
     }
 
     @ViewBuilder private var coming: some View {
@@ -113,7 +121,7 @@ public struct TerminalPane: View {
             VStack(spacing: 10) {
                 Text(problem).font(.ui(.body)).foregroundStyle(Palette.textSecondary)
                     .multilineTextAlignment(.center)
-                Button("Try Again") { open(nil) }
+                Button("Try Again") { open(new: new) }
             }
             .padding(24)
         } else {
@@ -123,11 +131,12 @@ public struct TerminalPane: View {
 
     // MARK: - Around the grid
 
+    /// The folder the shell is in, its name being on the tab, and what can
+    /// be done to it.
     private var bar: some View {
         HStack(spacing: 8) {
-            switcher
             if let under = header.flatMap({ TerminalWords.under($0) }) {
-                Text(under).font(.ui(.meta)).foregroundStyle(Palette.textTertiary)
+                Text(under).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
                     .lineLimit(1).truncationMode(.head)
             }
             Spacer(minLength: 0)
@@ -136,49 +145,32 @@ public struct TerminalPane: View {
                     .help("Open on another device too")
                     .accessibilityLabel("Open on another device too")
             }
-            Button { open(nil, new: true) } label: {
-                Icon(.plus, size: 14, optical: false).foregroundStyle(Palette.textSecondary)
-                    .frame(width: 26, height: 26).contentShape(Rectangle())
+            Menu {
+                Button("New Terminal", action: another).keyboardShortcut("t")
+                if let header {
+                    Divider()
+                    Button("Rename…") {
+                        name = header.item.name
+                        renaming = header.id
+                    }
+                    Button("End Terminal", role: .destructive) { end(header) }
+                }
+            } label: {
+                Icon(.ellipsis, size: 15, optical: false)
+                    .foregroundStyle(Palette.textSecondary)
+                    .frame(width: 28, height: 26)
+                    .contentShape(Rectangle())
             }
+            .menuStyle(.button)
             .buttonStyle(HoverButtonStyle())
-            .help("New terminal (⌘T)")
-            .accessibilityLabel("New terminal")
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("More")
         }
-        // The name stands over the first column.
+        // The folder stands over the first column.
         .padding(.leading, TerminalGridView.gutter)
         .padding(.trailing, 8)
         .frame(height: 36)
-    }
-
-    /// The open terminal's name, opening the workspace's others.
-    private var switcher: some View {
-        Menu {
-            ForEach(surface.terminals?.terminals ?? [], id: \.id) { item in
-                Toggle(isOn: Binding(get: { item.id == header?.id }, set: { if $0 { open(item.id) } })) {
-                    Text(TerminalWords.line(item))
-                    if let said = TerminalWords.said(item) { Text(said) }
-                }
-            }
-            if surface.terminals?.terminals.isEmpty == false { Divider() }
-            Button("New Terminal") { open(nil, new: true) }
-            if let header {
-                Button("Rename…") {
-                    name = header.item.name
-                    renaming = header.id
-                }
-                Button("End Terminal", role: .destructive) { end(header) }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(header.map { TerminalWords.name($0.item) } ?? "Terminal")
-                    .font(.ui(.body, weight: .medium)).foregroundStyle(Palette.text).lineLimit(1)
-                Icon(.chevronDown, size: 12, optical: false).foregroundStyle(Palette.textTertiary)
-            }
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
     }
 
     /// The last viewer to open it, or type in it, sizes it; here it is
@@ -202,7 +194,7 @@ public struct TerminalPane: View {
         HStack(spacing: 8) {
             Text(TerminalWords.ended(header.exitCode)).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
             Spacer(minLength: 0)
-            Button("New Terminal") { open(nil, new: true) }
+            Button("New Terminal") { open(new: true) }
                 .buttonStyle(.plain)
                 .font(.ui(.meta, weight: .medium))
                 .foregroundStyle(Palette.accent)

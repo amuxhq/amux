@@ -458,26 +458,32 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     }
 
     private var toolTabs: [ToolTabItem] {
-        place.tabs.map { tab in
+        let opened = content.opened
+        // Terminals in one folder are named alike: the second is "amux 2".
+        var named: [String: Int] = [:]
+        return place.tabs.map { tab in
             switch tab {
             case .review:
-                ToolTabItem(id: tab, symbol: .review, title: "Review") { place.close(tab) }
+                return ToolTabItem(id: tab, symbol: .review, title: "Review") { opened?.actions.closeReview() }
             case .file:
-                ToolTabItem(id: tab, symbol: .fileText, title: content.opened?.file ?? "File") {
-                    content.opened?.actions.closeFile()
+                return ToolTabItem(id: tab, symbol: .fileText, title: opened?.file ?? "File") {
+                    opened?.actions.closeFile()
                 }
-            case .terminal:
-                ToolTabItem(
-                    id: tab, symbol: .terminal,
-                    title: content.opened?.terminal.map(TerminalWords.name) ?? "Terminal",
-                    standing: .init(content.opened?.terminal)
-                ) { content.opened?.actions.closeTerminal() }
+            case .terminal(let id):
+                let terminal = opened?.terminalTabs[id]
+                let name = terminal.map(TerminalWords.name) ?? "Terminal"
+                named[name, default: 0] += 1
+                let count = named[name, default: 1]
+                return ToolTabItem(
+                    id: tab, symbol: .terminal, title: count == 1 ? name : "\(name) \(count)",
+                    standing: .init(terminal)
+                ) { opened?.actions.closeTerminal(id) }
             case .browser(let id):
-                ToolTabItem(id: tab, symbol: .globe, title: content.opened?.browserTitles[id] ?? "Page") {
-                    content.opened?.actions.closeBrowser(id)
+                return ToolTabItem(id: tab, symbol: .globe, title: opened?.browserTitles[id] ?? "Page") {
+                    opened?.actions.closeBrowser(id)
                 }
             case .newTab:
-                ToolTabItem(id: tab, symbol: nil, title: "New Tab") { place.close(tab) }
+                return ToolTabItem(id: tab, symbol: nil, title: "New Tab") { place.close(tab) }
             }
         }
     }

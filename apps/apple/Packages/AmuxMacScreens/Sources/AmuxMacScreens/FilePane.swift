@@ -9,6 +9,7 @@ import SwiftUI
 public struct FilePane: View {
     @Environment(\.codeHighlighting) private var highlighting
     @Bindable var file: OpenFile
+    let reading: FileReading
     /// Opens a file this one links to, in its place.
     let open: @MainActor (FileLink) -> Void
     /// What this Mac can do with the file itself; nil when the file is on
@@ -25,8 +26,11 @@ public struct FilePane: View {
         }
     }
 
-    public init(file: OpenFile, open: @escaping @MainActor (FileLink) -> Void, here: Here?) {
+    public init(
+        file: OpenFile, reading: FileReading, open: @escaping @MainActor (FileLink) -> Void, here: Here?
+    ) {
         self.file = file
+        self.reading = reading
         self.open = open
         self.here = here
     }
@@ -81,17 +85,19 @@ public struct FilePane: View {
 
     @ViewBuilder private var content: some View {
         if let lines = file.lines {
-            FileLines(
-                text: lines, path: file.path, line: file.page?.line, lastLine: file.page?.lastLine,
-                highlighting: highlighting)
+            KeptView(view: reading.lines) {
+                $0.show(FileLines(
+                    text: lines, path: file.path, line: file.page?.line, lastLine: file.page?.lastLine,
+                    highlighting: highlighting))
+            }
         } else if let prose = file.prose {
-            ScrollView {
+            KeptScroll(reading: reading) {
                 MacProse(markdown: prose, highlighting: highlighting, open: open)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 14)
             }
         } else if case .image(_, let bytes) = file.page?.body, let image = NSImage(data: bytes) {
-            ScrollView {
+            KeptScroll(reading: reading) {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
@@ -113,6 +119,35 @@ public struct FilePane: View {
             .foregroundStyle(ink)
             .textSelection(.enabled)
             .padding(16)
+    }
+}
+
+/// A file as its reader has it, kept while another tab or chat shows.
+@MainActor
+public final class FileReading {
+    let lines = FileTextView()
+    /// How far down its prose, or its picture, is scrolled.
+    fileprivate var top: CGFloat = 0
+
+    public init() {}
+}
+
+/// A scroll view come back to where it was left.
+private struct KeptScroll<Content: View>: View {
+    let reading: FileReading
+    @ViewBuilder let content: Content
+    @State private var position: ScrollPosition
+
+    init(reading: FileReading, @ViewBuilder content: () -> Content) {
+        self.reading = reading
+        self.content = content()
+        _position = State(initialValue: ScrollPosition(y: reading.top))
+    }
+
+    var body: some View {
+        ScrollView { content }
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, top in reading.top = top }
     }
 }
 
@@ -162,15 +197,12 @@ struct MacProse: NSViewRepresentable {
 }
 
 /// A file's lines, numbered, wrapped and coloured.
-struct FileLines: NSViewRepresentable {
+struct FileLines {
     let text: String
     let path: String
     let line: UInt32?
     let lastLine: UInt32?
     let highlighting: CodeHighlighting
-
-    func makeNSView(context: Context) -> FileTextView { FileTextView() }
-    func updateNSView(_ view: FileTextView, context: Context) { view.show(self) }
 }
 
 /// The scrolling text view a file is read in. Its words can be selected

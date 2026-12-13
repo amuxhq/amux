@@ -9,10 +9,11 @@ public enum TerminalWords {
     }
 
     /// A terminal as a list's one line: its name, and the command running
-    /// in it or how the last one went.
+    /// in it or how the last one went. One not renamed goes by the command
+    /// running in it, said once.
     public static func line(_ item: TerminalItem) -> String {
         let state = standing(item)
-        return state.isEmpty ? name(item) : name(item) + " · " + state
+        return state.isEmpty || state == item.name ? name(item) : name(item) + " · " + state
     }
 
     /// What a terminal is doing or last did; empty when it waits at a

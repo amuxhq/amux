@@ -94,12 +94,26 @@ panel, repository tiles, rows, tabs, chips, cards).
   so no title moves under the pointer. Tabs that no longer fit narrow
   together, then scroll with the + in view. Closing the tab showing goes to
   the one after it, else the one before; closing the last shuts the window.
-- **Terminal is one tab**, whose pane's own bar switches between the
-  workspace's terminals, so four shells do not crowd out the other tools.
-  It is called what its terminal is, turns while a command runs, and says
-  the exit status of one that failed, behind another tab too. Asking for it
-  (the tools page, its tab, a terminal on the chat's card, or ⌃`) gives it
-  the keyboard; coming back to a chat left on it does not.
+- **A tab lives until it is closed**, or its agent is settled or deleted and
+  left. Going to another tab or another chat only changes what is drawn, so
+  coming back shows the tab at once as it stood. What a tab shows belongs to
+  its chat (`MacChat`), and the chat stays open for as long as it has tabs
+  (`StoreBundle.keeps`), past the six chats and the five minutes one without
+  any is kept for. The review keeps its rows laid out and scrolled, the
+  lines picked and the comment being written (`ReviewReading`); a file keeps
+  the reader's place (`FileReading`); a page keeps its web view; a terminal
+  keeps its last screen. Closing them with the pane that draws them opened
+  the review anew, and dropped a comment half written, on every switch.
+- **Each terminal has a tab**, called what its terminal is. It turns while a
+  command runs and says the exit status of one that failed, behind another
+  tab too. Terminal on the tools page, or ⌘T in one, starts a new one; the
+  tools page lists under it the workspace's terminals no tab shows. Only the
+  one on screen is connected: a view open at the device takes part in the
+  terminal's size and holds back word of a command that finished. Another
+  shows the screen it was left with until it answers, dimmed if that takes
+  more than a moment. Asking for a terminal (the tools page, its tab, the
+  chat's card, or ⌃`, which goes to the one open last) gives it the
+  keyboard; coming back to a chat left on it does not.
 - **The rail** down the frame's left edge switches between surfaces:
   Agents and Devices today, with room for more. Its buttons are 36-point
   rounded squares; the open surface's sits on the hover fill. Its foot

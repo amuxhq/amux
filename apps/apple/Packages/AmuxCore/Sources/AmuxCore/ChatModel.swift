@@ -114,6 +114,9 @@ public protocol ChatSource: AnyObject, Sendable {
     /// Leaves the open terminal; `onPurpose` (its tab closed) ends it too
     /// when it waits at its prompt and no other device views it.
     func closeTerminal(onPurpose: Bool)
+    /// The tab of terminal `id`, left earlier for another, is closed: it
+    /// ends as closing the open one on purpose would end it.
+    func closeLeftTerminal(_ id: String)
     func endTerminal(_ id: String) async -> TerminalOutcome?
     func renameTerminal(_ id: String, to name: String) async -> TerminalOutcome?
     /// Captures a command, rows or the screen of the open terminal as an
@@ -181,6 +184,7 @@ extension ChatSource {
         _ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool
     ) async -> TerminalOutcome? { nil }
     public func closeTerminal(onPurpose: Bool) {}
+    public func closeLeftTerminal(_ id: String) {}
     public func endTerminal(_ id: String) async -> TerminalOutcome? { nil }
     public func renameTerminal(_ id: String, to name: String) async -> TerminalOutcome? { nil }
     public func captureTerminal(_ of: TerminalCaptureOf) async -> TerminalOutcome? { nil }
@@ -1356,9 +1360,18 @@ public final class ChatModel: TerminalSurface {
     public private(set) var terminal: TerminalScreen?
     /// Why opening a terminal came to nothing; cleared by the next open.
     public private(set) var terminalProblem: String?
-    /// Between an open asked for and the terminal left: only then do its
-    /// deltas draw, so one still on its way after leaving draws nothing.
-    @ObservationIgnored private var terminalWanted = false
+    /// The screen each terminal opened on the chat was left with, by its
+    /// id: what it draws, opened again, until it answers.
+    private var screens: [String: TerminalScreen] = [:]
+    /// Between an open asked for and the terminal left, which terminal's
+    /// deltas draw; one of another still on its way draws nothing.
+    @ObservationIgnored private var terminalWanted: Wanted?
+    private enum Wanted: Equatable {
+        case one(String)
+        /// One the host makes, so none seen before.
+        case new
+        case any
+    }
     /// How many opens were asked for: the newest is the one to leave.
     @ObservationIgnored private var terminalOpenings = 0
     /// The list was asked for, perhaps before the chat had opened.
@@ -1377,25 +1390,22 @@ public final class ChatModel: TerminalSurface {
         terminals = nil
     }
 
-    /// The terminal shown last, kept while it is behind another tab.
-    private var terminalShown: String?
-
-    /// The terminal open on the chat, or left behind another tab, as the
-    /// workspace's list has it now, else as its screen does.
-    public var terminalInTab: TerminalItem? {
-        terminals?.terminals.first { $0.id == terminalShown } ?? terminal?.header?.item
-    }
+    public func terminalScreen(_ id: String) -> TerminalScreen? { screens[id] }
 
     /// Opens terminal `id` on the chat, or with none the one used last, or
     /// a new one, drawn `cols` by `rows`. The screen follows in deltas.
     @discardableResult
-    public func openTerminal(_ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool) -> Int {
-        terminalWanted = true
+    public func openTerminal(
+        _ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool, opened: @escaping @MainActor (String) -> Void
+    ) -> Int {
+        terminalWanted = new ? .new : id.map(Wanted.one) ?? .any
         terminalOpenings += 1
         let opening = terminalOpenings
         terminalProblem = nil
-        if id == nil || terminal?.header?.id != id { terminal = nil }
-        let ask = TerminalAsk(id: id, new: new, cols: cols, rows: rows, dark: dark)
+        terminal?.leave()
+        terminal = new ? nil : id.flatMap { screens[$0] }
+        terminal?.reopen()
+        let ask = TerminalAsk(id: id, new: new, cols: cols, rows: rows, dark: dark, opened: opened)
         if stillOpening { terminalAsked = ask } else { open(terminal: ask) }
         return opening
     }
@@ -1407,6 +1417,7 @@ public final class ChatModel: TerminalSurface {
         var cols: Int
         var rows: Int
         var dark: Bool
+        var opened: @MainActor (String) -> Void
     }
 
     /// The terminal asked for while the chat was still opening.
@@ -1418,42 +1429,60 @@ public final class ChatModel: TerminalSurface {
         Task {
             let outcome = await source.openTerminal(
                 ask.id, new: ask.new, cols: ask.cols, rows: ask.rows, dark: ask.dark)
-            guard opening == terminalOpenings, terminalWanted else { return }
+            if case .opened(let id)? = outcome { ask.opened(id) }
+            guard opening == terminalOpenings, terminalWanted != nil else { return }
             switch outcome {
-            case .failed(let reason)?: terminalProblem = reason
-            case nil: terminalProblem = String(localized: "The terminal could not be opened.")
-            default: break
+            case .opened(let id)?: terminalWanted = .one(id)
+            case .failed(let reason)?:
+                terminalProblem = reason
+                // The one open before comes back.
+                terminalWanted = .any
+            default: terminalProblem = String(localized: "The terminal could not be opened.")
             }
         }
     }
 
     public func leaveTerminal(_ opening: Int) {
-        guard terminalWanted, opening == terminalOpenings else { return }
+        guard terminalWanted != nil, opening == terminalOpenings else { return }
         letGoOfTerminal(onPurpose: false)
     }
 
-    /// The person closed the terminal, on screen or behind another tab,
+    /// The person closed terminal `id`, on screen or behind another tab,
     /// which ends one left idle at its prompt.
-    public func closeTerminal() { letGoOfTerminal(onPurpose: true) }
+    public func closeTerminal(_ id: String) {
+        if terminalWanted == .one(id) {
+            letGoOfTerminal(onPurpose: true)
+        } else {
+            source.closeLeftTerminal(id)
+        }
+        screens[id] = nil
+    }
 
     private func letGoOfTerminal(onPurpose: Bool) {
-        terminalWanted = false
+        terminalWanted = nil
         terminalAsked = nil
         source.closeTerminal(onPurpose: onPurpose)
+        terminal?.leave()
         terminal = nil
         terminalProblem = nil
-        if onPurpose { terminalShown = nil }
     }
 
     private func terminalMoved(_ moved: TerminalDelta) {
-        guard terminalWanted else { return }
-        if terminal?.header?.id != moved.header.id {
-            terminal = TerminalScreen { [weak self] first, count in
-                self?.source.terminalHistory(first: first, count: count) ?? []
+        let id = moved.header.id
+        switch terminalWanted {
+        case .one(let wanted) where wanted == id: break
+        case .new where screens[id] == nil, .any: terminalWanted = .one(id)
+        default: return
+        }
+        if terminal?.header?.id != id {
+            terminal = screens[id] ?? TerminalScreen { [weak self] first, count in
+                // Only the open one's history can be read.
+                guard let self, self.terminal?.header?.id == id else { return [] }
+                return self.source.terminalHistory(first: first, count: count)
             }
         }
         terminal?.apply(moved)
-        if terminalShown != moved.header.id { terminalShown = moved.header.id }
+        if screens[id] !== terminal { screens[id] = terminal }
     }
 
     /// Captures what `of` names at the terminal's host and puts it in the

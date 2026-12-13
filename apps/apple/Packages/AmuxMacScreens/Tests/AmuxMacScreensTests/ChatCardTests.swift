@@ -248,14 +248,6 @@ final class WideToolsTests: XCTestCase {
         XCTAssertFalse(ColumnLayout(width: 1222, sidebar: 256, inspector: 0, wide: true).wide)
     }
 
-    func testATerminalOnTheCardOpensTheTerminalTabOnIt() {
-        var place = Place(agent: first)
-        place.show(terminal: "a2")
-        XCTAssertTrue(place.toolsOpen)
-        XCTAssertEqual(place.tab, .terminal)
-        XCTAssertEqual(place.openingTerminal, "a2")
-    }
-
     /// Opening a chat at full width shows its question only where the agent
     /// itself asks: one it started asks in a chat of its own.
     func testOnlyTheAgentsOwnQuestionWaitsInItsChat() {

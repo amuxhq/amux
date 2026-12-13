@@ -18,7 +18,10 @@ public final class StillTerminal: TerminalSurface {
         terminalProblem = problem
     }
 
-    public func openTerminal(_ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool) -> Int { 0 }
+    public func terminalScreen(_ id: String) -> TerminalScreen? { terminal }
+    public func openTerminal(
+        _ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool, opened: @escaping @MainActor (String) -> Void
+    ) -> Int { 0 }
     public func leaveTerminal(_ opening: Int) {}
     public func endTerminal(_ id: String) {}
     public func renameTerminal(_ id: String, to name: String) {}

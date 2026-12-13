@@ -86,15 +86,40 @@ final class AmuxMacScreensTests: XCTestCase {
     }
 
     func testAskingForTheTerminalGivesItTheKeyboard() {
+        let terminal = Tool.terminal(UUID())
         var place = Place(agent: AgentKey(host: [1], agent: [1]))
-        place.show(.terminal)
+        place.show(terminal)
         XCTAssertTrue(place.showsTerminal)
         XCTAssertTrue(place.focusingTerminal)
         place.show(.review)
         XCTAssertFalse(place.showsTerminal)
         XCTAssertFalse(place.focusingTerminal, "another tool asked for before the terminal showed")
-        place.select(.terminal)
+        place.select(terminal)
         XCTAssertTrue(place.focusingTerminal)
+    }
+
+    func testEveryTerminalHasATabAndEveryAgentKeepsItsOwn() {
+        let (one, two) = (AgentKey(host: [1], agent: [1]), AgentKey(host: [1], agent: [2]))
+        let (first, second) = (Tool.terminal(UUID()), Tool.terminal(UUID()))
+        var place = Place(agent: one)
+        place.show(first)
+        place.show(second)
+        XCTAssertEqual(place.tabs, [first, second])
+        XCTAssertEqual(place.tab, second)
+
+        place.agent = two
+        place.show(.newTab)
+        XCTAssertEqual(place.withTools, [one], "a new tab has nothing open in it")
+        XCTAssertEqual(place.tabs(of: one), [first, second])
+        place.agent = one
+        XCTAssertTrue(place.showsTools)
+        XCTAssertEqual(place.tab, second)
+
+        place.agent = two
+        place.forgetTools(of: one)
+        XCTAssertEqual(place.withTools, [])
+        place.agent = one
+        XCTAssertFalse(place.showsTools)
     }
 
     func testEveryTabClosesAndTheLastShutsTheWindow() {

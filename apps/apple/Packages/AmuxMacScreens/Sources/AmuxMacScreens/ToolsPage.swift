@@ -5,26 +5,32 @@ import SwiftUI
 /// The tools the open agent has, each opening in a tab: what the tool
 /// window shows with no tabs, and in a new one. Each says what it is for,
 /// not what goes on in it, which its tab and the chat's card say; one that
-/// can't be opened stays listed and says why.
+/// can't be opened stays listed and says why. Under Terminal, which starts a
+/// new one, are the workspace's terminals no tab shows.
 public struct ToolsPage: View {
     /// Whether the agent has a folder of its own to review.
     let reviews: Bool
     /// The workspace's terminals; nil until its device has said whether it
     /// offers them.
     let terminals: TerminalListView?
+    /// Those of them no tab shows: left running by a tab closed, or opened
+    /// from another device or another agent in the folder.
+    let untabbed: [TerminalItem]
     /// The device pages open on; nil when the agent cannot be previewed.
     let device: String?
     let openReview: @MainActor () -> Void
-    let openTerminal: @MainActor () -> Void
+    /// Opens one of those, or with none named a new terminal.
+    let openTerminal: @MainActor (String?) -> Void
     let openBrowser: @MainActor () -> Void
 
     public init(
-        reviews: Bool, terminals: TerminalListView?, device: String?,
-        openReview: @escaping @MainActor () -> Void, openTerminal: @escaping @MainActor () -> Void,
+        reviews: Bool, terminals: TerminalListView?, untabbed: [TerminalItem] = [], device: String?,
+        openReview: @escaping @MainActor () -> Void, openTerminal: @escaping @MainActor (String?) -> Void,
         openBrowser: @escaping @MainActor () -> Void
     ) {
         self.reviews = reviews
         self.terminals = terminals
+        self.untabbed = untabbed
         self.device = device
         self.openReview = openReview
         self.openTerminal = openTerminal
@@ -41,7 +47,13 @@ public struct ToolsPage: View {
                 detail: terminals?.offered == false
                     ? "Needs Terminals, under Experiments in the settings of the agent’s device"
                     : "A shell in the agent’s folder",
-                open: terminals?.offered == true ? openTerminal : nil)
+                open: terminals?.offered == true ? { openTerminal(nil) } : nil)
+            ForEach(untabbed, id: \.id) { terminal in
+                ToolRow(
+                    symbol: .terminal, title: TerminalWords.name(terminal),
+                    detail: TerminalWords.said(terminal) ?? PlaceNames.path(terminal.cwd),
+                    open: { openTerminal(terminal.id) })
+            }
             ToolRow(
                 symbol: .globe, title: "Browser",
                 detail: device.map { "Pages running on \($0)" }

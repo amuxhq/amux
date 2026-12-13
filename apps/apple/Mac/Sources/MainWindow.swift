@@ -90,7 +90,7 @@ struct AppWindow: View {
             openReview: { model.place.show(.review) },
             openAgent: { model.openChat($0) },
             stopJob: { model.chat?.stopJob($0) },
-            openTerminal: { model.place.show(terminal: $0) },
+            openTerminal: { model.openTerminal($0) },
             openPreview: { model.place.show(.browser($0)) })
     }
 
@@ -133,7 +133,7 @@ struct AppWindow: View {
             case .file:
                 if let file = chat.file {
                     FilePane(
-                        file: file, open: agentActions(agent).openFile,
+                        file: file, reading: chat.fileReading, open: agentActions(agent).openFile,
                         here: model.isLocal(agent)
                             ? .init(edit: { model.openInEditor($0) }, reveal: { model.reveal($0) }) : nil)
                 }
@@ -142,24 +142,35 @@ struct AppWindow: View {
                     // Each tab keeps its own web view as the tabs switch.
                     PreviewPane(page: page).id(id)
                 }
-            case .terminal:
+            case .terminal(let id):
                 TerminalPane(
-                    surface: chat.model, focus: $model.place.focusingTerminal, wanted: $model.place.openingTerminal,
+                    surface: chat.model, terminal: chat.terminalTabs[id]?.terminal,
+                    new: chat.terminalTabs[id]?.new == true, focus: focus(of: .terminal(id)),
+                    opened: { chat.opened($0, in: id) }, another: { model.openTerminal() },
                     openLink: { link in
                         switch link.kind {
                         case .url: if let url = URL(string: link.target) { model.openWeb(url, from: agent) }
                         case .path: agentActions(agent).openFile(FileLink(path: link.target, line: link.line))
                         }
-                    }, close: agentActions(agent).closeTerminal
+                    }, close: { model.closeTerminal(id) }
                 )
-                .id(agent)
+                .id(id)
             case .newTab, nil:
                 ToolsPage(
-                    reviews: model.row(agent)?.native != true, terminals: chat.model.terminals, device: model.previewDevice(agent),
-                    openReview: { model.place.show(.review) }, openTerminal: { model.place.show(.terminal) },
+                    reviews: model.row(agent)?.native != true, terminals: chat.model.terminals,
+                    untabbed: chat.untabbedTerminals, device: model.previewDevice(agent),
+                    openReview: { model.place.show(.review) }, openTerminal: { model.openTerminal($0) },
                     openBrowser: { model.openBrowser(for: agent) })
             }
         }
+    }
+
+    /// The keyboard asked for by one terminal's tab: the one it takes the
+    /// place of is drawn once more as it goes, and would take it.
+    private func focus(of tab: Tool) -> Binding<Bool> {
+        Binding(
+            get: { model.place.focusingTerminal && model.place.tab == tab },
+            set: { model.place.focusingTerminal = $0 })
     }
 
     /// What the card and the chat can do about the open agent.
@@ -182,10 +193,11 @@ struct AppWindow: View {
                 model.chat?.closeFile()
                 model.place.close(.file)
             },
-            closeTerminal: {
-                model.chat?.model.closeTerminal()
-                model.place.close(.terminal)
+            closeReview: {
+                model.chat?.closeReviewPage()
+                model.place.close(.review)
             },
+            closeTerminal: { model.closeTerminal($0) },
             openWeb: { model.openWeb($0, from: agent) },
             openAsPreview: { model.openAsPreview($0, from: agent) },
             closeBrowser: { model.closeBrowser($0) },
@@ -225,7 +237,7 @@ struct AppWindow: View {
         guard model.place.surface == .agents, let agent = model.place.agent else { return nil }
         return OpenAgentBar(
             family: model.family(agent), file: model.chat?.file?.name, terminals: model.chat?.model.terminals,
-            terminal: model.chat?.model.terminalInTab, previewDevice: model.previewDevice(agent),
+            terminalTabs: model.chat?.terminalItems ?? [:], previewDevice: model.previewDevice(agent),
             browserTitles: model.browserTitles, actions: agentActions(agent))
     }
 

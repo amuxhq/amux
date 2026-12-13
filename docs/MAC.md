@@ -162,8 +162,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   centre, a pinned agent, one with a member waiting on the person, and
   anything a search finds stay in the list.
   The settled agents sit behind one row anchored at the foot, which swaps
-  the sidebar to them as a denser list of one-line rows, its bar leading
-  back, as Escape does while the list has the keys (and only then, so an
+  the sidebar to them as a denser list of one-line rows. The same row then
+  leads back ("‹ Agents"), so one spot goes there and back; Escape does too
+  while the list has the keys (and only then, so an
   ask or a comment keeps its Escape). Search narrows the list through the
   runtime's filter: Return opens the first agent found, the down arrow
   goes on into the list, and Escape clears the search and leaves it. The

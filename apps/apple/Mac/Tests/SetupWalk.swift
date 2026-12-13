@@ -158,14 +158,9 @@ final class SetupWalk: XCTestCase {
     private func until(_ what: String, _ check: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(30)
         while !check() {
-            if Date() > deadline { throw Waited(what: what) }
+            if Date() > deadline { throw NeverSaw(what) }
             try await Task.sleep(for: .milliseconds(50))
         }
-    }
-
-    private struct Waited: Error, CustomStringConvertible {
-        let what: String
-        var description: String { "never saw \(what)" }
     }
 }
 

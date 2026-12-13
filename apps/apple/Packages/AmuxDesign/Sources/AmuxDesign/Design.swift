@@ -80,14 +80,20 @@ public struct Design: Sendable, Equatable {
     public struct Syntax: Sendable, Equatable {
         public let keyword: Ramp
         public let string: Ramp
-        /// Numbers and other literal constants.
+        /// Numbers and constants, and the names of parameters and
+        /// attributes.
         public let number: Ramp
         public let type: Ramp
         public let function: Ramp
         public let comment: Ramp
+        /// Fields, keys and a tag's name.
+        public let property: Ramp
+        public let `operator`: Ramp
+        public let punctuation: Ramp
 
         public init(
-            keyword: Ramp, string: Ramp, number: Ramp, type: Ramp, function: Ramp, comment: Ramp
+            keyword: Ramp, string: Ramp, number: Ramp, type: Ramp, function: Ramp, comment: Ramp,
+            property: Ramp, operator: Ramp, punctuation: Ramp
         ) {
             self.keyword = keyword
             self.string = string
@@ -95,6 +101,9 @@ public struct Design: Sendable, Equatable {
             self.type = type
             self.function = function
             self.comment = comment
+            self.property = property
+            self.operator = `operator`
+            self.punctuation = punctuation
         }
     }
 
@@ -198,7 +207,10 @@ public struct Design: Sendable, Equatable {
             number: Ramp(0xAE3F00, 0xD8905A),
             type: Ramp(0x885A01, 0xE5C07B),
             function: Ramp(0x2859D7, 0x61AFEF),
-            comment: Ramp(0x62626A, 0x898E98)),
+            comment: Ramp(0x62626A, 0x898E98),
+            property: Ramp(0xBB233E, 0xE06C75),
+            operator: Ramp(0x006A87, 0x56B6C2),
+            punctuation: Ramp(0x5E5E66, 0xABB2BF)),
         faces: .geist,
         metrics: Metrics(
             cardRadius: 16, controlRadius: 12, floatRadius: 26,
@@ -219,6 +231,7 @@ public struct Design: Sendable, Equatable {
             ("added", added), ("removed", removed),
             ("keyword", syntax.keyword), ("string", syntax.string), ("number", syntax.number),
             ("type", syntax.type), ("function", syntax.function), ("comment", syntax.comment),
+            ("property", syntax.property), ("operator", syntax.operator), ("punctuation", syntax.punctuation),
         ]
     }
 

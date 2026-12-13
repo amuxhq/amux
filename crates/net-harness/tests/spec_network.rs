@@ -2982,10 +2982,21 @@ async fn a_suspended_host_lets_go_of_its_links_and_dials_them_at_once_as_it_resu
     let phone = edge(&net, "phone");
     let relay = net.relay().unwrap();
 
+    // The goodbye has left when the suspend returns, and the desk and the
+    // relay act on it once they read it, later on a loaded machine. Well
+    // within a link's idle timeout (30 s), which is what would let the phone
+    // go had no goodbye come.
     phone.suspend().await;
-    assert_eq!(edge(&net, "desk").via(phone_id).await, LiveRoute::Offline);
     assert_eq!(phone.via(desk).await, LiveRoute::Offline);
-    assert_eq!(relay.links("ada").await, vec![(desk, 1)]);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while edge(&net, "desk").via(phone_id).await != LiveRoute::Offline
+            || relay.links("ada").await != vec![(desk, 1)]
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the desk and the relay let the suspended phone go");
     holds_for(
         "the suspended phone to dial nothing",
         Duration::from_millis(1_500),

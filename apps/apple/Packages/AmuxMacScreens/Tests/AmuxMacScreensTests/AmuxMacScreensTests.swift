@@ -361,6 +361,37 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertEqual(FileSection.range(of: 2, in: rows), 2..<3)
     }
 
+    /// Numbers and signs are drawn glyph by glyph, apart from the code's
+    /// lines, and land on the row's baseline in a context whose y runs down.
+    func testReviewGutterGlyphsAreDrawnOnTheirRow() throws {
+        let font = CTFontCreateUIFontForLanguage(.userFixedPitch, 12, nil)!
+        let glyphs = ReviewGlyphTable(monoFont: font, codeHeight: 20, hunkHeight: 20)
+        let (width, height) = (100, 60)
+        func inkedRows(_ draw: (CGContext) -> Void) throws -> [Int] {
+            let ctx = try XCTUnwrap(CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            ctx.translateBy(x: 0, y: CGFloat(height))
+            ctx.scaleBy(x: 1, y: -1)
+            draw(ctx)
+            let pixels = try XCTUnwrap(ctx.data).bindMemory(to: UInt8.self, capacity: width * height)
+            return (0..<height).filter { y in (0..<width).contains { pixels[y * width + $0] > 0 } }
+        }
+        let white = CGColor(gray: 1, alpha: 1)
+        // The second of three rows.
+        let baselineY = 20 + glyphs.codeBaselineOffset
+        let number = try inkedRows {
+            glyphs.drawNumber(147, rightEdge: 60, baselineY: baselineY, color: white, in: $0)
+        }
+        let sign = try inkedRows {
+            glyphs.drawGlyph(glyphs.plusGlyph, x: 60, baselineY: baselineY, color: white, in: $0)
+        }
+        for rows in [number, sign] {
+            XCTAssertFalse(rows.isEmpty)
+            XCTAssertTrue(rows.allSatisfy { (20..<40).contains($0) }, "\(rows)")
+        }
+    }
+
     func testReviewLayoutIndexIncrementalPatchHitTestAndStickyHeader() {
         func head(_ path: String, folded: Bool = false) -> ReviewRow {
             ReviewRow(

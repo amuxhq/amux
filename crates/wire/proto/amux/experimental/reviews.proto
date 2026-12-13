@@ -295,11 +295,10 @@ message ReviewRun {
 // kind to its own palette.
 enum ReviewTokenKind {
   REVIEW_TOKEN_KIND_UNSPECIFIED = 0;
-  // Names, operators and punctuation.
+  // Spaces, separators and text that is not code.
   REVIEW_TOKEN_KIND_PLAIN = 1;
   REVIEW_TOKEN_KIND_KEYWORD = 2;
   REVIEW_TOKEN_KIND_STRING = 3;
-  // Numbers and other literal constants.
   REVIEW_TOKEN_KIND_NUMBER = 4;
   REVIEW_TOKEN_KIND_TYPE = 5;
   REVIEW_TOKEN_KIND_FUNCTION = 6;
@@ -307,6 +306,24 @@ enum ReviewTokenKind {
   // The added and removed lines of a file that is itself a diff.
   REVIEW_TOKEN_KIND_INSERTED = 8;
   REVIEW_TOKEN_KIND_DELETED = 9;
+  REVIEW_TOKEN_KIND_VARIABLE = 10;
+  // A parameter where it is declared, or named at a call.
+  REVIEW_TOKEN_KIND_PARAMETER = 11;
+  // A field, a property, or a key of JSON, YAML or CSS.
+  REVIEW_TOKEN_KIND_PROPERTY = 12;
+  // A module, namespace or package.
+  REVIEW_TOKEN_KIND_MODULE = 13;
+  // `true`, `null`, `MAX_LEN`.
+  REVIEW_TOKEN_KIND_CONSTANT = 14;
+  // `self` or `this`.
+  REVIEW_TOKEN_KIND_RECEIVER = 15;
+  // A decorator, or an attribute of a tag.
+  REVIEW_TOKEN_KIND_ATTRIBUTE = 16;
+  REVIEW_TOKEN_KIND_TAG = 17;
+  // An escape in a string, or the marks around code in one.
+  REVIEW_TOKEN_KIND_ESCAPE = 18;
+  REVIEW_TOKEN_KIND_OPERATOR = 19;
+  REVIEW_TOKEN_KIND_PUNCTUATION = 20;
 }
 
 // One definition in a file: a module, type, function or item-level value.

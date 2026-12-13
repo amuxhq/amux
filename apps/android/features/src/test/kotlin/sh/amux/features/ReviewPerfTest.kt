@@ -291,8 +291,9 @@ class ReviewPerfTest {
         var totalAdded = 0u
         var totalRemoved = 0u
         val kinds = listOf(
-            TokenKind.KEYWORD, TokenKind.PLAIN, TokenKind.FUNCTION, TokenKind.PLAIN,
-            TokenKind.TYPE, TokenKind.PLAIN, TokenKind.STRING, TokenKind.COMMENT,
+            TokenKind.KEYWORD, TokenKind.VARIABLE, TokenKind.OPERATOR, TokenKind.FUNCTION,
+            TokenKind.PUNCTUATION, TokenKind.VARIABLE, TokenKind.PUNCTUATION, TokenKind.NUMBER,
+            TokenKind.COMMENT,
         )
 
         for (f in 0 until files) {
@@ -356,7 +357,7 @@ class ReviewPerfTest {
                     var pos = 0
                     var k = 0
                     while (pos < len) {
-                        val step = minOf(10, len - pos)
+                        val step = minOf(6, len - pos)
                         runs.add(
                             ReviewRun(
                                 len = step.toUInt(),

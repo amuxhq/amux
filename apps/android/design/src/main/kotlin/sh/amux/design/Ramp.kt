@@ -124,6 +124,9 @@ data class SyntaxColors(
     val type: Color,
     val function: Color,
     val comment: Color,
+    val property: Color,
+    val operator: Color,
+    val punctuation: Color,
 )
 
 /** The dark-mode [AmuxColors.accentFill]; see there. */

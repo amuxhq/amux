@@ -108,6 +108,19 @@ final class ReviewPerfTests: XCTestCase {
         record("smooth scroll (40 steps)", "frames over 16.7ms", [Double(scrollOver16)], "count")
         record("smooth scroll (40 steps)", "hitches (>50ms)", [Double(scrollHitches)], "count")
 
+        // A finger's pace: two seconds of it at 60 frames a second.
+        var steadyFrames: [Double] = []
+        for _ in 0..<120 {
+            y = min(maxY, y + 24)
+            let t0 = CACurrentMediaTime()
+            scroll.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+            scroll.delegate?.scrollViewDidScroll?(scroll)
+            Self.flushFrame(window)
+            steadyFrames.append((CACurrentMediaTime() - t0) * 1000)
+        }
+        record("steady scroll (120 steps)", "per-frame time", steadyFrames, "ms")
+        record("steady scroll (120 steps)", "total main-thread work", [steadyFrames.reduce(0, +)], "ms")
+
         // 3. Large jumps (0% -> 50% -> 95% -> 10% -> 75% -> 0%).
         let fractions: [CGFloat] = [0.50, 0.95, 0.10, 0.75, 0.0]
         var jumpTimes: [Double] = []
@@ -286,7 +299,9 @@ final class ReviewPerfTests: XCTestCase {
 
         var totalAdded: UInt32 = 0
         var totalRemoved: UInt32 = 0
-        let kinds: [TokenKind] = [.keyword, .plain, .function, .plain, .type, .plain, .string, .comment]
+        let kinds: [TokenKind] = [
+            .keyword, .variable, .operator, .function, .punctuation, .variable, .punctuation, .number, .comment,
+        ]
 
         for f in 0..<files {
             let dir = String(format: "crates/module_%02d/src", f / 6)
@@ -344,7 +359,7 @@ final class ReviewPerfTests: XCTestCase {
                     var pos: UInt32 = 0
                     var k = 0
                     while pos < len {
-                        let step = min(10, len - pos)
+                        let step = min(6, len - pos)
                         runs.append(ReviewRun(
                             len: step,
                             kind: kinds[k % kinds.count],

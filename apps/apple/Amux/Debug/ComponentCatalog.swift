@@ -1345,13 +1345,17 @@ enum ReviewStory {
         let keywords: Set = ["pub", "fn", "let", "impl", "const", "use", "mut", "return"]
         var out: [ReviewRun] = []
         var word = ""
-        func flush() {
+        func flush(before next: Character? = nil) {
             guard !word.isEmpty else { return }
             let kind: TokenKind =
                 keywords.contains(word) ? .keyword
                 : word.first?.isUppercase == true && word != word.uppercased() ? .type
                 : word.first?.isNumber == true ? .number
-                : .plain
+                : word == word.uppercased() ? .constant
+                : next == "(" || next == "!" ? .function
+                : text.contains(".\(word)") ? .property
+                : text.contains("\(word)::") ? .module
+                : .variable
             out.append(ReviewRun(len: UInt32(word.utf8.count), kind: kind, changed: changed.contains(word)))
             word = ""
         }
@@ -1359,8 +1363,10 @@ enum ReviewStory {
             if character.isLetter || character.isNumber || character == "_" {
                 word.append(character)
             } else {
-                flush()
-                out.append(ReviewRun(len: UInt32(character.utf8.count), kind: .plain, changed: false))
+                flush(before: character)
+                let kind: TokenKind =
+                    character == " " ? .plain : "&=?!+-*<>|".contains(character) ? .operator : .punctuation
+                out.append(ReviewRun(len: UInt32(character.utf8.count), kind: kind, changed: false))
             }
         }
         flush()

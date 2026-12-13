@@ -1,17 +1,8 @@
 //! Line-stateful scanners for Shell (bash/sh/zsh), Makefile, and Dockerfile.
 
-use crate::lex::{Emitter, LineState, fnv32};
+use crate::lex::code::scan_balanced_group;
+use crate::lex::{Emitter, LineState, fnv32, next_char, punctuation};
 use crate::{TokenKind, TokenSpan};
-
-#[inline]
-fn next_char(s: &str, i: usize) -> usize {
-    let b = s.as_bytes()[i];
-    if b < 0x80 {
-        i + 1
-    } else {
-        i + s[i..].chars().next().map_or(1, char::len_utf8)
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Shell (bash / sh / zsh)
@@ -24,8 +15,11 @@ const SHELL_KEYWORDS: &[&str] = &[
     "while",
 ];
 
-pub(crate) fn lex_shell_line(line: &str, state: LineState, out: &mut Vec<TokenSpan>) -> LineState {
-    let mut emit = Emitter::new(out);
+/// After this many `$(` a line never closes, the rest are taken to be the
+/// same without a look through the whole line for each.
+const MOST_UNCLOSED: u8 = 8;
+
+pub(crate) fn lex_shell_line(line: &str, state: LineState, emit: &mut Emitter) -> LineState {
     let b = line.as_bytes();
 
     // Heredoc body
@@ -48,22 +42,25 @@ pub(crate) fn lex_shell_line(line: &str, state: LineState, out: &mut Vec<TokenSp
 
     let mut i = 0;
     if state.mode() == LineState::SINGLE_STRING {
-        let (next, closed) = scan_shell_single(line, 0, &mut emit);
+        let (next, closed) = scan_shell_single(line, 0, emit);
         if !closed {
             return state;
         }
         i = next;
     } else if state.mode() == LineState::DOUBLE_STRING {
-        let (next, closed) = scan_shell_double(line, 0, &mut emit);
+        let (next, closed) = scan_shell_double(line, 0, emit);
         if !closed {
             return state;
         }
         i = next;
     }
 
-    let mut cmd_pos = i == 0;
+    let mut cmd_pos = i == 0 && state.mode() != LineState::SHELL_ARGS;
     let mut expect_fn_name = false;
+    // The variable a `for` or `select` names.
+    let mut expect_variable = false;
     let mut pending_heredoc: Option<LineState> = None;
+    let mut unclosed = 0;
 
     while i < b.len() {
         match b[i] {
@@ -83,7 +80,7 @@ pub(crate) fn lex_shell_line(line: &str, state: LineState, out: &mut Vec<TokenSp
             b'\'' => {
                 let s = i;
                 emit.emit(s, s + 1, TokenKind::String);
-                let (next, closed) = scan_shell_single(line, s + 1, &mut emit);
+                let (next, closed) = scan_shell_single(line, s + 1, emit);
                 if !closed {
                     return LineState::new(LineState::SINGLE_STRING, 0);
                 }
@@ -93,7 +90,7 @@ pub(crate) fn lex_shell_line(line: &str, state: LineState, out: &mut Vec<TokenSp
             b'"' => {
                 let s = i;
                 emit.emit(s, s + 1, TokenKind::String);
-                let (next, closed) = scan_shell_double(line, s + 1, &mut emit);
+                let (next, closed) = scan_shell_double(line, s + 1, emit);
                 if !closed {
                     return LineState::new(LineState::DOUBLE_STRING, 0);
                 }
@@ -101,13 +98,26 @@ pub(crate) fn lex_shell_line(line: &str, state: LineState, out: &mut Vec<TokenSp
                 cmd_pos = false;
             }
             b'$' => {
-                i = scan_shell_dollar(line, i, &mut emit);
-                cmd_pos = false;
+                // A `$(…)` the line does not close is read on as code, so a
+                // string opened in it carries over.
+                if b.get(i + 1) == Some(&b'(')
+                    && (unclosed == MOST_UNCLOSED
+                        || !scan_balanced_group(line, i + 1, b'(', b')').1)
+                {
+                    unclosed = (unclosed + 1).min(MOST_UNCLOSED);
+                    emit.emit(i, i + 2, TokenKind::Escape);
+                    i += 2;
+                    cmd_pos = true;
+                } else {
+                    i = scan_shell_dollar(line, i, emit);
+                    cmd_pos = false;
+                }
             }
             b';' | b'|' | b'&' | b'(' | b'{' => {
-                emit.emit(i, i + 1, TokenKind::Plain);
+                emit.emit(i, i + 1, punctuation(b[i]));
+                // `2>&1` names a file and starts no command.
+                cmd_pos = b[i] != b'&' || i == 0 || !matches!(b[i - 1], b'<' | b'>');
                 i += 1;
-                cmd_pos = true;
             }
             b'<' if i + 1 < b.len() && b[i + 1] == b'<' && b.get(i + 2) != Some(&b'<') => {
                 let s = i;
@@ -118,7 +128,7 @@ pub(crate) fn lex_shell_line(line: &str, state: LineState, out: &mut Vec<TokenSp
                 } else {
                     false
                 };
-                emit.emit(s, i, TokenKind::Plain);
+                emit.emit(s, i, TokenKind::Operator);
                 let ws = i;
                 while i < b.len() && (b[i] == b' ' || b[i] == b'\t') {
                     i += 1;
@@ -156,9 +166,22 @@ pub(crate) fn lex_shell_line(line: &str, state: LineState, out: &mut Vec<TokenSp
             }
             b'\\' if i + 1 < b.len() => {
                 let next = next_char(line, i + 1);
-                emit.emit(i, next, TokenKind::Plain);
+                emit.emit(i, next, TokenKind::Escape);
                 i = next;
                 cmd_pos = false;
+            }
+            b'\\' => {
+                // The command goes on over the line.
+                emit.emit(i, i + 1, TokenKind::Escape);
+                if !cmd_pos {
+                    return pending_heredoc.unwrap_or(LineState::new(LineState::SHELL_ARGS, 0));
+                }
+                i += 1;
+            }
+            b'`' => {
+                emit.emit(i, i + 1, TokenKind::Escape);
+                i += 1;
+                cmd_pos = true;
             }
             c if is_shell_word_char(c) => {
                 let s = i;
@@ -170,6 +193,9 @@ pub(crate) fn lex_shell_line(line: &str, state: LineState, out: &mut Vec<TokenSp
                     emit.emit(s, i, TokenKind::Function);
                     expect_fn_name = false;
                     cmd_pos = false;
+                } else if expect_variable {
+                    emit.emit(s, i, TokenKind::Variable);
+                    expect_variable = false;
                 } else if word == "function" && cmd_pos {
                     emit.emit(s, i, TokenKind::Keyword);
                     expect_fn_name = true;
@@ -178,41 +204,42 @@ pub(crate) fn lex_shell_line(line: &str, state: LineState, out: &mut Vec<TokenSp
                     && (cmd_pos || matches!(word, "in" | "do" | "then" | "done" | "fi" | "esac"))
                 {
                     emit.emit(s, i, TokenKind::Keyword);
-                    cmd_pos = matches!(word, "then" | "do" | "else" | "elif" | "time" | "exec");
-                } else if let Some(eq) = word.find('=')
-                    && eq > 0
-                    && word[..eq]
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || c == b'_')
-                    && !word.as_bytes()[0].is_ascii_digit()
-                {
-                    // Assignment `FOO=bar`
-                    emit.emit(s, s + eq, TokenKind::Plain);
-                    emit.emit(s + eq, s + eq + 1, TokenKind::Plain);
-                    let val = &word[eq + 1..];
-                    if !val.is_empty() && val.bytes().all(|c| c.is_ascii_digit()) {
-                        emit.emit(s + eq + 1, i, TokenKind::Number);
-                    } else {
-                        emit.emit(s + eq + 1, i, TokenKind::Plain);
-                    }
+                    cmd_pos = matches!(
+                        word,
+                        "then"
+                            | "do"
+                            | "else"
+                            | "elif"
+                            | "time"
+                            | "exec"
+                            | "if"
+                            | "while"
+                            | "until"
+                    );
+                    expect_variable = matches!(word, "for" | "select");
+                } else if let Some(eq) = assignment(word) {
+                    emit.emit(s, s + eq, TokenKind::Variable);
+                    emit.emit(s + eq, s + eq + 1, TokenKind::Operator);
+                    emit.emit(s + eq + 1, i, shell_word(&word[eq + 1..]));
                     // Leading `VAR=1 cmd` keeps command position
+                } else if cmd_pos && word.bytes().all(|c| matches!(c, b'[' | b'!')) {
+                    // A test, or a command's negation.
+                    emit.emit(s, i, punctuation(word.as_bytes()[0]));
+                    cmd_pos = word == "!";
                 } else if cmd_pos
                     && (line[i..].trim_start().starts_with("()") || !word.starts_with('-'))
                 {
                     emit.emit(s, i, TokenKind::Function);
                     cmd_pos = false;
-                } else if word.bytes().all(|c| c.is_ascii_digit()) {
-                    emit.emit(s, i, TokenKind::Number);
-                    cmd_pos = false;
                 } else {
-                    emit.emit(s, i, TokenKind::Plain);
+                    emit.emit(s, i, shell_word(word));
                     cmd_pos = false;
                 }
             }
             _ => {
                 let s = i;
                 i = next_char(line, i);
-                emit.emit(s, i, TokenKind::Plain);
+                emit.emit(s, i, punctuation(b[s]));
                 if matches!(b[s], b')' | b'}' | b']') {
                     cmd_pos = false;
                 }
@@ -221,6 +248,35 @@ pub(crate) fn lex_shell_line(line: &str, state: LineState, out: &mut Vec<TokenSp
     }
 
     pending_heredoc.unwrap_or_default()
+}
+
+/// Where the `=` of `NAME=value` is.
+fn assignment(word: &str) -> Option<usize> {
+    let eq = word.find('=')?;
+    let name = word[..eq].strip_suffix('+').unwrap_or(&word[..eq]);
+    let is_name = name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+        && name.as_bytes().first().is_some_and(|c| !c.is_ascii_digit());
+    is_name.then_some(eq)
+}
+
+/// What a word that is no command is: a flag, a number, an operator of a
+/// test, or text.
+fn shell_word(word: &str) -> TokenKind {
+    let b = word.as_bytes();
+    if b.iter().all(u8::is_ascii_digit) {
+        TokenKind::Number
+    } else if b[0] == b'-' && b.len() > 1 {
+        TokenKind::Parameter
+    } else if b.iter().all(|c| matches!(c, b'[' | b']')) {
+        TokenKind::Punctuation
+    } else if b
+        .iter()
+        .all(|c| matches!(c, b'=' | b'!' | b'~' | b'*' | b'?' | b'-'))
+    {
+        TokenKind::Operator
+    } else {
+        TokenKind::String
+    }
 }
 
 fn is_shell_word_char(c: u8) -> bool {
@@ -264,7 +320,7 @@ fn scan_shell_double(line: &str, start: usize, emit: &mut Emitter) -> (usize, bo
     while i < b.len() {
         if b[i] == b'\\' && i + 1 < b.len() {
             let next = next_char(line, i + 1);
-            emit.emit(i, next, TokenKind::String);
+            emit.emit(i, next, TokenKind::Escape);
             i = next;
         } else if b[i] == b'"' {
             emit.emit(i, i + 1, TokenKind::String);
@@ -299,51 +355,62 @@ fn scan_shell_dollar(line: &str, start: usize, emit: &mut Emitter) -> usize {
                 }
                 i = next_char(line, i);
             }
-            emit.emit(start, i, TokenKind::Plain);
-            i
+            emit.emit(start, i, TokenKind::Variable);
         }
         b'(' => {
-            emit.emit(start, i + 1, TokenKind::Plain);
-            i += 1;
-            // Highlight simple `$(cmd ...)` command name inside
-            let ws = i;
-            while i < b.len() && b[i] == b' ' {
-                i += 1;
+            let inner = i + 1;
+            let closed;
+            (i, closed) = scan_balanced_group(line, i, b'(', b')');
+            let end = if closed { i - 1 } else { i };
+            emit.emit(start, inner, TokenKind::Escape);
+            if b.get(inner) == Some(&b'(') {
+                lex_arithmetic(line, inner, end, emit);
+                emit.emit(end, i, TokenKind::Escape);
+                return i;
             }
-            emit.emit(ws, i, TokenKind::Plain);
-            let cs = i;
-            while i < b.len()
-                && (b[i].is_ascii_alphanumeric() || matches!(b[i], b'_' | b'-' | b'/'))
-            {
-                i += 1;
-            }
-            if i > cs {
-                emit.emit(cs, i, TokenKind::Function);
-            }
-            let mut depth = 1usize;
-            while i < b.len() && depth > 0 {
-                if b[i] == b'(' {
-                    depth += 1;
-                } else if b[i] == b')' {
-                    depth -= 1;
-                }
-                let next = next_char(line, i);
-                emit.emit(i, next, TokenKind::Plain);
-                i = next;
-            }
-            i
+            emit.nest(inner, end, |part, emit| {
+                lex_shell_line(part, LineState::default(), emit)
+            });
+            emit.emit(end, i, TokenKind::Escape);
         }
         c if c.is_ascii_alphabetic() || c == b'_' => {
             while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
                 i += 1;
             }
-            emit.emit(start, i, TokenKind::Plain);
-            i
+            emit.emit(start, i, TokenKind::Variable);
+        }
+        // `$1`, `$@`, `$?`
+        c if c.is_ascii_digit() || matches!(c, b'@' | b'?' | b'#' | b'*' | b'$' | b'!' | b'-') => {
+            i += 1;
+            emit.emit(start, i, TokenKind::Variable);
         }
         _ => {
-            let next = next_char(line, i);
-            emit.emit(start, next, TokenKind::Plain);
-            next
+            emit.emit(start, i, TokenKind::Plain);
+        }
+    }
+    i
+}
+
+/// The sum of a `$((…))`.
+fn lex_arithmetic(line: &str, start: usize, end: usize, emit: &mut Emitter) {
+    let b = line.as_bytes();
+    let mut i = start;
+    while i < end {
+        let s = i;
+        if b[i] == b'$' {
+            i = scan_shell_dollar(line, i, emit);
+            continue;
+        }
+        while i < end && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+            i += 1;
+        }
+        if i == s {
+            i = next_char(line, i);
+            emit.emit(s, i, punctuation(b[s]));
+        } else if b[s].is_ascii_digit() {
+            emit.emit(s, i, TokenKind::Number);
+        } else {
+            emit.emit(s, i, TokenKind::Variable);
         }
     }
 }
@@ -362,7 +429,7 @@ pub(crate) fn lex_makefile_line(
     _state: LineState,
     out: &mut Vec<TokenSpan>,
 ) -> LineState {
-    let mut emit = Emitter::new(out);
+    let mut emit = Emitter::new(line, out);
     let b = line.as_bytes();
     if b.is_empty() {
         return LineState::default();
@@ -427,8 +494,9 @@ pub(crate) fn lex_makefile_line(
 
     if let Some((op_start, op_end)) = assign_pos {
         let name_end = i + line[i..op_start].trim_end().len();
-        emit.emit(i, name_end, TokenKind::Type);
-        emit.emit(name_end, op_end, TokenKind::Plain);
+        emit.emit(i, name_end, TokenKind::Variable);
+        emit.emit(name_end, op_start, TokenKind::Plain);
+        emit.emit(op_start, op_end, TokenKind::Operator);
         lex_make_expr(line, op_end, &mut emit, false);
         return LineState::default();
     }
@@ -446,7 +514,8 @@ pub(crate) fn lex_makefile_line(
             TokenKind::Function
         };
         emit.emit(i, tend, kind);
-        emit.emit(tend, colon + 1, TokenKind::Plain);
+        emit.emit(tend, colon, TokenKind::Plain);
+        emit.emit(colon, colon + 1, TokenKind::Punctuation);
         lex_make_expr(line, colon + 1, &mut emit, false);
         return LineState::default();
     }
@@ -479,10 +548,10 @@ fn lex_make_expr(line: &str, mut i: usize, emit: &mut Emitter, is_recipe: bool) 
                         }
                         i = next_char(line, i);
                     }
-                    emit.emit(s, i, TokenKind::Type);
+                    emit.emit(s, i, TokenKind::Variable);
                 } else {
                     i = next_char(line, i);
-                    emit.emit(s, i, TokenKind::Type);
+                    emit.emit(s, i, TokenKind::Variable);
                 }
                 cmd_pos = false;
             }
@@ -504,7 +573,7 @@ fn lex_make_expr(line: &str, mut i: usize, emit: &mut Emitter, is_recipe: bool) 
                 cmd_pos = false;
             }
             b'@' | b'-' | b'+' if cmd_pos => {
-                emit.emit(i, i + 1, TokenKind::Plain);
+                emit.emit(i, i + 1, TokenKind::Operator);
                 i += 1;
             }
             b' ' | b'\t' => {
@@ -521,10 +590,20 @@ fn lex_make_expr(line: &str, mut i: usize, emit: &mut Emitter, is_recipe: bool) 
                 emit.emit(s, i, TokenKind::Function);
                 cmd_pos = false;
             }
+            c if c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.' | b'/') => {
+                let s = i;
+                while i < b.len()
+                    && (b[i].is_ascii_alphanumeric()
+                        || matches!(b[i], b'_' | b'-' | b'.' | b'/' | b'=' | b'%' | b':'))
+                {
+                    i += 1;
+                }
+                emit.emit(s, i, shell_word(&line[s..i]));
+            }
             _ => {
                 let s = i;
                 i = next_char(line, i);
-                emit.emit(s, i, TokenKind::Plain);
+                emit.emit(s, i, punctuation(b[s]));
                 if matches!(b[s], b';' | b'|' | b'&') {
                     cmd_pos = is_recipe;
                 }
@@ -558,12 +637,16 @@ const DOCKER_INSTRUCTIONS: &[&str] = &[
     "WORKDIR",
 ];
 
+/// A line that goes on over a `RUN`'s, in a [`LineState::DOCKER_CONT`]'s
+/// payload beside whether the command's name has come.
+const DOCKER_SHELL: u64 = 2;
+
 pub(crate) fn lex_dockerfile_line(
     line: &str,
     state: LineState,
     out: &mut Vec<TokenSpan>,
 ) -> LineState {
-    let mut emit = Emitter::new(out);
+    let mut emit = Emitter::new(line, out);
     let b = line.as_bytes();
     let ws = b.iter().take_while(|&&c| c == b' ' || c == b'\t').count();
     emit.emit(0, ws, TokenKind::Plain);
@@ -576,6 +659,27 @@ pub(crate) fn lex_dockerfile_line(
         return state;
     }
 
+    // A `RUN`'s command is shell, and so are the lines it goes on over.
+    let shell = |from: usize, state: LineState, emit: &mut Emitter| {
+        let next = emit.nest(from, line.len(), |part, emit| {
+            lex_shell_line(part, state, emit)
+        });
+        if line.trim_end().ends_with('\\') {
+            let args = u64::from(next.mode() == LineState::SHELL_ARGS);
+            LineState::new(LineState::DOCKER_CONT, DOCKER_SHELL | args)
+        } else {
+            LineState::default()
+        }
+    };
+    if state.mode() == LineState::DOCKER_CONT && state.payload() & DOCKER_SHELL != 0 {
+        let mode = if state.payload() & 1 != 0 {
+            LineState::new(LineState::SHELL_ARGS, 0)
+        } else {
+            LineState::default()
+        };
+        return shell(i, mode, &mut emit);
+    }
+
     // Leading Dockerfile instruction when not continuing a previous line
     if state.mode() != LineState::DOCKER_CONT {
         let s = i;
@@ -586,6 +690,10 @@ pub(crate) fn lex_dockerfile_line(
         let upper = word.to_ascii_uppercase();
         if DOCKER_INSTRUCTIONS.binary_search(&upper.as_str()).is_ok() {
             emit.emit(s, i, TokenKind::Keyword);
+            let rest = line[i..].trim_start();
+            if upper == "RUN" && !rest.starts_with(['-', '[']) {
+                return shell(i, LineState::default(), &mut emit);
+            }
         } else {
             emit.emit(s, i, TokenKind::Plain);
         }
@@ -624,51 +732,45 @@ pub(crate) fn lex_dockerfile_line(
                         i += 1;
                     }
                 }
-                emit.emit(s, i, TokenKind::Type);
+                emit.emit(s, i, TokenKind::Variable);
             }
             b'-' if i + 1 < b.len() && b[i + 1] == b'-' => {
                 let s = i;
                 while i < b.len() && !b[i].is_ascii_whitespace() && b[i] != b'=' {
                     i += 1;
                 }
-                emit.emit(s, i, TokenKind::Type);
+                emit.emit(s, i, TokenKind::Parameter);
             }
-            b'0'..=b'9' if i == 0 || !b[i - 1].is_ascii_alphanumeric() => {
+            c if c.is_ascii_alphanumeric() || matches!(c, b'/' | b'.' | b'_') => {
                 let s = i;
-                while i < b.len() && b[i].is_ascii_digit() {
-                    i += 1;
-                }
-                if i == b.len() || b[i].is_ascii_whitespace() || b[i] == b'/' {
-                    emit.emit(s, i, TokenKind::Number);
-                } else {
-                    emit.emit(s, i, TokenKind::Plain);
-                }
-            }
-            c if c.is_ascii_alphabetic() => {
-                let s = i;
-                while i < b.len() && b[i].is_ascii_alphabetic() {
-                    i += 1;
+                while i < b.len()
+                    && !matches!(
+                        b[i],
+                        b' ' | b'\t' | b'=' | b'$' | b'"' | b'\'' | b',' | b']'
+                    )
+                {
+                    i = next_char(line, i);
                 }
                 let word = &line[s..i];
-                if word.eq_ignore_ascii_case("AS")
-                    && (s == 0 || b[s - 1].is_ascii_whitespace())
-                    && (i == b.len() || b[i].is_ascii_whitespace())
-                {
-                    emit.emit(s, i, TokenKind::Keyword);
+                let kind = if word.eq_ignore_ascii_case("AS") {
+                    TokenKind::Keyword
+                } else if b.get(i) == Some(&b'=') {
+                    TokenKind::Variable
                 } else {
-                    emit.emit(s, i, TokenKind::Plain);
-                }
+                    shell_word(word)
+                };
+                emit.emit(s, i, kind);
             }
             _ => {
                 let s = i;
                 i = next_char(line, i);
-                emit.emit(s, i, TokenKind::Plain);
+                emit.emit(s, i, punctuation(b[s]));
             }
         }
     }
 
     if line.trim_end().ends_with('\\') {
-        LineState::new(LineState::DOCKER_CONT, 1)
+        LineState::new(LineState::DOCKER_CONT, 0)
     } else {
         LineState::default()
     }

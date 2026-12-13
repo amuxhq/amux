@@ -284,9 +284,7 @@ private struct ResolvedIOSReviewColors {
             over: removedWashCG, foreground: removedResolved.cgColor, alphaOverride: 0.30)
 
         var syn: [TokenKind: CGColor] = [:]
-        for kind in [
-            TokenKind.plain, .keyword, .string, .number, .type, .function, .comment, .inserted, .deleted,
-        ] {
+        for kind in HighlightedCode.tokenKinds {
             syn[kind] = resolve(theme.design.ink(kind).uiColor).cgColor
         }
         self.syntaxCG = syn
@@ -424,11 +422,15 @@ private final class IOSReviewCanvasLayer: CALayer {
     }
 }
 
-/// Viewport-sized 8-bit opaque `CALayer` canvas pinned to the visible rect of
-/// `IOSReviewFeedView`. Never exceeds screen bounds, avoiding iOS Metal 8192px
-/// backing-store limits and `ARGB16F` software blending.
+/// One strip of `IOSReviewFeedView`'s code, the width of the screen and
+/// `height` tall: an 8-bit opaque `CALayer`, far inside iOS Metal's 8192px
+/// backing-store limit and clear of `ARGB16F` software blending. It stays
+/// where it is in the document, so scrolling moves what it has drawn and
+/// draws only the strips that come on screen.
 @MainActor
 private final class IOSReviewCanvasView: UIView {
+    static let height: CGFloat = 128
+
     var onDraw: ((CGContext, CGRect) -> Void)?
 
     override class var layerClass: AnyClass { IOSReviewCanvasLayer.self }
@@ -609,7 +611,9 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
 {
     private static let hostedOverscan: CGFloat = 120
 
-    private let canvas = IOSReviewCanvasView(frame: .zero)
+    /// The strips on screen, by their place from the document's top.
+    private var strips: [Int: IOSReviewCanvasView] = [:]
+    private var spareStrips: [IOSReviewCanvasView] = []
     private let hostedContainer = UIView(frame: .zero)
     private let stickyHeader = IOSReviewStickyHeaderView(frame: .zero)
     private let refresh = UIRefreshControl()
@@ -669,7 +673,6 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
         keyboardDismissMode = .interactive
         delegate = self
 
-        addSubview(canvas)
         addSubview(hostedContainer)
         stickyHeader.isHidden = true
         addSubview(stickyHeader)
@@ -677,9 +680,6 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
         refresh.addTarget(self, action: #selector(handleRefresh), for: .valueChanged)
         refreshControl = refresh
 
-        canvas.onDraw = { [weak self] ctx, dirtyRect in
-            self?.drawCanvas(in: ctx, dirtyRect: dirtyRect)
-        }
         stickyHeader.onDrawHead = { [weak self] ctx, rect, file, marksSince, selected in
             self?.drawHead(in: ctx, rect: rect, file: file, marksSince: marksSince, selected: selected)
         }
@@ -703,7 +703,7 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
             (self: IOSReviewFeedView, _) in
             self.resolvedColors = nil
             self.lineCache.clear()
-            self.canvas.syncScale()
+            for strip in self.strips.values { strip.syncScale() }
             self.invalidateCanvas()
             self.stickyHeader.setNeedsDisplay()
         }
@@ -950,28 +950,57 @@ final class IOSReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureReco
 
     // MARK: - Viewport Canvas & Overlays
 
+    /// Puts a strip over every part of the screen, those already there left
+    /// as they are drawn.
     private func syncCanvasFrame() {
         guard bounds.width > 0, bounds.height > 0 else { return }
-        let target = CGRect(x: 0, y: contentOffset.y, width: bounds.width, height: bounds.height)
-        if canvas.frame != target {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            canvas.frame = target
-            CATransaction.commit()
-            canvas.layer.setNeedsDisplay()
+        let height = IOSReviewCanvasView.height
+        let first = Int((contentOffset.y / height).rounded(.down))
+        let last = Int(((contentOffset.y + bounds.height) / height).rounded(.up)) - 1
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (index, strip) in strips where index < first || index > last {
+            strips[index] = nil
+            strip.isHidden = true
+            spareStrips.append(strip)
         }
+        for index in first...last {
+            let target = CGRect(x: 0, y: CGFloat(index) * height, width: bounds.width, height: height)
+            let strip = strips[index] ?? newStrip()
+            strips[index] = strip
+            if strip.frame != target || strip.isHidden {
+                strip.frame = target
+                strip.isHidden = false
+                strip.layer.setNeedsDisplay()
+            }
+        }
+        CATransaction.commit()
+    }
+
+    private func newStrip() -> IOSReviewCanvasView {
+        if let spare = spareStrips.popLast() {
+            spare.syncScale()
+            return spare
+        }
+        let strip = IOSReviewCanvasView(frame: .zero)
+        strip.onDraw = { [weak self] ctx, dirtyRect in
+            self?.drawCanvas(in: ctx, dirtyRect: dirtyRect)
+        }
+        insertSubview(strip, at: 0)
+        return strip
     }
 
     private func invalidateCanvas(inDocRect docRect: CGRect? = nil) {
         syncCanvasFrame()
-        guard let docRect else {
-            canvas.layer.setNeedsDisplay()
-            return
+        for strip in strips.values {
+            guard let docRect else {
+                strip.layer.setNeedsDisplay()
+                continue
+            }
+            let clipped = docRect.intersection(strip.frame)
+            guard !clipped.isNull, !clipped.isEmpty else { continue }
+            strip.layer.setNeedsDisplay(clipped.offsetBy(dx: 0, dy: -strip.frame.minY))
         }
-        let clipped = docRect.intersection(canvas.frame)
-        guard !clipped.isNull, !clipped.isEmpty else { return }
-        let local = clipped.offsetBy(dx: -canvas.frame.minX, dy: -canvas.frame.minY)
-        canvas.layer.setNeedsDisplay(local)
     }
 
     private func invalidateSelectionDelta(old: ClosedRange<Int>?, new: ClosedRange<Int>?) {

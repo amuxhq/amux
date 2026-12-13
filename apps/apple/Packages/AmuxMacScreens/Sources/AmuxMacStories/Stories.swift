@@ -2145,13 +2145,12 @@ public enum Stories {
     }
 
     private static let keywords: Set<String> = [
-        "as", "async", "await", "fn", "for", "if", "impl", "in", "let", "match", "mut", "pub", "return", "self",
+        "as", "async", "await", "fn", "for", "if", "impl", "in", "let", "match", "mut", "pub", "return",
         "struct", "use",
     ]
 
     /// Rust as the host's highlighter would colour it, near enough for a
-    /// story: keywords, calls, types, numbers, strings and comments; the
-    /// stretches in `changed` marked as the words that differ.
+    /// story; the stretches in `changed` marked as the words that differ.
     private static func rust(_ code: String, changed: [String]) -> [ReviewRun] {
         let chars = Array(code)
         var kinds = [TokenKind](repeating: .plain, count: chars.count)
@@ -2173,14 +2172,27 @@ public enum Stories {
                 let kind: TokenKind =
                     keywords.contains(word)
                     ? .keyword
+                    : word == "self"
+                    ? .receiver
                     : (end < chars.count && (chars[end] == "(" || chars[end] == "!"))
-                        ? .function : (c.isUppercase ? .type : .plain)
+                        ? .function
+                        : c.isUppercase
+                            ? .type
+                            : end + 1 < chars.count && chars[end] == ":" && chars[end + 1] == ":"
+                            ? .module
+                            : (at > 0 && chars[at - 1] == ".")
+                                || (end < chars.count && chars[end] == ":") ? .property : .variable
                 for i in at..<end { kinds[i] = kind }
                 at = end
             } else if c.isNumber {
                 kinds[at] = .number
                 at += 1
             } else {
+                if "&=?!+-*<>|".contains(c) {
+                    kinds[at] = .operator
+                } else if c != " " {
+                    kinds[at] = .punctuation
+                }
                 at += 1
             }
         }

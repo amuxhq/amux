@@ -160,6 +160,17 @@ fn token_kind(kind: highlight::TokenKind) -> TokenKind {
         highlight::TokenKind::Type => TokenKind::Type,
         highlight::TokenKind::Function => TokenKind::Function,
         highlight::TokenKind::Comment => TokenKind::Comment,
+        highlight::TokenKind::Variable => TokenKind::Variable,
+        highlight::TokenKind::Parameter => TokenKind::Parameter,
+        highlight::TokenKind::Property => TokenKind::Property,
+        highlight::TokenKind::Module => TokenKind::Module,
+        highlight::TokenKind::Constant => TokenKind::Constant,
+        highlight::TokenKind::Receiver => TokenKind::Receiver,
+        highlight::TokenKind::Attribute => TokenKind::Attribute,
+        highlight::TokenKind::Tag => TokenKind::Tag,
+        highlight::TokenKind::Escape => TokenKind::Escape,
+        highlight::TokenKind::Operator => TokenKind::Operator,
+        highlight::TokenKind::Punctuation => TokenKind::Punctuation,
         highlight::TokenKind::Inserted => TokenKind::Inserted,
         highlight::TokenKind::Deleted => TokenKind::Deleted,
     }
@@ -185,7 +196,7 @@ mod tests {
     ) -> bool {
         code.runs(source)[line]
             .iter()
-            .any(|run| run.text == text && run.kind == kind)
+            .any(|run| run.text.trim_end() == text && run.kind == kind)
     }
 
     #[test]

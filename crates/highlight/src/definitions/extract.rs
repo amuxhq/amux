@@ -74,7 +74,7 @@ struct Stream<'a> {
 
 impl<'a> Stream<'a> {
     fn build(code: &'a str, lang: Language, hl: &HighlightedLines) -> Self {
-        let mut toks = Vec::with_capacity(hl.all_spans().len());
+        let mut toks: Vec<Tok> = Vec::with_capacity(hl.all_spans().len());
         let mut lines = Vec::with_capacity(hl.len());
 
         let mut offset = 0usize;
@@ -148,7 +148,7 @@ impl<'a> Stream<'a> {
 
             if lang == Language::Python {
                 for sp in spans {
-                    if sp.kind != TokenKind::String {
+                    if !matches!(sp.kind, TokenKind::String | TokenKind::Escape) {
                         continue;
                     }
                     let sb = &line_str.as_bytes()[sp.start as usize..sp.end as usize];
@@ -182,13 +182,23 @@ impl<'a> Stream<'a> {
             for sp in spans {
                 match sp.kind {
                     TokenKind::Comment => continue,
-                    TokenKind::String => {
-                        toks.push(Tok {
-                            line: line_num,
-                            start: (line_start + sp.start as usize) as u32,
-                            end: (line_start + sp.end as usize) as u32,
-                            kind: TokKind::String,
-                        });
+                    TokenKind::String | TokenKind::Escape => {
+                        let (start, end) = (
+                            (line_start + sp.start as usize) as u32,
+                            (line_start + sp.end as usize) as u32,
+                        );
+                        match toks.last_mut() {
+                            // A string and its escapes are one token.
+                            Some(last) if last.kind == TokKind::String && last.end == start => {
+                                last.end = end;
+                            }
+                            _ => toks.push(Tok {
+                                line: line_num,
+                                start,
+                                end,
+                                kind: TokKind::String,
+                            }),
+                        }
                         continue;
                     }
                     _ => {}

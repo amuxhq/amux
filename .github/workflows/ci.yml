@@ -516,9 +516,11 @@ jobs:
           fi
       # Only when the run added to it or evicted from it; otherwise the entry
       # it was restored from holds the same, and the next run restores that.
+      # And only on main: no other branch can read a branch's entry, and it
+      # takes room from the stores every run reads.
       - name: Keep the store
         id: save
-        if: always() && steps.stop.outputs.changed != 'false'
+        if: always() && github.ref == 'refs/heads/main' && steps.stop.outputs.changed != 'false'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

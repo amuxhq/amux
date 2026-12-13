@@ -77,8 +77,12 @@ pub struct Tokens {
     pub focus: Token,
     /// Code and paths in prose, commands, and code blocks no grammar colours.
     pub code: Token,
-    /// Type names in a highlighted code block.
-    pub syntax_type: Token,
+    /// Operators in highlighted code, and the marks in a string that are
+    /// not its text.
+    pub syntax_operator: Token,
+    /// Numbers and constants in highlighted code, and the names of
+    /// parameters and annotations.
+    pub syntax_constant: Token,
     pub ok: Token,
     pub warning: Token,
     pub error: Token,
@@ -91,38 +95,63 @@ pub struct Tokens {
 }
 
 impl Tokens {
-    /// The token a kind of code token is drawn in. Names and punctuation
-    /// stay in the reading ink and comments recede, so the colour is on
-    /// what differs.
+    /// The token a kind of code token is drawn in, after One Dark Pro's
+    /// assignment of hues. A local name is the one exception: there it is
+    /// red, as a field is, and here it stays in the reading ink, so that
+    /// the two are told apart and a removed line is not red on red.
     fn ink_for(&mut self, kind: ui_view::TokenKind) -> &mut Token {
         use ui_view::TokenKind;
         match kind {
-            TokenKind::Plain => &mut self.text,
+            TokenKind::Plain | TokenKind::Variable => &mut self.text,
             TokenKind::Keyword => &mut self.focus,
             TokenKind::String | TokenKind::Inserted => &mut self.ok,
-            TokenKind::Number => &mut self.warning,
-            TokenKind::Type => &mut self.syntax_type,
+            TokenKind::Number
+            | TokenKind::Constant
+            | TokenKind::Parameter
+            | TokenKind::Attribute => &mut self.syntax_constant,
+            TokenKind::Type | TokenKind::Module | TokenKind::Receiver => &mut self.warning,
             TokenKind::Function => &mut self.attention,
             TokenKind::Comment => &mut self.faint,
-            TokenKind::Deleted => &mut self.error,
+            TokenKind::Property | TokenKind::Tag | TokenKind::Deleted => &mut self.error,
+            TokenKind::Escape | TokenKind::Operator => &mut self.syntax_operator,
+            TokenKind::Punctuation => &mut self.muted,
         }
     }
 }
 
 /// Every kind of code token.
-const CODE_KINDS: [ui_view::TokenKind; 9] = {
+const CODE_KINDS: [ui_view::TokenKind; 20] = {
     use ui_view::TokenKind::*;
     [
-        Plain, Keyword, String, Number, Type, Function, Comment, Inserted, Deleted,
+        Plain,
+        Keyword,
+        String,
+        Number,
+        Type,
+        Function,
+        Comment,
+        Variable,
+        Parameter,
+        Property,
+        Module,
+        Constant,
+        Receiver,
+        Attribute,
+        Tag,
+        Escape,
+        Operator,
+        Punctuation,
+        Inserted,
+        Deleted,
     ]
 };
 
 /// The contrast a kind of code token is held to wherever code is drawn:
-/// a comment recedes as faint words do, and every other kind reads as a
-/// label.
+/// a comment recedes as faint words do, and so may punctuation, while every
+/// other kind reads as a label.
 fn code_floor(kind: ui_view::TokenKind) -> f64 {
     match kind {
-        ui_view::TokenKind::Comment => READABLE_TRIM,
+        ui_view::TokenKind::Comment | ui_view::TokenKind::Punctuation => READABLE_TRIM,
         _ => READABLE_LABEL,
     }
 }
@@ -150,7 +179,7 @@ enum Semantic {
     Warning,
     Error,
     Attention,
-    SyntaxType,
+    Operator,
     Focus,
 }
 
@@ -163,7 +192,7 @@ impl Semantic {
             Self::Warning => (3, 11),
             Self::Attention => (4, 12),
             Self::Focus => (5, 13),
-            Self::SyntaxType => (6, 14),
+            Self::Operator => (6, 14),
         }
     }
 }
@@ -278,7 +307,16 @@ fn code_ink(terminal: &TerminalColors) -> Token {
     } else {
         eased(magenta)
     };
-    Token::new(rgb, terminal.hue(Semantic::SyntaxType).ansi)
+    Token::new(rgb, terminal.hue(Semantic::Operator).ansi)
+}
+
+/// The ink for numbers and constants: an orange, the scheme's own red and
+/// yellow in equal parts, since a terminal has no slot for one. Sixteen
+/// colours cannot paint a mix, so there they share the yellow of types.
+fn constant_ink(terminal: &TerminalColors) -> Token {
+    let yellow = terminal.hue(Semantic::Warning);
+    let red = terminal.hue(Semantic::Error);
+    Token::new(mix(red.rgb, yellow.rgb, 0.5), yellow.ansi)
 }
 
 /// A complete palette resolved in one terminal colour mode.
@@ -322,7 +360,8 @@ impl Theme {
                 hairline: Token::new((44, 50, 58), Color::DarkGray),
                 focus: Token::new((156, 140, 214), Color::Magenta),
                 code: Token::new((168, 171, 250), Color::Cyan),
-                syntax_type: Token::new((86, 182, 194), Color::Cyan),
+                syntax_operator: Token::new((86, 182, 194), Color::Cyan),
+                syntax_constant: Token::new((214, 146, 98), Color::Yellow),
                 ok: Token::new((134, 184, 122), Color::Green),
                 warning: Token::new((210, 162, 76), Color::Yellow),
                 error: Token::new((222, 123, 132), Color::LightRed),
@@ -359,7 +398,8 @@ impl Theme {
                 // Conventional cyan does not read on paper; in the sixteen
                 // faces code shares attention's blue, in a different context.
                 code: Token::new((77, 79, 184), Color::Blue),
-                syntax_type: Token::new((14, 112, 122), Color::Blue),
+                syntax_operator: Token::new((14, 112, 122), Color::Blue),
+                syntax_constant: Token::new((168, 70, 20), Color::Yellow),
                 ok: Token::new((42, 114, 62), Color::Green),
                 warning: Token::new((138, 91, 16), Color::Yellow),
                 error: Token::new((168, 50, 68), Color::Red),
@@ -443,7 +483,8 @@ impl Theme {
             diff_removed_fg: hue(Semantic::Error),
             attention: hue(Semantic::Attention),
             code: code_ink(&terminal),
-            syntax_type: hue(Semantic::SyntaxType),
+            syntax_operator: hue(Semantic::Operator),
+            syntax_constant: constant_ink(&terminal),
             focus: hue(Semantic::Focus),
         };
 
@@ -513,16 +554,15 @@ impl Theme {
 
     /// A code token's colour: each kind takes one of the palette's hues,
     /// the terminal's own when it reported them, and every one has been
-    /// lifted to read on the background. Names and punctuation stay in the
-    /// reading ink and comments recede, so the colour is on what differs.
+    /// lifted to read on the background.
     pub(crate) fn syntax(self, kind: ui_view::TokenKind) -> Style {
         let mut tokens = self.tokens;
         Style::default().fg(self.color(*tokens.ink_for(kind)))
     }
 
     /// A code token's style on a diff line: the token's colour over the
-    /// line's tint, and plain text in the line's own diff ink, so the line
-    /// still reads as added or removed.
+    /// line's tint, and plain text and local names in the line's own diff
+    /// ink, so the line still reads as added or removed.
     ///
     /// In sixteen colours a tint is a saturated face, and a token's face is
     /// the terminal's own slot, which repair does not swap: the terminal's
@@ -532,7 +572,7 @@ impl Theme {
     /// code block's do and keep their colours.
     pub(crate) fn syntax_on_diff(self, line: Style, kind: ui_view::TokenKind) -> Style {
         match kind {
-            ui_view::TokenKind::Plain => line,
+            ui_view::TokenKind::Plain | ui_view::TokenKind::Variable => line,
             _ if self.mode == ColorMode::Ansi && line.bg.is_some() => line,
             kind => line.patch(self.syntax(kind)),
         }
@@ -673,7 +713,8 @@ impl Theme {
         for (token, class) in [
             (self.tokens.muted, 'm'),
             (self.tokens.code, 'c'),
-            (self.tokens.syntax_type, 't'),
+            (self.tokens.syntax_operator, 't'),
+            (self.tokens.syntax_constant, 'n'),
             (self.tokens.attention, 'a'),
             (self.tokens.ok, 'o'),
             (self.tokens.warning, 'w'),
@@ -769,7 +810,11 @@ fn make_readable(tokens: &mut Tokens, faces: &Faces) {
     let code_face = tokens.code.ansi;
     lift(&mut tokens.code, &surfaces, READABLE_LABEL, true);
     tokens.code.ansi = code_face;
-    lift(&mut tokens.syntax_type, &surfaces, READABLE_LABEL, true);
+    lift(&mut tokens.syntax_operator, &surfaces, READABLE_LABEL, true);
+    // A mix too, and it keeps the yellow it was given.
+    let constant_face = tokens.syntax_constant.ansi;
+    lift(&mut tokens.syntax_constant, &surfaces, READABLE_LABEL, true);
+    tokens.syntax_constant.ansi = constant_face;
     lift(&mut tokens.ok, &surfaces, READABLE_LABEL, true);
     lift(&mut tokens.warning, &surfaces, READABLE_LABEL, true);
     lift(&mut tokens.error, &surfaces, READABLE_LABEL, true);
@@ -1473,7 +1518,7 @@ mod tests {
             );
             assert_eq!(
                 Theme::from_terminal(terminal, ColorMode::Ansi).code().fg,
-                Some(terminal.hue(Semantic::SyntaxType).ansi),
+                Some(terminal.hue(Semantic::Operator).ansi),
                 "{name}: code in sixteen colours is not the cyan slot"
             );
         }
@@ -1572,7 +1617,8 @@ mod tests {
                 (tokens.attention, "attention"),
                 (tokens.focus, "focus"),
                 (tokens.code, "code"),
-                (tokens.syntax_type, "type names"),
+                (tokens.syntax_operator, "operators"),
+                (tokens.syntax_constant, "constants"),
                 (tokens.ok, "ok"),
                 (tokens.warning, "warning"),
                 (tokens.error, "error"),
@@ -1641,7 +1687,10 @@ mod tests {
                 }
                 // An unchanged line has no tint, so in every mode its
                 // tokens take their colours as they do on the ground.
-                if kind != ui_view::TokenKind::Plain {
+                if !matches!(
+                    kind,
+                    ui_view::TokenKind::Plain | ui_view::TokenKind::Variable
+                ) {
                     assert_eq!(
                         theme.syntax_on_diff(theme.diff_context(), kind),
                         theme.diff_context().patch(theme.syntax(kind)),
@@ -1775,7 +1824,8 @@ mod tests {
                 theme.tokens.panel,
                 theme.tokens.focus,
                 theme.tokens.code,
-                theme.tokens.syntax_type,
+                theme.tokens.syntax_operator,
+                theme.tokens.syntax_constant,
                 theme.tokens.ok,
                 theme.tokens.warning,
                 theme.tokens.error,

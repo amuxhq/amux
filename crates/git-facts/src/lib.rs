@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::sync::{LazyLock, Mutex};
@@ -1773,13 +1774,46 @@ fn no_index() -> &'static Path {
     &NO_INDEX
 }
 
+/// The git to run: the first on the PATH.
+///
+/// On a Mac whose git is Apple's, that one is a launcher, which looks up the
+/// developer tools' own git and starts it. It does so on every call, and
+/// takes longer over it than git does over most of what amux asks, so the
+/// git it would start is run instead.
+pub fn program() -> &'static OsStr {
+    static APPLE: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
+        let launcher = Path::new("/usr/bin/git");
+        let path = std::env::var_os("PATH")?;
+        let first = std::env::split_paths(&path)
+            .map(|folder| folder.join("git"))
+            .find(|git| git.is_file())?;
+        if first != launcher {
+            return None;
+        }
+        // Absent everywhere but on a Mac, and fails when no tools are
+        // installed, which the launcher then offers to do.
+        let asked = std::process::Command::new("/usr/bin/xcode-select")
+            .arg("--print-path")
+            .stdin(Stdio::null())
+            .output()
+            .ok()
+            .filter(|asked| asked.status.success())?;
+        Some(Path::new(&text(&asked.stdout)).join("usr/bin/git"))
+    });
+    // The tools may be moved or removed while this process runs.
+    match &*APPLE {
+        Some(git) if git.is_file() => git.as_os_str(),
+        _ => OsStr::new("git"),
+    }
+}
+
 /// Git in `cwd` with the person's configuration alone, no arguments yet:
 /// for the one call that does the person's own work, checking out a new
 /// worktree, where their filters must run so its files are their content
 /// rather than LFS pointers. Output and errors piped, nothing on its input,
 /// optional locks off, and killed if dropped.
 fn as_configured(cwd: &Path) -> tokio::process::Command {
-    let mut command = tokio::process::Command::new("git");
+    let mut command = tokio::process::Command::new(program());
     command
         .current_dir(cwd)
         .stdin(Stdio::null())
@@ -1797,7 +1831,7 @@ mod blocking {
     use std::path::Path;
     use std::process::{Command, Output, Stdio};
 
-    use super::{CONFIG, GitError, no_hooks, succeeded, text};
+    use super::{CONFIG, GitError, no_hooks, program, succeeded, text};
 
     /// [`super::answer`], blocking.
     pub(super) fn answer(cwd: &Path, args: &[&str]) -> Result<Option<String>, GitError> {
@@ -1819,7 +1853,7 @@ mod blocking {
     }
 
     fn run(cwd: &Path, args: &[&str], input: Option<Vec<u8>>) -> Result<Output, GitError> {
-        let mut command = Command::new("git");
+        let mut command = Command::new(program());
         command
             .args(CONFIG)
             .arg("-c")

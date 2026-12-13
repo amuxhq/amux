@@ -167,18 +167,14 @@ extension HighlightedCode {
         return h & 0x7fff_ffff
     }
 
+    /// Every kind of token, at the tag the packed spans carry for it.
+    public static let tokenKinds: [TokenKind] = [
+        .plain, .keyword, .string, .number, .type, .function, .comment, .variable, .parameter, .property,
+        .module, .constant, .receiver, .attribute, .tag, .escape, .operator, .punctuation, .inserted, .deleted,
+    ]
+
     public static func tokenKind(_ tag: UInt32) -> TokenKind {
-        switch tag {
-        case 1: .keyword
-        case 2: .string
-        case 3: .number
-        case 4: .type
-        case 5: .function
-        case 6: .comment
-        case 7: .inserted
-        case 8: .deleted
-        default: .plain
-        }
+        tag < tokenKinds.count ? tokenKinds[Int(tag)] : .plain
     }
 
     /// The runs to draw for `lines`, the code's lines as they are now: each

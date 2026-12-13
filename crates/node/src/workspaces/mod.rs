@@ -330,7 +330,7 @@ pub(crate) fn refused(code: wire::ErrorCode, message: String) -> PlanRefusal {
 
 /// Runs git in `cwd`, its output trimmed, or what it said on failure.
 pub(crate) fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
+    let output = Command::new(git_facts::program())
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::null())

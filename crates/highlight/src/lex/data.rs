@@ -1,19 +1,8 @@
 //! Line-stateful scanners for data and configuration formats:
 //! JSON/JSONC/JSON5, YAML, TOML, and INI/.env.
 
-use crate::lex::{Emitter, LineState};
+use crate::lex::{Emitter, LineState, next_char, punctuation};
 use crate::{TokenKind, TokenSpan};
-
-/// Advances past one UTF-8 character starting at `i`.
-#[inline]
-fn next_char(s: &str, i: usize) -> usize {
-    let b = s.as_bytes()[i];
-    if b < 0x80 {
-        i + 1
-    } else {
-        i + s[i..].chars().next().map_or(1, char::len_utf8)
-    }
-}
 
 /// Scans a C-style block comment continuation `/* ... */` across lines.
 fn scan_block_comment(line: &str, start: usize, emit: &mut Emitter) -> (usize, bool) {
@@ -32,6 +21,13 @@ fn scan_block_comment(line: &str, start: usize, emit: &mut Emitter) -> (usize, b
 
 /// Scans a double- or single-quoted string with `\` escapes on one line.
 fn scan_quoted(line: &str, start: usize, quote: u8, emit: &mut Emitter) -> usize {
+    let end = quoted_end(line, start, quote);
+    emit.emit_escaped(start, end);
+    end
+}
+
+/// The end of the string whose opening quote is at `start`.
+fn quoted_end(line: &str, start: usize, quote: u8) -> usize {
     let b = line.as_bytes();
     let mut i = start + 1;
     while i < b.len() {
@@ -44,7 +40,6 @@ fn scan_quoted(line: &str, start: usize, quote: u8, emit: &mut Emitter) -> usize
             i = next_char(line, i);
         }
     }
-    emit.emit(start, i, TokenKind::String);
     i
 }
 
@@ -97,7 +92,7 @@ fn is_number_literal(s: &str) -> bool {
 // ---------------------------------------------------------------------------
 
 pub(crate) fn lex_json_line(line: &str, state: LineState, out: &mut Vec<TokenSpan>) -> LineState {
-    let mut emit = Emitter::new(out);
+    let mut emit = Emitter::new(line, out);
     let b = line.as_bytes();
     let mut i = 0;
     if state.mode() == LineState::BLOCK_COMMENT {
@@ -110,7 +105,13 @@ pub(crate) fn lex_json_line(line: &str, state: LineState, out: &mut Vec<TokenSpa
     while i < b.len() {
         match b[i] {
             b'"' | b'\'' => {
-                i = scan_quoted(line, i, b[i], &mut emit);
+                let end = quoted_end(line, i, b[i]);
+                if line[end..].trim_start().starts_with(':') {
+                    emit.emit(i, end, TokenKind::Property);
+                } else {
+                    emit.emit_escaped(i, end);
+                }
+                i = end;
             }
             b'/' if i + 1 < b.len() && b[i + 1] == b'/' => {
                 emit.emit(i, b.len(), TokenKind::Comment);
@@ -142,15 +143,16 @@ pub(crate) fn lex_json_line(line: &str, state: LineState, out: &mut Vec<TokenSpa
                 }
                 let word = &line[start..i];
                 let kind = match word {
-                    "true" | "false" | "null" | "Infinity" | "NaN" => TokenKind::Number,
+                    "true" | "false" | "null" | "Infinity" | "NaN" => TokenKind::Constant,
+                    _ if line[i..].trim_start().starts_with(':') => TokenKind::Property,
                     _ => TokenKind::Plain,
                 };
                 emit.emit(start, i, kind);
             }
-            _ => {
+            c => {
                 let start = i;
                 i = next_char(line, i);
-                emit.emit(start, i, TokenKind::Plain);
+                emit.emit(start, i, punctuation(c));
             }
         }
     }
@@ -191,7 +193,7 @@ fn scan_json_number(b: &[u8], mut i: usize) -> usize {
 // ---------------------------------------------------------------------------
 
 pub(crate) fn lex_yaml_line(line: &str, state: LineState, out: &mut Vec<TokenSpan>) -> LineState {
-    let mut emit = Emitter::new(out);
+    let mut emit = Emitter::new(line, out);
     let b = line.as_bytes();
     let indent = b.iter().take_while(|&&c| c == b' ').count();
 
@@ -239,7 +241,7 @@ pub(crate) fn lex_yaml_line(line: &str, state: LineState, out: &mut Vec<TokenSpa
 
     // Optional sequence item marker `- `
     while i < b.len() && b[i] == b'-' && (i + 1 == b.len() || b[i + 1] == b' ') {
-        emit.emit(i, i + 1, TokenKind::Plain);
+        emit.emit(i, i + 1, TokenKind::Operator);
         i += 1;
         let ws = i;
         while i < b.len() && b[i] == b' ' {
@@ -259,13 +261,13 @@ pub(crate) fn lex_yaml_line(line: &str, state: LineState, out: &mut Vec<TokenSpa
     // Check for `key:` at this position (not inside flow `[...]` / `{...}`).
     if let Some(colon) = find_yaml_colon(line, i) {
         if b[i] == b'"' || b[i] == b'\'' {
-            emit.emit(i, colon, TokenKind::Keyword);
+            emit.emit(i, colon, TokenKind::Property);
         } else {
             let key_end = line[i..colon].trim_end().len() + i;
-            emit.emit(i, key_end, TokenKind::Keyword);
+            emit.emit(i, key_end, TokenKind::Property);
             emit.emit(key_end, colon, TokenKind::Plain);
         }
-        emit.emit(colon, colon + 1, TokenKind::Plain);
+        emit.emit(colon, colon + 1, TokenKind::Punctuation);
         i = colon + 1;
         let ws = i;
         while i < b.len() && b[i] == b' ' {
@@ -336,10 +338,10 @@ fn lex_yaml_value(line: &str, start: usize, indent: usize, emit: &mut Emitter) -
         if after_trim.is_empty() || after_trim.starts_with('#') {
             let comment_at = rest.find('#').map(|o| start + o);
             if let Some(c) = comment_at {
-                emit.emit(start, c, TokenKind::Plain);
+                emit.emit(start, c, TokenKind::Operator);
                 emit.emit(c, b.len(), TokenKind::Comment);
             } else {
-                emit.emit(start, b.len(), TokenKind::Plain);
+                emit.emit(start, b.len(), TokenKind::Operator);
             }
             return LineState::new(LineState::YAML_BLOCK, indent as u64);
         }
@@ -373,7 +375,12 @@ fn lex_yaml_value(line: &str, start: usize, indent: usize, emit: &mut Emitter) -
 
     // Quoted string
     if b[start] == b'"' || b[start] == b'\'' {
-        let end = scan_quoted(line, start, b[start], emit);
+        let end = quoted_end(line, start, b[start]);
+        if b[start] == b'"' {
+            emit.emit_escaped(start, end);
+        } else {
+            emit.emit(start, end, TokenKind::String);
+        }
         let tail = line[end..].trim_start();
         if tail.starts_with('#') {
             let hash = end + (line[end..].len() - tail.len());
@@ -415,8 +422,9 @@ fn classify_yaml_scalar(s: &str) -> TokenKind {
     if matches!(
         s,
         "true" | "false" | "True" | "False" | "TRUE" | "FALSE" | "null" | "Null" | "NULL" | "~"
-    ) || is_number_literal(s)
-    {
+    ) {
+        TokenKind::Constant
+    } else if is_number_literal(s) {
         TokenKind::Number
     } else {
         TokenKind::String
@@ -429,7 +437,7 @@ fn lex_yaml_flow(line: &str, start: usize, emit: &mut Emitter) {
     while i < b.len() {
         match b[i] {
             b'[' | b']' | b'{' | b'}' | b',' | b':' | b' ' | b'\t' => {
-                emit.emit(i, i + 1, TokenKind::Plain);
+                emit.emit(i, i + 1, punctuation(b[i]));
                 i += 1;
             }
             b'#' => {
@@ -448,7 +456,7 @@ fn lex_yaml_flow(line: &str, start: usize, emit: &mut Emitter) {
                 let trimmed = line[s..i].trim_end();
                 let tend = s + trimmed.len();
                 let kind = if i < b.len() && b[i] == b':' {
-                    TokenKind::Keyword
+                    TokenKind::Property
                 } else {
                     classify_yaml_scalar(trimmed)
                 };
@@ -464,7 +472,7 @@ fn lex_yaml_flow(line: &str, start: usize, emit: &mut Emitter) {
 // ---------------------------------------------------------------------------
 
 pub(crate) fn lex_toml_line(line: &str, state: LineState, out: &mut Vec<TokenSpan>) -> LineState {
-    let mut emit = Emitter::new(out);
+    let mut emit = Emitter::new(line, out);
     let b = line.as_bytes();
     let mut i = 0;
 
@@ -502,7 +510,7 @@ pub(crate) fn lex_toml_line(line: &str, state: LineState, out: &mut Vec<TokenSpa
         // Key before `=`
         if let Some(eq) = find_toml_equals(line, i) {
             lex_toml_key(line, i, eq, &mut emit);
-            emit.emit(eq, eq + 1, TokenKind::Plain);
+            emit.emit(eq, eq + 1, TokenKind::Operator);
             i = eq + 1;
         }
     }
@@ -518,18 +526,25 @@ fn scan_triple_string_body(
     emit: &mut Emitter,
 ) -> (usize, bool) {
     let b = line.as_bytes();
+    let text = |emit: &mut Emitter, end: usize| {
+        if escapes {
+            emit.emit_escaped(start, end);
+        } else {
+            emit.emit(start, end, TokenKind::String);
+        }
+    };
     let mut i = start;
     while i < b.len() {
         if escapes && b[i] == b'\\' && i + 1 < b.len() {
             i = next_char(line, i + 1);
         } else if i + 2 < b.len() && b[i] == q && b[i + 1] == q && b[i + 2] == q {
-            emit.emit(start, i + 3, TokenKind::String);
+            text(emit, i + 3);
             return (i + 3, true);
         } else {
             i = next_char(line, i);
         }
     }
-    emit.emit(start, b.len(), TokenKind::String);
+    text(emit, b.len());
     (b.len(), false)
 }
 
@@ -538,7 +553,7 @@ fn lex_toml_header(line: &str, mut i: usize, emit: &mut Emitter) -> LineState {
     while i < b.len() {
         match b[i] {
             b'[' | b']' | b'.' | b' ' | b'\t' => {
-                emit.emit(i, i + 1, TokenKind::Plain);
+                emit.emit(i, i + 1, punctuation(b[i]));
                 i += 1;
             }
             b'#' => {
@@ -595,13 +610,13 @@ fn lex_toml_key(line: &str, mut i: usize, end: usize, emit: &mut Emitter) {
     let b = line.as_bytes();
     while i < end {
         match b[i] {
-            b' ' | b'\t' | b'.' => {
-                emit.emit(i, i + 1, TokenKind::Plain);
+            c @ (b' ' | b'\t' | b'.') => {
+                emit.emit(i, i + 1, punctuation(c));
                 i += 1;
             }
             b'"' | b'\'' => {
                 let qend = scan_quoted_end(line, i, b[i]).min(end);
-                emit.emit(i, qend, TokenKind::Keyword);
+                emit.emit(i, qend, TokenKind::Property);
                 i = qend;
             }
             _ => {
@@ -609,7 +624,7 @@ fn lex_toml_key(line: &str, mut i: usize, end: usize, emit: &mut Emitter) {
                 while i < end && !matches!(b[i], b' ' | b'\t' | b'.') {
                     i = next_char(line, i);
                 }
-                emit.emit(s, i, TokenKind::Keyword);
+                emit.emit(s, i, TokenKind::Property);
             }
         }
     }
@@ -681,19 +696,19 @@ fn lex_toml_value(line: &str, mut i: usize, emit: &mut Emitter) -> LineState {
                 let word = &line[s..i];
                 // Inline table key `k = v`
                 let rest = line[i..].trim_start();
-                let kind = if rest.starts_with('=') {
-                    TokenKind::Keyword
+                let kind = if rest.starts_with(['=', '.']) {
+                    TokenKind::Property
                 } else if matches!(word, "true" | "false" | "inf" | "nan") {
-                    TokenKind::Number
+                    TokenKind::Constant
                 } else {
                     TokenKind::Plain
                 };
                 emit.emit(s, i, kind);
             }
-            _ => {
+            c => {
                 let s = i;
                 i = next_char(line, i);
-                emit.emit(s, i, TokenKind::Plain);
+                emit.emit(s, i, punctuation(c));
             }
         }
     }
@@ -705,7 +720,7 @@ fn lex_toml_value(line: &str, mut i: usize, emit: &mut Emitter) -> LineState {
 // ---------------------------------------------------------------------------
 
 pub(crate) fn lex_ini_line(line: &str, _state: LineState, out: &mut Vec<TokenSpan>) -> LineState {
-    let mut emit = Emitter::new(out);
+    let mut emit = Emitter::new(line, out);
     let b = line.as_bytes();
     let ws = b.iter().take_while(|&&c| c == b' ' || c == b'\t').count();
     emit.emit(0, ws, TokenKind::Plain);
@@ -720,10 +735,10 @@ pub(crate) fn lex_ini_line(line: &str, _state: LineState, out: &mut Vec<TokenSpa
     if b[i] == b'['
         && let Some(close) = line[i + 1..].find(']')
     {
-        emit.emit(i, i + 1, TokenKind::Plain);
+        emit.emit(i, i + 1, TokenKind::Punctuation);
         let end = i + 1 + close;
         emit.emit(i + 1, end, TokenKind::Type);
-        emit.emit(end, end + 1, TokenKind::Plain);
+        emit.emit(end, end + 1, TokenKind::Punctuation);
         if end + 1 < b.len() {
             let rest = line[end + 1..].trim_start();
             if rest.starts_with('#') || rest.starts_with(';') {
@@ -749,8 +764,9 @@ pub(crate) fn lex_ini_line(line: &str, _state: LineState, out: &mut Vec<TokenSpa
     if let Some(sep_off) = line[i..].find(['=', ':']) {
         let sep = i + sep_off;
         let key_end = i + line[i..sep].trim_end().len();
-        emit.emit(i, key_end, TokenKind::Keyword);
-        emit.emit(key_end, sep + 1, TokenKind::Plain);
+        emit.emit(i, key_end, TokenKind::Property);
+        emit.emit(key_end, sep, TokenKind::Plain);
+        emit.emit(sep, sep + 1, punctuation(b[sep]));
         let mut v = sep + 1;
         while v < b.len() && (b[v] == b' ' || b[v] == b'\t') {
             v += 1;
@@ -764,9 +780,9 @@ pub(crate) fn lex_ini_line(line: &str, _state: LineState, out: &mut Vec<TokenSpa
                 let val_end = find_ini_comment(line, v).unwrap_or(b.len());
                 let raw = line[v..val_end].trim_end();
                 let tend = v + raw.len();
-                let kind = if matches!(raw, "true" | "false" | "True" | "False" | "yes" | "no")
-                    || is_number_literal(raw)
-                {
+                let kind = if matches!(raw, "true" | "false" | "True" | "False" | "yes" | "no") {
+                    TokenKind::Constant
+                } else if is_number_literal(raw) {
                     TokenKind::Number
                 } else {
                     TokenKind::String

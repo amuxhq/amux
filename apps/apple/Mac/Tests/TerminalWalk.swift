@@ -354,17 +354,9 @@ final class TerminalWalk: XCTestCase {
         let deadline = Date().addingTimeInterval(30)
         while !check() {
             if Date() > deadline {
-                // Said here as well as thrown: XCTest reports what SwiftUI
-                // throws as the stage closes in place of a test's own error.
-                XCTFail("never saw \(what); the terminal:\n\(model?.chat?.model.terminal?.text ?? "none")")
-                throw Waited(what: what)
+                throw NeverSaw("\(what); the terminal:\n\(model?.chat?.model.terminal?.text ?? "none")")
             }
             try await Task.sleep(for: pause)
         }
-    }
-
-    private struct Waited: LocalizedError {
-        let what: String
-        var errorDescription: String? { "never saw \(what)" }
     }
 }

@@ -556,7 +556,7 @@ impl Chat {
                     Arc::new(self.session.reviews()),
                     self.session.changed(),
                     Arc::new(move || wire::Agent {
-                        experimental: session.state().agent().experimental.clone(),
+                        review: session.state().agent().review.clone(),
                         ..wire::Agent::default()
                     }),
                     Arc::new(move || {

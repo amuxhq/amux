@@ -12,6 +12,8 @@
 
 use std::sync::{Arc, Weak};
 
+use agent_dir::local_socket::LocalStream;
+use futures_util::{Stream, StreamExt as _};
 use store::AgentRow;
 use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status, Streaming};
@@ -262,29 +264,7 @@ impl Terminals1 for TerminalsService {
                 format!("opening the terminal: {error}"),
             )
         })?;
-        let closer = stream.closer();
-        let (read, mut write) = tokio::io::split(stream);
-        // The client's messages go to the terminal as they come; the client
-        // going (its stream ending or failing) closes the view, which is
-        // how the terminal learns the view left.
-        tokio::spawn(async move {
-            while let Ok(Some(message)) = inbound.message().await {
-                if agent_dir::write_message(&mut write, &message)
-                    .await
-                    .is_err()
-                {
-                    break;
-                }
-            }
-            closer.close();
-        });
-        let stream = futures_util::stream::unfold(read, |mut read| async move {
-            let message = agent_dir::read_message::<_, TerminalHostMessage>(&mut read)
-                .await
-                .ok()??;
-            Some((Ok(message), read))
-        });
-        Ok(Response::new(Box::pin(stream)))
+        Ok(Response::new(Box::pin(carry(stream, inbound))))
     }
 
     async fn capture_terminal(
@@ -341,6 +321,39 @@ impl Terminals1 for TerminalsService {
     }
 }
 
+/// Carries a view between its client and the terminal's process: what the
+/// client sends goes to `terminal` as it comes, and the answer is what the
+/// terminal says until it has no more.
+fn carry(
+    terminal: LocalStream,
+    mut client: impl Stream<Item = Result<TerminalClientMessage, Status>> + Send + Unpin + 'static,
+) -> impl Stream<Item = Result<TerminalHostMessage, Status>> + Send {
+    let closer = terminal.closer();
+    let (read, mut write) = tokio::io::split(terminal);
+    tokio::spawn(async move {
+        while let Some(Ok(message)) = client.next().await {
+            if agent_dir::write_message(&mut write, &message)
+                .await
+                .is_err()
+            {
+                // The terminal's process has gone, and its last words, the
+                // shell's exit among them, may still be unread: closing here
+                // would lose them.
+                return;
+            }
+        }
+        // The client going (its stream ending or failing) closes the view,
+        // which is how the terminal learns the view left.
+        closer.close();
+    });
+    futures_util::stream::unfold(read, |mut read| async move {
+        let message = agent_dir::read_message::<_, TerminalHostMessage>(&mut read)
+            .await
+            .ok()??;
+        Some((Ok(message), read))
+    })
+}
+
 /// What a view from `asked`'s caller is called when the client gave no
 /// name: the app it uses, as a person names it.
 fn device_of(asked: &Asked) -> String {
@@ -375,4 +388,51 @@ fn file_name(command: &str) -> String {
         word
     };
     format!("{word}-output.txt")
+}
+
+#[cfg(test)]
+mod tests {
+    use agent_dir::local_socket::{LocalListener, connect};
+    use tokio::sync::mpsc;
+    use wire::experimental::{TerminalExited, terminal_host_message};
+
+    use super::*;
+
+    /// A client still sending as the shell exits (an app acknowledging the
+    /// last frame) hears the exit: without it, the terminal's tab stays.
+    #[tokio::test]
+    async fn a_client_sending_as_the_shell_exits_still_hears_the_exit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sock");
+        let mut listener = LocalListener::bind(&path).unwrap();
+        let (view, terminal) = tokio::join!(connect(&path), listener.accept());
+        let (view, mut terminal) = (view.unwrap(), terminal.unwrap());
+
+        let exited = TerminalHostMessage {
+            of: Some(terminal_host_message::Of::Exited(TerminalExited {
+                exit_code: Some(1),
+            })),
+        };
+        agent_dir::write_message(&mut terminal, &exited)
+            .await
+            .unwrap();
+        terminal.close();
+
+        let (client, sent) = mpsc::unbounded_channel();
+        let sent = futures_util::stream::unfold(sent, |mut sent| async move {
+            let message = sent.recv().await?;
+            Some((Ok(message), sent))
+        });
+        let mut heard = Box::pin(carry(view, Box::pin(sent)));
+        client
+            .send(TerminalClientMessage {
+                of: Some(terminal_client_message::Of::Close(false)),
+            })
+            .unwrap();
+        // The message has failed to reach the terminal.
+        client.closed().await;
+
+        assert_eq!(heard.next().await.unwrap().unwrap(), exited);
+        assert!(heard.next().await.is_none());
+    }
 }

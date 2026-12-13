@@ -101,6 +101,11 @@ class HostsStoreTest {
         assertFalse(store.snapshot.anyNew)
         assertTrue(store.snapshot.ready.single().fresh)
 
+        // Paired from the list, it is no news to the person who did it.
+        store.show(listOf(hostView(cand1, "studio")))
+        assertFalse(store.snapshot.hosts.single().fresh)
+
+        store.show(listed(fresh = true))
         store.look(false)
         store.show(listed(fresh = false))
         assertFalse(store.snapshot.ready.single().fresh)

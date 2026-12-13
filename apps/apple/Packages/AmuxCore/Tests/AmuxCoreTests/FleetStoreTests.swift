@@ -95,12 +95,12 @@ enum Cards {
 
     static func host(
         _ id: HostId = desk, name: String = "desk", reach: Reach = .online(.direct), link: UInt64 = 0,
-        place: DevicePlace = .paired, line: DeviceLine? = nil, fresh: Bool = false, addrs: [String] = [],
-        signedIn: Bool? = nil
+        place: DevicePlace = .paired, line: DeviceLine? = nil, introducedBy: String? = nil,
+        fresh: Bool = false, addrs: [String] = [], signedIn: Bool? = nil
     ) -> HostView {
         .fixture(
-            id.bytes, name, place: place, line: line, fresh: fresh, reach: reach, link: link, platform: nil,
-            addrs: addrs, signedIn: signedIn)
+            id.bytes, name, place: place, line: line, fresh: fresh, introducedBy: introducedBy, reach: reach,
+            link: link, platform: nil, addrs: addrs, signedIn: signedIn)
     }
 }
 

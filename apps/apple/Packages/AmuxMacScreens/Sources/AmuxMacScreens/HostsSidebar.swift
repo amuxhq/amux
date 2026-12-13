@@ -132,6 +132,9 @@ struct HostsSidebar: View {
 
     private func item(_ host: HostView, @ViewBuilder trailing: () -> some View = { EmptyView() }) -> some View {
         HostRow(host: host, now: content.fleet.now, selected: place.host == host.hostId, trailing: trailing)
+            // A lazy stack keeps the old row, dot, button and all, for a
+            // device that moves to another section under the same identity.
+            .id("\(host.place) \(host.hostId)")
             .onTapGesture { place.host = host.hostId }
             .accessibilityAddTraits(place.host == host.hostId ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { place.host = host.hostId }

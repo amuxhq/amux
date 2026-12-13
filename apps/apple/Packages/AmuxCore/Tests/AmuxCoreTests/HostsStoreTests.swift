@@ -150,11 +150,19 @@ final class HostsStoreTests: XCTestCase {
 
         // One that turns up meanwhile is marked too, and stays so.
         hosts.show([
-            Cards.host(studio, name: "studio", fresh: true), Cards.host(found, name: "found", place: .ready),
+            Cards.host(studio, name: "studio", introducedBy: "mini", fresh: true),
+            Cards.host(found, name: "found", place: .ready),
         ])
         XCTAssertTrue(hosts.anyNew)
-        hosts.show([Cards.host(studio, name: "studio"), Cards.host(found, name: "found", place: .ready)])
+        hosts.show([
+            Cards.host(studio, name: "studio", introducedBy: "mini"), Cards.host(found, name: "found", place: .ready),
+        ])
         XCTAssertEqual(hosts.hosts.map(\.fresh), [true])
+
+        // One the person pairs from the list is no news to them.
+        hosts.show([Cards.host(studio, name: "studio", introducedBy: "mini"), Cards.host(found, name: "found")])
+        XCTAssertEqual(hosts.known(studio)?.fresh, true)
+        XCTAssertEqual(hosts.known(found)?.fresh, false)
 
         hosts.look(false)
         hosts.show([Cards.host(studio, name: "studio"), Cards.host(found, name: "found", place: .ready)])

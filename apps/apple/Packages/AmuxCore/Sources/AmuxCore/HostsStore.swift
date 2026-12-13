@@ -147,6 +147,8 @@ public final class HostsStore {
         var views = views
         if var new = newWhileLooking {
             new.formUnion(views.filter(\.fresh).compactMap(\.id))
+            // One the person paired here is no news to them.
+            new.subtract(views.filter { $0.place == .paired && $0.introducedBy == nil }.compactMap(\.id))
             newWhileLooking = new
             for index in views.indices where views[index].id.map(new.contains) ?? false {
                 views[index].fresh = true

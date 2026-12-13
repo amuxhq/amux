@@ -179,7 +179,11 @@ class HostsStore(
 
     /** What the runtime lists now. */
     fun show(listed: List<HostView>) {
-        val marked = newWhileLooking?.let { it + listed.filter(HostView::fresh).mapNotNull { host -> host.id } }
+        // One the person paired here is no news to them.
+        val pairedHere = listed.filter { it.place == DevicePlace.PAIRED && it.introducedBy == null }
+        val marked = newWhileLooking?.let { before ->
+            before + listed.filter(HostView::fresh).mapNotNull { it.id } - pairedHere.mapNotNull { it.id }.toSet()
+        }
         newWhileLooking = marked
         val views = if (marked == null) listed else listed.map { if (it.id in marked) it.copy(fresh = true) else it }
         val paired = views.filter { it.place == DevicePlace.PAIRED }

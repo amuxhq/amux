@@ -3673,6 +3673,18 @@
         }
       }
     },
+    "Copied" : {
+      "comment" : "VoiceOver name of a code block's copy button just after it was pressed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied"
+          }
+        }
+      }
+    },
     "Copy Address" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/BrowserScreen.swift.",
       "extractionState" : "manual",
@@ -3681,6 +3693,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copy Address"
+          }
+        }
+      }
+    },
+    "Copy Code" : {
+      "comment" : "VoiceOver name of the button that copies a code block.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Code"
           }
         }
       }

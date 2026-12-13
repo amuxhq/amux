@@ -117,23 +117,20 @@ fn the_glyph_is_the_account_in_use_with_least_left() {
         )
     };
     let shown = |usage: &UsageView| {
-        let ring = usage.ring.clone().expect("a ring");
+        let account = usage.nearest().expect("an account with limits");
+        let tightest = account.tightest().expect("it has limits");
         (
-            usage.accounts[ring.account as usize].provider.clone(),
-            ring.left_percent,
-            ring.next_left_percent,
-            ring.standing,
+            account.provider.clone(),
+            tightest.left_percent,
+            tightest.standing,
         )
     };
     let both = mac(vec![claude(5), codex(5)]);
-    assert_eq!(
-        shown(&both),
-        ("codex".into(), 9, None, LimitStanding::NearlyOut)
-    );
+    assert_eq!(shown(&both), ("codex".into(), 9, LimitStanding::NearlyOut));
     // An account nothing was used on this week does not speak for the rest.
     assert_eq!(
         shown(&mac(vec![claude(5), codex(0)])),
-        ("claude".into(), 54, Some(70), LimitStanding::Fine)
+        ("claude".into(), 54, LimitStanding::Fine)
     );
     // With none used, any may.
     assert_eq!(shown(&mac(vec![claude(0), codex(0)])).0, "codex");
@@ -159,17 +156,15 @@ fn a_blocked_window_is_out_whatever_share_the_provider_gave() {
             )],
         ),
     ]);
-    let ring = usage.ring.unwrap();
+    let blocked = usage.nearest().unwrap().tightest().unwrap();
     assert_eq!(
-        (ring.left_percent, ring.standing),
-        (0, LimitStanding::Blocked)
+        (blocked.left_percent, blocked.standing, blocked.pace),
+        (0, LimitStanding::Blocked, None)
     );
-    let blocked = usage.accounts[ring.account as usize].tightest().unwrap();
-    assert_eq!((blocked.left_percent, blocked.pace), (0, None));
 }
 
 #[test]
-fn accounts_with_no_limits_leave_the_glyph_without_a_level() {
+fn no_account_is_nearest_its_limit_when_none_has_limits() {
     let key = ProviderAccount {
         plan: "API key".into(),
         ..Default::default()
@@ -185,7 +180,7 @@ fn accounts_with_no_limits_leave_the_glyph_without_a_level() {
         host(BOX, true, vec![of(BOX)]),
     ]);
     let usage = usage_view(&fleet, MAC, NOW);
-    assert_eq!(usage.ring, None);
+    assert_eq!(usage.nearest, None);
     let on: Vec<_> = usage.accounts.iter().map(|account| &account.on).collect();
     // One key on two devices is two accounts: nothing says they are one.
     assert!(on.contains(&&AccountOn::ThisDevice), "{on:?}");
@@ -253,7 +248,10 @@ fn one_account_on_two_hosts_is_one_with_the_newest_word_on_each_window() {
         vec![of(BOX, vec![window(300, 60.0, HOUR)])],
     )]);
     let usage = usage_view(&asleep, b"phone", NOW);
-    assert_eq!(usage.ring.unwrap().left_percent, 40);
+    assert_eq!(
+        usage.nearest().unwrap().tightest().unwrap().left_percent,
+        40
+    );
     assert_eq!(redeem_on(asleep), None);
     // A device back in reach has activity to ask for again.
     assert_ne!(
@@ -293,7 +291,7 @@ fn an_accounts_workspace_is_named_only_to_tell_it_from_another() {
 }
 
 #[test]
-fn an_account_signed_out_of_is_listed_last_and_never_the_glyph() {
+fn an_account_signed_out_of_is_listed_last_and_never_the_nearest() {
     let mut old = account(
         "claude",
         MAC,
@@ -317,7 +315,10 @@ fn an_account_signed_out_of_is_listed_last_and_never_the_glyph() {
     ]);
     let signed_in: Vec<bool> = usage.accounts.iter().map(|of| of.signed_in).collect();
     assert_eq!(signed_in, [true, false]);
-    assert_eq!(usage.ring.unwrap().left_percent, 95);
+    assert_eq!(
+        usage.nearest().unwrap().tightest().unwrap().left_percent,
+        95
+    );
 }
 
 #[test]

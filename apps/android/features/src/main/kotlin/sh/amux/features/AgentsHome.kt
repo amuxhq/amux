@@ -103,7 +103,6 @@ import sh.amux.words.native
 import sh.amux.words.ChatWords
 import sh.amux.words.FleetWords
 import sh.amux.words.PlaceNames
-import sh.amux.words.UsageWords
 import sh.amux.words.age
 import sh.amux.words.closed
 import sh.amux.words.deletable
@@ -274,17 +273,6 @@ fun AgentsHome(
                             shown = state.showsWorking,
                             onToggle = { onAction(HomeAction.ShowWorking(!state.showsWorking)) },
                         )
-                    }
-                    if (state.scope == HomeScope.Fleet && state.machines.isNotEmpty()) {
-                        val spoken = UsageWords.glyph(state.usage)
-                        IconButton(
-                            onClick = { onAction(HomeAction.OpenUsage) },
-                            modifier = Modifier
-                                .testTag(TestTags.HOME_USAGE)
-                                .semantics { contentDescription = spoken },
-                        ) {
-                            UsageGlyph(ring = state.usage?.ring)
-                        }
                     }
                     // While the search is open its field carries the way
                     // out, so the bar offers no second cross beside it.

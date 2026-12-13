@@ -13,7 +13,6 @@ import sh.amux.uiview.Reach
 import sh.amux.appvalues.RelayLink
 import sh.amux.wire.RouteKind
 import sh.amux.uiview.SectionKind
-import sh.amux.uiview.UsageView
 import sh.amux.words.atWork
 import sh.amux.words.hiddenAtWork
 
@@ -96,8 +95,6 @@ data class AgentsHomeState(
     val networkSight: NetworkSight = NetworkSight.Looking,
     /** Whether the agents at work are listed; they are not news until they stop. */
     val showsWorking: Boolean = false,
-    /** What is left of the provider accounts, for the bar's glyph. */
-    val usage: UsageView? = null,
 ) {
     val signedIn: Boolean
         get() = accounts.any { it.signedIn }
@@ -156,7 +153,6 @@ sealed interface HomeAction {
     data class SignInAgain(val accountId: String) : HomeAction
     data object Subscribe : HomeAction
     data object OpenSettings : HomeAction
-    data object OpenUsage : HomeAction
     data class Pair(val hostId: ByteKey) : HomeAction
     data object SendInstallLink : HomeAction
     data object OpenWifiSettings : HomeAction

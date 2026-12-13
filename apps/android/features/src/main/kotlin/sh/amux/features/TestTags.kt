@@ -20,7 +20,6 @@ object TestTags {
     const val HOME_NEW_AGENT: String = "home.newAgent"
     const val HOME_SEARCH_TOGGLE: String = "home.search.toggle"
     const val HOME_WORKING: String = "home.working"
-    const val HOME_USAGE: String = "home.usage"
     const val HOME_SEARCH: String = "home.search"
     const val HOME_SEARCH_CLEAR: String = "home.search.clear"
     const val HOME_SEARCH_CLOSE: String = "home.search.close"
@@ -66,6 +65,7 @@ object TestTags {
     const val ACCOUNTS_SHEET: String = "accounts.sheet"
     const val ACCOUNTS_ADD: String = "accounts.add"
     const val ACCOUNTS_SIGN_IN: String = "accounts.sign-in"
+    const val ACCOUNTS_USAGE: String = "accounts.usage"
     const val ACCOUNTS_SETTINGS: String = "accounts.settings"
 
     // Hosts / Computers tab

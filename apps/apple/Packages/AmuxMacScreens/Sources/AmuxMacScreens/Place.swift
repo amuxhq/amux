@@ -65,7 +65,7 @@ public struct Place: Equatable, Sendable {
     /// The provider account open on the usage surface, by its key; none is
     /// the overview.
     public var account: [UInt8]?
-    /// The usage glyph's popover shows, beside it.
+    /// The usage button's popover shows, beside it.
     public var glancing: Bool
     public var sidebar: Bool
     /// The right-hand tool window is open. Each chat has its own, shut

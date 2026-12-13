@@ -27,7 +27,7 @@ private val nothing = ActivitySummary(
 @OptIn(ExperimentalCoroutinesApi::class)
 class UsageStoreTest {
     private class Devices : UsageSource {
-        var view = UsageView(ring = null, accounts = emptyList(), activityMark = 1uL)
+        var view = UsageView(nearest = null, accounts = emptyList(), activityMark = 1uL)
         val asked = mutableListOf<ActivityRange>()
         var refreshed = 0
         val redeemed = mutableListOf<String>()

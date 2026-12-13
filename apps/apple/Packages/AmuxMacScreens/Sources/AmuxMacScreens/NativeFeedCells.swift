@@ -797,7 +797,7 @@ private final class MacCodeBlockView: MacWellView {
         }
         headerLabel.isHidden = !named
         let plan = highlightState.prepare(
-            language: language, text: text, streaming: streaming, highlighting: highlighting)
+            language: language, text: text, highlighting: highlighting)
         if plan.unchanged { return }
 
         codeText = text

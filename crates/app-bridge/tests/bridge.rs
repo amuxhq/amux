@@ -1457,29 +1457,19 @@ fn the_composers_rules_come_from_the_shared_view() {
 }
 
 #[test]
-#[cfg_attr(
-    miri,
-    ignore = "colours through tree-sitter's grammars, which are C code Miri cannot run"
-)]
 fn code_is_coloured_by_the_shared_view() {
-    // Grammars build in the background on first use; built here, every
-    // answer is settled and coloured.
-    ui_code::Highlighter::shared().preload();
     let block = highlight_block(
         "fn main() {}\n// done\n".into(),
         "rust title=main.rs".into(),
-        false,
     );
-    assert!(block.settled);
     assert_eq!(block.lines.len(), 2);
     assert_eq!(block.hashes.len(), 2);
     // Line 0 starts with `fn` (bytes 0..2, Keyword tag 1); line 1 is `// done` (bytes 0..7, Comment tag 6).
     assert_eq!(&block.lines[0][0..3], &[0, 2, 1]);
     assert_eq!(block.lines[1], vec![0, 7, 6]);
 
-    // No language is plain, and settled: nothing will colour it.
-    let plain = highlight_block("fn main() {}\n// done\n".into(), String::new(), true);
-    assert!(plain.settled);
+    // No language is plain.
+    let plain = highlight_block("fn main() {}\n// done\n".into(), String::new());
     assert!(plain.lines[0].is_empty());
 
     let hunks = vec![
@@ -1513,7 +1503,6 @@ fn code_is_coloured_by_the_shared_view() {
         },
     ];
     let patch = highlight_patch("src/pair.py".into(), hunks);
-    assert!(patch.settled);
     assert_eq!(
         patch.lines.len(),
         4,

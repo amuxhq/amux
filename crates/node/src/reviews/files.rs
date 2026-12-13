@@ -31,11 +31,11 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use git_facts::compare::{self, CompareError, DiffLine, FileHunks, LineKind, Shown};
 use git_facts::objects::ObjectStore;
-use highlight::{Definitions, Highlighter, Language, TokenKind};
+use highlight::{Definitions, Language, TokenKind};
 use prost::Message as _;
 use store::AgentRow;
 use store::reviews::{Review, Taken};
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::mpsc;
 use tonic::Status;
 use wire::ErrorCode;
 use wire::experimental::{
@@ -85,14 +85,6 @@ const ELIDED: &str = "…";
 /// take a few hundred kilobytes, so this keeps a large change's files and
 /// those of its earlier rounds.
 pub(crate) const CACHE_BYTES: usize = 64 << 20;
-
-/// Files highlighted at once. Leaves at least half the host's cores free for
-/// agents while keeping multi-core machines fast on large diffs.
-fn highlight_jobs() -> usize {
-    std::thread::available_parallelism()
-        .map(|cores| (cores.get() / 2).clamp(2, 6))
-        .unwrap_or(4)
-}
 
 /// Number of files flushed in the first streamed chunk so the client paints
 /// the viewport immediately instead of waiting for a full batch.
@@ -259,8 +251,8 @@ pub(crate) async fn get_files(
 }
 
 /// Producer task for [`get_files`]: reads missing blobs in one batch,
-/// highlights them concurrently in file-priority order, and flushes chunks as
-/// files finish while respecting [`MOST_BYTES`] and client cancellation.
+/// highlights each file's blobs on demand in requested order, and flushes
+/// chunks while respecting [`MOST_BYTES`] and client cancellation.
 #[allow(clippy::too_many_arguments)]
 async fn stream_files(
     tx: mpsc::Sender<Result<ReviewGetFilesResponse, Status>>,
@@ -291,16 +283,7 @@ async fn stream_files(
         }
     }
 
-    struct PendingHandles(HashMap<Key, tokio::task::JoinHandle<Result<Arc<Body>, Status>>>);
-    impl Drop for PendingHandles {
-        fn drop(&mut self) {
-            for (_, handle) in self.0.drain() {
-                handle.abort();
-            }
-        }
-    }
-
-    let mut pending = PendingHandles(HashMap::new());
+    let mut pending_blobs: HashMap<Key, (String, Vec<u8>)> = HashMap::new();
     if !missing.is_empty() {
         let ids: Vec<&str> = missing.iter().map(|(key, _)| key.blob.as_str()).collect();
         let read = tokio::select! {
@@ -315,18 +298,9 @@ async fn stream_files(
             },
         };
         for ((key, path), bytes) in missing.into_iter().zip(read) {
-            let Some(bytes) = bytes else {
-                continue;
-            };
-            let cache_key = key.clone();
-            let handle = tokio::spawn(async move {
-                let body = Arc::new(on_pool(move || highlighted(&path, &bytes)).await?);
-                // Cache as soon as highlighting finishes so cancelling a stream
-                // (e.g. viewport reprioritization) never discards completed work.
-                cache().put(cache_key, body.clone());
-                Ok::<_, Status>(body)
-            });
-            pending.0.insert(key, handle);
+            if let Some(bytes) = bytes {
+                pending_blobs.insert(key, (path, bytes));
+            }
         }
     }
 
@@ -342,50 +316,58 @@ async fn stream_files(
         if tx.is_closed() {
             return;
         }
-        let mut needed_keys = Vec::new();
+        let mut to_highlight = Vec::new();
         if shown_set.contains(file.path.as_str()) {
             if let Some(hunks) = diffed.get(&file.path)
                 && !hunks.binary
             {
                 if let Some(blob) = &hunks.old_blob {
-                    needed_keys.push(Key::of(blob, old_path(hunks)));
+                    let key = Key::of(blob, old_path(hunks));
+                    if let Some((path, raw)) = pending_blobs.remove(&key) {
+                        to_highlight.push((key, path, raw));
+                    }
                 }
                 if let Some(blob) = &hunks.new_blob {
-                    needed_keys.push(Key::of(blob, &hunks.path));
+                    let key = Key::of(blob, &hunks.path);
+                    if let Some((path, raw)) = pending_blobs.remove(&key) {
+                        to_highlight.push((key, path, raw));
+                    }
                 }
             }
             if let Some((_, Some(blob), path)) = context_blobs.get(&file.path) {
-                needed_keys.push(Key::of(blob, path));
+                let key = Key::of(blob, path);
+                if let Some((path, raw)) = pending_blobs.remove(&key) {
+                    to_highlight.push((key, path, raw));
+                }
             }
         }
-        for key in needed_keys {
-            if let Some(handle) = pending.0.remove(&key) {
-                let abort_handle = handle.abort_handle();
-                let outcome = tokio::select! {
-                    biased;
-                    () = tx.closed() => {
-                        abort_handle.abort();
-                        return;
-                    }
-                    res = handle => res,
-                };
-                match outcome {
-                    Ok(Ok(body)) => {
+        if !to_highlight.is_empty() {
+            let outcome = tokio::select! {
+                biased;
+                () = tx.closed() => return,
+                res = tokio::task::spawn_blocking(move || {
+                    to_highlight
+                        .into_iter()
+                        .map(|(key, path, raw)| (key, Arc::new(highlighted(&path, &raw))))
+                        .collect::<Vec<_>>()
+                }) => res,
+            };
+            match outcome {
+                Ok(done) => {
+                    let mut cache = cache();
+                    for (key, body) in done {
+                        cache.put(key.clone(), body.clone());
                         found.0.insert(key, body);
                     }
-                    Ok(Err(status)) => {
-                        let _ = tx.send(Err(status)).await;
-                        return;
-                    }
-                    Err(error) => {
-                        let _ = tx
-                            .send(Err(refused(
-                                ErrorCode::Internal,
-                                format!("highlighting a file: {error}"),
-                            )))
-                            .await;
-                        return;
-                    }
+                }
+                Err(error) => {
+                    let _ = tx
+                        .send(Err(refused(
+                            ErrorCode::Internal,
+                            format!("highlighting a file: {error}"),
+                        )))
+                        .await;
+                    return;
                 }
             }
         }
@@ -1006,12 +988,12 @@ fn review_line(line: &DiffLine, body: Option<&Body>) -> ReviewLine {
 /// The runs of line `number` of a highlighted file, when they cover
 /// `text` exactly; none, drawing it plain, when they do not.
 fn runs_of(body: Option<&Body>, number: u32, text: &str) -> Vec<ReviewRun> {
-    let Some(Body::Code { lines, .. }) = body else {
+    let Some(body) = body else {
         return Vec::new();
     };
     let Some(runs) = number
         .checked_sub(1)
-        .and_then(|index| lines.get(index as usize))
+        .and_then(|index| body.line_runs(index as usize))
     else {
         return Vec::new();
     };
@@ -1094,10 +1076,12 @@ fn context_ranges(asked: &[wire::experimental::ReviewLineRange]) -> Vec<compare:
 
 /// What is kept of one whole file, by its object id.
 enum Body {
-    /// Text: each line's runs, none for a line drawn plain, and the
-    /// definitions it holds.
+    /// Text: every line's runs packed into one flat slice with `line_starts`
+    /// offsets (length `lines + 1`; empty slice for a line drawn plain), and
+    /// the definitions it holds.
     Code {
-        lines: Box<[Box<[ReviewRun]>]>,
+        runs: Box<[ReviewRun]>,
+        line_starts: Box<[u32]>,
         definitions: Definitions,
     },
     /// Too large to show, or not text: nothing of it is shown.
@@ -1105,14 +1089,26 @@ enum Body {
 }
 
 impl Body {
+    fn line_runs(&self, index: usize) -> Option<&[ReviewRun]> {
+        let Body::Code {
+            runs, line_starts, ..
+        } = self
+        else {
+            return None;
+        };
+        let start = *line_starts.get(index)? as usize;
+        let end = *line_starts.get(index + 1)? as usize;
+        Some(&runs[start..end])
+    }
+
     /// Roughly what it holds in memory, for the cache's bound.
     fn bytes(&self) -> usize {
         match self {
-            Body::Code { lines, definitions } => {
-                let lines: usize = lines
-                    .iter()
-                    .map(|runs| size_of::<Box<[ReviewRun]>>() + size_of_val(&**runs))
-                    .sum();
+            Body::Code {
+                runs,
+                line_starts,
+                definitions,
+            } => {
                 let definitions: usize = definitions
                     .all()
                     .iter()
@@ -1122,7 +1118,7 @@ impl Body {
                             + definition.label.len()
                     })
                     .sum();
-                lines + definitions + size_of::<Body>()
+                size_of_val(&**runs) + size_of_val(&**line_starts) + definitions + size_of::<Body>()
             }
             Body::Unshown => size_of::<Body>(),
         }
@@ -1183,24 +1179,30 @@ async fn bodies(repo: &Repo, wanted: Vec<(String, String)>) -> Result<Bodies, St
     let read = compare::blobs(&repo.cwd, &repo.store, &ids)
         .await
         .map_err(super::compare_refused)?;
-    let jobs = missing
+    let to_highlight: Vec<(Key, String, Vec<u8>)> = missing
         .into_iter()
         .zip(read)
         .filter_map(|((key, path), bytes)| Some((key, path, bytes?)))
-        .map(|(key, path, bytes)| async move {
-            let body = on_pool(move || highlighted(&path, &bytes)).await?;
-            Ok::<_, Status>((key, Arc::new(body)))
-        });
-    for done in futures_util::future::join_all(jobs).await {
-        let (key, body) = done?;
-        cache().put(key.clone(), body.clone());
-        found.0.insert(key, body);
+        .collect();
+    if !to_highlight.is_empty() {
+        let done = tokio::task::spawn_blocking(move || {
+            to_highlight
+                .into_iter()
+                .map(|(key, path, bytes)| (key, Arc::new(highlighted(&path, &bytes))))
+                .collect::<Vec<_>>()
+        })
+        .await
+        .map_err(|error| refused(ErrorCode::Internal, format!("highlighting a file: {error}")))?;
+        let mut cache = cache();
+        for (key, body) in done {
+            cache.put(key.clone(), body.clone());
+            found.0.insert(key, body);
+        }
     }
     Ok(found)
 }
 
-/// A whole file highlighted and its definitions found: on the calling
-/// thread, which is the blocking pool's.
+/// A whole file highlighted and its definitions found in one pass.
 fn highlighted(path: &str, bytes: &[u8]) -> Body {
     // git's own test for a binary file: a zero byte near the start.
     let binary = bytes[..bytes.len().min(8000)].contains(&0);
@@ -1211,25 +1213,24 @@ fn highlighted(path: &str, bytes: &[u8]) -> Body {
     HIGHLIGHTED.fetch_add(1, Ordering::Relaxed);
     let text = String::from_utf8_lossy(bytes);
     let language = Language::from_file(path, &text);
-    let lines = Highlighter::shared().highlight_spans_now(&text, language);
-    let definitions = Definitions::of(&text, language);
+    let analysis = highlight::analyze(&text, language);
+    let mut runs = Vec::with_capacity(analysis.lines.all_spans().len());
+    let mut line_starts = Vec::with_capacity(analysis.lines.len() + 1);
+    line_starts.push(0);
+    for line in analysis.lines.iter() {
+        if !line.iter().all(|span| span.kind == TokenKind::Plain) {
+            runs.extend(line.iter().map(|span| ReviewRun {
+                kind: token_kind(span.kind) as i32,
+                len: span.len() as u32,
+            }));
+        }
+        line_starts.push(runs.len() as u32);
+    }
     Body::Code {
-        lines: lines.into_iter().map(|line| runs(&line)).collect(),
-        definitions,
+        runs: runs.into_boxed_slice(),
+        line_starts: line_starts.into_boxed_slice(),
+        definitions: analysis.definitions,
     }
-}
-
-/// A highlighted line as the protocol's runs; none for a line all plain.
-fn runs(line: &highlight::SpanLine) -> Box<[ReviewRun]> {
-    if line.iter().all(|span| span.kind == TokenKind::Plain) {
-        return Box::new([]);
-    }
-    line.iter()
-        .map(|span| ReviewRun {
-            kind: token_kind(span.kind) as i32,
-            len: span.range.len() as u32,
-        })
-        .collect()
 }
 
 fn token_kind(kind: TokenKind) -> ReviewTokenKind {
@@ -1244,27 +1245,6 @@ fn token_kind(kind: TokenKind) -> ReviewTokenKind {
         TokenKind::Inserted => ReviewTokenKind::Inserted,
         TokenKind::Deleted => ReviewTokenKind::Deleted,
     }
-}
-
-/// `work` on the blocking pool, once one of the pool's few places is free.
-async fn on_pool<T: Send + 'static>(
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, Status> {
-    static POOL: OnceLock<Arc<Semaphore>> = OnceLock::new();
-    // The place goes with the work, so it is held for as long as the work
-    // runs, even when the call that asked for it is dropped meanwhile.
-    let place = POOL
-        .get_or_init(|| Arc::new(Semaphore::new(highlight_jobs())))
-        .clone()
-        .acquire_owned()
-        .await
-        .expect("the pool is never closed");
-    tokio::task::spawn_blocking(move || {
-        let _place = place;
-        work()
-    })
-    .await
-    .map_err(|error| refused(ErrorCode::Internal, format!("highlighting a file: {error}")))
 }
 
 /// Whole files' highlighting kept by object id, the least recently used
@@ -1335,16 +1315,16 @@ mod tests {
     use super::*;
 
     fn code(lines: usize) -> Arc<Body> {
+        let runs: Vec<ReviewRun> = (0..lines)
+            .map(|_| ReviewRun {
+                kind: ReviewTokenKind::Keyword as i32,
+                len: 2,
+            })
+            .collect();
+        let line_starts: Vec<u32> = (0..=lines).map(|i| i as u32).collect();
         Arc::new(Body::Code {
-            lines: (0..lines)
-                .map(|_| {
-                    vec![ReviewRun {
-                        kind: ReviewTokenKind::Keyword as i32,
-                        len: 2,
-                    }]
-                    .into_boxed_slice()
-                })
-                .collect(),
+            runs: runs.into_boxed_slice(),
+            line_starts: line_starts.into_boxed_slice(),
             definitions: Definitions::default(),
         })
     }
@@ -1357,7 +1337,7 @@ mod tests {
     fn the_cache_lets_the_least_recently_used_go_past_its_bound() {
         let mut cache = Cache::default();
         // Each takes a little over a tenth of the bound.
-        let lines = CACHE_BYTES / 10 / (size_of::<Box<[ReviewRun]>>() + size_of::<ReviewRun>());
+        let lines = CACHE_BYTES / 10 / (size_of::<u32>() + size_of::<ReviewRun>());
         for n in 0..12 {
             cache.put(key(&format!("{n:02}")), code(lines));
             assert!(cache.bytes <= CACHE_BYTES, "{} bytes kept", cache.bytes);
@@ -1376,7 +1356,7 @@ mod tests {
     fn a_body_over_the_bound_evicts_the_oldest_first() {
         let mut cache = Cache::default();
         // Each takes a little over a third of the bound.
-        let lines = CACHE_BYTES / 3 / (size_of::<Box<[ReviewRun]>>() + size_of::<ReviewRun>());
+        let lines = CACHE_BYTES / 3 / (size_of::<u32>() + size_of::<ReviewRun>());
         cache.put(key("a"), code(lines));
         cache.put(key("b"), code(lines));
         // Using a makes b the oldest.
@@ -1400,13 +1380,12 @@ mod tests {
         let large = vec![b'a'; git_facts::LARGE_FILE_BYTES as usize + 1];
         assert!(matches!(highlighted("big.rs", &large), Body::Unshown));
         assert!(matches!(highlighted("x.bin", b"\0\x01\x02"), Body::Unshown));
-        let Body::Code { lines, .. } = highlighted("a.rs", b"/* one\ntwo */ fn x() {}\n") else {
-            panic!("text is highlighted");
-        };
+        let body = highlighted("a.rs", b"/* one\ntwo */ fn x() {}\n");
+        let line1 = body.line_runs(1).expect("text is highlighted");
         assert!(files_highlighted() > before);
         // The second line starts inside a block comment, and is coloured so.
-        assert_eq!(lines[1][0].kind, ReviewTokenKind::Comment as i32);
-        assert_eq!(lines[1].iter().map(|run| run.len).sum::<u32>(), 16);
+        assert_eq!(line1[0].kind, ReviewTokenKind::Comment as i32);
+        assert_eq!(line1.iter().map(|run| run.len).sum::<u32>(), 16);
     }
 
     #[test]

@@ -529,13 +529,13 @@ pub fn command_matches(
 }
 
 #[uniffi::export]
-pub fn highlight_block(code: String, info: String, streaming: bool) -> ui_view::HighlightedCode {
-    ui_code::highlight_block(ui_code::Highlighter::shared(), &code, &info, streaming)
+pub fn highlight_block(code: String, info: String) -> ui_view::HighlightedCode {
+    ui_code::highlight_block(&code, &info)
 }
 
 #[uniffi::export]
 pub fn highlight_patch(path: String, hunks: Vec<ui_view::PatchHunk>) -> ui_view::HighlightedCode {
-    ui_code::highlight_patch(ui_code::Highlighter::shared(), &path, &hunks)
+    ui_code::highlight_patch(&path, &hunks)
 }
 
 /// Whether any preview has a connection open, which a phone put away waits
@@ -589,7 +589,7 @@ pub fn shown_address(url: String, name: String) -> String {
 
 #[uniffi::export]
 pub fn highlight_file(path: String, text: String) -> ui_view::HighlightedCode {
-    ui_code::highlight_file(ui_code::Highlighter::shared(), &path, &text)
+    ui_code::highlight_file(&path, &text)
 }
 
 #[uniffi::export]

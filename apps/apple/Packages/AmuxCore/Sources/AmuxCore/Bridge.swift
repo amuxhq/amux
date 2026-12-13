@@ -60,9 +60,9 @@ extension Bridge {
     }
 
     public static func highlightBlock(
-        code: String, info: String, streaming: Bool
+        code: String, info: String
     ) -> HighlightedCode {
-        AmuxCore.highlightBlock(code: code, info: info, streaming: streaming)
+        AmuxCore.highlightBlock(code: code, info: info)
     }
 
     public static func highlightPatch(path: String, hunks: [PatchHunk]) -> HighlightedCode {
@@ -121,8 +121,8 @@ extension CodeHighlighting {
     /// Code coloured by the shared view, through the UniFFI bridge.
     public static let bridge = CodeHighlighting { request in
         switch request {
-        case .block(let code, let info, let streaming):
-            Bridge.highlightBlock(code: code, info: info, streaming: streaming)
+        case .block(let code, let info):
+            Bridge.highlightBlock(code: code, info: info)
         case .patch(let path, let hunks):
             Bridge.highlightPatch(path: path, hunks: hunks)
         case .file(let path, let text):

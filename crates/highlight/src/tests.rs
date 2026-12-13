@@ -1,39 +1,36 @@
-//! Each language's grammar and queries colour a representative snippet:
-//! the tokens a reader looks for (keywords, names being defined, types,
-//! literals, comments) come out as their kinds.
+//! Each language's lexer colours a representative snippet: the tokens a
+//! reader looks for (keywords, names being defined, types, literals,
+//! comments) come out as their kinds, and line-by-line highlighting via
+//! `highlight_line` matches whole-block highlighting byte-for-byte.
 
 use TokenKind::*;
 
 use super::*;
 
-/// The block's runs that carry a colour, line by line.
+/// The block's spans that carry a colour, line by line.
 fn coloured(language: Language, code: &str) -> Vec<(std::string::String, TokenKind)> {
-    let highlighter = Highlighter::new();
-    highlighter.prepare(language);
-    let block = highlighter.highlight(code, Some(language));
-    assert!(
-        block.settled,
-        "{language:?} is prepared, so its block is settled"
-    );
+    let block = highlight(code, Some(language));
     assert_eq!(
-        block.lines.len(),
+        block.len(),
         code.lines().count(),
         "{language:?} keeps the code's lines"
     );
-    for (line, source) in block.lines.iter().zip(code.lines()) {
-        let text: std::string::String = line.iter().map(|run| run.text.as_str()).collect();
+    let mut out = Vec::new();
+    for (spans, source) in block.iter().zip(code.lines()) {
+        let mut rebuilt = std::string::String::new();
+        for span in spans {
+            let text = &source[span.start as usize..span.end as usize];
+            rebuilt.push_str(text);
+            if span.kind != Plain && !text.trim().is_empty() {
+                out.push((text.trim().to_owned(), span.kind));
+            }
+        }
         assert_eq!(
-            text, source,
+            rebuilt, source,
             "{language:?} keeps every character of the line"
         );
     }
-    block
-        .lines
-        .iter()
-        .flatten()
-        .filter(|run| run.kind != Plain && !run.text.trim().is_empty())
-        .map(|run| (run.text.trim().to_owned(), run.kind))
-        .collect()
+    out
 }
 
 #[track_caller]
@@ -46,6 +43,110 @@ fn assert_kinds(language: Language, code: &str, expected: &[(&str, TokenKind)]) 
             "{language:?}: expected {text:?} as {kind:?}; coloured runs: {runs:?}"
         );
     }
+}
+
+#[test]
+fn plain_lines_match_str_lines() {
+    assert!(highlight("", None).is_empty());
+    for code in [
+        "",
+        "\n",
+        "a",
+        "a\n",
+        "a\n\n",
+        "\n\nb",
+        "x\r\ny",
+        "a\r\n\nb\n",
+    ] {
+        let hl = highlight(code, None);
+        assert_eq!(hl.len(), code.lines().count(), "{code:?}");
+        for (spans, line) in hl.iter().zip(code.lines()) {
+            if line.is_empty() {
+                assert!(spans.is_empty());
+            } else {
+                assert_eq!(spans.len(), 1);
+                assert_eq!(spans[0].kind, Plain);
+                assert_eq!(&line[spans[0].start as usize..spans[0].end as usize], line);
+            }
+        }
+    }
+}
+
+#[test]
+fn diff_is_coloured_by_its_prefixes() {
+    let diff_runs = |code: &str| -> Vec<Vec<(std::string::String, TokenKind)>> {
+        let hl = highlight(code, Some(Language::Diff));
+        hl.iter()
+            .zip(code.lines())
+            .map(|(spans, line)| {
+                spans
+                    .iter()
+                    .map(|s| (line[s.start as usize..s.end as usize].to_owned(), s.kind))
+                    .collect()
+            })
+            .collect()
+    };
+
+    let code = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n keep\n-old\n+new\n--- removed dashes\n\
+                diff --git a/y b/y\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-y\n";
+    let got = diff_runs(code);
+    let expected: Vec<Vec<(&str, TokenKind)>> = vec![
+        vec![("diff --git a/x b/x", Plain)],
+        vec![("--- a/x", Plain)],
+        vec![("+++ b/x", Plain)],
+        vec![("@@ -1,2 +1,2 @@", Plain)],
+        vec![(" keep", Plain)],
+        vec![("-old", Deleted)],
+        vec![("+new", Inserted)],
+        vec![("--- removed dashes", Deleted)],
+        vec![("diff --git a/y b/y", Plain)],
+        vec![("--- a/y", Plain)],
+        vec![("+++ b/y", Plain)],
+        vec![("@@ -1 +1 @@", Plain)],
+        vec![("-y", Deleted)],
+    ];
+    let got_ref: Vec<Vec<(&str, TokenKind)>> = got
+        .iter()
+        .map(|l| l.iter().map(|(t, k)| (t.as_str(), *k)).collect())
+        .collect();
+    assert_eq!(got_ref, expected);
+
+    // Counted hunk with SQL `--` and `++` lines followed by a new file header
+    let code = "--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n--- old note\n+++ new note\n select 1;\n\\ No newline at end of file\n--- a/r.sql\n+++ b/r.sql\n";
+    let got = diff_runs(code);
+    let got_ref: Vec<Vec<(&str, TokenKind)>> = got
+        .iter()
+        .map(|l| l.iter().map(|(t, k)| (t.as_str(), *k)).collect())
+        .collect();
+    assert_eq!(
+        got_ref,
+        vec![
+            vec![("--- a/q.sql", Plain)],
+            vec![("+++ b/q.sql", Plain)],
+            vec![("@@ -1,2 +1,2 @@", Plain)],
+            vec![("--- old note", Deleted)],
+            vec![("+++ new note", Inserted)],
+            vec![(" select 1;", Plain)],
+            vec![("\\ No newline at end of file", Plain)],
+            vec![("--- a/r.sql", Plain)],
+            vec![("+++ b/r.sql", Plain)],
+        ]
+    );
+
+    let got = diff_runs("@@\n--- a\n+++ b\n-x\n");
+    let got_ref: Vec<Vec<(&str, TokenKind)>> = got
+        .iter()
+        .map(|l| l.iter().map(|(t, k)| (t.as_str(), *k)).collect())
+        .collect();
+    assert_eq!(
+        got_ref,
+        vec![
+            vec![("@@", Plain)],
+            vec![("--- a", Plain)],
+            vec![("+++ b", Plain)],
+            vec![("-x", Deleted)],
+        ]
+    );
 }
 
 #[test]
@@ -64,7 +165,6 @@ fn rust() {
             ("open", Function),
             ("self", Keyword),
             ("u32", Type),
-            // The macro's arguments are parsed as Rust.
             ("format!", Function),
             ("\"{}\"", String),
             ("2", Number),
@@ -271,14 +371,12 @@ fn toml() {
         ],
     );
     // The `=` is not part of the key.
-    let block = {
-        let highlighter = Highlighter::new();
-        highlighter.prepare(Language::Toml);
-        highlighter.highlight("a = 1\n", Some(Language::Toml))
-    };
-    let equals = block.lines[0]
+    let line = "a = 1";
+    let block = highlight("a = 1\n", Some(Language::Toml));
+    let equals = block
+        .line(0)
         .iter()
-        .find(|run| run.text.contains('='))
+        .find(|s| line[s.start as usize..s.end as usize].contains('='))
         .expect("the line has its =");
     assert_eq!(equals.kind, Plain);
 }
@@ -398,7 +496,6 @@ fn html() {
             ("lang", Type),
             ("en", String),
             ("<!-- c -->", Comment),
-            // Script and style bodies are JavaScript and CSS.
             ("const", Keyword),
             ("1", Number),
             ("body", Keyword),
@@ -441,4 +538,446 @@ fn markdown() {
         !runs.iter().any(|(text, _)| text.contains("fn x")),
         "{runs:?}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// New languages (16)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn new_languages_highlight_representative_snippets() {
+    assert_kinds(
+        Language::Sql,
+        "-- query\nSELECT id, name FROM users WHERE active = true AND age > 21 AND tag = 'a';\n",
+        &[
+            ("-- query", Comment),
+            ("SELECT", Keyword),
+            ("FROM", Keyword),
+            ("true", Number),
+            ("21", Number),
+            ("'a'", String),
+        ],
+    );
+    assert_kinds(
+        Language::Ruby,
+        "# note\nclass Store\n  def open(path)\n    \"hi #{path}\"\n  end\nend\n",
+        &[
+            ("# note", Comment),
+            ("class", Keyword),
+            ("Store", Type),
+            ("def", Keyword),
+            ("open", Function),
+            ("end", Keyword),
+        ],
+    );
+    assert_kinds(
+        Language::Protobuf,
+        "// api\nsyntax = \"proto3\";\nmessage Blob { string name = 1; uint64 size = 2; }\n",
+        &[
+            ("// api", Comment),
+            ("syntax", Keyword),
+            ("\"proto3\"", String),
+            ("message", Keyword),
+            ("Blob", Type),
+            ("string", Type),
+            ("uint64", Type),
+            ("1", Number),
+        ],
+    );
+    assert_kinds(
+        Language::Zig,
+        "// zig\npub fn add(a: u32, b: u32) u32 {\n    return @as(u32, a + b);\n}\n",
+        &[
+            ("// zig", Comment),
+            ("pub", Keyword),
+            ("fn", Keyword),
+            ("add", Function),
+            ("u32", Type),
+            ("@as", Function),
+        ],
+    );
+    assert_kinds(
+        Language::CSharp,
+        "// cs\npublic record Store(int Size) {\n    public string Name() => \"ok\";\n}\n",
+        &[
+            ("// cs", Comment),
+            ("public", Keyword),
+            ("record", Keyword),
+            ("Store", Type),
+            ("int", Type),
+            ("string", Type),
+            ("Name", Function),
+            ("\"ok\"", String),
+        ],
+    );
+    assert_kinds(
+        Language::Php,
+        "<?php\n// php\nclass Store {\n    public function open(): string { return 'ok'; }\n}\n",
+        &[
+            ("<?php", Keyword),
+            ("// php", Comment),
+            ("class", Keyword),
+            ("Store", Type),
+            ("function", Keyword),
+            ("open", Function),
+            ("string", Type),
+            ("'ok'", String),
+        ],
+    );
+    assert_kinds(
+        Language::Lua,
+        "-- lua\nlocal function add(a, b)\n  return a + b + 1\nend\n",
+        &[
+            ("-- lua", Comment),
+            ("local", Keyword),
+            ("function", Keyword),
+            ("add", Function),
+            ("1", Number),
+            ("end", Keyword),
+        ],
+    );
+    assert_kinds(
+        Language::Elixir,
+        "# ex\ndefmodule Store do\n  @limit 42\n  def open(x), do: :ok\nend\n",
+        &[
+            ("# ex", Comment),
+            ("defmodule", Keyword),
+            ("Store", Type),
+            ("@limit", Type),
+            ("42", Number),
+            ("def", Keyword),
+            ("open", Function),
+            (":ok", Number),
+        ],
+    );
+    assert_kinds(
+        Language::Scala,
+        "// sc\ncase class Blob(name: String, size: Int)\ndef open(): Boolean = true\n",
+        &[
+            ("// sc", Comment),
+            ("case", Keyword),
+            ("class", Keyword),
+            ("Blob", Type),
+            ("String", Type),
+            ("def", Keyword),
+            ("open", Function),
+            ("true", Number),
+        ],
+    );
+    assert_kinds(
+        Language::GraphQL,
+        "# gql\ntype User {\n  id: ID!\n  name: String\n}\n",
+        &[
+            ("# gql", Comment),
+            ("type", Keyword),
+            ("User", Type),
+            ("ID", Type),
+            ("String", Type),
+        ],
+    );
+    assert_kinds(
+        Language::Hcl,
+        "# tf\nresource \"aws_s3_bucket\" \"blobs\" {\n  force_destroy = true\n}\n",
+        &[
+            ("# tf", Comment),
+            ("resource", Keyword),
+            ("\"aws_s3_bucket\"", String),
+            ("true", Number),
+        ],
+    );
+    assert_kinds(
+        Language::Nix,
+        "# nix\nlet x = 42; in { name = \"amux\"; ok = true; }\n",
+        &[
+            ("# nix", Comment),
+            ("let", Keyword),
+            ("42", Number),
+            ("in", Keyword),
+            ("\"amux\"", String),
+            ("true", Number),
+        ],
+    );
+    assert_kinds(
+        Language::Makefile,
+        "# build\nCC := clang\nbuild: main.c\n\t$(CC) -o app main.c\n",
+        &[
+            ("# build", Comment),
+            ("CC", Type),
+            ("build", Function),
+            ("$(CC)", Type),
+        ],
+    );
+    assert_kinds(
+        Language::Xml,
+        "<?xml version=\"1.0\"?>\n<!-- note -->\n<svg viewBox=\"0 0 10 10\"/>\n",
+        &[
+            ("xml", Keyword),
+            ("version", Type),
+            ("1.0", String),
+            ("<!-- note -->", Comment),
+            ("svg", Keyword),
+            ("viewBox", Type),
+        ],
+    );
+    assert_kinds(
+        Language::Dockerfile,
+        "# image\nFROM rust:1.80 AS builder\nEXPOSE 8080\nRUN echo \"hi\"\n",
+        &[
+            ("# image", Comment),
+            ("FROM", Keyword),
+            ("AS", Keyword),
+            ("EXPOSE", Keyword),
+            ("8080", Number),
+            ("RUN", Keyword),
+            ("\"hi\"", String),
+        ],
+    );
+    assert_kinds(
+        Language::Ini,
+        "; config\n[server]\nport = 8080\nhost = \"localhost\"\n",
+        &[
+            ("; config", Comment),
+            ("server", Type),
+            ("port", Keyword),
+            ("8080", Number),
+            ("host", Keyword),
+            ("\"localhost\"", String),
+        ],
+    );
+}
+
+#[test]
+fn highlight_line_matches_whole_block_across_all_languages() {
+    let samples: &[(Language, &str)] = &[
+        (
+            Language::Rust,
+            "/* outer\n /* nested */\n still comment */\nlet s = r#\"line 1\nline 2\"#;\nfn ok() {}\n",
+        ),
+        (
+            Language::Swift,
+            "/* outer\n/* inner */\nend */\nlet s = \"\"\"\nhello \\(x)\nworld\n\"\"\"\n",
+        ),
+        (
+            Language::TypeScript,
+            "/* multi\nline */\nconst t = `a\n${x + 1}\nb`;\n",
+        ),
+        (
+            Language::Tsx,
+            "export const A = () => (\n  <div className=\"x\">{1}</div>\n);\n",
+        ),
+        (
+            Language::JavaScript,
+            "/* c1\nc2 */\nconst s = `hello\n${name}\nworld`;\n",
+        ),
+        (
+            Language::Python,
+            "def f():\n    \"\"\"doc\n    line 2\"\"\"\n    return 1\n",
+        ),
+        (Language::Go, "/* c\nc */\nconst s = `a\nb`\nfunc f() {}\n"),
+        (
+            Language::Shell,
+            "cat <<EOF\nhello world\nEOF\necho 'multi\nline'\n",
+        ),
+        (Language::Json, "{\n  /* c\n  c */\n  \"a\": 1\n}\n"),
+        (
+            Language::Yaml,
+            "desc: |\n  line one\n  line two\nnext: 42\n",
+        ),
+        (
+            Language::Toml,
+            "s = \"\"\"\nline 1\nline 2\n\"\"\"\nn = 1\n",
+        ),
+        (Language::C, "/* c1\nc2 */\nint main(void) { return 0; }\n"),
+        (
+            Language::Cpp,
+            "const char* s = R\"tag(a\nb)tag\";\n/* c\nc */\nint x = 1;\n",
+        ),
+        (
+            Language::Java,
+            "/* c\nc */\nString s = \"\"\"\na\nb\n\"\"\";\n",
+        ),
+        (
+            Language::Kotlin,
+            "/* outer /* inner */\nstill */\nval s = \"\"\"\na\nb\n\"\"\"\n",
+        ),
+        (
+            Language::Html,
+            "<!-- c1\nc2 -->\n<script>\nconst x = 1;\n</script>\n<style>\nbody {\n  color: #fff;\n}\n</style>\n",
+        ),
+        (
+            Language::Css,
+            "/* c1\nc2 */\nbody {\n  color: #fff;\n  margin: 4px;\n}\n",
+        ),
+        (
+            Language::Markdown,
+            "# Heading\n\n```rust\nfn main() {}\n```\n\nBack to `inline`.\n",
+        ),
+        (
+            Language::Diff,
+            "--- a/f\n+++ b/f\n@@ -1,1 +1,1 @@\n-old\n+new\n",
+        ),
+        (
+            Language::Sql,
+            "CREATE FUNCTION f() RETURNS text AS $$line 1\nline 2$$ LANGUAGE sql;\n",
+        ),
+        (Language::Ruby, "=begin\ncomment\n=end\ndef hi\n  1\nend\n"),
+        (
+            Language::Protobuf,
+            "/* c1\nc2 */\nmessage M { int32 a = 1; }\n",
+        ),
+        (
+            Language::Zig,
+            "const s =\n    \\\\line 1\n    \\\\line 2\n;\n",
+        ),
+        (
+            Language::CSharp,
+            "/* c\nc */\nvar s = \"\"\"\na\nb\n\"\"\";\n",
+        ),
+        (Language::Php, "<?php\n/* c\nc */\necho 'hi';\n"),
+        (
+            Language::Lua,
+            "--[=[\nblock comment\n]=]\nlocal s = [[\na\nb\n]]\n",
+        ),
+        (
+            Language::Elixir,
+            "@doc \"\"\"\nline 1\nline 2\n\"\"\"\ndef f, do: 1\n",
+        ),
+        (
+            Language::Scala,
+            "/* outer /* inner */\nstill */\nval s = \"\"\"\na\nb\n\"\"\"\n",
+        ),
+        (
+            Language::GraphQL,
+            "\"\"\"\ndoc\n\"\"\"\ntype Query { id: ID! }\n",
+        ),
+        (Language::Hcl, "locals {\n  s = <<EOF\nhello\nEOF\n}\n"),
+        (Language::Nix, "/* c\nc */\nlet s = ''\n  hello\n''; in s\n"),
+        (Language::Makefile, "all:\n\techo hi\n"),
+        (
+            Language::Xml,
+            "<!-- c\nc -->\n<root><![CDATA[\na < b\n]]></root>\n",
+        ),
+        (
+            Language::Dockerfile,
+            "RUN echo a \\\n  && echo b\nEXPOSE 80\n",
+        ),
+        (Language::Ini, "[s]\na = 1\n"),
+    ];
+
+    assert_eq!(
+        samples.len(),
+        Language::ALL.len(),
+        "every Language variant has a streaming equivalence sample"
+    );
+
+    for &(lang, code) in samples {
+        let whole = highlight(code, Some(lang));
+        let mut state = LineState::default();
+        let mut buf = Vec::new();
+        for (idx, line) in code.lines().enumerate() {
+            state = highlight_line(line, Some(lang), state, &mut buf);
+            assert_eq!(
+                buf.as_slice(),
+                whole.line(idx),
+                "{lang:?} line {idx} ({line:?}) diverged between highlight_line and highlight"
+            );
+        }
+    }
+}
+
+#[test]
+fn analyze_matches_highlight_and_definitions() {
+    let code = include_str!("../testdata/definitions/sample.rs");
+    let analysis = analyze(code, Some(Language::Rust));
+    assert_eq!(analysis.lines, highlight(code, Some(Language::Rust)));
+    assert_eq!(
+        analysis.definitions,
+        Definitions::of(code, Some(Language::Rust))
+    );
+}
+
+fn assert_span_invariants(lang: Language, code: &str) {
+    let hl = highlight(code, Some(lang));
+    for (idx, line) in code.lines().enumerate() {
+        let spans = hl.line(idx);
+        let mut cursor = 0u32;
+        let mut prev_kind: Option<TokenKind> = None;
+        for sp in spans {
+            assert_eq!(
+                sp.start, cursor,
+                "{lang:?} line {idx} ({line:?}): gap or overlap in {spans:?}"
+            );
+            assert!(
+                sp.end > sp.start,
+                "{lang:?} line {idx} ({line:?}): empty span in {spans:?}"
+            );
+            assert!(
+                line.is_char_boundary(sp.start as usize) && line.is_char_boundary(sp.end as usize),
+                "{lang:?} line {idx} ({line:?}): non-UTF8 boundary in {spans:?}"
+            );
+            assert_ne!(
+                prev_kind,
+                Some(sp.kind),
+                "{lang:?} line {idx} ({line:?}): unmerged adjacent same-kind spans in {spans:?}"
+            );
+            cursor = sp.end;
+            prev_kind = Some(sp.kind);
+        }
+        assert_eq!(
+            cursor as usize,
+            line.len(),
+            "{lang:?} line {idx} ({line:?}): incomplete coverage in {spans:?}"
+        );
+    }
+}
+
+#[test]
+fn review_regressions_lexing_and_span_invariants() {
+    // 1. Unclosed interpolations & JSX expressions ending with multi-byte UTF-8 must not panic.
+    let utf8_unclosed: &[(Language, &str)] = &[
+        (Language::Swift, "\"\\(λ"),
+        (Language::Swift, "\"\"\"\n\\(λ\n\"\"\""),
+        (Language::Kotlin, "\"${λ"),
+        (Language::Kotlin, "\"\"\"\n${λ\n\"\"\""),
+        (Language::Ruby, "\"#{λ"),
+        (Language::Hcl, "\"${λ"),
+        (Language::JavaScript, "`${λ"),
+        (Language::Tsx, "<Foo bar={λ"),
+    ];
+    for &(lang, code) in utf8_unclosed {
+        assert_span_invariants(lang, code);
+    }
+
+    // 2. Indented Swift raw strings / bare `#`, unclosed INI `[`, adjacent JSONC `/*a*//*b*/`.
+    assert_span_invariants(Language::Swift, "    #\"hello\"#\n    #\n");
+    assert_span_invariants(Language::Ini, "[unclosed\n[ok]\na = 1\n");
+    assert_span_invariants(Language::Json, "/*a*//*b*/{\"k\": 1}\n");
+
+    // 3. Kotlin generic / extension functions & Ruby `def self.foo`.
+    assert_kinds(
+        Language::Kotlin,
+        "fun <T> String.ext(): T = TODO()\n",
+        &[("fun", Keyword), ("String", Type), ("ext", Function)],
+    );
+    assert_kinds(
+        Language::Ruby,
+        "def self.open(path)\nend\n",
+        &[("def", Keyword), ("self", Keyword), ("open", Function)],
+    );
+
+    // 4. Kotlin / C# / Scala raw triple-quoted strings ignore `\` escapes and Kotlin supports `$` interp.
+    let kt_raw = "val s = \"\"\"C:\\\"\"\"\nval x = 1\n";
+    assert_span_invariants(Language::Kotlin, kt_raw);
+    assert_kinds(
+        Language::Kotlin,
+        kt_raw,
+        &[
+            ("\"\"\"C:\\\"\"\"", String),
+            ("val", Keyword),
+            ("1", Number),
+        ],
+    );
+    let kt_raw_interp = "val s = \"\"\"hi $name ${count + 1}\"\"\"\n";
+    assert_span_invariants(Language::Kotlin, kt_raw_interp);
+    assert_kinds(Language::Kotlin, kt_raw_interp, &[("1", Number)]);
 }

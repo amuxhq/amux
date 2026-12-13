@@ -13,7 +13,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import sh.amux.design.AmuxColors
@@ -34,32 +33,24 @@ import kotlin.coroutines.coroutineContext
  * asks the bridge; a screen drawn without it, as the storybook and the
  * screen tests draw them, draws its code plain.
  *
- * An answer can come back unsettled: a grammar is being built in the
- * background on its first use, or a block still streaming has lines not yet
- * passed over. It is drawn as it is and asked for again shortly. Settled
- * answers are kept by what they answer, so a block scrolled back into view
- * draws coloured at once without crossing the bridge again.
+ * Highlighting runs synchronously in pure Rust, so every answer is final
+ * on the first call. Answers for blocks and patches are kept by content so
+ * a block scrolled back into view draws coloured at once without crossing
+ * the bridge again.
  *
  * A view draws the kept answer for what it shows, else the answer its own
  * asking handed it last, which it holds while what it shows moves on: a block
  * still streaming keeps its colours on the lines that read the same rather
- * than drawing plain until the new text is answered. Reading what is kept
- * is not observed; a view learns of a new answer from its own asking, which
- * looks in what is kept before every crossing. Asking is never done while a
- * screen is composed: answers are fetched from an effect, off the main
- * thread.
+ * than drawing plain until the new text is answered. Asking is never done
+ * while a screen is composed: answers are fetched from an effect, off the
+ * main thread.
  */
 @Stable
 class CodeHighlighting(private val answer: ((Request) -> HighlightedCode?)?) {
     /** What colours are asked for. */
     sealed interface Request {
-        /**
-         * A fenced block: its code, the fence's info string, and whether it
-         * is the block still being written (the open fence of a message
-         * still streaming), whose completed lines are coloured at a bounded
-         * rate so the cost does not grow with the square of its length.
-         */
-        data class Block(val code: String, val info: String, val streaming: Boolean) : Request
+        /** A fenced block: its code and the fence's info string. */
+        data class Block(val code: String, val info: String) : Request
 
         /**
          * One file's change in an edit card, coloured as the file at [path]
@@ -76,63 +67,48 @@ class CodeHighlighting(private val answer: ((Request) -> HighlightedCode?)?) {
     val colours: Boolean get() = answer != null
 
     /**
-     * Settled answers by request, touched only on the main thread. Started
+     * Kept answers by request, touched only on the main thread. Started
      * again when full: what is on screen is asked for again within a frame,
      * and nothing here is worth an eviction order. A view drawing a dropped
      * answer keeps the colours its own asking handed it.
      *
-     * A block still streaming is never kept: its text is gone by the next
-     * delta, so its answers would only push out the ones worth keeping. Nor
-     * is a file, which can be megabytes: its colours go with its page.
+     * A whole file is never kept: it can be megabytes, and its colours go
+     * with its page.
      */
     private val kept = HashMap<Request, HighlightedCode>()
 
     private fun keep(request: Request, code: HighlightedCode) {
-        if (request is Request.File || request is Request.Block && request.streaming) return
+        if (request is Request.File) return
         if (kept.size >= LIMIT && request !in kept) kept.clear()
         kept[request] = code
     }
 
-    /** The settled answer kept for [request], without asking. */
+    /** The kept answer for [request], without asking. */
     fun kept(request: Request): HighlightedCode? = kept[request]
 
     /**
-     * Asks for [request]'s colours away from the main thread and hands each
-     * answer to [draw], asking again shortly while it is unsettled, and keeps
-     * a settled one. Returns once an answer is settled, or nothing could
-     * colour the code (null is handed, so a view stops drawing an earlier
-     * answer), or the caller is cancelled.
+     * Asks for [request]'s colours away from the main thread and hands the
+     * answer to [draw], keeping it when cacheable. Nil is handed when nothing
+     * could colour the code, so a view stops drawing an earlier answer.
      */
     suspend fun follow(request: Request, draw: (HighlightedCode?) -> Unit) {
         val answer = answer ?: return
-        while (coroutineContext.isActive) {
-            // Asked before every crossing: another view showing the same
-            // code may have settled it while this one waited.
-            kept[request]?.let {
-                draw(it)
-                return
-            }
-            val code = withContext(Dispatchers.Default) { runCatching { answer(request) }.getOrNull() }
-            if (code == null) {
-                draw(null)
-                return
-            }
-            if (code.settled) keep(request, code)
-            draw(code)
-            if (code.settled) return
-            delay(AGAIN_MS)
+        if (!coroutineContext.isActive) return
+        kept[request]?.let {
+            draw(it)
+            return
         }
+        val code = withContext(Dispatchers.Default) { runCatching { answer(request) }.getOrNull() }
+        if (!coroutineContext.isActive) return
+        if (code == null) {
+            draw(null)
+            return
+        }
+        keep(request, code)
+        draw(code)
     }
 
     companion object {
-        /**
-         * How long to wait before asking again for an unsettled answer:
-         * under the shared view's tenth of a second between passes over a
-         * streaming block, so a due pass starts and a finished one shows
-         * without waiting for more text.
-         */
-        const val AGAIN_MS: Long = 50L
-
         private const val LIMIT = 256
 
         /** Nothing coloured. */

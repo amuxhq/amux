@@ -325,15 +325,12 @@ definitions the change touches) and any **more context** asked for
 ([`files.rs`](../crates/node/src/reviews/files.rs)):
 
 - Lines are coloured from each side's whole file, never from the hunk alone,
-  by the [`highlight`](HIGHLIGHTING.md) crate. Highlighting and definition
-  extraction share a single tree-sitter parse (`highlight_and_definitions_now`)
-  with thread-local parser/cursor reuse; grammars for languages present in
-  the summary are pre-warmed in the background when `Open` returns. Highlight
-  work runs on a blocking pool `(cores / 2).clamp(2, 6)` files at a time so a
-  large change finishes quickly while leaving headroom for agents, and is
-  kept by object id (a review's snapshots share most of their files) in a
-  64 MiB cache across every review the process serves. A file too large to
-  show is never coloured.
+  by the pure-Rust [`highlight`](HIGHLIGHTING.md) crate. Highlighting and
+  definition extraction run together in one pass (`highlight::analyze`) with
+  zero startup or grammar compilation cost, storing each cached file in a flat
+  run buffer (`Box<[ReviewRun]>` + `Box<[u32]>` line offsets) keyed by object id
+  in a 64 MiB LRU cache across every review the process serves. A file too
+  large to show is never coloured.
 - A hunk's scope comes from its changed lines, not its context lines, which
   often reach into the definition before: its added lines, or for a hunk
   that only removes, its removed lines. The outline merges the definitions
@@ -352,11 +349,12 @@ definitions the change touches) and any **more context** asked for
 - `GetFiles` is server-streaming (`stream ReviewGetFilesResponse`): one
   request accepts at most 64 files and streams chunks of up to 8 MiB encoded
   each, flushing the first 2 files immediately for fast first paint and then
-  chunks of up to 8 files as they finish. If the client cancels or drops the
-  stream (for example when scrubbing to another section of a large diff), the
-  host aborts any remaining highlight tasks immediately (while retaining any
-  highlights that already finished in its cache). A client asks 16 files at a
-  time, those on screen first.
+  chunks of up to 8 files as they finish. Blobs are read in one batch and
+  highlighted on demand in requested file order; if the client cancels or
+  drops the stream (for example when scrubbing to another section of a large
+  diff), the host stops immediately without touching remaining blobs while
+  retaining any already-cached files. A client asks 16 files at a time, those
+  on screen first.
 
 ## Comments and where they sit
 

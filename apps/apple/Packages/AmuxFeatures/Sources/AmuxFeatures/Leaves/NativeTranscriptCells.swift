@@ -769,7 +769,7 @@ private final class IOSCodeBlockView: UIView {
         let themeID = ObjectIdentifier(theme)
         let themeChanged = themeID != lastThemeID
         let plan = highlightState.prepare(
-            language: language, text: text, streaming: streaming, highlighting: highlighting)
+            language: language, text: text, highlighting: highlighting)
         if plan.unchanged && !themeChanged {
             return
         }

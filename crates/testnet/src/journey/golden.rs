@@ -59,6 +59,9 @@ static KEY: LazyLock<Regex> =
 /// The leased device's name, which the phone shows as its own: which of the
 /// pool's devices a run is given is not the run's to choose.
 static DEVICE: LazyLock<Regex> = LazyLock::new(|| regex(r"\bamux-[a-z]+-\d+\b"));
+/// The number two pairing devices compare, as it is shown and as a screen
+/// reader says it, digit by digit: new with every pairing.
+static NUMBER: LazyLock<Regex> = LazyLock::new(|| regex(r"\b(Number\W+)\d(?: ?\d){5}\b"));
 /// Durations measured on the run's own clock, and countdowns.
 static DURATION: LazyLock<Regex> =
     LazyLock::new(|| regex(r"\b\d+m \d+s\b|\b\d+(?:\.\d+)?(?:ms|s|m|h)\b"));
@@ -74,7 +77,7 @@ static PROMPT: LazyLock<Regex> = LazyLock::new(|| regex(r"\bprompt:[0-9a-f]{32}\
 static FAKE_ROW: LazyLock<Regex> =
     LazyLock::new(|| regex(r"\b(toolu_fake|msg_fake|msg_|exec-|call_)[0-9a-f]{8}([0-9a-f]{16})\b"));
 /// Masked words, whose drawn width still follows what they said.
-static MASKED: LazyLock<Regex> = LazyLock::new(|| regex(r"<(?:age|key|device|t|time)>"));
+static MASKED: LazyLock<Regex> = LazyLock::new(|| regex(r"<(?:age|key|device|number|t|time)>"));
 
 /// Where a run's screens are held: what it drew, and the reviewed record it
 /// is compared with.
@@ -161,8 +164,7 @@ pub(crate) fn screen(
     volatile: &[&str],
     ids: &BTreeMap<String, String>,
 ) -> String {
-    let bars = frames(elements, &BARS);
-    let moving = frames(elements, volatile);
+    let bars = bar_frames(elements);
     lines(elements, ids, |element| {
         let name = identifier(element);
         if BARS.contains(&name) {
@@ -172,9 +174,7 @@ pub(crate) fn screen(
                 state(element)
             ));
         }
-        // What VoiceOver reads of an element stands as a nameless one on it,
-        // with the same words.
-        if name.is_empty() && (within(element, &bars) || within(element, &moving)) {
+        if name.is_empty() && within(element, &bars) {
             return None;
         }
         if name.ends_with(VOLATILE) || volatile.contains(&name) || OWN_IDENTITY.contains(&name) {
@@ -189,7 +189,7 @@ pub(crate) fn screen(
 /// The chat's bars alone, whole: their words, what VoiceOver reads of them
 /// and where they stand.
 pub(crate) fn bars(elements: &[Value], ids: &BTreeMap<String, String>) -> String {
-    let bars = frames(elements, &BARS);
+    let bars = bar_frames(elements);
     lines(elements, ids, |element| {
         let name = identifier(element);
         (BARS.contains(&name) || (name.is_empty() && within(element, &bars)))
@@ -258,23 +258,23 @@ fn frame(element: &Value) -> [f64; 4] {
     ["x", "y", "width", "height"].map(|side| element["frame"][side].as_f64().unwrap_or_default())
 }
 
-fn frames(elements: &[Value], names: &[&str]) -> Vec<[f64; 4]> {
+fn bar_frames(elements: &[Value]) -> Vec<[f64; 4]> {
     elements
         .iter()
-        .filter(|element| names.contains(&identifier(element)))
+        .filter(|element| BARS.contains(&identifier(element)))
         .map(frame)
         .collect()
 }
 
-/// Whether an element stands inside one of `frames`, to the rounding of a
+/// Whether an element stands inside one of `bars`, to the rounding of a
 /// point.
-fn within(element: &Value, frames: &[[f64; 4]]) -> bool {
+fn within(element: &Value, bars: &[[f64; 4]]) -> bool {
     let [x, y, width, height] = frame(element);
-    frames.iter().any(|outer| {
-        x >= outer[0] - 1.0
-            && y >= outer[1] - 1.0
-            && x + width <= outer[0] + outer[2] + 1.0
-            && y + height <= outer[1] + outer[3] + 1.0
+    bars.iter().any(|bar| {
+        x >= bar[0] - 1.0
+            && y >= bar[1] - 1.0
+            && x + width <= bar[0] + bar[2] + 1.0
+            && y + height <= bar[1] + bar[3] + 1.0
     })
 }
 
@@ -295,6 +295,7 @@ fn normalize(text: &str) -> String {
     let text = AGE.replace_all(text, "<age>");
     let text = KEY.replace_all(&text, "<key>");
     let text = DEVICE.replace_all(&text, "<device>");
+    let text = NUMBER.replace_all(&text, "${1}<number>");
     let text = DURATION.replace_all(&text, "<t>");
     let text = RESETS.replace_all(&text, "resets <time>");
     mask_scratch(&text)
@@ -475,7 +476,6 @@ mod tests {
                 [16.0, 500.0, 358.0, 44.0],
                 Some("Identity, amux-iphone-1 · af8c…5013"),
             ),
-            element("", [16.0, 500.0, 358.0, 44.0], Some("af8c…5013")),
             button,
             element(
                 "home.row.11111111-2222-3333-4444-555555555555",
@@ -506,7 +506,7 @@ mod tests {
     }
 
     #[test]
-    fn keys_and_the_leased_device_name_are_masked() {
+    fn keys_numbers_and_the_leased_device_name_are_masked() {
         let whole = ["d326", "50ce", "ef5c", "7836"].repeat(4).join(" ");
         assert_eq!(
             normalize(&format!("Fingerprint | {whole}")),
@@ -517,6 +517,8 @@ mod tests {
             "Identity, <device> · <key>"
         );
         assert_eq!(normalize("Name, amux-small-2"), "Name, <device>");
+        assert_eq!(normalize("Number | 970044"), "Number | <number>");
+        assert_eq!(normalize("Number | 9 7 0 0 4 4"), "Number | <number>");
         assert_eq!(
             normalize("/tmp/amux-phone-journey/net"),
             "/tmp/amux-phone-journey/net"

@@ -24,9 +24,12 @@ chat.more | <bar> |
 chat.header | <bar> | live
 chat.title | <bar> | soaker
  | Start the long job. |  | 228,124,158,41
+ | Stopped after <t> |  | 16,177,370,44
  | Starting the long job. |  | 16,236,370,21
  | Run the soak. |  | 258,269,128,41
+ | Worked for <t> |  | 16,322,370,44
  | Running the soak.The soak finished. |  | 16,381,370,21
  | Then check the logs. |  | 207,414,179,41
+ | Worked for <t> |  | 16,467,370,44
  | Noted, checking the logs next. |  | 16,526,370,21
 BackButton | Agents |  | 16,62,44,44

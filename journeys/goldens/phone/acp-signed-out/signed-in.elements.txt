@@ -14,5 +14,6 @@ chat.more | <bar> |
 chat.header | <bar> | live
 chat.title | <bar> | signer
  | Are you there? |  | 252,124,134,41
+ | Worked for <t> |  | 16,177,370,44
  | Signed in and ready. |  | 16,236,370,21
 BackButton | Agents |  | 16,62,44,44

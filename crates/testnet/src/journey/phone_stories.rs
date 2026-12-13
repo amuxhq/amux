@@ -632,7 +632,7 @@ fn reach_host<D: Driver>(journey: &mut D) -> Proved {
     // Pair asks the desk, and the phone shows the number to compare. Saying
     // yes here waits for the person at the desk, whose own yes pairs them.
     compare_with(journey, "desk")?;
-    journey.screen("pair-compare", &["pair.number"])?;
+    journey.screen("pair-compare", &[])?;
     agree_with(journey, "desk")?;
     let row = format!("hosts.row.{desk}");
     let drawn = journey.wait_for(&[&row])?;

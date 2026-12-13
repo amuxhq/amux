@@ -32,6 +32,9 @@ struct HostsSidebar: View {
         // Looked at only in a window somebody is using: one left on this
         // page behind others would clear the dot for nobody.
         .onChange(of: lookedAt, initial: true) { _, profile in actions.lookAtDevices(profile != nil) }
+        // What adding a machine offers leaves out the machines paired and
+        // names the others to pair it with, so a pairing changes both.
+        .onChange(of: content.hosts.map(\.hostId)) { if lookedAt != nil { actions.lookAtDevices(true) } }
     }
 
     /// The profile whose list is in front of somebody.

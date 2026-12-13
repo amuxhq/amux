@@ -16,9 +16,37 @@ final class ProseTests: XCTestCase {
             "a list's two items stand on two lines")
     }
 
+    /// A code block offers Copy whether or not it names its language, above
+    /// the code that scrolls under it.
+    func testACodeBlockOffersCopyWhereATapFindsIt() throws {
+        for language in ["rust", ""] {
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 400))
+            let long = String(repeating: "cargo test --workspace ", count: 6)
+            let row = row(
+                Markdown(source: long, blocks: [.code(language: language, code: long, closed: true)]))
+            window.rootViewController = UIHostingController(rootView: NativeRowPreview(row: row))
+            window.isHidden = false
+            window.layoutIfNeeded()
+            let copy = try XCTUnwrap(
+                Self.views(under: window).compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "Copy Code" })
+            let middle = copy.convert(CGPoint(x: copy.bounds.midX, y: copy.bounds.midY), to: window)
+            XCTAssertTrue(window.hitTest(middle, with: nil) === copy, "a tap on Copy reaches the code under it")
+            window.isHidden = true
+        }
+    }
+
+    private static func views(under root: UIView) -> [UIView] { [root] + root.subviews.flatMap(views) }
+
     /// How tall the native prose cell stands in its first layout, before any task runs.
     private func firstHeight(of markdown: Markdown) -> CGFloat {
-        let row = Row(
+        let host = UIHostingController(rootView: NativeRowPreview(row: row(markdown)))
+        host.view.frame = CGRect(x: 0, y: 0, width: 320, height: 0)
+        host.view.layoutIfNeeded()
+        return host.sizeThatFits(in: CGSize(width: 320, height: CGFloat.greatestFiniteMagnitude)).height
+    }
+
+    private func row(_ markdown: Markdown) -> Row {
+        Row(
             id: "r1",
             order: 1,
             atMs: 0,
@@ -30,9 +58,5 @@ final class ProseTests: XCTestCase {
             opens: nil,
             group: nil,
             closing: nil)
-        let host = UIHostingController(rootView: NativeRowPreview(row: row))
-        host.view.frame = CGRect(x: 0, y: 0, width: 320, height: 0)
-        host.view.layoutIfNeeded()
-        return host.sizeThatFits(in: CGSize(width: 320, height: CGFloat.greatestFiniteMagnitude)).height
     }
 }

@@ -721,6 +721,14 @@ mod tests {
     /// A free account's hosts reach the relay, and nothing one sends the
     /// other through it arrives: the sender is told the plan carries no
     /// connections between them.
+    // quarantine:
+    //   since: 2026-12-13
+    //   main: 43ba053c3
+    //   platforms: linux
+    //   rate: 3 landings of about 130 since 2026-12-01
+    //   repro: just flaky --load --ignored //crates/node:unit edge::relay_server::tests::the_relay_forwards_nothing_between_hosts_of_a_free_account 50
+    //   symptom: the sender is told NoRoute, not PaymentRequired
+    #[ignore = "quarantine: the sender is told NoRoute, not PaymentRequired"]
     #[tokio::test(flavor = "multi_thread")]
     async fn the_relay_forwards_nothing_between_hosts_of_a_free_account() {
         let relay = relay().await;

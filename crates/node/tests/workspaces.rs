@@ -378,6 +378,14 @@ async fn a_dirty_worktree_stays_nobodys_without_consent_and_goes_with_it() {
     daemon.shutdown().await.unwrap();
 }
 
+// quarantine:
+//   since: 2026-12-13
+//   main: 43ba053c3
+//   platforms: macos
+//   rate: 1 premerge of 2 on 2026-12-13
+//   repro: just flaky --load --ignored //crates/node:integration workspaces::a_new_wt_tree_runs_its_agent_in_its_environment_and_its_hooks_with_its_agents 50
+//   symptom: the tree's started hook runs once, not twice, within 30 s
+#[ignore = "quarantine: the tree's started hook runs once, not twice, within 30 s"]
 // wt and its backend are Unix-only.
 #[cfg(not(windows))] // out of scope on Windows: wt
 #[tokio::test(flavor = "multi_thread")]

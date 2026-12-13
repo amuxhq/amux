@@ -1,7 +1,6 @@
 //! Pairing, hosts and sign-in: the selected profile's calls on its own
-//! socket, a sign-in on the front door, and the two hidden commands SSH
-//! runs on the far host of an SSH pairing (`amux internal ssh-pair`) and of
-//! every SSH link after it (`amux internal ssh-link`).
+//! socket, a sign-in on the front door, and the hidden command SSH runs on
+//! the far host of an SSH link (`amux internal ssh-link`).
 
 use std::io::{IsTerminal as _, Write as _};
 use std::net::SocketAddr;
@@ -10,12 +9,14 @@ use std::path::Path;
 use anyhow::{Context as _, Result, anyhow, bail};
 use client::{Admin, EventStream, Installation, RpcError};
 use futures_util::StreamExt as _;
-use ui_view::{DeviceLine, DevicePlace, Others, PairEnd, pairing_digits};
+use ui_view::{
+    AddEnd, AddStepState, Adding, DeviceLine, DevicePlace, Others, PairEnd, pairing_digits,
+};
 use uuid::Uuid;
 use wire::answer_ask_request::Answer;
 use wire::ask_to_pair_request::Of;
 use wire::invite_response::News;
-use wire::{HostEntry, PairingIdentity, TrustSshPeerRequest};
+use wire::{HostEntry, PairingIdentity};
 
 /// Where Pro is bought, for a host only the relay reaches.
 fn upgrade_url() -> String {
@@ -25,14 +26,15 @@ fn upgrade_url() -> String {
 /// What `amux pair <target>` names.
 #[derive(Debug, PartialEq)]
 pub enum Target {
-    /// A host nobody paired that this machine knows of, by name or id:
-    /// found nearby, or announced by the relay or a paired host.
+    /// A device this one is not paired with, by name or id: one it knows of,
+    /// found nearby or announced by the relay or a paired device, or else a
+    /// machine its person reaches over SSH.
     Found(String),
     /// A host's direct address.
     Addr(SocketAddr),
     /// The link behind another host's QR code.
     Link(String),
-    /// An ssh destination: pairing runs `amux internal ssh-pair` there.
+    /// An ssh destination, added over SSH.
     Ssh(String),
 }
 
@@ -88,6 +90,50 @@ impl Typed {
             answer.trim().to_ascii_lowercase().as_str(),
             "y" | "yes"
         ))
+    }
+
+    /// Reads the next line after `prompt`; none once there is nothing more
+    /// to read.
+    async fn line(&mut self, prompt: &str) -> Result<Option<String>> {
+        print!("{prompt} ");
+        std::io::stdout().flush()?;
+        Ok(self.0.recv().await.map(|line| line.trim().to_owned()))
+    }
+
+    /// Reads a password, which the terminal does not show.
+    async fn secret(&mut self, prompt: &str) -> Result<Option<String>> {
+        let hidden = Hidden::start();
+        let typed = tokio::select! {
+            typed = self.line(prompt) => typed,
+            // Left to itself Ctrl+C would leave the terminal showing nothing
+            // of what is typed in it next.
+            _ = tokio::signal::ctrl_c() => Ok(None),
+        };
+        drop(hidden);
+        println!();
+        typed
+    }
+}
+
+/// The terminal not showing what is typed, until dropped.
+struct Hidden;
+
+impl Hidden {
+    fn start() -> Option<Hidden> {
+        (std::io::stdin().is_terminal() && Hidden::echo("-echo")).then(|| Hidden)
+    }
+
+    fn echo(to: &str) -> bool {
+        std::process::Command::new("stty")
+            .arg(to)
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+}
+
+impl Drop for Hidden {
+    fn drop(&mut self) {
+        Hidden::echo("echo");
     }
 }
 
@@ -346,8 +392,8 @@ fn terminal_qr(payload: &str) -> Result<String> {
 }
 
 /// Pairs with a host this machine knows of, at an address, or by the link
-/// of the code it shows, its person and this one's both saying yes; or with
-/// a host over SSH.
+/// of the code it shows, its person and this one's both saying yes; or adds
+/// a machine over SSH.
 pub async fn pair(
     door: &Installation,
     selected: &wire::Profile,
@@ -356,12 +402,21 @@ pub async fn pair(
     alone: bool,
 ) -> Result<()> {
     let (of, mut name) = match target {
-        Target::Ssh(target) => return pair_over_ssh(client.admin(), target).await,
+        Target::Ssh(target) => return add_over_ssh(selected, client, &target, alone).await,
         Target::Addr(addr) => (Of::Addr(addr.to_string()), addr.to_string()),
         Target::Link(link) => (Of::Link(link), "the device".to_owned()),
         Target::Found(name) => {
             let (hosts, _) = crate::verbs::inventory(client).await?;
-            let host = named(&hosts, &name)?;
+            let host = match named(&hosts, &name) {
+                Ok(host) => host,
+                // One SSH reaches has no amux, or not one found from here.
+                Err(unknown) => {
+                    let Some(machine) = ssh_machine(&client.admin(), &name).await? else {
+                        return Err(unknown);
+                    };
+                    return add_over_ssh(selected, client, &machine.target, alone).await;
+                }
+            };
             (Of::HostId(host.host_id().to_vec()), host.name().to_owned())
         }
     };
@@ -490,63 +545,152 @@ fn ask(prompt: &str) -> Result<String> {
     Ok(answer.trim().to_owned())
 }
 
-/// This profile's identity as its daemon holds it, for the far end of an
-/// SSH pairing.
-async fn own_identity(admin: &Admin) -> Result<PairingIdentity> {
-    let own = admin.get_device_identity().await.map_err(crate::refused)?;
-    Ok(PairingIdentity {
+/// What a device that is being paired with is shown of this one.
+pub fn identity(own: wire::DeviceIdentity) -> PairingIdentity {
+    PairingIdentity {
         host_id: own.host_id,
         pubkey: own.pubkey,
         name: own.name,
         platform: wire::Platform::here() as i32,
-    })
+    }
 }
 
-/// Trusts `peer`, whose identity SSH carried; `target` is where this host
-/// reaches it, when this host ran the SSH.
-async fn trust_ssh_peer(
-    admin: &Admin,
-    peer: PairingIdentity,
-    target: Option<String>,
+/// The machine SSH reaches by `name`, if its person has set one up.
+async fn ssh_machine(admin: &Admin, name: &str) -> Result<Option<wire::SshMachine>> {
+    let listed = admin.list_ssh_machines().await.map_err(crate::refused)?;
+    Ok(listed.machines.into_iter().find(|machine| {
+        machine.name.eq_ignore_ascii_case(name) || machine.target.eq_ignore_ascii_case(name)
+    }))
+}
+
+/// Adds the machine at an SSH destination: installs amux there when it is
+/// missing, pairs, and signs it in as this profile is. A person is asked
+/// first; a script's asking was the command itself.
+async fn add_over_ssh(
+    selected: &wire::Profile,
+    client: &client::Client,
+    target: &str,
+    alone: bool,
 ) -> Result<()> {
-    admin
-        .trust_ssh_peer(TrustSshPeerRequest {
-            peer: Some(peer),
-            ssh_target: target.map(|target| wire::SshTarget { target }),
-        })
+    let admin = client.admin();
+    let listed = admin.list_ssh_machines().await.map_err(crate::refused)?;
+    let (typed_user, host) = match target.rsplit_once('@') {
+        Some((user, host)) => (Some(user), host),
+        None => (None, target),
+    };
+    let machine = listed
+        .machines
+        .iter()
+        .find(|machine| machine.target == host);
+    if machine.is_some_and(|machine| machine.platform() == wire::Platform::Windows) {
+        bail!("{host} runs Windows: install amux there, then run `amux pair` on both");
+    }
+    // An address is no name; the machine's own does until it is given one.
+    let mut name = match machine {
+        Some(machine) => machine.name.clone(),
+        None if host.parse::<std::net::IpAddr>().is_ok() => String::new(),
+        None => wire::HostName::parse(host.split('.').next().unwrap_or(host))
+            .map(wire::HostName::into_string)
+            .unwrap_or_default(),
+    };
+    let user = typed_user
+        .map(str::to_owned)
+        .or_else(|| machine.map(|machine| machine.user.clone()))
+        .unwrap_or_default();
+    let account = matches!(
+        selected
+            .cloud
+            .as_ref()
+            .and_then(|cloud| cloud.standing.as_ref()),
+        Some(wire::cloud_standing::Standing::SignedIn(_))
+    )
+    .then(|| selected.email.clone());
+    let mut typed = Typed::new();
+    if std::io::stdin().is_terminal() {
+        let as_user = match user.as_str() {
+            "" => String::new(),
+            user => format!(" as {user}"),
+        };
+        let signs_in = match &account {
+            Some(account) => format!("pairs, and signs in as {account}"),
+            None => "and pairs".to_owned(),
+        };
+        println!("Add {host} over SSH{as_user}? This installs amux if it isn’t there, {signs_in}.");
+        let asked = match name.as_str() {
+            "" => "Name [its own]".to_owned(),
+            name => format!("Name [{name}]"),
+        };
+        match typed.line(&asked).await? {
+            Some(chosen) if !chosen.is_empty() => name = chosen,
+            _ => {}
+        }
+        let go = typed.line("Go ahead? [Y/n]").await?;
+        if !go.is_some_and(|go| matches!(go.to_ascii_lowercase().as_str(), "" | "y" | "yes")) {
+            println!("Not added.");
+            return Ok(());
+        }
+    }
+    let machine = wire::AddMachine {
+        target: target.to_owned(),
+        name: name.clone(),
+        introduce: !alone,
+        sign_in: account.is_some(),
+        start_at_boot: true,
+        agent_socket: std::env::var("SSH_AUTH_SOCK").ok(),
+    };
+    let (replies, replied) = tokio::sync::mpsc::unbounded_channel();
+    let mut news = admin
+        .add_over_ssh(machine, replied)
         .await
         .map_err(crate::refused)?;
-    Ok(())
-}
-
-async fn pair_over_ssh(admin: Admin, target: String) -> Result<()> {
-    let own = own_identity(&admin).await?;
-    let peer = node::exchange_over_ssh(&target, &own).await?;
-    trust_ssh_peer(&admin, peer.clone(), Some(target)).await?;
-    println!(
-        "✓ Paired with {} ({}) over SSH",
-        peer.name,
-        host(&peer.host_id)
-    );
-    Ok(())
-}
-
-/// `amux internal ssh-pair`, run by SSH on this host: the identity exchange's far
-/// end, over stdin and stdout. It trusts the near end before answering, so
-/// the near end trusts only a host that has trusted it.
-#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows far end
-pub async fn pair_recv(admin: Admin) -> Result<()> {
-    let own = own_identity(&admin).await?;
-    let mut stdio = node::ssh_stdio();
-    let peer = node::read_ssh_identity(&mut stdio).await?;
-    if peer.host_id == own.host_id || peer.pubkey == own.pubkey {
-        // The near end learns it reached itself only from the answer.
-        node::write_ssh_identity(&mut stdio, &own).await?;
-        bail!("SSH pairing peer is this device");
+    let shown = if name.is_empty() { host } else { &name };
+    let mut adding = Adding::new(shown.to_owned(), user, account);
+    let mut done = 0;
+    loop {
+        let said = news
+            .next()
+            .await
+            .context("the daemon stopped")?
+            .map_err(crate::refused)?;
+        adding.hear(said);
+        // Each step is said as it is done, so a slow one is seen to be the
+        // next.
+        let steps = adding.steps();
+        let finished = steps
+            .iter()
+            .take_while(|(state, _)| *state == AddStepState::Done)
+            .count();
+        for (_, words) in steps.iter().take(finished).skip(done) {
+            println!("✓ {words}");
+        }
+        done = done.max(finished);
+        if let Some(question) = &adding.question {
+            let reply = if question.secret {
+                typed.secret(&question.text).await?
+            } else {
+                typed.line(&question.text).await?
+            };
+            let reply = reply.ok_or_else(|| anyhow!("{shown} was not added"))?;
+            let _ = replies.send(reply);
+        }
+        match adding.end.take() {
+            None => {}
+            Some(AddEnd::Failed(why)) => bail!("{why}"),
+            Some(AddEnd::Added(added)) => {
+                if let Some(account) = adding.own_account() {
+                    println!("  It stays signed in as {account}.");
+                }
+                if !added.run_there.is_empty() {
+                    println!(
+                        "  To have amux start when {shown} does, run this there: {}",
+                        added.run_there
+                    );
+                }
+                say_others(Others::Pair, &added.others);
+                return Ok(());
+            }
+        }
     }
-    trust_ssh_peer(&admin, peer, None).await?;
-    node::write_ssh_identity(&mut stdio, &own).await?;
-    Ok(())
 }
 
 /// `amux internal ssh-link`, run by SSH on this host: stdin and stdout joined to the
@@ -571,7 +715,11 @@ pub async fn relay(profile: &wire::Profile) -> Result<()> {
 /// Every device this machine knows: the paired ones, those that could be
 /// paired, and those its person ignores.
 pub async fn hosts(client: &client::Client) -> Result<()> {
-    let own = own_identity(&client.admin()).await?;
+    let own = client
+        .admin()
+        .get_device_identity()
+        .await
+        .map_err(crate::refused)?;
     let (hosts, _) = crate::verbs::inventory(client).await?;
     print!("{}", device_table(&own.host_id, hosts, &jiff::Zoned::now()));
     Ok(())
@@ -701,7 +849,7 @@ pub async fn unpair(client: &client::Client, peer: &str, force: bool, alone: boo
         (None, _) => bail!("{peer} is not a paired device"),
         (Some(_), Some(_)) => bail!("more than one paired device is called {peer}; name it by id"),
     };
-    let own = own_identity(&admin).await?;
+    let own = admin.get_device_identity().await.map_err(crate::refused)?;
     let (hosts, _) = crate::verbs::inventory(client).await?;
     let fleet = fleet_of(hosts);
     let devices = ui_view::devices(&fleet, &own.host_id, &std::collections::HashSet::new());

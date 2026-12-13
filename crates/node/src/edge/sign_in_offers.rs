@@ -304,7 +304,7 @@ impl Edge {
 
     /// A one-time ticket from the account service that signs `peer` in to
     /// this profile's account.
-    async fn mint_ticket(&self, peer: HostId) -> Result<String, Status> {
+    pub(crate) async fn mint_ticket(&self, peer: HostId) -> Result<String, Status> {
         #[derive(serde::Deserialize)]
         struct Minted {
             ticket: String,
@@ -382,6 +382,16 @@ impl Edge {
         Ok(())
     }
 
+    /// Refuses an account for a profile that is signed in to one.
+    pub(crate) fn takes_an_account(&self) -> Result<(), Status> {
+        if self.account.wants_cloud() {
+            return Err(Status::failed_precondition(
+                "this profile is signed in already; sign it out to take another account",
+            ));
+        }
+        Ok(())
+    }
+
     /// The person accepted `host`'s offer: the ticket the offerer minted for
     /// this host, and the account service to redeem it at. The offer stays
     /// listed until the profile is signed in, so a failure here or in the
@@ -391,11 +401,7 @@ impl Edge {
         &self,
         host: HostId,
     ) -> Result<(String, String), Status> {
-        if self.account.wants_cloud() {
-            return Err(Status::failed_precondition(
-                "this profile is signed in already; sign it out to take another account",
-            ));
-        }
+        self.takes_an_account()?;
         let offers = self.offers();
         let (ticket, cloud_url) = {
             let mut state = offers.state.lock().unwrap();

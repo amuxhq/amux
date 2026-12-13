@@ -92,7 +92,7 @@ public struct ListedStory: Decodable, Sendable {
 public enum Stories {
     /// Every story, in the list's order.
     public static let all: [Story] = [
-        launch, setup, fleet, hosts, usage, pairing, newAgent, chat, cards, turns, reviews, fileLists, tools,
+        launch, setup, fleet, hosts, adding, usage, pairing, newAgent, chat, cards, turns, reviews, fileLists, tools,
         wideTools, terminals, settings,
     ].flatMap { $0 }
 
@@ -455,16 +455,19 @@ public enum Stories {
     /// ACP, one of them signed out there, and one a person added to the
     /// host's config.
     static let agents = [
-        offered("claude", "Claude", hint: "Run claude and sign in with /login.", can: .claude),
-        offered("codex", "Codex", hint: "Run codex login.", can: .codex),
+        offered("claude", "Claude", hint: "Run claude and sign in with /login.", can: .claude,
+            from: "https://code.claude.com/docs/en/setup", command: "claude auth login"),
+        offered("codex", "Codex", hint: "Run codex login.", can: .codex,
+            from: "https://developers.openai.com/codex/cli", command: "codex login"),
         offered("antigravity", "Antigravity", hint: "Log in with your Google account", can: .acp),
         offered("opencode", "OpenCode", hint: "Run opencode auth login in the terminal", can: .acp),
-        offered("grok", "Grok", hint: "Sign in with Grok", signedIn: false, can: .acp),
+        offered("grok", "Grok", hint: "Sign in with Grok", signedIn: false, can: .acp, command: "grok login"),
         offered("local-llm", "Local Llama", hint: "", can: .acp),
     ]
 
     private static func offered(
-        _ id: String, _ name: String, hint: String, signedIn: Bool = true, can: Capabilities
+        _ id: String, _ name: String, hint: String, signedIn: Bool = true, can: Capabilities, from installUrl: String = "",
+        command: String = ""
     ) -> HostProvider {
         HostProvider(
             provider: id,
@@ -472,7 +475,9 @@ public enum Stories {
             signInHint: hint,
             version: "",
             signedIn: signedIn,
-            capabilities: can)
+            capabilities: can,
+            installUrl: installUrl,
+            signInCommand: command)
     }
 
     private static let thisMac = host(1, machine, place: .thisDevice)
@@ -510,18 +515,47 @@ public enum Stories {
     /// The first device ready to pair, as it names itself while pairing.
     private static let studio = PairingDevice(hostId: ready[0].hostId, name: ready[0].name, platform: .macos)
 
-    private static func adding(_ code: ShownCode?) -> some View {
+    private static func addingDevice(_ code: ShownCode?) -> some View {
         MainStory(
             MainContent(
-                profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: ready, code: code),
+                profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: ready, code: code,
+                ssh: reached),
             place: Place(surface: .hosts))
     }
 
-    private static func asking(_ phase: PairingPhase) -> some View {
+    private static func machine(_ name: String, _ platform: Platform?, onTailnet: Bool = true) -> SshMachine {
+        SshMachine(target: name, name: name, user: "ada", platform: platform, onTailnet: onTailnet)
+    }
+
+    /// The machines SSH reaches: on the tailnet, in the SSH config, and one
+    /// that amux has to be installed on by hand.
+    private static let reached = SshContent(
+        machines: [machine("nova", .linux), machine("nova-test", nil, onTailnet: false), machine("winbox", .windows)],
+        others: ["Ada’s iPhone"])
+
+    /// nova being added, as far as `steps` says.
+    private static func addingNova(
+        _ steps: [(AddStepState, String)], asks question: SshQuestion? = nil, failed: String? = nil
+    ) -> some View {
+        var ssh = reached
+        ssh.adding = MachineAdding(
+            machine: AddMachine(
+                target: "nova", user: "ada", name: "nova", introduce: true, account: "ada@example.com",
+                startAtBoot: true),
+            progress: AddProgress(
+                steps: steps.map { AddStep(state: $0.0, words: $0.1) }, question: question, added: nil,
+                failed: failed))
+        return MainStory(
+            MainContent(
+                profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: ready, ssh: ssh),
+            place: Place(surface: .hosts))
+    }
+
+    private static func asking(_ phase: PairingPhase, ssh: SshContent = SshContent()) -> some View {
         MainStory(
             MainContent(
                 profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: ready,
-                started: StartedPairing(device: studio.hostId, phase: phase)),
+                started: StartedPairing(device: studio.hostId, phase: phase), ssh: ssh),
             place: Place(surface: .hosts, host: studio.hostId))
     }
 
@@ -573,6 +607,60 @@ public enum Stories {
         },
     ]
 
+    // MARK: - Adding a machine over SSH
+
+    private static let adding = [
+        Story("add.machine") {
+            AddMachineSheet(reached.machines[0], account: "ada@example.com", others: reached.others)
+                .background(Color(nsColor: .windowBackgroundColor))
+        },
+        Story("add.question") {
+            addingNova(
+                [
+                    (.now, "Connecting over SSH"), (.next, "Installing amux"), (.next, "Starting amux"),
+                    (.next, "Pairing"), (.next, "Signing in"),
+                ], asks: SshQuestion(text: "ada@nova's password:", secret: true))
+        },
+        Story("add.steps") {
+            addingNova([
+                (.done, "Connected over SSH as ada"), (.done, "Installed amux 0.11.0"), (.done, "amux is running"),
+                (.now, "Pairing"), (.next, "Signing in"),
+            ])
+        },
+        Story("add.failed") {
+            addingNova(
+                [
+                    (.done, "Connected over SSH as ada"), (.failed, "Installing amux"), (.next, "Starting amux"),
+                    (.next, "Pairing"), (.next, "Signing in"),
+                ], failed: "Installing amux didn’t work: no space left on device.")
+        },
+        // Added, with Codex still to sign in to and one command to run.
+        Story("add.done") {
+            var ssh = reached
+            ssh.added = AddedMachine(
+                hostId: buildBox.hostId, name: buildBox.name, ownAccount: nil,
+                runThere: "sudo loginctl enable-linger ada", others: [])
+            return MainStory(
+                MainContent(
+                    profiles: [signedIn], fleet: busy, hosts: [buildBox] + paired.dropFirst(), thisMac: thisMac,
+                    ssh: ssh),
+                place: Place(surface: .hosts, host: buildBox.hostId))
+        },
+        // Neither of the tools most people start with is there.
+        Story("add.no-tools") {
+            var box = buildBox
+            box.providers = agents.prefix(2).map { agent in
+                var agent = agent
+                (agent.installed, agent.signedIn) = (false, nil)
+                return agent
+            }
+            return MainStory(
+                MainContent(
+                    profiles: [signedIn], fleet: busy, hosts: [box] + paired.dropFirst(), thisMac: thisMac),
+                place: Place(surface: .hosts, host: box.hostId))
+        },
+    ]
+
     // MARK: - Pairing
 
     private static let both = PairOthers(names: ["Ada’s iPhone", "winvm"], on: true)
@@ -582,6 +670,9 @@ public enum Stories {
         Story("pair.compare") { asking(.comparing(studio, digits: "482 913", others: both)) },
         Story("pair.waiting") { asking(.waiting(studio, digits: "482 913")) },
         Story("pair.nobody") { asking(.ended(.unanswered)) },
+        Story("pair.nobody-over-ssh") {
+            asking(.ended(.unanswered), ssh: SshContent(machines: [machine(studio.name, .macos)]))
+        },
         Story("pair.asked") {
             MainStory(
                 MainContent(
@@ -604,9 +695,9 @@ public enum Stories {
                     ready: ready, asks: [ask(phone, profile: work.id, answered: true)]),
                 place: Place(surface: .hosts))
         },
-        Story("pair.add") { adding(.open(link: pairingLink, others: PairOthers(names: ["winvm"], on: true))) },
-        Story("pair.add-closed") { adding(nil) },
-        Story("pair.add-no-code") { adding(.failed) },
+        Story("pair.add") { addingDevice(.open(link: pairingLink, others: PairOthers(names: ["winvm"], on: true))) },
+        Story("pair.add-closed") { addingDevice(nil) },
+        Story("pair.add-no-code") { addingDevice(.failed) },
     ]
 
     // MARK: - Usage

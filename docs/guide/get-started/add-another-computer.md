@@ -9,7 +9,8 @@ Pair two devices and each one sees the other's agents, opens their chats,
 and starts new agents there. A desktop and a laptop, a home machine and a
 server: once they're paired, you work with the agents on both from either.
 
-First [install amux](install.md) on the new device. Then pair the two.
+[Install amux](install.md) on the new device, then pair the two. For a server
+or another machine you reach with SSH, amux [does both](#over-ssh) from here.
 Pairing is a one-time step, and a paired device can run agents on the
 other as you, so pair only devices you control.
 
@@ -70,17 +71,42 @@ and devices you've paired, never from a public address.
 
 ## Over SSH
 
-If you can SSH into the other machine, you can pair through that login, with
-nothing to compare:
+If you can SSH into a machine, amux can do the rest: install itself there,
+pair, sign the machine in to your account, and start again whenever it
+restarts. Nobody has to be at the other end.
 
-```sh
-amux pair you@server.example.com
+In the Mac app, open **Devices** and click **+**. **Add over SSH** lists the
+machines in your SSH config and on your Tailscale network; click **Add…**
+beside one, or type `user@host`. In the terminal app they're at the foot of
+the devices window (**h**). Nothing is contacted until you press **Add**.
+
+From the command line:
+
+```text
+$ amux pair you@server.example.com
+Add server.example.com over SSH as you? This installs amux if it isn’t there, pairs, and signs in as you@example.com.
+Name [server]
+Go ahead? [Y/n]
+✓ Connected over SSH as you
+✓ Installed amux 0.11.0
+✓ amux is running
+✓ Paired
+✓ Signed in as you@example.com
 ```
 
-amux must already be installed there, and SSH must log in without asking for
-a password, for example with a key in your SSH agent. The two devices then
-connect through SSH from then on. This is a good fit for a server you already
-SSH into; see [Running amux on a server](../use/server.md).
+- If SSH asks for a password or a passphrase, or whether it trusts the
+  machine, you see its question and answer it there. amux passes your answer
+  to SSH and keeps it nowhere.
+- A machine that already has amux keeps its name, its settings and the account
+  it's signed in to.
+- amux finds the tools your login shell finds there. The machine's page in
+  the Mac app says whether Claude and Codex are installed and signed in, with
+  the command to run if one isn't.
+- If a step doesn't work, the list stops with the reason. Try again: the steps
+  already done are safe to repeat.
+
+The machine must run macOS or Linux. amux can't be reached over SSH on a
+Windows machine: install amux there, then press **Pair**.
 
 From Windows, amux uses the `ssh` that comes with Windows. A key with a
 passphrase works only once it's in the SSH agent, and Windows ships that
@@ -91,8 +117,8 @@ Get-Service ssh-agent | Set-Service -StartupType Automatic
 Start-Service ssh-agent
 ```
 
-Then, as yourself, `ssh-add` your key. The machine you pair with must run
-macOS or Linux: amux can't be reached over SSH on a Windows machine.
+Then, as yourself, `ssh-add` your key. From Windows, amux can't pass on SSH's
+questions, so `ssh you@server` has to log in without asking anything first.
 
 ## Through amux's relay
 
@@ -112,7 +138,9 @@ A device that one of your paired devices can see shows up as
 
 If your devices are on the same [Tailscale](https://tailscale.com) network,
 they can pair and connect directly, wherever they are, with no relay and no
-Pro. Tailscale doesn't carry the messages amux uses to find devices nearby,
+Pro. One you can SSH into is listed under [Add over SSH](#over-ssh).
+
+For the others, Tailscale doesn't carry the messages amux uses to find devices nearby,
 so pair by address, using the device's Tailscale address:
 
 1. On the device you want to reach, run `amux pair` and leave it running.

@@ -368,6 +368,31 @@ public final class Profile: @unchecked Sendable {
         }
     }
 
+    /// The machines SSH reaches from here that are not paired; none when they
+    /// could not be read.
+    public func sshMachines() async -> SshMachines? {
+        if case .sshMachines(let machines) = await ticketed({ $0.sshMachines() }) { machines } else { nil }
+    }
+
+    /// Adds a machine over SSH, and says where it stands until it is added
+    /// or has failed. Ending the stream early stops it after the step under
+    /// way.
+    public func addOverSsh(_ machine: AddMachine) -> AsyncStream<AddProgress> {
+        loop.follow(
+            in: \.additions, opening: nil,
+            otherwise: AddProgress(steps: [], question: nil, added: nil, failed: Bridge.stoppedReason)
+        ) { [self] in
+            call(nil) { $0.addOverSsh(machine: machine) }
+        } stop: { [self] ticket in
+            call(()) { $0.stopPairing(ticket: ticket) }
+        }
+    }
+
+    /// Answers what ssh asks of the machine being added.
+    public func answerSsh(_ reply: String) {
+        call(()) { $0.answerSsh(reply: reply) }
+    }
+
     public func offerSignIn(hostId: [UInt8]) async -> Result<Nothing, RuntimeFailure> {
         Bridge.expectUnit(await ticketed { $0.offerSignIn(hostId: hostId) })
     }
@@ -509,9 +534,11 @@ final class CoreLoop: @unchecked Sendable {
     private var source: DispatchSourceRead?
     private var waiting: [UInt64: CheckedContinuation<ActResult, Never>] = [:]
     private var signInCodeHandlers: [UInt64: @MainActor @Sendable (SignInCodeView) -> Void] = [:]
-    /// The asks this app made and the codes it shows, by ticket.
+    /// The asks this app made, the codes it shows and the machines it adds,
+    /// by ticket.
     fileprivate var pairings: [UInt64: AsyncStream<PairProgress>.Continuation] = [:]
     fileprivate var invites: [UInt64: AsyncStream<InviteProgress>.Continuation] = [:]
+    fileprivate var additions: [UInt64: AsyncStream<AddProgress>.Continuation] = [:]
 
     private let lock = NSLock()
     private var moves: [UInt64: @MainActor @Sendable (Moved) -> Void] = [:]
@@ -616,8 +643,10 @@ final class CoreLoop: @unchecked Sendable {
         signInCodeHandlers = [:]
         for continuation in pairings.values { continuation.finish() }
         for continuation in invites.values { continuation.finish() }
+        for continuation in additions.values { continuation.finish() }
         pairings = [:]
         invites = [:]
+        additions = [:]
         for continuation in unanswered.values {
             continuation.resume(returning: .err(Bridge.stoppedReason))
         }
@@ -677,6 +706,10 @@ final class CoreLoop: @unchecked Sendable {
         for moved in stepped.invites {
             invites[moved.ticket]?.yield(moved.progress)
             if case .paired = moved.progress { invites[moved.ticket]?.finish() }
+        }
+        for moved in stepped.adding {
+            additions[moved.ticket]?.yield(moved.progress)
+            if moved.progress.added != nil || moved.progress.failed != nil { additions[moved.ticket]?.finish() }
         }
         for answer in stepped.answers {
             signInCodeHandlers.removeValue(forKey: answer.ticket)

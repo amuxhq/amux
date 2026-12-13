@@ -5,12 +5,14 @@
 use tonic::{Request, Response, Status};
 use wire::profile_admin_service_server::{ProfileAdminService, ProfileAdminServiceServer};
 use wire::{
-    AnswerSignInOfferRequest, AnswerSignInOfferResponse, AskToPairRequest, AskToPairResponse,
-    DevicesSeenRequest, DevicesSeenResponse, ErrorCode, GetDeviceIdentityRequest,
-    GetDeviceIdentityResponse, InviteRequest, InviteResponse, ListPeersRequest, ListPeersResponse,
-    OfferSignInRequest, OfferSignInResponse, SetIgnoredRequest, SetIgnoredResponse, SignOutRequest,
-    SignOutResponse, SubscribeSignInOffersRequest, SubscribeSignInOffersResponse,
-    TrustSshPeerRequest, TrustSshPeerResponse, UnpairRequest, UnpairResponse,
+    AddOverSshRequest, AddOverSshResponse, AnswerSignInOfferRequest, AnswerSignInOfferResponse,
+    AskToPairRequest, AskToPairResponse, DevicesSeenRequest, DevicesSeenResponse, ErrorCode,
+    GetDeviceIdentityRequest, GetDeviceIdentityResponse, InviteRequest, InviteResponse,
+    ListPeersRequest, ListPeersResponse, ListSshMachinesRequest, ListSshMachinesResponse,
+    OfferSignInRequest, OfferSignInResponse, RedeemSignInRequest, RedeemSignInResponse,
+    SetIgnoredRequest, SetIgnoredResponse, SignOutRequest, SignOutResponse,
+    SubscribeSignInOffersRequest, SubscribeSignInOffersResponse, TrustSshPeerRequest,
+    TrustSshPeerResponse, UnpairRequest, UnpairResponse,
 };
 
 use crate::ProfileId;
@@ -48,6 +50,7 @@ fn host(bytes: &[u8]) -> Result<uuid::Uuid, Status> {
 
 #[tonic::async_trait]
 impl ProfileAdminService for ProfileAdmin {
+    type AddOverSshStream = tonic::codegen::BoxStream<AddOverSshResponse>;
     type AskToPairStream = tonic::codegen::BoxStream<AskToPairResponse>;
     type InviteStream = tonic::codegen::BoxStream<InviteResponse>;
     type SubscribeSignInOffersStream = tonic::codegen::BoxStream<SubscribeSignInOffersResponse>;
@@ -142,8 +145,54 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         request: Request<TrustSshPeerRequest>,
     ) -> Result<Response<TrustSshPeerResponse>, Status> {
-        self.edge()?.trust_ssh_peer(request.into_inner()).await?;
+        let request = request.into_inner();
+        let peer = request
+            .peer
+            .ok_or_else(|| failed(ErrorCode::InvalidArgument, "name the peer"))?;
+        let over = daemon_core::pairing::OverSsh {
+            addrs: request.addrs,
+            ..Default::default()
+        };
+        self.edge()?.pair_over_ssh(peer, over).await?;
         Ok(Response::new(TrustSshPeerResponse {}))
+    }
+
+    async fn list_ssh_machines(
+        &self,
+        _request: Request<ListSshMachinesRequest>,
+    ) -> Result<Response<ListSshMachinesResponse>, Status> {
+        Ok(Response::new(self.edge()?.ssh_machines().await?))
+    }
+
+    async fn add_over_ssh(
+        &self,
+        request: Request<tonic::Streaming<AddOverSshRequest>>,
+    ) -> Result<Response<Self::AddOverSshStream>, Status> {
+        let news = crate::add_over_ssh::add(self.edge()?, request.into_inner()).await?;
+        Ok(Response::new(Box::pin(news)))
+    }
+
+    async fn redeem_sign_in(
+        &self,
+        request: Request<RedeemSignInRequest>,
+    ) -> Result<Response<RedeemSignInResponse>, Status> {
+        let with = request
+            .into_inner()
+            .with
+            .ok_or_else(|| failed(ErrorCode::InvalidArgument, "name the ticket"))?;
+        let edge = self.edge()?;
+        edge.takes_an_account()?;
+        let state = crate::edge::sign_in_offers::redeem_and_bind(
+            &self.registry,
+            self.profile,
+            &edge,
+            with.ticket,
+            with.cloud_url,
+        )
+        .await?;
+        Ok(Response::new(RedeemSignInResponse {
+            profile: Some(info(state)),
+        }))
     }
 
     async fn list_peers(

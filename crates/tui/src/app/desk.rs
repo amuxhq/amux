@@ -9,9 +9,11 @@ use client::Installation;
 use futures_util::StreamExt as _;
 use tokio::task::AbortHandle;
 use ui_view::{PairEnd, SetupStep};
+use wire::add_over_ssh_response::News;
 use wire::answer_onboarding_request::Answer;
 
 use super::{App, AppEvent, Tone, now_ms};
+use crate::add_machine::{AddAct, SshMachines};
 use crate::onboarding::{Onboarding, SetupEffect};
 use crate::pair::{Offer, PairAct, PairNews, with_others};
 use crate::settings_screen::{SettingsEffect, SettingsScreen};
@@ -47,6 +49,13 @@ pub enum DeskEvent {
         held: u64,
         news: PairNews,
     },
+    /// The machines SSH reaches.
+    SshMachines(Box<crate::add_machine::SshMachines>),
+    /// The machine being added over SSH moved on.
+    Adding {
+        held: u64,
+        news: News,
+    },
     /// A yes to the ask `token` names ended: paired, or why not.
     Answered {
         token: Vec<u8>,
@@ -80,9 +89,12 @@ pub struct Desk {
     pub(super) page: Option<SettingsScreen>,
     sign_in: Option<AbortHandle>,
     asks: Vec<wire::WaitingAsk>,
-    /// The ask this client made or the code it shows. Letting go of it
-    /// withdraws the one and puts the other away.
+    /// The ask this client made, the code it shows or the machine it adds.
+    /// Letting go of it withdraws the ask, puts the code away, or stops
+    /// after the step under way.
     pairing: Option<AbortHandle>,
+    /// Where what ssh asks while a machine is added is answered.
+    replies: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     /// Counts the pairings held, to tell the one now from those before.
     held: u64,
     /// Who else the device of the pairing held is paired with.
@@ -102,6 +114,7 @@ impl Desk {
             sign_in: None,
             asks: Vec::new(),
             pairing: None,
+            replies: None,
             held: 0,
             will: None,
         }
@@ -283,6 +296,12 @@ impl App {
                         _ => {}
                     }
                     self.home.pair_news(news);
+                }
+            }
+            DeskEvent::SshMachines(ssh) => self.home.ssh = *ssh,
+            DeskEvent::Adding { held, news } => {
+                if held == desk.held && desk.pairing.is_some() {
+                    self.home.add_news(news);
                 }
             }
             DeskEvent::Answered {
@@ -691,6 +710,80 @@ impl App {
             PairAct::Stop | PairAct::Answer { .. } => return,
         };
         desk.pairing = Some(task.abort_handle());
+    }
+
+    /// Reads the machines SSH reaches, adds one, answers what ssh asks, or
+    /// lets go of the one being added.
+    pub(super) fn add_act(&mut self, act: AddAct) {
+        let send = self.desk_send();
+        let admin = self.client.admin();
+        let Some(desk) = &mut self.desk else {
+            return;
+        };
+        match act {
+            AddAct::Look => {
+                let profile = &desk.config.profile;
+                let signed_in = matches!(
+                    profile
+                        .cloud
+                        .as_ref()
+                        .and_then(|cloud| cloud.standing.as_ref()),
+                    Some(wire::cloud_standing::Standing::SignedIn(_))
+                );
+                let account = signed_in.then(|| profile.email.clone());
+                tokio::spawn(async move {
+                    // The list is a convenience: without it a machine can
+                    // still be named.
+                    if let Ok(listed) = admin.list_ssh_machines().await {
+                        send(DeskEvent::SshMachines(Box::new(SshMachines {
+                            machines: listed.machines,
+                            others: listed.others,
+                            account,
+                        })));
+                    }
+                });
+            }
+            AddAct::Reply(reply) => {
+                if let Some(replies) = &desk.replies {
+                    let _ = replies.send(reply);
+                }
+            }
+            AddAct::Stop => {
+                desk.replies = None;
+                if let Some(held) = desk.pairing.take() {
+                    held.abort();
+                }
+            }
+            AddAct::Start(machine) => {
+                if let Some(held) = desk.pairing.take() {
+                    held.abort();
+                }
+                desk.held += 1;
+                let held = desk.held;
+                let (replies, replied) = tokio::sync::mpsc::unbounded_channel();
+                desk.replies = Some(replies);
+                let task = tokio::spawn(async move {
+                    let adding = |news| send(DeskEvent::Adding { held, news });
+                    let failed = |error: client::RpcError| {
+                        adding(News::Failed(wire::AddFailed {
+                            message: error.to_string(),
+                            ..Default::default()
+                        }));
+                    };
+                    let mut news = match admin.add_over_ssh(*machine, replied).await {
+                        Ok(news) => news,
+                        Err(error) => return failed(error),
+                    };
+                    while let Some(said) = news.next().await {
+                        match said {
+                            Ok(news) => adding(news),
+                            Err(error) => return failed(error),
+                        }
+                    }
+                });
+                desk.pairing = Some(task.abort_handle());
+            }
+        }
     }
 
     pub(super) fn draw_desk(

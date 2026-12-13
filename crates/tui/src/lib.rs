@@ -7,6 +7,7 @@
 //! owns panes, the anchor, the expansion set, drafts and focus, and
 //! nothing it holds outlives the process.
 
+pub mod add_machine;
 pub mod app;
 pub mod chat;
 pub mod clipboard;

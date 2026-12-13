@@ -128,3 +128,54 @@ message PairingError {
   // With REASON_RESTING: milliseconds until the next ask is taken.
   uint64 wait_ms = 3;
 }
+
+// What AddOverSsh does, in order.
+enum AddStage {
+  ADD_STAGE_UNSPECIFIED = 0;
+  ADD_STAGE_CONNECT = 1;
+  ADD_STAGE_INSTALL = 2;
+  // amux running there, and starting again when the machine does.
+  ADD_STAGE_START = 3;
+  ADD_STAGE_PAIR = 4;
+  ADD_STAGE_SIGN_IN = 5;
+}
+
+// The exchange `amux internal ssh-add` has over its standard streams, each
+// message behind its length as four big-endian bytes: SshReady from the far
+// end, SshAdopt from the near end, then an SshStep for each stage done.
+message SshReady {
+  PairingIdentity identity = 1;
+  // Where the far end can be reached without SSH.
+  repeated string addrs = 2;
+  string version = 3;
+  // amux was installed by this session.
+  bool installed = 4;
+  // The account it is signed in to.
+  string account = 5;
+  // Nobody has named it and nothing is paired with it, so it takes
+  // SshAdopt.name.
+  bool unnamed = 6;
+}
+
+message SshAdopt {
+  PairingIdentity identity = 1;
+  repeated string addrs = 2;
+  // What an unnamed machine is to be called; empty keeps the name it has.
+  string name = 3;
+  bool start_at_boot = 4;
+  SignInWith sign_in = 5;
+}
+
+// A one-time ticket from the account service at `cloud_url`.
+message SignInWith {
+  string ticket = 1;
+  string cloud_url = 2;
+}
+
+message SshStep {
+  AddStage stage = 1;
+  // Why it was not done, which ends the exchange.
+  string error = 2;
+  // AddedMachine.run_there.
+  string run_there = 3;
+}

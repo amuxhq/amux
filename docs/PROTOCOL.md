@@ -331,10 +331,48 @@ everywhere and pairing it again ends with it paired.
 
 ### Over SSH
 
-SSH pairing exchanges identities over the already-authenticated SSH stream
-(`amux pair user@host` runs `amux internal ssh-pair` on the far side), so there
-is nothing to compare, and records outbound reachability only on the side that
-knows how to dial it.
+`AddOverSsh` adds a machine nobody is at: one SSH session installs amux where
+it is missing, starts it, pairs the two and signs the machine in, and the SSH
+login is the proof in place of a number. `ListSshMachines` is what a person
+chooses from: the names in the SSH config and the devices on the Tailscale
+network, merged, without code hosts, phones, other people's devices and
+machines already paired. Reading the list contacts none of them, so being on
+it says nothing about whether SSH works.
+
+The near daemon runs `ssh` with a short `sh` script that runs the public
+installer if amux is missing and then becomes `amux internal ssh-add`. The
+installer's own output goes to the error stream, so the far end's standard
+streams carry only the exchange (`SshReady`, `SshAdopt` and an `SshStep` for
+each stage, in `pairing_service.proto`, each behind its length):
+
+1. The far end starts amux, with the PATH of the person's login shell. The
+   PATH an SSH command is given is bare, and amux keeps the one it was started
+   with, so its agents would not find `claude` or `codex` otherwise.
+2. `SshReady` says who it is, its addresses, whether it was installed just
+   now and the account it is signed in to, if any.
+3. `SshAdopt` answers with the near device's identity and addresses, what to
+   call the machine, whether to start at boot and, when the machine is signed
+   in to nothing, the same short-lived ticket a paired device's offer of its
+   account uses. It is asked for after `SshReady`, so it is fresh.
+4. The far end trusts the near device first and says so, and the near device
+   then trusts it, so a session cut short never leaves a device trusting one
+   that does not know it.
+
+Both ends keep the other's addresses and dial those. A link over SSH never
+asks a question, so a machine that took a typed password to add could not be
+reached through SSH afterwards; SSH stays as a route where it works without
+asking. A name is used only where amux was never set up: a machine that has
+peers or a name of its own keeps it, as one signed in keeps its account.
+
+What `ssh` asks (a password, a passphrase, whether a host key is right)
+reaches the person through `ssh`'s own hook: it runs `amux internal ssh-ask`
+to ask, which hands the text to the daemon and waits for the reply. The reply
+goes to `ssh` and is kept nowhere. The hook needs a Unix socket, so a Windows
+machine adds only those its `ssh` reaches without asking.
+
+An amux too old to have the command exits at once, which the near end reports
+as `TOO_OLD`. Letting go of the call stops after the stage under way, and
+every stage is safe to run again.
 
 ## Chapter 3: Presence
 
@@ -1020,8 +1058,10 @@ out (`SignOut`); asks a device to pair and shows an invitation (`AskToPair`,
 offers a paired host the profile's account and answers the offers paired
 hosts made it (`OfferSignIn`, `SubscribeSignInOffers`, `AnswerSignInOffer`,
 [link control](#link-control));
-reports this device's identity; records a peer an SSH exchange
-authenticated (`TrustSshPeer`); lists and unpairs peers; ignores a host it is
+reports this device's identity; lists the machines SSH reaches and adds one
+(`ListSshMachines`, `AddOverSsh`, [chapter 2](#over-ssh)), whose far end
+records the peer and signs in through the same socket (`TrustSshPeer`,
+`RedeemSignIn`); lists and unpairs peers; ignores a host it is
 not paired with and takes word that the device list was looked at
 (`SetIgnored`, `DevicesSeen`, [chapter 0](#chapter-0-discovery)); and
 writes the profile's debug report and sends a person's report (`Dump`,

@@ -616,7 +616,8 @@ of what differs.
 - **The browser extension's native host.**
 - **SSH with a Windows machine at the far end.** A Windows host dials out
   over SSH with the system's `ssh.exe`, but binds no `link.sock`, so a host
-  it pairs or links with over SSH runs macOS or Linux.
+  it adds or links with over SSH runs macOS or Linux, and one Windows adds
+  has to let `ssh` in without a question.
 - **Arm64 releases.** Arm64 is built and tested, and only x64 ships;
   Windows on Arm runs it emulated.
 - **The terminal client.** It is not built for Windows: `amux` with no

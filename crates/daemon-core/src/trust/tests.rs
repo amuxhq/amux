@@ -18,7 +18,10 @@ fn addr(text: &str) -> SocketAddr {
 fn trust_store_pairing_upsert_inserts_and_deduplicates_reachability() {
     let mut store = TrustStore::default();
     let target = "workstation".to_string();
-    let ssh = Reachability::Ssh(target.clone());
+    let ssh = Reachability::Ssh {
+        target: Some(target.clone()),
+        addrs: Vec::new(),
+    };
 
     let upsert = |store: &mut TrustStore, name: &str, reachability: Reachability| {
         store

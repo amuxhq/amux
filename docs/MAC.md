@@ -168,14 +168,27 @@ panel, repository tiles, rows, tabs, chips, cards).
   was paired and last seen, its
   addresses (labelled, each copied from a button on hover), what being away
   or offline means for its agents, why the last try to reach it failed when
-  one did, and the threads of work on it, each opening its chat. A paired
-  machine's page ends with Unpair <name>…, and a card's right-click menu
+  one did. A coding tool it is not signed in to comes with the command that
+  does it there, to copy, and a machine with neither Claude nor Codex says
+  where to get them. A paired
+  machine's page ends with New Agent on <name> and Unpair <name>…, and a card's right-click menu
   offers it too. Its sheet says what unpairing does, that the machine can no
   longer reach this Mac, offers to have the person's other devices forget it
   too, and stays up with the reason when it fails. A machine
   that already unpaired this Mac has nothing left to lose and is removed
   without asking. A device asking this Mac to pair stands at the top of the
   list as a card with the number and its answers, whichever profile it asks.
+- **Add a device** is the centre with none picked, and behind the list's
+  **+**: the QR code for a phone, then **Add over SSH** with the machines the
+  daemon lists from the SSH config and Tailscale and a field for another
+  ([PROTOCOL.md](PROTOCOL.md#over-ssh)). Add… opens a sheet with who it
+  connects as, its name and what it is given; nothing is contacted before
+  Add. The steps then take the page, worded once for every client
+  (`ui_view::Adding`), with what `ssh` asks answered in a field beneath them,
+  and Stop. A step that failed says why beside Try Again. Once added, the
+  machine's own page opens, with the one command to run there when amux
+  cannot start by itself after a restart. A device asked to pair with nobody
+  at it offers Add over SSH too, when it is one of the machines listed.
 - **New Agent** is one page per profile, always there, drawn as the chat it
   is about to be: the composer stands where every chat has it, in the same
   column and with the same controls, and the empty space above asks "What

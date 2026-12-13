@@ -23,7 +23,7 @@ pub use relay_tls::{
     create_tls_acceptor, relay_quic_server_config, relay_quic_server_config_from_der,
 };
 pub use single_io::channel_from_single_io;
-pub use ssh::{spawn_ssh_pair_recv, spawn_ssh_relay, with_said};
+pub use ssh::{Asking, SshChildIo, SshStderr, spawn_ssh_add, spawn_ssh_relay, with_said};
 pub use tcp::tcp_incoming;
 use thiserror::Error;
 pub use tls::{

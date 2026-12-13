@@ -25,7 +25,8 @@ Until two devices are paired, neither can see or touch the other's agents,
 whatever account they share. Pairing happens once. One device asks, both show
 the same six-digit number, and a person at each says it's the same one. Or a
 phone scans a QR code the other device shows. Over SSH your SSH login to the
-other device is the proof.
+other device is the proof. If SSH asks for a password, amux hands your answer to
+SSH and keeps it nowhere.
 
 The number isn't a password, and it's no use to anyone who sees it. It's
 worked out from both devices' keys and a random value from each, so if

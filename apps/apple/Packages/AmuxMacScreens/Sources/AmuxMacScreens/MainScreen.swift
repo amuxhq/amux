@@ -50,6 +50,8 @@ public struct MainContent {
     public var started: StartedPairing?
     /// The pairing code on show beside "Add a device".
     public var code: ShownCode?
+    /// The machines SSH reaches, and the one being added.
+    public var ssh: SshContent
     /// How many setting-up steps the window offers to finish.
     public var toFinish: UInt32
     /// What home offers next, at the foot of the agent list.
@@ -78,7 +80,7 @@ public struct MainContent {
         profiles: [ProfileView], profile: String? = nil, fleet: FleetContent = FleetContent(),
         hosts: [HostView] = [], thisMac: HostView? = nil, ready: [HostView] = [], ignored: [HostView] = [],
         newDevices: Bool = false, asks: [WaitingAsk] = [], started: StartedPairing? = nil,
-        code: ShownCode? = nil, toFinish: UInt32 = 0, offer: HomeCard? = nil,
+        code: ShownCode? = nil, ssh: SshContent = SshContent(), toFinish: UInt32 = 0, offer: HomeCard? = nil,
         usage: UsagePage = UsagePage(), problem: String? = nil,
         note: String? = nil, signingIn: Bool = false, signInCode: String? = nil,
         updateReady: Bool = false,
@@ -97,6 +99,7 @@ public struct MainContent {
         self.asks = asks
         self.started = started
         self.code = code
+        self.ssh = ssh
         self.toFinish = toFinish
         self.offer = offer
         self.usage = usage
@@ -146,6 +149,8 @@ public struct MainActions {
     public var openTrial: @MainActor () -> Void
     public var restartToUpdate: @MainActor () -> Void
     public var newAgent: @MainActor () -> Void
+    /// The same for an agent on a device, by its id's bytes.
+    public var newAgentOn: @MainActor ([UInt8]) -> Void
     /// Narrows the fleet to the rows that say these words.
     public var search: @MainActor (String) -> Void
     /// Pins, settles, renames or deletes an agent.
@@ -172,6 +177,7 @@ public struct MainActions {
     /// The device list came in front of somebody, or left.
     public var lookAtDevices: @MainActor (Bool) -> Void
     public var pairing: PairingActions
+    public var ssh: SshActions
 
     public init(
         openProfile: @escaping @MainActor (String) -> Void = { _ in },
@@ -184,6 +190,7 @@ public struct MainActions {
         openTrial: @escaping @MainActor () -> Void = {},
         restartToUpdate: @escaping @MainActor () -> Void = {},
         newAgent: @escaping @MainActor () -> Void = {},
+        newAgentOn: @escaping @MainActor ([UInt8]) -> Void = { _ in },
         search: @escaping @MainActor (String) -> Void = { _ in },
         act: @escaping @MainActor (AgentAct, AgentKey) -> Void = { _, _ in },
         deleteWarning: @escaping DeleteWarningAsk = { _ in .failure(DeleteUnasked()) },
@@ -196,7 +203,7 @@ public struct MainActions {
         unpair: @escaping Unpair = { _, _ in nil },
         ignore: @escaping @MainActor ([UInt8], Bool) -> Void = { _, _ in },
         lookAtDevices: @escaping @MainActor (Bool) -> Void = { _ in },
-        pairing: PairingActions = PairingActions()
+        pairing: PairingActions = PairingActions(), ssh: SshActions = SshActions()
     ) {
         self.openProfile = openProfile
         self.signIn = signIn
@@ -208,6 +215,7 @@ public struct MainActions {
         self.openTrial = openTrial
         self.restartToUpdate = restartToUpdate
         self.newAgent = newAgent
+        self.newAgentOn = newAgentOn
         self.search = search
         self.act = act
         self.deleteWarning = deleteWarning
@@ -221,6 +229,7 @@ public struct MainActions {
         self.ignore = ignore
         self.lookAtDevices = lookAtDevices
         self.pairing = pairing
+        self.ssh = ssh
     }
 }
 

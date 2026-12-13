@@ -78,6 +78,17 @@ pub enum Method {
     Introduction,
 }
 
+/// What two hosts pairing over SSH said beside their identities.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct OverSsh {
+    /// Where SSH reached the peer, on the host that dialled it.
+    pub target: Option<String>,
+    /// Where the peer says it answers.
+    pub addrs: Vec<String>,
+    /// The peer is paired with this host's others too.
+    pub introduce: bool,
+}
+
 /// Which side of a pairing this host was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Role {
@@ -1270,14 +1281,13 @@ impl Daemon {
 
     // --- pairing over SSH -----------------------------------------------
 
-    /// Trusts a peer whose identity an SSH exchange carried. `reachability`
-    /// is how this host reaches it, when this host dialled.
+    /// Trusts a peer whose identity an SSH exchange carried.
     pub(crate) fn pair_over_ssh(
         &mut self,
         call: CallId,
         local: &PairingIdentity,
         peer: PairingIdentity,
-        reachability: Option<Reachability>,
+        over: OverSsh,
         out: &mut Vec<Output>,
     ) {
         let checked = validate_identity(&peer)
@@ -1293,23 +1303,23 @@ impl Daemon {
             Ok(host) => host,
             Err(failure) => return fails(call, failure, out),
         };
-        let role = if reachability.is_some() {
-            Role::Asker
-        } else {
-            // The side with the SSH destination dials.
+        // The side with the SSH destination dials.
+        if over.target.is_none() {
             self.expect_link(host, out);
-            Role::Asked
-        };
+        }
         self.change_trust(
             TrustChange::Pair {
                 host: Uuid::from_bytes(host.0),
                 platform: peer.platform(),
                 pubkey: peer.pubkey,
                 name: peer.name,
-                reachability,
+                reachability: Some(Reachability::Ssh {
+                    target: over.target.clone(),
+                    addrs: over.addrs.iter().flat_map(|addr| addr.parse()).collect(),
+                }),
                 introduced_by: None,
             },
-            Some(Waiter::Ssh { call, host, role }),
+            Some(Waiter::Ssh { call, host, over }),
             out,
         );
     }
@@ -1319,15 +1329,27 @@ impl Daemon {
         &mut self,
         call: CallId,
         host: HostId,
-        role: Role,
+        over: &OverSsh,
         result: Result<TrustChanged, TrustError>,
         out: &mut Vec<Output>,
     ) {
         if let Err(error) = &result {
             return fails(call, PairFailure::from_trust(error), out);
         }
+        if over.introduce {
+            let platform = self
+                .trust()
+                .entry(Uuid::from_bytes(host.0))
+                .map_or(wire::Platform::Unspecified, |entry| entry.platform);
+            let others = self.others(Some(host), platform);
+            self.introduce(host, &others);
+        }
         out.push(Output::Shell(ShellWork::Pairing(PairingEvent {
-            role,
+            role: if over.target.is_some() {
+                Role::Asker
+            } else {
+                Role::Asked
+            },
             method: Method::Ssh,
             outcome: Outcome::Succeeded { host },
         })));

@@ -1,6 +1,6 @@
 //! The devices window: the paired devices, the ones ready to pair and the
-//! ignored ones, as [`ui_view::devices`] lists them, and what there is to do
-//! with the one under the highlight.
+//! ignored ones, as [`ui_view::devices`] lists them, the machines SSH
+//! reaches, and what there is to do with the one under the highlight.
 
 use std::collections::HashSet;
 
@@ -9,6 +9,7 @@ use ratatui::text::{Line, Span};
 use ui_state::FleetState;
 use ui_view::{Device, DeviceLine, DevicePlace, Others, device_words};
 
+use crate::add_machine::SshMachines;
 use crate::pair::Offer;
 use crate::text::{self, pad_to};
 use crate::theme::Theme;
@@ -17,6 +18,8 @@ use crate::theme::Theme;
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Row {
     Device(Vec<u8>),
+    /// A machine SSH reaches, by what SSH is given.
+    Ssh(String),
     /// "2 ignored", which shows and hides them.
     Ignored,
 }
@@ -38,6 +41,8 @@ pub enum DevicesAct {
         host: Vec<u8>,
         name: String,
     },
+    /// Add this machine over SSH.
+    AddOverSsh(wire::SshMachine),
     /// Show a code for a device that is not on the list.
     AddAnother,
     Close,
@@ -56,8 +61,8 @@ pub struct Devices {
 impl Devices {
     /// The highlight: where it was, else the first device there is
     /// something to do with, else the first.
-    fn current(&self, devices: &[Device]) -> Option<Row> {
-        let rows = self.rows(devices);
+    fn current(&self, devices: &[Device], ssh: &[wire::SshMachine]) -> Option<Row> {
+        let rows = self.rows(devices, ssh);
         self.selected
             .clone()
             .filter(|row| rows.contains(row))
@@ -70,13 +75,14 @@ impl Devices {
             .or_else(|| rows.into_iter().next())
     }
 
-    fn rows(&self, devices: &[Device]) -> Vec<Row> {
+    fn rows(&self, devices: &[Device], ssh: &[wire::SshMachine]) -> Vec<Row> {
         let device = |device: &Device| Row::Device(device.entry.host_id().to_vec());
         let mut rows: Vec<Row> = devices
             .iter()
             .filter(|device| matches!(device.place, DevicePlace::Paired | DevicePlace::Ready))
             .map(device)
             .collect();
+        rows.extend(ssh.iter().map(|machine| Row::Ssh(machine.target.clone())));
         let mut ignored = devices
             .iter()
             .filter(|device| device.place == DevicePlace::Ignored)
@@ -94,10 +100,12 @@ impl Devices {
         &mut self,
         fleet: &FleetState,
         local_host: &[u8],
+        ssh: &SshMachines,
         key: KeyEvent,
     ) -> Option<DevicesAct> {
         let devices = ui_view::devices(fleet, local_host, &HashSet::new());
-        let current = self.current(&devices);
+        let ssh = ui_view::ssh_offers(&ssh.machines, &devices);
+        let current = self.current(&devices, &ssh);
         let picked = match &current {
             Some(Row::Device(host)) => devices
                 .iter()
@@ -124,8 +132,8 @@ impl Devices {
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('h') => {
                 return Some(DevicesAct::Close);
             }
-            KeyCode::Up | KeyCode::Char('k') => self.step(&devices, current, -1),
-            KeyCode::Down | KeyCode::Char('j') => self.step(&devices, current, 1),
+            KeyCode::Up | KeyCode::Char('k') => self.step(&devices, &ssh, current, -1),
+            KeyCode::Down | KeyCode::Char('j') => self.step(&devices, &ssh, current, 1),
             KeyCode::Enter if current == Some(Row::Ignored) => {
                 self.selected = current;
                 self.show_ignored = !self.show_ignored;
@@ -137,6 +145,14 @@ impl Devices {
                     host: device.entry.host_id().to_vec(),
                     name: name(device),
                 });
+            }
+            KeyCode::Enter => {
+                let Some(Row::Ssh(target)) = &current else {
+                    return None;
+                };
+                let machine = ssh.into_iter().find(|machine| machine.target == *target)?;
+                self.selected = current;
+                return can_add(&machine).then_some(DevicesAct::AddOverSsh(machine));
             }
             KeyCode::Char('a') => return Some(DevicesAct::AddAnother),
             KeyCode::Char('i') => {
@@ -161,8 +177,14 @@ impl Devices {
         None
     }
 
-    fn step(&mut self, devices: &[Device], current: Option<Row>, by: isize) {
-        let rows = self.rows(devices);
+    fn step(
+        &mut self,
+        devices: &[Device],
+        ssh: &[wire::SshMachine],
+        current: Option<Row>,
+        by: isize,
+    ) {
+        let rows = self.rows(devices, ssh);
         let Some(last) = rows.len().checked_sub(1) else {
             return;
         };
@@ -173,12 +195,20 @@ impl Devices {
     }
 
     /// The window's lines.
-    pub fn draw(&self, fleet: &FleetState, local_host: &[u8], theme: Theme) -> Vec<Line<'static>> {
+    pub fn draw(
+        &self,
+        fleet: &FleetState,
+        local_host: &[u8],
+        ssh: &SshMachines,
+        theme: Theme,
+    ) -> Vec<Line<'static>> {
         let devices = ui_view::devices(fleet, local_host, &HashSet::new());
-        let current = self.current(&devices);
+        let ssh = ui_view::ssh_offers(&ssh.machines, &devices);
+        let current = self.current(&devices, &ssh);
         let column = devices
             .iter()
             .map(|device| text::str_width(&name(device)))
+            .chain(ssh.iter().map(|machine| text::str_width(&machine.name)))
             .max()
             .unwrap_or(0)
             + 5;
@@ -213,6 +243,21 @@ impl Devices {
             rows.push(Line::default());
             rows.push(Line::from(Span::styled("Ready to pair", theme.muted())));
             rows.extend(placed(DevicePlace::Ready).map(row));
+        }
+        if !ssh.is_empty() {
+            rows.push(Line::default());
+            rows.push(Line::from(Span::styled("Add over SSH", theme.muted())));
+        }
+        for machine in &ssh {
+            let here = current == Some(Row::Ssh(machine.target.clone()));
+            let mut line = Line::from(vec![
+                Span::styled(if here { "› " } else { "  " }, theme.attention()),
+                Span::styled(machine.name.clone(), theme.text()),
+            ]);
+            pad_to(&mut line, column);
+            line.spans
+                .push(Span::styled(ui_view::ssh_words(machine), theme.muted()));
+            rows.push(line);
         }
         let ignored = placed(DevicePlace::Ignored).count();
         if ignored > 0 {
@@ -258,6 +303,13 @@ impl Devices {
         match (&current, picked) {
             (Some(Row::Ignored), _) if self.show_ignored => keys.push(("enter", "hide")),
             (Some(Row::Ignored), _) => keys.push(("enter", "show")),
+            (Some(Row::Ssh(target)), _)
+                if ssh
+                    .iter()
+                    .any(|machine| machine.target == *target && can_add(machine)) =>
+            {
+                keys.push(("enter", "add"));
+            }
             (_, Some(device)) => {
                 if can_pair(device) {
                     keys.push(("enter", "pair"));
@@ -282,6 +334,11 @@ impl Devices {
 /// Enter asks it.
 fn can_pair(device: &Device) -> bool {
     device.place == DevicePlace::Ready || device.line == DeviceLine::Unpaired
+}
+
+/// amux adds a machine with a shell script, which Windows has no shell for.
+fn can_add(machine: &wire::SshMachine) -> bool {
+    machine.platform() != wire::Platform::Windows
 }
 
 fn name(device: &Device) -> String {

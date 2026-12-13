@@ -18,11 +18,11 @@ use app_bridge::{
     new_agent_settings, onboarding_next, pastes_as_attachment, runtime_start, version,
 };
 use app_values::{
-    AccountBinding, ActOutcome, ActResult, AgentAct, AskAnswer, BridgeError, ChatDelta, ChatFrame,
-    CommandOutcome, Draft, Found, HostView, InviteProgress, KeysMoved, Lifecycle, OnboardingAnswer,
-    OnboardingState, PageOutcome, PairProgress, PairTarget, ProfileView, ReviewChange,
-    ReviewChoice, ReviewOutcome, SettingsChange, SignInAnswer, SignInCodeView, StepState, Stepped,
-    WaitingAsk,
+    AccountBinding, ActOutcome, ActResult, AddMachine, AddProgress, AgentAct, AskAnswer,
+    BridgeError, ChatDelta, ChatFrame, CommandOutcome, Draft, Found, HostView, InviteProgress,
+    KeysMoved, Lifecycle, OnboardingAnswer, OnboardingState, PageOutcome, PairProgress, PairTarget,
+    ProfileView, ReviewChange, ReviewChoice, ReviewOutcome, SettingsChange, SignInAnswer,
+    SignInCodeView, StepState, Stepped, WaitingAsk,
 };
 use net_harness::pairing::YES;
 use net_harness::{AgentDecl, FakeKind, HostDecl, Net, Topology};
@@ -32,9 +32,9 @@ use provider_fakes::script::{Ask, Question, Step, Tool, ToolClass};
 use serde_json::{Value, json};
 use ui_state::{AgentKey, Attention};
 use ui_view::{
-    AskBody, AskCard, ChoiceOutcome, CommandView, DevicePlace, FieldProblem, FleetView, FormField,
-    FormFieldKind, FormProblem, FormValue, NewAgentChoices, NewAgentPick, Overview,
-    QuestionResponse, ReviewBanner, ReviewPage, ReviewView, Row, SentReviewRef, SetupRun,
+    AddStepState, AskBody, AskCard, ChoiceOutcome, CommandView, DevicePlace, FieldProblem,
+    FleetView, FormField, FormFieldKind, FormProblem, FormValue, NewAgentChoices, NewAgentPick,
+    Overview, QuestionResponse, ReviewBanner, ReviewPage, ReviewView, Row, SentReviewRef, SetupRun,
     SetupStep,
 };
 use wire::{AgentNameProblem, ByteKey, Catalogue, OfferedModel};
@@ -1813,6 +1813,75 @@ fn an_attached_app_unpairs_a_device() {
     };
     assert!(matches!(answer, ActResult::Unit), "{answer:?}");
     until(&places, false);
+
+    drop(queue);
+    profile.shutdown();
+    runtime.stop();
+    tokio.block_on(net.shutdown()).unwrap();
+}
+
+/// An app attached to the daemon adds a machine SSH reaches: every step is
+/// handed over as it is done, and the machine is paired at the end. One that
+/// SSH cannot reach ends with why.
+#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn an_attached_app_adds_a_machine_over_ssh() {
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    let net = tokio
+        .block_on(Net::start(Topology::new().host("desk").host("nova")))
+        .unwrap();
+    let desk = net.host("desk").unwrap();
+    let runtime = attach(&desk.front_door).unwrap();
+    let queue = Queue::start(Arc::clone(&runtime));
+    let profile = runtime.open_profile(desk.profile.to_string()).unwrap();
+    let add = |target: String| {
+        let ticket = profile.add_over_ssh(AddMachine {
+            target,
+            user: "ada".into(),
+            name: "attic".into(),
+            introduce: true,
+            account: None,
+            start_at_boot: true,
+        });
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            assert!(Instant::now() < deadline, "the add never ended");
+            let Ok(stepped) = queue.stepped.recv_timeout(Duration::from_millis(200)) else {
+                continue;
+            };
+            for moved in stepped.adding {
+                assert_eq!(moved.ticket, ticket, "one machine at a time");
+                if moved.progress.added.is_some() || moved.progress.failed.is_some() {
+                    return moved.progress;
+                }
+            }
+        }
+    };
+    let done = add(format!("ada@{}", net.ssh_target("nova").unwrap()));
+    let added = done.added.as_ref().unwrap_or_else(|| panic!("{done:?}"));
+    assert_eq!(added.name, "nova", "it keeps the name it had");
+    let nova = net.host("nova").unwrap().host_id;
+    assert_eq!(added.host_id.0, nova.as_bytes());
+    let steps = |progress: &AddProgress| -> Vec<(AddStepState, String)> {
+        let steps = progress.steps.iter();
+        steps.map(|step| (step.state, step.words.clone())).collect()
+    };
+    assert!(
+        steps(&done)
+            .iter()
+            .all(|(state, _)| *state == AddStepState::Done),
+        "{done:?}"
+    );
+    let missed = add("ada@/nowhere".into());
+    assert!(missed.failed.is_some(), "{missed:?}");
+    assert_eq!(
+        steps(&missed)[0],
+        (AddStepState::Failed, "Connecting over SSH".to_owned())
+    );
 
     drop(queue);
     profile.shutdown();

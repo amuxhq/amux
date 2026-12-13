@@ -2,6 +2,7 @@
 //! signing out, its identity, pairing and its paired hosts, sign-in offers,
 //! dumps and reports.
 
+use futures_util::StreamExt as _;
 use tonic::transport::Channel;
 use wire::profile_admin_service_client::ProfileAdminServiceClient;
 
@@ -85,6 +86,39 @@ impl Admin {
     ) -> Result<EventStream<wire::invite_response::News>, RpcError> {
         let stream = self.stub().invite(request).await?.into_inner();
         Ok(held_events(stream, |response| response.news))
+    }
+
+    /// The machines this person reaches over SSH that are not paired here.
+    pub async fn list_ssh_machines(&self) -> Result<wire::ListSshMachinesResponse, RpcError> {
+        let request = wire::ListSshMachinesRequest {};
+        Ok(self.stub().list_ssh_machines(request).await?.into_inner())
+    }
+
+    /// Adds a machine over SSH and says what happens; what ssh asks is
+    /// answered on `replies`. Letting go of the news stops it after the step
+    /// under way.
+    pub async fn add_over_ssh(
+        &self,
+        machine: wire::AddMachine,
+        replies: tokio::sync::mpsc::UnboundedReceiver<String>,
+    ) -> Result<EventStream<wire::add_over_ssh_response::News>, RpcError> {
+        use wire::add_over_ssh_request::Of;
+        let replies = futures_util::stream::unfold(replies, async |mut replies| {
+            let reply = replies.recv().await?;
+            Some((Of::Reply(reply), replies))
+        });
+        let requests = futures_util::stream::iter([Of::Add(machine)])
+            .chain(replies)
+            .map(|of| wire::AddOverSshRequest { of: Some(of) });
+        let stream = self.stub().add_over_ssh(requests).await?.into_inner();
+        Ok(held_events(stream, |response| response.news))
+    }
+
+    /// Signs the profile in with a ticket a signed-in device got for it.
+    pub async fn redeem_sign_in(&self, with: wire::SignInWith) -> Result<(), RpcError> {
+        let request = wire::RedeemSignInRequest { with: Some(with) };
+        self.stub().redeem_sign_in(request).await?;
+        Ok(())
     }
 
     /// Trusts a host whose identity SSH carried.

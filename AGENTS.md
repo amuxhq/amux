@@ -12,7 +12,7 @@ Once the public release is cut, five things become promises (`proto/amux/v1/READ
 and `crates/amux/src/main.rs`'s command-line test): `amux.v1` wire schemas,
 store migrations, on-disk profile files, config keys, and self-invoked CLI
 commands (`amux supervise`, `amux daemon`, `amux relay`, `--config`,
-`amux internal mcp`/`ssh-pair`/`ssh-link`/`browser`, and `amux-launch` with
+`amux internal mcp`/`ssh-add`/`ssh-link`/`browser`, and `amux-launch` with
 `AMUX_LAUNCH_LINEAGE`/`AMUX_LAUNCH_RESTART`). Experiments (`amux.experimental`,
 `exp_*` store tables, `[experiments.<name>]`, registry in
 `crates/settings/src/experiments.rs`) remain exempt even after release.

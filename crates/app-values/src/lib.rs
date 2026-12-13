@@ -658,6 +658,10 @@ pub struct HostProvider {
     /// Where its makers say how to install it; empty when amux knows none.
     #[uniffi(default = "")]
     pub install_url: String,
+    /// The command that signs in to it, to run on the host; empty when amux
+    /// knows none.
+    #[uniffi(default = "")]
+    pub sign_in_command: String,
 }
 
 impl From<&wire::ProviderOnHost> for HostProvider {
@@ -672,6 +676,8 @@ impl From<&wire::ProviderOnHost> for HostProvider {
             capabilities: offer.capabilities.unwrap_or_default().into(),
             installed: offer.installed,
             install_url: offer.install_url.clone(),
+            sign_in_command: wire::agents::provider(&offer.provider)
+                .map_or_else(String::new, |known| known.sign_in_command.to_owned()),
         }
     }
 }
@@ -762,6 +768,129 @@ impl From<Option<wire::PairOthers>> for PairOthers {
         PairOthers {
             names: others.names,
             on: others.on,
+        }
+    }
+}
+
+/// A machine SSH reaches and nobody has paired, from this device's SSH
+/// config or its tailnet.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SshMachine {
+    /// What ssh is given.
+    pub target: String,
+    /// What the person calls it.
+    pub name: String,
+    /// Who ssh would sign in as.
+    pub user: String,
+    /// As its tailnet says. One on Windows cannot be added.
+    pub platform: Option<Platform>,
+    /// Known from the tailnet rather than only from the SSH config.
+    pub on_tailnet: bool,
+}
+
+impl From<wire::SshMachine> for SshMachine {
+    fn from(machine: wire::SshMachine) -> Self {
+        SshMachine {
+            platform: Some(machine.platform()).filter(|said| *said != Platform::Unspecified),
+            target: machine.target,
+            name: machine.name,
+            user: machine.user,
+            on_tailnet: machine.on_tailnet,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SshMachines {
+    pub machines: Vec<SshMachine>,
+    /// This device's others by name, which one added is paired with too.
+    pub others: Vec<String>,
+}
+
+/// A machine to add over SSH, and what it is given.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AddMachine {
+    /// A name ssh knows, or `user@host`.
+    pub target: String,
+    /// Who ssh would sign in as; empty when only ssh knows.
+    pub user: String,
+    /// What it is to be called, when amux is new there.
+    pub name: String,
+    /// Pairs it with this device's others too.
+    pub introduce: bool,
+    /// The account to sign it in to, unless it is signed in already.
+    pub account: Option<String>,
+    pub start_at_boot: bool,
+}
+
+/// Where adding a machine stands.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AddProgress {
+    /// Every step in order.
+    pub steps: Vec<AddStep>,
+    /// What ssh waits to be told.
+    pub question: Option<SshQuestion>,
+    /// It is paired: nothing more is coming.
+    pub added: Option<AddedMachine>,
+    /// Why it stopped, as a sentence to show: nothing more is coming.
+    pub failed: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AddStep {
+    pub state: ui_view::AddStepState,
+    pub words: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SshQuestion {
+    pub text: String,
+    /// The answer is not to be shown as it is typed.
+    pub secret: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AddedMachine {
+    pub host_id: wire::ByteKey,
+    /// What it is called, which is its own name when it had amux already.
+    pub name: String,
+    /// The account it had before, which is left alone.
+    pub own_account: Option<String>,
+    /// A command for the person to run there before amux starts by itself
+    /// when it restarts; none when it does.
+    pub run_there: Option<String>,
+    /// The others that will pair with it too.
+    pub others: Vec<String>,
+}
+
+impl From<&ui_view::Adding> for AddProgress {
+    fn from(adding: &ui_view::Adding) -> Self {
+        let steps = adding.steps().into_iter();
+        let (added, failed) = match &adding.end {
+            None => (None, None),
+            Some(ui_view::AddEnd::Failed(why)) => (None, Some(why.clone())),
+            Some(ui_view::AddEnd::Added(added)) => {
+                let peer = added.peer.clone().unwrap_or_default();
+                let added = AddedMachine {
+                    host_id: wire::ByteKey(peer.host_id),
+                    name: peer.name,
+                    own_account: adding.own_account().map(str::to_owned),
+                    run_there: Some(added.run_there.clone()).filter(|run| !run.is_empty()),
+                    others: added.others.clone(),
+                };
+                (Some(added), None)
+            }
+        };
+        AddProgress {
+            steps: steps
+                .map(|(state, words)| AddStep { state, words })
+                .collect(),
+            question: adding.question.clone().map(|question| SshQuestion {
+                text: question.text,
+                secret: question.secret,
+            }),
+            added,
+            failed,
         }
     }
 }

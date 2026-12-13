@@ -74,8 +74,9 @@ asking.
 
 Click the devices button on the rail at the left to see this Mac, the devices
 you've paired and how this Mac reaches each one. Click a device for its
-details: when you paired it, when it was last connected, its addresses and the
-agents on it.
+details: its coding tools and whether they're signed in, when you paired it, when
+it was last connected, and its addresses. A tool that isn't signed in comes with
+the command to run there.
 
 **Ready to pair** lists devices running amux that you haven't paired yet. A dot
 on the devices button says a new one has turned up, and goes once you've
@@ -98,6 +99,11 @@ To pair a phone, click **+**, then **Show QR Code**, and scan it with the
 phone. See
 [Connect your phone](../get-started/connect-your-phone.md) and
 [Add another device](../get-started/add-another-computer.md).
+
+To add a server or another machine you reach with SSH, click **+**, then
+**Add…** beside it under **Add over SSH**. amux installs itself there, pairs,
+and signs the machine in. See
+[Over SSH](../get-started/add-another-computer.md#over-ssh).
 
 To unpair a device, click **Unpair** at the end of its page. It can no longer
 reach this Mac, and this Mac can no longer reach it, until you pair them again.

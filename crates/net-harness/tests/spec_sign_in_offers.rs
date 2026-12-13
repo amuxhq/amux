@@ -449,3 +449,103 @@ async fn a_web_sign_in_link_opens_the_account_services_page() {
     }
     net.shutdown().await.unwrap();
 }
+
+/// What adding the machine at `target` over SSH came to.
+#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
+async fn add_over_ssh(
+    net: &Net,
+    near: &str,
+    far: &str,
+    name: &str,
+) -> Vec<wire::add_over_ssh_response::News> {
+    let request = wire::AddOverSshRequest {
+        of: Some(wire::add_over_ssh_request::Of::Add(wire::AddMachine {
+            target: format!("ada@{}", net.ssh_target(far).unwrap()),
+            name: name.to_owned(),
+            introduce: true,
+            sign_in: true,
+            start_at_boot: true,
+            agent_socket: None,
+        })),
+    };
+    let mut news = admin(net, near)
+        .await
+        .add_over_ssh(futures_util::stream::iter([request]))
+        .await
+        .unwrap()
+        .into_inner();
+    let mut heard = Vec::new();
+    while let Some(said) = tokio::time::timeout(PATIENCE, news.message())
+        .await
+        .expect("the add comes to an end")
+        .unwrap()
+    {
+        heard.extend(said.news);
+    }
+    heard
+}
+
+/// A machine added over SSH with nobody at it takes the account of the
+/// device that adds it, through a ticket for it alone, and is paired with
+/// that device's others. One that has a name keeps it, and one that has an
+/// account keeps that, so adding a machine again changes nothing.
+#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_added_over_ssh_is_signed_in_and_introduced() {
+    use wire::add_over_ssh_response::News;
+    let net = Net::start(
+        Topology::new()
+            .relay(&["ada", "bob"])
+            .host_decl(lan_host("desk", SCOPE))
+            .host_decl(lan_host("laptop", SCOPE))
+            .host_decl(lan_host("nova", SCOPE)),
+    )
+    .await
+    .unwrap();
+    pair(&net, "laptop", "desk").await;
+    sign_in(&net, "laptop", "ada").await;
+
+    let heard = add_over_ssh(&net, "laptop", "nova", "attic").await;
+    let Some(News::Added(added)) = heard.last() else {
+        panic!("nova was not added: {heard:?}");
+    };
+    assert_eq!(added.peer.as_ref().unwrap().name, "nova", "its own name");
+    assert_eq!(added.others, ["desk"]);
+    let nova = profile_info(&net, "nova").await;
+    assert!(signed_in(&nova), "{nova:?}");
+    assert_eq!(nova.email, "ada@example.com");
+    let tickets = net.relay().unwrap().tickets();
+    assert_eq!(tickets.len(), 1, "one ticket for one machine");
+    assert_eq!(
+        tickets[0].host_id,
+        host_id(&net, "nova").simple().to_string()
+    );
+    until("the desk and nova to pair", || async {
+        let paired = net.edge("desk").unwrap().is_trusted(host_id(&net, "nova"))
+            && net.edge("nova").unwrap().is_trusted(host_id(&net, "desk"));
+        paired.then_some(()).ok_or("not yet")
+    })
+    .await
+    .unwrap();
+
+    let again = add_over_ssh(&net, "laptop", "nova", "attic").await;
+    assert!(matches!(again.last(), Some(News::Added(_))), "{again:?}");
+    assert_eq!(
+        net.relay().unwrap().tickets().len(),
+        1,
+        "it is signed in already"
+    );
+
+    // One with an account of its own keeps it.
+    sign_in(&net, "desk", "bob").await;
+    let heard = add_over_ssh(&net, "laptop", "desk", "cellar").await;
+    assert!(matches!(heard.last(), Some(News::Added(_))), "{heard:?}");
+    assert!(
+        heard
+            .iter()
+            .any(|news| matches!(news, News::Found(found) if found.account == "bob@example.com")),
+        "{heard:?}"
+    );
+    assert_eq!(profile_info(&net, "desk").await.email, "bob@example.com");
+    net.shutdown().await.unwrap();
+}

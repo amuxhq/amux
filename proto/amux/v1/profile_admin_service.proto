@@ -4,9 +4,8 @@ package amux.v1;
 
 import "amux/v1/dump.proto";
 import "amux/v1/installation_service.proto";
-import "amux/v1/inventory.proto";
+import "amux/v1/link.proto";
 import "amux/v1/pairing_service.proto";
-import "amux/v1/records.proto";
 
 // One profile's administration: its account connection, the devices it asks
 // and invites to pair, the hosts it trusts, and its diagnostic dump.
@@ -25,7 +24,21 @@ service ProfileAdminService {
   // for as long as the stream is held, and once unless it is reusable.
   rpc Invite(InviteRequest) returns (stream InviteResponse);
   rpc GetDeviceIdentity(GetDeviceIdentityRequest) returns (GetDeviceIdentityResponse);
+  // The machines this person reaches over SSH that are not paired here: the
+  // names in their SSH config and the devices of their own on their tailnet.
+  // Nothing is contacted.
+  rpc ListSshMachines(ListSshMachinesRequest) returns (ListSshMachinesResponse);
+  // Adds a machine with nobody at it, in one SSH session: installs amux when
+  // it is missing, pairs, and signs it in. The first request says which
+  // machine, and each later one answers the question asked last. The stream
+  // ends after AddedMachine or AddFailed. Letting go of it stops after the
+  // step under way; adding the machine again picks up from there.
+  rpc AddOverSsh(stream AddOverSshRequest) returns (stream AddOverSshResponse);
+  // The far end of AddOverSsh, called there by `amux internal ssh-add`.
   rpc TrustSshPeer(TrustSshPeerRequest) returns (TrustSshPeerResponse);
+  // Signs this profile in with a ticket a signed-in device got for it: also
+  // the far end of AddOverSsh.
+  rpc RedeemSignIn(RedeemSignInRequest) returns (RedeemSignInResponse);
   rpc ListPeers(ListPeersRequest) returns (ListPeersResponse);
   rpc Unpair(UnpairRequest) returns (UnpairResponse);
   // Ignores a host this machine is not paired with, or stops ignoring it.
@@ -147,10 +160,117 @@ message Invitation {
 // its identity commit is a separate, SSH-only operation.
 message TrustSshPeerRequest {
   PairingIdentity peer = 1;
-  SshTarget ssh_target = 2;
+  // Where the peer listed itself.
+  repeated string addrs = 2;
 }
 
 message TrustSshPeerResponse {}
+
+message RedeemSignInRequest {
+  SignInWith with = 1;
+}
+
+message RedeemSignInResponse {
+  Profile profile = 1;
+}
+
+message ListSshMachinesRequest {}
+
+message ListSshMachinesResponse {
+  repeated SshMachine machines = 1;
+  // This device's paired devices by name, which AddMachine.introduce pairs
+  // it with.
+  repeated string others = 2;
+}
+
+message SshMachine {
+  // What ssh is given: a name in the SSH config, or a tailnet name.
+  string target = 1;
+  // What the person calls it.
+  string name = 2;
+  // Who ssh would sign in as.
+  string user = 3;
+  bool in_config = 4;
+  bool on_tailnet = 5;
+  // As its tailnet says; one on Windows cannot be added.
+  Platform platform = 6;
+}
+
+message AddOverSshRequest {
+  oneof of {
+    AddMachine add = 1;
+    // Answers AddOverSshResponse.question. Letting go of the stream is how a
+    // question is refused.
+    string reply = 2;
+  }
+}
+
+message AddMachine {
+  // An SSH destination: a name, or user@host.
+  string target = 1;
+  // What the machine is to be called, when amux is new there.
+  string name = 2;
+  // Pairs it with this device's other devices too.
+  bool introduce = 3;
+  // Signs it in to this profile's account, unless it is signed in already.
+  bool sign_in = 4;
+  bool start_at_boot = 5;
+  // The SSH agent of the shell that asked, when that is not the daemon's.
+  optional string agent_socket = 6;
+}
+
+message AddOverSshResponse {
+  oneof news {
+    // What is being done now; every stage before it is done or was not
+    // needed.
+    AddStage doing = 1;
+    // amux answered there.
+    SshFound found = 2;
+    SshQuestion question = 3;
+    AddedMachine added = 4;
+    AddFailed failed = 5;
+  }
+}
+
+message SshFound {
+  string version = 1;
+  // It was not there before.
+  bool installed = 2;
+  // The account it is signed in to already, which is left alone.
+  string account = 3;
+}
+
+// ssh asks the person something, in its own words: a password, a passphrase,
+// or whether to trust the machine's key.
+message SshQuestion {
+  string text = 1;
+  // The answer is not to be shown as it is typed.
+  bool secret = 2;
+}
+
+message AddedMachine {
+  Peer peer = 1;
+  // A command for the person to run there, with sudo, before it starts again
+  // by itself when it restarts; empty when it does.
+  string run_there = 2;
+  // This device's other devices, by name, which it pairs with too.
+  repeated string others = 3;
+}
+
+message AddFailed {
+  AddStage stage = 1;
+  AddFailure reason = 2;
+  // What ssh or the machine said.
+  string message = 3;
+}
+
+enum AddFailure {
+  // The message says why.
+  ADD_FAILURE_UNSPECIFIED = 0;
+  // The amux there is too old to be added.
+  ADD_FAILURE_TOO_OLD = 1;
+  ADD_FAILURE_THIS_DEVICE = 2;
+}
 
 message UnpairRequest {
   // The paired host to forget.
@@ -199,6 +319,8 @@ message DeviceIdentity {
   bytes host_id = 1;
   string name = 2;
   bytes pubkey = 3;
+  // Where it answers on its own networks.
+  repeated string addrs = 4;
 }
 
 message ListPeersRequest {}

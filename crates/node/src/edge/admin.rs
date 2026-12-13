@@ -6,16 +6,16 @@
 
 use std::sync::Arc;
 
-use daemon_core::pairing::PairFailure;
+use daemon_core::pairing::{OverSsh, PairFailure};
 use daemon_core::payload::{CallError, ClientRequest, Response};
 use daemon_core::trust::{TrustChange, TrustChanged, TrustError};
-use link_layer::trust::{Reachability, TrustEntry, TrustStore};
+use link_layer::trust::{TrustEntry, TrustStore};
 use tonic::Status;
 use uuid::Uuid;
-use wire::{DeviceIdentity, TrustSshPeerRequest};
+use wire::DeviceIdentity;
 
-use super::Edge;
 use super::account::AccountRecord;
+use super::{Edge, own_listed};
 use crate::HostId;
 use crate::driver::pairing::status as pairing_status;
 use crate::runtime::ProfileRuntime;
@@ -69,6 +69,11 @@ impl Edge {
             .ok_or_else(|| Status::failed_precondition("profile is unavailable"))
     }
 
+    /// The amux this profile's agents and helpers run.
+    pub(crate) fn amux_program(&self) -> Result<std::path::PathBuf, Status> {
+        Ok(self.profile()?.launch().install_path)
+    }
+
     /// Hands a call to the profile's core and waits for its answer.
     async fn ask(&self, request: ClientRequest) -> Result<Option<Response>, Status> {
         self.profile()?
@@ -83,7 +88,16 @@ impl Edge {
             host_id: self.host_id().as_bytes().to_vec(),
             name: self.host_name(),
             pubkey: self.public_key().to_vec(),
+            addrs: own_listed(self.lan_addr, self.interfaces.as_deref())
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
         }
+    }
+
+    /// What a device that is being paired with is shown of this one.
+    pub(crate) fn pairing_identity(&self) -> wire::PairingIdentity {
+        LocalPairingIdentity::from_device_identity(&self.identity).named(&self.host_name())
     }
 
     /// The cloud whose pairing page a QR link opens: the profile's, signed
@@ -103,31 +117,50 @@ impl Edge {
         self.pairing_status.clone()
     }
 
-    /// Trusts a peer whose identity an SSH exchange carried: SSH already
-    /// authenticated it, so no secret is exchanged.
-    pub async fn trust_ssh_peer(&self, request: TrustSshPeerRequest) -> Result<(), Status> {
-        let identity = request
-            .peer
-            .ok_or_else(|| Status::invalid_argument("TrustSshPeerRequest.peer is required"))?;
-        let reachability = request
-            .ssh_target
-            .map(|target| {
-                if target.target.trim().is_empty() || target.target.starts_with('-') {
-                    return Err(Status::invalid_argument(
-                        "TrustSshPeerRequest.ssh_target is invalid",
-                    ));
-                }
-                Ok(Reachability::Ssh(target.target))
-            })
-            .transpose()?;
+    /// Trusts a peer whose identity an SSH session carried: SSH already
+    /// authenticated both machines, so no number is compared.
+    pub async fn pair_over_ssh(
+        &self,
+        peer: wire::PairingIdentity,
+        over: OverSsh,
+    ) -> Result<(), Status> {
         self.ask(ClientRequest::PairOverSsh {
-            local: LocalPairingIdentity::from_device_identity(&self.identity)
-                .named(&self.host_name()),
-            peer: identity,
-            reachability,
+            local: self.pairing_identity(),
+            peer,
+            over,
         })
         .await?;
         Ok(())
+    }
+
+    /// The machines its person reaches over SSH that this profile is not
+    /// paired with, and the devices one would be introduced to.
+    pub(crate) async fn ssh_machines(&self) -> Result<wire::ListSshMachinesResponse, Status> {
+        let mut known = crate::ssh_machines::Known {
+            names: vec![self.host_name()],
+            addrs: super::interface_addrs(),
+        };
+        let others = {
+            let store = self
+                .trust
+                .read()
+                .map_err(|_| Status::internal("trust store lock is poisoned"))?;
+            for (_, entry) in store.entries() {
+                known.names.push(entry.name.clone());
+                known.names.extend(entry.ssh.clone());
+                known.addrs.extend(entry.direct.iter().map(|at| at.ip()));
+                known
+                    .addrs
+                    .extend(entry.listed.iter().map(|at| at.addr.ip()));
+            }
+            let mut names: Vec<_> = store.entries().map(|(_, at)| at.name.clone()).collect();
+            names.sort_unstable();
+            names
+        };
+        Ok(wire::ListSshMachinesResponse {
+            machines: crate::ssh_machines::list(&known).await,
+            others,
+        })
     }
 
     /// Trusts another edge directly, as a finished pairing would, without

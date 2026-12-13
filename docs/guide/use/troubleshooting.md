@@ -114,11 +114,11 @@ rules. If a rule of the policy blocks amux, or the policy ignores rules
 made on the computer itself, `amux setup firewall` says so and changes
 nothing: whoever manages the policy can add the rule.
 
-## Pairing over SSH from Windows fails
+## Adding a machine over SSH from Windows fails
 
-amux pairs and links over SSH with the `ssh` on your `Path`, normally the
-one that comes with Windows, and never stops to ask for a password or a
-passphrase. A key with a passphrase works only once it's in Windows' SSH
+amux adds a machine and connects to it with the `ssh` on your `Path`, normally
+the one that comes with Windows, and on Windows it can't pass on a question,
+such as for a password or a passphrase. A key with a passphrase works only once it's in Windows' SSH
 agent, which Windows ships turned off. In PowerShell as an administrator,
 turn it on once:
 
@@ -128,7 +128,7 @@ Start-Service ssh-agent
 ```
 
 Then, as yourself, run `ssh-add` with your key, and check that
-`ssh you@server` logs in without asking anything before you pair again. If
+`ssh you@server` logs in without asking anything before you try again. If
 another `ssh` comes first on your `Path` (Git's, say), amux uses that one,
 and it doesn't read Windows' SSH agent. The machine at the other end must
 run macOS or Linux: amux can't be reached over SSH on a Windows machine.

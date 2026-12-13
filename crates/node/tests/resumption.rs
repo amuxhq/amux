@@ -137,15 +137,15 @@ async fn a_host_resumed_with_a_ticket_for_a_key_no_longer_pinned_is_refused_as_r
     // would; the laptop still holds the ticket its old key was given.
     desk_edge.unpair(laptop_id.as_bytes(), false).await.unwrap();
     desk_edge
-        .trust_ssh_peer(wire::TrustSshPeerRequest {
-            peer: Some(wire::PairingIdentity {
+        .pair_over_ssh(
+            wire::PairingIdentity {
                 host_id: laptop_id.as_bytes().to_vec(),
                 pubkey: vec![7; 1952],
                 name: "laptop".to_owned(),
                 ..Default::default()
-            }),
-            ssh_target: None,
-        })
+            },
+            node::OverSsh::default(),
+        )
         .await
         .unwrap();
 

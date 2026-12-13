@@ -20,6 +20,7 @@ mod relaunch;
 mod relay;
 mod server;
 mod setup;
+mod ssh_add;
 mod status;
 mod supervise;
 mod tunnels;
@@ -396,8 +397,14 @@ enum Internal {
     Mcp { dir: PathBuf },
     /// Host one terminal: the directory holds its spec, lock and socket.
     Terminal { dir: PathBuf },
-    /// The far end of an SSH pairing, over stdin and stdout.
-    SshPair,
+    /// The far end of adding this machine over SSH, over stdin and stdout.
+    SshAdd {
+        /// The same session installed amux here.
+        #[arg(long)]
+        installed: bool,
+    },
+    /// Puts a question of ssh's to the person adding a machine.
+    SshAsk { socket: PathBuf, question: String },
     /// A peer's link over SSH, joined to the profile's link socket.
     SshLink,
     /// The browser extension's calls, over native messaging on stdin and
@@ -538,6 +545,9 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
             Command::Internal {
                 command: Internal::Mcp { dir },
             } => return agent::serve_tools(dir).await.map_err(anyhow::Error::from),
+            Command::Internal {
+                command: Internal::SshAsk { socket, question },
+            } => return ssh_add::ask(&socket, question).await,
             // The config verbs read and write the file alone: they work with
             // amux stopped, and on a file that does not read yet.
             Command::Config { command } => {
@@ -672,11 +682,8 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
             }
             #[cfg(not(windows))] // out of scope on Windows: SSH with a Windows far end
             Command::Internal {
-                command: Internal::SshPair,
-            } => {
-                let selected = connect::profile(&config, profile).await?;
-                pairing::pair_recv(connect::client_of(&selected).await?.admin()).await
-            }
+                command: Internal::SshAdd { installed },
+            } => ssh_add::add(&config, config_path.as_deref(), profile, installed).await,
             #[cfg(not(windows))] // out of scope on Windows: SSH with a Windows far end
             Command::Internal {
                 command: Internal::SshLink,
@@ -685,9 +692,9 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
             // and this one is never reached.
             #[allow(unreachable_patterns)]
             Command::Internal {
-                command: Internal::SshPair | Internal::SshLink,
+                command: Internal::SshAdd { .. } | Internal::SshLink,
             } => {
-                anyhow::bail!("pairing over SSH needs a Unix host")
+                anyhow::bail!("only a Mac or a Linux machine can be added over SSH")
             }
             command => {
                 let client = connect::client(&config, profile).await?;
@@ -859,7 +866,9 @@ mod tests {
             ],
             &["amux", "internal", "mcp", "dir"],
             &["amux", "internal", "terminal", "dir"],
-            &["amux", "internal", "ssh-pair"],
+            &["amux", "internal", "ssh-add"],
+            &["amux", "internal", "ssh-add", "--installed"],
+            &["amux", "internal", "ssh-ask", "socket", "--", "-question?"],
             &["amux", "internal", "ssh-link"],
             &["amux", "internal", "browser"],
             &["amux", "internal", "browser", "chrome-extension://abc/"],
@@ -997,7 +1006,15 @@ mod tests {
             &["amux", "internal", "agent", "/dir"],
             &["amux", "internal", "history", "/dir"],
             &["amux", "internal", "mcp", "/dir"],
-            &["amux", "internal", "ssh-pair"],
+            &["amux", "internal", "ssh-add", "--installed"],
+            &[
+                "amux",
+                "internal",
+                "ssh-ask",
+                "/ask.sock",
+                "--",
+                "Password:",
+            ],
             &["amux", "internal", "ssh-link", "--profile", "abc"],
             &["amux", "internal", "browser", "chrome-extension://abc/"],
             &[

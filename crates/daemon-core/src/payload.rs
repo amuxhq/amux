@@ -222,14 +222,13 @@ pub enum ClientRequest {
         token: Vec<u8>,
         press: crate::pairing::Press,
     },
-    /// Trusts a peer whose identity an SSH exchange carried; `reachability`
-    /// is how this host reaches it, when this host dialled.
+    /// Trusts a peer whose identity an SSH exchange carried.
     PairOverSsh {
         #[serde(with = "codec::message")]
         local: wire::PairingIdentity,
         #[serde(with = "codec::message")]
         peer: wire::PairingIdentity,
-        reachability: Option<crate::trust::Reachability>,
+        over: crate::pairing::OverSsh,
     },
 }
 

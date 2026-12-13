@@ -370,9 +370,9 @@ handshake admits only a paired key. Every in-process host serves its link socket
 is a host's directory, which `ssh_target(host)` answers: the stand-in runs amux's command through a shell, as sshd
 would, with the far host's own `amux` against its own installation (`ssh-path/amux`, `fake-provider` running the
 far host's binary with `--config`) first on that shell's PATH, so `amux internal ssh-link` joins
-the far daemon's link socket, and `amux internal ssh-pair` answers an SSH pairing.
-Give the target to a peer as an SSH pairing does; `amux pair` reads a target as SSH in `user@host` form, and the
-stand-in drops the user.
+the far daemon's link socket, and `amux internal ssh-add` answers a machine being added. Give the target to a peer as
+adding it does; `amux pair` reads a target as SSH in `user@host` form, and the stand-in drops the user. The whole of
+adding a machine, its questions and its install included, runs against a real `sshd` in `crates/amux/tests/ssh_add.rs`.
 
 ## Growing a net while it runs
 

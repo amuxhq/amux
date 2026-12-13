@@ -10943,6 +10943,142 @@ impl ::prost::Name for PairingError {
         "type.googleapis.com/amux.v1.PairingError".into()
     }
 }
+/// The exchange `amux internal ssh-add` has over its standard streams, each
+/// message behind its length as four big-endian bytes: SshReady from the far
+/// end, SshAdopt from the near end, then an SshStep for each stage done.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SshReady {
+    #[prost(message, optional, tag = "1")]
+    pub identity: ::core::option::Option<PairingIdentity>,
+    /// Where the far end can be reached without SSH.
+    #[prost(string, repeated, tag = "2")]
+    pub addrs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, tag = "3")]
+    pub version: ::prost::alloc::string::String,
+    /// amux was installed by this session.
+    #[prost(bool, tag = "4")]
+    pub installed: bool,
+    /// The account it is signed in to.
+    #[prost(string, tag = "5")]
+    pub account: ::prost::alloc::string::String,
+    /// Nobody has named it and nothing is paired with it, so it takes
+    /// SshAdopt.name.
+    #[prost(bool, tag = "6")]
+    pub unnamed: bool,
+}
+impl ::prost::Name for SshReady {
+    const NAME: &'static str = "SshReady";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SshReady".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SshReady".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SshAdopt {
+    #[prost(message, optional, tag = "1")]
+    pub identity: ::core::option::Option<PairingIdentity>,
+    #[prost(string, repeated, tag = "2")]
+    pub addrs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// What an unnamed machine is to be called; empty keeps the name it has.
+    #[prost(string, tag = "3")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(bool, tag = "4")]
+    pub start_at_boot: bool,
+    #[prost(message, optional, tag = "5")]
+    pub sign_in: ::core::option::Option<SignInWith>,
+}
+impl ::prost::Name for SshAdopt {
+    const NAME: &'static str = "SshAdopt";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SshAdopt".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SshAdopt".into()
+    }
+}
+/// A one-time ticket from the account service at `cloud_url`.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SignInWith {
+    #[prost(string, tag = "1")]
+    pub ticket: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub cloud_url: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SignInWith {
+    const NAME: &'static str = "SignInWith";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SignInWith".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SignInWith".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SshStep {
+    #[prost(enumeration = "AddStage", tag = "1")]
+    pub stage: i32,
+    /// Why it was not done, which ends the exchange.
+    #[prost(string, tag = "2")]
+    pub error: ::prost::alloc::string::String,
+    /// AddedMachine.run_there.
+    #[prost(string, tag = "3")]
+    pub run_there: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SshStep {
+    const NAME: &'static str = "SshStep";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SshStep".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SshStep".into()
+    }
+}
+/// What AddOverSsh does, in order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum AddStage {
+    Unspecified = 0,
+    Connect = 1,
+    Install = 2,
+    /// amux running there, and starting again when the machine does.
+    Start = 3,
+    Pair = 4,
+    SignIn = 5,
+}
+impl AddStage {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "ADD_STAGE_UNSPECIFIED",
+            Self::Connect => "ADD_STAGE_CONNECT",
+            Self::Install => "ADD_STAGE_INSTALL",
+            Self::Start => "ADD_STAGE_START",
+            Self::Pair => "ADD_STAGE_PAIR",
+            Self::SignIn => "ADD_STAGE_SIGN_IN",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "ADD_STAGE_UNSPECIFIED" => Some(Self::Unspecified),
+            "ADD_STAGE_CONNECT" => Some(Self::Connect),
+            "ADD_STAGE_INSTALL" => Some(Self::Install),
+            "ADD_STAGE_START" => Some(Self::Start),
+            "ADD_STAGE_PAIR" => Some(Self::Pair),
+            "ADD_STAGE_SIGN_IN" => Some(Self::SignIn),
+            _ => None,
+        }
+    }
+}
 /// Generated client implementations.
 #[cfg(feature = "grpc")]
 pub mod pairing_service_client {
@@ -15614,7 +15750,8 @@ pub struct Invitation {
     /// The addresses this machine answers at.
     #[prost(string, repeated, tag = "2")]
     pub addrs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// What InviteRequest.introduce does.
+    /// Who InviteRequest.introduce pairs it with, on when this request asked
+    /// for that.
     #[prost(message, optional, tag = "3")]
     pub others: ::core::option::Option<PairOthers>,
 }
@@ -15634,8 +15771,9 @@ impl ::prost::Name for Invitation {
 pub struct TrustSshPeerRequest {
     #[prost(message, optional, tag = "1")]
     pub peer: ::core::option::Option<PairingIdentity>,
-    #[prost(message, optional, tag = "2")]
-    pub ssh_target: ::core::option::Option<SshTarget>,
+    /// Where the peer listed itself.
+    #[prost(string, repeated, tag = "2")]
+    pub addrs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 impl ::prost::Name for TrustSshPeerRequest {
     const NAME: &'static str = "TrustSshPeerRequest";
@@ -15657,6 +15795,270 @@ impl ::prost::Name for TrustSshPeerResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.TrustSshPeerResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RedeemSignInRequest {
+    #[prost(message, optional, tag = "1")]
+    pub with: ::core::option::Option<SignInWith>,
+}
+impl ::prost::Name for RedeemSignInRequest {
+    const NAME: &'static str = "RedeemSignInRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RedeemSignInRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RedeemSignInRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RedeemSignInResponse {
+    #[prost(message, optional, tag = "1")]
+    pub profile: ::core::option::Option<Profile>,
+}
+impl ::prost::Name for RedeemSignInResponse {
+    const NAME: &'static str = "RedeemSignInResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RedeemSignInResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RedeemSignInResponse".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListSshMachinesRequest {}
+impl ::prost::Name for ListSshMachinesRequest {
+    const NAME: &'static str = "ListSshMachinesRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListSshMachinesRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListSshMachinesRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListSshMachinesResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub machines: ::prost::alloc::vec::Vec<SshMachine>,
+    /// This device's paired devices by name, which AddMachine.introduce pairs
+    /// it with.
+    #[prost(string, repeated, tag = "2")]
+    pub others: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+impl ::prost::Name for ListSshMachinesResponse {
+    const NAME: &'static str = "ListSshMachinesResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListSshMachinesResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListSshMachinesResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SshMachine {
+    /// What ssh is given: a name in the SSH config, or a tailnet name.
+    #[prost(string, tag = "1")]
+    pub target: ::prost::alloc::string::String,
+    /// What the person calls it.
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    /// Who ssh would sign in as.
+    #[prost(string, tag = "3")]
+    pub user: ::prost::alloc::string::String,
+    #[prost(bool, tag = "4")]
+    pub in_config: bool,
+    #[prost(bool, tag = "5")]
+    pub on_tailnet: bool,
+    /// As its tailnet says; one on Windows cannot be added.
+    #[prost(enumeration = "Platform", tag = "6")]
+    pub platform: i32,
+}
+impl ::prost::Name for SshMachine {
+    const NAME: &'static str = "SshMachine";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SshMachine".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SshMachine".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AddOverSshRequest {
+    #[prost(oneof = "add_over_ssh_request::Of", tags = "1, 2")]
+    pub of: ::core::option::Option<add_over_ssh_request::Of>,
+}
+/// Nested message and enum types in `AddOverSshRequest`.
+pub mod add_over_ssh_request {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Of {
+        #[prost(message, tag = "1")]
+        Add(super::AddMachine),
+        /// Answers AddOverSshResponse.question. Letting go of the stream is how a
+        /// question is refused.
+        #[prost(string, tag = "2")]
+        Reply(::prost::alloc::string::String),
+    }
+}
+impl ::prost::Name for AddOverSshRequest {
+    const NAME: &'static str = "AddOverSshRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AddOverSshRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AddOverSshRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AddMachine {
+    /// An SSH destination: a name, or user@host.
+    #[prost(string, tag = "1")]
+    pub target: ::prost::alloc::string::String,
+    /// What the machine is to be called, when amux is new there.
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    /// Pairs it with this device's other devices too.
+    #[prost(bool, tag = "3")]
+    pub introduce: bool,
+    /// Signs it in to this profile's account, unless it is signed in already.
+    #[prost(bool, tag = "4")]
+    pub sign_in: bool,
+    #[prost(bool, tag = "5")]
+    pub start_at_boot: bool,
+    /// The SSH agent of the shell that asked, when that is not the daemon's.
+    #[prost(string, optional, tag = "6")]
+    pub agent_socket: ::core::option::Option<::prost::alloc::string::String>,
+}
+impl ::prost::Name for AddMachine {
+    const NAME: &'static str = "AddMachine";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AddMachine".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AddMachine".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AddOverSshResponse {
+    #[prost(oneof = "add_over_ssh_response::News", tags = "1, 2, 3, 4, 5")]
+    pub news: ::core::option::Option<add_over_ssh_response::News>,
+}
+/// Nested message and enum types in `AddOverSshResponse`.
+pub mod add_over_ssh_response {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum News {
+        /// What is being done now; every stage before it is done or was not
+        /// needed.
+        #[prost(enumeration = "super::AddStage", tag = "1")]
+        Doing(i32),
+        /// amux answered there.
+        #[prost(message, tag = "2")]
+        Found(super::SshFound),
+        #[prost(message, tag = "3")]
+        Question(super::SshQuestion),
+        #[prost(message, tag = "4")]
+        Added(super::AddedMachine),
+        #[prost(message, tag = "5")]
+        Failed(super::AddFailed),
+    }
+}
+impl ::prost::Name for AddOverSshResponse {
+    const NAME: &'static str = "AddOverSshResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AddOverSshResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AddOverSshResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SshFound {
+    #[prost(string, tag = "1")]
+    pub version: ::prost::alloc::string::String,
+    /// It was not there before.
+    #[prost(bool, tag = "2")]
+    pub installed: bool,
+    /// The account it is signed in to already, which is left alone.
+    #[prost(string, tag = "3")]
+    pub account: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SshFound {
+    const NAME: &'static str = "SshFound";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SshFound".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SshFound".into()
+    }
+}
+/// ssh asks the person something, in its own words: a password, a passphrase,
+/// or whether to trust the machine's key.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SshQuestion {
+    #[prost(string, tag = "1")]
+    pub text: ::prost::alloc::string::String,
+    /// The answer is not to be shown as it is typed.
+    #[prost(bool, tag = "2")]
+    pub secret: bool,
+}
+impl ::prost::Name for SshQuestion {
+    const NAME: &'static str = "SshQuestion";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SshQuestion".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SshQuestion".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AddedMachine {
+    #[prost(message, optional, tag = "1")]
+    pub peer: ::core::option::Option<Peer>,
+    /// A command for the person to run there, with sudo, before it starts again
+    /// by itself when it restarts; empty when it does.
+    #[prost(string, tag = "2")]
+    pub run_there: ::prost::alloc::string::String,
+    /// This device's other devices, by name, which it pairs with too.
+    #[prost(string, repeated, tag = "3")]
+    pub others: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+impl ::prost::Name for AddedMachine {
+    const NAME: &'static str = "AddedMachine";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AddedMachine".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AddedMachine".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AddFailed {
+    #[prost(enumeration = "AddStage", tag = "1")]
+    pub stage: i32,
+    #[prost(enumeration = "AddFailure", tag = "2")]
+    pub reason: i32,
+    /// What ssh or the machine said.
+    #[prost(string, tag = "3")]
+    pub message: ::prost::alloc::string::String,
+}
+impl ::prost::Name for AddFailed {
+    const NAME: &'static str = "AddFailed";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AddFailed".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AddFailed".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -15821,6 +16223,9 @@ pub struct DeviceIdentity {
     pub name: ::prost::alloc::string::String,
     #[prost(bytes = "vec", tag = "3")]
     pub pubkey: ::prost::alloc::vec::Vec<u8>,
+    /// Where it answers on its own networks.
+    #[prost(string, repeated, tag = "4")]
+    pub addrs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 impl ::prost::Name for DeviceIdentity {
     const NAME: &'static str = "DeviceIdentity";
@@ -15857,6 +16262,37 @@ impl ::prost::Name for ListPeersResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ListPeersResponse".into()
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum AddFailure {
+    /// The message says why.
+    Unspecified = 0,
+    /// The amux there is too old to be added.
+    TooOld = 1,
+    ThisDevice = 2,
+}
+impl AddFailure {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "ADD_FAILURE_UNSPECIFIED",
+            Self::TooOld => "ADD_FAILURE_TOO_OLD",
+            Self::ThisDevice => "ADD_FAILURE_THIS_DEVICE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "ADD_FAILURE_UNSPECIFIED" => Some(Self::Unspecified),
+            "ADD_FAILURE_TOO_OLD" => Some(Self::TooOld),
+            "ADD_FAILURE_THIS_DEVICE" => Some(Self::ThisDevice),
+            _ => None,
+        }
     }
 }
 /// Generated client implementations.
@@ -16047,6 +16483,65 @@ pub mod profile_admin_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// The machines this person reaches over SSH that are not paired here: the
+        /// names in their SSH config and the devices of their own on their tailnet.
+        /// Nothing is contacted.
+        pub async fn list_ssh_machines(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ListSshMachinesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListSshMachinesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.ProfileAdminService/ListSshMachines",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.v1.ProfileAdminService", "ListSshMachines"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Adds a machine with nobody at it, in one SSH session: installs amux when
+        /// it is missing, pairs, and signs it in. The first request says which
+        /// machine, and each later one answers the question asked last. The stream
+        /// ends after AddedMachine or AddFailed. Letting go of it stops after the
+        /// step under way; adding the machine again picks up from there.
+        pub async fn add_over_ssh(
+            &mut self,
+            request: impl tonic::IntoStreamingRequest<Message = super::AddOverSshRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::AddOverSshResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.ProfileAdminService/AddOverSsh",
+            );
+            let mut req = request.into_streaming_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "AddOverSsh"));
+            self.inner.streaming(req, path, codec).await
+        }
+        /// The far end of AddOverSsh, called there by `amux internal ssh-add`.
         pub async fn trust_ssh_peer(
             &mut self,
             request: impl tonic::IntoRequest<super::TrustSshPeerRequest>,
@@ -16069,6 +16564,32 @@ pub mod profile_admin_service_client {
             let mut req = request.into_request();
             req.extensions_mut()
                 .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "TrustSshPeer"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Signs this profile in with a ticket a signed-in device got for it: also
+        /// the far end of AddOverSsh.
+        pub async fn redeem_sign_in(
+            &mut self,
+            request: impl tonic::IntoRequest<super::RedeemSignInRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RedeemSignInResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.ProfileAdminService/RedeemSignIn",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "RedeemSignIn"));
             self.inner.unary(req, path, codec).await
         }
         pub async fn list_peers(
@@ -16354,11 +16875,46 @@ pub mod profile_admin_service_server {
             tonic::Response<super::GetDeviceIdentityResponse>,
             tonic::Status,
         >;
+        /// The machines this person reaches over SSH that are not paired here: the
+        /// names in their SSH config and the devices of their own on their tailnet.
+        /// Nothing is contacted.
+        async fn list_ssh_machines(
+            &self,
+            request: tonic::Request<super::ListSshMachinesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListSshMachinesResponse>,
+            tonic::Status,
+        >;
+        /// Server streaming response type for the AddOverSsh method.
+        type AddOverSshStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::AddOverSshResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// Adds a machine with nobody at it, in one SSH session: installs amux when
+        /// it is missing, pairs, and signs it in. The first request says which
+        /// machine, and each later one answers the question asked last. The stream
+        /// ends after AddedMachine or AddFailed. Letting go of it stops after the
+        /// step under way; adding the machine again picks up from there.
+        async fn add_over_ssh(
+            &self,
+            request: tonic::Request<tonic::Streaming<super::AddOverSshRequest>>,
+        ) -> std::result::Result<tonic::Response<Self::AddOverSshStream>, tonic::Status>;
+        /// The far end of AddOverSsh, called there by `amux internal ssh-add`.
         async fn trust_ssh_peer(
             &self,
             request: tonic::Request<super::TrustSshPeerRequest>,
         ) -> std::result::Result<
             tonic::Response<super::TrustSshPeerResponse>,
+            tonic::Status,
+        >;
+        /// Signs this profile in with a ticket a signed-in device got for it: also
+        /// the far end of AddOverSsh.
+        async fn redeem_sign_in(
+            &self,
+            request: tonic::Request<super::RedeemSignInRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RedeemSignInResponse>,
             tonic::Status,
         >;
         async fn list_peers(
@@ -16705,6 +17261,104 @@ pub mod profile_admin_service_server {
                     };
                     Box::pin(fut)
                 }
+                "/amux.v1.ProfileAdminService/ListSshMachines" => {
+                    #[allow(non_camel_case_types)]
+                    struct ListSshMachinesSvc<T: ProfileAdminService>(pub Arc<T>);
+                    impl<
+                        T: ProfileAdminService,
+                    > tonic::server::UnaryService<super::ListSshMachinesRequest>
+                    for ListSshMachinesSvc<T> {
+                        type Response = super::ListSshMachinesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ListSshMachinesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as ProfileAdminService>::list_ssh_machines(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ListSshMachinesSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.ProfileAdminService/AddOverSsh" => {
+                    #[allow(non_camel_case_types)]
+                    struct AddOverSshSvc<T: ProfileAdminService>(pub Arc<T>);
+                    impl<
+                        T: ProfileAdminService,
+                    > tonic::server::StreamingService<super::AddOverSshRequest>
+                    for AddOverSshSvc<T> {
+                        type Response = super::AddOverSshResponse;
+                        type ResponseStream = T::AddOverSshStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<
+                                tonic::Streaming<super::AddOverSshRequest>,
+                            >,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as ProfileAdminService>::add_over_ssh(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = AddOverSshSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
                 "/amux.v1.ProfileAdminService/TrustSshPeer" => {
                     #[allow(non_camel_case_types)]
                     struct TrustSshPeerSvc<T: ProfileAdminService>(pub Arc<T>);
@@ -16736,6 +17390,52 @@ pub mod profile_admin_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = TrustSshPeerSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.ProfileAdminService/RedeemSignIn" => {
+                    #[allow(non_camel_case_types)]
+                    struct RedeemSignInSvc<T: ProfileAdminService>(pub Arc<T>);
+                    impl<
+                        T: ProfileAdminService,
+                    > tonic::server::UnaryService<super::RedeemSignInRequest>
+                    for RedeemSignInSvc<T> {
+                        type Response = super::RedeemSignInResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::RedeemSignInRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as ProfileAdminService>::redeem_sign_in(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = RedeemSignInSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

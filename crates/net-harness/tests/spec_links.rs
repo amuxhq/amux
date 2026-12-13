@@ -131,10 +131,10 @@ async fn route_ssh_reaches_a_session_through_the_far_hosts_link_socket() {
 }
 
 /// `amux pair <target>` on the laptop pairs it with the desk over SSH
-/// alone: SSH runs `amux internal ssh-pair` on the desk, the two trade identities
-/// through their own daemons, each trusts the other, the laptop remembers
-/// the desk's SSH destination, and the link comes up over SSH. The same
-/// command aimed at the laptop itself is refused as a pairing with itself.
+/// alone: SSH runs `amux internal ssh-add` on the desk, the two trade
+/// identities through their own daemons, each trusts the other, the laptop
+/// remembers the desk's SSH destination, and the link comes up over SSH.
+/// The same command aimed at the laptop itself is refused.
 #[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
 #[tokio::test(flavor = "multi_thread")]
 async fn pair_over_ssh_from_the_cli_trusts_both_ends_and_links() {
@@ -173,7 +173,8 @@ async fn pair_over_ssh_from_the_cli_trusts_both_ends_and_links() {
         "amux pair: {out}{}",
         String::from_utf8_lossy(&paired.stderr)
     );
-    assert!(out.contains("Paired with desk"), "{out}");
+    assert!(out.contains("was there already"), "{out}");
+    assert!(out.contains("✓ Paired"), "{out}");
     let peers = |near: &'static str| {
         let net = &net;
         async move {
@@ -211,7 +212,7 @@ async fn pair_over_ssh_from_the_cli_trusts_both_ends_and_links() {
     let refused = pair(format!("ada@{}", net.ssh_target("laptop").unwrap())).await;
     let said = String::from_utf8_lossy(&refused.stderr);
     assert!(!refused.status.success(), "pairing with itself is refused");
-    assert!(said.contains("cannot pair with itself"), "{said}");
+    assert!(said.contains("is this device"), "{said}");
     assert_eq!(peers("laptop").await.len(), 1);
     net.shutdown().await.unwrap();
 }
@@ -911,23 +912,23 @@ async fn row_until(
         .unwrap_or_else(|stuck| panic!("{what}: {stuck}"));
 }
 
-/// `near` trusts `far` as an SSH pairing commits it, through its
-/// profile's socket, with the target and profile it reaches `far` by.
+/// `near` trusts `far` as an SSH pairing commits it, with the target it
+/// reaches `far` by.
 #[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
 async fn trust_over_ssh(net: &Net, near: &str, far: &str) {
-    admin(net, near)
-        .await
-        .trust_ssh_peer(wire::TrustSshPeerRequest {
-            peer: Some(wire::PairingIdentity {
+    edge(net, near)
+        .pair_over_ssh(
+            wire::PairingIdentity {
                 host_id: host_id(net, far).as_bytes().to_vec(),
                 pubkey: edge(net, far).public_key().to_vec(),
                 name: far.to_owned(),
                 platform: wire::Platform::here() as i32,
-            }),
-            ssh_target: Some(wire::SshTarget {
-                target: net.ssh_target(far).unwrap(),
-            }),
-        })
+            },
+            node::OverSsh {
+                target: Some(net.ssh_target(far).unwrap()),
+                ..Default::default()
+            },
+        )
         .await
         .unwrap_or_else(|status| panic!("{near} trusts {far} over SSH: {status:?}"));
 }

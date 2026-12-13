@@ -100,6 +100,8 @@ public struct DevicesCentre: View {
     let content: MainContent
     let place: Place
     let actions: MainActions
+    /// The machine being asked about before it is added over SSH.
+    @State private var sheet: SheetMachine?
 
     public init(content: MainContent, place: Place, actions: MainActions = MainActions()) {
         self.content = content
@@ -108,24 +110,49 @@ public struct DevicesCentre: View {
     }
 
     public var body: some View {
+        centre.sheet(item: $sheet) { machine in
+            AddMachineSheet(machine, account: account, others: content.ssh.others, add: actions.ssh.add) { sheet = nil }
+        }
+    }
+
+    /// The account a machine can be signed in to.
+    private var account: String? {
+        content.current.flatMap { $0.account.binding == .signedIn ? $0.account.email : nil }
+    }
+
+    @ViewBuilder private var centre: some View {
         if let id = place.host {
             if let ask = content.asks.first(where: { $0.device.hostId == id && $0.profile == content.profile }) {
                 AskedPage(ask: ask, answer: actions.pairing.answer)
             } else if let started = content.started, started.device == id {
+                let device = content.device(id)
+                let machine = device.flatMap { content.ssh.machine(named: $0.name) }
                 StartedPage(
-                    name: content.device(id).map { PlaceNames.host($0.name) } ?? PairingWords.someDevice,
-                    icon: content.device(id).map(HostWords.symbol) ?? .laptop,
-                    started: started, actions: actions.pairing)
+                    name: device.map { PlaceNames.host($0.name) } ?? PairingWords.someDevice,
+                    icon: device.map(HostWords.symbol) ?? .laptop, started: started, actions: actions.pairing,
+                    overSsh: machine.map { machine in { sheet = SheetMachine(machine) } })
             } else if let host = content.device(id) {
                 HostPage(
                     host: host, now: content.fleet.now, unpair: actions.unpair, ignore: actions.ignore,
-                    pairing: actions.pairing)
+                    pairing: actions.pairing,
+                    runThere: content.ssh.added.flatMap { $0.hostId == id ? $0.runThere : nil },
+                    newAgent: actions.newAgentOn)
                 .id(id)
             } else {
-                AddDevicePage(code: content.code, actions: actions.pairing)
+                adding
             }
         } else {
-            AddDevicePage(code: content.code, actions: actions.pairing)
+            adding
+        }
+    }
+
+    @ViewBuilder private var adding: some View {
+        if let machine = content.ssh.adding {
+            AddingPage(adding: machine, actions: actions.ssh)
+        } else {
+            AddDevicePage(
+                code: content.code, machines: content.ssh.offered(beside: content.ready), actions: actions.pairing
+            ) { sheet = $0 }
         }
     }
 }
@@ -133,21 +160,16 @@ public struct DevicesCentre: View {
 /// The ways to add a device.
 struct AddDevicePage: View {
     let code: ShownCode?
+    let machines: [SshMachine]
     let actions: PairingActions
+    let add: @MainActor (SheetMachine) -> Void
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 Text("Add a device").font(.ui(.heading, weight: .semibold))
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Your phone").font(.ui(.meta, weight: .medium)).foregroundStyle(Palette.textSecondary)
-                        .padding(.leading, 2)
-                    phone
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.card))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.line))
-                }
+                Titled("Your phone") { phone }
+                SshGroup(machines: machines, open: add)
                 Text("A computer running amux on this network, or on your account, is listed under Ready to pair.")
                     .font(.ui(.meta))
                     .foregroundStyle(Palette.textSecondary)
@@ -227,6 +249,8 @@ struct StartedPage: View {
     let icon: AmuxIcon
     let started: StartedPairing
     let actions: PairingActions
+    /// Adds it over SSH, which needs nobody there, where SSH reaches it.
+    let overSsh: (@MainActor () -> Void)?
     /// The person's own choice, where it is not the one offered.
     @State private var introduce: Bool?
 
@@ -272,6 +296,9 @@ struct StartedPage: View {
                     } else if PairingWords.worthAnother(end) {
                         Button("Try Again") { actions.pair(started.device) }
                             .buttonStyle(PillButtonStyle(prominent: true))
+                    }
+                    if end == .unanswered, let overSsh {
+                        Button("Add over SSH…", action: overSsh).buttonStyle(PillButtonStyle())
                     }
                     Button("Back") { actions.leave() }
                         .buttonStyle(PillButtonStyle())
@@ -420,7 +447,7 @@ private struct PairingPage<Content: View>: View {
 }
 
 /// A kind of device on a plain tile.
-private struct DeviceTile: View {
+struct DeviceTile: View {
     let icon: AmuxIcon
     var size: CGFloat = 28
 

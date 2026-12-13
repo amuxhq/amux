@@ -100,6 +100,7 @@ final class AppModel {
     private var asked: HostId?
     /// The code "Add a device" shows.
     private let code = CodeOnShow()
+    private let overSsh = MachinesOverSsh()
     private(set) var signingIn = false
     /// The browser device-flow code while a sign-in is waiting for approval.
     private(set) var signInCode: SignInCodeView?
@@ -259,6 +260,7 @@ final class AppModel {
         setup?.close()
         setup = nil
         code.hide()
+        overSsh.stop()
         leavePairing()
         chat = nil
         feed = nil
@@ -458,6 +460,12 @@ final class AppModel {
         place.open(nil, browsing: false)
         takeReturned()
         starting?.summon()
+    }
+
+    /// The same, for an agent on a device.
+    func newAgent(on host: [UInt8]) {
+        if let id = HostId(bytes: host) { stores?.point(at: id) }
+        newAgent()
     }
 
     /// Readies the profile's New Agent page with what was written there when
@@ -834,7 +842,34 @@ final class AppModel {
         if let id = HostId(bytes: host) { stores?.ignore(id, ignored) }
     }
 
-    func lookAtDevices(_ looking: Bool) { stores?.lookAtDevices(looking) }
+    func lookAtDevices(_ looking: Bool) {
+        stores?.lookAtDevices(looking)
+        if looking, let profile { overSsh.look(profile) }
+    }
+
+    // MARK: - Machines over SSH
+
+    var ssh: SshContent { overSsh.content }
+
+    /// Adds a machine over SSH, its steps shown where devices are added and
+    /// its own page once it is paired.
+    func addOverSsh(_ machine: AddMachine) {
+        guard let profile else { return }
+        leavePairing()
+        place.surface = .hosts
+        place.host = nil
+        overSsh.add(machine, to: profile) { [weak self] added in
+            guard let self else { return }
+            if self.place.surface == .hosts, self.place.host == nil { self.place.host = added.hostId }
+            var said = PairingWords.paired(PlaceNames.host(added.name), will: added.others)
+            if let account = added.ownAccount { said += " It stays signed in as \(account)." }
+            self.say(said)
+        }
+    }
+
+    func answerSsh(_ reply: String) { profile?.answerSsh(reply) }
+
+    func stopAdding() { overSsh.stop() }
 
     /// An agent the person asked to settle when settling it cuts work short
     /// or ends a conversation nothing can reopen, so settling it waits for

@@ -620,7 +620,7 @@ fn devices_window(fleet: &FleetState, local: &[u8]) -> String {
 
 fn window(devices: &crate::devices::Devices, fleet: &FleetState, local: &[u8]) -> String {
     devices
-        .draw(fleet, local, theme())
+        .draw(fleet, local, &Default::default(), theme())
         .iter()
         .map(|line| {
             line.spans
@@ -685,7 +685,7 @@ fn the_devices_window_lists_every_device_and_acts_on_one() {
     let at = |words: &str| screen.find(words).unwrap();
     assert!(at("laptop") < at("Ready to pair") && at("Ready to pair") < at("den mac"));
 
-    let mut press = |code| devices.key(&fleet, b"a", key(code));
+    let mut press = |code| devices.key(&fleet, b"a", &Default::default(), key(code));
     assert_eq!(
         press(KeyCode::Enter),
         Some(DevicesAct::Pair {
@@ -723,7 +723,7 @@ fn the_devices_window_lists_every_device_and_acts_on_one() {
         "{asking}"
     );
     assert_eq!(
-        devices.key(&fleet, b"a", key(KeyCode::Enter)),
+        devices.key(&fleet, b"a", &Default::default(), key(KeyCode::Enter)),
         Some(DevicesAct::Unpair {
             host: b"b".to_vec(),
             will: None,
@@ -751,7 +751,8 @@ fn unpairing_can_have_the_others_unpair_it_too() {
         inventory(&mut fleet, host);
     }
     let mut devices = Devices::default();
-    let press = |devices: &mut Devices, code| devices.key(&fleet, b"a", key(code));
+    let press =
+        |devices: &mut Devices, code| devices.key(&fleet, b"a", &Default::default(), key(code));
     press(&mut devices, KeyCode::Char('x'));
     let asking = window(&devices, &fleet, b"a");
     assert!(
@@ -795,13 +796,151 @@ fn a_new_device_shows_on_home_until_the_window_is_looked_at() {
     });
     let screen = fleet_screen(&mut home, &fleet);
     assert!(screen.contains("• new device · h"), "{screen}");
-    assert_eq!(home.key(&fleet, key(KeyCode::Char('h'))), vec![]);
+    assert_eq!(
+        home.key(&fleet, key(KeyCode::Char('h'))),
+        vec![crate::home::FleetEffect::AddOverSsh(
+            crate::add_machine::AddAct::Look
+        )]
+    );
     let screen = fleet_screen(&mut home, &fleet);
     assert!(screen.contains("den mac •"), "{screen}");
     assert_eq!(
         home.key(&fleet, key(KeyCode::Esc)),
         vec![crate::home::FleetEffect::DevicesSeen]
     );
+}
+
+/// A machine SSH reaches is added from the devices window: what to call it
+/// and give it, what ssh asks, and each step as it is done.
+#[test]
+fn a_machine_is_added_over_ssh_from_the_devices_window() {
+    use wire::add_over_ssh_response::News;
+
+    use crate::add_machine::{AddAct, SshMachines};
+    use crate::home::FleetEffect;
+    let mut fleet = FleetState::new();
+    inventory(&mut fleet, host(b"a", "studio", Reads::Online));
+    inventory(&mut fleet, host(b"c", "den mac", Reads::Candidate));
+    let mut home = crate::home::Home::new(crate::home::Place {
+        local_host: b"a".to_vec(),
+        ..Default::default()
+    });
+    let machine = |name: &str, platform: wire::Platform, on_tailnet| wire::SshMachine {
+        target: name.into(),
+        name: name.into(),
+        user: "ada".into(),
+        platform: platform as i32,
+        on_tailnet,
+        in_config: !on_tailnet,
+    };
+    home.ssh = SshMachines {
+        machines: vec![
+            machine("den mac", wire::Platform::Macos, true),
+            machine("nova", wire::Platform::Linux, true),
+            machine("nova-test", wire::Platform::Unspecified, false),
+            machine("winvm", wire::Platform::Windows, true),
+        ],
+        others: vec!["iPhone".into()],
+        account: Some("ada@example.com".into()),
+    };
+    let added = |act| vec![FleetEffect::AddOverSsh(act)];
+    home.key(&fleet, key(KeyCode::Char('h')));
+    home.key(&fleet, key(KeyCode::Down));
+    let screen = fleet_screen(&mut home, &fleet);
+    assert_eq!(screen.matches("den mac").count(), 1, "{screen}");
+    for words in [
+        "Add over SSH",
+        "› nova ",
+        "linux · tailscale",
+        "ssh config",
+        "windows · install amux there",
+        "enter add",
+    ] {
+        assert!(screen.contains(words), "{words}\n{screen}");
+    }
+    home.key(&fleet, key(KeyCode::Enter));
+    let screen = fleet_screen(&mut home, &fleet);
+    for words in [
+        "ada@nova",
+        "[x] Sign it in to your account, ada@example.com",
+        "[x] Also pair it with iPhone",
+        "[x] Start amux when it restarts",
+    ] {
+        assert!(screen.contains(words), "{words}\n{screen}");
+    }
+    // The last tick is turned off and the name is added to.
+    for code in [
+        "-2".chars().map(KeyCode::Char).collect(),
+        vec![KeyCode::Down; 3],
+    ]
+    .concat()
+    {
+        home.key(&fleet, key(code));
+    }
+    home.key(&fleet, key(KeyCode::Char(' ')));
+    let started = home.key(&fleet, key(KeyCode::Enter));
+    let Some(FleetEffect::AddOverSsh(AddAct::Start(asked))) = started.first() else {
+        panic!("{started:?}");
+    };
+    assert_eq!((&*asked.target, &*asked.name), ("nova", "nova-2"));
+    assert!(asked.sign_in && asked.introduce && !asked.start_at_boot);
+    // What ssh asks is answered without being shown.
+    home.add_news(News::Question(wire::SshQuestion {
+        text: "ada@nova's password:".into(),
+        secret: true,
+    }));
+    for c in "pw".chars() {
+        home.key(&fleet, key(KeyCode::Char(c)));
+    }
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("ada@nova's password:"), "{screen}");
+    assert!(screen.contains("› ••"), "{screen}");
+    assert_eq!(
+        home.key(&fleet, key(KeyCode::Enter)),
+        added(AddAct::Reply("pw".into()))
+    );
+    home.add_news(News::Failed(wire::AddFailed {
+        stage: wire::AddStage::Install as i32,
+        reason: wire::AddFailure::Unspecified as i32,
+        message: "no space left on device".into(),
+    }));
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("✓ Connected over SSH as ada"), "{screen}");
+    assert!(
+        screen.contains("Installing amux didn’t work: no space left on device."),
+        "{screen}"
+    );
+    // Tried again, as it was asked for the first time.
+    assert_eq!(home.key(&fleet, key(KeyCode::Enter)), started);
+    home.add_news(News::Added(wire::AddedMachine {
+        others: vec!["iPhone".into()],
+        ..Default::default()
+    }));
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(
+        screen.contains("✓ Signed in as ada@example.com"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("iPhone will pair with it when it’s next on."),
+        "{screen}"
+    );
+    assert_eq!(home.key(&fleet, key(KeyCode::Enter)), added(AddAct::Look));
+    // One that is not listed is typed in, from the window `a` opens.
+    home.key(&fleet, key(KeyCode::Char('a')));
+    assert_eq!(
+        home.key(&fleet, key(KeyCode::Char('s'))),
+        vec![FleetEffect::Pair(crate::pair::PairAct::Stop)]
+    );
+    for c in "root@box".chars() {
+        home.key(&fleet, key(KeyCode::Char(c)));
+    }
+    let started = home.key(&fleet, key(KeyCode::Enter));
+    assert!(
+        matches!(&started[..], [FleetEffect::AddOverSsh(AddAct::Start(asked))] if asked.target == "root@box"),
+        "{started:?}"
+    );
+    assert_eq!(home.key(&fleet, key(KeyCode::Esc)), added(AddAct::Stop));
 }
 
 /// Pairing from the devices window: both screens show one number, only `y`

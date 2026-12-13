@@ -300,12 +300,8 @@ impl Daemon {
                 self.publish_pairing(out);
                 answered
             }
-            ClientRequest::PairOverSsh {
-                local,
-                peer,
-                reachability,
-            } => {
-                self.pair_over_ssh(call, &local, peer, reachability, out);
+            ClientRequest::PairOverSsh { local, peer, over } => {
+                self.pair_over_ssh(call, &local, peer, over, out);
                 Ok(())
             }
             ClientRequest::SendMessage { envelope } => self.send_message(call, *envelope, out),

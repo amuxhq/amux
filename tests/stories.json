@@ -368,6 +368,42 @@
       "why": "The terminal draws every story at each of its sizes instead."
     },
     {
+      "name": "add.machine",
+      "shows": "Adding a machine over SSH, before it starts: who it connects as, what the machine is called, and what it is given.",
+      "clients": ["terminal", "mac"],
+      "why": "A phone has no SSH to add a machine with."
+    },
+    {
+      "name": "add.question",
+      "shows": "What SSH asks while it connects, in its own words, with the password not shown.",
+      "clients": ["terminal", "mac"],
+      "why": "A phone has no SSH to add a machine with."
+    },
+    {
+      "name": "add.steps",
+      "shows": "Each step of adding a machine: the ones done, the one under way and the one to come.",
+      "clients": ["terminal", "mac"],
+      "why": "A phone has no SSH to add a machine with."
+    },
+    {
+      "name": "add.failed",
+      "shows": "A step that did not work, why, and trying again.",
+      "clients": ["terminal", "mac"],
+      "why": "A phone has no SSH to add a machine with."
+    },
+    {
+      "name": "add.done",
+      "shows": "A machine added, with what is left to do on it: one command to start amux when it restarts.",
+      "clients": ["terminal", "mac"],
+      "why": "A phone has no SSH to add a machine with."
+    },
+    {
+      "name": "add.no-tools",
+      "shows": "A device with no coding tool amux knows: where to get Claude and Codex.",
+      "clients": ["mac"],
+      "why": "The terminal's devices window says nothing of what a device runs, and a phone's device page lists only the tools it has."
+    },
+    {
       "name": "usage.overview",
       "shows": "What is left of each provider account, one nearly out, and what the agents used this week, with one device that did not answer and a model with no price.",
       "clients": ["phone", "terminal", "mac"]
@@ -431,6 +467,12 @@
       "name": "pair.nobody",
       "shows": "The number came and went with nobody at the other device.",
       "clients": ["phone", "terminal", "mac"]
+    },
+    {
+      "name": "pair.nobody-over-ssh",
+      "shows": "Nobody answered at a device SSH reaches: adding it over SSH, which needs nobody there.",
+      "clients": ["terminal", "mac"],
+      "why": "A phone has no SSH to add a machine with."
     },
     {
       "name": "pair.unreachable",

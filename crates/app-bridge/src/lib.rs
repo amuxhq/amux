@@ -34,14 +34,15 @@ pub use app_embedded::{EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
 use app_embedded::{Phone, ProfileView, UsageEvent};
 use app_runtime::{AppRuntime, Chat, Wake};
 use app_values::{
-    AccountReply, AccountRequest, ActAnswer, ActResult, AgentAct, AppUpdate, AskAnswer,
-    AttachConfig, BridgeError, ChatDelta, ChatMoved, Draft, FleetDelta, FleetMoved, Found,
-    InstallOptions, Installed, InviteMoved, InviteProgress, Lifecycle, MachineSettings, NewAgent,
-    OnboardingAnswer, OnboardingMoved, OnboardingState, PairProgress, PairTarget, PairingMoved,
-    PurchaseSource, ReviewChange, ReviewChoice, ReviewOutcome, Roster, SettingsChange,
-    SignInAnswer, SignInCodeView, SignInOfferOutcome, SignInOfferView, SignInOffersMoved, Stepped,
-    TerminalCaptureOf, TerminalCopyOf, TerminalCursorRoom, TerminalHistoryLine, TerminalKeyPress,
-    TerminalOutcome, TerminalPoint, TerminalRowKey, TerminalSelection, UpdateCheck, WaitingAsk,
+    AccountReply, AccountRequest, ActAnswer, ActResult, AddMachine, AddProgress, AddingMoved,
+    AgentAct, AppUpdate, AskAnswer, AttachConfig, BridgeError, ChatDelta, ChatMoved, Draft,
+    FleetDelta, FleetMoved, Found, InstallOptions, Installed, InviteMoved, InviteProgress,
+    Lifecycle, MachineSettings, NewAgent, OnboardingAnswer, OnboardingMoved, OnboardingState,
+    PairProgress, PairTarget, PairingMoved, PurchaseSource, ReviewChange, ReviewChoice,
+    ReviewOutcome, Roster, SettingsChange, SignInAnswer, SignInCodeView, SignInOfferOutcome,
+    SignInOfferView, SignInOffersMoved, SshMachines, Stepped, TerminalCaptureOf, TerminalCopyOf,
+    TerminalCursorRoom, TerminalHistoryLine, TerminalKeyPress, TerminalOutcome, TerminalPoint,
+    TerminalRowKey, TerminalSelection, UpdateCheck, WaitingAsk,
 };
 pub use client::Surface;
 use node::SourcePolicy;
@@ -108,9 +109,12 @@ struct ProfileInner {
     app: Arc<AppRuntime>,
     offers: tokio::task::JoinHandle<()>,
     onboarding: Mutex<Option<tokio::task::JoinHandle<()>>>,
-    /// The asks this app made and the codes it shows, by ticket. Ending one
-    /// withdraws the ask, or puts the code away.
+    /// The asks this app made, the codes it shows and the machines it adds,
+    /// by ticket. Ending one withdraws the ask, puts the code away, or stops
+    /// after the step under way.
     pairings: Mutex<HashMap<u64, tokio::task::JoinHandle<()>>>,
+    /// Where what ssh asks of the machine added last is answered.
+    ssh_replies: Mutex<Option<tokio::sync::mpsc::UnboundedSender<String>>>,
 }
 
 impl Drop for ProfileInner {
@@ -233,6 +237,7 @@ struct Waiting {
     /// moved.
     pairing: std::collections::BTreeMap<u64, PairProgress>,
     invites: std::collections::BTreeMap<u64, InviteProgress>,
+    adding: std::collections::BTreeMap<u64, AddProgress>,
     /// The browser approval code emitted by an in-flight device sign-in.
     sign_in_code: Option<SignInCodeView>,
     answers: Vec<ActAnswer>,
@@ -285,6 +290,11 @@ impl Outbox {
                 .into_iter()
                 .map(|(ticket, progress)| InviteMoved { ticket, progress })
                 .collect(),
+            adding: waiting
+                .adding
+                .into_iter()
+                .map(|(ticket, progress)| AddingMoved { ticket, progress })
+                .collect(),
             sign_in_code: waiting.sign_in_code,
             ..Stepped::default()
         };
@@ -333,6 +343,12 @@ impl Outbox {
     fn post_invite(&self, ticket: u64, progress: InviteProgress) {
         self.post(|waiting| {
             waiting.invites.insert(ticket, progress);
+        });
+    }
+
+    fn post_adding(&self, ticket: u64, progress: AddProgress) {
+        self.post(|waiting| {
+            waiting.adding.insert(ticket, progress);
         });
     }
 
@@ -915,6 +931,7 @@ fn open_profile_inner(inner: &RuntimeInner, profile: ProfileId) -> Result<AmuxPr
             offers,
             onboarding: Mutex::new(None),
             pairings: Mutex::new(HashMap::new()),
+            ssh_replies: Mutex::new(None),
         })),
     })
 }
@@ -1797,7 +1814,78 @@ impl AmuxProfile {
         })
     }
 
-    /// Withdraws the ask, or puts away the code, `ticket` names.
+    /// The machines SSH reaches from here that are not paired.
+    pub fn ssh_machines(&self) -> u64 {
+        self.admin_act(|admin| async move {
+            map_result(
+                admin.list_ssh_machines().await.map(|listed| SshMachines {
+                    machines: listed.machines.into_iter().map(Into::into).collect(),
+                    others: listed.others,
+                }),
+                ActResult::SshMachines,
+            )
+        })
+    }
+
+    /// Adds a machine over SSH. Where it stands comes back from later steps
+    /// under the ticket answered; `answer_ssh` answers what ssh asks, and
+    /// `stop_pairing` stops it after the step under way.
+    pub fn add_over_ssh(&self, machine: AddMachine) -> u64 {
+        use futures_util::StreamExt as _;
+        use wire::add_over_ssh_response::News;
+        let (replies, replied) = tokio::sync::mpsc::unbounded_channel();
+        let shown = if machine.name.is_empty() {
+            machine.target.clone()
+        } else {
+            machine.name.clone()
+        };
+        let mut adding = ui_view::Adding::new(shown, machine.user, machine.account.clone());
+        let machine = wire::AddMachine {
+            target: machine.target,
+            name: machine.name,
+            introduce: machine.introduce,
+            sign_in: machine.account.is_some(),
+            start_at_boot: machine.start_at_boot,
+            agent_socket: std::env::var("SSH_AUTH_SOCK").ok(),
+        };
+        self.with_inner(|inner| {
+            *inner.ssh_replies.lock().unwrap_or_else(|p| p.into_inner()) = Some(replies);
+        });
+        self.hold_pairing(move |admin, outbox, ticket| async move {
+            outbox.post_adding(ticket, AddProgress::from(&adding));
+            let mut hear = |news| {
+                adding.hear(news);
+                outbox.post_adding(ticket, AddProgress::from(&adding));
+            };
+            let failed = |error: client::RpcError| {
+                News::Failed(wire::AddFailed {
+                    message: error.to_string(),
+                    ..Default::default()
+                })
+            };
+            match admin.add_over_ssh(machine, replied).await {
+                Ok(mut news) => {
+                    while let Some(said) = news.next().await {
+                        hear(said.unwrap_or_else(failed));
+                    }
+                }
+                Err(error) => hear(failed(error)),
+            }
+        })
+    }
+
+    /// Answers what ssh asks of the machine being added.
+    pub fn answer_ssh(&self, reply: String) {
+        self.with_inner(|inner| {
+            let replies = inner.ssh_replies.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(replies) = &*replies {
+                let _ = replies.send(reply);
+            }
+        });
+    }
+
+    /// Withdraws the ask, puts away the code, or stops adding the machine
+    /// `ticket` names.
     pub fn stop_pairing(&self, ticket: u64) {
         self.with_inner(|inner| {
             let mut pairings = inner.pairings.lock().unwrap_or_else(|p| p.into_inner());

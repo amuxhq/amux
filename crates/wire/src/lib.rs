@@ -926,6 +926,10 @@ mod tests {
         "ErrorReason",
         // Why a pairing ended, in the details of the status that ended it.
         "PairingError",
+        // What the two ends of an SSH pairing say over its session.
+        "SshReady",
+        "SshAdopt",
+        "SshStep",
         "ClaudeItem",
         "ClaudeSnapshot",
         "ClaudeInput",

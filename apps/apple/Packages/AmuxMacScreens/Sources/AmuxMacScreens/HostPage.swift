@@ -12,19 +12,26 @@ public struct HostPage: View {
     let unpair: Unpair
     let ignore: @MainActor ([UInt8], Bool) -> Void
     let pairing: PairingActions
+    /// What to run there before amux starts by itself when it restarts, for
+    /// a machine just added.
+    let runThere: String?
+    let newAgent: @MainActor ([UInt8]) -> Void
     @State private var unpairing: HostView?
     @State private var removal: String?
 
     public init(
         host: HostView, now: Date = Date(), unpair: @escaping Unpair = { _, _ in nil },
         ignore: @escaping @MainActor ([UInt8], Bool) -> Void = { _, _ in },
-        pairing: PairingActions = PairingActions()
+        pairing: PairingActions = PairingActions(), runThere: String? = nil,
+        newAgent: @escaping @MainActor ([UInt8]) -> Void = { _ in }
     ) {
         self.host = host
         self.now = now
         self.unpair = unpair
         self.ignore = ignore
         self.pairing = pairing
+        self.runThere = runThere
+        self.newAgent = newAgent
     }
 
     public var body: some View {
@@ -82,19 +89,27 @@ public struct HostPage: View {
     }
 
     @ViewBuilder private var known: some View {
-        // Only an agent the host has asked says whether it is signed in.
-        let providers = host.providers.filter { !$0.provider.isEmpty && $0.signedIn != nil }
-        if !providers.isEmpty {
-            group("Coding tools") {
-                ForEach(providers, id: \.provider) { offered in
-                    let signedIn = offered.signedIn == true
-                    fact(offered.name, signedIn ? "Signed in" : "Not signed in", quiet: !signedIn)
+        if let runThere {
+            Titled("Start when it restarts") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("amux is running, but won’t start by itself until you run this there:")
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Command(runThere)
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            }
+        }
+        let tools = tools
+        if !tools.isEmpty {
+            Titled("Coding tools") {
+                ForEach(tools, id: \.provider) { ToolLine(tool: $0) }
             }
         }
         let paired = DeviceWords.paired(host, now: now), seen = DeviceWords.lastSeen(host, now: now)
         if !host.local, paired != nil || seen != nil {
-            group("Device") {
+            Titled("Device") {
                 if let paired { fact("Paired", paired) }
                 if let seen { fact("Last seen", seen) }
                 if let signedIn = host.signedIn {
@@ -103,7 +118,7 @@ public struct HostPage: View {
             }
         }
         if !host.addrs.isEmpty {
-            group(host.addrs.count == 1 ? "Address" : "Addresses") {
+            Titled(host.addrs.count == 1 ? "Address" : "Addresses") {
                 ForEach(host.addrs, id: \.self) { address in
                     AddressLine(address: address)
                 }
@@ -121,9 +136,23 @@ public struct HostPage: View {
                 if let removal { Text(removal).foregroundStyle(Palette.failure).textSelection(.enabled) }
             }
         } else if !host.local {
-            Button("Unpair \(PlaceNames.host(host.name))…") { unpairing = host }
-                .buttonStyle(PillButtonStyle(destructive: true))
+            HStack(spacing: 8) {
+                if host.reach.online, host.providers.contains(where: \.installed) {
+                    Button("New Agent on \(PlaceNames.host(host.name))") { newAgent(host.hostId) }
+                        .buttonStyle(PillButtonStyle(prominent: true))
+                }
+                Button("Unpair \(PlaceNames.host(host.name))…") { unpairing = host }
+                    .buttonStyle(PillButtonStyle(destructive: true))
+            }
         }
+    }
+
+    /// The tools it has that it has asked whether they are signed in; with
+    /// none there, the ones most people start with, to install.
+    private var tools: [HostProvider] {
+        let named = host.providers.filter { !$0.provider.isEmpty }
+        let installed = named.filter(\.installed)
+        return installed.isEmpty ? named.filter { !$0.installUrl.isEmpty } : installed.filter { $0.signedIn != nil }
     }
 
     /// Why the last try to reach an unreachable host failed, when one did.
@@ -150,16 +179,72 @@ public struct HostPage: View {
         .padding(.horizontal, 14)
         .frame(minHeight: 36)
     }
+}
 
-    /// A titled group of lines on one surface, split by hairlines, as a
-    /// desktop settings pane groups them.
-    private func group(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
+/// A titled group of lines on one surface, split by hairlines, as a desktop
+/// settings pane groups them.
+struct Titled<Content: View>: View {
+    let title: String
+    let content: Content
+
+    init(_ title: String, @ViewBuilder _ content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.ui(.meta, weight: .medium)).foregroundStyle(Palette.textSecondary).padding(.leading, 2)
-            Separated { content() }
+            Separated { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.card))
                 .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.line))
+        }
+    }
+}
+
+/// A coding tool on a device: signed in, or the command that does it there,
+/// or where to get it.
+private struct ToolLine: View {
+    let tool: HostProvider
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(tool.name)
+            Spacer(minLength: 12)
+            if !tool.installed {
+                Text("Not installed").foregroundStyle(Palette.textTertiary)
+                if let url = URL(string: tool.installUrl) { InlineLink("Install…") { openURL(url) } }
+            } else if tool.signedIn == true {
+                Text("Signed in").foregroundStyle(Palette.textSecondary)
+            } else if tool.signInCommand.isEmpty {
+                Text("Not signed in").foregroundStyle(Palette.textTertiary)
+            } else {
+                Text("Not signed in. Run there:").foregroundStyle(Palette.textSecondary)
+                Command(tool.signInCommand)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 36)
+    }
+}
+
+/// A command to run on another device, and a way to take it there.
+private struct Command: View {
+    let words: String
+
+    init(_ words: String) { self.words = words }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(words)
+                .font(.mono(.callout))
+                .textSelection(.enabled)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: Radius.well, style: .continuous).fill(Palette.well))
+            CopyButton(words, help: "Copy command")
         }
     }
 }
@@ -169,7 +254,6 @@ public struct HostPage: View {
 private struct AddressLine: View {
     let address: String
     @State private var hovering = false
-    @State private var copied = false
 
     var body: some View {
         // The copy button stands before the address while the pointer is
@@ -177,18 +261,8 @@ private struct AddressLine: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(kind)
             Spacer(minLength: 12)
-            if hovering || copied {
-                Button(action: copy) {
-                    Icon(copied ? .check : .copy, size: 14)
-                        .foregroundStyle(Palette.textSecondary)
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(HoverButtonStyle())
-                .help(copied ? "Copied" : "Copy address")
-                .accessibilityLabel("Copy \(address)")
+            CopyButton(address, help: "Copy address", shown: hovering)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
-            }
             Text(address)
                 .font(.mono(.callout))
                 .foregroundStyle(Palette.textSecondary)
@@ -210,10 +284,39 @@ private struct AddressLine: View {
         if dotted.count == 4, dotted.allSatisfy({ UInt8($0) != nil }) { return "IPv4" }
         return "Hostname"
     }
+}
+
+/// Copies `text`, and says so for a moment.
+struct CopyButton: View {
+    let text: String
+    let help: String
+    /// Out of sight until then, as where a pointer has to be on the line.
+    let shown: Bool
+    @State private var copied = false
+
+    init(_ text: String, help: String, shown: Bool = true) {
+        self.text = text
+        self.help = help
+        self.shown = shown
+    }
+
+    var body: some View {
+        if shown || copied {
+            Button(action: copy) {
+                Icon(copied ? .check : .copy, size: 14)
+                    .foregroundStyle(Palette.textSecondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(HoverButtonStyle())
+            .help(copied ? "Copied" : help)
+            .accessibilityLabel("Copy \(text)")
+        }
+    }
 
     private func copy() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(address, forType: .string)
+        NSPasteboard.general.setString(text, forType: .string)
         copied = true
         Task {
             try? await Task.sleep(for: .seconds(1.5))

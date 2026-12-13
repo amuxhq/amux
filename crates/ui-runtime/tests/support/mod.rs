@@ -427,6 +427,7 @@ impl Reviews1 for FakeRuntime {
 
 #[tonic::async_trait]
 impl ProfileAdminService for FakeRuntime {
+    type AddOverSshStream = tonic::codegen::BoxStream<wire::AddOverSshResponse>;
     type AskToPairStream = Streamed<wire::AskToPairResponse>;
     type InviteStream = Streamed<wire::InviteResponse>;
     type SubscribeSignInOffersStream = Streamed<wire::SubscribeSignInOffersResponse>;
@@ -464,6 +465,27 @@ impl ProfileAdminService for FakeRuntime {
         _: Request<wire::GetDeviceIdentityRequest>,
     ) -> Result<Response<wire::GetDeviceIdentityResponse>, Status> {
         unimplemented!("get_device_identity")
+    }
+
+    async fn list_ssh_machines(
+        &self,
+        _: Request<wire::ListSshMachinesRequest>,
+    ) -> Result<Response<wire::ListSshMachinesResponse>, Status> {
+        unimplemented!("list_ssh_machines")
+    }
+
+    async fn add_over_ssh(
+        &self,
+        _: Request<tonic::Streaming<wire::AddOverSshRequest>>,
+    ) -> Result<Response<Self::AddOverSshStream>, Status> {
+        unimplemented!("add_over_ssh")
+    }
+
+    async fn redeem_sign_in(
+        &self,
+        _: Request<wire::RedeemSignInRequest>,
+    ) -> Result<Response<wire::RedeemSignInResponse>, Status> {
+        unimplemented!("redeem_sign_in")
     }
 
     async fn trust_ssh_peer(

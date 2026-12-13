@@ -248,12 +248,21 @@ devices (`ui_view::devices`). Each says how it is reached (`local` on a network 
 `ssh`), why it is not (`offline · seen yesterday`, `offline · this device is signed out`, `unpaired this device`,
 `hasn’t connected yet`, `away` and the free plan's words when the relay refused the host for the plan), or where a
 host to pair was found (`on your account`, `nearby`, `through studio`, or `needs Pro` when only the relay reaches it
-on the free plan). One nobody has looked at yet has a dot, which closing the window clears on every client.
+on the free plan). One nobody has looked at yet has a dot, which closing the window clears on every client. The
+machines SSH reaches and nobody has paired follow under **Add over SSH**, each saying where it is known from
+(`linux · tailscale`, `ssh config`); a Windows one says to install amux there.
 
 Up and Down move the highlight, and the window's last line names what there is to do with the row under it: `i`
 ignores a device ready to pair and restores an ignored one, `x` unpairs a paired one after Enter confirms it, Enter on
-the ignored row shows and hides them, Enter on a device ready to pair asks it, and `a` adds one by a code. Esc, `q` or `h` closes the window. [How amux works](guide/understand/how-amux-works.md) explains hosts,
-pairing and the relay.
+the ignored row shows and hides them, Enter on a device ready to pair asks it, and `a` adds one by a code. Esc, `q` or
+`h` closes the window. [How amux works](guide/understand/how-amux-works.md) explains hosts, pairing and the relay.
+
+Enter on a machine under **Add over SSH** opens the window that adds it: who it connects as, the name it is given, and
+ticks for signing it in, pairing it with the person's other devices and starting amux when it restarts. `s` opens the
+same window for a machine that is typed in, from the window `a` opens, and for a device that was asked to pair and had
+nobody at it, when SSH reaches that one. Enter starts, and the window then shows each step as the daemon does it. What
+`ssh` asks appears under the steps in its own words, a password as dots. Esc stops after the step under way; a step
+that failed says why, and Enter tries again.
 
 ### Pairing
 
@@ -776,7 +785,7 @@ these; the entries amux and service managers run are hidden from it and listed a
 | `amux rename <agent> <name>` | Renames an agent. |
 | `amux rm <agent>` | Deletes an agent and its history; its children follow on their own hosts, a host that is away once it is back. |
 | `amux dump` | Writes this host's debug report, with an optional `--reason`, and prints its path; `--send` also sends it to the profile's amux account. See [DEBUGGING.md](DEBUGGING.md). |
-| `amux pair [target]` | Pairs with another device by name (one found nearby or announced by the relay or a paired host), an address, the link behind its QR code, or `user@host` over SSH. Both devices show one number, and the command asks whether it matches, then waits for the other's person. With no target it answers whichever device is asking, and meanwhile shows a QR code for a phone's camera: a link to amux.sh's pairing page, which opens the app, or the store when the app is not installed yet. It ends once a device paired. `--link` also prints the code's link (`https://amux.sh/p#…`), and `--secret-file <path>` shows a code made from the 64 hex digits in that file, the same each time, that pairs every device that scans it for as long as the command runs, and only with this one. Your other devices are paired with the new one too, as each is next on, unless `--alone`; a computer that is not on your account is left out while you are signed in, and the command says who will pair. |
+| `amux pair [target]` | Pairs with another device by name (one found nearby or announced by the relay or a paired host), an address, the link behind its QR code, or `user@host` over SSH, which also installs amux there when it is missing, as it does for a name only the SSH config or Tailscale knows ([PROTOCOL.md](PROTOCOL.md#over-ssh)). Both devices show one number, and the command asks whether it matches, then waits for the other's person. With no target it answers whichever device is asking, and meanwhile shows a QR code for a phone's camera: a link to amux.sh's pairing page, which opens the app, or the store when the app is not installed yet. It ends once a device paired. `--link` also prints the code's link (`https://amux.sh/p#…`), and `--secret-file <path>` shows a code made from the 64 hex digits in that file, the same each time, that pairs every device that scans it for as long as the command runs, and only with this one. Your other devices are paired with the new one too, as each is next on, unless `--alone`; a computer that is not on your account is left out while you are signed in, and the command says who will pair. |
 | `amux devices` | Lists every device the window above does, with its id, how it stands with this one and the day it was paired, or the command that pairs it. |
 | `amux ignore <device>` | Stops offering to pair with a device, on every client of this machine; `--undo` offers it again. |
 | `amux unpair <host>` | Stops trusting a paired host, asking first unless `--force`, and has your other paired devices forget it too, as each is next on, unless `--alone`. |
@@ -798,7 +807,7 @@ Hidden flags serve tests and demos: the global `--config <path>` (or `AMUX_CONFI
 `amux login --cloud-url` signs in to another account service.
 
 Hidden commands are for service managers and for amux itself. Each is called by another amux build — a login item,
-a service unit, an agent's provider started by the last release, the far host of an SSH pairing — so one changes
+a service unit, an agent's provider started by the last release, the far end of an SSH session — so one changes
 only with all of its callers:
 
 | Command | Who runs it |
@@ -810,7 +819,8 @@ only with all of its callers:
 | `amux internal catalogue <provider>` | The daemon: asks a provider what it offers on this host. |
 | `amux internal history <dir>` | The daemon: reads the turns of a chat started outside amux into the journal of the agent continuing it. |
 | `amux internal mcp <dir>` | An agent's provider: amux's tool server. |
-| `amux internal ssh-pair` | SSH, on the far host of an SSH pairing. |
+| `amux internal ssh-add` | SSH, on the machine being added: starts amux there, trades identities over its standard streams and does what it is given. `--installed` says the installer ran just before. |
+| `amux internal ssh-ask <question>` | `ssh` on the near machine, as its `SSH_ASKPASS`: hands the question to the daemon and prints the reply. |
 | `amux internal ssh-link` | SSH, on the far host of every SSH link after it. |
 
 ## Tests and evidence

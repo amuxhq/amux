@@ -14,6 +14,7 @@ uniffi::setup_scaffolding!("amux_ui_view");
 
 pub mod terminal;
 
+mod adding;
 mod ask;
 mod ask_draft;
 mod changed_words;
@@ -44,6 +45,7 @@ mod subagents;
 mod text;
 mod usage;
 
+pub use adding::{AddEnd, AddStepState, Adding, ssh_offers, ssh_words};
 pub use ask::{
     Answer, AskBody, AskCard, CardState, Choice, ChoiceOutcome, OptionView, QuestionResponse,
     QuestionView, Scope, answer_input, ask_card, question_answer, reply_answer,

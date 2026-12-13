@@ -52,6 +52,7 @@ impl Home {
 
     fn options(&self) -> Options {
         Options {
+            binary: None,
             config: Some(self.config.clone()),
             home: Some(self.dir.path().to_owned()),
         }

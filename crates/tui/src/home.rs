@@ -27,6 +27,7 @@ use ui_view::{
 };
 use wire::{Attachment, Said, Wants, attachment};
 
+use crate::add_machine::{AddAct, AddWindow, SshMachines};
 use crate::chat::composer::editor_lines;
 use crate::clipboard::{Clip, ClipboardContent};
 use crate::devices::{Devices, DevicesAct};
@@ -89,6 +90,7 @@ pub enum FleetEffect {
         will: Option<String>,
     },
     Pair(PairAct),
+    AddOverSsh(AddAct),
     /// The person looked at the device list.
     DevicesSeen,
     /// Leave amux.
@@ -235,6 +237,10 @@ enum Overlay {
         /// The devices window this opened from, and goes back to.
         devices: Option<Devices>,
     },
+    AddMachine {
+        window: Box<AddWindow>,
+        devices: Option<Devices>,
+    },
     Rename {
         agent: AgentKey,
         editor: Editor,
@@ -280,6 +286,8 @@ pub struct Home {
     /// The cards home shows under "+ New Agent": trying it from the phone,
     /// the trial.
     pub cards: Vec<ui_view::HomeCard>,
+    /// The machines SSH reaches, as last looked.
+    pub ssh: SshMachines,
     /// The devices asking to pair, shown above everything else.
     asks: Vec<wire::WaitingAsk>,
     /// The first list line drawn.
@@ -459,9 +467,25 @@ impl Home {
     }
 
     /// The devices window, from home's `h` or a chat's `<leader> h`.
-    pub fn open_devices(&mut self) {
+    pub fn open_devices(&mut self) -> Vec<FleetEffect> {
         self.draft.open = false;
         self.overlay = Some(Overlay::Devices(Devices::default()));
+        vec![FleetEffect::AddOverSsh(AddAct::Look)]
+    }
+
+    /// The machine being added over SSH moved on.
+    pub fn add_news(&mut self, news: wire::add_over_ssh_response::News) {
+        if let Some(Overlay::AddMachine { window, .. }) = &mut self.overlay {
+            window.news(news);
+        }
+    }
+
+    /// The machine SSH reaches that is called `name`.
+    fn ssh_machine(&self, name: &str) -> Option<wire::SshMachine> {
+        let mut machines = self.ssh.machines.iter();
+        machines
+            .find(|machine| machine.name.eq_ignore_ascii_case(name))
+            .cloned()
     }
 
     /// The asks to pair changed. A new one is brought into sight.
@@ -610,6 +634,7 @@ impl Home {
             .join(" ");
         match (&mut self.overlay, &mut self.filter) {
             (Some(Overlay::Rename { editor, .. }), _) => editor.insert_str(&one_line),
+            (Some(Overlay::AddMachine { window, .. }), _) => window.paste(&one_line),
             (None, Some(filter)) if self.filtering => filter.insert_str(&one_line),
             _ => {}
         }
@@ -921,7 +946,7 @@ impl Home {
             }
             KeyCode::Esc => self.filter = None,
             KeyCode::Char('n') => self.open_draft(),
-            KeyCode::Char('h') => self.open_devices(),
+            KeyCode::Char('h') => return self.open_devices(),
             KeyCode::Char(SETTINGS_KEY) => return vec![FleetEffect::Settings],
             KeyCode::Char(USAGE_KEY) => return vec![FleetEffect::Usage],
             KeyCode::Char('r') => {
@@ -1003,7 +1028,7 @@ impl Home {
     ) -> Vec<FleetEffect> {
         match overlay {
             Overlay::Devices(mut devices) => {
-                let act = devices.key(fleet, &self.place.local_host, key);
+                let act = devices.key(fleet, &self.place.local_host, &self.ssh, key);
                 let effect = match act {
                     // Looked at once the window closes: what is new stays
                     // marked while it is open.
@@ -1022,6 +1047,13 @@ impl Home {
                         });
                         return act.map(FleetEffect::Pair).into_iter().collect();
                     }
+                    Some(DevicesAct::AddOverSsh(machine)) => {
+                        self.overlay = Some(Overlay::AddMachine {
+                            window: Box::new(AddWindow::new(Some(machine), &self.ssh)),
+                            devices: Some(devices),
+                        });
+                        return vec![];
+                    }
                     Some(DevicesAct::AddAnother) => {
                         let (window, act) = PairWindow::code();
                         self.overlay = Some(Overlay::Pair {
@@ -1039,10 +1071,21 @@ impl Home {
                 mut window,
                 devices,
             } => {
-                let act = match window.key(key) {
+                let machine = window.unanswered().and_then(|name| self.ssh_machine(name));
+                let act = match window.key(key, machine.is_some()) {
                     Pressed::Stays(act) => {
                         self.overlay = Some(Overlay::Pair { window, devices });
                         act
+                    }
+                    Pressed::OverSsh(named) => {
+                        self.overlay = Some(Overlay::AddMachine {
+                            window: Box::new(AddWindow::new(
+                                machine.filter(|_| named.is_some()),
+                                &self.ssh,
+                            )),
+                            devices,
+                        });
+                        Some(PairAct::Stop)
                     }
                     Pressed::Closes(act) => {
                         self.overlay = devices.map(Overlay::Devices);
@@ -1050,6 +1093,22 @@ impl Home {
                     }
                 };
                 act.map(FleetEffect::Pair).into_iter().collect()
+            }
+            Overlay::AddMachine {
+                mut window,
+                devices,
+            } => {
+                let act = match window.key(key) {
+                    crate::add_machine::Pressed::Stays(act) => {
+                        self.overlay = Some(Overlay::AddMachine { window, devices });
+                        act
+                    }
+                    crate::add_machine::Pressed::Closes(act) => {
+                        self.overlay = devices.map(Overlay::Devices);
+                        act
+                    }
+                };
+                act.map(FleetEffect::AddOverSsh).into_iter().collect()
             }
             Overlay::Rename { agent, mut editor } => match key.code {
                 KeyCode::Esc => vec![],
@@ -1285,7 +1344,7 @@ impl Home {
         }
         if matches!(
             self.overlay,
-            Some(Overlay::Devices(_) | Overlay::Pair { .. })
+            Some(Overlay::Devices(_) | Overlay::Pair { .. } | Overlay::AddMachine { .. })
         ) {
             return vec![];
         }
@@ -1498,7 +1557,7 @@ impl Home {
         self.overlay_spots.clear();
         match &mut self.overlay {
             Some(Overlay::Devices(devices)) => {
-                let rows = devices.draw(fleet, &self.place.local_host, theme);
+                let rows = devices.draw(fleet, &self.place.local_host, &self.ssh, theme);
                 let inner = crate::panel::content_width(&rows)
                     .max(40)
                     .min(width.saturating_sub(8));
@@ -1506,9 +1565,21 @@ impl Home {
                 crate::panel::centre(paint, lines, area);
             }
             Some(Overlay::Pair { window, .. }) => {
-                let rows = window.draw(area, theme);
+                let ssh = window.unanswered().is_some_and(|name| {
+                    let mut machines = self.ssh.machines.iter();
+                    machines.any(|machine| machine.name.eq_ignore_ascii_case(name))
+                });
+                let rows = window.draw(area, ssh, theme);
                 let inner = crate::panel::content_width(&rows)
                     .max(40)
+                    .min(width.saturating_sub(4));
+                let lines = crate::panel::bordered(&window.title(), rows, inner, &[], None, theme);
+                crate::panel::centre(paint, lines, area);
+            }
+            Some(Overlay::AddMachine { window, .. }) => {
+                let rows = window.draw(area.width, theme);
+                let inner = crate::panel::content_width(&rows)
+                    .max(48)
                     .min(width.saturating_sub(4));
                 let lines = crate::panel::bordered(&window.title(), rows, inner, &[], None, theme);
                 crate::panel::centre(paint, lines, area);
@@ -2162,7 +2233,7 @@ impl Home {
             }
             // A modal carries its own keys.
             Some(Overlay::Confirm { .. }) => return (Laid::plain(line), None),
-            Some(Overlay::Devices(_) | Overlay::Pair { .. }) => {
+            Some(Overlay::Devices(_) | Overlay::Pair { .. } | Overlay::AddMachine { .. }) => {
                 return (Laid::plain(line), None);
             }
             None if footer.is_some() => {

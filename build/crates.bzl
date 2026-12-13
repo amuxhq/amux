@@ -105,6 +105,7 @@ CRATES = {
             "//crates/agent:agent",
             "//crates/analytics:analytics",
             "//crates/client:client",
+            "//crates/installer:installer",
             "//crates/log-file:log-file",
             "//crates/node:node",
             "//crates/os:os",

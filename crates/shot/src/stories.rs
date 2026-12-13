@@ -36,7 +36,8 @@ use tui::setup_scenes::{SettingsScene, SetupScene};
 use tui::usage_scenes::UsageScene;
 use tui::vocabulary::{ChatScene, HomeScene};
 use ui_state::{Connection, FleetMsg, FleetState, InputOutcome, Msg, PhaseView, SessionState};
-use wire::Kind;
+use wire::add_over_ssh_response::News;
+use wire::{AddStage, Kind};
 
 /// The storybook the clients are held to.
 const LIST: &str = include_str!("../../../tests/stories.json");
@@ -254,6 +255,37 @@ pub fn all() -> Vec<Story> {
             home.key(KeyCode::Char('h'));
             Scene::Home(Box::new(home))
         }),
+        // Adding a machine over SSH.
+        story("add.machine", || Scene::Home(Box::new(adding_home()))),
+        story("add.question", || {
+            added([
+                News::Doing(AddStage::Connect as i32),
+                News::Question(wire::SshQuestion {
+                    text: "ada@nova's password:".to_owned(),
+                    secret: true,
+                }),
+            ])
+        }),
+        story("add.steps", || {
+            added([ssh_found(""), News::Doing(AddStage::Pair as i32)])
+        }),
+        story("add.failed", || {
+            added([News::Failed(wire::AddFailed {
+                stage: AddStage::Install as i32,
+                message: "no space left on device".to_owned(),
+                ..Default::default()
+            })])
+        }),
+        story("add.done", || {
+            added([
+                ssh_found("bob@example.com"),
+                News::Added(wire::AddedMachine {
+                    run_there: "sudo loginctl enable-linger ada".to_owned(),
+                    others: vec!["iPhone".to_owned()],
+                    ..Default::default()
+                }),
+            ])
+        }),
         // Usage.
         whole("usage.overview", || {
             Scene::Usage(Box::new(tui::usage_scenes::overview()))
@@ -283,6 +315,13 @@ pub fn all() -> Vec<Story> {
         }),
         story("pair.nobody", || {
             let mut home = asking_home();
+            home.home
+                .pair_news(PairNews::Ended(ui_view::PairEnd::Unanswered));
+            Scene::Home(Box::new(home))
+        }),
+        story("pair.nobody-over-ssh", || {
+            let mut home = asking_home();
+            home.home.ssh.machines.push(ssh_machine("den-mini", true));
             home.home
                 .pair_news(PairNews::Ended(ui_view::PairEnd::Unanswered));
             Scene::Home(Box::new(home))
@@ -486,6 +525,11 @@ fn devices_home() -> tui::vocabulary::HomeScene {
                 of: Some(Of::Host(host)),
             })));
     }
+    home.home.ssh = tui::add_machine::SshMachines {
+        machines: vec![ssh_machine("nova", true), ssh_machine("nova-test", false)],
+        others: vec!["iPhone".to_owned()],
+        account: Some("ada@example.com".to_owned()),
+    };
     home.key(KeyCode::Char('h'));
     home
 }
@@ -493,11 +537,50 @@ fn devices_home() -> tui::vocabulary::HomeScene {
 /// The one device ready to pair just asked, from the devices window.
 fn asking_home() -> tui::vocabulary::HomeScene {
     let mut home = devices_home();
-    for _ in 0..8 {
-        home.key(KeyCode::Down);
-    }
     home.key(KeyCode::Enter);
     home
+}
+
+fn ssh_machine(name: &str, on_tailnet: bool) -> wire::SshMachine {
+    let platform = if on_tailnet {
+        wire::Platform::Linux
+    } else {
+        wire::Platform::Unspecified
+    };
+    wire::SshMachine {
+        target: name.to_owned(),
+        name: name.to_owned(),
+        user: "ada".to_owned(),
+        platform: platform as i32,
+        on_tailnet,
+        in_config: !on_tailnet,
+    }
+}
+
+fn ssh_found(account: &str) -> News {
+    News::Found(wire::SshFound {
+        version: "0.11.0".to_owned(),
+        installed: account.is_empty(),
+        account: account.to_owned(),
+    })
+}
+
+/// The window that adds nova over SSH.
+fn adding_home() -> tui::vocabulary::HomeScene {
+    let mut home = devices_home();
+    home.key(KeyCode::Down);
+    home.key(KeyCode::Enter);
+    home
+}
+
+/// The same once Add was pressed and `news` came.
+fn added(news: impl IntoIterator<Item = News>) -> Scene {
+    let mut home = adding_home();
+    home.key(KeyCode::Enter);
+    for news in news {
+        home.home.add_news(news);
+    }
+    Scene::Home(Box::new(home))
 }
 
 /// A chat just opened: nothing of it held yet, and long enough since it

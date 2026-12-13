@@ -215,6 +215,9 @@ pub struct PairWindow {
 pub enum Pressed {
     Stays(Option<PairAct>),
     Closes(Option<PairAct>),
+    /// Add a machine over SSH instead: the one of this name, or one the
+    /// person names.
+    OverSsh(Option<String>),
 }
 
 impl PairWindow {
@@ -343,7 +346,29 @@ impl PairWindow {
         ended.is_none()
     }
 
-    pub fn key(&mut self, key: KeyEvent) -> Pressed {
+    /// The device asked when nobody answered there: one SSH reaches needs
+    /// nobody.
+    pub fn unanswered(&self) -> Option<&str> {
+        match &self.showing {
+            Showing::Asked {
+                name,
+                at: Asked::Ended(PairEnd::Unanswered),
+                ..
+            } => Some(name),
+            _ => None,
+        }
+    }
+
+    /// `ssh` is whether SSH reaches the device that did not answer.
+    pub fn key(&mut self, key: KeyEvent, ssh: bool) -> Pressed {
+        if key.code == KeyCode::Char('s') {
+            if matches!(self.showing, Showing::Code { .. }) {
+                return Pressed::OverSsh(None);
+            }
+            if let Some(name) = self.unanswered().filter(|_| ssh) {
+                return Pressed::OverSsh(Some(name.to_owned()));
+            }
+        }
         match (&mut self.showing, key.code) {
             (Showing::Asking { ask, offer, at }, KeyCode::Char(pressed))
                 if matches!(at, Asking::Compare) && "yni ".contains(pressed) =>
@@ -401,8 +426,9 @@ impl PairWindow {
         }
     }
 
-    /// The window's lines, for a screen of `area`.
-    pub fn draw(&self, area: Rect, theme: Theme) -> Vec<Line<'static>> {
+    /// The window's lines, for a screen of `area`; `ssh` as [`Self::key`]
+    /// has it.
+    pub fn draw(&self, area: Rect, ssh: bool, theme: Theme) -> Vec<Line<'static>> {
         let room = usize::from(area.width).saturating_sub(8).min(56);
         let mut rows = vec![Line::default()];
         let legend = |keys: &[(&str, &str)]| crate::panel::legend(keys, theme);
@@ -445,7 +471,11 @@ impl PairWindow {
                         rows.push(Line::from(Span::styled(words, theme.text())));
                     }
                     rows.push(Line::default());
-                    rows.push(legend(&[("enter", "try again"), ("esc", "close")]));
+                    let mut keys = vec![("enter", "try again"), ("esc", "close")];
+                    if ssh && *end == PairEnd::Unanswered {
+                        keys.insert(1, ("s", "add over SSH"));
+                    }
+                    rows.push(legend(&keys));
                 }
             },
             Showing::Asking { ask, offer, at } => {
@@ -558,7 +588,8 @@ fn code_rows(
     words.push(Line::default());
     words.push(Line::from(Span::styled("A computer", theme.emphasis())));
     words.extend(wrapped(
-        "Run amux there. On the same network it shows up in Devices.",
+        "Run amux there. On the same network it shows up in Devices. Press s to add one over \
+         SSH, where nobody has to be at it.",
         room,
         theme,
     ));
@@ -581,7 +612,7 @@ fn code_rows(
     }
     words.push(Line::default());
     words.push(crate::panel::legend(
-        &keys(offer, &[("esc", "close")]),
+        &keys(offer, &[("s", "over SSH"), ("esc", "close")]),
         theme,
     ));
     let Some(code) = fits else {

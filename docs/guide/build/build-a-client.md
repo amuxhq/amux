@@ -508,6 +508,13 @@ yes without the person. `PairNo.ignore` also stops the device asking again.
 holds it; draw it as a QR code for a phone. It works while you hold the
 stream, and once.
 
+**Adding over SSH.** `ListSshMachines` lists the machines SSH reaches from
+here that aren't paired, and `AddOverSsh` installs amux on one, pairs it and
+signs it in. It says each stage as it starts, and sends a `question` when SSH
+asks its own, which you answer with a `reply` on the same call: show the words
+as given, and hide the answer while it's typed when `secret` is set. It ends
+with `added` or `failed`. Closing the call stops after the stage under way.
+
 A pairing that fails ends its call with a `PairingError` in the status's
 details: a `reason` for your own words.
 

@@ -199,7 +199,7 @@ struct AppWindow: View {
                 now: stores?.fleet.orderedAt ?? Date()),
             hosts: stores?.hosts.hosts ?? [], thisMac: stores?.hosts.local, ready: stores?.hosts.ready ?? [],
             ignored: stores?.hosts.ignored ?? [], newDevices: stores?.hosts.anyNew ?? false,
-            asks: model.asks, started: model.started, code: model.shownCode,
+            asks: model.asks, started: model.started, code: model.shownCode, ssh: model.ssh,
             toFinish: model.setup?.toFinish ?? 0, offer: model.offer, usage: model.usage, problem: model.problem, note: model.note,
             signingIn: model.signingIn, signInCode: model.signInCode?.userCode,
             updateReady: model.update != nil,
@@ -229,6 +229,7 @@ struct AppWindow: View {
             openTrial: { model.openTrial() },
             restartToUpdate: { model.restartToUpdate() },
             newAgent: { model.newAgent() },
+            newAgentOn: { model.newAgent(on: $0) },
             search: { model.stores?.filterFleet(FleetFilter(words: $0, only: nil)) },
             act: { act, agent in Task { await model.request(act, on: agent) } },
             deleteWarning: { agent in
@@ -246,7 +247,9 @@ struct AppWindow: View {
             pairing: PairingActions(
                 pair: { model.pair($0) }, agree: { model.stores?.agreeToPair(introduce: $0) }, leave: { model.leavePairing() },
                 answer: { model.answer($0, $1) }, showCode: { model.showCode(introduce: $0) }, hideCode: { model.hideCode() },
-                getPro: { model.openTrial() }))
+                getPro: { model.openTrial() }),
+            ssh: SshActions(
+                add: { model.addOverSsh($0) }, answer: { model.answerSsh($0) }, stop: { model.stopAdding() }))
     }
 }
 

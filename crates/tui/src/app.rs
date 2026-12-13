@@ -1438,7 +1438,9 @@ impl App {
             KeyCode::Char('h') => {
                 drop(state);
                 self.close_chat();
-                self.home.open_devices();
+                for effect in self.home.open_devices() {
+                    self.fleet_effect(effect);
+                }
             }
             KeyCode::Char(crate::home::SETTINGS_KEY) => {
                 drop(state);
@@ -1836,6 +1838,7 @@ impl App {
                     .map(|error| AppEvent::Notice(error.to_string(), Tone::Warn))
             }),
             FleetEffect::Pair(act) => self.pair_act(act),
+            FleetEffect::AddOverSsh(act) => self.add_act(act),
             FleetEffect::Unpair { host, will } => self.spawn(async move {
                 let unpaired = client.admin().unpair(host, will.is_some()).await;
                 Some(match unpaired {

@@ -152,6 +152,11 @@ impl Host {
             .is_some()
     }
 
+    fn entry(&self, host: u8) -> crate::trust::TrustEntry {
+        let trust = self.daemon.trust();
+        trust.entry(Uuid::from_bytes([host; 16])).unwrap().clone()
+    }
+
     /// The ask its clients show.
     fn waiting(&self) -> Option<WaitingAsk> {
         self.daemon.pairing().status().ask.clone()
@@ -990,7 +995,11 @@ fn an_ssh_pairing_commits_through_the_same_trust_writes() {
     let request = |peer| ClientRequest::PairOverSsh {
         local: identity(LAPTOP),
         peer,
-        reachability: None,
+        over: OverSsh {
+            target: Some("ada@studio".into()),
+            addrs: vec!["100.101.102.103:53122".into(), "not an address".into()],
+            introduce: true,
+        },
     };
     laptop.call(1, request(identity(LAPTOP)));
     assert_eq!(laptop.failed(1), Some(Reason::SelfPairing));
@@ -998,4 +1007,11 @@ fn an_ssh_pairing_commits_through_the_same_trust_writes() {
     assert_eq!(laptop.failed(2), Some(Reason::ProtocolViolation));
     laptop.call(3, request(identity(STUDIO)));
     assert!(laptop.paired(3) && laptop.trusts(STUDIO));
+    let studio = laptop.entry(STUDIO);
+    assert_eq!(studio.ssh.as_deref(), Some("ada@studio"));
+    assert_eq!(
+        studio.direct,
+        ["100.101.102.103:53122".parse().unwrap()],
+        "it is dialled where it answers, which needs no password"
+    );
 }

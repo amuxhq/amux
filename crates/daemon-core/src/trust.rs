@@ -136,15 +136,15 @@ pub enum TrustChanged {
 }
 
 /// Who waits for a change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) enum Waiter {
     Call(CallId),
     Pairing(PairingId),
-    /// An SSH pairing's call, for `host`, this host the side it was.
+    /// An SSH pairing's call, for `host`.
     Ssh {
         call: CallId,
         host: HostId,
-        role: crate::pairing::Role,
+        over: crate::pairing::OverSsh,
     },
     /// A paired host's call, which introduced `host`.
     Introduced {
@@ -439,8 +439,8 @@ impl Daemon {
                 self.pairing_committed(session, result, out);
                 self.publish_pairing(out);
             }
-            Some(Waiter::Ssh { call, host, role }) => {
-                self.ssh_committed(call, host, role, result, out)
+            Some(Waiter::Ssh { call, host, over }) => {
+                self.ssh_committed(call, host, &over, result, out)
             }
             Some(Waiter::Introduced { call, host }) => {
                 self.introduction_committed(call, host, result, out)

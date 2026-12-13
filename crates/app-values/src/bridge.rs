@@ -5,10 +5,10 @@ use ui_view::{ActivityView, FilePage, Overview, PairEnd, ResetRedeemed, ReviewPa
 use wire::{BlobRef, ByteKey, Catalogue};
 
 use crate::{
-    ActOutcome, Bearer, ChatDelta, CommandOutcome, Directories, FleetDelta, InviteProgress,
-    MachineSettings, OnboardingState, PageFile, PageOutcome, PairProgress, PreviewProxy,
-    ProfileView, ReportSent, ReviewOutcome, Roster, SendOutcome, SignInCodeView,
-    SignInOfferOutcome, SignInOfferView, StartOutcome, WaitingAsk,
+    ActOutcome, AddProgress, Bearer, ChatDelta, CommandOutcome, Directories, FleetDelta,
+    InviteProgress, MachineSettings, OnboardingState, PageFile, PageOutcome, PairProgress,
+    PreviewProxy, ProfileView, ReportSent, ReviewOutcome, Roster, SendOutcome, SignInCodeView,
+    SignInOfferOutcome, SignInOfferView, SshMachines, StartOutcome, WaitingAsk,
 };
 
 /// Error returned by fallible bridge operations.
@@ -88,6 +88,9 @@ pub struct Stepped {
     /// The codes this app shows that moved, each as it stands now.
     #[uniffi(default = [])]
     pub invites: Vec<InviteMoved>,
+    /// The machines this app adds over SSH that moved, each as it stands now.
+    #[uniffi(default = [])]
+    pub adding: Vec<AddingMoved>,
     /// The browser approval code emitted by an in-flight device sign-in.
     #[uniffi(default = None)]
     pub sign_in_code: Option<SignInCodeView>,
@@ -106,6 +109,7 @@ impl Stepped {
             && self.asks.is_none()
             && self.pairing.is_empty()
             && self.invites.is_empty()
+            && self.adding.is_empty()
             && self.sign_in_code.is_none()
             && self.answers.is_empty()
     }
@@ -135,6 +139,13 @@ pub struct PairingMoved {
 pub struct InviteMoved {
     pub ticket: u64,
     pub progress: InviteProgress,
+}
+
+/// A machine being added, by the ticket `AmuxProfile::add_over_ssh` answered.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AddingMoved {
+    pub ticket: u64,
+    pub progress: AddProgress,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -171,6 +182,7 @@ pub enum ActResult {
     SignInOfferOutcome(SignInOfferOutcome),
     Onboarding(OnboardingState),
     Roster(Roster),
+    SshMachines(SshMachines),
     Started(StartOutcome),
     Directories(Directories),
     DeleteWarning(Option<DeleteWarning>),

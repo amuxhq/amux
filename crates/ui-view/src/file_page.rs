@@ -1,16 +1,22 @@
 //! A file off an agent's host, as the page every client shows it on.
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use crate::{FileLink, Markdown};
+use crate::{CodeScope, FileCrumb, FileLink, Folders, Markdown};
 
 /// A file as it was when it was read.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct FilePage {
     /// Where it really is on its host, absolute, with links followed.
     pub path: String,
     /// The last part of `path`.
     pub name: String,
+    /// The path a message names it by: from the top of its repository, else
+    /// `path`.
+    pub place: String,
+    /// The folders to it and its own name, from the top of its repository,
+    /// its device's home or the disk.
+    pub crumbs: Vec<FileCrumb>,
     /// How long the whole file is, in bytes.
     pub size: u64,
     /// The file is longer than what was read: `body` is its start.
@@ -20,11 +26,13 @@ pub struct FilePage {
     pub line: Option<u32>,
     #[uniffi(default = None)]
     pub last_line: Option<u32>,
+    /// Where its lines sit in the code, for a page to say what is read.
+    pub scopes: Vec<CodeScope>,
     pub body: FileBody,
 }
 
 /// What a page draws of a file.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum FileBody {
     /// Lines of text, which a client colours by the path.
     Text { text: String },
@@ -36,22 +44,46 @@ pub enum FileBody {
     Other,
 }
 
-/// The page for what `link` named and its host answered with.
-pub fn file_page(link: &FileLink, read: wire::ReadFileResponse) -> FilePage {
-    let cut = read.size > read.bytes.len() as u64;
-    let name = read
-        .path
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or_default()
-        .to_owned();
-    let body = match attachments::native_image(&read.bytes) {
+/// What the start of a file says a page can draw of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrawnAs {
+    Picture,
+    Text,
+    Nothing,
+}
+
+/// What a page draws a file starting with `bytes` as, before the rest of it
+/// is read.
+pub fn drawn_as(bytes: &[u8]) -> DrawnAs {
+    match attachments::native_image(bytes) {
+        Some(_) => DrawnAs::Picture,
+        None if bytes.contains(&0) => DrawnAs::Nothing,
+        None => DrawnAs::Text,
+    }
+}
+
+/// The page for what `link` named: what its host said of the file, and the
+/// bytes read of it. `folders` is what is known of where it is.
+pub fn file_page(
+    link: &FileLink,
+    read: wire::FileHead,
+    bytes: Vec<u8>,
+    cut: bool,
+    folders: &Folders,
+) -> FilePage {
+    let name = folders.name(&read.path);
+    let repository = read.repository.as_deref();
+    let place = repository
+        .and_then(|top| crate::files::below(top, &read.path))
+        .unwrap_or_else(|| read.path.clone());
+    let crumbs = folders.crumbs(&read.path, repository);
+    let body = match attachments::native_image(&bytes) {
         Some(_) if cut => FileBody::Other,
         Some(mime) => FileBody::Image {
             mime: mime.to_owned(),
-            bytes: read.bytes,
+            bytes,
         },
-        None => match text(read.bytes, cut) {
+        None => match text(bytes, cut) {
             None => FileBody::Other,
             Some(text) if is_prose(&name) => FileBody::Prose {
                 markdown: Markdown::of_file(&text, &read.path),
@@ -62,6 +94,9 @@ pub fn file_page(link: &FileLink, read: wire::ReadFileResponse) -> FilePage {
     FilePage {
         path: read.path,
         name,
+        place,
+        crumbs,
+        scopes: Vec::new(),
         size: read.size,
         cut,
         line: link.line,
@@ -98,12 +133,20 @@ mod tests {
     use super::*;
 
     fn body(path: &str, bytes: &[u8], size: usize) -> FileBody {
-        let read = wire::ReadFileResponse {
+        let read = wire::FileHead {
             path: path.to_owned(),
-            bytes: bytes.to_vec(),
             size: size as u64,
+            ..wire::FileHead::default()
         };
-        file_page(&FileLink::whole(path), read).body
+        let cut = size > bytes.len();
+        file_page(
+            &FileLink::whole(path),
+            read,
+            bytes.to_vec(),
+            cut,
+            &Folders::default(),
+        )
+        .body
     }
 
     fn written(text: &str) -> FileBody {
@@ -116,12 +159,12 @@ mod tests {
             line: Some(2),
             ..FileLink::whole("src/main.rs")
         };
-        let read = wire::ReadFileResponse {
+        let read = wire::FileHead {
             path: "C:\\app\\src\\main.rs".into(),
-            bytes: b"a\nb".to_vec(),
             size: 9,
+            ..wire::FileHead::default()
         };
-        let page = file_page(&link, read);
+        let page = file_page(&link, read, b"a\nb".to_vec(), true, &Folders::default());
         assert_eq!(page.name, "main.rs");
         assert_eq!((page.line, page.cut, page.size), (Some(2), true, 9));
     }

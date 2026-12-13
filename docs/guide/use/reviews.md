@@ -13,30 +13,6 @@ works on them, and the next time you look you see just what it changed since.
 Your comments are kept on the device the agent runs on, so a review you
 start in the terminal is there on your phone, and the other way round.
 
-## Switch reviews on
-
-Reviewing is an [experiment](terminal.md#settings): switch on `reviews` on
-the device the agent runs on.
-
-- **In the terminal app**, press `,` on home and turn on **reviews** under
-  experiments.
-- **In the Mac app**, open **Settings** and turn on **Reviews** under
-  **Experiments**.
-- **From the command line**, add `reviews` to the experiments you have on:
-  `amux config set experiments.enabled '["reviews"]'`, listing any others
-  you already use beside it.
-
-amux restarts itself to apply the switch, a few seconds later; your agents
-keep running. Your phone has no switch of its own: it reviews agents on any
-device that has reviews on. Where an agent's device doesn't, its review
-says reviews aren't offered there; the terminal's overview still lists the
-files it changed, and the apps count them.
-
-As with every experiment, how reviews work may change in any release. If you
-switch reviews off, the device deletes its reviews as amux restarts to
-apply that, unsent comments included; reviews you sent stay in the chats as
-the text the agents read.
-
 ## Open a review
 
 From the agent's chat:
@@ -62,17 +38,42 @@ A review is a snapshot of the agent's folder, taken when you open it, and it
 holds still while you read. If the agent changes code meanwhile, the review
 says so; refresh it to see the code as it is now.
 
-Every changed file follows the next. Each change sits under the functions or
-types it's in, such as `impl Store › fn open`, and the words an edited line
-changed are marked. Lock files, generated and vendored files start folded;
-open one if you want it. You can show more of a file
-above or below a change, up to the whole function around it.
+Every changed file follows the next, and the words an edited line changed are
+marked. Green and red are the change; blue is only ever something you did: the
+lines you picked, your comments, the words you searched for. As you scroll,
+the file you're in stays at the top, with the function you're reading.
+Lock files, generated and vendored files start folded;
+open one if you want it.
 
-On the Mac, **8 files** in the review's bar opens the list of files, grouped
-by folder. With room for it, the list stays in a column on the right until
-you click the button again, and follows you as you scroll; in a narrower pane
-it opens over the code and closes once you pick a file. To give the review
-the whole window, [expand the tools](mac.md#tools).
+### Find your way around
+
+The list of files is a map of the change. Each file opens to the functions and
+types the change touches, with how many lines each gained and lost, and
+pressing one takes you there. On the Mac the list stays at the side when there's
+room, on a phone it's a button away, and in the terminal it's `h`. Search it
+for a file name, a function, or a word in the changed lines.
+
+### Show more of the code
+
+A review shows each change with the code around it, from the start of its
+function when that's near. Between changes it says how many lines are hidden
+and which function they're in, and you choose how much to see:
+
+- **Whole Function**, or the whole type or value, around the change.
+- The arrows: twenty more lines above, or below.
+- **Show 14 Lines**, when that's all there is.
+
+The line you were reading stays where it is while the rest opens around it.
+**Show Only the Changes**, in the file's menu, puts the extra lines away. To
+read the file whole, open it in [Files](files.md) from its heading; it opens at
+the line you were on, and going back returns you there.
+
+### Keep track of what you've read
+
+Mark a file read when you're done with it. It folds away, the next unread file
+comes up, and the review counts how many are left. The marks are on every
+device you review from, so you can start at your desk and finish on your phone.
+If the agent changes a file you've read, its mark goes when you refresh.
 
 A file over 1 MB is listed but not shown. Files stored with Git LFS show as
 their LFS pointers. If a merge or rebase was under way when the snapshot was
@@ -174,5 +175,5 @@ stashes, and your index is left alone. Each snapshot is kept with the agent,
 in its own folder in amux's data on that device. A snapshot holds untracked
 files too, so anything sitting untracked in the agent's folder, a secret
 included, is in it; it stays on that device and is deleted with the agent,
-when you start the review over, or when reviews are switched off. A review
+or when you start the review over. A review
 has nothing to show in a folder that isn't a git repository.

@@ -133,7 +133,6 @@ def topology() -> dict:
             "lan": True,
             "bonjour": True,
             "account": "ada",
-            "experiments": ["reviews"],
             "no_acp": True,
             "agents": {"antigravity": {"name": "Antigravity", "script": script(GEMINI_SCRIPTS[name])}},
         }

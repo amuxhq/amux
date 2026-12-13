@@ -522,17 +522,23 @@ async fn connections_nobody_reads_hold_up_no_other_connection_or_call() {
     let file = net.host("desk").unwrap().work.join("notes.md");
     std::fs::write(&file, "on the desk").unwrap();
     let mut files = wire::file_service_client(person_channel(&net, "laptop", "desk").await);
-    let read = tokio::time::timeout(
-        net_harness::PATIENCE,
-        files.read_file(wire::ReadFileRequest {
+    let read = async {
+        let request = wire::ReadFileRequest {
             path: file.to_string_lossy().into_owned(),
-        }),
-    )
-    .await
-    .expect(frozen)
-    .unwrap()
-    .into_inner();
-    assert_eq!(read.bytes, b"on the desk");
+        };
+        let mut answer = files.read_file(request).await.unwrap().into_inner();
+        let mut bytes = Vec::new();
+        while let Some(part) = answer.message().await.unwrap() {
+            if let Some(wire::read_file_response::Part::Bytes(more)) = part.part {
+                bytes.extend(more);
+            }
+        }
+        bytes
+    };
+    let read = tokio::time::timeout(net_harness::PATIENCE, read)
+        .await
+        .expect(frozen);
+    assert_eq!(read, b"on the desk");
     drop(person);
     assert_eq!(
         written.load(Ordering::SeqCst),

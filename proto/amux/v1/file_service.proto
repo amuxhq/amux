@@ -2,36 +2,151 @@ syntax = "proto3";
 
 package amux.v1;
 
-// The files on a host, for a person to read: what a client opens when they
-// pick a path an agent wrote.
+// The files on a host, for a person to look through: folders a level at a
+// time, a repository's files by name and by the text in them, and one file
+// whole.
 //
 // A host service: answered by the host the call is addressed to, about its
-// own disk. Only a person reads; an agent, which reads files with its own
-// tools and its own permissions, is refused. A person is not held to their
-// agents' folders, since they can start an agent there that reads anything
-// they could; a host that runs no agents, as a phone does, refuses them
-// with FAILED_PRECONDITION.
+// own disk, reading and never writing. Only a person reads; an agent, which
+// reads files with its own tools and its own permissions, is refused. A
+// person sees what their account on that host can read, and is not held to
+// their agents' folders, since they can start an agent there that reads
+// anything they could; a host that runs no agents, as a phone does, refuses
+// them with FAILED_PRECONDITION.
+//
+// Nothing is watched: an answer is the disk as it was when asked, and a
+// client asks again when its person does, or when an agent's changes move.
+//
+// Every path asked for is absolute on the answering host, or from its home
+// ("~", "~/src/app"). A client joins a relative path an agent wrote to the
+// agent's folder (Agent.folder) first; one sent as it is is
+// INVALID_ARGUMENT. NOT_FOUND when nothing is there; PERMISSION_DENIED when
+// the host's account may not read it, with the reason SYSTEM_PERMISSION when
+// the operating system is keeping it from amux until its person allows it
+// on that machine.
 
 service FileService {
-  // The file as it is now.
-  rpc ReadFile(ReadFileRequest) returns (ReadFileResponse);
+  // What a folder holds, one level down. FAILED_PRECONDITION for anything
+  // but a folder.
+  rpc ListFolder(ListFolderRequest) returns (ListFolderResponse);
+  // Every file of the repository a path is in, for a client to match names
+  // against as they are typed. FAILED_PRECONDITION outside a repository.
+  rpc ListRepositoryFiles(ListRepositoryFilesRequest) returns (ListRepositoryFilesResponse);
+  // Lines of text in the files ListRepositoryFiles lists, sent as they are
+  // found. The caller ends the call when the words change.
+  // FAILED_PRECONDITION outside a repository.
+  rpc SearchText(SearchTextRequest) returns (stream SearchTextResponse);
+  // The file as it is now, whole. The caller ends the call once it has
+  // enough. FAILED_PRECONDITION for a folder, or anything else that is not a
+  // file, saying which.
+  rpc ReadFile(ReadFileRequest) returns (stream ReadFileResponse);
+}
+
+message ListFolderRequest {
+  string path = 1;
+}
+
+message ListFolderResponse {
+  // The folder's canonical path, with links followed.
+  string path = 1;
+  // By name, at most 10,000.
+  repeated FolderEntry entries = 2;
+  // The folder holds more.
+  bool cut = 3;
+  // The top of the Git working tree the folder is in, a canonical path;
+  // absent outside Git, where an agent can have no new workspace and text
+  // can't be searched.
+  optional string repository = 4;
+}
+
+// One thing in a folder.
+message FolderEntry {
+  // Its name. Inside a repository, a folder that holds nothing but one
+  // folder is joined to it, each name after a "/": "main/kotlin/app".
+  string name = 1;
+  FolderEntryKind kind = 2;
+  // A file's length in bytes; zero for anything else.
+  uint64 size = 3;
+  int64 modified_ms = 4;
+  // Git ignores it.
+  bool ignored = 5;
+  // A folder that is the top of a Git working tree. Not looked for in a
+  // folder the operating system would ask its person about.
+  bool repository = 6;
+}
+
+// What an entry is; a link is what it leads to.
+enum FolderEntryKind {
+  FOLDER_ENTRY_KIND_UNSPECIFIED = 0;
+  FOLDER_ENTRY_KIND_FILE = 1;
+  FOLDER_ENTRY_KIND_FOLDER = 2;
+  // Neither: a socket, a device, or a link that leads nowhere.
+  FOLDER_ENTRY_KIND_OTHER = 3;
+}
+
+message ListRepositoryFilesRequest {
+  // Anywhere in the repository.
+  string path = 1;
+}
+
+message ListRepositoryFilesResponse {
+  // The top of the working tree, a canonical path.
+  string root = 1;
+  // From root, tracked or not, without what Git ignores; at most 100,000.
+  repeated string files = 2;
+  // The repository holds more.
+  bool cut = 3;
+}
+
+message SearchTextRequest {
+  // Anywhere in the repository; the whole of it is searched.
+  string path = 1;
+  // Found as typed, not as a pattern. On one line and not empty, else
+  // INVALID_ARGUMENT.
+  string text = 2;
+  bool match_case = 3;
+}
+
+// Some of the lines found, at most 1,000 in all, at most 100 of one file.
+message SearchTextResponse {
+  // A file's lines are together and in order.
+  repeated TextMatch matches = 1;
+}
+
+message TextMatch {
+  // From the top of the working tree.
+  string file = 1;
+  // From 1.
+  uint32 line = 2;
+  // The line, cut around the match when it is long.
+  string text = 3;
+  // Where in `text` the line's first match is, in UTF-8 bytes.
+  uint32 start = 4;
+  uint32 end = 5;
 }
 
 message ReadFileRequest {
-  // An absolute path on the answering host, or one from its home
-  // ("~/src/app/main.rs"). A client joins a relative path an agent wrote to
-  // the agent's folder (Agent.folder) first; one sent as it is is
-  // INVALID_ARGUMENT. NOT_FOUND when nothing is there; FAILED_PRECONDITION
-  // for a folder, anything else that is not a file, or a file the host may
-  // not read, each saying which.
   string path = 1;
 }
 
 message ReadFileResponse {
-  // The file's canonical path: what was really read, with links followed.
+  oneof part {
+    // First, once.
+    FileHead head = 1;
+    // Then the file, in order, in pieces of at most 256 KiB; none for an
+    // empty one.
+    bytes bytes = 2;
+  }
+}
+
+message FileHead {
+  // The file's canonical path: what is really read, with links followed.
   string path = 1;
-  // Its first 8 MiB.
-  bytes bytes = 2;
-  // How long the whole file is. More than `bytes` holds when it was cut.
-  uint64 size = 3;
+  // How long it was when opened. A file that grows or shrinks while it is
+  // read is sent as it is found.
+  uint64 size = 2;
+  int64 modified_ms = 3;
+  // The top of the Git working tree it is in, a canonical path; absent
+  // outside Git.
+  optional string repository = 4;
 }

@@ -6,9 +6,14 @@ use std::process::Command;
 use git_facts::{
     Base, ChangeTotals, ChangedFile, Changes, Checkout, DeleteFacts, Flags, GitError, GitFacts,
     LARGE_FILE_BYTES, Status, UsedBase, Worktree, WorktreeError, add_worktree, branch_goes,
-    branch_own_commits, changes, checkout, delete_facts, facts, origin, own_commits,
+    branch_own_commits, checkout, delete_facts, facts, origin, own_commits,
     repository as repository_of,
 };
+
+/// What changed in the working tree, no file's lines asked for.
+async fn changes(dir: &Path, base: &Base) -> Result<git_facts::Changes, git_facts::GitError> {
+    git_facts::changes(dir, base, &[]).await
+}
 
 fn git(cwd: &Path, args: &[&str]) -> String {
     let output = Command::new("git")

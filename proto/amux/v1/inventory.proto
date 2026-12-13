@@ -4,6 +4,7 @@ package amux.v1;
 
 import "amux/v1/link.proto";
 import "amux/v1/records.proto";
+import "amux/v1/review.proto";
 import "amux/v1/usage.proto";
 
 // The inventory: hosts and agent rows, as InventoryService.SubscribeInventory
@@ -300,6 +301,8 @@ message Agent {
   // the two are not a family, and the agent named may be long gone. Absent
   // on a child, whose parent started it, and on a person's agent.
   optional AgentRef started_by = 18;
+  // The person's review of its changes; absent while there is none.
+  optional AgentReview review = 19;
   // What experiments say about the agent, each entry keyed by an
   // experiment's version (e.g. "workspaces/1") and holding an encoded
   // amux.experimental message. A build reads and writes only the entries of

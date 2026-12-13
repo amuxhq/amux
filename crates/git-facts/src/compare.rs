@@ -255,17 +255,17 @@ pub async fn read(
     }
 }
 
-/// Which of `paths` `commit` holds a file at (a link included; a folder or
-/// a submodule not), answered from the commit's trees alone: no file's
-/// bytes are read, however large.
+/// The object id of each of `paths` `commit` holds a file at (a link
+/// included; a folder or a submodule not), answered from the commit's trees
+/// alone: no file's bytes are read, however large.
 pub async fn files_at(
     cwd: &Path,
     store: &ObjectStore,
     commit: &str,
     paths: &[&str],
-) -> Result<HashSet<String>, CompareError> {
+) -> Result<HashMap<String, String>, CompareError> {
     if paths.is_empty() {
-        return Ok(HashSet::new());
+        return Ok(HashMap::new());
     }
     let root = top(cwd).await?;
     let asked: HashSet<&str> = paths.iter().copied().collect();
@@ -273,7 +273,7 @@ pub async fn files_at(
         .await?
         .into_iter()
         .filter(|entry| entry.kind == "blob" && asked.contains(entry.path.as_str()))
-        .map(|entry| entry.path)
+        .map(|entry| (entry.path, entry.id))
         .collect())
 }
 
@@ -330,44 +330,6 @@ pub async fn blobs(
         .into_iter()
         .map(|object| object.map(|(_, bytes)| bytes))
         .collect())
-}
-
-/// One line of a file, numbered from 1.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NumberedLine {
-    pub number: u32,
-    /// Without its line ending.
-    pub text: String,
-}
-
-/// The lines of `path` at `commit` that `ranges` cover, in order, each once;
-/// a range past the end stops there. None when the commit has no file
-/// there. Read from the commit, never the working tree.
-pub async fn lines(
-    cwd: &Path,
-    store: &ObjectStore,
-    commit: &str,
-    path: &str,
-    ranges: &[LineRange],
-) -> Result<Option<Vec<NumberedLine>>, CompareError> {
-    let Some(bytes) = read(cwd, store, commit, path).await? else {
-        return Ok(None);
-    };
-    let wanted = |number: u32| {
-        ranges
-            .iter()
-            .any(|range| range.is_file() || (range.start..=range.end).contains(&number))
-    };
-    Ok(Some(
-        split_lines(&bytes)
-            .zip(1..)
-            .filter(|(_, number)| wanted(*number))
-            .map(|(line, number)| NumberedLine {
-                number,
-                text: line_text(line),
-            })
-            .collect(),
-    ))
 }
 
 /// Where a range of lines in one commit is in a later one.
@@ -1284,7 +1246,7 @@ fn sections(patch: &[u8]) -> Vec<Vec<&[u8]>> {
 }
 
 /// The hunks of one `diff --git` section, their lines numbered.
-fn parse_hunks(section: &[u8]) -> Vec<Hunk> {
+pub(crate) fn parse_hunks(section: &[u8]) -> Vec<Hunk> {
     let mut hunks: Vec<Hunk> = Vec::new();
     // Lines each side of the current hunk still has to come, and the next
     // number on each side.
@@ -1360,7 +1322,7 @@ fn hunk_header(line: &[u8]) -> Option<Hunk> {
 
 /// A file's lines without their endings; a last line with no ending is a
 /// line all the same.
-fn split_lines(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
+pub fn split_lines(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
     let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
     bytes
         .split(|byte| *byte == b'\n')
@@ -1368,7 +1330,7 @@ fn split_lines(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
 }
 
 /// A line's text, a carriage return before its ending dropped with it.
-fn line_text(line: &[u8]) -> String {
+pub fn line_text(line: &[u8]) -> String {
     let line = line.strip_suffix(b"\r").unwrap_or(line);
     String::from_utf8_lossy(line).into_owned()
 }

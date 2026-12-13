@@ -432,7 +432,7 @@ no tunnel (`opens_as_page`); a link that names a line of it opens the source
 there, as any other file's does. Every request the page makes, relative images, styles and
 scripts included, is answered with `FileService.ReadFile` against the
 agent's device, with the person's full read access as that call already
-gives; files are cut at its 8 MiB. The page's address carries the file's
+gives; each is cut at 64 MiB. The page's address carries the file's
 absolute path (`page_url`; Windows paths as `/C:/…`), so the web view
 resolves a relative URL against the file's folder by itself, and
 `page_path` reads the path back. A root-relative URL (`/assets/x.png`, as

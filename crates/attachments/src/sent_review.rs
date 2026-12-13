@@ -37,19 +37,18 @@
 //! sandbox that allows no writes at all, as Codex's read-only one.
 
 use wire::attachment::Of;
-use wire::experimental::review_placement::At;
-use wire::experimental::{
-    ReviewDefinition, ReviewLine, ReviewLineKind, ReviewLineRange, ReviewSentComment,
-    ReviewSummary, ReviewerComment, SENT_REVIEW, SentReview,
+use wire::review_placement::At;
+use wire::{
+    Attachment, InlineText, ReviewComment, ReviewDefinition, ReviewLine, ReviewLineKind,
+    ReviewLineRange, ReviewSummary, SentReview, SentReviewComment,
 };
-use wire::{Attachment, InlineText};
 
 /// The name of a sent review's text attachment.
 pub const NAME: &str = "review";
 
 /// The review `attachment` says it sends; none for any other attachment.
 pub fn entry(attachment: &Attachment) -> Option<SentReview> {
-    SENT_REVIEW.get(&attachment.experimental)
+    attachment.review.clone()
 }
 
 /// The attachment that sends `comments` from the review `summary`
@@ -58,7 +57,7 @@ pub fn entry(attachment: &Attachment) -> Option<SentReview> {
 /// the round the sender expects to close, and the snapshot the text's lines
 /// are on with the base commit it was shown against, which the round is
 /// recorded on.
-pub fn attachment(summary: &ReviewSummary, comments: &[ReviewerComment]) -> Attachment {
+pub fn attachment(summary: &ReviewSummary, comments: &[ReviewComment]) -> Attachment {
     let mut attachment = Attachment {
         of: Some(Of::Text(InlineText {
             name: NAME.into(),
@@ -66,25 +65,22 @@ pub fn attachment(summary: &ReviewSummary, comments: &[ReviewerComment]) -> Atta
         })),
         ..Default::default()
     };
-    SENT_REVIEW.put(
-        &mut attachment.experimental,
-        &SentReview {
-            review_id: summary.id.clone(),
-            round: u32::try_from(summary.rounds.len())
-                .unwrap_or(u32::MAX)
-                .saturating_add(1),
-            snapshot: summary.snapshot.clone(),
-            base_commit: summary.base_commit.clone(),
-            comments: comments
-                .iter()
-                .map(|comment| ReviewSentComment {
-                    id: comment.id.clone(),
-                    revision: comment.revision,
-                    anchor: comment.anchor.clone(),
-                })
-                .collect(),
-        },
-    );
+    attachment.review = Some(SentReview {
+        review_id: summary.id.clone(),
+        round: u32::try_from(summary.rounds.len())
+            .unwrap_or(u32::MAX)
+            .saturating_add(1),
+        snapshot: summary.snapshot.clone(),
+        base_commit: summary.base_commit.clone(),
+        comments: comments
+            .iter()
+            .map(|comment| SentReviewComment {
+                id: comment.id.clone(),
+                revision: comment.revision,
+                anchor: comment.anchor.clone(),
+            })
+            .collect(),
+    });
     attachment
 }
 
@@ -94,7 +90,7 @@ pub fn attachment(summary: &ReviewSummary, comments: &[ReviewerComment]) -> Atta
 /// lines, the definition it is in, the code it is on in diff form and then
 /// the person's words; last, what the line numbers refer to and the command
 /// that diffs the working tree against the snapshot.
-pub fn text(summary: &ReviewSummary, comments: &[ReviewerComment]) -> String {
+pub fn text(summary: &ReviewSummary, comments: &[ReviewComment]) -> String {
     let (root, snapshot) = (summary.root.as_str(), summary.snapshot.as_str());
     let mut out = format!(
         "{} from a review of your changes.\n",
@@ -182,7 +178,7 @@ pub fn command(root: &str, objects: &str, index: &str, snapshot: &str) -> String
 /// commit they were removed from; one with no place on the snapshot keeps
 /// the lines it was written on.
 fn position<'a>(
-    comment: &'a ReviewerComment,
+    comment: &'a ReviewComment,
     snapshot: &'a str,
 ) -> (&'a str, &'a str, Option<ReviewLineRange>) {
     let whole = |lines: ReviewLineRange| (lines.start != 0).then_some(lines);

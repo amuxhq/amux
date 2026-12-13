@@ -1088,7 +1088,7 @@ calls in full):
 | Kind | Services | Answered by | Served on |
 | --- | --- | --- | --- |
 | Local | `InventoryService` (hosts, agent rows, names resolved), `SessionService` (conversations and their files), `DraftService` (unsent drafts) | The node the client is attached to, from what it holds, its own agents and its copies alike, whether or not any other host is reachable | The profile socket, the phone's entry in memory, an agent's tools socket; never a link |
-| Host | `AgentService` (an agent's lifecycle, input, messages, files put), `HostService` (catalogues, pinning folders, what its agents used, its accounts' limits and resets), `ReviewService` (changes), `FileService` (files read off the host's disk) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
+| Host | `AgentService` (an agent's lifecycle, input, messages, files put), `HostService` (catalogues, pinning folders, what its agents used, its accounts' limits and resets), `ReviewService` (an agent's changes and a person's review of them), `FileService` (the host's folders and files, and the text in them) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
 | Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchBlob`, `DeliverReport`, `Introduce`, `UnpairPeer`) | A host, to a paired daemon asking for itself | Link streams only |
 
 Each local read has its feed in the peer service: a node keeps its copy of
@@ -1412,9 +1412,10 @@ for an agent here and for one of a paired host.
   agent read only its own children's conversations, files and drafts. `SetFiling`
   for an agent only closes: pinning and filing open are the person's, and so
   are `PinFolder` and `RemoveFolder`. An agent reaches any other agent by messaging it.
-- The reviews experiment's `Reviews1` refuses an agent with
-  `PERMISSION_DENIED`, even for its own children: a review is a person's, and an agent reads what it is sent. It is never mounted on an
-  agent's tools socket, so there it answers `UNIMPLEMENTED`.
+- A review's calls (`OpenReview`, `GetReviewFiles`, `EditReview`) and every
+  `FileService` call refuse an agent with `PERMISSION_DENIED`, even for its own
+  children: a review is a person's, and an agent reads what it is sent; and an
+  agent reads files with its own tools, under its own permissions.
 
 [Agent tools](AGENT_TOOLS.md) describes the tool server that dials it.
 

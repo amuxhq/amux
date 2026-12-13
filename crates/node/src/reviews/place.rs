@@ -21,8 +21,7 @@ use daemon_core::reviews::{Anchor, MovedDraft};
 use git_facts::compare::{CompareError, LineMap, LineRange, Mapped};
 use git_facts::objects::ObjectStore;
 use store::reviews::{Comment, Review};
-use wire::Empty;
-use wire::experimental::{ReviewComparedLines, ReviewLineRange, ReviewPlacement, review_placement};
+use wire::{Empty, ReviewComparedLines, ReviewLineRange, ReviewPlacement, review_placement};
 
 /// How many lines either side of a comment count as near it when no
 /// definition encloses it.

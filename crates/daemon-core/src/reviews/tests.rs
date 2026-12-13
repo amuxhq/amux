@@ -1,4 +1,4 @@
-//! The reviews experiment in the daemon core: writes landing whole with the
+//! Reviews in the daemon core: writes landing whole with the
 //! row's entry and one publish, the draft count and the counter, rounds
 //! closed by a send, and the moved check each turn end asks for.
 
@@ -24,15 +24,10 @@ struct Rig {
     dir: tempfile::TempDir,
 }
 
-/// A daemon with the experiment `on` or off, and its own agents in their
-/// folders.
-fn rig(on: bool, agents: &[(AgentId, &str)]) -> Rig {
+/// A daemon and its own agents in their folders.
+fn rig(agents: &[(AgentId, &str)]) -> Rig {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let mut store = Sqlite::open_in_memory(OWN).expect("a store opens");
-    let versions: &[&str] = if on { &[VERSION] } else { &[] };
-    store
-        .settle_experiments(versions)
-        .expect("the experiments settle");
     for (agent, folder) in agents {
         store
             .put_agent(&AgentRow::new(
@@ -47,7 +42,6 @@ fn rig(on: bool, agents: &[(AgentId, &str)]) -> Rig {
         StartOptions {
             generation: 1,
             agents: dir.path().to_path_buf(),
-            reviews: on,
             budget: crate::StepBudget::UNLIMITED,
             ..StartOptions::default()
         },
@@ -64,7 +58,7 @@ fn rig(on: bool, agents: &[(AgentId, &str)]) -> Rig {
 }
 
 fn lead() -> Rig {
-    rig(true, &[(LEAD, "/src/shop")])
+    rig(&[(LEAD, "/src/shop")])
 }
 
 fn begin() -> Change {
@@ -150,14 +144,14 @@ impl Rig {
     }
 
     /// The agent's row's entry, as the store holds it.
-    fn entry(&self, agent: AgentId) -> Option<ReviewRowEntry> {
+    fn entry(&self, agent: AgentId) -> Option<AgentReview> {
         let row = self
             .daemon
             .store()
             .agent(&AgentKey::new(OWN, agent.0))
             .unwrap()
             .expect("the agent has a row");
-        REVIEW_ROW.get(&row.experimental)
+        row.review.clone()
     }
 
     /// Ends a turn of `agent`, as its journal says it: the step's outputs.
@@ -187,7 +181,7 @@ impl Rig {
 }
 
 /// The review entries the inventory stream heard in `out`, by agent.
-fn published(rig: &Rig, out: &[Output]) -> Vec<(Vec<u8>, Option<ReviewRowEntry>)> {
+fn published(rig: &Rig, out: &[Output]) -> Vec<(Vec<u8>, Option<AgentReview>)> {
     out.iter()
         .filter_map(|output| match output {
             Output::Answer {
@@ -195,7 +189,7 @@ fn published(rig: &Rig, out: &[Output]) -> Vec<(Vec<u8>, Option<ReviewRowEntry>)
                 response: Response::Inventory(event),
             } if *call == rig.inventory => match &event.of {
                 Some(inventory_event::Of::Agent(row)) => {
-                    Some((row.agent_id.clone(), REVIEW_ROW.get(&row.experimental)))
+                    Some((row.agent_id.clone(), row.review.clone()))
                 }
                 _ => None,
             },
@@ -224,8 +218,8 @@ fn checks(out: &[Output]) -> Vec<(AgentId, PathBuf, PathBuf, String)> {
         .collect()
 }
 
-fn entry(drafts: u32, counter: u64, moved: bool) -> ReviewRowEntry {
-    ReviewRowEntry {
+fn entry(drafts: u32, counter: u64, moved: bool) -> AgentReview {
+    AgentReview {
         drafts,
         counter,
         moved,
@@ -309,7 +303,7 @@ fn a_write_lands_whole_bumps_the_counter_once_and_publishes_the_row_once() {
 
 #[test]
 fn a_refused_write_makes_none_of_its_changes() {
-    let mut rig = rig(true, &[(LEAD, "/src/shop"), (MATE, "/src/shop")]);
+    let mut rig = rig(&[(LEAD, "/src/shop"), (MATE, "/src/shop")]);
     rig.written(LEAD, vec![begin(), snapshot("s1"), put(1, "s1", "mine")]);
     rig.written(
         MATE,
@@ -334,7 +328,7 @@ fn a_refused_write_makes_none_of_its_changes() {
     );
     assert_eq!(
         rig.entry(MATE),
-        Some(ReviewRowEntry {
+        Some(AgentReview {
             review_id: vec![0x6f; 16],
             ..entry(0, 1, false)
         })
@@ -358,16 +352,6 @@ fn a_refused_write_makes_none_of_its_changes() {
         rig.write(IDLE, vec![begin()]).0.unwrap_err(),
         CallError::NoAgent
     );
-}
-
-#[test]
-fn with_the_experiment_off_a_write_is_refused() {
-    let mut rig = rig(false, &[(LEAD, "/src/shop")]);
-    assert_eq!(
-        rig.write(LEAD, vec![begin()]).0.unwrap_err(),
-        CallError::Review(Refusal::Off)
-    );
-    assert_eq!(rig.entry(LEAD), None);
 }
 
 #[test]
@@ -624,24 +608,23 @@ fn a_rebased_snapshot_keeps_its_new_base_and_raises_the_counter_once() {
 /// What the agent's journal says it took, carrying a sent review of the
 /// comments `ids`: the item a prompt became when the agent took it.
 fn taken_prompt(input: &[u8], ids: &[u8]) -> Step {
-    let mut attachment = wire::Attachment::default();
-    SENT_REVIEW.put(
-        &mut attachment.experimental,
-        &SentReview {
+    let attachment = wire::Attachment {
+        review: Some(SentReview {
             review_id: REVIEW_ID.to_vec(),
             round: 1,
             snapshot: "s1".into(),
             base_commit: "base".into(),
             comments: ids
                 .iter()
-                .map(|id| wire::experimental::ReviewSentComment {
+                .map(|id| wire::SentReviewComment {
                     id: vec![*id; 16],
                     revision: 1,
                     anchor: None,
                 })
                 .collect(),
-        },
-    );
+        }),
+        ..wire::Attachment::default()
+    };
     Step {
         items: vec![wire::Item {
             key: format!("prompt-{}", input[0]),
@@ -735,7 +718,7 @@ fn a_round_lands_with_the_cursor_or_neither_does() {
         .store()
         .connection()
         .execute_batch(
-            "CREATE TEMP TRIGGER no_rounds BEFORE INSERT ON exp_reviews_1_rounds \
+            "CREATE TEMP TRIGGER no_rounds BEFORE INSERT ON review_rounds \
              BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;",
         )
         .unwrap();
@@ -973,25 +956,24 @@ fn a_snapshot_a_queued_sends_comment_is_anchored_on_is_kept() {
         vec![begin(), snapshot("s1"), snapshot("s2"), put(1, "s1", "a")],
     );
     // Sent from the s2 summary, the comment's anchor still on s1.
-    let mut attachment = wire::Attachment::default();
-    SENT_REVIEW.put(
-        &mut attachment.experimental,
-        &SentReview {
+    let attachment = wire::Attachment {
+        review: Some(SentReview {
             review_id: REVIEW_ID.to_vec(),
             round: 1,
             snapshot: "s2".into(),
             base_commit: "base".into(),
-            comments: vec![wire::experimental::ReviewSentComment {
+            comments: vec![wire::SentReviewComment {
                 id: vec![1; 16],
                 revision: 1,
-                anchor: Some(wire::experimental::ReviewAnchor {
+                anchor: Some(wire::ReviewAnchor {
                     commit: "s1".into(),
                     path: "src/lib.rs".into(),
-                    lines: Some(wire::experimental::ReviewLineRange { start: 3, end: 3 }),
+                    lines: Some(wire::ReviewLineRange { start: 3, end: 3 }),
                 }),
             }],
-        },
-    );
+        }),
+        ..wire::Attachment::default()
+    };
     let queue = |queue: Vec<wire::QueuedInput>| {
         Some(wire::Snapshot {
             kind: wire::Kind::Codex as i32,
@@ -1100,15 +1082,12 @@ fn start_over_removes_the_review_and_its_entry() {
 
 #[test]
 fn a_turn_end_asks_after_each_reviewed_tree_in_its_checkout() {
-    let mut rig = rig(
-        true,
-        &[
-            (LEAD, "/src/shop"),
-            (MATE, "/src/shop/crates/cart"),
-            (FAR, "/src/elsewhere"),
-            (IDLE, "/src/shop"),
-        ],
-    );
+    let mut rig = rig(&[
+        (LEAD, "/src/shop"),
+        (MATE, "/src/shop/crates/cart"),
+        (FAR, "/src/elsewhere"),
+        (IDLE, "/src/shop"),
+    ]);
     for (agent, review) in [(LEAD, 1), (MATE, 2), (FAR, 3)] {
         rig.written(
             agent,
@@ -1169,10 +1148,36 @@ fn a_turn_end_asks_after_each_reviewed_tree_in_its_checkout() {
     );
 }
 
+/// A mark is told to every client through the row, and one made or taken
+/// away twice says nothing the second time.
 #[test]
-fn without_the_experiment_a_turn_end_asks_nothing() {
-    let mut rig = rig(false, &[(LEAD, "/src/shop")]);
-    assert!(checks(&rig.turn_ends(LEAD)).is_empty());
+fn a_read_mark_raises_the_counter_once_and_goes_with_the_review() {
+    let mut rig = lead();
+    rig.written(LEAD, vec![begin(), snapshot("s1")]);
+    let mark = |content: Option<&str>| Change::Mark {
+        path: "src/lib.rs".into(),
+        content: content.map(str::to_owned),
+    };
+    let read = |rig: &Rig| {
+        rig.daemon
+            .store()
+            .review(&LEAD.0)
+            .unwrap()
+            .unwrap()
+            .read_files
+    };
+    rig.written(LEAD, vec![mark(Some("b10b"))]);
+    assert_eq!(rig.entry(LEAD), Some(entry(0, 2, false)));
+    assert_eq!(read(&rig)["src/lib.rs"], "b10b");
+    rig.written(LEAD, vec![mark(Some("b10b"))]);
+    assert_eq!(rig.entry(LEAD), Some(entry(0, 2, false)));
+    rig.written(LEAD, vec![mark(None)]);
+    rig.written(LEAD, vec![mark(None)]);
+    assert_eq!(rig.entry(LEAD), Some(entry(0, 3, false)));
+    assert!(read(&rig).is_empty());
+
+    rig.written(LEAD, vec![mark(Some("b10b")), Change::StartOver, begin()]);
+    assert!(read(&rig).is_empty());
 }
 
 #[test]

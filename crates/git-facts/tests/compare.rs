@@ -5,10 +5,15 @@ use std::path::Path;
 use std::process::Command;
 
 use git_facts::compare::{
-    self, CompareError, FileHunks, LineKind, LineMap, LineRange, Mapped, NumberedLine, Shown,
+    self, CompareError, FileHunks, LineKind, LineMap, LineRange, Mapped, Shown,
 };
 use git_facts::objects::ObjectStore;
-use git_facts::{Base, Status, UsedBase, changes};
+use git_facts::{Base, Status, UsedBase};
+
+/// What changed in the working tree, no file's lines asked for.
+async fn changes(dir: &Path, base: &Base) -> Result<git_facts::Changes, git_facts::GitError> {
+    git_facts::changes(dir, base, &[]).await
+}
 
 fn git(cwd: &Path, args: &[&str]) -> String {
     git_with(cwd, &[], args)
@@ -259,19 +264,13 @@ async fn reads_come_from_the_commit_named_not_the_working_tree() {
     std::fs::write(dir.join("a.txt"), "rewritten\n").unwrap();
     std::fs::remove_file(dir.join("untracked.txt")).unwrap();
 
-    let read = compare::lines(dir, &store, &taken, "a.txt", &[range(3, 5), range(9, 40)])
-        .await
-        .unwrap()
-        .unwrap();
-    let expected: Vec<NumberedLine> = [(3, "line 3"), (4, "four"), (5, "line 5")]
-        .into_iter()
-        .chain([(9, "line 9"), (10, "line 10")])
-        .map(|(number, text)| NumberedLine {
-            number,
-            text: text.to_owned(),
-        })
-        .collect();
-    assert_eq!(read, expected);
+    assert_eq!(
+        compare::read(dir, &store, &taken, "a.txt")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(replaced(&text, 4, "four").as_bytes())
+    );
     assert_eq!(
         compare::read(dir, &store, &taken, "untracked.txt")
             .await
@@ -828,10 +827,6 @@ async fn a_commit_that_is_gone_is_a_typed_error() {
         unknown,
     );
     missing(compare::read(dir, &store, unknown, "a.txt").await, unknown);
-    missing(
-        compare::lines(dir, &store, unknown, "a.txt", &[range(1, 1)]).await,
-        unknown,
-    );
 
     // A blob only the repository held, beneath a snapshot, collected.
     std::fs::write(dir.join("b.txt"), "beneath\n").unwrap();
@@ -879,12 +874,6 @@ async fn a_submodule_reads_as_no_file() {
 
     assert_eq!(
         compare::read(dir, &store, &head, "lib").await.unwrap(),
-        None
-    );
-    assert_eq!(
-        compare::lines(dir, &store, &head, "lib", &[range(1, 1)])
-            .await
-            .unwrap(),
         None
     );
     assert_eq!(
@@ -936,7 +925,7 @@ async fn which_files_a_commit_holds_reads_no_file() {
     )
     .await
     .unwrap();
-    let mut held: Vec<&str> = held.iter().map(String::as_str).collect();
+    let mut held: Vec<&str> = held.keys().map(String::as_str).collect();
     held.sort();
     assert_eq!(held, ["a.txt", "folder/inner.txt", "large.bin"]);
     let unknown = "0123456789abcdef0123456789abcdef01234567";
@@ -1010,7 +999,10 @@ async fn a_path_holding_a_line_break_reads_its_own_file() {
     )
     .await
     .unwrap();
-    assert_eq!(held.into_iter().collect::<Vec<_>>(), ["other.txt\nx"]);
+    assert_eq!(
+        held,
+        std::collections::HashMap::from([("other.txt\nx".to_owned(), mine)])
+    );
 }
 
 #[tokio::test]
@@ -1054,7 +1046,6 @@ fn every_comparison_can_be_sent_between_threads() {
     sent(compare::files(dir, &store, "a", "b"));
     sent(compare::hunks(dir, &store, "a", "b", &["p"], 3));
     sent(compare::read(dir, &store, "a", "p"));
-    sent(compare::lines(dir, &store, "a", "p", &[range(1, 1)]));
     sent(compare::blobs(dir, &store, &["a"]));
     sent(LineMap::between(dir, &store, "a", "b", "p"));
     sent(LineMap::for_paths(dir, &store, "a", "b", &["p"]));

@@ -3,6 +3,7 @@
 
 mod support;
 
+mod files;
 mod fleet;
 mod node;
 mod review;

@@ -34,7 +34,7 @@ generation file is `<root>/generation`. Everything else is in
 
 The names are constants: `GENERATION`, `STORE`, `AGENTS` and `REPLICAS` in
 [`crates/node/src/install.rs`](../crates/node/src/install.rs), and `JOURNAL`,
-`BLOBS`, `PRIVATE` and the reviews experiment's `REVIEW` in
+`BLOBS`, `PRIVATE` and `REVIEW` in
 [`crates/agent-dir/src/lib.rs`](../crates/agent-dir/src/lib.rs).
 
 ## The journal
@@ -582,6 +582,7 @@ The rest:
 | `introductions` | One row per paired host to be told of another: who is told, who it is about, whether to pair with it or forget it, and what it answered while the other half waits ([introductions](PROTOCOL.md#introductions)). Gone once both halves are told, or undone. |
 | `drafts` | This machine's clients' unsent draft per agent, an encoded `amux.v1.Draft`. Deleted when it is emptied and when the agent goes. |
 | `recent_directories` | The directories agents were started in, with when each was last used: the 200 newest are kept, and a directory stays after the agents that ran there are deleted. One its person took off the list is kept, marked `removed`, until an agent starts there again, so the same folder found in Claude Code's and Codex's own sessions stays off too. |
+| `reviews`, `review_snapshots`, `review_bases`, `review_rounds`, `review_comments`, `review_read_files` | Each own agent's one review ([reviews](REVIEWS.md)): the base it began with; the snapshots it keeps, with the base commit each is compared against and every other base each has been shown against; the rounds sent; every comment with its anchor, snippet, round and revision; and the files marked read, each with the content it was read at. Written and read in [`reviews.rs`](../crates/store/src/reviews.rs), and gone with the agent. |
 | `accounts` | The provider accounts this host knows: who each is and its limits as last stated, window by window, with `current` on the one the provider is signed in to here. |
 | `activity` | What this host's own agents used, one row per quarter of an hour, agent, account and model: tokens by how they were read and written, the time their turns worked, and the cost where the provider said one. A quarter of an hour, because every time zone's hours and days start on one. Filed from a step's `usage` in the transaction that commits the step and moves `ingest_cursor`, so whatever stops the daemon, each step counts once. |
 | `activity_agents` | The agents activity is filed under, as they were last known (provider, name, repository). They outlive their rows in `agents`, so what a deleted agent used still has a name. |
@@ -664,29 +665,12 @@ An experiment keeps up to three kinds of data, and they live in different places
   of the experiment's own:
   `exp_suspension_1_runs` (one of this host's own agents to the incarnation
   its current run began at, against which a child's report is judged; see
-  [the agent process](AGENT_PROCESS.md#a-suspended-agent-on-its-host)), and
-  the reviews experiment's `exp_reviews_1_reviews`, `_snapshots`, `_bases`,
-  `_rounds` and `_comments` (each own agent's one review: the base it began
-  with, the snapshots it keeps with the base commit each is compared
-  against and every other base each has been shown against, the rounds sent
-  and every comment with its anchor, snippet, round and revision;
-  [`crates/store/src/reviews.rs`](../crates/store/src/reviews.rs),
-  [reviews](REVIEWS.md)).
-  An agent's review rows go with the agent, in the store's `remove_agent`.
+  [the agent process](AGENT_PROCESS.md#a-suspended-agent-on-its-host)).
 - **Files outside the store**, when an experiment needs them, sit in the
   agent's directory under a name of the experiment's own, and are
-  experiment data like its tables. The reviews experiment keeps
-  `<agent dir>/review/objects`, a git object store holding the snapshots of
-  the agent's working tree (untracked files included, so possibly secrets),
-  kept out of the repository, and `<agent dir>/review/indexes`, a git index
-  of each snapshot it keeps, which the diff command the agent is sent
-  reads. It goes with the agent's directory and when
-  the review is started over, and the daemon removes every own agent's
-  `review` folder when it next opens the profile with the experiment off,
-  never following a link in its place (`reviews::cleanup` in
-  [`crates/node`](../crates/node/src/reviews/cleanup.rs)). An older build
-  leaves the folder alone, as it does any file it does not know. No dump
-  includes it.
+  experiment data like its tables: the daemon removes them when it next
+  opens the profile with the experiment off. An older build leaves them
+  alone, as it does any file it does not know.
 
 Experiment tables are outside both rules: their shape may change in any
 release, and losing them is the price of shipping early. Each version of an

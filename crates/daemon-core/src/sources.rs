@@ -1809,6 +1809,7 @@ pub fn from_wire(agent: &Agent) -> AgentRow {
     // whatever this host runs: a client of this host, the phone's above
     // all, shows them though this host can switch none of them on.
     row.experimental = agent.experimental.clone();
+    row.review = agent.review.clone();
     row
 }
 

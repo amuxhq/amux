@@ -32,17 +32,17 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 
 pub use app_embedded::{EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
 use app_embedded::{Phone, ProfileView, UsageEvent};
-use app_runtime::{AppRuntime, Chat, Wake};
+use app_runtime::{AppRuntime, Chat, FilesSession, Wake};
 use app_values::{
     AccountReply, AccountRequest, ActAnswer, ActResult, AddMachine, AddProgress, AddingMoved,
     AgentAct, AppUpdate, AskAnswer, AttachConfig, BridgeError, ChatDelta, ChatMoved, Draft,
-    FleetDelta, FleetMoved, Found, InstallOptions, Installed, InviteMoved, InviteProgress,
-    Lifecycle, MachineSettings, NewAgent, OnboardingAnswer, OnboardingMoved, OnboardingState,
-    PairProgress, PairTarget, PairingMoved, PurchaseSource, ReviewChange, ReviewChoice,
-    ReviewOutcome, Roster, SettingsChange, SignInAnswer, SignInCodeView, SignInOfferOutcome,
-    SignInOfferView, SignInOffersMoved, SshMachines, Stepped, TerminalCaptureOf, TerminalCopyOf,
-    TerminalCursorRoom, TerminalHistoryLine, TerminalKeyPress, TerminalOutcome, TerminalPoint,
-    TerminalRowKey, TerminalSelection, UpdateCheck, WaitingAsk,
+    FilesMoved, FleetDelta, FleetMoved, Found, InstallOptions, Installed, InviteMoved,
+    InviteProgress, Lifecycle, MachineSettings, NewAgent, OnboardingAnswer, OnboardingMoved,
+    OnboardingState, PairProgress, PairTarget, PairingMoved, PurchaseSource, ReviewChange,
+    ReviewChoice, ReviewOutcome, Roster, SettingsChange, SignInAnswer, SignInCodeView,
+    SignInOfferOutcome, SignInOfferView, SignInOffersMoved, SshMachines, Stepped,
+    TerminalCaptureOf, TerminalCopyOf, TerminalCursorRoom, TerminalHistoryLine, TerminalKeyPress,
+    TerminalOutcome, TerminalPoint, TerminalRowKey, TerminalSelection, UpdateCheck, WaitingAsk,
 };
 pub use client::Surface;
 use node::SourcePolicy;
@@ -167,6 +167,26 @@ impl Drop for AmuxChat {
     }
 }
 
+struct FilesInner {
+    files: Arc<FilesSession>,
+    fleet: u64,
+    shared: Arc<Shared>,
+}
+
+/// One look through a device's files. What it shows moves in the steps'
+/// `files`; only a file itself is answered under a ticket.
+#[derive(uniffi::Object)]
+pub struct AmuxFiles {
+    id: u64,
+    inner: RwLock<Option<FilesInner>>,
+}
+
+impl Drop for AmuxFiles {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
 impl Shared {
     fn embedded(&self) -> Option<&Arc<EmbeddedRuntime>> {
         self.phone.hosted()
@@ -220,6 +240,7 @@ struct Outbox {
 enum View {
     Fleet(Weak<AppRuntime>),
     Chat(Weak<Chat>),
+    Files(Weak<FilesSession>),
 }
 
 #[derive(Default)]
@@ -314,6 +335,12 @@ impl Outbox {
                 Some(View::Chat(open)) => {
                     if let Some(delta) = open.upgrade().and_then(|open| open.delta()) {
                         stepped.chats.push(ChatMoved { fleet, delta });
+                    }
+                }
+                Some(View::Files(open)) => {
+                    if let Some(open) = open.upgrade() {
+                        let delta = open.files().take();
+                        stepped.files.push(FilesMoved { files: chat, delta });
                     }
                 }
                 None => {}
@@ -877,7 +904,7 @@ fn open_profile_inner(inner: &RuntimeInner, profile: ProfileId) -> Result<AmuxPr
             let host_wake = Arc::new(move |moved: Wake| {
                 let chat = match moved {
                     Wake::Fleet => 0,
-                    Wake::Chat(id) => id,
+                    Wake::Chat(id) | Wake::Files(id) => id,
                 };
                 outbox.redraw(fleet, chat)
             });
@@ -1651,6 +1678,32 @@ impl AmuxProfile {
         }))
     }
 
+    /// Looks through the files of `agent`'s folder on its device, with what
+    /// it changed marked; or with no agent, the device `host_id`'s own files
+    /// from its home.
+    pub fn open_files(
+        &self,
+        host_id: ByteKey,
+        agent: Option<AgentKey>,
+    ) -> Result<Arc<AmuxFiles>, BridgeError> {
+        self.with_inner(|inner| {
+            let _entered = inner.shared.handle().enter();
+            let files = inner.app.open_files(&host_id, agent.as_ref());
+            let id = files.id();
+            let view = View::Files(Arc::downgrade(&files));
+            inner.shared.outbox.opened(inner.fleet, id, view);
+            Arc::new(AmuxFiles {
+                id,
+                inner: RwLock::new(Some(FilesInner {
+                    files,
+                    fleet: inner.fleet,
+                    shared: inner.shared.clone(),
+                })),
+            })
+        })
+        .ok_or_else(|| BridgeError::from(PROFILE_CLOSED))
+    }
+
     /// Writes a person's report around the dump at `dump_path` and sends it.
     pub fn submit_report(&self, dump_path: String, header: Vec<u8>, frame: Vec<u8>) -> u64 {
         let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
@@ -2387,12 +2440,6 @@ impl AmuxChat {
         self.start_act(|chat| async move { ActResult::PageOutcome(chat.page_older().await) })
     }
 
-    pub fn read_file(&self, link: ui_view::FileLink) -> u64 {
-        self.start_act(
-            move |chat| async move { map_result(chat.file(&link).await, ActResult::File) },
-        )
-    }
-
     /// A file a page opened from the chat asked for, by its absolute path
     /// on the agent's device, answered as [`ActResult::PageFile`].
     pub fn page_file(&self, path: String) -> u64 {
@@ -2416,13 +2463,21 @@ impl AmuxChat {
         })
     }
 
-    pub fn review_context(&self, ask: ui_view::ReviewContextAsk) -> u64 {
+    /// Shows the lines of `path` one of its breaks offers.
+    pub fn review_lines(&self, path: String, start: u32, end: u32) -> u64 {
         self.start_act(move |chat| async move {
             ActResult::ReviewOutcome(match chat.review_page() {
-                Some(page) => page.context(ask).await,
+                Some(page) => page.lines(&path, start, end).await,
                 None => no_review_page(),
             })
         })
+    }
+
+    /// Searches the changes the open review page shows.
+    pub fn find_in_review(&self, words: String) -> ui_view::ReviewFound {
+        self.read(|chat| chat.review_page().map(|page| page.find(&words)))
+            .flatten()
+            .unwrap_or_default()
     }
 
     pub fn edit_review(&self, changes: Vec<ReviewChange>) -> u64 {
@@ -2600,6 +2655,139 @@ fn no_terminal() -> TerminalOutcome {
 
 fn no_review_page() -> ReviewOutcome {
     ReviewOutcome::Failed("no review page is open on the chat".into())
+}
+
+impl AmuxFiles {
+    /// Acts on the files inside the transport, where reading them runs.
+    fn read<T>(&self, act: impl FnOnce(&Arc<app_runtime::Files>) -> T) -> Option<T> {
+        let guard = self.inner.read().unwrap_or_else(|p| p.into_inner());
+        let inner = guard.as_ref()?;
+        let _entered = inner.shared.handle().enter();
+        Some(act(inner.files.files()))
+    }
+
+    fn start_act<F>(&self, act: impl FnOnce(Arc<app_runtime::Files>) -> F) -> u64
+    where
+        F: Future<Output = ActResult> + Send + 'static,
+    {
+        let guard = self.inner.read().unwrap_or_else(|p| p.into_inner());
+        (guard.as_ref()).map_or(0, |inner| {
+            inner.shared.act(act(inner.files.files().clone()))
+        })
+    }
+}
+
+#[uniffi::export]
+impl AmuxFiles {
+    /// The number deltas name this look by.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn shutdown(&self) {
+        let Some(inner) = self.inner.write().unwrap_or_else(|p| p.into_inner()).take() else {
+            return;
+        };
+        inner.shared.outbox.close(inner.fleet, Some(self.id));
+        let shared = inner.shared.clone();
+        let _entered = shared.handle().enter();
+        drop(inner);
+    }
+
+    /// Lists the folder the look starts at: the top of the agent's
+    /// repository, or home. The tree comes in the steps.
+    pub fn begin(&self) -> u64 {
+        self.start_act(|files| async move {
+            files.begin().await;
+            ActResult::Unit
+        })
+    }
+
+    /// Opens the folder at `path` in the tree, or closes it.
+    pub fn toggle(&self, path: String) {
+        self.read(|files| files.toggle(&path));
+    }
+
+    /// Shows the folder at `path` in the tree, opened with those around it.
+    pub fn look(&self, path: String) {
+        self.read(|files| files.look(&path));
+    }
+
+    /// Shows the folder at `path` on a page of its own, which the steps
+    /// carry from then on.
+    pub fn browse(&self, path: String) {
+        self.read(|files| files.browse(&path));
+    }
+
+    /// Reads the folders, what the agent changed and the files' names
+    /// again; answered once they are.
+    pub fn refresh(&self) -> u64 {
+        self.start_act(|files| async move {
+            files.refresh().await;
+            ActResult::Unit
+        })
+    }
+
+    /// Searches for `words`, or with none closes the search.
+    pub fn search(&self, words: Option<String>) {
+        self.read(|files| files.search(words.as_deref()));
+    }
+
+    /// Searches for `words` from the folder at `path`, which a page shows:
+    /// all of its repository, or outside one the rows it lists.
+    pub fn search_from(&self, path: String, words: String) {
+        self.read(|files| files.search_from(&path, &words));
+    }
+
+    /// Shows every line found in the file at `path`.
+    pub fn show_all_found(&self, path: String) {
+        self.read(|files| files.whole(&path));
+    }
+
+    /// Reads the file `link` names, answered as [`ActResult::File`] or
+    /// [`ActResult::FileProblem`]. Which of its lines changed comes in a
+    /// later step.
+    pub fn read_file(&self, link: ui_view::FileLink) -> u64 {
+        self.start_act(move |files| async move {
+            match files.read(&link).await {
+                Ok(page) => ActResult::File(page),
+                Err(problem) => ActResult::FileProblem(problem),
+            }
+        })
+    }
+
+    /// [`AmuxFiles::read_file`] for a link whose path is from the top of the
+    /// agent's repository, as a review names its files.
+    pub fn read_from_top(&self, link: ui_view::FileLink) -> u64 {
+        self.start_act(move |files| async move {
+            match files.read_from_top(&link).await {
+                Ok(page) => ActResult::File(page),
+                Err(problem) => ActResult::FileProblem(problem),
+            }
+        })
+    }
+
+    /// Writes the whole file at `path` to `to` on this device.
+    pub fn save_file(&self, path: String, to: String) -> u64 {
+        self.start_act(move |files| async move {
+            match files.save(&path, std::path::Path::new(&to)).await {
+                Ok(()) => ActResult::Unit,
+                Err(problem) => ActResult::FileProblem(problem),
+            }
+        })
+    }
+
+    /// Offers folders for a new agent: those used on the device matching
+    /// `words`, those a typed path leads to, or with no words the folders
+    /// in `inside`.
+    pub fn choose_folder(&self, words: String, inside: Option<String>) {
+        self.read(|files| files.choose(&words, inside.as_deref()));
+    }
+
+    /// Stops offering folders.
+    pub fn stop_choosing(&self) {
+        self.read(|files| files.chosen());
+    }
 }
 
 #[cfg(test)]

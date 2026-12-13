@@ -196,6 +196,10 @@ pub struct AgentRow {
     /// is written by the experiments this host runs, with
     /// [`Sqlite::set_experimental`], and a registry write leaves it.
     pub experimental: std::collections::BTreeMap<String, Vec<u8>>,
+    /// What the row says to everyone of its person's review. A replica's is
+    /// its origin's; an own row's is written with the review itself
+    /// ([`reviews::ReviewWriter::set_row`]), and a registry write leaves it.
+    pub review: Option<wire::AgentReview>,
     /// Which agent program the agent runs, by its provider id (`claude`,
     /// `codex`, an ACP agent's). The registry owns it; a replica copies its
     /// origin's.
@@ -284,6 +288,7 @@ impl AgentRow {
             name_given: false,
             native: None,
             experimental: std::collections::BTreeMap::new(),
+            review: None,
             provider: String::new(),
             parent_incarnation: 0,
             started_by: None,
@@ -688,9 +693,6 @@ pub enum StoreError {
     /// Whoever owned the store let it go: nothing reads or writes it now.
     #[error("the store is closed")]
     Closed,
-    /// The experiment whose tables a write needs is off, by its version.
-    #[error("the {0} experiment is off")]
-    ExperimentOff(&'static str),
 }
 
 /// Encodes an attachment list for its column.

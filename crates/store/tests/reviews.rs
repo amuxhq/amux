@@ -1,30 +1,25 @@
-//! The reviews experiment's tables: one review per own agent, its rows read
-//! whole and written in one transaction, gone with the agent's row and with
-//! the experiment.
+//! The reviews' tables: one review per own agent, its rows read whole and
+//! written in one transaction, gone with the agent's row.
 
 use std::collections::BTreeSet;
 
-use rusqlite::Connection;
 use store::reviews::{Anchor, Comment, Review, ReviewWriter, Round, Taken};
 use store::{AgentKey, AgentRow, Sqlite, StoreError};
-use wire::experimental::{
-    REVIEW_ROW, ReviewDefinition, ReviewLine, ReviewLineKind, ReviewRowEntry,
-};
+use wire::{AgentReview, ReviewDefinition, ReviewLine, ReviewLineKind};
 
 const OWN: &[u8] = b"own-host";
-const ON: &[&str] = &["reviews/1"];
 const REVIEW: &[u8] = &[0x5e; 16];
 
 fn agent(id: &[u8]) -> AgentKey {
     AgentKey::new(OWN, id.to_vec())
 }
 
-fn open(path: &std::path::Path, on: &[&str]) -> Sqlite {
-    Sqlite::open_with(path, OWN, on).unwrap()
+fn open(path: &std::path::Path) -> Sqlite {
+    Sqlite::open(path, OWN).unwrap()
 }
 
 fn with_agent(path: &std::path::Path, id: &[u8]) -> Sqlite {
-    let mut store = open(path, ON);
+    let mut store = open(path);
     store
         .put_agent(&AgentRow::new(agent(id), wire::Kind::Codex, "/src"))
         .unwrap();
@@ -89,17 +84,6 @@ fn begin(store: &mut Sqlite, id: &[u8], review: &[u8]) -> Result<(), StoreError>
 
 fn review(store: &Sqlite, id: &[u8]) -> Review {
     store.review(id).unwrap().expect("the agent has a review")
-}
-
-fn tables(path: &std::path::Path) -> Vec<String> {
-    Connection::open(path)
-        .unwrap()
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'exp_reviews_1_%' ORDER BY name")
-        .unwrap()
-        .query_map([], |row| row.get(0))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap()
 }
 
 /// A review reads back whole as it was written: its base, its snapshots
@@ -323,6 +307,7 @@ fn a_review_goes_with_its_agents_row() {
             let review = w.review()?.unwrap().id;
             w.add_snapshot(&review, &taken("s1"))?;
             w.put_comment(&review, &comment(id[0], "s1", None))?;
+            w.mark_file(&review, "src/lib.rs", Some("b10b"))?;
             w.add_round(
                 &review,
                 &Round {
@@ -349,10 +334,11 @@ fn a_review_goes_with_its_agents_row() {
     );
     let conn = store.connection();
     for table in [
-        "exp_reviews_1_reviews",
-        "exp_reviews_1_snapshots",
-        "exp_reviews_1_rounds",
-        "exp_reviews_1_comments",
+        "reviews",
+        "review_snapshots",
+        "review_rounds",
+        "review_comments",
+        "review_read_files",
     ] {
         let held: i64 = conn
             .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
@@ -363,16 +349,15 @@ fn a_review_goes_with_its_agents_row() {
     }
 }
 
-/// With the experiment off a store refuses review writes and reads none;
-/// reopened so, it drops every table of the experiment and clears this
-/// host's rows of their entries, while a replica's entry, its origin's,
-/// stays.
+/// What a row says of its review is its owner's: an own row's is written
+/// with the review and no registry write touches it, and a replica's comes
+/// with its row, whose review is never here.
 #[test]
-fn switched_off_the_tables_and_own_entries_go() {
+fn a_row_says_what_its_owner_wrote_of_the_review() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("store.sqlite");
     let mut store = with_agent(&path, b"agent");
-    let entry = ReviewRowEntry {
+    let entry = AgentReview {
         drafts: 1,
         counter: 3,
         moved: true,
@@ -383,54 +368,59 @@ fn switched_off_the_tables_and_own_entries_go() {
         wire::Kind::Codex,
         "/src",
     );
-    REVIEW_ROW.put(&mut replica.experimental, &entry);
+    replica.review = Some(entry.clone());
     store.put_agent(&replica).unwrap();
     begin(&mut store, b"agent", REVIEW).unwrap();
-    write(&mut store, b"agent", |w| {
-        let mut map = w.row()?.unwrap().experimental;
-        REVIEW_ROW.put(&mut map, &entry);
-        w.set_experimental(&map)?;
-        w.put_comment(REVIEW, &comment(1, "s1", None))
-    })
-    .unwrap();
+    write(&mut store, b"agent", |w| w.set_row(Some(&entry))).unwrap();
     assert!(matches!(
         store.write_review(&replica.agent, |_| Ok::<_, StoreError>(())),
         Err(StoreError::NotOwn)
     ));
+    let mut own = store.agent(&agent(b"agent")).unwrap().unwrap();
+    assert_eq!(own.review, Some(entry.clone()));
+    own.review = None;
+    own.name = "renamed".into();
+    store.put_agent(&own).unwrap();
     drop(store);
-    assert_eq!(tables(&path).len(), 5);
 
-    let mut store = open(&path, &[]);
-    assert!(
-        tables(&path).is_empty(),
-        "every table of the experiment is dropped"
-    );
-    assert_eq!(store.review(b"agent").unwrap(), None);
-    assert!(store.latest_snapshots().unwrap().is_empty());
-    assert!(matches!(
-        begin(&mut store, b"agent", REVIEW),
-        Err(StoreError::ExperimentOff("reviews/1"))
-    ));
-    let own = store.agent(&agent(b"agent")).unwrap().unwrap();
+    let mut store = open(&path);
+    let own = store.agent(&own.agent).unwrap().unwrap();
     assert_eq!(
-        REVIEW_ROW.get(&own.experimental),
-        None,
-        "the own row's entry is cleared"
+        (own.name.as_str(), own.review),
+        ("renamed", Some(entry.clone()))
     );
     let theirs = store.agent(&replica.agent).unwrap().unwrap();
-    assert_eq!(
-        REVIEW_ROW.get(&theirs.experimental),
-        Some(entry),
-        "a replica keeps its own"
-    );
-    drop(store);
+    assert_eq!(theirs.review, Some(entry));
+    replica.review = None;
+    store.put_agent(&replica).unwrap();
+    let theirs = store.agent(&replica.agent).unwrap().unwrap();
+    assert_eq!(theirs.review, None);
+    write(&mut store, b"agent", |w| w.set_row(None)).unwrap();
+    let own = store.agent(&agent(b"agent")).unwrap().unwrap();
+    assert_eq!(own.review, None);
+}
 
-    let store = open(&path, ON);
-    assert_eq!(tables(&path).len(), 5);
+/// A file is read at one content: read again at another, it is read there.
+#[test]
+fn a_file_is_marked_read_at_one_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = with_agent(&dir.path().join("store.sqlite"), b"agent");
+    begin(&mut store, b"agent", REVIEW).unwrap();
+    write(&mut store, b"agent", |w| {
+        w.mark_file(REVIEW, "a.rs", Some("one"))?;
+        w.mark_file(REVIEW, "gone.rs", Some(""))?;
+        w.mark_file(REVIEW, "b.rs", Some("one"))?;
+        w.mark_file(REVIEW, "a.rs", Some("two"))?;
+        w.mark_file(REVIEW, "b.rs", None)
+    })
+    .unwrap();
+    let read: Vec<_> = review(&store, b"agent").read_files.into_iter().collect();
     assert_eq!(
-        store.review(b"agent").unwrap(),
-        None,
-        "switched on again, it starts empty"
+        read,
+        [
+            ("a.rs".to_owned(), "two".to_owned()),
+            ("gone.rs".to_owned(), String::new())
+        ]
     );
 }
 
@@ -456,10 +446,14 @@ fn a_redacted_copy_carries_no_review() {
     begin(&mut store, b"agent", REVIEW).unwrap();
     let mut planted = comment(1, "s1", None);
     planted.text = WORDS.into();
-    write(&mut store, b"agent", |w| w.put_comment(REVIEW, &planted)).unwrap();
+    write(&mut store, b"agent", |w| {
+        w.put_comment(REVIEW, &planted)?;
+        w.mark_file(REVIEW, WORDS, Some("b10b"))
+    })
+    .unwrap();
     drop(store);
     store::redact::redact_file(&path, &Keep).unwrap();
-    assert!(tables(&path).is_empty());
+    assert_eq!(open(&path).review(b"agent").unwrap(), None);
     let file = std::fs::read(&path).unwrap();
     assert!(
         !file

@@ -1293,27 +1293,36 @@ fn the_review_page_moves_with_the_chats_deltas_through_the_bridge() {
     ));
     assert_eq!(chat.review_anchor(0, 0), None);
 
-    // The desk runs no reviews: the page says so, from the chat's deltas,
-    // and before the open's answer.
+    // The agent works in no repository: the page says so, from the chat's
+    // deltas, and before the open's answer.
     phone.started(chat.open_review(None, false));
     assert_eq!(
         phone.result(),
         ActResult::ReviewOutcome(ReviewOutcome::Unavailable)
     );
     let page = phone.chat(&chat, |mirror| mirror.review.clone().unwrap());
-    assert_eq!(page.banners, vec![ReviewBanner::NotOffered], "{page:?}");
+    assert_eq!(page.banners, vec![ReviewBanner::NotARepository], "{page:?}");
     assert!(!page.opening);
     assert_eq!(chat.review_page().as_ref(), Some(&page));
     assert_eq!(chat.review_anchor(0, 3), None);
     chat.choose_in_review(ReviewChoice::View(ReviewView::All));
-    phone.started(chat.edit_review(vec![ReviewChange::DiscardDrafts]));
-    assert_eq!(
+    let comment = ReviewChange::Comment {
+        anchor: ui_view::ReviewAnchor {
+            commit: "4f2a".into(),
+            path: "notes.md".into(),
+            start: 1,
+            end: 1,
+        },
+        text: "Nowhere to keep this.".into(),
+    };
+    phone.started(chat.edit_review(vec![comment]));
+    assert!(matches!(
         phone.result(),
-        ActResult::ReviewOutcome(ReviewOutcome::Unavailable)
-    );
+        ActResult::ReviewOutcome(ReviewOutcome::Failed(_))
+    ));
 
-    // A sent review's round opens apart from the page; a host with no
-    // reviews holds no round, so the chip shows its text.
+    // A sent review's round opens apart from the page; an agent with no
+    // review holds no round, so the chip shows its text.
     phone.started(chat.review_round(SentReviewRef {
         review_id: ByteKey(vec![1, 2]),
         round: 1,

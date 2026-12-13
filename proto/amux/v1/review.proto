@@ -1,0 +1,77 @@
+syntax = "proto3";
+
+package amux.v1;
+
+// What rows and messages say of a person's review of an agent's changes; the
+// review itself is ReviewService's.
+
+// The review on its agent's row, so every client that has the row knows what
+// the review holds without asking. Written by the agent's host; absent while
+// the agent has no review.
+message AgentReview {
+  // ReviewSummary.id of the review this describes.
+  bytes review_id = 1;
+  // Comments not yet sent.
+  uint32 drafts = 2;
+  // Goes up by one on every change to the review: a client that read the
+  // review at an earlier counter reads it again. A review started over
+  // counts afresh, so a client compares the id and the counter together.
+  uint64 counter = 3;
+  // The working tree has changed since the latest snapshot, worked out when
+  // the agent's turn ends.
+  bool moved = 4;
+}
+
+// What a sent review's attachment says it is. The attachment itself is text
+// the agent reads; this lets a client draw it as a review and lets the
+// agent's host mark the comments it names sent.
+message SentReview {
+  // ReviewSummary.id of the review the comments belong to.
+  bytes review_id = 1;
+  // The round the sending client expected it to be. The host numbers
+  // rounds as the agent takes the messages, so two clients sending at once
+  // never claim one number.
+  uint32 round = 2;
+  // The snapshot the text's line numbers are on: ReviewSummary.snapshot of
+  // the summary the text was written from. The round is recorded on it, so
+  // a refresh before the agent takes the message moves no round onto code
+  // the sender never saw, and the host keeps it while the message waits in
+  // the agent's queue.
+  string snapshot = 3;
+  // The commit that snapshot was shown against for all changes when the
+  // text was written: ReviewSummary.base_commit. The round's base commit.
+  string base_commit = 4;
+  // Exactly the comments sent, each as it was when the text was written:
+  // the host marks sent those still drafts at that revision, and no others.
+  repeated SentReviewComment comments = 5;
+}
+
+// A comment a sent review carries.
+message SentReviewComment {
+  // ReviewComment.id.
+  bytes id = 1;
+  // ReviewComment.revision, as the text was written from it.
+  uint64 revision = 2;
+  // ReviewComment.anchor, as the text was written from it: the lines the
+  // text names. A refresh moves a draft's anchor without raising its
+  // revision, so a comment marked sent takes this anchor back, on the
+  // snapshot its round is recorded on.
+  ReviewAnchor anchor = 3;
+}
+
+// The lines a comment was written on.
+message ReviewAnchor {
+  // The commit that holds the lines: the snapshot for a new or context
+  // line, the commit the view compared against for a removed one.
+  string commit = 1;
+  string path = 2;
+  // Zero to zero for the whole file.
+  ReviewLineRange lines = 3;
+}
+
+// Lines of a file, from 1, both ends included. Zero to zero is the whole
+// file.
+message ReviewLineRange {
+  uint32 start = 1;
+  uint32 end = 2;
+}

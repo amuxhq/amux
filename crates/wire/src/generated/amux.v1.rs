@@ -22,6 +22,11 @@ pub enum ErrorReason {
     /// "refusal" names the Refusal value without its REFUSAL\_ prefix
     /// ("AGENT_CLOSED"). A refused input is no error: SendInput answers it.
     Refused = 4,
+    /// The operating system of the host asked keeps what was asked for from
+    /// amux until a person allows it on that machine, on code
+    /// PERMISSION_DENIED: macOS does for Desktop, Documents, Downloads and
+    /// other disks. It may be asking there now.
+    SystemPermission = 5,
 }
 impl ErrorReason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -35,6 +40,7 @@ impl ErrorReason {
             Self::PaymentRequired => "ERROR_REASON_PAYMENT_REQUIRED",
             Self::VersionMismatch => "ERROR_REASON_VERSION_MISMATCH",
             Self::Refused => "ERROR_REASON_REFUSED",
+            Self::SystemPermission => "ERROR_REASON_SYSTEM_PERMISSION",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -45,6 +51,7 @@ impl ErrorReason {
             "ERROR_REASON_PAYMENT_REQUIRED" => Some(Self::PaymentRequired),
             "ERROR_REASON_VERSION_MISMATCH" => Some(Self::VersionMismatch),
             "ERROR_REASON_REFUSED" => Some(Self::Refused),
+            "ERROR_REASON_SYSTEM_PERMISSION" => Some(Self::SystemPermission),
             _ => None,
         }
     }
@@ -821,6 +828,144 @@ impl ::prost::Name for ActivityAgent {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ActivityAgent".into()
+    }
+}
+/// The review on its agent's row, so every client that has the row knows what
+/// the review holds without asking. Written by the agent's host; absent while
+/// the agent has no review.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AgentReview {
+    /// ReviewSummary.id of the review this describes.
+    #[prost(bytes = "vec", tag = "1")]
+    pub review_id: ::prost::alloc::vec::Vec<u8>,
+    /// Comments not yet sent.
+    #[prost(uint32, tag = "2")]
+    pub drafts: u32,
+    /// Goes up by one on every change to the review: a client that read the
+    /// review at an earlier counter reads it again. A review started over
+    /// counts afresh, so a client compares the id and the counter together.
+    #[prost(uint64, tag = "3")]
+    pub counter: u64,
+    /// The working tree has changed since the latest snapshot, worked out when
+    /// the agent's turn ends.
+    #[prost(bool, tag = "4")]
+    pub moved: bool,
+}
+impl ::prost::Name for AgentReview {
+    const NAME: &'static str = "AgentReview";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AgentReview".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AgentReview".into()
+    }
+}
+/// What a sent review's attachment says it is. The attachment itself is text
+/// the agent reads; this lets a client draw it as a review and lets the
+/// agent's host mark the comments it names sent.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SentReview {
+    /// ReviewSummary.id of the review the comments belong to.
+    #[prost(bytes = "vec", tag = "1")]
+    pub review_id: ::prost::alloc::vec::Vec<u8>,
+    /// The round the sending client expected it to be. The host numbers
+    /// rounds as the agent takes the messages, so two clients sending at once
+    /// never claim one number.
+    #[prost(uint32, tag = "2")]
+    pub round: u32,
+    /// The snapshot the text's line numbers are on: ReviewSummary.snapshot of
+    /// the summary the text was written from. The round is recorded on it, so
+    /// a refresh before the agent takes the message moves no round onto code
+    /// the sender never saw, and the host keeps it while the message waits in
+    /// the agent's queue.
+    #[prost(string, tag = "3")]
+    pub snapshot: ::prost::alloc::string::String,
+    /// The commit that snapshot was shown against for all changes when the
+    /// text was written: ReviewSummary.base_commit. The round's base commit.
+    #[prost(string, tag = "4")]
+    pub base_commit: ::prost::alloc::string::String,
+    /// Exactly the comments sent, each as it was when the text was written:
+    /// the host marks sent those still drafts at that revision, and no others.
+    #[prost(message, repeated, tag = "5")]
+    pub comments: ::prost::alloc::vec::Vec<SentReviewComment>,
+}
+impl ::prost::Name for SentReview {
+    const NAME: &'static str = "SentReview";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SentReview".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SentReview".into()
+    }
+}
+/// A comment a sent review carries.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SentReviewComment {
+    /// ReviewComment.id.
+    #[prost(bytes = "vec", tag = "1")]
+    pub id: ::prost::alloc::vec::Vec<u8>,
+    /// ReviewComment.revision, as the text was written from it.
+    #[prost(uint64, tag = "2")]
+    pub revision: u64,
+    /// ReviewComment.anchor, as the text was written from it: the lines the
+    /// text names. A refresh moves a draft's anchor without raising its
+    /// revision, so a comment marked sent takes this anchor back, on the
+    /// snapshot its round is recorded on.
+    #[prost(message, optional, tag = "3")]
+    pub anchor: ::core::option::Option<ReviewAnchor>,
+}
+impl ::prost::Name for SentReviewComment {
+    const NAME: &'static str = "SentReviewComment";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SentReviewComment".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SentReviewComment".into()
+    }
+}
+/// The lines a comment was written on.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReviewAnchor {
+    /// The commit that holds the lines: the snapshot for a new or context
+    /// line, the commit the view compared against for a removed one.
+    #[prost(string, tag = "1")]
+    pub commit: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub path: ::prost::alloc::string::String,
+    /// Zero to zero for the whole file.
+    #[prost(message, optional, tag = "3")]
+    pub lines: ::core::option::Option<ReviewLineRange>,
+}
+impl ::prost::Name for ReviewAnchor {
+    const NAME: &'static str = "ReviewAnchor";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewAnchor".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewAnchor".into()
+    }
+}
+/// Lines of a file, from 1, both ends included. Zero to zero is the whole
+/// file.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReviewLineRange {
+    #[prost(uint32, tag = "1")]
+    pub start: u32,
+    #[prost(uint32, tag = "2")]
+    pub end: u32,
+}
+impl ::prost::Name for ReviewLineRange {
+    const NAME: &'static str = "ReviewLineRange";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewLineRange".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewLineRange".into()
     }
 }
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -2101,8 +2246,11 @@ impl ::prost::Name for ToolServer {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Attachment {
+    /// Set on the text a person's review is sent as: what it carries.
+    #[prost(message, optional, tag = "5")]
+    pub review: ::core::option::Option<SentReview>,
     /// What experiments say about the attachment, each entry keyed by an
-    /// experiment's version (e.g. "reviews/1") and holding an encoded
+    /// experiment's version (e.g. "terminals/1") and holding an encoded
     /// amux.experimental message. The attachment reads as what `of` holds to a
     /// build that knows none of its entries, so an entry only adds to it. A
     /// build reads only the entries of the versions it implements and ignores
@@ -5093,6 +5241,9 @@ pub struct Agent {
     /// on a child, whose parent started it, and on a person's agent.
     #[prost(message, optional, tag = "18")]
     pub started_by: ::core::option::Option<AgentRef>,
+    /// The person's review of its changes; absent while there is none.
+    #[prost(message, optional, tag = "19")]
+    pub review: ::core::option::Option<AgentReview>,
     /// What experiments say about the agent, each entry keyed by an
     /// experiment's version (e.g. "workspaces/1") and holding an encoded
     /// amux.experimental message. A build reads and writes only the entries of
@@ -9816,6 +9967,10 @@ pub mod host_service_server {
 pub struct GetChangesRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// Files, by path, whose changed lines are answered too
+    /// (ChangedFile.changes): what a client marks beside a file it shows.
+    #[prost(string, repeated, tag = "4")]
+    pub lines_of: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     /// Absent, the default rule, which reviews share so the two never
     /// disagree about what an agent changed:
     ///
@@ -9893,7 +10048,7 @@ impl ::prost::Name for GetChangesResponse {
 }
 /// One file that differs between the base and the working tree, untracked
 /// files included. Renames are detected.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ChangedFile {
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
@@ -9916,6 +10071,10 @@ pub struct ChangedFile {
     /// What a reader may want to pass over.
     #[prost(enumeration = "FileFlag", repeated, tag = "8")]
     pub flags: ::prost::alloc::vec::Vec<i32>,
+    /// Which of its lines changed, in order, when GetChangesRequest.lines_of
+    /// named it. None for a binary file.
+    #[prost(message, repeated, tag = "9")]
+    pub changes: ::prost::alloc::vec::Vec<ChangedLines>,
 }
 impl ::prost::Name for ChangedFile {
     const NAME: &'static str = "ChangedFile";
@@ -9925,6 +10084,661 @@ impl ::prost::Name for ChangedFile {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ChangedFile".into()
+    }
+}
+/// One stretch of a file's changed lines, in the working tree.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ChangedLines {
+    /// The first changed line, from 1. With `count` zero, lines were only
+    /// removed here, and this is the line they stood before: one past the last
+    /// line when they were the file's end.
+    #[prost(uint32, tag = "1")]
+    pub start: u32,
+    /// How many lines were added or changed.
+    #[prost(uint32, tag = "2")]
+    pub count: u32,
+    /// How many lines of the base they replaced.
+    #[prost(uint32, tag = "3")]
+    pub removed: u32,
+}
+impl ::prost::Name for ChangedLines {
+    const NAME: &'static str = "ChangedLines";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ChangedLines".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ChangedLines".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OpenReviewRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// Picks the review's base branch anew; absent, the one the review has, or
+    /// for a first look the default rule GetChanges uses.
+    #[prost(string, optional, tag = "2")]
+    pub base_branch: ::core::option::Option<::prost::alloc::string::String>,
+    /// Takes a snapshot even with drafts, moving the drafts onto it.
+    #[prost(bool, tag = "3")]
+    pub refresh: bool,
+    /// Reads the review without changing it: never begins one, never takes a
+    /// snapshot, never picks a base. What a client opens with when it follows
+    /// the row or builds a message, rather than a person opening the page. Set
+    /// with base_branch or refresh, INVALID_ARGUMENT.
+    #[prost(bool, tag = "4")]
+    pub read_only: bool,
+}
+impl ::prost::Name for OpenReviewRequest {
+    const NAME: &'static str = "OpenReviewRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.OpenReviewRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.OpenReviewRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct OpenReviewResponse {
+    #[prost(message, optional, tag = "1")]
+    pub review: ::core::option::Option<ReviewSummary>,
+}
+impl ::prost::Name for OpenReviewResponse {
+    const NAME: &'static str = "OpenReviewResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.OpenReviewResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.OpenReviewResponse".into()
+    }
+}
+/// A review as of one snapshot. An agent with no review answers a summary
+/// whose id is empty.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ReviewSummary {
+    /// Made by the host when the review begins; a review started over has a
+    /// new id.
+    #[prost(bytes = "vec", tag = "1")]
+    pub id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "2")]
+    pub base_branch: ::prost::alloc::string::String,
+    /// The commit the snapshot is compared against for all changes, recorded
+    /// with the snapshot when it was taken.
+    #[prost(string, tag = "3")]
+    pub base_commit: ::prost::alloc::string::String,
+    /// The snapshot this summary describes.
+    #[prost(string, tag = "4")]
+    pub snapshot: ::prost::alloc::string::String,
+    /// The working tree has changed since the snapshot.
+    #[prost(bool, tag = "5")]
+    pub stale: bool,
+    /// The rounds sent, oldest first; a round's number is its place, from 1.
+    #[prost(message, repeated, tag = "6")]
+    pub rounds: ::prost::alloc::vec::Vec<ReviewRound>,
+    /// What changed from the base commit to the snapshot, by path.
+    #[prost(message, repeated, tag = "7")]
+    pub files: ::prost::alloc::vec::Vec<ChangedFile>,
+    /// What changed since the last round, by path, as REVIEW_VIEW_SINCE_LAST
+    /// compares and limits it: a file the agent put back as it was, or made
+    /// and then deleted, is here though `files` no longer lists it. Empty
+    /// before the first round, and when the last round's snapshot can no
+    /// longer be read.
+    #[prost(message, repeated, tag = "8")]
+    pub since_last: ::prost::alloc::vec::Vec<ChangedFile>,
+    /// Drafts and sent comments, each placed on the snapshot.
+    #[prost(message, repeated, tag = "9")]
+    pub comments: ::prost::alloc::vec::Vec<ReviewComment>,
+    /// A merge or rebase was under way when the snapshot was taken, so
+    /// conflicted files hold their markers as content.
+    #[prost(bool, tag = "10")]
+    pub merge_in_progress: bool,
+    /// The snapshot store's folder on the agent's host, an absolute path: git
+    /// reads a snapshot in the repository with it as an alternate object
+    /// directory.
+    #[prost(string, tag = "11")]
+    pub objects: ::prost::alloc::string::String,
+    /// The repository's top folder on the agent's host, an absolute path, that
+    /// every path in the review is relative to.
+    #[prost(string, tag = "12")]
+    pub root: ::prost::alloc::string::String,
+    /// How many drafts the refresh that took this snapshot moved onto it; zero
+    /// for an answer that took none.
+    #[prost(uint32, tag = "13")]
+    pub moved_drafts: u32,
+    /// A git index of the snapshot, an absolute path on the agent's host,
+    /// kept in the review's own folder: with it as GIT_INDEX_FILE and the
+    /// store as an alternate, git diffs the working tree against the snapshot,
+    /// and lists the files made since, writing nothing to the repository.
+    #[prost(string, tag = "14")]
+    pub index: ::prost::alloc::string::String,
+    /// The files of `files` and `since_last` marked read, by path: each was
+    /// marked at the content the snapshot holds, so a file changed since it
+    /// was marked is not here.
+    #[prost(string, repeated, tag = "15")]
+    pub read_files: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+impl ::prost::Name for ReviewSummary {
+    const NAME: &'static str = "ReviewSummary";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewSummary".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewSummary".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReviewRound {
+    /// The snapshot the round's text was written on: SentReview.snapshot of
+    /// the message that sent it.
+    #[prost(string, tag = "1")]
+    pub snapshot: ::prost::alloc::string::String,
+    /// The commit that snapshot was shown against for all changes when the
+    /// text was written. A round's whole diff is GetReviewFiles with this as
+    /// `from`, the snapshot as `snapshot`, and REVIEW_VIEW_ALL.
+    #[prost(string, tag = "2")]
+    pub base_commit: ::prost::alloc::string::String,
+    /// The input the agent took that closed the round: Item.input_id of the
+    /// prompt or message carrying the sent review. A client opens the round
+    /// a sent review in the chat closed by this, the id of the item holding
+    /// it; a message whose comments were all sent or edited before the agent
+    /// took it closed no round, and names none.
+    #[prost(bytes = "vec", tag = "3")]
+    pub input_id: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for ReviewRound {
+    const NAME: &'static str = "ReviewRound";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewRound".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewRound".into()
+    }
+}
+/// One comparison the review handed out, and the files of it wanted. The
+/// host diffs exactly `from` to `snapshot`, after checking both are this
+/// review's: `snapshot` one it keeps (a summary's snapshot, the one before
+/// it, or a round's), and `from` a base commit that snapshot has been shown
+/// against for REVIEW_VIEW_ALL, or a round's snapshot for
+/// REVIEW_VIEW_SINCE_LAST. Anything else is INVALID_ARGUMENT; a snapshot no
+/// longer kept, NOT_FOUND; one whose commits can no longer be read,
+/// DATA_LOSS. A request names everything its answer depends on,
+/// so it answers the same whatever the review's base becomes later.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GetReviewFilesRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// The commit the files are shown at: a ReviewSummary.snapshot, or a
+    /// ReviewRound.snapshot.
+    #[prost(string, tag = "2")]
+    pub snapshot: ::prost::alloc::string::String,
+    #[prost(enumeration = "ReviewView", tag = "3")]
+    pub view: i32,
+    #[prost(message, repeated, tag = "4")]
+    pub files: ::prost::alloc::vec::Vec<ReviewFileRequest>,
+    /// The commit the view compares against: ReviewSummary.base_commit (or
+    /// ReviewRound.base_commit) for all changes, the last round's snapshot for
+    /// what changed since it.
+    #[prost(string, tag = "5")]
+    pub from: ::prost::alloc::string::String,
+    /// Also answers `changed`: every file of the comparison, as the summary
+    /// lists them. With no files asked for, the answer is the list alone:
+    /// how a client shows a past round's whole diff, which no summary lists.
+    #[prost(bool, tag = "6")]
+    pub list: bool,
+    /// For REVIEW_VIEW_SINCE_LAST, which keeps only what is part of the
+    /// agent's change on either side: the base commit `snapshot` is shown
+    /// against (ReviewSummary.base_commit), and the one the round's snapshot
+    /// `from` was (ReviewRound.base_commit). Empty for REVIEW_VIEW_ALL.
+    #[prost(string, tag = "7")]
+    pub base: ::prost::alloc::string::String,
+    #[prost(string, tag = "8")]
+    pub from_base: ::prost::alloc::string::String,
+}
+impl ::prost::Name for GetReviewFilesRequest {
+    const NAME: &'static str = "GetReviewFilesRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.GetReviewFilesRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.GetReviewFilesRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ReviewFileRequest {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// More lines to read, as the snapshot holds them.
+    #[prost(message, repeated, tag = "2")]
+    pub context: ::prost::alloc::vec::Vec<ReviewLineRange>,
+}
+impl ::prost::Name for ReviewFileRequest {
+    const NAME: &'static str = "ReviewFileRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewFileRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewFileRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GetReviewFilesResponse {
+    /// The files asked for that fit in this answer, in the order asked.
+    #[prost(message, repeated, tag = "1")]
+    pub files: ::prost::alloc::vec::Vec<ReviewFileDiff>,
+    /// With `list`, what changed from `from` to `snapshot`, by path, as
+    /// ReviewSummary.files lists all changes: for REVIEW_VIEW_SINCE_LAST,
+    /// limited as its hunks are. Empty without `list`.
+    #[prost(message, repeated, tag = "2")]
+    pub changed: ::prost::alloc::vec::Vec<ChangedFile>,
+}
+impl ::prost::Name for GetReviewFilesResponse {
+    const NAME: &'static str = "GetReviewFilesResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.GetReviewFilesResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.GetReviewFilesResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ReviewFileDiff {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// None for a binary file or one too large to show. Each is one unbroken
+    /// stretch of the file with its changes in it, at least three lines either
+    /// side where the file has them, and more where stopping there would be a
+    /// nuisance: it starts where the function its first lines are in starts,
+    /// and ends where its last change's definition ends, when that is within
+    /// ten lines; and no two leave fewer than ten lines hidden between them.
+    #[prost(message, repeated, tag = "2")]
+    pub hunks: ::prost::alloc::vec::Vec<ReviewHunk>,
+    /// The definitions the change touches, on either side, so a deleted one
+    /// still shows, each with its own lines added and removed.
+    #[prost(message, repeated, tag = "3")]
+    pub outline: ::prost::alloc::vec::Vec<ReviewOutlineEntry>,
+    /// Every definition of the file as the snapshot holds it, in order, for
+    /// saying where any of its lines sits; a definition's parent is an index
+    /// into this list. Empty for a language with none, and a deleted file.
+    #[prost(message, repeated, tag = "4")]
+    pub definitions: ::prost::alloc::vec::Vec<ReviewDefinition>,
+    /// How many lines the file has in the snapshot.
+    #[prost(uint32, tag = "5")]
+    pub lines: u32,
+    /// The extra lines asked for, each a context line numbered as a line of
+    /// the snapshot.
+    #[prost(message, repeated, tag = "6")]
+    pub context: ::prost::alloc::vec::Vec<ReviewLine>,
+}
+impl ::prost::Name for ReviewFileDiff {
+    const NAME: &'static str = "ReviewFileDiff";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewFileDiff".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewFileDiff".into()
+    }
+}
+/// A definition the change touches.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReviewOutlineEntry {
+    /// Its parent is an index into the outline.
+    #[prost(message, optional, tag = "1")]
+    pub definition: ::core::option::Option<ReviewDefinition>,
+    /// The change's lines in it, added and removed, those in definitions
+    /// inside it among them.
+    #[prost(uint32, tag = "2")]
+    pub added: u32,
+    #[prost(uint32, tag = "3")]
+    pub removed: u32,
+}
+impl ::prost::Name for ReviewOutlineEntry {
+    const NAME: &'static str = "ReviewOutlineEntry";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewOutlineEntry".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewOutlineEntry".into()
+    }
+}
+/// A removed line is the compared commit's, the request's `from`; every other
+/// line is the snapshot's.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ReviewHunk {
+    /// The first line of each side, counted from 1.
+    #[prost(uint32, tag = "1")]
+    pub old_start: u32,
+    #[prost(uint32, tag = "2")]
+    pub new_start: u32,
+    #[prost(message, repeated, tag = "3")]
+    pub lines: ::prost::alloc::vec::Vec<ReviewLine>,
+}
+impl ::prost::Name for ReviewHunk {
+    const NAME: &'static str = "ReviewHunk";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewHunk".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewHunk".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ReviewLine {
+    #[prost(enumeration = "ReviewLineKind", tag = "1")]
+    pub kind: i32,
+    /// The line's number on each side, from 1; zero on the side it is not on.
+    #[prost(uint32, tag = "2")]
+    pub old_line: u32,
+    #[prost(uint32, tag = "3")]
+    pub new_line: u32,
+    /// Without its line ending.
+    #[prost(string, tag = "4")]
+    pub text: ::prost::alloc::string::String,
+    /// Its highlighting, in order, covering the text; none when it is drawn
+    /// plain.
+    #[prost(message, repeated, tag = "5")]
+    pub runs: ::prost::alloc::vec::Vec<ReviewRun>,
+}
+impl ::prost::Name for ReviewLine {
+    const NAME: &'static str = "ReviewLine";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewLine".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewLine".into()
+    }
+}
+/// A stretch of a line's text that is all one kind.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReviewRun {
+    #[prost(enumeration = "ReviewTokenKind", tag = "1")]
+    pub kind: i32,
+    /// Its length in UTF-8 bytes.
+    #[prost(uint32, tag = "2")]
+    pub len: u32,
+}
+impl ::prost::Name for ReviewRun {
+    const NAME: &'static str = "ReviewRun";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewRun".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewRun".into()
+    }
+}
+/// One definition in a file: a module, type, function or item-level value.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReviewDefinition {
+    #[prost(enumeration = "ReviewDefinitionKind", tag = "1")]
+    pub kind: i32,
+    /// As the code spells it: "open", "Store".
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    /// A short label in the language's own words: "impl Display for Store",
+    /// "fn open".
+    #[prost(string, tag = "3")]
+    pub label: ::prost::alloc::string::String,
+    /// Its lines, from 1, both ends included, doc comments and attributes
+    /// among them.
+    #[prost(uint32, tag = "4")]
+    pub start_line: u32,
+    #[prost(uint32, tag = "5")]
+    pub end_line: u32,
+    /// The definition it sits in, as an index into the same list; absent at
+    /// the top.
+    #[prost(uint32, optional, tag = "6")]
+    pub parent: ::core::option::Option<u32>,
+    /// Which commit its lines are numbered in.
+    #[prost(enumeration = "ReviewSide", tag = "7")]
+    pub side: i32,
+}
+impl ::prost::Name for ReviewDefinition {
+    const NAME: &'static str = "ReviewDefinition";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewDefinition".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewDefinition".into()
+    }
+}
+/// A person's comment on lines of a file, or on the whole file.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ReviewComment {
+    /// Made by the client that wrote it.
+    #[prost(bytes = "vec", tag = "1")]
+    pub id: ::prost::alloc::vec::Vec<u8>,
+    /// Where it was written.
+    #[prost(message, optional, tag = "2")]
+    pub anchor: ::core::option::Option<ReviewAnchor>,
+    /// Its words.
+    #[prost(string, tag = "3")]
+    pub text: ::prost::alloc::string::String,
+    /// The commented lines and up to three above, in diff form, stored when
+    /// the comment was saved: what it is shown with when its lines are gone.
+    #[prost(message, repeated, tag = "4")]
+    pub snippet: ::prost::alloc::vec::Vec<ReviewLine>,
+    /// The definitions enclosing the commented lines, outermost first.
+    #[prost(message, repeated, tag = "5")]
+    pub scope: ::prost::alloc::vec::Vec<ReviewDefinition>,
+    /// The round it was sent in, from 1; absent while it is a draft.
+    #[prost(uint32, optional, tag = "6")]
+    pub round: ::core::option::Option<u32>,
+    /// Where it sits on the summary's snapshot.
+    #[prost(message, optional, tag = "7")]
+    pub placement: ::core::option::Option<ReviewPlacement>,
+    /// Goes up each time a person puts it; a sent review names the revision
+    /// its text was written from.
+    #[prost(uint64, tag = "8")]
+    pub revision: u64,
+    /// The revision the agent took it at, which closed its round: a sent
+    /// review naming this comment at this revision is the message that sent
+    /// it. Absent while a draft; it stays when a sent comment is edited.
+    #[prost(uint64, optional, tag = "9")]
+    pub sent_revision: ::core::option::Option<u64>,
+}
+impl ::prost::Name for ReviewComment {
+    const NAME: &'static str = "ReviewComment";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewComment".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewComment".into()
+    }
+}
+/// Where a comment sits on a later snapshot, found by one diff from its
+/// anchor's commit to that snapshot, following renames.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReviewPlacement {
+    /// A sent comment whose enclosing definition (or, with none, a line
+    /// within three of it) changed since the round it was sent in.
+    #[prost(bool, tag = "5")]
+    pub changed_near: bool,
+    /// The file it sits in, as the snapshot names it: its anchor's path, or
+    /// the one a rename took it to. Empty for a comment whose commit can no
+    /// longer be read, which is shown by its anchor and snippet.
+    #[prost(string, tag = "6")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(oneof = "review_placement::At", tags = "1, 2, 3, 4")]
+    pub at: ::core::option::Option<review_placement::At>,
+}
+/// Nested message and enum types in `ReviewPlacement`.
+pub mod review_placement {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum At {
+        /// No change touched its lines: here they are now, in the snapshot.
+        #[prost(message, tag = "1")]
+        Lines(super::ReviewLineRange),
+        /// A sent comment whose lines were edited or deleted: shown folded,
+        /// with its snippet.
+        #[prost(message, tag = "2")]
+        Outdated(super::Empty),
+        /// On the whole file: a draft whose lines were edited, or a comment
+        /// written on the whole file.
+        #[prost(message, tag = "3")]
+        File(super::Empty),
+        /// On removed lines of a commit a view of the summary still compares
+        /// against: drawn on those lines, on the removed side of that view.
+        #[prost(message, tag = "4")]
+        Compared(super::ReviewComparedLines),
+    }
+}
+impl ::prost::Name for ReviewPlacement {
+    const NAME: &'static str = "ReviewPlacement";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewPlacement".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewPlacement".into()
+    }
+}
+/// Lines of a commit a view compares against, which the snapshot no longer
+/// holds.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReviewComparedLines {
+    /// The commit: `from` of the view that shows them.
+    #[prost(string, tag = "1")]
+    pub commit: ::prost::alloc::string::String,
+    /// As the anchor gave them, numbered in that commit.
+    #[prost(message, optional, tag = "2")]
+    pub lines: ::core::option::Option<ReviewLineRange>,
+}
+impl ::prost::Name for ReviewComparedLines {
+    const NAME: &'static str = "ReviewComparedLines";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewComparedLines".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewComparedLines".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct EditReviewRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(message, repeated, tag = "2")]
+    pub edits: ::prost::alloc::vec::Vec<ReviewEdit>,
+}
+impl ::prost::Name for EditReviewRequest {
+    const NAME: &'static str = "EditReviewRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.EditReviewRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.EditReviewRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct EditReviewResponse {
+    #[prost(message, optional, tag = "1")]
+    pub review: ::core::option::Option<ReviewSummary>,
+}
+impl ::prost::Name for EditReviewResponse {
+    const NAME: &'static str = "EditReviewResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.EditReviewResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.EditReviewResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReviewEdit {
+    #[prost(oneof = "review_edit::Of", tags = "1, 2, 3, 4, 5")]
+    pub of: ::core::option::Option<review_edit::Of>,
+}
+/// Nested message and enum types in `ReviewEdit`.
+pub mod review_edit {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Of {
+        /// Creates a draft, or changes a comment's words, by id.
+        #[prost(message, tag = "1")]
+        Put(super::ReviewPutComment),
+        /// Deletes a comment by id, draft or sent; the chat keeps a sent one.
+        #[prost(bytes, tag = "2")]
+        Delete(::prost::alloc::vec::Vec<u8>),
+        /// Deletes every draft, leaving sent comments.
+        #[prost(message, tag = "3")]
+        DiscardDrafts(super::Empty),
+        /// Deletes the review: the next look is a first look.
+        #[prost(message, tag = "4")]
+        StartOver(super::Empty),
+        /// Marks a file read, or unread.
+        #[prost(message, tag = "5")]
+        Mark(super::ReviewMarkFile),
+    }
+}
+impl ::prost::Name for ReviewEdit {
+    const NAME: &'static str = "ReviewEdit";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewEdit".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewEdit".into()
+    }
+}
+/// A comment as its client writes it; the host stores its snippet and scope.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReviewPutComment {
+    #[prost(bytes = "vec", tag = "1")]
+    pub id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(message, optional, tag = "2")]
+    pub anchor: ::core::option::Option<ReviewAnchor>,
+    #[prost(string, tag = "3")]
+    pub text: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ReviewPutComment {
+    const NAME: &'static str = "ReviewPutComment";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewPutComment".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewPutComment".into()
+    }
+}
+/// A person's word that they read a file, or that they want to again. A mark
+/// is on the file's content: one whose content a later snapshot changes is
+/// unread there.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReviewMarkFile {
+    /// From the repository's top.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// The snapshot it was read at, one the review keeps. A mark made on an
+    /// older snapshot than the latest counts only while the file is the same
+    /// in both.
+    #[prost(string, tag = "2")]
+    pub snapshot: ::prost::alloc::string::String,
+    /// False takes the mark away.
+    #[prost(bool, tag = "3")]
+    pub read: bool,
+}
+impl ::prost::Name for ReviewMarkFile {
+    const NAME: &'static str = "ReviewMarkFile";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReviewMarkFile".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReviewMarkFile".into()
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -9999,6 +10813,237 @@ impl FileFlag {
             "FILE_FLAG_LOCKFILE" => Some(Self::Lockfile),
             "FILE_FLAG_VENDORED" => Some(Self::Vendored),
             "FILE_FLAG_LARGE" => Some(Self::Large),
+            _ => None,
+        }
+    }
+}
+/// Which comparison a file's hunks show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ReviewView {
+    Unspecified = 0,
+    /// From the base commit to the snapshot.
+    All = 1,
+    /// From the last round's snapshot to this one, limited to what is still
+    /// part of the agent's change.
+    SinceLast = 2,
+}
+impl ReviewView {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "REVIEW_VIEW_UNSPECIFIED",
+            Self::All => "REVIEW_VIEW_ALL",
+            Self::SinceLast => "REVIEW_VIEW_SINCE_LAST",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "REVIEW_VIEW_UNSPECIFIED" => Some(Self::Unspecified),
+            "REVIEW_VIEW_ALL" => Some(Self::All),
+            "REVIEW_VIEW_SINCE_LAST" => Some(Self::SinceLast),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ReviewLineKind {
+    Unspecified = 0,
+    Context = 1,
+    Added = 2,
+    Removed = 3,
+}
+impl ReviewLineKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "REVIEW_LINE_KIND_UNSPECIFIED",
+            Self::Context => "REVIEW_LINE_KIND_CONTEXT",
+            Self::Added => "REVIEW_LINE_KIND_ADDED",
+            Self::Removed => "REVIEW_LINE_KIND_REMOVED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "REVIEW_LINE_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "REVIEW_LINE_KIND_CONTEXT" => Some(Self::Context),
+            "REVIEW_LINE_KIND_ADDED" => Some(Self::Added),
+            "REVIEW_LINE_KIND_REMOVED" => Some(Self::Removed),
+            _ => None,
+        }
+    }
+}
+/// What a run of code is, as far as colouring it goes; each client maps a
+/// kind to its own palette.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ReviewTokenKind {
+    Unspecified = 0,
+    /// Names, operators and punctuation.
+    Plain = 1,
+    Keyword = 2,
+    String = 3,
+    /// Numbers and other literal constants.
+    Number = 4,
+    Type = 5,
+    Function = 6,
+    Comment = 7,
+    /// The added and removed lines of a file that is itself a diff.
+    Inserted = 8,
+    Deleted = 9,
+}
+impl ReviewTokenKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "REVIEW_TOKEN_KIND_UNSPECIFIED",
+            Self::Plain => "REVIEW_TOKEN_KIND_PLAIN",
+            Self::Keyword => "REVIEW_TOKEN_KIND_KEYWORD",
+            Self::String => "REVIEW_TOKEN_KIND_STRING",
+            Self::Number => "REVIEW_TOKEN_KIND_NUMBER",
+            Self::Type => "REVIEW_TOKEN_KIND_TYPE",
+            Self::Function => "REVIEW_TOKEN_KIND_FUNCTION",
+            Self::Comment => "REVIEW_TOKEN_KIND_COMMENT",
+            Self::Inserted => "REVIEW_TOKEN_KIND_INSERTED",
+            Self::Deleted => "REVIEW_TOKEN_KIND_DELETED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "REVIEW_TOKEN_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "REVIEW_TOKEN_KIND_PLAIN" => Some(Self::Plain),
+            "REVIEW_TOKEN_KIND_KEYWORD" => Some(Self::Keyword),
+            "REVIEW_TOKEN_KIND_STRING" => Some(Self::String),
+            "REVIEW_TOKEN_KIND_NUMBER" => Some(Self::Number),
+            "REVIEW_TOKEN_KIND_TYPE" => Some(Self::Type),
+            "REVIEW_TOKEN_KIND_FUNCTION" => Some(Self::Function),
+            "REVIEW_TOKEN_KIND_COMMENT" => Some(Self::Comment),
+            "REVIEW_TOKEN_KIND_INSERTED" => Some(Self::Inserted),
+            "REVIEW_TOKEN_KIND_DELETED" => Some(Self::Deleted),
+            _ => None,
+        }
+    }
+}
+/// Which of a comparison's two commits a definition's lines belong to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ReviewSide {
+    Unspecified = 0,
+    /// The snapshot shown: numbered as a line's new_line.
+    Snapshot = 1,
+    /// The commit compared against, where only removed lines remain: numbered
+    /// as a line's old_line. A comment's scope is on the commit its anchor
+    /// names.
+    Compared = 2,
+}
+impl ReviewSide {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "REVIEW_SIDE_UNSPECIFIED",
+            Self::Snapshot => "REVIEW_SIDE_SNAPSHOT",
+            Self::Compared => "REVIEW_SIDE_COMPARED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "REVIEW_SIDE_UNSPECIFIED" => Some(Self::Unspecified),
+            "REVIEW_SIDE_SNAPSHOT" => Some(Self::Snapshot),
+            "REVIEW_SIDE_COMPARED" => Some(Self::Compared),
+            _ => None,
+        }
+    }
+}
+/// What a definition is, across languages. The numbers are the highlight
+/// crate's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ReviewDefinitionKind {
+    Unspecified = 0,
+    /// A module or namespace.
+    Module = 1,
+    /// A class, and its relatives: Swift's actor, Java's record.
+    Class = 2,
+    Struct = 3,
+    Enum = 4,
+    Union = 5,
+    /// An interface, Rust's trait, Swift's protocol.
+    Interface = 6,
+    /// Methods given to a type declared elsewhere: Rust's impl, Swift's
+    /// extension.
+    Impl = 7,
+    /// A new name for a type.
+    TypeAlias = 8,
+    /// A function outside any type.
+    Function = 9,
+    /// A function inside a type, or Go's function with a receiver.
+    Method = 10,
+    Constructor = 11,
+    /// A value fixed at item level.
+    Constant = 12,
+    /// A variable at item level.
+    Static = 13,
+    Macro = 14,
+}
+impl ReviewDefinitionKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "REVIEW_DEFINITION_KIND_UNSPECIFIED",
+            Self::Module => "REVIEW_DEFINITION_KIND_MODULE",
+            Self::Class => "REVIEW_DEFINITION_KIND_CLASS",
+            Self::Struct => "REVIEW_DEFINITION_KIND_STRUCT",
+            Self::Enum => "REVIEW_DEFINITION_KIND_ENUM",
+            Self::Union => "REVIEW_DEFINITION_KIND_UNION",
+            Self::Interface => "REVIEW_DEFINITION_KIND_INTERFACE",
+            Self::Impl => "REVIEW_DEFINITION_KIND_IMPL",
+            Self::TypeAlias => "REVIEW_DEFINITION_KIND_TYPE_ALIAS",
+            Self::Function => "REVIEW_DEFINITION_KIND_FUNCTION",
+            Self::Method => "REVIEW_DEFINITION_KIND_METHOD",
+            Self::Constructor => "REVIEW_DEFINITION_KIND_CONSTRUCTOR",
+            Self::Constant => "REVIEW_DEFINITION_KIND_CONSTANT",
+            Self::Static => "REVIEW_DEFINITION_KIND_STATIC",
+            Self::Macro => "REVIEW_DEFINITION_KIND_MACRO",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "REVIEW_DEFINITION_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "REVIEW_DEFINITION_KIND_MODULE" => Some(Self::Module),
+            "REVIEW_DEFINITION_KIND_CLASS" => Some(Self::Class),
+            "REVIEW_DEFINITION_KIND_STRUCT" => Some(Self::Struct),
+            "REVIEW_DEFINITION_KIND_ENUM" => Some(Self::Enum),
+            "REVIEW_DEFINITION_KIND_UNION" => Some(Self::Union),
+            "REVIEW_DEFINITION_KIND_INTERFACE" => Some(Self::Interface),
+            "REVIEW_DEFINITION_KIND_IMPL" => Some(Self::Impl),
+            "REVIEW_DEFINITION_KIND_TYPE_ALIAS" => Some(Self::TypeAlias),
+            "REVIEW_DEFINITION_KIND_FUNCTION" => Some(Self::Function),
+            "REVIEW_DEFINITION_KIND_METHOD" => Some(Self::Method),
+            "REVIEW_DEFINITION_KIND_CONSTRUCTOR" => Some(Self::Constructor),
+            "REVIEW_DEFINITION_KIND_CONSTANT" => Some(Self::Constant),
+            "REVIEW_DEFINITION_KIND_STATIC" => Some(Self::Static),
+            "REVIEW_DEFINITION_KIND_MACRO" => Some(Self::Macro),
             _ => None,
         }
     }
@@ -10110,6 +11155,92 @@ pub mod review_service_client {
                 .insert(GrpcMethod::new("amux.v1.ReviewService", "GetChanges"));
             self.inner.unary(req, path, codec).await
         }
+        /// The agent's review. A person's open begins it on the first look, and
+        /// takes a snapshot when the tree changed since the latest one and there
+        /// are no drafts (or a refresh is asked for); a read-only open does
+        /// neither, and answers the review as it stands, or an empty summary for
+        /// an agent with none. Answers without file bodies. FAILED_PRECONDITION
+        /// when the agent's folder is not a repository; DATA_LOSS when a commit
+        /// the review needs can no longer be read.
+        pub async fn open_review(
+            &mut self,
+            request: impl tonic::IntoRequest<super::OpenReviewRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::OpenReviewResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.ReviewService/OpenReview",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.ReviewService", "OpenReview"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// The bodies of files of one comparison the review handed out: hunks with
+        /// their lines highlighted, the file's definitions and which of them the
+        /// change touches, and more lines on request. Streams chunks in requested
+        /// order as files finish highlighting, each chunk staying within the
+        /// message size bound, and stops early when the caller cancels the stream.
+        pub async fn get_review_files(
+            &mut self,
+            request: impl tonic::IntoRequest<super::GetReviewFilesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::GetReviewFilesResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.ReviewService/GetReviewFiles",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.ReviewService", "GetReviewFiles"));
+            self.inner.server_streaming(req, path, codec).await
+        }
+        /// Changes the review's comments and read marks, all of the edits or none,
+        /// and answers the review as it is after them.
+        pub async fn edit_review(
+            &mut self,
+            request: impl tonic::IntoRequest<super::EditReviewRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::EditReviewResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.ReviewService/EditReview",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.ReviewService", "EditReview"));
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -10133,6 +11264,47 @@ pub mod review_service_server {
             request: tonic::Request<super::GetChangesRequest>,
         ) -> std::result::Result<
             tonic::Response<super::GetChangesResponse>,
+            tonic::Status,
+        >;
+        /// The agent's review. A person's open begins it on the first look, and
+        /// takes a snapshot when the tree changed since the latest one and there
+        /// are no drafts (or a refresh is asked for); a read-only open does
+        /// neither, and answers the review as it stands, or an empty summary for
+        /// an agent with none. Answers without file bodies. FAILED_PRECONDITION
+        /// when the agent's folder is not a repository; DATA_LOSS when a commit
+        /// the review needs can no longer be read.
+        async fn open_review(
+            &self,
+            request: tonic::Request<super::OpenReviewRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::OpenReviewResponse>,
+            tonic::Status,
+        >;
+        /// Server streaming response type for the GetReviewFiles method.
+        type GetReviewFilesStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::GetReviewFilesResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// The bodies of files of one comparison the review handed out: hunks with
+        /// their lines highlighted, the file's definitions and which of them the
+        /// change touches, and more lines on request. Streams chunks in requested
+        /// order as files finish highlighting, each chunk staying within the
+        /// message size bound, and stops early when the caller cancels the stream.
+        async fn get_review_files(
+            &self,
+            request: tonic::Request<super::GetReviewFilesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<Self::GetReviewFilesStream>,
+            tonic::Status,
+        >;
+        /// Changes the review's comments and read marks, all of the edits or none,
+        /// and answers the review as it is after them.
+        async fn edit_review(
+            &self,
+            request: tonic::Request<super::EditReviewRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::EditReviewResponse>,
             tonic::Status,
         >;
     }
@@ -10257,6 +11429,143 @@ pub mod review_service_server {
                     };
                     Box::pin(fut)
                 }
+                "/amux.v1.ReviewService/OpenReview" => {
+                    #[allow(non_camel_case_types)]
+                    struct OpenReviewSvc<T: ReviewService>(pub Arc<T>);
+                    impl<
+                        T: ReviewService,
+                    > tonic::server::UnaryService<super::OpenReviewRequest>
+                    for OpenReviewSvc<T> {
+                        type Response = super::OpenReviewResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::OpenReviewRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as ReviewService>::open_review(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = OpenReviewSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.ReviewService/GetReviewFiles" => {
+                    #[allow(non_camel_case_types)]
+                    struct GetReviewFilesSvc<T: ReviewService>(pub Arc<T>);
+                    impl<
+                        T: ReviewService,
+                    > tonic::server::ServerStreamingService<super::GetReviewFilesRequest>
+                    for GetReviewFilesSvc<T> {
+                        type Response = super::GetReviewFilesResponse;
+                        type ResponseStream = T::GetReviewFilesStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::GetReviewFilesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as ReviewService>::get_review_files(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = GetReviewFilesSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.ReviewService/EditReview" => {
+                    #[allow(non_camel_case_types)]
+                    struct EditReviewSvc<T: ReviewService>(pub Arc<T>);
+                    impl<
+                        T: ReviewService,
+                    > tonic::server::UnaryService<super::EditReviewRequest>
+                    for EditReviewSvc<T> {
+                        type Response = super::EditReviewResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::EditReviewRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as ReviewService>::edit_review(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = EditReviewSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
                 _ => {
                     Box::pin(async move {
                         let mut response = http::Response::new(
@@ -10298,13 +11607,185 @@ pub mod review_service_server {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListFolderRequest {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ListFolderRequest {
+    const NAME: &'static str = "ListFolderRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListFolderRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListFolderRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListFolderResponse {
+    /// The folder's canonical path, with links followed.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// By name, at most 10,000.
+    #[prost(message, repeated, tag = "2")]
+    pub entries: ::prost::alloc::vec::Vec<FolderEntry>,
+    /// The folder holds more.
+    #[prost(bool, tag = "3")]
+    pub cut: bool,
+    /// The top of the Git working tree the folder is in, a canonical path;
+    /// absent outside Git, where an agent can have no new workspace and text
+    /// can't be searched.
+    #[prost(string, optional, tag = "4")]
+    pub repository: ::core::option::Option<::prost::alloc::string::String>,
+}
+impl ::prost::Name for ListFolderResponse {
+    const NAME: &'static str = "ListFolderResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListFolderResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListFolderResponse".into()
+    }
+}
+/// One thing in a folder.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FolderEntry {
+    /// Its name. Inside a repository, a folder that holds nothing but one
+    /// folder is joined to it, each name after a "/": "main/kotlin/app".
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(enumeration = "FolderEntryKind", tag = "2")]
+    pub kind: i32,
+    /// A file's length in bytes; zero for anything else.
+    #[prost(uint64, tag = "3")]
+    pub size: u64,
+    #[prost(int64, tag = "4")]
+    pub modified_ms: i64,
+    /// Git ignores it.
+    #[prost(bool, tag = "5")]
+    pub ignored: bool,
+    /// A folder that is the top of a Git working tree. Not looked for in a
+    /// folder the operating system would ask its person about.
+    #[prost(bool, tag = "6")]
+    pub repository: bool,
+}
+impl ::prost::Name for FolderEntry {
+    const NAME: &'static str = "FolderEntry";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FolderEntry".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FolderEntry".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListRepositoryFilesRequest {
+    /// Anywhere in the repository.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ListRepositoryFilesRequest {
+    const NAME: &'static str = "ListRepositoryFilesRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListRepositoryFilesRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListRepositoryFilesRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListRepositoryFilesResponse {
+    /// The top of the working tree, a canonical path.
+    #[prost(string, tag = "1")]
+    pub root: ::prost::alloc::string::String,
+    /// From root, tracked or not, without what Git ignores; at most 100,000.
+    #[prost(string, repeated, tag = "2")]
+    pub files: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// The repository holds more.
+    #[prost(bool, tag = "3")]
+    pub cut: bool,
+}
+impl ::prost::Name for ListRepositoryFilesResponse {
+    const NAME: &'static str = "ListRepositoryFilesResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListRepositoryFilesResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListRepositoryFilesResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SearchTextRequest {
+    /// Anywhere in the repository; the whole of it is searched.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Found as typed, not as a pattern. On one line and not empty, else
+    /// INVALID_ARGUMENT.
+    #[prost(string, tag = "2")]
+    pub text: ::prost::alloc::string::String,
+    #[prost(bool, tag = "3")]
+    pub match_case: bool,
+}
+impl ::prost::Name for SearchTextRequest {
+    const NAME: &'static str = "SearchTextRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SearchTextRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SearchTextRequest".into()
+    }
+}
+/// Some of the lines found, at most 1,000 in all, at most 100 of one file.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SearchTextResponse {
+    /// A file's lines are together and in order.
+    #[prost(message, repeated, tag = "1")]
+    pub matches: ::prost::alloc::vec::Vec<TextMatch>,
+}
+impl ::prost::Name for SearchTextResponse {
+    const NAME: &'static str = "SearchTextResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SearchTextResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SearchTextResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TextMatch {
+    /// From the top of the working tree.
+    #[prost(string, tag = "1")]
+    pub file: ::prost::alloc::string::String,
+    /// From 1.
+    #[prost(uint32, tag = "2")]
+    pub line: u32,
+    /// The line, cut around the match when it is long.
+    #[prost(string, tag = "3")]
+    pub text: ::prost::alloc::string::String,
+    /// Where in `text` the line's first match is, in UTF-8 bytes.
+    #[prost(uint32, tag = "4")]
+    pub start: u32,
+    #[prost(uint32, tag = "5")]
+    pub end: u32,
+}
+impl ::prost::Name for TextMatch {
+    const NAME: &'static str = "TextMatch";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TextMatch".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TextMatch".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ReadFileRequest {
-    /// An absolute path on the answering host, or one from its home
-    /// ("~/src/app/main.rs"). A client joins a relative path an agent wrote to
-    /// the agent's folder (Agent.folder) first; one sent as it is is
-    /// INVALID_ARGUMENT. NOT_FOUND when nothing is there; FAILED_PRECONDITION
-    /// for a folder, anything else that is not a file, or a file the host may
-    /// not read, each saying which.
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
 }
@@ -10320,15 +11801,21 @@ impl ::prost::Name for ReadFileRequest {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ReadFileResponse {
-    /// The file's canonical path: what was really read, with links followed.
-    #[prost(string, tag = "1")]
-    pub path: ::prost::alloc::string::String,
-    /// Its first 8 MiB.
-    #[prost(bytes = "vec", tag = "2")]
-    pub bytes: ::prost::alloc::vec::Vec<u8>,
-    /// How long the whole file is. More than `bytes` holds when it was cut.
-    #[prost(uint64, tag = "3")]
-    pub size: u64,
+    #[prost(oneof = "read_file_response::Part", tags = "1, 2")]
+    pub part: ::core::option::Option<read_file_response::Part>,
+}
+/// Nested message and enum types in `ReadFileResponse`.
+pub mod read_file_response {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Part {
+        /// First, once.
+        #[prost(message, tag = "1")]
+        Head(super::FileHead),
+        /// Then the file, in order, in pieces of at most 256 KiB; none for an
+        /// empty one.
+        #[prost(bytes, tag = "2")]
+        Bytes(::prost::alloc::vec::Vec<u8>),
+    }
 }
 impl ::prost::Name for ReadFileResponse {
     const NAME: &'static str = "ReadFileResponse";
@@ -10338,6 +11825,66 @@ impl ::prost::Name for ReadFileResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ReadFileResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FileHead {
+    /// The file's canonical path: what is really read, with links followed.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// How long it was when opened. A file that grows or shrinks while it is
+    /// read is sent as it is found.
+    #[prost(uint64, tag = "2")]
+    pub size: u64,
+    #[prost(int64, tag = "3")]
+    pub modified_ms: i64,
+    /// The top of the Git working tree it is in, a canonical path; absent
+    /// outside Git.
+    #[prost(string, optional, tag = "4")]
+    pub repository: ::core::option::Option<::prost::alloc::string::String>,
+}
+impl ::prost::Name for FileHead {
+    const NAME: &'static str = "FileHead";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FileHead".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FileHead".into()
+    }
+}
+/// What an entry is; a link is what it leads to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum FolderEntryKind {
+    Unspecified = 0,
+    File = 1,
+    Folder = 2,
+    /// Neither: a socket, a device, or a link that leads nowhere.
+    Other = 3,
+}
+impl FolderEntryKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "FOLDER_ENTRY_KIND_UNSPECIFIED",
+            Self::File => "FOLDER_ENTRY_KIND_FILE",
+            Self::Folder => "FOLDER_ENTRY_KIND_FOLDER",
+            Self::Other => "FOLDER_ENTRY_KIND_OTHER",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "FOLDER_ENTRY_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "FOLDER_ENTRY_KIND_FILE" => Some(Self::File),
+            "FOLDER_ENTRY_KIND_FOLDER" => Some(Self::Folder),
+            "FOLDER_ENTRY_KIND_OTHER" => Some(Self::Other),
+            _ => None,
+        }
     }
 }
 /// Generated client implementations.
@@ -10421,12 +11968,93 @@ pub mod file_service_client {
             self.inner = self.inner.max_encoding_message_size(limit);
             self
         }
-        /// The file as it is now.
+        /// What a folder holds, one level down. FAILED_PRECONDITION for anything
+        /// but a folder.
+        pub async fn list_folder(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ListFolderRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListFolderResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.FileService/ListFolder",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.FileService", "ListFolder"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Every file of the repository a path is in, for a client to match names
+        /// against as they are typed. FAILED_PRECONDITION outside a repository.
+        pub async fn list_repository_files(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ListRepositoryFilesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListRepositoryFilesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.FileService/ListRepositoryFiles",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.FileService", "ListRepositoryFiles"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Lines of text in the files ListRepositoryFiles lists, sent as they are
+        /// found. The caller ends the call when the words change.
+        /// FAILED_PRECONDITION outside a repository.
+        pub async fn search_text(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SearchTextRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::SearchTextResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.FileService/SearchText",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.FileService", "SearchText"));
+            self.inner.server_streaming(req, path, codec).await
+        }
+        /// The file as it is now, whole. The caller ends the call once it has
+        /// enough. FAILED_PRECONDITION for a folder, or anything else that is not a
+        /// file, saying which.
         pub async fn read_file(
             &mut self,
             request: impl tonic::IntoRequest<super::ReadFileRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::ReadFileResponse>,
+            tonic::Response<tonic::codec::Streaming<super::ReadFileResponse>>,
             tonic::Status,
         > {
             self.inner
@@ -10444,7 +12072,7 @@ pub mod file_service_client {
             let mut req = request.into_request();
             req.extensions_mut()
                 .insert(GrpcMethod::new("amux.v1.FileService", "ReadFile"));
-            self.inner.unary(req, path, codec).await
+            self.inner.server_streaming(req, path, codec).await
         }
     }
 }
@@ -10462,14 +12090,50 @@ pub mod file_service_server {
     /// Generated trait containing gRPC methods that should be implemented for use with FileServiceServer.
     #[async_trait]
     pub trait FileService: std::marker::Send + std::marker::Sync + 'static {
-        /// The file as it is now.
+        /// What a folder holds, one level down. FAILED_PRECONDITION for anything
+        /// but a folder.
+        async fn list_folder(
+            &self,
+            request: tonic::Request<super::ListFolderRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListFolderResponse>,
+            tonic::Status,
+        >;
+        /// Every file of the repository a path is in, for a client to match names
+        /// against as they are typed. FAILED_PRECONDITION outside a repository.
+        async fn list_repository_files(
+            &self,
+            request: tonic::Request<super::ListRepositoryFilesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListRepositoryFilesResponse>,
+            tonic::Status,
+        >;
+        /// Server streaming response type for the SearchText method.
+        type SearchTextStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::SearchTextResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// Lines of text in the files ListRepositoryFiles lists, sent as they are
+        /// found. The caller ends the call when the words change.
+        /// FAILED_PRECONDITION outside a repository.
+        async fn search_text(
+            &self,
+            request: tonic::Request<super::SearchTextRequest>,
+        ) -> std::result::Result<tonic::Response<Self::SearchTextStream>, tonic::Status>;
+        /// Server streaming response type for the ReadFile method.
+        type ReadFileStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::ReadFileResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// The file as it is now, whole. The caller ends the call once it has
+        /// enough. FAILED_PRECONDITION for a folder, or anything else that is not a
+        /// file, saying which.
         async fn read_file(
             &self,
             request: tonic::Request<super::ReadFileRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::ReadFileResponse>,
-            tonic::Status,
-        >;
+        ) -> std::result::Result<tonic::Response<Self::ReadFileStream>, tonic::Status>;
     }
     #[derive(Debug)]
     pub struct FileServiceServer<T> {
@@ -10547,16 +12211,154 @@ pub mod file_service_server {
         }
         fn call(&mut self, req: http::Request<B>) -> Self::Future {
             match req.uri().path() {
+                "/amux.v1.FileService/ListFolder" => {
+                    #[allow(non_camel_case_types)]
+                    struct ListFolderSvc<T: FileService>(pub Arc<T>);
+                    impl<
+                        T: FileService,
+                    > tonic::server::UnaryService<super::ListFolderRequest>
+                    for ListFolderSvc<T> {
+                        type Response = super::ListFolderResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ListFolderRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as FileService>::list_folder(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ListFolderSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.FileService/ListRepositoryFiles" => {
+                    #[allow(non_camel_case_types)]
+                    struct ListRepositoryFilesSvc<T: FileService>(pub Arc<T>);
+                    impl<
+                        T: FileService,
+                    > tonic::server::UnaryService<super::ListRepositoryFilesRequest>
+                    for ListRepositoryFilesSvc<T> {
+                        type Response = super::ListRepositoryFilesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ListRepositoryFilesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as FileService>::list_repository_files(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ListRepositoryFilesSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.FileService/SearchText" => {
+                    #[allow(non_camel_case_types)]
+                    struct SearchTextSvc<T: FileService>(pub Arc<T>);
+                    impl<
+                        T: FileService,
+                    > tonic::server::ServerStreamingService<super::SearchTextRequest>
+                    for SearchTextSvc<T> {
+                        type Response = super::SearchTextResponse;
+                        type ResponseStream = T::SearchTextStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SearchTextRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as FileService>::search_text(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SearchTextSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
                 "/amux.v1.FileService/ReadFile" => {
                     #[allow(non_camel_case_types)]
                     struct ReadFileSvc<T: FileService>(pub Arc<T>);
                     impl<
                         T: FileService,
-                    > tonic::server::UnaryService<super::ReadFileRequest>
+                    > tonic::server::ServerStreamingService<super::ReadFileRequest>
                     for ReadFileSvc<T> {
                         type Response = super::ReadFileResponse;
+                        type ResponseStream = T::ReadFileStream;
                         type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
+                            tonic::Response<Self::ResponseStream>,
                             tonic::Status,
                         >;
                         fn call(
@@ -10587,7 +12389,7 @@ pub mod file_service_server {
                                 max_decoding_message_size,
                                 max_encoding_message_size,
                             );
-                        let res = grpc.unary(method, req).await;
+                        let res = grpc.server_streaming(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)

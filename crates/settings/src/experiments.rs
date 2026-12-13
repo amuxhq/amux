@@ -120,16 +120,6 @@ pub const SUSPENSION: Experiment = Experiment {
     in_effect: suspension::in_effect,
 };
 
-/// An agent's changes are reviewed round by round on snapshots of its
-/// working tree, with comments carried from one round to the next.
-pub const REVIEWS: Experiment = Experiment {
-    name: "reviews",
-    version: wire::experimental::REVIEW_ROW.version(),
-    description: "Review an agent's changes round by round, with comments that follow the code.",
-    keys: &[],
-    in_effect: |_| Vec::new(),
-};
-
 /// A person's clients open TCP connections to this device's own loopback
 /// through the link, so a page an agent serves here can be previewed from
 /// any of their devices. A preview is offered for an agent in a workspace,
@@ -155,7 +145,7 @@ pub const TERMINALS: Experiment = Experiment {
 
 /// Every experiment this build implements, in the order settings screens
 /// list them.
-pub const EXPERIMENTS: &[&Experiment] = &[&WORKSPACES, &SUSPENSION, &REVIEWS, &TUNNELS, &TERMINALS];
+pub const EXPERIMENTS: &[&Experiment] = &[&WORKSPACES, &SUSPENSION, &TUNNELS, &TERMINALS];
 
 /// The experiment this build implements under `name`.
 pub fn named(name: &str) -> Option<&'static Experiment> {
@@ -440,10 +430,7 @@ mod tests {
             assert!(!experiment.description.contains('\n'));
         }
         assert_eq!(WORKSPACES.table_prefix(), "exp_workspaces_1_");
-        assert_eq!(REVIEWS.table_prefix(), "exp_reviews_1_");
         assert_eq!(TERMINALS.version, "terminals/1");
-        // The reviews experiment keys an entry on two maps by its one version.
-        assert_eq!(REVIEWS.version, wire::experimental::SENT_REVIEW.version());
         for experiment in EXPERIMENTS {
             for (index, known) in experiment.keys.iter().enumerate() {
                 assert!(

@@ -22,6 +22,7 @@ use std::sync::{LazyLock, Mutex};
 
 use tokio::io::AsyncWriteExt;
 
+pub mod browse;
 pub mod compare;
 pub mod objects;
 pub mod snapshot;
@@ -132,6 +133,19 @@ pub struct ChangedFile {
     pub flags: Flags,
 }
 
+/// One stretch of a file's changed lines, in the working tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChangedLines {
+    /// The first changed line, from 1; where lines were only removed, the
+    /// one they stood before, which is one past the last when they were the
+    /// file's end.
+    pub start: u32,
+    /// Lines added or changed.
+    pub count: u32,
+    /// Lines of the base they replaced.
+    pub removed: u32,
+}
+
 /// What changed in an agent's folder against a base.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Changes {
@@ -143,6 +157,8 @@ pub struct Changes {
     /// The commit checked out; None before the first commit.
     pub head: Option<String>,
     pub files: Vec<ChangedFile>,
+    /// Which lines changed of each file whose lines were asked for, by path.
+    pub lines: HashMap<String, Vec<ChangedLines>>,
 }
 
 /// What deleting a workspace would take with it, in git.
@@ -502,9 +518,9 @@ fn is_drive(letter: &str, rest: &str) -> bool {
 
 /// What changed in the whole working tree of the repository `cwd` is in,
 /// against `base`, untracked files included, renames found, and the base it
-/// ran from. The person's
+/// ran from, with which lines changed of the files `lines_of`. The person's
 /// index is not touched and nothing is stored.
-pub async fn changes(cwd: &Path, base: &Base) -> Result<Changes, GitError> {
+pub async fn changes(cwd: &Path, base: &Base, lines_of: &[String]) -> Result<Changes, GitError> {
     let inside = run(cwd, None, &["rev-parse", "--is-inside-work-tree"], None).await?;
     if !inside.status.success() || text(&inside.stdout) != "true" {
         return Err(GitError::NotARepository);
@@ -559,12 +575,17 @@ pub async fn changes(cwd: &Path, base: &Base) -> Result<Changes, GitError> {
     };
     let scratch = Scratch::new(cwd).await?;
     let raw = scratch.diff(&against, true).await?;
+    let mut lines = HashMap::new();
+    for file in raw.iter().filter(|file| lines_of.contains(&file.path)) {
+        lines.insert(file.path.clone(), scratch.lines(&against, file).await?);
+    }
     let files = flagged(cwd, Later::Tree(&scratch.index()), raw).await?;
     Ok(Changes {
         root,
         base: used,
         head,
         files,
+        lines,
     })
 }
 
@@ -1082,6 +1103,27 @@ impl<'a> Scratch<'a> {
         args.extend(DIFF_OPTIONS);
         args.extend([against, "--"]);
         Ok(raw_files(&self.checked(&args).await?))
+    }
+
+    /// Which lines of `file`, one [`Scratch::diff`] lists, changed.
+    async fn lines(&self, against: &str, file: &RawFile) -> Result<Vec<ChangedLines>, GitError> {
+        let mut args = vec![
+            "--literal-pathspecs",
+            "diff",
+            "--unified=0",
+            "--find-renames",
+        ];
+        args.extend(DIFF_OPTIONS);
+        args.extend([against, "--", &file.path]);
+        args.extend(file.old_path.as_deref());
+        Ok(compare::parse_hunks(&self.checked(&args).await?)
+            .into_iter()
+            .map(|hunk| ChangedLines {
+                start: hunk.new_start + u32::from(hunk.new_count == 0),
+                count: hunk.new_count,
+                removed: hunk.old_count,
+            })
+            .collect())
     }
 }
 

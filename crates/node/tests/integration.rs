@@ -11,6 +11,7 @@ mod carried;
 mod catalogue;
 mod changes;
 mod dump;
+mod files;
 mod front_door;
 mod host_acts;
 mod host_acts_link;

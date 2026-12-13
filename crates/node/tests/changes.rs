@@ -442,6 +442,7 @@ async fn every_entry_answers_a_person_and_an_agent_only_about_its_children() {
         let request = GetChangesRequest {
             agent_id: agent.id.as_bytes().to_vec(),
             base: None,
+            lines_of: Vec::new(),
         };
         async move {
             client

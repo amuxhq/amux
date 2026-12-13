@@ -308,7 +308,7 @@ agents/<agent_id>/            the agent's UUID; ours, never the provider's
   journal/0000000000          length-prefixed protobuf steps; the file name is the global offset of its first byte
   journal/0001048576          the next segment (1 MiB by default)
   blobs/<sha256>              bytes the agent references, and what it offers as an encoded Catalogue the snapshot names, each named by its hash
-  review/objects/             the reviews experiment's snapshots of the working tree, as git objects kept out of the repository
+  review/objects/             a person's review's snapshots of the working tree, as git objects kept out of the repository
   review/indexes/<commit>     a git index of each snapshot the review keeps, which the diff command a sent review names reads
   private/                    the agent's own state; the daemon never reads it
     facts/                    the ring of recent provider facts and interpreter checkpoints
@@ -333,7 +333,7 @@ removes an agent's with the agent's directory.
 | `journal/*` | agent | agent | daemon, from its cursor | daemon: segments wholly below a cursor that has reached the drive, keeping the newest two for debug bundles |
 | `blobs/*` | agent or daemon | the agent for what the model attaches and for its catalogue, before the step whose snapshot names it; the daemon for what a person attaches; temp file then rename, so two writers are safe | the provider by path; the daemon to serve `GetBlob` | with the directory |
 | `private/*` | agent | agent | agent, and its part of a debug bundle | with the directory |
-| `review/*` | daemon | daemon, while the reviews experiment is on | git, with the store as an alternate object directory: the daemon, and the agent running the command its sent review names | daemon: with the directory, when the review is started over, and at the next profile open with the experiment off; never in a debug bundle |
+| `review/*` | daemon | daemon | git, with the store as an alternate object directory: the daemon, and the agent running the command its sent review names | daemon: with the directory, and when the review is started over; never in a debug bundle |
 
 ### Everything else on disk
 
@@ -770,7 +770,7 @@ every message a provider sends or is sent.
 | [`journal`](../crates/journal/src/lib.rs) | Append-only journal segments: writer, reader and reclaiming. |
 | [`interpret`](../crates/interpret/src/lib.rs) | The per-kind interpreters (`claude`, `codex`, `acp`), their shared core, the agent's record, the structure walker a report's core record is written with, and the golden harness. See [interpreters](INTERPRETERS.md). |
 | [`agent`](../crates/agent/src/lib.rs) | The agent process (`amux internal agent <dir>`) and the tool server (`amux internal mcp <dir>`), with Claude's host in a module of its own, [`claude`](../crates/agent/src/claude.rs) (launch settings and session files). Claude, Codex's app server and ACP agents all speak over the child's stdio. |
-| [`git-facts`](../crates/git-facts/src/lib.rs) | An agent folder's branch, base branch, change totals and changed files, and the commits a branch holds alone, read by running git under one pinned configuration; shared by the agent process and the daemon. Also the reviews experiment's snapshots of a working tree, kept in a store outside the repository, and the comparisons between them (see [reviews](REVIEWS.md)). |
+| [`git-facts`](../crates/git-facts/src/lib.rs) | An agent folder's branch, base branch, change totals and changed files, and the commits a branch holds alone, read by running git under one pinned configuration; shared by the agent process and the daemon. Also a repository's file names, what Git ignores and a search of its text ([files](FILES.md)), and a review's snapshots of a working tree, kept in a store outside the repository, with the comparisons between them ([reviews](REVIEWS.md)). |
 | [`claude-protocol`](../crates/claude-protocol/src/lib.rs) | Claude Code's stream-JSON events as types, with a tolerant decoder. See [provider crates](PROVIDER_CRATES.md). |
 | [`codex-protocol`](../crates/codex-protocol/src/lib.rs) | Codex's app-server messages as types, with a tolerant decoder. |
 | [`acp-protocol`](../crates/acp-protocol/src/lib.rs) | The Agent Client Protocol's messages as types, with a tolerant decoder, checked against ACP's own schema. |

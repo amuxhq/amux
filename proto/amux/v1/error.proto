@@ -23,4 +23,9 @@ enum ErrorReason {
   // "refusal" names the Refusal value without its REFUSAL_ prefix
   // ("AGENT_CLOSED"). A refused input is no error: SendInput answers it.
   ERROR_REASON_REFUSED = 4;
+  // The operating system of the host asked keeps what was asked for from
+  // amux until a person allows it on that machine, on code
+  // PERMISSION_DENIED: macOS does for Desktop, Documents, Downloads and
+  // other disks. It may be asking there now.
+  ERROR_REASON_SYSTEM_PERMISSION = 5;
 }

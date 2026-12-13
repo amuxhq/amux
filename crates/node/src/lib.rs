@@ -24,6 +24,7 @@ mod delegation;
 mod driver;
 mod dump;
 mod edge;
+mod files;
 mod front_door;
 pub use front_door::{FrontDoor, info as profile_info};
 mod generation;

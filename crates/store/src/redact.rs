@@ -44,7 +44,7 @@ fn redacted<M: prost::Message + prost::Name + Default>(redactor: &dyn Redactor, 
 /// bodies and attachments, turn bodies, the owed reports' and notifications' texts, the
 /// paired hosts' names and SSH destinations, the drafts, the recent
 /// directories, the provider accounts and the agents activity is filed
-/// under. Experiments' tables are dropped and the rows' experimental
+/// under. Reviews are deleted, experiments' tables are dropped and the rows' experimental
 /// entries cleared.
 /// The file is left in rollback mode, with no WAL beside it. Returns each
 /// row's agent with its ingest cursor, the journal offset its commits
@@ -94,6 +94,13 @@ pub fn redact_file(
     }
     hosts_drafts_and_directories(&tx, redactor)?;
     usage(&tx, redactor)?;
+    // A review is its person's own words about the files it names, so a dump
+    // carries none.
+    tx.execute_batch(
+        "UPDATE agents SET review = NULL; DELETE FROM review_comments; \
+         DELETE FROM review_read_files; DELETE FROM review_rounds; DELETE FROM review_bases; \
+         DELETE FROM review_snapshots; DELETE FROM reviews;",
+    )?;
     // No experiment says how its rows redact, and none is promised to
     // survive, so a dump carries none.
     crate::experiments::drop_tables(&tx, &[])?;

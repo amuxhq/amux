@@ -3,17 +3,47 @@ syntax = "proto3";
 package amux.v1;
 
 import "amux/v1/records.proto";
+import "amux/v1/review.proto";
 
-// The code changes in the working tree of one of a host's agents.
+// The code changes in the working tree of one of a host's agents, and a
+// person's review of them.
 //
 // A host service: answered by the host the call is addressed to, and only
-// for its own agents, since only the owner has the working tree. A person
-// may ask about any agent; an agent only about its own direct children.
+// for its own agents, since only the owner has the working tree.
+//
+// A review goes round by round on a tree that keeps moving. A person
+// comments on lines of a snapshot, sends the comments into the agent's
+// chat, and next looks at what changed since. A snapshot is a commit of the
+// agent's working tree, untracked files included, kept in a store of the
+// agent's own on its host and never in the repository. Commits are named by
+// their full object id.
+//
+// A person may ask GetChanges about any agent, and an agent about its own
+// direct children. The review's own calls are a person's alone: an agent is
+// refused, and a provider's subagent, whose changes are in its parent's
+// review, has none (FAILED_PRECONDITION).
 
 service ReviewService {
   // What changed in the agent's working tree against a base, and which
   // base that was. Stores nothing.
   rpc GetChanges(GetChangesRequest) returns (GetChangesResponse);
+  // The agent's review. A person's open begins it on the first look, and
+  // takes a snapshot when the tree changed since the latest one and there
+  // are no drafts (or a refresh is asked for); a read-only open does
+  // neither, and answers the review as it stands, or an empty summary for
+  // an agent with none. Answers without file bodies. FAILED_PRECONDITION
+  // when the agent's folder is not a repository; DATA_LOSS when a commit
+  // the review needs can no longer be read.
+  rpc OpenReview(OpenReviewRequest) returns (OpenReviewResponse);
+  // The bodies of files of one comparison the review handed out: hunks with
+  // their lines highlighted, the file's definitions and which of them the
+  // change touches, and more lines on request. Streams chunks in requested
+  // order as files finish highlighting, each chunk staying within the
+  // message size bound, and stops early when the caller cancels the stream.
+  rpc GetReviewFiles(GetReviewFilesRequest) returns (stream GetReviewFilesResponse);
+  // Changes the review's comments and read marks, all of the edits or none,
+  // and answers the review as it is after them.
+  rpc EditReview(EditReviewRequest) returns (EditReviewResponse);
 }
 
 message GetChangesRequest {
@@ -35,6 +65,9 @@ message GetChangesRequest {
     // Everything since the merge base with this branch.
     string branch = 3;
   }
+  // Files, by path, whose changed lines are answered too
+  // (ChangedFile.changes): what a client marks beside a file it shows.
+  repeated string lines_of = 4;
 }
 
 message GetChangesResponse {
@@ -66,6 +99,21 @@ message ChangedFile {
   string language = 7;
   // What a reader may want to pass over.
   repeated FileFlag flags = 8;
+  // Which of its lines changed, in order, when GetChangesRequest.lines_of
+  // named it. None for a binary file.
+  repeated ChangedLines changes = 9;
+}
+
+// One stretch of a file's changed lines, in the working tree.
+message ChangedLines {
+  // The first changed line, from 1. With `count` zero, lines were only
+  // removed here, and this is the line they stood before: one past the last
+  // line when they were the file's end.
+  uint32 start = 1;
+  // How many lines were added or changed.
+  uint32 count = 2;
+  // How many lines of the base they replaced.
+  uint32 removed = 3;
 }
 
 enum FileStatus {
@@ -88,4 +136,396 @@ enum FileFlag {
   // Over 1 MiB at the base or in the working tree, too big to show
   // without asking.
   FILE_FLAG_LARGE = 4;
+}
+
+message OpenReviewRequest {
+  bytes agent_id = 1;
+  // Picks the review's base branch anew; absent, the one the review has, or
+  // for a first look the default rule GetChanges uses.
+  optional string base_branch = 2;
+  // Takes a snapshot even with drafts, moving the drafts onto it.
+  bool refresh = 3;
+  // Reads the review without changing it: never begins one, never takes a
+  // snapshot, never picks a base. What a client opens with when it follows
+  // the row or builds a message, rather than a person opening the page. Set
+  // with base_branch or refresh, INVALID_ARGUMENT.
+  bool read_only = 4;
+}
+
+message OpenReviewResponse {
+  ReviewSummary review = 1;
+}
+
+// A review as of one snapshot. An agent with no review answers a summary
+// whose id is empty.
+message ReviewSummary {
+  // Made by the host when the review begins; a review started over has a
+  // new id.
+  bytes id = 1;
+  string base_branch = 2;
+  // The commit the snapshot is compared against for all changes, recorded
+  // with the snapshot when it was taken.
+  string base_commit = 3;
+  // The snapshot this summary describes.
+  string snapshot = 4;
+  // The working tree has changed since the snapshot.
+  bool stale = 5;
+  // The rounds sent, oldest first; a round's number is its place, from 1.
+  repeated ReviewRound rounds = 6;
+  // What changed from the base commit to the snapshot, by path.
+  repeated ChangedFile files = 7;
+  // What changed since the last round, by path, as REVIEW_VIEW_SINCE_LAST
+  // compares and limits it: a file the agent put back as it was, or made
+  // and then deleted, is here though `files` no longer lists it. Empty
+  // before the first round, and when the last round's snapshot can no
+  // longer be read.
+  repeated ChangedFile since_last = 8;
+  // Drafts and sent comments, each placed on the snapshot.
+  repeated ReviewComment comments = 9;
+  // A merge or rebase was under way when the snapshot was taken, so
+  // conflicted files hold their markers as content.
+  bool merge_in_progress = 10;
+  // The snapshot store's folder on the agent's host, an absolute path: git
+  // reads a snapshot in the repository with it as an alternate object
+  // directory.
+  string objects = 11;
+  // The repository's top folder on the agent's host, an absolute path, that
+  // every path in the review is relative to.
+  string root = 12;
+  // How many drafts the refresh that took this snapshot moved onto it; zero
+  // for an answer that took none.
+  uint32 moved_drafts = 13;
+  // A git index of the snapshot, an absolute path on the agent's host,
+  // kept in the review's own folder: with it as GIT_INDEX_FILE and the
+  // store as an alternate, git diffs the working tree against the snapshot,
+  // and lists the files made since, writing nothing to the repository.
+  string index = 14;
+  // The files of `files` and `since_last` marked read, by path: each was
+  // marked at the content the snapshot holds, so a file changed since it
+  // was marked is not here.
+  repeated string read_files = 15;
+}
+
+message ReviewRound {
+  // The snapshot the round's text was written on: SentReview.snapshot of
+  // the message that sent it.
+  string snapshot = 1;
+  // The commit that snapshot was shown against for all changes when the
+  // text was written. A round's whole diff is GetReviewFiles with this as
+  // `from`, the snapshot as `snapshot`, and REVIEW_VIEW_ALL.
+  string base_commit = 2;
+  // The input the agent took that closed the round: Item.input_id of the
+  // prompt or message carrying the sent review. A client opens the round
+  // a sent review in the chat closed by this, the id of the item holding
+  // it; a message whose comments were all sent or edited before the agent
+  // took it closed no round, and names none.
+  bytes input_id = 3;
+}
+
+// Which comparison a file's hunks show.
+enum ReviewView {
+  REVIEW_VIEW_UNSPECIFIED = 0;
+  // From the base commit to the snapshot.
+  REVIEW_VIEW_ALL = 1;
+  // From the last round's snapshot to this one, limited to what is still
+  // part of the agent's change.
+  REVIEW_VIEW_SINCE_LAST = 2;
+}
+
+// One comparison the review handed out, and the files of it wanted. The
+// host diffs exactly `from` to `snapshot`, after checking both are this
+// review's: `snapshot` one it keeps (a summary's snapshot, the one before
+// it, or a round's), and `from` a base commit that snapshot has been shown
+// against for REVIEW_VIEW_ALL, or a round's snapshot for
+// REVIEW_VIEW_SINCE_LAST. Anything else is INVALID_ARGUMENT; a snapshot no
+// longer kept, NOT_FOUND; one whose commits can no longer be read,
+// DATA_LOSS. A request names everything its answer depends on,
+// so it answers the same whatever the review's base becomes later.
+message GetReviewFilesRequest {
+  bytes agent_id = 1;
+  // The commit the files are shown at: a ReviewSummary.snapshot, or a
+  // ReviewRound.snapshot.
+  string snapshot = 2;
+  ReviewView view = 3;
+  repeated ReviewFileRequest files = 4;
+  // The commit the view compares against: ReviewSummary.base_commit (or
+  // ReviewRound.base_commit) for all changes, the last round's snapshot for
+  // what changed since it.
+  string from = 5;
+  // Also answers `changed`: every file of the comparison, as the summary
+  // lists them. With no files asked for, the answer is the list alone:
+  // how a client shows a past round's whole diff, which no summary lists.
+  bool list = 6;
+  // For REVIEW_VIEW_SINCE_LAST, which keeps only what is part of the
+  // agent's change on either side: the base commit `snapshot` is shown
+  // against (ReviewSummary.base_commit), and the one the round's snapshot
+  // `from` was (ReviewRound.base_commit). Empty for REVIEW_VIEW_ALL.
+  string base = 7;
+  string from_base = 8;
+}
+
+message ReviewFileRequest {
+  string path = 1;
+  // More lines to read, as the snapshot holds them.
+  repeated ReviewLineRange context = 2;
+}
+
+message GetReviewFilesResponse {
+  // The files asked for that fit in this answer, in the order asked.
+  repeated ReviewFileDiff files = 1;
+  // With `list`, what changed from `from` to `snapshot`, by path, as
+  // ReviewSummary.files lists all changes: for REVIEW_VIEW_SINCE_LAST,
+  // limited as its hunks are. Empty without `list`.
+  repeated ChangedFile changed = 2;
+}
+
+message ReviewFileDiff {
+  string path = 1;
+  // None for a binary file or one too large to show. Each is one unbroken
+  // stretch of the file with its changes in it, at least three lines either
+  // side where the file has them, and more where stopping there would be a
+  // nuisance: it starts where the function its first lines are in starts,
+  // and ends where its last change's definition ends, when that is within
+  // ten lines; and no two leave fewer than ten lines hidden between them.
+  repeated ReviewHunk hunks = 2;
+  // The definitions the change touches, on either side, so a deleted one
+  // still shows, each with its own lines added and removed.
+  repeated ReviewOutlineEntry outline = 3;
+  // Every definition of the file as the snapshot holds it, in order, for
+  // saying where any of its lines sits; a definition's parent is an index
+  // into this list. Empty for a language with none, and a deleted file.
+  repeated ReviewDefinition definitions = 4;
+  // How many lines the file has in the snapshot.
+  uint32 lines = 5;
+  // The extra lines asked for, each a context line numbered as a line of
+  // the snapshot.
+  repeated ReviewLine context = 6;
+}
+
+// A definition the change touches.
+message ReviewOutlineEntry {
+  // Its parent is an index into the outline.
+  ReviewDefinition definition = 1;
+  // The change's lines in it, added and removed, those in definitions
+  // inside it among them.
+  uint32 added = 2;
+  uint32 removed = 3;
+}
+
+// A removed line is the compared commit's, the request's `from`; every other
+// line is the snapshot's.
+message ReviewHunk {
+  // The first line of each side, counted from 1.
+  uint32 old_start = 1;
+  uint32 new_start = 2;
+  repeated ReviewLine lines = 3;
+}
+
+message ReviewLine {
+  ReviewLineKind kind = 1;
+  // The line's number on each side, from 1; zero on the side it is not on.
+  uint32 old_line = 2;
+  uint32 new_line = 3;
+  // Without its line ending.
+  string text = 4;
+  // Its highlighting, in order, covering the text; none when it is drawn
+  // plain.
+  repeated ReviewRun runs = 5;
+}
+
+enum ReviewLineKind {
+  REVIEW_LINE_KIND_UNSPECIFIED = 0;
+  REVIEW_LINE_KIND_CONTEXT = 1;
+  REVIEW_LINE_KIND_ADDED = 2;
+  REVIEW_LINE_KIND_REMOVED = 3;
+}
+
+// A stretch of a line's text that is all one kind.
+message ReviewRun {
+  ReviewTokenKind kind = 1;
+  // Its length in UTF-8 bytes.
+  uint32 len = 2;
+}
+
+// What a run of code is, as far as colouring it goes; each client maps a
+// kind to its own palette.
+enum ReviewTokenKind {
+  REVIEW_TOKEN_KIND_UNSPECIFIED = 0;
+  // Names, operators and punctuation.
+  REVIEW_TOKEN_KIND_PLAIN = 1;
+  REVIEW_TOKEN_KIND_KEYWORD = 2;
+  REVIEW_TOKEN_KIND_STRING = 3;
+  // Numbers and other literal constants.
+  REVIEW_TOKEN_KIND_NUMBER = 4;
+  REVIEW_TOKEN_KIND_TYPE = 5;
+  REVIEW_TOKEN_KIND_FUNCTION = 6;
+  REVIEW_TOKEN_KIND_COMMENT = 7;
+  // The added and removed lines of a file that is itself a diff.
+  REVIEW_TOKEN_KIND_INSERTED = 8;
+  REVIEW_TOKEN_KIND_DELETED = 9;
+}
+
+// One definition in a file: a module, type, function or item-level value.
+message ReviewDefinition {
+  ReviewDefinitionKind kind = 1;
+  // As the code spells it: "open", "Store".
+  string name = 2;
+  // A short label in the language's own words: "impl Display for Store",
+  // "fn open".
+  string label = 3;
+  // Its lines, from 1, both ends included, doc comments and attributes
+  // among them.
+  uint32 start_line = 4;
+  uint32 end_line = 5;
+  // The definition it sits in, as an index into the same list; absent at
+  // the top.
+  optional uint32 parent = 6;
+  // Which commit its lines are numbered in.
+  ReviewSide side = 7;
+}
+
+// Which of a comparison's two commits a definition's lines belong to.
+enum ReviewSide {
+  REVIEW_SIDE_UNSPECIFIED = 0;
+  // The snapshot shown: numbered as a line's new_line.
+  REVIEW_SIDE_SNAPSHOT = 1;
+  // The commit compared against, where only removed lines remain: numbered
+  // as a line's old_line. A comment's scope is on the commit its anchor
+  // names.
+  REVIEW_SIDE_COMPARED = 2;
+}
+
+// What a definition is, across languages. The numbers are the highlight
+// crate's own.
+enum ReviewDefinitionKind {
+  REVIEW_DEFINITION_KIND_UNSPECIFIED = 0;
+  // A module or namespace.
+  REVIEW_DEFINITION_KIND_MODULE = 1;
+  // A class, and its relatives: Swift's actor, Java's record.
+  REVIEW_DEFINITION_KIND_CLASS = 2;
+  REVIEW_DEFINITION_KIND_STRUCT = 3;
+  REVIEW_DEFINITION_KIND_ENUM = 4;
+  REVIEW_DEFINITION_KIND_UNION = 5;
+  // An interface, Rust's trait, Swift's protocol.
+  REVIEW_DEFINITION_KIND_INTERFACE = 6;
+  // Methods given to a type declared elsewhere: Rust's impl, Swift's
+  // extension.
+  REVIEW_DEFINITION_KIND_IMPL = 7;
+  // A new name for a type.
+  REVIEW_DEFINITION_KIND_TYPE_ALIAS = 8;
+  // A function outside any type.
+  REVIEW_DEFINITION_KIND_FUNCTION = 9;
+  // A function inside a type, or Go's function with a receiver.
+  REVIEW_DEFINITION_KIND_METHOD = 10;
+  REVIEW_DEFINITION_KIND_CONSTRUCTOR = 11;
+  // A value fixed at item level.
+  REVIEW_DEFINITION_KIND_CONSTANT = 12;
+  // A variable at item level.
+  REVIEW_DEFINITION_KIND_STATIC = 13;
+  REVIEW_DEFINITION_KIND_MACRO = 14;
+}
+
+// A person's comment on lines of a file, or on the whole file.
+message ReviewComment {
+  // Made by the client that wrote it.
+  bytes id = 1;
+  // Where it was written.
+  ReviewAnchor anchor = 2;
+  // Its words.
+  string text = 3;
+  // The commented lines and up to three above, in diff form, stored when
+  // the comment was saved: what it is shown with when its lines are gone.
+  repeated ReviewLine snippet = 4;
+  // The definitions enclosing the commented lines, outermost first.
+  repeated ReviewDefinition scope = 5;
+  // The round it was sent in, from 1; absent while it is a draft.
+  optional uint32 round = 6;
+  // Where it sits on the summary's snapshot.
+  ReviewPlacement placement = 7;
+  // Goes up each time a person puts it; a sent review names the revision
+  // its text was written from.
+  uint64 revision = 8;
+  // The revision the agent took it at, which closed its round: a sent
+  // review naming this comment at this revision is the message that sent
+  // it. Absent while a draft; it stays when a sent comment is edited.
+  optional uint64 sent_revision = 9;
+}
+
+// Where a comment sits on a later snapshot, found by one diff from its
+// anchor's commit to that snapshot, following renames.
+message ReviewPlacement {
+  oneof at {
+    // No change touched its lines: here they are now, in the snapshot.
+    ReviewLineRange lines = 1;
+    // A sent comment whose lines were edited or deleted: shown folded,
+    // with its snippet.
+    Empty outdated = 2;
+    // On the whole file: a draft whose lines were edited, or a comment
+    // written on the whole file.
+    Empty file = 3;
+    // On removed lines of a commit a view of the summary still compares
+    // against: drawn on those lines, on the removed side of that view.
+    ReviewComparedLines compared = 4;
+  }
+  // A sent comment whose enclosing definition (or, with none, a line
+  // within three of it) changed since the round it was sent in.
+  bool changed_near = 5;
+  // The file it sits in, as the snapshot names it: its anchor's path, or
+  // the one a rename took it to. Empty for a comment whose commit can no
+  // longer be read, which is shown by its anchor and snippet.
+  string path = 6;
+}
+
+// Lines of a commit a view compares against, which the snapshot no longer
+// holds.
+message ReviewComparedLines {
+  // The commit: `from` of the view that shows them.
+  string commit = 1;
+  // As the anchor gave them, numbered in that commit.
+  ReviewLineRange lines = 2;
+}
+
+message EditReviewRequest {
+  bytes agent_id = 1;
+  repeated ReviewEdit edits = 2;
+}
+
+message EditReviewResponse {
+  ReviewSummary review = 1;
+}
+
+message ReviewEdit {
+  oneof of {
+    // Creates a draft, or changes a comment's words, by id.
+    ReviewPutComment put = 1;
+    // Deletes a comment by id, draft or sent; the chat keeps a sent one.
+    bytes delete = 2;
+    // Deletes every draft, leaving sent comments.
+    Empty discard_drafts = 3;
+    // Deletes the review: the next look is a first look.
+    Empty start_over = 4;
+    // Marks a file read, or unread.
+    ReviewMarkFile mark = 5;
+  }
+}
+
+// A comment as its client writes it; the host stores its snippet and scope.
+message ReviewPutComment {
+  bytes id = 1;
+  ReviewAnchor anchor = 2;
+  string text = 3;
+}
+
+// A person's word that they read a file, or that they want to again. A mark
+// is on the file's content: one whose content a later snapshot changes is
+// unread there.
+message ReviewMarkFile {
+  // From the repository's top.
+  string path = 1;
+  // The snapshot it was read at, one the review keeps. A mark made on an
+  // older snapshot than the latest counts only while the file is the same
+  // in both.
+  string snapshot = 2;
+  // False takes the mark away.
+  bool read = 3;
 }

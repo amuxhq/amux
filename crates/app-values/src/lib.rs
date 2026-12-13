@@ -407,6 +407,7 @@ impl DraftAttachment {
                 return wire::Attachment {
                     of: Some(of),
                     experimental,
+                    review: None,
                 };
             }
         };
@@ -1137,6 +1138,9 @@ pub enum ReviewChange {
     /// Deletes a comment, draft or sent, by its id; the chat keeps a sent
     /// one.
     Delete(wire::ByteKey),
+    /// Marks a file read, or unread again, at the content the page shows. It
+    /// folds and opens with its mark, and the page shows both at once.
+    Read { path: String, read: bool },
     /// Deletes every draft, leaving sent comments: the chip's ✕, once the
     /// person confirmed it.
     DiscardDrafts,
@@ -1150,8 +1154,10 @@ pub enum ReviewChange {
 pub enum ReviewChoice {
     /// Switches to a view the page's header offers.
     View(ReviewView),
-    /// Folds an open file or opens a folded one, by path.
-    ToggleFile(String),
+    /// Folds a file, or opens a folded one.
+    Fold { path: String, folded: bool },
+    /// Lets go of every line opened out of a file's breaks.
+    OnlyChanges(String),
     /// Opens a folded outdated comment or folds it again, by id.
     ToggleComment(wire::ByteKey),
 }
@@ -1166,8 +1172,7 @@ pub enum ReviewOutcome {
     /// The connection dropped before the host answered: a change may have
     /// been made, and the page shows the review as the host says next.
     NotConfirmed,
-    /// The agent has no review to be had: its host does not offer reviews,
-    /// or its folder is not a repository.
+    /// The agent's folder is not a repository, so it has no review.
     Unavailable,
     Failed(String),
 }
@@ -2076,7 +2081,7 @@ pub struct PreviewProxy {
 pub struct PageFile {
     /// The type it is served as, by its name.
     pub mime: String,
-    /// Its bytes, or their start when it is longer than a read carries.
+    /// Its bytes, or their start when it is very long.
     pub bytes: Vec<u8>,
 }
 
@@ -2185,12 +2190,12 @@ mod tests {
     /// would give the agent comments its host never marks sent.
     #[test]
     fn a_sent_review_does_not_come_back_into_a_draft() {
-        let summary = wire::experimental::ReviewSummary {
+        let summary = wire::ReviewSummary {
             id: b"review".to_vec(),
             snapshot: "5".repeat(40),
             ..Default::default()
         };
-        let comment = wire::experimental::ReviewerComment {
+        let comment = wire::ReviewComment {
             id: b"one".to_vec(),
             text: "Keep it.".into(),
             ..Default::default()

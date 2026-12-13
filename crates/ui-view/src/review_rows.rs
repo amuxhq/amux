@@ -1,0 +1,767 @@
+//! The rows of one file on the review page: its changed lines with the code
+//! around them, the breaks where lines are hidden and what each offers to
+//! show, and the comments under the lines they were written on.
+
+use std::collections::{BTreeMap, HashSet};
+use std::ops::Range;
+
+use wire::{
+    ReviewComment, ReviewDefinition, ReviewDefinitionKind, ReviewFileDiff, ReviewLine,
+    ReviewLineKind, ReviewSide, ReviewTokenKind, review_placement,
+};
+
+use crate::changed_words::changed_words;
+use crate::code::{LineKind, TokenKind};
+use crate::review_page::{
+    ReviewBreak, ReviewCodeLine, ReviewCommentAt, ReviewCommentRow, ReviewCommentState,
+    ReviewContextAsk, ReviewFileHead, ReviewLines, ReviewNoLines, ReviewOutlineEntry, ReviewRow,
+    ReviewRowOf, ReviewRun, ReviewWhole, ReviewWholeOf,
+};
+use crate::scopes::{CodeScope, code_scopes};
+
+/// How many lines a break's arrows read on by, and the most it hides and
+/// still only offers to show all of.
+const STEP: u32 = 20;
+
+/// The fewest lines worth hiding, as the agent's host counts when it decides
+/// what the page first shows.
+const NEAR: u32 = 10;
+
+/// The longest function, type or value offered whole. A longer one is read in
+/// steps, or as the file.
+const MOST_WHOLE: u32 = 400;
+
+/// What an open file's body is.
+pub(crate) enum Body<'a> {
+    Diff(&'a ReviewFileDiff),
+    Loading,
+    NoLines(ReviewNoLines),
+    /// Only its comments, each with its snippet: a file the view shown has
+    /// no change of, or a round whose code is gone.
+    CommentsOnly,
+}
+
+/// What placing files' rows reads beside each file.
+pub(crate) struct Place<'a> {
+    pub snapshot: &'a str,
+    /// The commit the view shown compares the snapshot against.
+    pub compared: &'a str,
+    /// The lines that came for what was asked.
+    pub context: &'a [(ReviewContextAsk, Vec<ReviewLine>)],
+    pub asked: &'a [ReviewContextAsk],
+    pub opened: &'a HashSet<&'a [u8]>,
+}
+
+/// The line a comment sits under.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Seat {
+    /// The snapshot's line with this number.
+    New(u32),
+    /// The removed line with this number of the commit the view compares
+    /// against.
+    Removed(u32),
+}
+
+/// The comments of one file seated under its lines, and the lines they
+/// cover.
+#[derive(Default)]
+struct Seating<'a> {
+    seated: Vec<(Seat, &'a ReviewComment, ReviewCommentAt)>,
+    new: HashSet<u32>,
+    old: HashSet<u32>,
+}
+
+impl Seating<'_> {
+    /// Pushes a line, marked when a seated comment covers it, and the
+    /// comments seated under it.
+    fn push(&self, place: &Place, rows: &mut Vec<ReviewRow>, mut line: ReviewCodeLine) {
+        let seat = match (line.kind, line.old_line, line.new_line) {
+            (LineKind::Removed, Some(number), _) => Seat::Removed(number),
+            (_, _, number) => Seat::New(number.unwrap_or_default()),
+        };
+        line.commented = match seat {
+            Seat::New(number) => self.new.contains(&number),
+            Seat::Removed(number) => self.old.contains(&number),
+        };
+        let path = line.path.clone();
+        rows.push(row(line_key(&line), ReviewRowOf::Line(line)));
+        for (under, comment, at) in &self.seated {
+            if *under == seat {
+                rows.push(place.comment(&path, comment, *at, false));
+            }
+        }
+    }
+}
+
+/// A file's definitions as the snapshot holds it, asked what its lines sit
+/// in.
+struct Code<'a> {
+    definitions: &'a [ReviewDefinition],
+    scopes: Vec<CodeScope>,
+}
+
+impl<'a> Code<'a> {
+    fn of(diff: &'a ReviewFileDiff) -> Code<'a> {
+        let definitions = diff.definitions.as_slice();
+        Code {
+            definitions,
+            scopes: code_scopes(
+                definitions
+                    .iter()
+                    .map(|def| (def.start_line, def.end_line, def.label.as_str())),
+            ),
+        }
+    }
+
+    /// The innermost definition holding `line`. One comes after those around
+    /// it.
+    fn innermost(&self, line: u32) -> Option<&'a ReviewDefinition> {
+        self.definitions
+            .iter()
+            .rev()
+            .find(|def| def.start_line <= line && line <= def.end_line)
+    }
+
+    /// The scope of `line`, as its place among the file's.
+    fn scope(&self, line: u32) -> Option<u32> {
+        let at = self
+            .scopes
+            .partition_point(|scope| scope.line <= line)
+            .checked_sub(1)?;
+        (!self.scopes[at].labels.is_empty()).then_some(at as u32)
+    }
+}
+
+impl<'a> Place<'a> {
+    /// The lines of `path` asked for, as the snapshot shown holds them.
+    pub fn asked_of(&self, path: &str) -> impl Iterator<Item = &'a ReviewContextAsk> {
+        self.asked
+            .iter()
+            .filter(move |ask| ask.path == path && ask.commit == self.snapshot)
+    }
+
+    /// The lines that came for `ask`.
+    pub fn answer(&self, ask: &ReviewContextAsk) -> Option<&'a [ReviewLine]> {
+        self.context
+            .iter()
+            .find(|(answered, _)| answered == ask)
+            .map(|(_, lines)| lines.as_slice())
+    }
+
+    /// A file's rows: its head, saying what its change touches once its body
+    /// is here, and unless it is folded, its body.
+    pub fn section(
+        &self,
+        mut head: ReviewFileHead,
+        comments: &[&'a ReviewComment],
+        body: Body<'a>,
+    ) -> Vec<ReviewRow> {
+        let path = head.path.clone();
+        let mut code = None;
+        if let Body::Diff(diff) = body {
+            head.outline = outline(&path, diff);
+            let read = code.insert(Code::of(diff));
+            if !head.folded {
+                head.scopes = read.scopes.clone();
+            }
+        }
+        let folded = head.folded;
+        let mut rows = vec![row(format!("f/{path}"), ReviewRowOf::File(head))];
+        if !folded {
+            self.body(&mut rows, &path, comments, body, code.as_ref());
+        }
+        rows
+    }
+
+    /// Pushes an open file's rows after its head.
+    fn body(
+        &self,
+        rows: &mut Vec<ReviewRow>,
+        path: &str,
+        comments: &[&'a ReviewComment],
+        body: Body<'a>,
+        code: Option<&Code<'a>>,
+    ) {
+        let mut whole = Vec::new();
+        let mut on_lines = Vec::new();
+        for &comment in comments {
+            match placed(comment) {
+                (at @ ReviewCommentAt::Lines { start, end }, None) => {
+                    on_lines.push((end, comment, at, (start..=end, false)));
+                }
+                // On removed lines of the commit this view compares
+                // against: on those lines, on the removed side. Of any
+                // other commit, the view does not show them.
+                (at @ ReviewCommentAt::Lines { start, end }, Some(commit))
+                    if commit == self.compared =>
+                {
+                    on_lines.push((end, comment, at, (start..=end, true)));
+                }
+                (at, _) => whole.push((comment, at)),
+            }
+        }
+        // Comments on the file come first under its head, then outdated
+        // ones.
+        whole.sort_by_key(|(_, at)| *at == ReviewCommentAt::Outdated);
+        for (comment, at) in whole {
+            rows.push(self.comment(path, comment, at, true));
+        }
+        on_lines.sort_by_key(|(end, ..)| *end);
+        let (Body::Diff(diff), Some(code)) = (&body, code) else {
+            match body {
+                Body::Loading => rows.push(row(
+                    format!("w/{path}"),
+                    ReviewRowOf::Loading {
+                        path: path.to_owned(),
+                    },
+                )),
+                Body::NoLines(why) => rows.push(row(
+                    format!("n/{path}"),
+                    ReviewRowOf::NoLines {
+                        path: path.to_owned(),
+                        why,
+                    },
+                )),
+                Body::Diff(_) | Body::CommentsOnly => {}
+            }
+            for (_, comment, at, _) in on_lines {
+                rows.push(self.comment(path, comment, at, true));
+            }
+            return;
+        };
+
+        let extra = self.extra_lines(path);
+        let hunk_lines = || diff.hunks.iter().flat_map(|hunk| &hunk.lines);
+        let new_shown: HashSet<u32> = hunk_lines()
+            .map(|line| line.new_line)
+            .chain(extra.keys().copied())
+            .collect();
+        let old_shown: HashSet<u32> = hunk_lines()
+            .filter(|line| line.kind() == ReviewLineKind::Removed)
+            .map(|line| line.old_line)
+            .collect();
+        let mut seating = Seating::default();
+        let mut unseated = Vec::new();
+        for (end, comment, at, (lines, removed)) in on_lines {
+            if removed && old_shown.contains(&end) {
+                seating.old.extend(lines);
+                seating.seated.push((Seat::Removed(end), comment, at));
+            } else if !removed && new_shown.contains(&end) {
+                seating.new.extend(lines);
+                seating.seated.push((Seat::New(end), comment, at));
+            } else {
+                unseated.push((end, comment, at));
+            }
+        }
+        let mut unseated = unseated.into_iter().peekable();
+
+        // The first line of the snapshot not yet drawn, and how far the
+        // compared commit's numbers are from the snapshot's there.
+        let (mut next, mut delta) = (1, 0);
+        let mut stretches: Vec<(u32, u32, i64, &[ReviewLine])> = Vec::new();
+        for hunk in &diff.hunks {
+            let first = first_number(hunk.lines.iter().map(|line| line.new_line));
+            let Some(first) = first else {
+                // No line of the snapshot: the file is empty there.
+                stretches.push((next, 0, delta, &hunk.lines));
+                continue;
+            };
+            let old = first_number(hunk.lines.iter().map(|line| line.old_line));
+            delta = old.map_or(0, |old| i64::from(old) - i64::from(first));
+            stretches.push((next, first - 1, delta, &hunk.lines));
+            let last = |number: fn(&ReviewLine) -> u32| hunk.lines.iter().map(number).max();
+            let (old, new) = (last(|line| line.old_line), last(|line| line.new_line));
+            next = new.unwrap_or(first) + 1;
+            delta = i64::from(old.unwrap_or(0)) - i64::from(next - 1);
+        }
+        if !diff.hunks.is_empty() {
+            stretches.push((next, diff.lines, delta, &[]));
+        }
+        for (mut at, to, delta, hunk) in stretches {
+            while at <= to {
+                if let Some(line) = extra.get(&at) {
+                    let mut drawn = code_line(path, line, &[]);
+                    drawn.old_line = u32::try_from(i64::from(at) + delta)
+                        .ok()
+                        .filter(|old| *old > 0);
+                    drawn.extra = true;
+                    drawn.scope = code.scope(at);
+                    seating.push(self, rows, drawn);
+                    at += 1;
+                    continue;
+                }
+                let end = extra.range(at..=to).next().map_or(to, |(next, _)| next - 1);
+                rows.push(self.hidden(path, code, at, end, diff.lines, delta));
+                while let Some((_, comment, at)) = unseated.next_if(|(line, ..)| *line <= end) {
+                    rows.push(self.comment(path, comment, at, true));
+                }
+                at = end + 1;
+            }
+            let texts: Vec<(LineKind, &str)> = hunk
+                .iter()
+                .map(|line| (line_kind(line.kind()), line.text.as_str()))
+                .collect();
+            // A removed line sits where the next line of the snapshot does.
+            let mut scopes = vec![None; hunk.len()];
+            let mut scope = None;
+            for (line, at) in hunk.iter().zip(&mut scopes).rev() {
+                if line.new_line > 0 {
+                    scope = code.scope(line.new_line);
+                }
+                *at = scope;
+            }
+            for ((line, spans), scope) in hunk.iter().zip(changed_words(&texts)).zip(scopes) {
+                let mut drawn = code_line(path, line, &spans);
+                drawn.scope = scope;
+                seating.push(self, rows, drawn);
+            }
+        }
+        for (_, comment, at) in unseated {
+            rows.push(self.comment(path, comment, at, true));
+        }
+    }
+
+    /// The break hiding the lines from `first` to `last` of a file of `total`
+    /// lines; `delta` turns the snapshot's numbers in it into the compared
+    /// commit's.
+    fn hidden(
+        &self,
+        path: &str,
+        code: &Code,
+        first: u32,
+        last: u32,
+        total: u32,
+        delta: i64,
+    ) -> ReviewRow {
+        let hidden = last - first + 1;
+        let at_end = last == total;
+        let key = |line: u32| {
+            let old = u32::try_from(i64::from(line) + delta).unwrap_or(0);
+            format!("l/{path}/{old}/{line}")
+        };
+        let (above, below) = (key(first.saturating_sub(1)), key(last + 1));
+        let beside = if at_end { &above } else { &below };
+        let lines = |start: u32, end: u32, hold: &String| ReviewLines {
+            start,
+            end,
+            hold: hold.clone(),
+        };
+        // The code the break is read from: below it, or above at the end of
+        // the file. What is around that code matters here when the break
+        // hides where it starts or ends.
+        let next_to = if at_end { first - 1 } else { last + 1 };
+        let around = code
+            .innermost(next_to)
+            .filter(|def| def.start_line <= last && def.end_line >= first);
+        let mut offered = ReviewBreak {
+            path: path.to_owned(),
+            hidden,
+            scope: around
+                .and(code.scope(next_to))
+                .map(|at| code.scopes[at as usize].labels.clone())
+                .unwrap_or_default(),
+            all: None,
+            whole: None,
+            up: None,
+            down: None,
+            loading: self
+                .asked_of(path)
+                .any(|ask| ask.start <= last && ask.end >= first && self.answer(ask).is_none()),
+        };
+        if hidden <= STEP {
+            offered.all = Some(lines(first, last, beside));
+        } else {
+            offered.whole = around.and_then(|def| {
+                let count = def.end_line - def.start_line + 1;
+                let of = whole_of(def.kind()).filter(|_| count <= MOST_WHOLE)?;
+                Some(ReviewWhole {
+                    lines: lines(def.start_line, def.end_line, beside),
+                    of,
+                    count,
+                })
+            });
+            if !at_end {
+                // Not past where the function the code below is in starts.
+                let edge = around.map(|def| def.start_line);
+                let start = (last + 1 - STEP).max(edge.unwrap_or_default());
+                // Nor leaving too few lines to hide.
+                let start = if start - first < NEAR { first } else { start };
+                offered.up = Some(lines(start, last, &below));
+            }
+            if first > 1 {
+                // Not past where the function the code above is in ends.
+                let edge = code
+                    .innermost(first - 1)
+                    .map(|def| def.end_line)
+                    .filter(|end| *end >= first);
+                let end = (first + STEP - 1).min(edge.unwrap_or(u32::MAX));
+                let end = if last - end < NEAR { last } else { end };
+                offered.down = Some(lines(first, end, &above));
+            }
+        }
+        row(format!("b/{path}/{first}"), ReviewRowOf::Break(offered))
+    }
+
+    /// The snapshot's lines that came for what was asked of one file.
+    fn extra_lines(&self, path: &str) -> BTreeMap<u32, &'a ReviewLine> {
+        self.asked_of(path)
+            .filter_map(|ask| self.answer(ask))
+            .flatten()
+            .map(|line| (line.new_line, line))
+            .collect()
+    }
+
+    fn comment(
+        &self,
+        path: &str,
+        comment: &ReviewComment,
+        at: ReviewCommentAt,
+        with_snippet: bool,
+    ) -> ReviewRow {
+        let snippet = if with_snippet {
+            let texts: Vec<(LineKind, &str)> = comment
+                .snippet
+                .iter()
+                .map(|line| (line_kind(line.kind()), line.text.as_str()))
+                .collect();
+            comment
+                .snippet
+                .iter()
+                .zip(changed_words(&texts))
+                .map(|(line, spans)| code_line(path, line, &spans))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        row(
+            format!("c/{}", hex(&comment.id)),
+            ReviewRowOf::Comment(ReviewCommentRow {
+                id: wire::ByteKey(comment.id.clone()),
+                path: path.to_owned(),
+                text: comment.text.clone(),
+                state: match comment.round {
+                    Some(round) => ReviewCommentState::Sent { round },
+                    None => ReviewCommentState::Draft,
+                },
+                at,
+                changed_near: comment
+                    .placement
+                    .as_ref()
+                    .is_some_and(|placement| placement.changed_near),
+                scope: comment.scope.iter().map(|def| def.label.clone()).collect(),
+                snippet,
+                folded: at == ReviewCommentAt::Outdated
+                    && !self.opened.contains(comment.id.as_slice()),
+            }),
+        )
+    }
+}
+
+/// The lines to ask for when `start` to `end` of a file are to be shown, with
+/// those in `asked` on their way: wider when what would stay hidden beside
+/// them is too little to be worth a break.
+pub fn lines_to_show(
+    diff: &ReviewFileDiff,
+    asked: &[ReviewContextAsk],
+    start: u32,
+    end: u32,
+) -> (u32, u32) {
+    let mut shown: Vec<(u32, u32)> = diff
+        .hunks
+        .iter()
+        .filter_map(|hunk| {
+            let lines = || hunk.lines.iter().map(|line| line.new_line);
+            Some((first_number(lines())?, lines().max()?))
+        })
+        .chain(
+            asked
+                .iter()
+                .filter(|ask| ask.path == diff.path)
+                .map(|ask| (ask.start, ask.end)),
+        )
+        .collect();
+    shown.sort_unstable();
+    let hidden = |line: u32| !shown.iter().any(|(from, to)| (*from..=*to).contains(&line));
+    // The last line shown before `start`, and the first after `end`.
+    let before = shown.iter().map(|(_, to)| *to).filter(|to| *to < start);
+    let after = shown
+        .iter()
+        .map(|(from, _)| *from)
+        .filter(|from| *from > end);
+    let before = before.max().unwrap_or(0);
+    let after = after.min().unwrap_or(diff.lines + 1);
+    (
+        match start - before - 1 {
+            1..NEAR if hidden(start - 1) => before + 1,
+            _ => start,
+        },
+        match after.saturating_sub(end + 1) {
+            1..NEAR if hidden(end + 1) => after - 1,
+            _ => end.min(diff.lines),
+        },
+    )
+}
+
+/// What opening all of a definition is called; none for one that only holds
+/// others, as a module or an impl does.
+fn whole_of(kind: ReviewDefinitionKind) -> Option<ReviewWholeOf> {
+    use ReviewDefinitionKind as Kind;
+    match kind {
+        Kind::Function | Kind::Method | Kind::Constructor | Kind::Macro => {
+            Some(ReviewWholeOf::Function)
+        }
+        Kind::Class
+        | Kind::Struct
+        | Kind::Enum
+        | Kind::Union
+        | Kind::Interface
+        | Kind::TypeAlias => Some(ReviewWholeOf::Type),
+        Kind::Constant | Kind::Static => Some(ReviewWholeOf::Value),
+        Kind::Module | Kind::Impl | Kind::Unspecified => None,
+    }
+}
+
+/// What a file's change touches, for the list of the change: the innermost
+/// definitions, each with the row its change starts at.
+fn outline(path: &str, diff: &ReviewFileDiff) -> Vec<ReviewOutlineEntry> {
+    let definition = |at: usize| diff.outline.get(at)?.definition.as_ref();
+    let around: HashSet<u32> = (0..diff.outline.len())
+        .filter_map(|at| definition(at)?.parent)
+        .collect();
+    (0..diff.outline.len())
+        .filter(|at| !around.contains(&(*at as u32)))
+        .filter_map(|at| {
+            let def = definition(at)?;
+            let mut scope = vec![def.label.clone()];
+            let mut parent = def.parent;
+            while let Some(around) = parent.and_then(|at| definition(at as usize))
+                && scope.len() <= diff.outline.len()
+            {
+                scope.insert(0, around.label.clone());
+                parent = around.parent;
+            }
+            let (word, name) = def.label.rsplit_once(' ').unwrap_or(("", &def.label));
+            let touched = &diff.outline[at];
+            Some(ReviewOutlineEntry {
+                word: word.to_owned(),
+                name: name.to_owned(),
+                scope,
+                added: touched.added,
+                removed: touched.removed,
+                gone: def.side() == ReviewSide::Compared,
+                target: first_change(path, diff, def),
+            })
+        })
+        .collect()
+}
+
+/// The key of the first line `diff` changed in `def`.
+fn first_change(path: &str, diff: &ReviewFileDiff, def: &ReviewDefinition) -> String {
+    let (start, end) = (def.start_line, def.end_line);
+    for hunk in &diff.hunks {
+        // Where a removed line stood is before the snapshot's next line.
+        let mut next = hunk.new_start;
+        for line in &hunk.lines {
+            let inside = match (line.kind(), def.side()) {
+                (ReviewLineKind::Removed, ReviewSide::Compared) => {
+                    (start..=end).contains(&line.old_line)
+                }
+                (ReviewLineKind::Removed, _) => start < next && next <= end,
+                (ReviewLineKind::Added, ReviewSide::Compared) => false,
+                (ReviewLineKind::Added, _) => (start..=end).contains(&line.new_line),
+                _ => false,
+            };
+            if inside {
+                return key(path, line.old_line, line.new_line);
+            }
+            if line.new_line > 0 {
+                next = line.new_line + 1;
+            }
+        }
+    }
+    format!("f/{path}")
+}
+
+fn first_number(numbers: impl Iterator<Item = u32>) -> Option<u32> {
+    numbers.filter(|number| *number > 0).min()
+}
+
+/// Where a comment's placement puts it: on lines of the snapshot, on
+/// removed lines of the commit named beside them, on its file, or outdated.
+/// One with no placement sits on the lines it was written on, or on its
+/// file when it was written on the whole file.
+fn placed(comment: &ReviewComment) -> (ReviewCommentAt, Option<&str>) {
+    let lines = |range: wire::ReviewLineRange| ReviewCommentAt::Lines {
+        start: range.start,
+        end: range.end.max(range.start),
+    };
+    match comment
+        .placement
+        .as_ref()
+        .and_then(|placement| placement.at.as_ref())
+    {
+        Some(review_placement::At::Outdated(_)) => (ReviewCommentAt::Outdated, None),
+        Some(review_placement::At::File(_)) => (ReviewCommentAt::File, None),
+        Some(review_placement::At::Lines(range)) if range.start > 0 => (lines(*range), None),
+        Some(review_placement::At::Compared(compared)) => match compared.lines {
+            Some(range) if range.start > 0 => (lines(range), Some(compared.commit.as_str())),
+            _ => (ReviewCommentAt::File, None),
+        },
+        _ => match comment.anchor.as_ref().and_then(|anchor| anchor.lines) {
+            Some(range) if range.start > 0 => (lines(range), None),
+            _ => (ReviewCommentAt::File, None),
+        },
+    }
+}
+
+fn code_line(path: &str, line: &ReviewLine, spans: &[Range<usize>]) -> ReviewCodeLine {
+    let kind = line_kind(line.kind());
+    ReviewCodeLine {
+        path: path.to_owned(),
+        kind,
+        old_line: (kind != LineKind::Added && line.old_line > 0).then_some(line.old_line),
+        new_line: (kind != LineKind::Removed && line.new_line > 0).then_some(line.new_line),
+        text: line.text.clone(),
+        runs: runs(&line.text, &line.runs, spans),
+        commented: false,
+        extra: false,
+        scope: None,
+    }
+}
+
+/// The text cut at every run's end and every changed span's edge, each
+/// piece with its run's kind and whether a span covers it; neighbouring
+/// pieces alike are joined. A run's length past the text, or ending inside
+/// a character, is cut at the next character's start; text past the runs
+/// is plain.
+fn runs(text: &str, given: &[wire::ReviewRun], spans: &[Range<usize>]) -> Vec<ReviewRun> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let boundary = |at: usize| {
+        let mut at = at.min(text.len());
+        while !text.is_char_boundary(at) {
+            at += 1;
+        }
+        at
+    };
+    // Fast path: no changed-word spans (context lines, pure added/deleted
+    // blocks — >90% of lines). Walks `given` once with zero intermediate Vecs.
+    if spans.is_empty() {
+        let mut out: Vec<ReviewRun> = Vec::with_capacity(given.len().max(1));
+        let mut at = 0usize;
+        for run in given {
+            let end = boundary(at + run.len as usize);
+            if end > at {
+                let kind = token_kind(run.kind());
+                let len = (end - at) as u32;
+                match out.last_mut() {
+                    Some(last) if last.kind == kind => last.len += len,
+                    _ => out.push(ReviewRun {
+                        len,
+                        kind,
+                        changed: false,
+                    }),
+                }
+                at = end;
+            }
+        }
+        if at < text.len() {
+            let len = (text.len() - at) as u32;
+            match out.last_mut() {
+                Some(last) if last.kind == TokenKind::Plain => last.len += len,
+                _ => out.push(ReviewRun {
+                    len,
+                    kind: TokenKind::Plain,
+                    changed: false,
+                }),
+            }
+        }
+        return out;
+    }
+
+    let mut kinds: Vec<(usize, TokenKind)> = Vec::with_capacity(given.len() + 1);
+    let mut at = 0;
+    for run in given {
+        let end = boundary(at + run.len as usize);
+        if end > at {
+            kinds.push((end, token_kind(run.kind())));
+            at = end;
+        }
+    }
+    if at < text.len() {
+        kinds.push((text.len(), TokenKind::Plain));
+    }
+    let mut cuts: Vec<usize> = Vec::with_capacity(kinds.len() + spans.len() * 2);
+    cuts.extend(kinds.iter().map(|(end, _)| *end));
+    for span in spans {
+        cuts.push(boundary(span.start));
+        cuts.push(boundary(span.end));
+    }
+    cuts.sort_unstable();
+    cuts.dedup();
+    let mut out: Vec<ReviewRun> = Vec::with_capacity(cuts.len());
+    let mut start = 0;
+    for cut in cuts {
+        if cut <= start {
+            continue;
+        }
+        let kind = kinds
+            .iter()
+            .find(|(end, _)| *end > start)
+            .map_or(TokenKind::Plain, |(_, kind)| *kind);
+        let changed = spans
+            .iter()
+            .any(|span| span.start <= start && start < span.end);
+        let len = (cut - start) as u32;
+        match out.last_mut() {
+            Some(last) if last.kind == kind && last.changed == changed => {
+                last.len += len;
+            }
+            _ => out.push(ReviewRun { len, kind, changed }),
+        }
+        start = cut;
+    }
+    out
+}
+
+pub(crate) fn row(key: String, of: ReviewRowOf) -> ReviewRow {
+    ReviewRow { key, of }
+}
+
+fn line_key(line: &ReviewCodeLine) -> String {
+    let number = |line: Option<u32>| line.unwrap_or_default();
+    key(&line.path, number(line.old_line), number(line.new_line))
+}
+
+/// The key of a line's row, from its number on each side, zero on the one it
+/// is not on.
+pub(crate) fn key(path: &str, old: u32, new: u32) -> String {
+    format!("l/{path}/{old}/{new}")
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn line_kind(kind: ReviewLineKind) -> LineKind {
+    match kind {
+        ReviewLineKind::Added => LineKind::Added,
+        ReviewLineKind::Removed => LineKind::Removed,
+        ReviewLineKind::Context | ReviewLineKind::Unspecified => LineKind::Context,
+    }
+}
+
+fn token_kind(kind: ReviewTokenKind) -> TokenKind {
+    match kind {
+        ReviewTokenKind::Plain | ReviewTokenKind::Unspecified => TokenKind::Plain,
+        ReviewTokenKind::Keyword => TokenKind::Keyword,
+        ReviewTokenKind::String => TokenKind::String,
+        ReviewTokenKind::Number => TokenKind::Number,
+        ReviewTokenKind::Type => TokenKind::Type,
+        ReviewTokenKind::Function => TokenKind::Function,
+        ReviewTokenKind::Comment => TokenKind::Comment,
+        ReviewTokenKind::Inserted => TokenKind::Inserted,
+        ReviewTokenKind::Deleted => TokenKind::Deleted,
+    }
+}

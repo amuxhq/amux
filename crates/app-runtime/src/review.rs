@@ -13,15 +13,12 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::task::JoinHandle;
-use ui_runtime::review::{Comparison, Followed, Review, ReviewError, RowMark, Unavailable};
+use ui_runtime::review::{Comparison, Followed, Review, ReviewError, RowMark};
 use ui_view::{
     ReviewAnchor, ReviewComposed, ReviewContextAsk, ReviewNotice, ReviewPage, ReviewPageComposer,
     ReviewPageState, ReviewView,
 };
-use wire::ErrorCode;
-use wire::experimental::{
-    ReviewEdit, ReviewLineRange, ReviewPutComment, ReviewSummary, review_edit,
-};
+use wire::{ErrorCode, ReviewEdit, ReviewLineRange, ReviewPutComment, ReviewSummary, review_edit};
 
 use crate::coalesce::WakeFn;
 use crate::values::{ReviewChange, ReviewChoice, ReviewOutcome};
@@ -296,33 +293,65 @@ impl ReviewSession {
         self.fetch_notify.notify_one();
     }
 
-    /// Loads the lines `ask` names, from one of the page's gaps; the gap
-    /// says it is loading until they arrive.
-    pub async fn context(&self, ask: ReviewContextAsk) -> ReviewOutcome {
+    /// Shows the lines of `path` from `start` to `end`, as one of its breaks
+    /// offers; the break says it is loading until they arrive.
+    pub async fn lines(&self, path: &str, start: u32, end: u32) -> ReviewOutcome {
         let Some(comparison) = self.meta().0.as_ref().map(Comparison::of_page) else {
             return ReviewOutcome::Failed("the review has not been opened".into());
         };
-        {
+        let Some(diff) = self.review.file_held(&comparison, path) else {
+            return ReviewOutcome::Failed(format!("{path} has not been read"));
+        };
+        let ask = {
             let mut held = self.held();
-            if !held.choices.asked.contains(&ask) {
-                held.choices.asked.push(ask.clone());
+            let asked = &mut held.choices.asked;
+            // What was asked of an older snapshot is of no more use.
+            asked.retain(|ask| ask.commit == comparison.snapshot);
+            let (start, end) = ui_view::lines_to_show(&diff, asked, start, end);
+            let ask = ReviewContextAsk {
+                path: path.to_owned(),
+                commit: comparison.snapshot.clone(),
+                start,
+                end,
+            };
+            if !asked.contains(&ask) {
+                asked.push(ask.clone());
             }
-        }
+            ask
+        };
         self.mark();
         let lines = ReviewLineRange {
             start: ask.start,
             end: ask.end,
         };
-        let answer = self
-            .review
-            .context(&comparison, &ask.commit, &ask.path, lines)
-            .await
-            .map(drop);
-        self.answered(Call::Other, answer)
+        let answer = self.review.context(&comparison, path, lines).await;
+        if answer.is_err() {
+            self.held().choices.asked.retain(|asked| *asked != ask);
+        }
+        self.answered(Call::Other, answer.map(drop))
     }
 
-    /// Makes `changes` at the agent's host, all of them or none.
+    /// Makes `changes` at the agent's host, all of them or none; a read mark
+    /// goes on its own.
     pub async fn edit(&self, changes: Vec<ReviewChange>) -> ReviewOutcome {
+        let (marks, changes): (Vec<_>, Vec<_>) = changes
+            .into_iter()
+            .partition(|change| matches!(change, ReviewChange::Read { .. }));
+        for mark in marks {
+            let ReviewChange::Read { path, read } = mark else {
+                continue;
+            };
+            // The file folds or opens with its mark, whatever it did before.
+            self.held().choices.folds.remove(&path);
+            let answer = self.review.mark(&path, read).await;
+            let outcome = self.answered(Call::Other, answer);
+            if outcome != ReviewOutcome::Done {
+                return outcome;
+            }
+        }
+        if changes.is_empty() {
+            return ReviewOutcome::Done;
+        }
         let edits = match edits(&self.review, changes) {
             Ok(edits) => edits,
             Err(failed) => return failed,
@@ -337,7 +366,12 @@ impl ReviewSession {
             let mut held = self.held();
             match choice {
                 ReviewChoice::View(view) => held.choices.view = Some(view),
-                ReviewChoice::ToggleFile(path) => held.choices.toggle_file(&path),
+                ReviewChoice::Fold { path, folded } => {
+                    held.choices.folds.insert(path, folded);
+                }
+                ReviewChoice::OnlyChanges(path) => {
+                    held.choices.asked.retain(|ask| ask.path != path);
+                }
                 ReviewChoice::ToggleComment(id) => held.choices.toggle_comment(&id),
             }
         }
@@ -351,8 +385,8 @@ impl ReviewSession {
         f: impl FnOnce(
             &mut ReviewPageComposer,
             Option<&ReviewSummary>,
-            &dyn Fn(ReviewView) -> Vec<Arc<wire::experimental::ReviewFileDiff>>,
-            &[(ReviewContextAsk, Vec<wire::experimental::ReviewLine>)],
+            &dyn Fn(ReviewView) -> Vec<Arc<wire::ReviewFileDiff>>,
+            &[(ReviewContextAsk, Vec<wire::ReviewLine>)],
             &ReviewPageState,
         ) -> R,
     ) -> R {
@@ -363,11 +397,9 @@ impl ReviewSession {
             state.notices = held.notices.clone();
             state
         };
-        state.notices.extend(match self.review.unavailable() {
-            Some(Unavailable::NotOffered) => Some(ReviewNotice::NotOffered),
-            Some(Unavailable::NotARepository) => Some(ReviewNotice::NotARepository),
-            None => None,
-        });
+        if self.review.not_a_repository() {
+            state.notices.push(ReviewNotice::NotARepository);
+        }
         let files = |view| {
             summary
                 .as_deref()
@@ -422,6 +454,16 @@ impl ReviewSession {
         self.with_inputs(|composer, summary, files, context, state| {
             composer.read(summary, files, context, state)
         })
+    }
+
+    /// What searching the page handed over last for `words` finds.
+    pub fn find(&self, words: &str) -> ui_view::ReviewFound {
+        let comparison = (self.held().composer.header()).map(Comparison::of_page);
+        let files = comparison.map(|comparison| self.review.fetched(&comparison));
+        let files = files.unwrap_or_default();
+        let held = self.held();
+        held.composer
+            .find(words, files.values().map(|file| &**file))
     }
 
     /// The lines a selection of the handed page's rows, from one index to
@@ -703,6 +745,9 @@ fn edits(review: &Review, changes: Vec<ReviewChange>) -> Result<Vec<ReviewEdit>,
                     })
                 }
                 ReviewChange::Delete(id) => review_edit::Of::Delete(id.0),
+                ReviewChange::Read { .. } => {
+                    return Err(ReviewOutcome::Failed("no review page is open".into()));
+                }
                 ReviewChange::DiscardDrafts => review_edit::Of::DiscardDrafts(wire::Empty {}),
                 ReviewChange::StartOver => review_edit::Of::StartOver(wire::Empty {}),
             };
@@ -756,17 +801,17 @@ pub(crate) async fn round_page(
 fn outcome(answer: &Result<(), ReviewError>) -> ReviewOutcome {
     match answer {
         Ok(()) => ReviewOutcome::Done,
-        Err(ReviewError::Unavailable(_)) => ReviewOutcome::Unavailable,
+        Err(ReviewError::NotARepository) => ReviewOutcome::Unavailable,
         Err(ReviewError::Rpc(error)) if error.not_sent().is_some() => ReviewOutcome::Unreachable,
         Err(ReviewError::Rpc(error)) if error.uncertain() => ReviewOutcome::NotConfirmed,
         Err(error) => ReviewOutcome::Failed(error.to_string()),
     }
 }
 
-fn wire_view(view: ReviewView) -> wire::experimental::ReviewView {
+fn wire_view(view: ReviewView) -> wire::ReviewView {
     match view {
-        ReviewView::All => wire::experimental::ReviewView::All,
-        ReviewView::SinceLast => wire::experimental::ReviewView::SinceLast,
+        ReviewView::All => wire::ReviewView::All,
+        ReviewView::SinceLast => wire::ReviewView::SinceLast,
     }
 }
 
@@ -792,12 +837,11 @@ mod tests {
     use tonic::{Request, Response, Status};
     use ui_runtime::review::ReviewCache;
     use ui_view::{ReviewBanner, ReviewRowOf};
-    use wire::experimental::reviews1_server::Reviews1;
-    use wire::experimental::{
-        REVIEW_ROW, ReviewEditRequest, ReviewFileDiff, ReviewGetFilesRequest,
-        ReviewGetFilesResponse, ReviewHunk, ReviewLine, ReviewLineKind, ReviewOpenRequest,
-        ReviewPlacement, ReviewRound, ReviewRowEntry, ReviewerComment, SENT_REVIEW,
-        review_placement,
+    use wire::review_service_server::ReviewService;
+    use wire::{
+        AgentReview, EditReviewRequest, GetReviewFilesRequest, GetReviewFilesResponse,
+        OpenReviewRequest, ReviewComment, ReviewFileDiff, ReviewHunk, ReviewLine, ReviewLineKind,
+        ReviewPlacement, ReviewRound, review_placement,
     };
 
     use super::*;
@@ -817,8 +861,8 @@ mod tests {
         opens: usize,
         /// Of `opens`, those that read without changing the review.
         reads: usize,
-        gets: Vec<ReviewGetFilesRequest>,
-        edits: Vec<ReviewEditRequest>,
+        gets: Vec<GetReviewFilesRequest>,
+        edits: Vec<EditReviewRequest>,
     }
 
     #[derive(Clone, Default)]
@@ -838,25 +882,34 @@ mod tests {
     }
 
     #[tonic::async_trait]
-    impl Reviews1 for Fake {
-        async fn open(
+    impl ReviewService for Fake {
+        async fn get_changes(
             &self,
-            request: Request<ReviewOpenRequest>,
-        ) -> Result<Response<ReviewSummary>, Status> {
+            _: Request<wire::GetChangesRequest>,
+        ) -> Result<Response<wire::GetChangesResponse>, Status> {
+            unimplemented!("get_changes")
+        }
+
+        async fn open_review(
+            &self,
+            request: Request<OpenReviewRequest>,
+        ) -> Result<Response<wire::OpenReviewResponse>, Status> {
             self.failing()?;
             let mut host = self.host();
             host.opens += 1;
             host.reads += usize::from(request.into_inner().read_only);
-            Ok(Response::new(host.summary.clone()))
+            Ok(Response::new(wire::OpenReviewResponse {
+                review: Some(host.summary.clone()),
+            }))
         }
 
-        type GetFilesStream =
-            futures_util::stream::Once<std::future::Ready<Result<ReviewGetFilesResponse, Status>>>;
+        type GetReviewFilesStream =
+            futures_util::stream::Once<std::future::Ready<Result<GetReviewFilesResponse, Status>>>;
 
-        async fn get_files(
+        async fn get_review_files(
             &self,
-            request: Request<ReviewGetFilesRequest>,
-        ) -> Result<Response<Self::GetFilesStream>, Status> {
+            request: Request<GetReviewFilesRequest>,
+        ) -> Result<Response<Self::GetReviewFilesStream>, Status> {
             self.failing()?;
             let request = request.into_inner();
             let mut host = self.host();
@@ -873,7 +926,7 @@ mod tests {
                             kind: ReviewLineKind::Context as i32,
                             old_line: line,
                             new_line: line,
-                            text: format!("read from {:?} at {line}", asked.context_side()),
+                            text: format!("read at {line}"),
                             ..ReviewLine::default()
                         })
                         .collect();
@@ -887,14 +940,14 @@ mod tests {
             };
             host.gets.push(request);
             Ok(Response::new(futures_util::stream::once(
-                std::future::ready(Ok(ReviewGetFilesResponse { files, changed })),
+                std::future::ready(Ok(GetReviewFilesResponse { files, changed })),
             )))
         }
 
-        async fn edit(
+        async fn edit_review(
             &self,
-            request: Request<ReviewEditRequest>,
-        ) -> Result<Response<ReviewSummary>, Status> {
+            request: Request<EditReviewRequest>,
+        ) -> Result<Response<wire::EditReviewResponse>, Status> {
             self.failing()?;
             let request = request.into_inner();
             let mut host = self.host();
@@ -902,7 +955,7 @@ mod tests {
                 match edit.of.clone() {
                     Some(review_edit::Of::Put(put)) => {
                         let lines = put.anchor.as_ref().and_then(|anchor| anchor.lines);
-                        let comment = ReviewerComment {
+                        let comment = ReviewComment {
                             id: put.id.clone(),
                             anchor: put.anchor,
                             text: put.text,
@@ -911,7 +964,7 @@ mod tests {
                                 changed_near: false,
                                 path: "src/lib.rs".into(),
                             }),
-                            ..ReviewerComment::default()
+                            ..ReviewComment::default()
                         };
                         let comments = &mut host.summary.comments;
                         match comments.iter_mut().find(|held| held.id == put.id) {
@@ -927,11 +980,20 @@ mod tests {
                             .comments
                             .retain(|comment| comment.round.is_some());
                     }
+                    Some(review_edit::Of::Mark(mark)) => {
+                        let read = &mut host.summary.read_files;
+                        read.retain(|path| *path != mark.path);
+                        if mark.read {
+                            read.push(mark.path);
+                        }
+                    }
                     Some(review_edit::Of::StartOver(_)) | None => {}
                 }
             }
             host.edits.push(request);
-            Ok(Response::new(host.summary.clone()))
+            Ok(Response::new(wire::EditReviewResponse {
+                review: Some(host.summary.clone()),
+            }))
         }
     }
 
@@ -971,7 +1033,6 @@ mod tests {
                 ReviewFileDiff {
                     path: "src/lib.rs".into(),
                     hunks: vec![ReviewHunk {
-                        old_commit: BASE.into(),
                         old_start: 40,
                         new_start: 40,
                         lines: vec![
@@ -980,8 +1041,8 @@ mod tests {
                             line(ReviewLineKind::Added, 0, 41, "    let a = 2;"),
                             line(ReviewLineKind::Context, 42, 42, "}"),
                         ],
-                        ..ReviewHunk::default()
                     }],
+                    lines: 90,
                     ..ReviewFileDiff::default()
                 },
             );
@@ -1001,13 +1062,13 @@ mod tests {
     impl Opened {
         /// Puts the review's entry on the agent's row, as its host would.
         fn entry(&self, drafts: u32, counter: u64, moved: bool) {
-            let entry = ReviewRowEntry {
+            let entry = AgentReview {
                 drafts,
                 counter,
                 moved,
                 review_id: b"review-1".to_vec(),
             };
-            REVIEW_ROW.put(&mut self.row.lock().unwrap().experimental, &entry);
+            self.row.lock().unwrap().review = Some(entry.clone());
             self.rows.send_replace(());
         }
     }
@@ -1015,7 +1076,7 @@ mod tests {
     /// A page on the review `fake` answers, not yet opened.
     fn page(fake: &Fake) -> Opened {
         let routes = tonic::service::Routes::default()
-            .add_service(wire::experimental::reviews1_server(fake.clone()));
+            .add_service(wire::review_service_server(fake.clone()));
         let client = client::Client::in_memory(routes, client::Surface::Ios);
         let agent = client.agent(&wire::AgentRef {
             host_id: vec![7; 16],
@@ -1250,7 +1311,7 @@ mod tests {
         page.open(None, false).await;
         assert_eq!(fake.host().opens, 1);
 
-        fake.host().summary.comments.push(ReviewerComment {
+        fake.host().summary.comments.push(ReviewComment {
             id: b"c1".to_vec(),
             anchor: Some(
                 ReviewAnchor {
@@ -1262,7 +1323,7 @@ mod tests {
                 .to_wire(),
             ),
             text: "from another client".into(),
-            ..ReviewerComment::default()
+            ..ReviewComment::default()
         });
         opened.entry(1, 2, false);
         until(page, "the other client's draft", |page| {
@@ -1282,9 +1343,9 @@ mod tests {
         assert_eq!(fake.host().opens, 2, "a moved tree alone asks nothing");
     }
 
-    /// What a failed call teaches the page: a host that does not offer
-    /// reviews, one that cannot be reached until it can, and a snapshot
-    /// that could not be taken.
+    /// What a failed call teaches the page: a folder that is in no
+    /// repository, a host that cannot be reached until it can, and a
+    /// snapshot that could not be taken.
     #[tokio::test]
     async fn the_page_says_what_failed_calls_taught_it() {
         let fake = reviewed();
@@ -1324,56 +1385,86 @@ mod tests {
         assert_eq!(page.edit(discard).await, ReviewOutcome::Done);
         assert!(page.page().banners.is_empty());
 
-        // A host that does not serve reviews says so until one answers.
+        // A folder in no repository says so until it is in one.
         fake.host().failing = Some(RpcError::Refused(wire::Error::new(
-            wire::ErrorCode::Unimplemented,
-            "no such service",
+            wire::ErrorCode::FailedPrecondition,
+            "not a git repository",
         )));
         assert_eq!(page.open(None, false).await, ReviewOutcome::Unavailable);
-        assert_eq!(page.page().banners, vec![ReviewBanner::NotOffered]);
+        assert_eq!(page.page().banners, vec![ReviewBanner::NotARepository]);
 
         fake.host().failing = None;
         assert_eq!(page.open(None, false).await, ReviewOutcome::Done);
         assert!(page.page().banners.is_empty());
     }
 
-    /// More context from a gap is read from the side of the comparison the
-    /// ask's commit is, and drawn once it arrives.
+    /// Lines a break offers are read from the snapshot shown, drawn where
+    /// the break was once they arrive, and put away again on request.
     #[tokio::test]
-    async fn more_context_is_read_from_the_commit_its_ask_names() {
+    async fn the_lines_a_break_offers_are_read_and_drawn_and_put_away() {
         let fake = reviewed();
         let opened = page(&fake);
         let page = &opened.page;
         page.open(None, false).await;
         page.files(Vec::new()).await;
         let drawn = page.read();
-        let ask = drawn
+        let up = drawn
             .rows
             .iter()
             .find_map(|row| match &row.of {
-                ReviewRowOf::Gap(gap) => gap.up.clone(),
+                ReviewRowOf::Break(offered) => offered.up.clone(),
                 _ => None,
             })
-            .expect("a gap above the hunk loads lines upward");
-        assert_eq!(page.context(ask.clone()).await, ReviewOutcome::Done);
+            .expect("the break above the change reads on upward");
+        assert_eq!((up.start, up.end), (20, 39));
+        let lines = page.lines("src/lib.rs", up.start, up.end).await;
+        assert_eq!(lines, ReviewOutcome::Done);
         let asked = fake.host().gets.last().cloned().unwrap();
-        let side = match ask.commit.as_str() {
-            SNAPSHOT => wire::experimental::ReviewSide::Snapshot,
-            _ => wire::experimental::ReviewSide::Compared,
-        };
+        assert_eq!(asked.snapshot, SNAPSHOT);
         assert_eq!(
-            asked.files[0].context_side(),
-            side,
-            "the side its commit is"
+            asked.files[0].context,
+            [ReviewLineRange { start: 20, end: 39 }]
         );
+        let shown = |page: &ReviewPage| {
+            let lines = page.rows.iter();
+            lines
+                .filter(|row| {
+                    matches!(
+                        &row.of,
+                        ReviewRowOf::Line(line) if line.text.starts_with("read at")
+                    )
+                })
+                .count()
+        };
         let read = page.page();
-        assert!(
-            read.rows.iter().any(|row| matches!(
-                &row.of,
-                ReviewRowOf::Line(line) if line.extra && line.text.starts_with("read from")
-            )),
-            "{read:#?}"
-        );
+        assert_eq!(shown(&read), 20, "{read:#?}");
+        page.choose(ReviewChoice::OnlyChanges("src/lib.rs".into()));
+        assert_eq!(shown(&page.page()), 0);
+    }
+
+    /// A read mark goes to the host, folds its file and counts in the
+    /// header; taking it back opens the file again.
+    #[tokio::test]
+    async fn a_file_marked_read_folds_until_the_mark_is_taken_back() {
+        let fake = reviewed();
+        let opened = page(&fake);
+        let page = &opened.page;
+        page.open(None, false).await;
+        page.files(Vec::new()).await;
+        let head = |page: &ReviewPage| match &page.rows[0].of {
+            ReviewRowOf::File(head) => (head.read, head.folded),
+            other => panic!("a file first: {other:?}"),
+        };
+        assert_eq!(head(&page.page()), (false, false));
+        for read in [true, false] {
+            let mark = ReviewChange::Read {
+                path: "src/lib.rs".into(),
+                read,
+            };
+            assert_eq!(page.edit(vec![mark]).await, ReviewOutcome::Done);
+            assert_eq!(head(&page.page()), (read, read));
+            assert_eq!(fake.host().summary.read_files.len(), usize::from(read));
+        }
     }
 
     /// The person's choices fold a file and switch the view.
@@ -1397,7 +1488,10 @@ mod tests {
         let all =
             apply_composed(&mut shown, page.hand_over(false)).expect("the switch moved the page");
         assert_eq!(view(&all), Some(ReviewView::All));
-        page.choose(ReviewChoice::ToggleFile("src/lib.rs".into()));
+        page.choose(ReviewChoice::Fold {
+            path: "src/lib.rs".into(),
+            folded: true,
+        });
         let composed = page.hand_over(false);
         assert!(
             matches!(composed, ReviewComposed::Patch(_)),
@@ -1408,23 +1502,27 @@ mod tests {
             &folded.rows[0].of,
             ReviewRowOf::File(head) if head.folded
         ));
-        assert!(folded.to_fetch.is_empty(), "a folded file needs no body");
+        assert_eq!(
+            folded.to_fetch,
+            ["src/lib.rs"],
+            "the map of the change still lists what it touches"
+        );
     }
 
     /// A sent review names exactly the drafts its text holds, never a
     /// comment sent before.
     #[test]
     fn a_sent_review_names_exactly_the_drafts() {
-        let comment = |id: &[u8], round: Option<u32>| ReviewerComment {
+        let comment = |id: &[u8], round: Option<u32>| ReviewComment {
             id: id.to_vec(),
             text: format!("comment {}", String::from_utf8_lossy(id)),
             round,
-            anchor: Some(wire::experimental::ReviewAnchor {
+            anchor: Some(wire::ReviewAnchor {
                 commit: SNAPSHOT.into(),
                 path: "src/lib.rs".into(),
                 lines: Some(ReviewLineRange { start: 41, end: 41 }),
             }),
-            ..ReviewerComment::default()
+            ..ReviewComment::default()
         };
         let mut summary = reviewed().host().summary.clone();
         summary.comments = vec![comment(b"sent", Some(1)), comment(b"one", None)];
@@ -1439,7 +1537,7 @@ mod tests {
         );
         summary.comments.push(comment(b"two", None));
         let attachment = sent_review(&summary).expect("drafts to send");
-        let entry = SENT_REVIEW.get(&attachment.experimental).unwrap();
+        let entry = attachment.review.clone().unwrap();
         assert_eq!(
             entry
                 .comments
@@ -1474,9 +1572,9 @@ mod tests {
                 base_commit: BASE.into(),
                 input_id: b"the prompt".to_vec(),
             });
-            host.summary.comments.push(ReviewerComment {
+            host.summary.comments.push(ReviewComment {
                 id: b"sent".to_vec(),
-                anchor: Some(wire::experimental::ReviewAnchor {
+                anchor: Some(wire::ReviewAnchor {
                     commit: SNAPSHOT.into(),
                     path: "src/lib.rs".into(),
                     lines: Some(ReviewLineRange { start: 41, end: 41 }),
@@ -1491,7 +1589,7 @@ mod tests {
                 }),
                 revision: 1,
                 sent_revision: Some(1),
-                ..ReviewerComment::default()
+                ..ReviewComment::default()
             });
         }
         let sent = b"the prompt";

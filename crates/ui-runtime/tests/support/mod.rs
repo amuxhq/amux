@@ -22,18 +22,15 @@ use tonic::service::Routes;
 use tonic::{Request, Response, Status};
 use wire::agent_service_server::AgentService;
 use wire::draft_service_server::DraftService;
-use wire::experimental::reviews1_server::Reviews1;
-use wire::experimental::{
-    ReviewEditRequest, ReviewGetFilesRequest, ReviewGetFilesResponse, ReviewOpenRequest,
-    ReviewSummary,
-};
 use wire::inventory_service_server::InventoryService;
 use wire::profile_admin_service_server::ProfileAdminService;
+use wire::review_service_server::ReviewService;
 use wire::session_service_server::SessionService;
 use wire::{
-    Agent, Attachment, BlobRef, DumpRequest, DumpResponse, InventoryEvent, Item, Kind, Lifecycle,
-    ListItemsResponse, Phase, QueuedInput, SendInputResponse, SessionEvent, Snapshot, attachment,
-    inventory_event, send_input_response, session_event,
+    Agent, Attachment, BlobRef, DumpRequest, DumpResponse, EditReviewRequest,
+    GetReviewFilesRequest, GetReviewFilesResponse, InventoryEvent, Item, Kind, Lifecycle,
+    ListItemsResponse, OpenReviewRequest, Phase, QueuedInput, ReviewSummary, SendInputResponse,
+    SessionEvent, Snapshot, attachment, inventory_event, send_input_response, session_event,
 };
 
 /// How long a test waits for the driver's next call before failing.
@@ -61,9 +58,9 @@ pub enum Call {
     GetBlob(wire::GetBlobRequest, Reply<wire::GetBlobResponse>),
     Close(wire::SetFilingRequest, Reply<Agent>),
     Dump(DumpRequest, Reply<DumpResponse>),
-    ReviewOpen(ReviewOpenRequest, Reply<ReviewSummary>),
-    ReviewFiles(ReviewGetFilesRequest, Reply<ReviewGetFilesResponse>),
-    ReviewEdit(ReviewEditRequest, Reply<ReviewSummary>),
+    ReviewOpen(OpenReviewRequest, Reply<ReviewSummary>),
+    ReviewFiles(GetReviewFilesRequest, Reply<GetReviewFilesResponse>),
+    ReviewEdit(EditReviewRequest, Reply<ReviewSummary>),
     Create(wire::CreateAgentRequest, Reply<Agent>),
     PutBlob(wire::PutBlobRequest, Reply<BlobRef>),
     UpdateDraft(wire::UpdateDraftRequest, Reply<wire::Draft>),
@@ -142,7 +139,7 @@ pub fn runtime() -> (client::Client, Calls) {
         .add_service(wire::session_service_server(fake.clone()))
         .add_service(wire::draft_service_server(fake.clone()))
         .add_service(wire::agent_service_server(fake.clone()))
-        .add_service(wire::experimental::reviews1_server(fake.clone()))
+        .add_service(wire::review_service_server(fake.clone()))
         .add_service(wire::profile_admin_service_server::ProfileAdminServiceServer::new(fake));
     let addressed = Addressed::default();
     let served = Recorded {
@@ -390,23 +387,31 @@ impl AgentService for FakeRuntime {
 }
 
 #[tonic::async_trait]
-impl Reviews1 for FakeRuntime {
-    async fn open(
+impl ReviewService for FakeRuntime {
+    async fn get_changes(
         &self,
-        request: Request<ReviewOpenRequest>,
-    ) -> Result<Response<ReviewSummary>, Status> {
-        let request = request.into_inner();
-        Ok(Response::new(
-            self.call(|reply| Call::ReviewOpen(request, reply)).await?,
-        ))
+        _: Request<wire::GetChangesRequest>,
+    ) -> Result<Response<wire::GetChangesResponse>, Status> {
+        unimplemented!("get_changes")
     }
 
-    type GetFilesStream = Streamed<ReviewGetFilesResponse>;
-
-    async fn get_files(
+    async fn open_review(
         &self,
-        request: Request<ReviewGetFilesRequest>,
-    ) -> Result<Response<Self::GetFilesStream>, Status> {
+        request: Request<OpenReviewRequest>,
+    ) -> Result<Response<wire::OpenReviewResponse>, Status> {
+        let request = request.into_inner();
+        let review = self.call(|reply| Call::ReviewOpen(request, reply)).await?;
+        Ok(Response::new(wire::OpenReviewResponse {
+            review: Some(review),
+        }))
+    }
+
+    type GetReviewFilesStream = Streamed<GetReviewFilesResponse>;
+
+    async fn get_review_files(
+        &self,
+        request: Request<GetReviewFilesRequest>,
+    ) -> Result<Response<Self::GetReviewFilesStream>, Status> {
         let request = request.into_inner();
         let response = self.call(|reply| Call::ReviewFiles(request, reply)).await?;
         Ok(Response::new(Box::pin(futures_util::stream::once(
@@ -414,14 +419,15 @@ impl Reviews1 for FakeRuntime {
         ))))
     }
 
-    async fn edit(
+    async fn edit_review(
         &self,
-        request: Request<ReviewEditRequest>,
-    ) -> Result<Response<ReviewSummary>, Status> {
+        request: Request<EditReviewRequest>,
+    ) -> Result<Response<wire::EditReviewResponse>, Status> {
         let request = request.into_inner();
-        Ok(Response::new(
-            self.call(|reply| Call::ReviewEdit(request, reply)).await?,
-        ))
+        let review = self.call(|reply| Call::ReviewEdit(request, reply)).await?;
+        Ok(Response::new(wire::EditReviewResponse {
+            review: Some(review),
+        }))
     }
 }
 
@@ -688,21 +694,21 @@ impl Calls {
         }
     }
 
-    pub async fn review_open(&mut self) -> (ReviewOpenRequest, Reply<ReviewSummary>) {
+    pub async fn review_open(&mut self) -> (OpenReviewRequest, Reply<ReviewSummary>) {
         match self.next().await {
             Call::ReviewOpen(request, reply) => (request, reply),
             other => panic!("expected ReviewOpen, got {other:?}"),
         }
     }
 
-    pub async fn review_files(&mut self) -> (ReviewGetFilesRequest, Reply<ReviewGetFilesResponse>) {
+    pub async fn review_files(&mut self) -> (GetReviewFilesRequest, Reply<GetReviewFilesResponse>) {
         match self.next().await {
             Call::ReviewFiles(request, reply) => (request, reply),
             other => panic!("expected ReviewFiles, got {other:?}"),
         }
     }
 
-    pub async fn review_edit(&mut self) -> (ReviewEditRequest, Reply<ReviewSummary>) {
+    pub async fn review_edit(&mut self) -> (EditReviewRequest, Reply<ReviewSummary>) {
         match self.next().await {
             Call::ReviewEdit(request, reply) => (request, reply),
             other => panic!("expected ReviewEdit, got {other:?}"),

@@ -163,15 +163,6 @@ pub mod amux {
         /// `AgentSpec.experimental["suspension/1"]`.
         pub const SUSPENSION: Entry<SuspensionSpec> = Entry::new("suspension/1");
 
-        /// The reviews experiment's entry on an agent's row:
-        /// `Agent.experimental["reviews/1"]`.
-        pub const REVIEW_ROW: Entry<ReviewRowEntry> = Entry::new("reviews/1");
-
-        /// The reviews experiment's entry on a sent review's attachment:
-        /// `Attachment.experimental["reviews/1"]`. The same version keys a
-        /// different message on each map.
-        pub const SENT_REVIEW: Entry<SentReview> = Entry::new("reviews/1");
-
         /// The terminals experiment's entry on a captured command's
         /// attachment: `Attachment.experimental["terminals/1"]`, what a
         /// chat draws the terminal card from.
@@ -214,15 +205,6 @@ pub mod amux {
             map.contains_key(CONTINUATION.version())
         }
 
-        sized_service!(
-            generic reviews1_client,
-            reviews1_server,
-            reviews1_client,
-            Reviews1Client,
-            reviews1_server,
-            Reviews1Server,
-            Reviews1
-        );
         sized_service!(
             generic terminals1_client,
             terminals1_server,
@@ -1016,8 +998,6 @@ mod tests {
                 [
                     ".amux.experimental.AgentWorkspace",
                     ".amux.experimental.SuspensionSpec",
-                    ".amux.experimental.ReviewRowEntry",
-                    ".amux.experimental.SentReview",
                     ".amux.experimental.SuspensionContinuation",
                     ".amux.experimental.WorkspacesDeleteConsent",
                     ".amux.experimental.TunnelHostEntry",
@@ -1114,68 +1094,6 @@ mod tests {
         );
         // The map encodes in key order, so a row encodes the same each time.
         assert_eq!(read.encode_to_vec(), agent.encode_to_vec());
-    }
-
-    /// The reviews experiment keeps one entry on an agent's row and one on
-    /// a sent review's attachment, under the same version, and each comes
-    /// back whole through its message's encoding.
-    #[test]
-    fn the_review_entries_round_trip_through_a_row_and_an_attachment() {
-        assert_eq!(experimental::REVIEW_ROW.version(), "reviews/1");
-        assert_eq!(experimental::SENT_REVIEW.version(), "reviews/1");
-        let entry = experimental::ReviewRowEntry {
-            drafts: 3,
-            counter: 41,
-            moved: true,
-            review_id: b"review".to_vec(),
-        };
-        let mut agent = Agent {
-            agent_id: b"agent".to_vec(),
-            ..Default::default()
-        };
-        experimental::REVIEW_ROW.put(&mut agent.experimental, &entry);
-        let read = Agent::decode(agent.encode_to_vec().as_slice()).unwrap();
-        assert_eq!(
-            experimental::REVIEW_ROW.get(&read.experimental),
-            Some(entry)
-        );
-
-        let sent = experimental::SentReview {
-            review_id: b"review".to_vec(),
-            round: 2,
-            snapshot: "4f2a".into(),
-            base_commit: "9c1e".into(),
-            comments: vec![
-                experimental::ReviewSentComment {
-                    id: b"first".to_vec(),
-                    revision: 1,
-                    anchor: Some(experimental::ReviewAnchor {
-                        commit: "4f2a".into(),
-                        path: "src/store.rs".into(),
-                        lines: Some(experimental::ReviewLineRange { start: 3, end: 4 }),
-                    }),
-                },
-                experimental::ReviewSentComment {
-                    id: b"second".to_vec(),
-                    revision: 3,
-                    anchor: None,
-                },
-            ],
-        };
-        let mut attachment = Attachment {
-            of: Some(attachment::Of::Text(InlineText {
-                name: "review".into(),
-                text: "Two comments.".into(),
-            })),
-            ..Default::default()
-        };
-        experimental::SENT_REVIEW.put(&mut attachment.experimental, &sent);
-        let read = Attachment::decode(attachment.encode_to_vec().as_slice()).unwrap();
-        assert_eq!(read, attachment);
-        assert_eq!(
-            experimental::SENT_REVIEW.get(&read.experimental),
-            Some(sent)
-        );
     }
 
     /// Top-level enum values share one namespace in the package, so each

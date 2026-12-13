@@ -8,6 +8,7 @@ use node::harness::LiveRoute;
 use prost::Message as _;
 use support::*;
 use wire::PinFolderRequest;
+use wire::read_file_response::Part;
 
 use crate::support;
 
@@ -54,8 +55,14 @@ async fn a_file_is_read_off_the_host_the_call_is_addressed_to() {
     };
     let laptop = wire::authority(&host_id(&net, "laptop"));
     let mut to_laptop = wire::file_service_client(socket(&net, "desk", &laptop).await);
-    let answer = to_laptop.read_file(request).await.unwrap().into_inner();
-    assert_eq!(answer.bytes, b"# On the laptop");
+    let mut answer = to_laptop.read_file(request).await.unwrap().into_inner();
+    let mut bytes = Vec::new();
+    while let Some(part) = answer.message().await.unwrap() {
+        if let Some(Part::Bytes(more)) = part.part {
+            bytes.extend(more);
+        }
+    }
+    assert_eq!(bytes, b"# On the laptop");
     net.shutdown().await.unwrap();
 }
 

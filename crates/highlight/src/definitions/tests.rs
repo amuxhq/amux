@@ -567,35 +567,20 @@ fn a_range_sits_in_what_holds_all_of_it() {
 }
 
 #[test]
-fn an_outline_holds_what_the_changes_touch_and_what_holds_that() {
+fn a_definition_says_which_line_its_name_is_on() {
     let definitions = Definitions::of(
-        include_str!("../../testdata/definitions/sample.rs"),
+        "/// What it does.\n#[inline]\npub fn one() {}\nimpl A {\n    fn two() {}\n}\n",
         Some(Language::Rust),
     );
-    let outline = definitions.outline(&[
-        LineRange::new(33, 34),
-        LineRange::line(49),
-        LineRange::line(2),
-    ]);
+    let lines: Vec<(&str, u32, u32)> = definitions
+        .all()
+        .iter()
+        .map(|found| (found.label.as_str(), found.lines.start, found.named))
+        .collect();
     assert_eq!(
-        listed(&outline),
-        "\
-Impl impl Store 29-45
-  Method fn open 32-36
-Impl impl Backend for &'a Store 47-51
-  Method fn read 48-50
-"
+        lines,
+        [("fn one", 1, 3), ("impl A", 4, 4), ("fn two", 5, 5)]
     );
-    assert_eq!(
-        outline
-            .iter()
-            .map(|definition| definition.parent)
-            .collect::<Vec<_>>(),
-        [None, Some(0), None, Some(2)],
-        "parents index into the outline itself"
-    );
-    assert!(definitions.outline(&[]).is_empty());
-    assert!(definitions.outline(&[LineRange::line(2)]).is_empty());
 }
 
 #[test]
@@ -638,7 +623,6 @@ fn a_language_without_definitions_has_none() {
         let definitions = Definitions::of(code, Some(language));
         assert!(definitions.is_empty(), "{language:?}");
         assert!(definitions.enclosing(LineRange::line(1)).is_empty());
-        assert!(definitions.outline(&[LineRange::new(1, 3)]).is_empty());
     }
     assert!(Definitions::of(code, None).is_empty());
 }

@@ -1,4 +1,4 @@
-//! The reviews experiment on the agent's host: a person's review of one of
+//! Reviews on the agent's host: a person's review of one of
 //! this host's agents' working trees, round by round. Opening it takes a
 //! snapshot when the tree has moved and no drafts wait, and answers what the
 //! snapshot holds; editing puts, deletes and discards comments, or starts the
@@ -13,7 +13,6 @@
 //! opens at once take one snapshot, and an edit never lands between a
 //! refresh reading the drafts and moving them.
 
-pub(crate) mod cleanup;
 pub(crate) mod files;
 mod place;
 
@@ -34,14 +33,12 @@ use prost::Message as _;
 use store::AgentRow;
 use store::reviews::{Review, Taken};
 use tonic::Status;
-use wire::experimental::{
-    REVIEW_ROW, ReviewAnchor, ReviewEditRequest, ReviewLineRange, ReviewOpenRequest, ReviewRound,
-    ReviewSummary, ReviewerComment, review_edit,
+use wire::{
+    ChangedFile, EditReviewRequest, ErrorCode, FileFlag, FileStatus, OpenReviewRequest,
+    ReviewAnchor, ReviewComment, ReviewLineRange, ReviewRound, ReviewSummary, review_edit,
 };
-use wire::{ChangedFile, ErrorCode, FileFlag, FileStatus};
 
 use self::place::{Maps, Views};
-use crate::api::Caller;
 use crate::driver::{Ask, Delivered};
 use crate::grpc::{status, wire_error};
 use crate::runtime::{AgentId, ProfileRuntime, core_agent};
@@ -63,12 +60,11 @@ pub(crate) const MAX_COMMENT_BYTES: usize = 4 << 20;
 /// The most bytes a client's id for a comment takes; clients make UUIDs.
 const MAX_COMMENT_ID: usize = 64;
 
-/// Reviews1.Open: the review of `row`'s agent as `caller` opens it.
+/// ReviewService.OpenReview: the review of `row`'s agent as a person opens it.
 pub(crate) async fn open(
     runtime: &Arc<ProfileRuntime>,
     row: AgentRow,
-    request: ReviewOpenRequest,
-    _caller: &Caller,
+    request: OpenReviewRequest,
 ) -> Result<ReviewSummary, Status> {
     if request.base_branch.as_deref() == Some("") {
         return Err(refused(
@@ -182,6 +178,23 @@ pub(crate) async fn open(
                 changes.push(Change::DraftsMoved { drafts: moving });
             }
         }
+        // A file marked read is read as long as it stays as it was then.
+        if let Some(review) = &review
+            && !review.read_files.is_empty()
+        {
+            let paths: Vec<&str> = review.read_files.keys().map(String::as_str).collect();
+            let now = tree.contents(&onto, &paths).await?;
+            changes.extend(
+                review
+                    .read_files
+                    .iter()
+                    .filter(|(path, read)| now.get(path.as_str()) != Some(read))
+                    .map(|(path, _)| Change::Mark {
+                        path: path.clone(),
+                        content: None,
+                    }),
+            );
+        }
     } else if let Some(latest) = &latest {
         changes.push(Change::Rebased {
             snapshot: latest.commit.clone(),
@@ -190,9 +203,7 @@ pub(crate) async fn open(
         });
         // Waiting drafts keep the page on their snapshot; the row says
         // the tree has moved under it.
-        let told = REVIEW_ROW
-            .get(&row.experimental)
-            .is_some_and(|entry| entry.moved);
+        let told = row.review.clone().is_some_and(|entry| entry.moved);
         if told != moved {
             changes.push(Change::Moved {
                 snapshot: latest.commit.clone(),
@@ -236,19 +247,16 @@ async fn read_only(runtime: &Arc<ProfileRuntime>, row: &AgentRow) -> Result<Revi
     if review.latest().is_none() {
         return Ok(tree.empty());
     }
-    let stale = REVIEW_ROW
-        .get(&row.experimental)
-        .is_some_and(|entry| entry.moved);
+    let stale = row.review.clone().is_some_and(|entry| entry.moved);
     summary(&tree, &review, stale, 0).await
 }
 
-/// Reviews1.Edit: `caller`'s edits to the review of `row`'s agent, all of
-/// them or none.
+/// ReviewService.EditReview: a person's edits to the review of `row`'s agent,
+/// all of them or none.
 pub(crate) async fn edit(
     runtime: &Arc<ProfileRuntime>,
     row: AgentRow,
-    request: ReviewEditRequest,
-    _caller: &Caller,
+    request: EditReviewRequest,
 ) -> Result<ReviewSummary, Status> {
     let tree = Tree::of(runtime, &row).await?;
     let turn = tree.turn();
@@ -256,9 +264,9 @@ pub(crate) async fn edit(
     let Some(review) = tree.review(runtime).await? else {
         return without_review(&tree, &request);
     };
-    if review.latest().is_none() {
+    let Some(latest) = review.latest().map(|latest| latest.commit.clone()) else {
         return Err(refused(ErrorCode::Internal, "the review holds no snapshot"));
-    }
+    };
     let handed = handed_out(&review);
 
     // Every edit is checked, and what the review would hold counted,
@@ -311,6 +319,21 @@ pub(crate) async fn edit(
                 held.clear();
                 drafts.clear();
                 started_over = true;
+            }
+            Some(review_edit::Of::Mark(mark)) => {
+                if mark.path.is_empty() {
+                    return Err(refused(
+                        ErrorCode::InvalidArgument,
+                        "a mark names the file it is on",
+                    ));
+                }
+                if mark.read && review.snapshot(&mark.snapshot).is_none() {
+                    return Err(refused(
+                        ErrorCode::FailedPrecondition,
+                        "the file was read at a snapshot the review no longer keeps; \
+                         open the review again",
+                    ));
+                }
             }
         }
     }
@@ -368,6 +391,22 @@ pub(crate) async fn edit(
                 sizes.clear();
                 Change::StartOver
             }
+            review_edit::Of::Mark(mark) if mark.read => {
+                let read = tree.content(&mark.snapshot, &mark.path).await?;
+                // A file that changed between the snapshot it was read at and
+                // the latest is not read there.
+                if mark.snapshot != latest && tree.content(&latest, &mark.path).await? != read {
+                    continue;
+                }
+                Change::Mark {
+                    path: mark.path,
+                    content: Some(read),
+                }
+            }
+            review_edit::Of::Mark(mark) => Change::Mark {
+                path: mark.path,
+                content: None,
+            },
         });
     }
     let total: usize = sizes
@@ -388,7 +427,7 @@ pub(crate) async fn edit(
     };
     let (review, entry) = match written {
         Some(written) => (written.review, written.entry),
-        None => (Some(review), REVIEW_ROW.get(&row.experimental)),
+        None => (Some(review), row.review.clone()),
     };
     let Some(review) = review else {
         if started_over {
@@ -407,8 +446,8 @@ pub(crate) async fn edit(
 /// What one comment takes in a summary, encoded.
 fn comment_bytes(
     text: &str,
-    snippet: &[wire::experimental::ReviewLine],
-    scope: &[wire::experimental::ReviewDefinition],
+    snippet: &[wire::ReviewLine],
+    scope: &[wire::ReviewDefinition],
 ) -> usize {
     text.len()
         + snippet
@@ -424,16 +463,18 @@ fn comment_bytes(
 
 /// An Edit of an agent with no review: deleting and discarding find
 /// nothing to remove, starting over has nothing to start over, and a
-/// comment has no review to go in.
-fn without_review(tree: &Tree, request: &ReviewEditRequest) -> Result<ReviewSummary, Status> {
-    let puts = request
-        .edits
-        .iter()
-        .any(|edit| matches!(edit.of, Some(review_edit::Of::Put(_))));
+/// comment or a mark has no review to go in.
+fn without_review(tree: &Tree, request: &EditReviewRequest) -> Result<ReviewSummary, Status> {
+    let puts = request.edits.iter().any(|edit| {
+        matches!(
+            &edit.of,
+            Some(review_edit::Of::Put(_) | review_edit::Of::Mark(_))
+        )
+    });
     if puts {
         return Err(refused(
             ErrorCode::FailedPrecondition,
-            "the agent has no review to comment in; open it first",
+            "the agent has no review yet; open it first",
         ));
     }
     if request
@@ -590,7 +631,7 @@ async fn summary(
         .comments
         .iter()
         .zip(place::placements(review, &views, &maps))
-        .map(|(comment, placement)| ReviewerComment {
+        .map(|(comment, placement)| ReviewComment {
             id: comment.id.clone(),
             anchor: Some(ReviewAnchor {
                 commit: comment.anchor.commit.clone(),
@@ -608,6 +649,16 @@ async fn summary(
             revision: comment.revision,
             sent_revision: comment.sent_revision,
         })
+        .collect();
+
+    let read_files = wire_files
+        .iter()
+        .chain(&since_last)
+        .map(|file| &file.path)
+        .filter(|path| review.read_files.contains_key(*path))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .cloned()
         .collect();
 
     Ok(ReviewSummary {
@@ -633,6 +684,7 @@ async fn summary(
         root: tree.root.to_string_lossy().into_owned(),
         moved_drafts,
         index,
+        read_files,
     })
 }
 
@@ -668,7 +720,7 @@ pub(super) async fn listed(
         files.push(git_facts::ChangedFile {
             path: path.to_owned(),
             old_path: None,
-            status: match at_base.contains(path) {
+            status: match at_base.contains_key(path) {
                 true => git_facts::Status::Changed,
                 false => git_facts::Status::Created,
             },
@@ -862,6 +914,7 @@ fn changed_file(file: git_facts::ChangedFile, language: String) -> ChangedFile {
         binary: file.binary,
         language,
         flags,
+        changes: Vec::new(),
     }
 }
 
@@ -986,6 +1039,30 @@ impl Tree {
         rev_parse(&self.root, &["--verify", "--quiet", "HEAD^{commit}"]).await
     }
 
+    /// What `snapshot` holds at each of `paths`, as a read mark keeps it:
+    /// the file's object id, empty where it holds none.
+    async fn contents<'a>(
+        &self,
+        snapshot: &str,
+        paths: &[&'a str],
+    ) -> Result<HashMap<&'a str, String>, Status> {
+        let mut held = compare::files_at(&self.root, &self.store, snapshot, paths)
+            .await
+            .map_err(compare_refused)?;
+        Ok(paths
+            .iter()
+            .map(|path| (*path, held.remove(*path).unwrap_or_default()))
+            .collect())
+    }
+
+    async fn content(&self, snapshot: &str, path: &str) -> Result<String, Status> {
+        Ok(self
+            .contents(snapshot, &[path])
+            .await?
+            .remove(path)
+            .unwrap_or_default())
+    }
+
     async fn common_dir(&self) -> Result<String, Status> {
         rev_parse(&self.root, &["--path-format=absolute", "--git-common-dir"])
             .await?
@@ -1098,7 +1175,7 @@ impl Tree {
     /// names its objects once the review is gone. Never follows a link out
     /// of the agent's directory.
     fn remove_store(&self) {
-        if let Err(error) = cleanup::remove(&self.dir) {
+        if let Err(error) = remove(&self.dir) {
             tracing::warn!(%error, "removing a review's snapshot store failed");
         }
     }
@@ -1110,6 +1187,25 @@ impl Tree {
             root: self.root.to_string_lossy().into_owned(),
             ..ReviewSummary::default()
         }
+    }
+}
+
+/// Removes the review folder of the agent whose directory is `agent_dir`,
+/// answering whether there was one. A link in its place is removed itself:
+/// nothing it points at is touched.
+fn remove(agent_dir: &Path) -> io::Result<bool> {
+    let folder = agent_dir.join(daemon_core::reviews::REVIEW);
+    compare::evict_store_cache(&folder.join("objects"));
+    match std::fs::symlink_metadata(&folder) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&folder).map(|()| true),
+        // A link is removed as a file; Windows removes a link to a
+        // directory as a directory, and doing so leaves what it names.
+        Ok(meta) if meta.is_symlink() => std::fs::remove_file(&folder)
+            .or_else(|error| std::fs::remove_dir(&folder).map_err(|_| error))
+            .map(|()| true),
+        Ok(_) => std::fs::remove_file(&folder).map(|()| true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
     }
 }
 
@@ -1252,10 +1348,6 @@ pub(super) fn compare_refused(error: CompareError) -> Status {
 /// The core's refusal of a review write.
 fn core_refused(error: CallError) -> Status {
     match error {
-        CallError::Review(Refusal::Off) => refused(
-            ErrorCode::Unimplemented,
-            "this host does not run the reviews experiment",
-        ),
         CallError::Review(Refusal::NoReview) => refused(
             ErrorCode::FailedPrecondition,
             "the agent has no review to change; open it first",
@@ -1279,6 +1371,24 @@ mod tests {
     use daemon_core::reviews::{Done, Job};
 
     use super::*;
+
+    #[test]
+    fn a_link_inside_the_review_folder_is_removed_not_followed() {
+        let root = tempfile::tempdir().unwrap();
+        let agent = root.path().join("agent");
+        let folder = agent.join(daemon_core::reviews::REVIEW);
+        let elsewhere = root.path().join("elsewhere");
+        std::fs::create_dir_all(folder.join("objects")).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("kept"), "kept").unwrap();
+        // A junction on Windows, which takes no privilege.
+        provider_fakes::faults::link_dir(&elsewhere, &folder.join("objects").join("info")).unwrap();
+
+        assert!(remove(&agent).unwrap());
+        assert!(!folder.exists());
+        assert!(agent.is_dir(), "the agent's directory stays");
+        assert_eq!(std::fs::read(elsewhere.join("kept")).unwrap(), b"kept");
+    }
 
     fn git(cwd: &Path, args: &[&str]) {
         let output = std::process::Command::new("git")
@@ -1413,6 +1523,7 @@ mod tests {
             }],
             rounds: Vec::new(),
             comments: Vec::new(),
+            read_files: Default::default(),
         };
         tree.drop_unkept(&review).await;
         assert!(

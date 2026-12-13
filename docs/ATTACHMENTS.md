@@ -44,13 +44,15 @@ reference alone (`ui_view::AttachmentView`): the name, type and size of an
 image or file, the line count of pasted text, and the comment count of a
 sent review or a page review. No bytes are needed to draw a row.
 
+A **sent review** is a `text` attachment named `review`, holding what the
+agent reads, whose `review` says which review's comments it sends
+([below](#sent-reviews)). There is no review kind: it reads as text to
+whoever only wants the words.
+
 An attachment also carries an `experimental` map, as an agent row does
 ([experiments](WIRE.md#experiments)): entries an experiment adds, each keyed
 by its version, which a build that knows none of them ignores, so the
-attachment still reads as its kind. A **sent review** is the one use today: a
-`text` attachment named `review`, holding what the agent reads, with a
-`reviews/1` entry saying which review's comments it sends
-([below](#sent-reviews)). There is no review kind.
+attachment still reads as its kind.
 
 A `PageComment` is anchored on a block of the page, a `PageElement`: a CSS
 selector, its visible text cut short, and where the page says it was drawn
@@ -288,9 +290,8 @@ with the directory it sits in:
   own rows pass their budget (`OWN_BUDGET_BYTES`, 2 GiB).
 - A review's snapshots are not blobs: they are git objects in
   `<agent dir>/review/objects` on the agent's host, which go with the agent's
-  directory, when the review is started over, and when the host next opens
-  the profile with the reviews experiment off
-  ([experiment data](JOURNAL_AND_STORE.md#experiment-tables)).
+  directory and when the review is started over
+  ([reviews](REVIEWS.md#snapshots)).
 - A replica's directory, blobs included, goes when its host stops listing the
   agent or is untrusted. Replica blob files also have a byte budget of their
   own, independent of rows, `REPLICA_BLOB_BUDGET_BYTES` (512 MiB), evicted least recently read first: a replica blob can always be
@@ -328,8 +329,8 @@ their elements.
 
 ## Sent reviews
 
-A person's review of an agent's changes is written on the agent's host
-through the reviews experiment's service, and reaches the agent only when the
+A person's review of an agent's changes is written on the agent's host, and
+reaches the agent only when the
 person sends it ([reviews](REVIEWS.md)). While the review holds drafts the
 composer shows a review chip, and a send with it reads the review from the
 host again and adds the attachment `attachments::sent_review::attachment(summary,
@@ -347,19 +348,18 @@ it as an ordinary `text` element, escaped as above; the `review_attachment`
 live recordings of Claude and Codex check that each quotes the code
 exactly and can run the command, Codex inside its read-only sandbox.
 
-Its `reviews/1` entry is a `SentReview`: the review's id, the round the
+Its `review` is a `SentReview`: the review's id, the round the
 client expects to close, the snapshot the text's lines are on with the base
 commit it was shown against, and exactly the comments it sends, each with
 the revision and anchor the text was written from. The agent's host reads it
 when the agent takes the prompt or message, and marks sent those comments
 still drafts at that revision, closing a round on that snapshot with the
 input's id ([rounds](REVIEWS.md#rounds)); it never rewrites the attachment.
-A client draws an attachment with the entry as a sent review
+A client draws an attachment that has one as a sent review
 (`AttachmentView::SentReview`, naming the input that holds it) that opens the
 round that input closed. A message whose comments were all sent or edited
 before the agent took it closed none, and opens the text the agent read, as
-does one whose round the host no longer holds; a build that reads no entry
-draws it as pasted text.
+does one whose round the host no longer holds.
 
 ## Tests
 
@@ -372,6 +372,6 @@ draws it as pasted text.
 - The same attachments test file holds the body escaping
   (`a_body_escapes_only_what_reads_as_markup`) and a sent review's text;
   [`crates/node/tests/reviews.rs`](../crates/node/tests/reviews.rs) proves
-  that an accepted send marks exactly the comments its entry names.
+  that an accepted send marks exactly the comments it names.
 - [`crates/agent/tests/tools.rs`](../crates/agent/tests/tools.rs): the `attach_file`
   tool stores the file by its hash and answers its element without a daemon.

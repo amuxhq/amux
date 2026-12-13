@@ -3,9 +3,6 @@
   "hosts": [
     {
       "name": "desk",
-      "experiments": [
-        "reviews"
-      ],
       "lan": true,
       "bonjour": true,
       "agent_grace_secs": 120,

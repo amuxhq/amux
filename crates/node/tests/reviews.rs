@@ -16,13 +16,12 @@ use node::harness::{Calling, Served, served_as};
 use support::synthetic::*;
 use support::*;
 use tonic::Code;
-use wire::experimental::review_placement::At;
-use wire::experimental::{
-    REVIEW_ROW, ReviewAnchor, ReviewComparedLines, ReviewEdit, ReviewEditRequest, ReviewLineRange,
-    ReviewOpenRequest, ReviewPutComment, ReviewRowEntry, ReviewSummary, ReviewerComment,
-    review_edit, reviews1_client,
+use wire::review_placement::At;
+use wire::{
+    AgentReview, EditReviewRequest, Empty, Lifecycle, OpenReviewRequest, ReviewAnchor,
+    ReviewComment, ReviewComparedLines, ReviewEdit, ReviewLineRange, ReviewPutComment,
+    ReviewSummary, review_edit, review_service_client,
 };
-use wire::{Empty, Lifecycle};
 
 use crate::support;
 
@@ -47,13 +46,6 @@ fn git(cwd: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
-/// A daemon running the reviews experiment.
-fn launch() -> node::Launch {
-    let mut launch = quiet_launch();
-    launch.experiments = settings::experiments::Enabled::of(&[&settings::experiments::REVIEWS]);
-    launch
 }
 
 /// An agent that has exited, working in `cwd`, whose spec records
@@ -117,7 +109,7 @@ struct Host {
 
 impl Host {
     async fn start(install: Install) -> Self {
-        let daemon = install.start("boot-1", launch()).await;
+        let daemon = install.start("boot-1", quiet_launch()).await;
         let runtime = runtime(&daemon, &install);
         Self {
             install,
@@ -131,10 +123,8 @@ impl Host {
         self.daemon.take().unwrap().shutdown().await.unwrap();
     }
 
-    fn client(
-        &self,
-    ) -> wire::experimental::reviews1_client::Reviews1Client<node::harness::InMemory> {
-        reviews1_client(served_as(
+    fn client(&self) -> wire::review_service_client::ReviewServiceClient<node::harness::InMemory> {
+        review_service_client(served_as(
             &self.runtime,
             Served::Profile,
             Calling::PersonHere(analytics::Client::Terminal),
@@ -147,13 +137,19 @@ impl Host {
         refresh: bool,
         base_branch: Option<&str>,
     ) -> Result<ReviewSummary, tonic::Status> {
-        let request = ReviewOpenRequest {
+        let request = OpenReviewRequest {
             agent_id: agent.id.as_bytes().to_vec(),
             base_branch: base_branch.map(str::to_owned),
             refresh,
             read_only: false,
         };
-        Ok(self.client().open(request).await?.into_inner())
+        Ok(self
+            .client()
+            .open_review(request)
+            .await?
+            .into_inner()
+            .review
+            .unwrap())
     }
 
     async fn open(&self, agent: &SyntheticAgent) -> ReviewSummary {
@@ -169,14 +165,20 @@ impl Host {
         agent: &SyntheticAgent,
         edits: Vec<review_edit::Of>,
     ) -> Result<ReviewSummary, tonic::Status> {
-        let request = ReviewEditRequest {
+        let request = EditReviewRequest {
             agent_id: agent.id.as_bytes().to_vec(),
             edits: edits
                 .into_iter()
                 .map(|of| ReviewEdit { of: Some(of) })
                 .collect(),
         };
-        Ok(self.client().edit(request).await?.into_inner())
+        Ok(self
+            .client()
+            .edit_review(request)
+            .await?
+            .into_inner()
+            .review
+            .unwrap())
     }
 
     async fn edit(&self, agent: &SyntheticAgent, edits: Vec<review_edit::Of>) -> ReviewSummary {
@@ -184,18 +186,15 @@ impl Host {
     }
 
     /// The review's entry on the agent's row, as every client reads it.
-    async fn entry(&self, agent: &SyntheticAgent) -> Option<ReviewRowEntry> {
+    async fn entry(&self, agent: &SyntheticAgent) -> Option<AgentReview> {
         let row = self.runtime.agent(agent.id).await.unwrap();
-        REVIEW_ROW.get(&row.experimental)
+        row.review.clone()
     }
 
     /// Marks the comments `ids` of `summary` sent in the next round, as
     /// the host does when it accepts the message sending them.
     fn send(&self, agent: &SyntheticAgent, summary: &ReviewSummary, ids: &[&str]) {
         let mut store = self.install.store();
-        store
-            .settle_experiments(&[settings::experiments::REVIEWS.version])
-            .unwrap();
         let key = agent.key(&self.install);
         let review = store.review(agent.id.as_bytes()).unwrap().unwrap();
         let n = review.rounds.last().map_or(0, |round| round.n) + 1;
@@ -241,7 +240,7 @@ fn put(id: &str, commit: &str, path: &str, start: u32, end: u32) -> review_edit:
     })
 }
 
-fn comment<'a>(summary: &'a ReviewSummary, id: &str) -> &'a ReviewerComment {
+fn comment<'a>(summary: &'a ReviewSummary, id: &str) -> &'a ReviewComment {
     summary
         .comments
         .iter()
@@ -874,12 +873,18 @@ async fn edits_are_all_or_none_and_each_refusal_says_why() {
 
 impl Host {
     async fn read_only(&self, agent: &SyntheticAgent) -> Result<ReviewSummary, tonic::Status> {
-        let request = ReviewOpenRequest {
+        let request = OpenReviewRequest {
             agent_id: agent.id.as_bytes().to_vec(),
             read_only: true,
-            ..ReviewOpenRequest::default()
+            ..OpenReviewRequest::default()
         };
-        Ok(self.client().open(request).await?.into_inner())
+        Ok(self
+            .client()
+            .open_review(request)
+            .await?
+            .into_inner()
+            .review
+            .unwrap())
     }
 }
 
@@ -909,13 +914,13 @@ async fn a_read_only_open_begins_nothing_and_takes_no_snapshot() {
     assert_eq!(host.entry(&agent).await.unwrap().counter, counter);
 
     for (refresh, base) in [(true, None), (false, Some("main"))] {
-        let request = ReviewOpenRequest {
+        let request = OpenReviewRequest {
             agent_id: agent.id.as_bytes().to_vec(),
             read_only: true,
             refresh,
             base_branch: base.map(str::to_owned),
         };
-        let refused = host.client().open(request).await.unwrap_err();
+        let refused = host.client().open_review(request).await.unwrap_err();
         assert_eq!(refused.code(), Code::InvalidArgument);
     }
     host.stop().await;
@@ -979,12 +984,12 @@ async fn a_page_on_the_snapshot_before_the_latest_still_reads_and_comments() {
 
     let mut stream = host
         .client()
-        .get_files(wire::experimental::ReviewGetFilesRequest {
+        .get_review_files(wire::GetReviewFilesRequest {
             agent_id: agent.id.as_bytes().to_vec(),
             snapshot: shown.snapshot.clone(),
             from: shown.base_commit.clone(),
-            view: wire::experimental::ReviewView::All as i32,
-            files: vec![wire::experimental::ReviewFileRequest {
+            view: wire::ReviewView::All as i32,
+            files: vec![wire::ReviewFileRequest {
                 path: "notes.txt".to_owned(),
                 ..Default::default()
             }],
@@ -1077,8 +1082,9 @@ async fn a_comment_on_a_removed_line_of_a_renamed_file_sits_in_the_renamed_file(
     assert_eq!(placed_path(&written, "gone"), "renamed.txt");
     let snippet = &comment(&written, "gone").snippet;
     assert!(
-        snippet.iter().any(|line| line.text == "line 25"
-            && line.kind() == wire::experimental::ReviewLineKind::Removed),
+        snippet
+            .iter()
+            .any(|line| line.text == "line 25" && line.kind() == wire::ReviewLineKind::Removed),
         "stored with the rename's removed line: {snippet:?}"
     );
     host.stop().await;
@@ -1262,7 +1268,7 @@ mod sent {
     /// The sent review of the comments `ids` of the review as `summary`
     /// shows it, as a client attaches it.
     fn review(summary: &ReviewSummary, ids: &[&str]) -> Attachment {
-        let comments: Vec<ReviewerComment> =
+        let comments: Vec<ReviewComment> =
             ids.iter().map(|id| comment(summary, id).clone()).collect();
         attachments::sent_review::attachment(summary, &comments)
     }
@@ -1651,8 +1657,7 @@ mod sent {
 }
 
 /// A review's snapshot store, in its agent's directory: it can hold
-/// untracked files, secrets among them, so it never goes into a dump and is
-/// removed when the daemon opens the profile with the experiment off.
+/// untracked files, secrets among them, so it never goes into a dump.
 mod stores {
     use wire::DumpRequest;
 
@@ -1660,82 +1665,6 @@ mod stores {
 
     const SECRET: &str = "PLANTEDreviewsecret0001";
     const WORDS: &str = "PLANTEDreviewwords0002";
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn switched_off_the_next_open_removes_every_review_and_nothing_else() {
-        fn names(dir: &Path) -> std::collections::BTreeSet<String> {
-            std::fs::read_dir(dir)
-                .unwrap()
-                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-                .collect()
-        }
-
-        /// How many of the experiment's tables the profile store holds,
-        /// read from what the store says of every table it has.
-        fn review_tables(install: &Install) -> usize {
-            let dump = format!("{:?}", install.store().dump().unwrap());
-            dump.matches("name: \"exp_reviews_1_").count()
-        }
-
-        /// Stops `host`'s daemon, handing back its installation.
-        async fn stopped(host: Host) -> Install {
-            let Host {
-                install,
-                daemon,
-                runtime,
-            } = host;
-            drop(runtime);
-            daemon.unwrap().shutdown().await.unwrap();
-            install
-        }
-
-        let install = Install::new();
-        feature_branch(&install.work);
-        let agent = agent_in(&install, &install.work, Some("main"));
-        let linked = agent_in(&install, &install.work, Some("main"));
-        let host = Host::start(install).await;
-        let snapshot = host.open(&agent).await.snapshot;
-        host.edit(&agent, vec![put("draft", &snapshot, "notes.txt", 25, 25)])
-            .await;
-        assert!(host.entry(&agent).await.is_some());
-        assert_eq!(review_tables(&host.install), 5);
-        let install = stopped(host).await;
-
-        let review = agent.dir.join(daemon_core::reviews::REVIEW);
-        assert!(review.join("objects").is_dir());
-        // Another agent's review folder is a link out of its directory (a
-        // junction on Windows, which takes no privilege): the link goes,
-        // and nothing it names.
-        let elsewhere = install.work.with_file_name("elsewhere");
-        std::fs::create_dir_all(&elsewhere).unwrap();
-        std::fs::write(elsewhere.join("kept.txt"), "kept\n").unwrap();
-        provider_fakes::faults::link_dir(
-            &elsewhere,
-            &linked.dir.join(daemon_core::reviews::REVIEW),
-        )
-        .unwrap();
-        let mut kept = names(&agent.dir);
-        kept.remove(daemon_core::reviews::REVIEW);
-
-        let daemon = install.start("boot-2", quiet_launch()).await;
-        let runtime = runtime(&daemon, &install);
-        assert!(!review.exists(), "the agent's review store is removed");
-        assert!(
-            std::fs::symlink_metadata(linked.dir.join(daemon_core::reviews::REVIEW)).is_err(),
-            "the link in a review folder's place is removed"
-        );
-        assert_eq!(
-            std::fs::read_to_string(elsewhere.join("kept.txt")).unwrap(),
-            "kept\n"
-        );
-        let after = names(&agent.dir);
-        assert!(kept.is_subset(&after), "{kept:?} all stay in {after:?}");
-        assert_eq!(review_tables(&install), 0, "the tables are dropped");
-        let row = runtime.agent(agent.id).await.unwrap();
-        assert_eq!(REVIEW_ROW.get(&row.experimental), None);
-        drop(runtime);
-        daemon.shutdown().await.unwrap();
-    }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_dump_holds_nothing_of_an_agents_review() {

@@ -1,6 +1,6 @@
-//! What changed in this host's agents' working trees: ReviewService. And,
-//! under the workspaces experiment, what deleting one would take with it:
-//! Workspaces1.
+//! Under the workspaces experiment, what deleting one of this host's
+//! agents would take with it: Workspaces1. And the rule ReviewService's
+//! GetChanges shares with it about who may ask.
 //!
 //! Both are asked of the agent's own host and read only its own rows, so
 //! the rule about who may ask is checked against the authoritative row:
@@ -13,7 +13,6 @@ use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status};
 use wire::experimental::workspaces1_server::Workspaces1;
 use wire::experimental::{WorkspacesPreviewDeleteRequest, WorkspacesPreviewDeleteResponse};
-use wire::review_service_server::ReviewService;
 use wire::{ErrorCode, GetChangesRequest, GetChangesResponse};
 
 use crate::api::Entry;
@@ -21,19 +20,15 @@ use crate::api::caller::{Caller, for_a_caller};
 use crate::grpc::{agent_id, status, upgrade, wire_error};
 use crate::runtime::ProfileRuntime;
 
-/// Mounts ReviewService for `entry`: every entry, since the rule about the
-/// caller is the same wherever the call came in. And Workspaces1 while this
-/// host runs the experiment: a person's entries and links, never an agent's
-/// tools socket, as for every experimental service. Whether it runs the
-/// experiment is fixed when the daemon starts, before any entry is served.
+/// Mounts Workspaces1 for `entry` while this host runs the experiment: a
+/// person's entries and links, never an agent's tools socket, as for every
+/// experimental service. Whether it runs the experiment is fixed when the
+/// daemon starts, before any entry is served.
 pub(in crate::api) fn mount(
     routes: &mut RoutesBuilder,
     runtime: &Weak<ProfileRuntime>,
     entry: Entry,
 ) {
-    routes.add_service(for_a_caller(wire::review_service_server(Reviews {
-        runtime: runtime.clone(),
-    })));
     if let Entry::Tools(_) = entry {
         return;
     }
@@ -49,32 +44,22 @@ pub(in crate::api) fn mount(
     }
 }
 
-#[derive(Clone)]
-struct Reviews {
-    runtime: Weak<ProfileRuntime>,
-}
-
-#[tonic::async_trait]
-impl ReviewService for Reviews {
-    async fn get_changes(
-        &self,
-        request: Request<GetChangesRequest>,
-    ) -> Result<Response<GetChangesResponse>, Status> {
-        let caller = Caller::of(&request)?;
-        let runtime = upgrade(&self.runtime)?;
-        let request = request.into_inner();
-        let row = own_agent(&runtime, &request.agent_id).await?;
-        person_or_parent(
-            &caller,
-            &row,
-            "an agent reads only its own children's changes",
-        )?;
-        runtime
-            .changes_of(&row, request.base)
-            .await
-            .map(Response::new)
-            .map_err(|error| status(error.to_wire()))
-    }
+/// ReviewService.GetChanges, as `caller` asks it.
+pub(super) async fn get_changes(
+    runtime: &ProfileRuntime,
+    request: GetChangesRequest,
+    caller: &Caller,
+) -> Result<GetChangesResponse, Status> {
+    let row = own_agent(runtime, &request.agent_id).await?;
+    person_or_parent(
+        caller,
+        &row,
+        "an agent reads only its own children's changes",
+    )?;
+    runtime
+        .changes_of(&row, request.base, &request.lines_of)
+        .await
+        .map_err(|error| status(error.to_wire()))
 }
 
 #[derive(Clone)]
@@ -321,15 +306,12 @@ mod tests {
             agent: AgentId,
             caller: &Caller,
         ) -> Result<GetChangesResponse, Status> {
-            let mut request = Request::new(GetChangesRequest {
+            let request = GetChangesRequest {
                 agent_id: agent.as_bytes().to_vec(),
                 base: Some(Base::Head(wire::Empty {})),
-            });
-            request.extensions_mut().insert(caller.clone());
-            let reviews = Reviews {
-                runtime: Arc::downgrade(&self.runtime),
+                lines_of: Vec::new(),
             };
-            reviews.get_changes(request).await.map(Response::into_inner)
+            get_changes(&self.runtime, request, caller).await
         }
 
         /// PreviewDelete on `agent`, as `caller` asks it.

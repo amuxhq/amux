@@ -30,6 +30,7 @@
 //! and the owning host records as where the act came from.
 
 mod admin;
+mod files;
 mod host;
 mod installation;
 mod local;
@@ -44,6 +45,7 @@ use std::pin::Pin;
 
 pub use admin::Admin;
 pub use agent_dir::{Clock, ManualClock, SystemClock};
+pub use files::{FileRead, HostFiles};
 use futures_util::{Stream, StreamExt as _};
 pub use host::{Agent, Host, HostAgents};
 pub use installation::Installation;

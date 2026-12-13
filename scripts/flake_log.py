@@ -4,9 +4,11 @@
 Records `FLAKY SIGNAL` and `CONFIRMED FAIL` events emitted by
 `build/test-runner.py` under failing Buck2 test targets (`✗ Fail: ...`) into a
 per-machine JSONL file outside any worktree, alongside host load average and
-git context. That lets developers and agents tell a repeat flake apart from a
-one-off local load hiccup without hammering the machine with 50-round stress
-tests.
+git context. A landing's checks run on the landing host, out of this machine's
+sight, so `just land` records a stopped landing's events here from its log
+(`record_landing`). That lets developers and agents tell a repeat flake apart
+from a one-off local load hiccup without hammering the machine with 50-round
+stress tests.
 
 Usage:
     scripts/flake_log.py report [--days 14] [--all] [--test SUBSTR] [--json] [--clear]
@@ -31,6 +33,9 @@ PASS_TARGET_RE = re.compile(r"✓ Pass:\s+(\S+)")
 FLAKY_RE = re.compile(
     r"FLAKY SIGNAL\s+(\S+)\s+\(failed in ([0-9.]+)s,\s+PASSED retry in ([0-9.]+)s;"
 )
+# A suite split into shards runs as `:integration-0`, `:integration-1` and so
+# on, and adding a test can move any other to a different one.
+SHARD_RE = re.compile(r"-\d+$")
 CONFIRMED_RE = re.compile(r"CONFIRMED FAIL\s+(\S+)\s+\(failed 2/2\)")
 
 ACTIVE_ENV = "AMUX_FLAKE_LOG_ACTIVE"
@@ -134,25 +139,36 @@ def record_from_text(
     parsed = parse_events(text)
     if not parsed:
         return []
-    path = log_path if log_path is not None else default_log_path()
-    if path is None:
-        return []
     repo_root = root or Path.cwd()
     branch, sha = _git_info(repo_root)
-    loadavg = _loadavg_1m()
-    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    enriched: list[dict[str, object]] = []
-    for event in parsed:
-        row = {
-            "ts": now,
-            "source": source,
-            **event,
-            "loadavg": loadavg,
-            "branch": branch,
-            "sha": sha,
-            "worktree": repo_root.name,
-        }
-        enriched.append(row)
+    return _append(
+        parsed,
+        log_path=log_path,
+        at=datetime.datetime.now(datetime.timezone.utc),
+        source=source,
+        loadavg=_loadavg_1m(),
+        branch=branch,
+        sha=sha,
+        worktree=repo_root.name,
+    )
+
+
+def record_landing(
+    text: str, *, at: datetime.datetime, branch: str, sha: str, log_path: Path | None = None
+) -> list[dict[str, object]]:
+    """Record the events in a landing's log, which ran on the landing host:
+    its load is not known here, and this machine's would mislead."""
+    return _append(parse_events(text), log_path=log_path, at=at, source="landing", loadavg=None, branch=branch, sha=sha)
+
+
+def _append(
+    events: list[dict[str, object]], *, log_path: Path | None, at: datetime.datetime, source: str, **context: object
+) -> list[dict[str, object]]:
+    path = log_path if log_path is not None else default_log_path()
+    if path is None or not events:
+        return []
+    ts = at.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    enriched = [{"ts": ts, "source": source, **event, **context} for event in events]
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as handle:
@@ -205,7 +221,8 @@ def load_entries(
             if test_filter not in haystack:
                 continue
         entries.append(row)
-    return entries
+    # A landing is recorded under the time it was sent, after it has stopped.
+    return sorted(entries, key=lambda row: str(row.get("ts", "")))
 
 
 def format_report(entries: list[dict[str, object]], *, log_path: Path, days: int, include_confirmed: bool) -> str:
@@ -216,7 +233,8 @@ def format_report(entries: list[dict[str, object]], *, log_path: Path, days: int
 
     grouped: dict[tuple[str, str, str], list[dict[str, object]]] = defaultdict(list)
     for row in entries:
-        key = (str(row.get("kind", "")), str(row.get("target", "")), str(row.get("test", "")))
+        target = SHARD_RE.sub("", str(row.get("target", "")))
+        key = (str(row.get("kind", "")), target, str(row.get("test", "")))
         grouped[key].append(row)
 
     ordered = sorted(
@@ -241,6 +259,8 @@ def format_report(entries: list[dict[str, object]], *, log_path: Path, days: int
         test = str(row.get("test", ""))
         load = row.get("loadavg")
         load_str = f"load={load}" if isinstance(load, (int, float)) else "load=?"
+        if row.get("source") == "landing":
+            load_str = "landing"
         branch = str(row.get("branch", ""))
         timing = ""
         if kind == "flaky" and "failed_s" in row and "retry_s" in row:

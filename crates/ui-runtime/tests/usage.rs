@@ -140,5 +140,6 @@ async fn usage_is_put_together_from_every_host() {
     assert_eq!(today.all.used.tokens, 5_500);
     // What the box said of the account while it was in reach still stands.
     let usage = fleet.usage(&local);
-    assert_eq!(usage.ring.unwrap().standing, LimitStanding::NearlyOut);
+    let tightest = usage.nearest().unwrap().tightest().unwrap();
+    assert_eq!(tightest.standing, LimitStanding::NearlyOut);
 }

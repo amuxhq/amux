@@ -185,6 +185,8 @@ pub enum PairNews {
     Dial(PairingDial),
     /// Somebody scanned the invitation, and their person is deciding.
     Joining(#[serde(with = "codec::message")] PairingIdentity),
+    /// They went without pairing, and the invitation still works.
+    Left,
     /// The other side answered: is this the device, and does it show this
     /// number? `token` is what answers it.
     Compare {
@@ -477,7 +479,12 @@ impl Daemon {
             .pairing
             .sessions
             .values()
-            .find(|session| session.holds_the_place() && session.stage == Stage::Comparing)?;
+            // Until the key is stored, so one gone from here that paired is
+            // in the trust store.
+            .find(|session| {
+                session.holds_the_place()
+                    && matches!(session.stage, Stage::Comparing | Stage::Committing)
+            })?;
         let peer = session.peer()?;
         Some(WaitingAsk {
             token: session.token.clone(),
@@ -695,12 +702,23 @@ impl Daemon {
     }
 
     fn asker_opened(&mut self, session: PairingId, asking: Asking, out: &mut Vec<Output>) {
-        // The call went, or the other side's own ask arrived meanwhile.
+        // The call went, or the other side's own ask arrived meanwhile: its
+        // number is the one both screens show, so this side asks nothing.
+        let asked: Vec<HostId> = self
+            .pairing
+            .sessions
+            .values()
+            .filter(|session| session.holds_the_place())
+            .filter_map(Session::peer_host)
+            .collect();
         let Some(wanted) = self
             .pairing
             .wanted
             .get_mut(&asking.call)
             .filter(|wanted| wanted.session.is_none())
+            .filter(|wanted| {
+                asking.secret.is_some() || wanted.host.is_none_or(|host| !asked.contains(&host))
+            })
         else {
             return Self::end_pairing(
                 session,
@@ -872,8 +890,9 @@ impl Daemon {
         if self.ignores(host) {
             return Err(PairFailure::new(Reason::Declined, "the answer was no"));
         }
-        self.crossing(local, host, out)?;
+        // Before this host's own ask gives way to one it could not take.
         self.no_room(host, out)?;
+        self.crossing(local, host, out)?;
         Ok(None)
     }
 
@@ -1268,6 +1287,17 @@ impl Daemon {
         }
         for call in failed.presses.iter().copied() {
             fails(call, failure.clone(), out);
+        }
+        if shown
+            && let Some(code) = failed.invitation
+            && self.pairing.invitations.contains_key(&code)
+            && !self
+                .pairing
+                .sessions
+                .values()
+                .any(|session| session.invitation == Some(code) && session.ours)
+        {
+            tells(code, PairNews::Left, out);
         }
         if shown {
             out.push(Output::Shell(ShellWork::Pairing(PairingEvent {

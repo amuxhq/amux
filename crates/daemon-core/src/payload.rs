@@ -280,7 +280,11 @@ pub enum PeerRequest {
     /// PeerService.Introduce: pair with this device too.
     Introduce(#[serde(with = "codec::message")] wire::PairingIdentity),
     /// PeerService.UnpairPeer: forget this device.
-    UnpairPeer(HostId),
+    UnpairPeer {
+        host: HostId,
+        /// When the person unpaired it; none to undo an introduction.
+        unpaired_at_ms: Option<i64>,
+    },
 }
 
 /// A paired host's call as it reaches this host's core: its reads, and
@@ -308,8 +312,11 @@ pub enum PeerRead {
 pub enum PeerWrite {
     /// A child's report, handed on as a message.
     Report(Box<wire::DeliverReportRequest>),
-    /// A device to unpair.
-    Unpair(HostId),
+    /// A device to unpair, as [`TrustChange::Forget`] says.
+    Unpair {
+        host: HostId,
+        unpaired_at_ms: Option<i64>,
+    },
 }
 
 impl PeerRequest {
@@ -322,7 +329,13 @@ impl PeerRequest {
             PeerRequest::ListEntries(request) => Ok(PeerRead::ListEntries(request)),
             PeerRequest::Introduce(device) => Ok(PeerRead::Introduce(device)),
             PeerRequest::DeliverReport(report) => Err(PeerWrite::Report(Box::new(report))),
-            PeerRequest::UnpairPeer(host) => Err(PeerWrite::Unpair(host)),
+            PeerRequest::UnpairPeer {
+                host,
+                unpaired_at_ms,
+            } => Err(PeerWrite::Unpair {
+                host,
+                unpaired_at_ms,
+            }),
         }
     }
 }

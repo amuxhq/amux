@@ -1916,11 +1916,15 @@ impl Transition<'_> {
                 call,
                 request: peer_message(report_envelope(&from.0, &self.plan.hosts[h].id.0, *report)),
             },
-            Err(PeerWrite::Unpair(host)) => Input::ClientCall {
+            Err(PeerWrite::Unpair {
+                host,
+                unpaired_at_ms,
+            }) => Input::ClientCall {
                 call,
-                request: ClientRequest::ChangeTrust(TrustChange::Remove {
+                request: ClientRequest::ChangeTrust(TrustChange::Forget {
                     host: uuid::Uuid::from_bytes(host.0),
-                    others_too: false,
+                    by: from,
+                    unpaired_at_ms,
                 }),
             },
         }
@@ -2737,7 +2741,7 @@ fn peer_request(request: &PeerRequest) -> &'static str {
         PeerRequest::ListItems(_) => "ListItems",
         PeerRequest::ListEntries(_) => "ListEntries",
         PeerRequest::Introduce(_) => "Introduce",
-        PeerRequest::UnpairPeer(_) => "UnpairPeer",
+        PeerRequest::UnpairPeer { .. } => "UnpairPeer",
     }
 }
 

@@ -187,6 +187,10 @@ impl Adding {
             if stage == AddStage::SignIn && !signing_in {
                 break;
             }
+            // A session that is gone says why as the stage is read.
+            if stage != AddStage::Start {
+                let _ = write_message(&mut session, &wire::SshNext {}).await;
+            }
             let Ok(step) = read_message::<wire::SshStep>(&mut session).await else {
                 return Err(self.cut_short(session, stderr).await);
             };
@@ -252,10 +256,9 @@ impl Adding {
             .map_err(|error| connect(error.message().to_owned()))?;
         let hook = Hook::open(&amux).map_err(|error| connect(error.to_string()))?;
         let asking = Asking {
-            program: hook.as_ref().map(|hook| hook.program.clone()),
+            program: hook.program.clone(),
             agent: self.machine.agent_socket.take().map(PathBuf::from),
         };
-        // ssh has no questions where there is no way to ask them.
         let questions = questions(hook).fuse();
         tokio::pin!(questions);
         let mut session = spawn_ssh_add(&self.machine.target, &asking)
@@ -334,12 +337,9 @@ struct Hook {
 }
 
 impl Hook {
-    /// None on Windows, whose ssh runs no shell script: there ssh asks
-    /// nothing, and a machine that wants a password refuses.
-    fn open(amux: &Path) -> std::io::Result<Option<Hook>> {
-        if cfg!(windows) {
-            return Ok(None);
-        }
+    /// The ssh on Windows runs no shell script, so there a machine that
+    /// wants a password refuses.
+    fn open(amux: &Path) -> std::io::Result<Hook> {
         let dir = std::env::temp_dir().join(format!("amux-ask-{}", uuid::Uuid::new_v4().simple()));
         os::fs::create_private_dir(&dir)?;
         let socket = dir.join("ask.sock");
@@ -353,11 +353,11 @@ impl Hook {
             ),
         )?;
         os::fs::make_executable(&program)?;
-        Ok(Some(Hook {
+        Ok(Hook {
             listener: LocalListener::bind(&socket)?,
             dir,
             program,
-        }))
+        })
     }
 }
 
@@ -369,16 +369,15 @@ impl Drop for Hook {
 }
 
 /// What ssh asks, each question with where its reply goes.
-fn questions(hook: Option<Hook>) -> impl Stream<Item = (String, LocalStream)> {
-    futures_util::stream::unfold(hook, async |hook| {
-        let mut hook = hook?;
+fn questions(hook: Hook) -> impl Stream<Item = (String, LocalStream)> {
+    futures_util::stream::unfold(hook, async |mut hook| {
         loop {
             let Ok(mut stream) = hook.listener.accept().await else {
                 continue;
             };
             // One that went away before it asked anything is not waiting.
             if let Ok(question) = read_message::<wire::SshQuestion>(&mut stream).await {
-                return Some(((question.text.trim().to_owned(), stream), Some(hook)));
+                return Some(((question.text.trim().to_owned(), stream), hook));
             }
         }
     })

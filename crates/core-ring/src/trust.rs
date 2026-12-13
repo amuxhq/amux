@@ -326,13 +326,25 @@ impl TrustStore {
         entry.last_seen_ms.replace(now_ms) != Some(now_ms)
     }
 
-    /// `host_id` was just paired on the word of `by`: news to this device's
-    /// person until they look at the list.
-    pub fn introduced(&mut self, host_id: Uuid, by: HostId) {
+    /// `host_id` was just paired: on the word of `by`, and so news to this
+    /// device's person until they look at the list, or by the person here.
+    pub fn introduced(&mut self, host_id: Uuid, by: Option<HostId>) {
         if let Some(entry) = self.entries.get_mut(&host_id) {
-            entry.introduced_by = Some(by);
-            entry.seen = false;
+            entry.introduced_by = by;
+            entry.seen = by.is_none();
         }
+    }
+
+    /// Whether `host_id` goes when the paired host `by` says to forget it:
+    /// one the person unpaired there at `unpaired_at_ms`, unless it was
+    /// paired here since, or, with no time, one paired on its word alone.
+    pub fn forgets(&self, host_id: Uuid, by: HostId, unpaired_at_ms: Option<i64>) -> bool {
+        self.entries
+            .get(&host_id)
+            .is_some_and(|entry| match unpaired_at_ms {
+                Some(at_ms) => entry.paired_at_ms <= at_ms,
+                None => entry.introduced_by == Some(by),
+            })
     }
 
     /// A person looked at the device list; false when it held no host they
@@ -412,6 +424,13 @@ pub enum TrustChange {
     /// Forget `host`, and with `others_too` have the other paired hosts
     /// forget it as well.
     Remove { host: Uuid, others_too: bool },
+    /// Forget `host` as the paired host `by` says to, when
+    /// [`TrustStore::forgets`] has it so.
+    Forget {
+        host: Uuid,
+        by: HostId,
+        unpaired_at_ms: Option<i64>,
+    },
     /// `host` answered at `addrs`: they replace the direct addresses kept.
     DirectAddrs { host: Uuid, addrs: Vec<SocketAddr> },
     /// `host` listed itself at `listed`, which replaces what it listed
@@ -446,6 +465,7 @@ impl TrustChange {
         match self {
             TrustChange::Pair { host, .. }
             | TrustChange::Remove { host, .. }
+            | TrustChange::Forget { host, .. }
             | TrustChange::DirectAddrs { host, .. }
             | TrustChange::Listed { host, .. }
             | TrustChange::Remember { host, .. }

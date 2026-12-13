@@ -77,10 +77,14 @@ impl ProfileRuntime {
                     })
                     .await
                     .map(|answer| PeerReply::Introduced(answer.into_inner().outcome())),
-                PeerRequest::UnpairPeer(host) => client
+                PeerRequest::UnpairPeer {
+                    host,
+                    unpaired_at_ms,
+                } => client
                     .peer
                     .unpair_peer(UnpairPeerRequest {
                         host_id: host.0.to_vec(),
+                        unpaired_at_ms,
                     })
                     .await
                     .map(|_| PeerReply::Done),

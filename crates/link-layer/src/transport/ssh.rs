@@ -78,13 +78,17 @@ impl SshStderr {
         let (sink, told) = (kept.clone(), installing.clone());
         let reader = tokio::spawn(async move {
             let mut chunk = [0_u8; 512];
+            let mut said = false;
             while let Ok(read) = stderr.read(&mut chunk).await {
                 if read == 0 {
                     break;
                 }
                 let mut kept = sink.lock().unwrap();
                 kept.extend_from_slice(&chunk[..read]);
-                if kept.ends_with(format!("{INSTALLING}\n").as_bytes()) {
+                // Wherever the reads split it, and whatever came with it.
+                let marker = INSTALLING.as_bytes();
+                if !said && kept.windows(marker.len()).any(|bytes| bytes == marker) {
+                    said = true;
                     told.notify_one();
                 }
                 let excess = kept.len().saturating_sub(STDERR_KEPT);
@@ -166,9 +170,8 @@ pub fn spawn_ssh_relay(target: &str, profile: uuid::Uuid) -> Result<SshChildIo> 
 #[derive(Clone, Debug, Default)]
 pub struct Asking {
     /// The program ssh runs to ask, with its question as the one argument
-    /// and the answer read from its output (`SSH_ASKPASS`). Without one ssh
-    /// asks nothing and fails.
-    pub program: Option<PathBuf>,
+    /// and the answer read from its output (`SSH_ASKPASS`).
+    pub program: PathBuf,
     /// The SSH agent to use instead of this process's.
     pub agent: Option<PathBuf>,
 }
@@ -179,15 +182,11 @@ pub fn spawn_ssh_add(target: &str, asking: &Asking) -> Result<SshChildIo> {
     let mut ssh = Command::new(ssh_program(&os::paths::current_path()));
     // A machine that is off or gone is said to be, not waited for.
     ssh.args(["-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=15"]);
-    if let Some(program) = &asking.program {
-        ssh.env("SSH_ASKPASS", program)
-            .env("SSH_ASKPASS_REQUIRE", "force");
-        // ssh before 8.4 runs the program only where there is a display.
-        if std::env::var_os("DISPLAY").is_none() {
-            ssh.env("DISPLAY", ":0");
-        }
-    } else {
-        ssh.args(BATCH);
+    ssh.env("SSH_ASKPASS", &asking.program)
+        .env("SSH_ASKPASS_REQUIRE", "force");
+    // ssh before 8.4 runs the program only where there is a display.
+    if std::env::var_os("DISPLAY").is_none() {
+        ssh.env("DISPLAY", ":0");
     }
     if let Some(agent) = &asking.agent {
         ssh.env("SSH_AUTH_SOCK", agent);

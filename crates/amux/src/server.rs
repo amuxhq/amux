@@ -210,10 +210,7 @@ pub fn run_daemon(
                 })
                 .await
         };
-        #[cfg(target_os = "macos")]
         let asks = crate::mac_app::follow_asks(named, daemon.front_door());
-        #[cfg(not(target_os = "macos"))] // The Mac app is the only one opened for an ask.
-        let asks = std::future::pending::<()>();
         tokio::pin!(gone, signalled, restart, asks);
         let mut asked: Option<tokio::time::Instant> = None;
         loop {

@@ -211,8 +211,15 @@ impl Host {
         const CALL: CallId = CallId(7);
         let introduced = match request.read() {
             Ok(read) => read,
-            Err(crate::payload::PeerWrite::Unpair(host)) => {
-                self.unpairs(host.0[0], false);
+            Err(crate::payload::PeerWrite::Unpair {
+                host,
+                unpaired_at_ms,
+            }) => {
+                self.step(Input::ChangeTrust(TrustChange::Forget {
+                    host: Uuid::from_bytes(host.0),
+                    by: id(from),
+                    unpaired_at_ms,
+                }));
                 return Answer::Reply(Box::new(PeerReply::Done));
             }
             other => panic!("only introductions are carried here: {other:?}"),
@@ -424,6 +431,43 @@ fn the_others_forget_a_device_and_pair_with_it_again() {
     laptop.meets(&mut phone);
     assert_eq!(winvm.trusts(), BTreeSet::from([LAPTOP, PHONE]));
     assert_eq!(phone.trusts(), BTreeSet::from([LAPTOP, WINVM]));
+    assert_eq!(laptop.owes(), []);
+}
+
+/// Word that a device was unpaired arrives late: the person has paired it
+/// there again since, by hand, and that pairing is theirs to keep.
+#[test]
+fn a_pairing_newer_than_the_unpairing_stays() {
+    let mut laptop = Host::new(LAPTOP, &[PHONE, WINVM]);
+    let mut winvm = Host::new(WINVM, &[LAPTOP, PHONE]);
+    laptop.step(Input::Tick {
+        now_ms: 1_000,
+        link_ms: 1_000,
+    });
+    laptop.unpairs(PHONE, true);
+    winvm.step(Input::Tick {
+        now_ms: 2_000,
+        link_ms: 2_000,
+    });
+    winvm.unpairs(PHONE, false);
+    winvm.pairs(PHONE);
+    laptop.meets(&mut winvm);
+    assert_eq!(winvm.trusts(), BTreeSet::from([LAPTOP, PHONE]));
+    assert_eq!(laptop.owes(), []);
+}
+
+/// A device introduced here and then paired by hand is the person's own
+/// pairing: the introduction coming to nothing doesn't undo it.
+#[test]
+fn pairing_by_hand_takes_a_device_off_its_introducer() {
+    let mut laptop = Host::new(LAPTOP, &[WINVM]);
+    let mut winvm = Host::new(WINVM, &[LAPTOP]);
+    laptop.introduces(PHONE, &[WINVM]);
+    laptop.meets(&mut winvm);
+    winvm.pairs(PHONE);
+    laptop.unpairs(PHONE, false);
+    laptop.meets(&mut winvm);
+    assert_eq!(winvm.trusts(), BTreeSet::from([LAPTOP, PHONE]));
     assert_eq!(laptop.owes(), []);
 }
 

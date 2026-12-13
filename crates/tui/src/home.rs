@@ -490,8 +490,10 @@ impl Home {
 
     /// The asks to pair changed. A new one is brought into sight.
     pub fn asks_changed(&mut self, asks: Vec<wire::WaitingAsk>) {
-        if let Some(Overlay::Pair { window, .. }) = &mut self.overlay {
-            window.asks_changed(&asks);
+        if let Some(Overlay::Pair { window, .. }) = &mut self.overlay
+            && window.asks_changed(&asks)
+        {
+            self.close_pair();
         }
         if asks.len() > self.asks.len() {
             self.top = 0;

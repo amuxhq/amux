@@ -543,6 +543,23 @@ fn two_asks_that_cross_become_one() {
     assert!(laptop.paired(1) && studio.paired(1));
 }
 
+/// The other side's ask is here, its number still being worked out, as this
+/// side's dial gets through: theirs stands, and both screens show it.
+#[test]
+fn an_ask_on_its_way_here_takes_the_place_of_ones_own() {
+    let (mut laptop, mut studio) = (Host::new(LAPTOP), Host::new(STUDIO));
+    laptop.ask(1, STUDIO);
+    studio.ask(1, LAPTOP);
+    let mut wire = Wire::new();
+    studio.arrived(FIRST, true);
+    laptop.dialled(FIRST, 1, None);
+    wire.carry(&mut laptop, &mut studio, 0);
+    studio.dialled(SECOND, 1, None);
+    assert_eq!(studio.refused(SECOND), Reason::Crossed);
+    wire.converse(&mut laptop, &mut studio);
+    assert_eq!(laptop.shown(1).1, studio.shown(1).1);
+}
+
 /// Pressing Pair on a device whose ask already waits here opens that ask,
 /// and closing it leaves the ask waiting: it was not this call's.
 #[test]
@@ -702,6 +719,26 @@ fn finish_scan(phone: &mut Host, mac: &mut Host) {
     };
     phone.press(2, &token, Press::Pair { introduce: false });
     wire.converse(phone, mac);
+}
+
+/// A phone that scanned and went away leaves the code as it was, and the
+/// mac stops saying that it is pairing.
+#[test]
+fn a_scan_that_comes_to_nothing_leaves_the_code_on_show() {
+    let (mut phone, mut mac) = (Host::new(PHONE), Host::new(STUDIO));
+    mac.invite(1, false);
+    scan(&mut phone, &mut mac, FIRST, &SECRET, true);
+    assert!(matches!(mac.news(1).last(), Some(PairNews::Joining(_))));
+    mac.step(Input::PairingClosed {
+        session: FIRST,
+        status: None,
+    });
+    assert_eq!(mac.news(1).last(), Some(&PairNews::Left));
+    phone.step(Input::CallCancelled { call: CallId(1) });
+    phone.out.clear();
+    scan(&mut phone, &mut mac, SECOND, &SECRET, true);
+    finish_scan(&mut phone, &mut mac);
+    assert!(phone.trusts(STUDIO) && mac.trusts(PHONE));
 }
 
 /// The person at the mac is asked nothing: showing the code was their yes.

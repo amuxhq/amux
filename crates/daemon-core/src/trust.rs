@@ -268,9 +268,7 @@ impl Daemon {
                 );
                 staged.paired_at(*host, self.timers.now_ms as i64);
                 staged.remember_platform(*host, *platform);
-                if let Some(by) = introduced_by {
-                    staged.introduced(*host, *by);
-                }
+                staged.introduced(*host, *introduced_by);
                 // A host the relay claimed before this profile trusted it,
                 // as one on the account is from sign-in, is not claimed
                 // again when the pairing lands: the relay reaching it is
@@ -285,6 +283,16 @@ impl Daemon {
                 .remove(*host)
                 .map(TrustChanged::Removed)
                 .ok_or(TrustError::NotTrusted(*host)),
+            TrustChange::Forget {
+                host,
+                by,
+                unpaired_at_ms,
+            } => Ok(match staged.forgets(*host, *by, *unpaired_at_ms) {
+                true => staged
+                    .remove(*host)
+                    .map_or(TrustChanged::Unchanged, TrustChanged::Removed),
+                false => TrustChanged::Unchanged,
+            }),
             TrustChange::DirectAddrs { host, addrs } => {
                 Ok(if staged.replace_direct_addrs(*host, addrs.clone()) {
                     TrustChanged::Remembered
@@ -372,10 +380,15 @@ impl Daemon {
         if let TrustChanged::Paired(_) | TrustChanged::Removed(_) = &changed {
             self.trust_committed(id, out);
         }
-        if let (TrustChange::Remove { others_too, .. }, TrustChanged::Removed(entry)) =
-            (&queued.change, &changed)
-        {
-            self.unpaired(id, entry.platform, *others_too);
+        if let TrustChanged::Removed(entry) = &changed {
+            let others_too = matches!(
+                queued.change,
+                TrustChange::Remove {
+                    others_too: true,
+                    ..
+                }
+            );
+            self.unpaired(id, entry.platform, others_too);
         }
         // Unpairing is a rare security-sensitive revocation: kick off an
         // immediate off-thread WAL checkpoint (or queue an immediate follow-up

@@ -137,7 +137,8 @@ message InviteRequest {
 
 message InviteResponse {
   oneof news {
-    // The first message, and the only one that says it.
+    // The first message, and again when the device that was joining went
+    // without pairing: the same code still works.
     Invitation open = 1;
     // A device holds the code, and its person is deciding.
     PairPeer joining = 2;

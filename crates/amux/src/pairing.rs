@@ -245,7 +245,7 @@ pub async fn wait(
                         return Ok(());
                     }
                 }
-                Some(News::Open(_)) => {}
+                Some(News::Open(_)) => println!("Not paired. The code still works."),
                 None => bail!("the daemon stopped while the code was shown"),
             },
             now = next_asks(&mut asks) => waiting = now?,
@@ -275,6 +275,24 @@ async fn gone(
     }
 }
 
+/// Whether the device that asked is paired with the profile it asked.
+async fn paired(door: &Installation, ask: &wire::WaitingAsk) -> Result<bool> {
+    let Some(peer) = &ask.peer else {
+        return Ok(false);
+    };
+    let profiles = door.list_profiles().await.map_err(crate::refused)?;
+    let Some(asked) = profiles.iter().find(|profile| profile.id == ask.profile_id) else {
+        return Ok(false);
+    };
+    let peers = crate::connect::client_of(asked)
+        .await?
+        .admin()
+        .list_peers()
+        .await
+        .map_err(crate::refused)?;
+    Ok(peers.iter().any(|paired| paired.host_id == peer.host_id))
+}
+
 fn peer_name(ask: &wire::WaitingAsk) -> &str {
     ask.peer.as_ref().map_or("A device", |peer| &peer.name)
 }
@@ -283,7 +301,7 @@ fn peer_name(ask: &wire::WaitingAsk) -> &str {
 enum Answered {
     Paired,
     Refused,
-    /// The device stopped asking before they answered; the asks then.
+    /// The ask ended before they answered it here; the asks then.
     Gone(Vec<wire::WaitingAsk>),
 }
 
@@ -318,8 +336,15 @@ async fn answer(
     let yes = tokio::select! {
         yes = typed.yes(&question) => yes?,
         now = gone(asks, &ask.token) => {
-            println!("\n{name} stopped asking.");
-            return Ok(Answered::Gone(now?));
+            let now = now?;
+            println!();
+            // Another client of this machine's may have said yes.
+            if paired(door, ask).await? {
+                println!("✓ Paired with {name}");
+                return Ok(Answered::Paired);
+            }
+            println!("{name} is no longer asking.");
+            return Ok(Answered::Gone(now));
         }
     };
     if !yes {
@@ -647,12 +672,16 @@ async fn add_over_ssh(
     let mut adding = Adding::new(shown.to_owned(), user, account);
     let mut done = 0;
     loop {
-        let said = news
-            .next()
-            .await
-            .context("the daemon stopped")?
-            .map_err(crate::refused)?;
-        adding.hear(said);
+        let said = tokio::select! {
+            said = news.next() => said,
+            // Leaving stops it after the step under way. Asked for here, as
+            // reading a password takes the key over for good.
+            _ = tokio::signal::ctrl_c() => bail!("{shown} was not added"),
+        };
+        adding.hear(
+            said.context("the daemon stopped")?
+                .map_err(crate::refused)?,
+        );
         // Each step is said as it is done, so a slow one is seen to be the
         // next.
         let steps = adding.steps();

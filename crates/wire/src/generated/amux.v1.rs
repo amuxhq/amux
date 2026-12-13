@@ -10945,7 +10945,9 @@ impl ::prost::Name for PairingError {
 }
 /// The exchange `amux internal ssh-add` has over its standard streams, each
 /// message behind its length as four big-endian bytes: SshReady from the far
-/// end, SshAdopt from the near end, then an SshStep for each stage done.
+/// end, SshAdopt from the near end, then an SshStep for each stage done, with
+/// an SshNext from the near end before each stage after the first. A near end
+/// whose person stopped ends the session instead, and no later stage is done.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SshReady {
     #[prost(message, optional, tag = "1")]
@@ -11016,6 +11018,18 @@ impl ::prost::Name for SignInWith {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SignInWith".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SshNext {}
+impl ::prost::Name for SshNext {
+    const NAME: &'static str = "SshNext";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SshNext".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SshNext".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -11679,6 +11693,11 @@ impl ::prost::Name for IntroduceResponse {
 pub struct UnpairPeerRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub host_id: ::prost::alloc::vec::Vec<u8>,
+    /// When the person unpaired it at the calling host: a pairing here newer
+    /// than that stays. Absent when an introduction is taken back, which undoes
+    /// only a pairing made on the caller's word.
+    #[prost(int64, optional, tag = "2")]
+    pub unpaired_at_ms: ::core::option::Option<i64>,
 }
 impl ::prost::Name for UnpairPeerRequest {
     const NAME: &'static str = "UnpairPeerRequest";
@@ -11968,8 +11987,10 @@ pub mod peer_service_client {
                 .insert(GrpcMethod::new("amux.v1.PeerService", "Introduce"));
             self.inner.unary(req, path, codec).await
         }
-        /// The person at the calling host had this host forget another of theirs.
-        /// One it is not paired with is forgotten already.
+        /// The person at the calling host had this host forget another of theirs,
+        /// or an introduction the caller made came to nothing. One it is not paired
+        /// with is forgotten already, and a pairing the person has made here since
+        /// stays.
         pub async fn unpair_peer(
             &mut self,
             request: impl tonic::IntoRequest<super::UnpairPeerRequest>,
@@ -12088,8 +12109,10 @@ pub mod peer_service_server {
             tonic::Response<super::IntroduceResponse>,
             tonic::Status,
         >;
-        /// The person at the calling host had this host forget another of theirs.
-        /// One it is not paired with is forgotten already.
+        /// The person at the calling host had this host forget another of theirs,
+        /// or an introduction the caller made came to nothing. One it is not paired
+        /// with is forgotten already, and a pairing the person has made here since
+        /// stays.
         async fn unpair_peer(
             &self,
             request: tonic::Request<super::UnpairPeerRequest>,
@@ -15721,7 +15744,8 @@ pub struct InviteResponse {
 pub mod invite_response {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum News {
-        /// The first message, and the only one that says it.
+        /// The first message, and again when the device that was joining went
+        /// without pairing: the same code still works.
         #[prost(message, tag = "1")]
         Open(super::Invitation),
         /// A device holds the code, and its person is deciding.

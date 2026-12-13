@@ -225,19 +225,20 @@ impl PeerService for Peer {
     }
 
     /// Unpairs a device the caller's person unpaired there, as this host's
-    /// own person would, its links included.
+    /// own person would, its links included, unless it was paired here
+    /// since.
     async fn unpair_peer(
         &self,
         request: Request<UnpairPeerRequest>,
     ) -> Result<Response<UnpairPeerResponse>, Status> {
-        PairedDaemon::of(&request)?;
+        let PairedDaemon(from) = PairedDaemon::of(&request)?;
         let edge = self
             .runtime()?
             .edge()
             .ok_or_else(|| status(ServeError::Stopped.to_wire()))?;
-        match edge.unpair(&request.into_inner().host_id, false).await {
-            Err(refused) if refused.code() != tonic::Code::NotFound => Err(refused),
-            _ => Ok(Response::new(UnpairPeerResponse {})),
-        }
+        let request = request.into_inner();
+        edge.forget(from, &request.host_id, request.unpaired_at_ms)
+            .await?;
+        Ok(Response::new(UnpairPeerResponse {}))
     }
 }

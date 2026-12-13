@@ -90,6 +90,9 @@ pub struct Introduction {
     /// None until it was told; then whether it stored the key on this
     /// host's word, rather than being paired already.
     pub stored: Option<bool>,
+    /// When the person unpaired the one to forget; none when it is an
+    /// introduction that is taken back.
+    pub unpaired_at_ms: Option<i64>,
 }
 
 /// The most directories [`Sqlite::record_recent_directory`] keeps.

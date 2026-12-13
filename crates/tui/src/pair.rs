@@ -178,8 +178,10 @@ enum Asked {
 #[derive(Debug)]
 enum Asking {
     Compare,
-    /// This side said yes.
-    Waiting,
+    /// This side said yes: `here`, or on another of this machine's clients.
+    Waiting {
+        here: bool,
+    },
     /// It ended without pairing, and why.
     Ended(String),
 }
@@ -241,7 +243,7 @@ impl PairWindow {
 
     pub fn answering(ask: wire::WaitingAsk) -> Self {
         let at = if ask.answered {
-            Asking::Waiting
+            Asking::Waiting { here: false }
         } else {
             Asking::Compare
         };
@@ -319,17 +321,24 @@ impl PairWindow {
     }
 
     /// The asks waiting here changed: the one shown may have been withdrawn
-    /// or answered on another client.
-    pub fn asks_changed(&mut self, asks: &[wire::WaitingAsk]) {
-        if let Showing::Asking { ask, at, .. } = &mut self.showing
-            && matches!(at, Asking::Compare)
-        {
-            match asks.iter().find(|now| now.token == ask.token) {
-                Some(now) if now.answered => *at = Asking::Waiting,
-                Some(_) => {}
-                None => *at = Asking::Ended(format!("{} stopped asking.", peer_name(ask))),
+    /// or answered on another client. True closes the window: an ask
+    /// answered there is over, and the list says how it ended.
+    pub fn asks_changed(&mut self, asks: &[wire::WaitingAsk]) -> bool {
+        let Showing::Asking { ask, at, .. } = &mut self.showing else {
+            return false;
+        };
+        let now = asks.iter().find(|now| now.token == ask.token);
+        match (&at, now) {
+            (Asking::Compare, Some(now)) if now.answered => {
+                *at = Asking::Waiting { here: false };
             }
+            (Asking::Compare, None) => {
+                *at = Asking::Ended(format!("{} is no longer asking.", peer_name(ask)));
+            }
+            (Asking::Waiting { here: false }, None) => return true,
+            _ => {}
         }
+        false
     }
 
     /// How a yes said here ended. True closes the window: the two paired.
@@ -376,7 +385,7 @@ impl PairWindow {
                 let (profile, token) = (ask.profile_id.clone(), ask.token.clone());
                 match pressed {
                     'y' => {
-                        *at = Asking::Waiting;
+                        *at = Asking::Waiting { here: true };
                         Pressed::Stays(Some(PairAct::yes(profile, token, offer)))
                     }
                     ' ' => {
@@ -501,7 +510,7 @@ impl PairWindow {
                             ],
                         )));
                     }
-                    Asking::Waiting => {
+                    Asking::Waiting { .. } => {
                         rows.push(waiting(&format!("Waiting for {name}"), theme));
                         rows.push(Line::default());
                         rows.push(legend(&[("esc", "close")]));

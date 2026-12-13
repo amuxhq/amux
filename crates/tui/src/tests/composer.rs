@@ -1060,8 +1060,25 @@ fn an_ask_waits_at_the_top_of_home() {
     // Withdrawn over there, the window says so rather than take an answer.
     home.asks_changed(Vec::new());
     let screen = fleet_screen(&mut home, &fleet);
-    assert!(screen.contains("laptop stopped asking."), "{screen}");
+    assert!(screen.contains("laptop is no longer asking."), "{screen}");
     assert_eq!(home.key(&fleet, key(KeyCode::Char('y'))), vec![]);
+    home.key(&fleet, key(KeyCode::Esc));
+
+    // Answered on the Mac app, the window waits with it and goes once the
+    // ask is over.
+    home.asks_changed(vec![ask.clone()]);
+    home.key(&fleet, key(KeyCode::Char('g')));
+    home.key(&fleet, key(KeyCode::Enter));
+    let answered = wire::WaitingAsk {
+        answered: true,
+        ..ask
+    };
+    home.asks_changed(vec![answered]);
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("Waiting for laptop"), "{screen}");
+    home.asks_changed(Vec::new());
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(!screen.contains("wants to pair"), "{screen}");
 }
 
 pub(super) fn agent_row(

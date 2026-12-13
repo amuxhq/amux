@@ -203,7 +203,12 @@ impl Edge {
                     let peer = self.peer_entry(&host.0).map_err(|_| (stopping(), true))?;
                     ask_to_pair_response::News::Paired(peer)
                 }
-                News::Told(PairNews::Dial(_) | PairNews::Joining(_) | PairNews::Showing(_)) => {
+                News::Told(
+                    PairNews::Dial(_)
+                    | PairNews::Joining(_)
+                    | PairNews::Left
+                    | PairNews::Showing(_),
+                ) => {
                     told = next(&mut answers).await;
                     continue;
                 }
@@ -404,7 +409,7 @@ impl Edge {
         let edge = self.clone();
         tokio::spawn(async move {
             let showing = async {
-                let mut news = invite_response::News::Open(open);
+                let mut news = invite_response::News::Open(open.clone());
                 loop {
                     let _ = events
                         .send(Ok(wire::InviteResponse { news: Some(news) }))
@@ -413,6 +418,10 @@ impl Edge {
                         match next(&mut answers).await {
                             News::Told(PairNews::Joining(peer)) => {
                                 break invite_response::News::Joining(wire_peer(&peer));
+                            }
+                            // It is shown again, as it was.
+                            News::Told(PairNews::Left) => {
+                                break invite_response::News::Open(open.clone());
                             }
                             News::Told(PairNews::Paired(host)) => {
                                 if let Ok(peer) = edge.peer_entry(&host.0) {

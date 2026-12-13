@@ -225,22 +225,45 @@ impl Edge {
                 .map_err(|_| Status::internal("trust store lock is poisoned"))?;
             resolve_peer(&store, host_id)?.0
         };
-        let removed = match self
-            .ask(ClientRequest::ChangeTrust(TrustChange::Remove {
-                host,
-                others_too,
-            }))
+        let removed = self
+            .remove(host, TrustChange::Remove { host, others_too })
             .await?
-        {
-            Some(Response::Trust(TrustChanged::Removed(entry))) => entry,
-            other => return Err(Status::internal(format!("the core unpaired {other:?}"))),
+            .ok_or_else(|| Status::internal("the core unpaired nothing"))?;
+        Ok(peer_entry_to_wire(host, &removed))
+    }
+
+    /// Has the core make `change`, and lets go of everything `host` had here
+    /// when that unpaired it.
+    async fn remove(&self, host: Uuid, change: TrustChange) -> Result<Option<TrustEntry>, Status> {
+        let Some(Response::Trust(TrustChanged::Removed(entry))) =
+            self.ask(ClientRequest::ChangeTrust(change)).await?
+        else {
+            return Ok(None);
         };
         self.connections.close_host_access(host).await;
         self.forget_sign_in_offers(host);
         if let Some(runtime) = self.runtime.upgrade() {
             forget_tickets_and_tokens(runtime.dir(), host);
         }
-        Ok(peer_entry_to_wire(host, &removed))
+        Ok(Some(entry))
+    }
+
+    /// Unpairs a host the paired host `from` says to forget, when its
+    /// pairing here is the one meant.
+    pub(crate) async fn forget(
+        &self,
+        from: Uuid,
+        host_id: &[u8],
+        unpaired_at_ms: Option<i64>,
+    ) -> Result<(), Status> {
+        let host = host_from_bytes("host_id", host_id)?;
+        let by = daemon_core::HostId(*from.as_bytes());
+        let change = TrustChange::Forget {
+            host,
+            by,
+            unpaired_at_ms,
+        };
+        self.remove(host, change).await.map(drop)
     }
 
     /// Keeps a device this profile is not paired with out of what its

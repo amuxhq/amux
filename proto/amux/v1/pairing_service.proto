@@ -142,7 +142,9 @@ enum AddStage {
 
 // The exchange `amux internal ssh-add` has over its standard streams, each
 // message behind its length as four big-endian bytes: SshReady from the far
-// end, SshAdopt from the near end, then an SshStep for each stage done.
+// end, SshAdopt from the near end, then an SshStep for each stage done, with
+// an SshNext from the near end before each stage after the first. A near end
+// whose person stopped ends the session instead, and no later stage is done.
 message SshReady {
   PairingIdentity identity = 1;
   // Where the far end can be reached without SSH.
@@ -171,6 +173,8 @@ message SignInWith {
   string ticket = 1;
   string cloud_url = 2;
 }
+
+message SshNext {}
 
 message SshStep {
   AddStage stage = 1;

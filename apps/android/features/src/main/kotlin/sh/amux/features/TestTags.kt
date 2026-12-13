@@ -80,10 +80,7 @@ object TestTags {
     const val HOST_REVOKE_BUTTON: String = "host.revoke"
     const val HOST_REVOKE_CONFIRM: String = "host.revoke.confirm"
 
-    // Pairing sheet. It is one sheet here, named by what it shows as the
-    // other clients name their pages: the code being entered and checked
-    // (`pin`), the device that answered to be trusted or an invitation being
-    // checked (`pair-confirm`), and an invitation that needs an account.
+    // Pairing sheet: one sheet, whatever of a pairing it shows.
     const val PAIRING_CLOSE: String = "pair.close"
     const val PAIR_SHEET: String = "pair"
     const val PAIR_NAME: String = "pair.name"

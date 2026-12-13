@@ -71,7 +71,7 @@ pub async fn add(
     let adopt: wire::SshAdopt = node::read_message(&mut session).await?;
     let name = Some(adopt.name).filter(|name| unnamed && !name.is_empty());
     let started = set_up(&door, name, adopt.start_at_boot).await;
-    if !said(&mut session, AddStage::Start, started).await? {
+    if !said(&mut session, AddStage::Start, started).await? || !wanted(&mut session).await {
         return Ok(());
     }
     let trusted = admin
@@ -85,7 +85,9 @@ pub async fn add(
     if !said(&mut session, AddStage::Pair, trusted).await? {
         return Ok(());
     }
-    if let Some(with) = adopt.sign_in {
+    if let Some(with) = adopt.sign_in
+        && wanted(&mut session).await
+    {
         let signed_in = admin
             .redeem_sign_in(with)
             .await
@@ -94,6 +96,13 @@ pub async fn add(
         said(&mut session, AddStage::SignIn, signed_in).await?;
     }
     Ok(())
+}
+
+/// Waits for the near end to want the next stage; false once its person
+/// stopped, which ends the session.
+#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows far end
+async fn wanted(session: &mut (impl tokio::io::AsyncRead + Unpin)) -> bool {
+    node::read_message::<wire::SshNext>(session).await.is_ok()
 }
 
 /// Says how `stage` went, and whether to go on.

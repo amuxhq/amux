@@ -50,8 +50,10 @@ service PeerService {
   // theirs. The caller's word is enough: a paired host can already run
   // anything here. Sent again, it is answered the same.
   rpc Introduce(IntroduceRequest) returns (IntroduceResponse);
-  // The person at the calling host had this host forget another of theirs.
-  // One it is not paired with is forgotten already.
+  // The person at the calling host had this host forget another of theirs,
+  // or an introduction the caller made came to nothing. One it is not paired
+  // with is forgotten already, and a pairing the person has made here since
+  // stays.
   rpc UnpairPeer(UnpairPeerRequest) returns (UnpairPeerResponse);
 }
 
@@ -154,6 +156,10 @@ message IntroduceResponse {
 
 message UnpairPeerRequest {
   bytes host_id = 1;
+  // When the person unpaired it at the calling host: a pairing here newer
+  // than that stays. Absent when an introduction is taken back, which undoes
+  // only a pairing made on the caller's word.
+  optional int64 unpaired_at_ms = 2;
 }
 
 message UnpairPeerResponse {}

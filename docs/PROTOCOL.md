@@ -314,7 +314,8 @@ there, so the word adds nothing it could not have taken.
 The two end up paired both ways or not at all. A row that was stored stays
 until its other half is stored too; if that half is refused, or one of the two
 is unpaired here first, the host that stored a key is told to forget it
-(`UnpairPeer`), and one that held the key already keeps it. The one case left is
+(`UnpairPeer`), and one that held the key already, or whose person has paired
+the two by hand since, keeps it. The one case left is
 a host that stored a key and was then unpaired here: nothing is left to tell it
 over.
 
@@ -327,7 +328,9 @@ Unpairing can be passed on the same way: `Unpair` with `others_too` has every
 other paired host that could be paired with the device forget it
 (`UnpairPeer`), each once it is linked. Rows are known by who is told and who
 it is about, and a newer one replaces an older one, so unpairing a lost phone
-everywhere and pairing it again ends with it paired.
+everywhere and pairing it again ends with it paired. The word may arrive days
+later, so it says when the person unpaired the device, and a host that has
+paired with it since keeps it.
 
 ### Over SSH
 
@@ -342,8 +345,9 @@ it says nothing about whether SSH works.
 The near daemon runs `ssh` with a short `sh` script that runs the public
 installer if amux is missing and then becomes `amux internal ssh-add`. The
 installer's own output goes to the error stream, so the far end's standard
-streams carry only the exchange (`SshReady`, `SshAdopt` and an `SshStep` for
-each stage, in `pairing_service.proto`, each behind its length):
+streams carry only the exchange (`SshReady`, `SshAdopt`, an `SshStep` for
+each stage, and an `SshNext` asking for each stage after the first, in
+`pairing_service.proto`, each behind its length):
 
 1. The far end starts amux, with the PATH of the person's login shell. The
    PATH an SSH command is given is bare, and amux keeps the one it was started
@@ -367,12 +371,14 @@ peers or a name of its own keeps it, as one signed in keeps its account.
 What `ssh` asks (a password, a passphrase, whether a host key is right)
 reaches the person through `ssh`'s own hook: it runs `amux internal ssh-ask`
 to ask, which hands the text to the daemon and waits for the reply. The reply
-goes to `ssh` and is kept nowhere. The hook needs a Unix socket, so a Windows
-machine adds only those its `ssh` reaches without asking.
+goes to `ssh` and is kept nowhere. The hook is a shell script, which the `ssh`
+on Windows can't run, so a Windows machine adds only those its `ssh` reaches
+without asking.
 
 An amux too old to have the command exits at once, which the near end reports
-as `TOO_OLD`. Letting go of the call stops after the stage under way, and
-every stage is safe to run again.
+as `TOO_OLD`. Letting go of the call stops after the stage under way: the far
+end does no stage it was not asked for with an `SshNext`, so it is never left
+trusting a device that stopped. Every stage is safe to run again.
 
 ## Chapter 3: Presence
 

@@ -15,6 +15,9 @@
 //! half that cannot be taken back is what a host stored before it was
 //! unpaired here: nothing is left to tell it over.
 //!
+//! What a host is told may reach it days later, so a forgetting says when
+//! the person unpaired the device, and a pairing made there since stays.
+//!
 //! A host told takes the word as given, since a paired host can already run
 //! anything on it. It refuses a device its person ignored, another profile
 //! of its own machine, and a phone for a phone, since neither could dial the
@@ -40,6 +43,9 @@ struct Row {
     about: HostId,
     forget: bool,
     stored: Option<bool>,
+    /// When the person unpaired it; none when what is to be forgotten is an
+    /// introduction that came to nothing.
+    unpaired_at_ms: Option<i64>,
 }
 
 impl Row {
@@ -49,6 +55,7 @@ impl Row {
             about: HostId::from_slice(&row.about)?,
             forget: row.forget,
             stored: row.stored,
+            unpaired_at_ms: row.unpaired_at_ms,
         })
     }
 
@@ -58,6 +65,7 @@ impl Row {
             about,
             forget: false,
             stored: None,
+            unpaired_at_ms: None,
         }
     }
 
@@ -129,7 +137,10 @@ impl Daemon {
         }
         if others_too {
             for other in self.others(Some(host), platform) {
-                self.put_introduction(&Row::forget(other, host));
+                self.put_introduction(&Row {
+                    unpaired_at_ms: Some(self.timers.now_ms as i64),
+                    ..Row::forget(other, host)
+                });
             }
         }
         self.introductions_due();
@@ -165,7 +176,10 @@ impl Daemon {
                 continue;
             }
             let request = if row.forget {
-                PeerRequest::UnpairPeer(about)
+                PeerRequest::UnpairPeer {
+                    host: about,
+                    unpaired_at_ms: row.unpaired_at_ms,
+                }
             } else {
                 let Some(entry) = self.trust().entry(Uuid::from_bytes(about.0)) else {
                     continue;
@@ -285,6 +299,7 @@ impl Daemon {
             about: row.about.0.to_vec(),
             forget: row.forget,
             stored: row.stored,
+            unpaired_at_ms: row.unpaired_at_ms,
         });
         if let Err(error) = written {
             tracing::warn!(%error, "keeping what a paired host is to be told failed");

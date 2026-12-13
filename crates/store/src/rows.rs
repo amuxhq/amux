@@ -1589,7 +1589,8 @@ impl Rows<'_> {
 
     pub(crate) fn introductions(&self) -> Result<Vec<Introduction>, StoreError> {
         let mut read = self.conn.prepare_cached(
-            "SELECT told, about, forget, stored FROM introductions ORDER BY told, about",
+            "SELECT told, about, forget, stored, unpaired_at_ms FROM introductions \
+             ORDER BY told, about",
         )?;
         let rows = read
             .query_map([], |row| {
@@ -1598,6 +1599,7 @@ impl Rows<'_> {
                     about: row.get(1)?,
                     forget: row.get(2)?,
                     stored: row.get(3)?,
+                    unpaired_at_ms: row.get(4)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -1607,10 +1609,16 @@ impl Rows<'_> {
     pub(crate) fn put_introduction(&self, row: &Introduction) -> Result<(), StoreError> {
         self.conn
             .prepare_cached(
-                "INSERT OR REPLACE INTO introductions (told, about, forget, stored) \
-                 VALUES (?1, ?2, ?3, ?4)",
+                "INSERT OR REPLACE INTO introductions \
+                 (told, about, forget, stored, unpaired_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
             )?
-            .execute(params![row.told, row.about, row.forget, row.stored])?;
+            .execute(params![
+                row.told,
+                row.about,
+                row.forget,
+                row.stored,
+                row.unpaired_at_ms
+            ])?;
         Ok(())
     }
 

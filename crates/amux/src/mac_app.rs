@@ -61,8 +61,11 @@ async fn each_new(asks: impl Stream<Item = HashSet<Vec<u8>>>, new: impl AsyncFn(
 
 /// Opens the app in the background, unless it is running already.
 async fn open() {
-    let running = run("/usr/bin/lsappinfo", &["find", &format!("bundleID={APP}")]).await;
-    if running.is_ok_and(|said| !said.stdout.trim_ascii().is_empty()) {
+    // Only macOS has this, as only macOS has the app.
+    let Ok(running) = run("/usr/bin/lsappinfo", &["find", &format!("bundleID={APP}")]).await else {
+        return;
+    };
+    if !running.stdout.trim_ascii().is_empty() {
         return;
     }
     // Fresh (`-F`), or macOS puts back the window of an app that last ended

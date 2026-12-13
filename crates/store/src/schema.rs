@@ -378,6 +378,7 @@ CREATE TABLE introductions (
   about               BLOB    NOT NULL,  -- the host it is told of
   forget              INTEGER NOT NULL,  -- 0: pair with it; 1: forget it
   stored              INTEGER,           -- NULL: not told yet. 1: it stored the key on our word; 0: it was paired already. Kept until the other half is told
+  unpaired_at_ms      INTEGER,           -- when the person unpaired the one to forget. NULL: an introduction taken back
   PRIMARY KEY (told, about)
 ) STRICT;
 "#,

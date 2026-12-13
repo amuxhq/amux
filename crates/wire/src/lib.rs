@@ -929,6 +929,7 @@ mod tests {
         // What the two ends of an SSH pairing say over its session.
         "SshReady",
         "SshAdopt",
+        "SshNext",
         "SshStep",
         "ClaudeItem",
         "ClaudeSnapshot",

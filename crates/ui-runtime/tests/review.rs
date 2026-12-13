@@ -8,7 +8,8 @@ use client::{ManualClock, NotSent, RpcError};
 use support::*;
 use ui_runtime::Session;
 use ui_runtime::review::{
-    BATCH_FILES, CACHE_BYTES, Comparison, Followed, Review, ReviewCache, ReviewError, Unavailable,
+    BATCH_FILES, CACHE_BYTES, Comparison, FIRST_FILES, Followed, Review, ReviewCache, ReviewError,
+    Unavailable,
 };
 use wire::ErrorCode;
 use wire::experimental::{
@@ -216,7 +217,7 @@ async fn a_second_read_of_the_same_snapshot_makes_no_call() {
 async fn files_arrive_in_batches_and_those_left_out_are_asked_again() {
     let (client, mut calls) = runtime();
     let cache = ReviewCache::new(CACHE_BYTES);
-    let want = paths(40);
+    let want = paths(80);
     let review = review(&client, &cache);
     opened(&review, &mut calls, summary("s1", &want)).await;
     let mut changed = review.changed();
@@ -232,7 +233,7 @@ async fn files_arrive_in_batches_and_those_left_out_are_asked_again() {
     assert_eq!(request.from, "b".repeat(40));
     assert_eq!(request.view, ReviewView::All as i32);
     let asked: Vec<String> = request.files.iter().map(|f| f.path.clone()).collect();
-    assert_eq!(asked, want[..BATCH_FILES]);
+    assert_eq!(asked, want[..FIRST_FILES]);
     reply
         .send(Ok(ReviewGetFilesResponse {
             files: asked[..10].iter().map(|path| file(path)).collect(),
@@ -253,7 +254,7 @@ async fn files_arrive_in_batches_and_those_left_out_are_asked_again() {
         .ok();
     let (request, reply) = calls.review_files().await;
     let asked: Vec<String> = request.files.iter().map(|f| f.path.clone()).collect();
-    assert_eq!(asked, want[26..]);
+    assert_eq!(asked, want[10 + BATCH_FILES..]);
     reply
         .send(Ok(ReviewGetFilesResponse {
             files: asked.iter().map(|path| file(path)).collect(),
@@ -269,7 +270,7 @@ async fn files_arrive_in_batches_and_those_left_out_are_asked_again() {
         want,
         "answered in the order asked"
     );
-    assert_eq!(review.fetched(&all_of("s1")).len(), 40);
+    assert_eq!(review.fetched(&all_of("s1")).len(), 80);
     calls.none().await;
 }
 

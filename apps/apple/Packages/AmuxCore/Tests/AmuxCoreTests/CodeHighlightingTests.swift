@@ -14,17 +14,7 @@ private func piece(_ text: String, _ kind: TokenKind) -> CodeRun {
 }
 
 private func tag(of kind: TokenKind) -> UInt32 {
-    switch kind {
-    case .plain: 0
-    case .keyword: 1
-    case .string: 2
-    case .number: 3
-    case .type: 4
-    case .function: 5
-    case .comment: 6
-    case .inserted: 7
-    case .deleted: 8
-    }
+    UInt32(HighlightedCode.tokenKinds.firstIndex(of: kind)!)
 }
 
 private func packed(_ lines: [[CodeRun]]) -> HighlightedCode {
@@ -189,7 +179,7 @@ final class CodeHighlightingTests: XCTestCase {
         let runs = try XCTUnwrap(drawn).runs(CodeText.lines(text))
         XCTAssertEqual(runs.count, 2)
         for line in runs {
-            XCTAssertEqual(line.first, piece("fn", .keyword), "a line drew plain: \(runs)")
+            XCTAssertEqual(line.first, piece("fn ", .keyword), "a line drew plain: \(runs)")
         }
     }
 
@@ -202,7 +192,7 @@ final class CodeHighlightingTests: XCTestCase {
         await CodeHighlighting.shared.follow(block) { answers.append($0) }
         XCTAssertEqual(answers.count, 1)
         let code = answers.last ?? nil
-        XCTAssertEqual(code?.runs(["fn main() {}"]).first?.first, piece("fn", .keyword))
+        XCTAssertEqual(code?.runs(["fn main() {}"]).first?.first, piece("fn ", .keyword))
 
         let edit = CodeHighlighting.Request.patch(path: "src/pair.py", hunks: [
             PatchHunk(start: HunkStart(old: 3, new: 3), lines: [PatchLine(number: 3, kind: .added, text: "n = 1")]),
@@ -231,7 +221,7 @@ final class CodeHighlightingTests: XCTestCase {
         let lines = try XCTUnwrap(drawn).runs(["/* opened here", "fn far() {}"])
         XCTAssertEqual(lines.count, 2, "a line for each of the hunks' lines")
         XCTAssertEqual(lines.first, [piece("/* opened here", .comment)])
-        XCTAssertEqual(lines.last?.first, piece("fn", .keyword), "\(lines)")
+        XCTAssertEqual(lines.last?.first, piece("fn ", .keyword), "\(lines)")
 
         let joined = CodeHighlighting.Request.patch(path: "src/lib.rs", hunks: [
             PatchHunk(start: nil, lines: [opened, far]),

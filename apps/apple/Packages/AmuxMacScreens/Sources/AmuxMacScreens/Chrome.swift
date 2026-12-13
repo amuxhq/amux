@@ -142,19 +142,24 @@ enum Palette {
     static let removed = Color(nsColor: dynamic(light: 0xCB3544, dark: 0xE05561))
 
     /// The colour a kind of code token is drawn in, or nil for the text's
-    /// own: names and punctuation read in the ink around them, and a block
-    /// written as a diff in a change's green and red. Each is One Dark Pro's
-    /// (One Light's in light), moved only as far as it needs to hold 4.5:1 on
-    /// a code well and under an edit card's tints.
+    /// own, and a block written as a diff in a change's green and red. Each
+    /// is One Dark Pro's (One Light's in light), moved only as far as it
+    /// needs to hold 4.5:1 on a code well and under an edit card's tints. A
+    /// local name is the one exception: there it is red, as a field is, and
+    /// here it reads in the ink around it, so that the two are told apart
+    /// and a removed line is not red on red.
     static func syntax(_ kind: TokenKind) -> Color? {
         switch kind {
-        case .plain: nil
+        case .plain, .variable: nil
         case .keyword: syntaxKeyword
         case .string: syntaxString
-        case .number: syntaxNumber
-        case .type: syntaxType
+        case .number, .constant, .parameter, .attribute: syntaxNumber
+        case .type, .module, .receiver: syntaxType
         case .function: syntaxFunction
         case .comment: syntaxComment
+        case .property, .tag: syntaxProperty
+        case .operator, .escape: syntaxOperator
+        case .punctuation: syntaxPunctuation
         case .inserted: added
         case .deleted: removed
         }
@@ -184,13 +189,16 @@ enum Palette {
 
     static func nsSyntax(_ kind: TokenKind) -> NSColor? {
         switch kind {
-        case .plain: nil
+        case .plain, .variable: nil
         case .keyword: nsSyntaxKeyword
         case .string: nsSyntaxString
-        case .number: nsSyntaxNumber
-        case .type: nsSyntaxType
+        case .number, .constant, .parameter, .attribute: nsSyntaxNumber
+        case .type, .module, .receiver: nsSyntaxType
         case .function: nsSyntaxFunction
         case .comment: nsSyntaxComment
+        case .property, .tag: nsSyntaxProperty
+        case .operator, .escape: nsSyntaxOperator
+        case .punctuation: nsSyntaxPunctuation
         case .inserted: nsAdded
         case .deleted: nsRemoved
         }
@@ -202,6 +210,9 @@ enum Palette {
     private static let nsSyntaxType = dynamic(light: 0x885A01, dark: 0xE5C07B)
     private static let nsSyntaxFunction = dynamic(light: 0x2859D7, dark: 0x61AFEF)
     private static let nsSyntaxComment = dynamic(light: 0x62626A, dark: 0x898E98)
+    private static let nsSyntaxProperty = dynamic(light: 0xBB233E, dark: 0xE06C75)
+    private static let nsSyntaxOperator = dynamic(light: 0x006A87, dark: 0x56B6C2)
+    private static let nsSyntaxPunctuation = dynamic(light: 0x5E5E66, dark: 0xABB2BF)
 
     private static let syntaxKeyword = Color(nsColor: nsSyntaxKeyword)
     private static let syntaxString = Color(nsColor: nsSyntaxString)
@@ -209,6 +220,9 @@ enum Palette {
     private static let syntaxType = Color(nsColor: nsSyntaxType)
     private static let syntaxFunction = Color(nsColor: nsSyntaxFunction)
     private static let syntaxComment = Color(nsColor: nsSyntaxComment)
+    private static let syntaxProperty = Color(nsColor: nsSyntaxProperty)
+    private static let syntaxOperator = Color(nsColor: nsSyntaxOperator)
+    private static let syntaxPunctuation = Color(nsColor: nsSyntaxPunctuation)
 
     /// A repository's tile colour, as the runtime gives it so every client
     /// draws the same: lettered in white, in light and dark alike.

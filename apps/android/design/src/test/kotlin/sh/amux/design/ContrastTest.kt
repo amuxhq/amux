@@ -148,6 +148,9 @@ class ContrastTest {
                 "type" to c.syntax.type,
                 "function" to c.syntax.function,
                 "comment" to c.syntax.comment,
+                "property" to c.syntax.property,
+                "operator" to c.syntax.operator,
+                "punctuation" to c.syntax.punctuation,
             )
             for ((groundName, ground) in grounds) {
                 for ((inkName, ink) in inks) {

@@ -32,11 +32,15 @@ import androidx.compose.ui.unit.sp
 data class Syntax(
     val keyword: Ramp,
     val string: Ramp,
-    /** Numbers and other literal constants. */
+    /** Numbers and constants, and the names of parameters and attributes. */
     val number: Ramp,
     val type: Ramp,
     val function: Ramp,
     val comment: Ramp,
+    /** Fields, keys and a tag's name. */
+    val property: Ramp,
+    val operator: Ramp,
+    val punctuation: Ramp,
 )
 
 @Immutable
@@ -129,6 +133,9 @@ data class AmuxDesign(
             "type" to syntax.type,
             "function" to syntax.function,
             "comment" to syntax.comment,
+            "property" to syntax.property,
+            "operator" to syntax.operator,
+            "punctuation" to syntax.punctuation,
         )
 
     fun colors(appearance: Appearance): AmuxColors = AmuxColors(
@@ -150,6 +157,9 @@ data class AmuxDesign(
             type = syntax.type.color(appearance),
             function = syntax.function.color(appearance),
             comment = syntax.comment.color(appearance),
+            property = syntax.property.color(appearance),
+            operator = syntax.operator.color(appearance),
+            punctuation = syntax.punctuation.color(appearance),
         ),
     )
 
@@ -371,6 +381,9 @@ data class AmuxDesign(
                 type = Ramp(0x885A01, 0xE5C07B),
                 function = Ramp(0x2859D7, 0x61AFEF),
                 comment = Ramp(0x62626A, 0x898E98),
+                property = Ramp(0xBB233E, 0xE06C75),
+                operator = Ramp(0x006A87, 0x56B6C2),
+                punctuation = Ramp(0x5E5E66, 0xABB2BF),
             ),
             faces = Faces.Geist,
             metrics = Metrics(

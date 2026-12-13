@@ -8,6 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import sh.amux.core.runtime.AgentKey
+import sh.amux.core.runtime.FilesOf
 import sh.amux.core.runtime.HostId
 import sh.amux.core.runtime.PairingInvitation
 
@@ -51,6 +52,24 @@ class RouterTest {
         router.selectTab(Tab.Agents)
         assertNull(router.snapshot.topRoute)
         assertEquals(listOf<Route>(Route.Conversation(agentKey)), left)
+    }
+
+    /** Lines of a file go to the chat it was opened from, however many files lie between. */
+    @Test
+    fun returningToAPageTakesAwayWhatIsOverItAndOpensItWhenItIsNotThere() {
+        val router = Router()
+        val chat = Route.Conversation(agentKey)
+        val of = FilesOf(hostId.bytes, agentKey)
+        router.push(chat)
+        router.push(Route.Folder(of))
+        router.push(Route.Folder(of, "/app/src"))
+        router.returnTo(chat)
+        assertEquals(listOf<Route>(chat), router.snapshot.currentStack)
+
+        router.pop()
+        router.push(Route.Folder(of))
+        router.returnTo(chat)
+        assertEquals(listOf(Route.Folder(of), chat), router.snapshot.currentStack)
     }
 
     @Test

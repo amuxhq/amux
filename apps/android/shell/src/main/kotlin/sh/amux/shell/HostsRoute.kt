@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.launch
+import sh.amux.core.runtime.FilesOf
 import sh.amux.core.runtime.HostId
 import sh.amux.core.runtime.StoreBundle
 import sh.amux.features.HostPage
@@ -109,6 +110,7 @@ internal fun HostRoute(
                         }
                     }
                 }
+                is HostPageAction.BrowseFiles -> router.push(Route.Folder(FilesOf(host.bytes)))
                 HostPageAction.DismissFailure -> unpairFailure = null
                 HostPageAction.Subscribe -> {
                     router.push(Route.Paywall(router.snapshot.tab))

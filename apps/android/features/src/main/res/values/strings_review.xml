@@ -2,12 +2,14 @@
 <resources>
     <!-- The agent's review page -->
     <string name="review_title">Review</string>
-    <string name="review_goes_to_top">Go to the top</string>
-    <string name="review_files">Files</string>
     <string name="review_refresh">Refresh</string>
     <string name="review_discard_drafts">Discard Drafts</string>
     <string name="review_start_over">Start Over</string>
     <string name="review_comment_on_file">Comment on the File</string>
+    <string name="review_whole_file">The whole file</string>
+    <string name="review_read">Read</string>
+    <string name="review_show_outline">Show what changed in it</string>
+    <string name="review_hide_outline">Hide what changed in it</string>
     <string name="review_open_file">Open</string>
     <string name="review_fold_file">Fold</string>
     <string name="review_loading">Loading…</string>
@@ -29,6 +31,4 @@
     <string name="review_round_done">Done</string>
     <!-- The composer's review chip -->
     <string name="review_chip_open">Open the review</string>
-    <!-- Marks lines of the file not shown, beside a hunk's place or a gap. -->
-    <string name="review_elided">⋯</string>
 </resources>

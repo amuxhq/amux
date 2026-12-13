@@ -82,6 +82,7 @@ class StoreBundle(
     private val chatBridge: ChatBridge = NativeChatBridge,
     private val attachmentDir: File = File(System.getProperty("java.io.tmpdir", "/tmp"), "amux-attachments"),
     private val opener: ((AgentKey) -> OpenChat)? = null,
+    private val filesOpener: ((FilesOf) -> FilesSource)? = null,
     private val acting: (suspend (AgentAct, AgentKey) -> Result<Unit>)? = null,
     private val warning: (suspend (AgentKey) -> Result<DeleteWarning?>)? = null,
     private val pairOp: ((PairTarget) -> Flow<PairProgress>)? = null,
@@ -122,6 +123,11 @@ class StoreBundle(
     private val warming = mutableSetOf<AgentKey>()
     private val viewedAtMs = mutableMapOf<AgentKey, Long>()
     private val expiryJobs = mutableMapOf<AgentKey, Job>()
+
+    private val files = OpenFiles(scope, sessionRetentionMs) { of ->
+        filesOpener?.invoke(of)
+            ?: (profile ?: throw RuntimeFailure("nothing is running for this account")).openFiles(of)
+    }
 
     init {
         fleet.actions = object : FleetActions {
@@ -169,6 +175,7 @@ class StoreBundle(
         if (profile == null) {
             hostsShown = false
             closeChats()
+            files.closeAll()
             leavePairing()
         } else {
             // A profile opened afresh holds no machines as being dialled.
@@ -453,6 +460,15 @@ class StoreBundle(
             chat.close()
         }
     }
+
+    // --- Files -------------------------------------------------------------
+
+    /** A lease on a look through files already open here, taken at once. */
+    fun leaseCachedFiles(of: FilesOf): FilesLease? = files.leaseCached(of)
+
+    /** Looks through the files of an agent or a device, open until the lease is released. */
+    @Throws(RuntimeFailure::class)
+    suspend fun acquireFiles(of: FilesOf): FilesLease = files.acquire(of)
 
     // --- Pairing -----------------------------------------------------------
 

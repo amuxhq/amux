@@ -1,5 +1,6 @@
 package sh.amux.shell
 
+import sh.amux.core.runtime.FilesOf
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -71,7 +72,7 @@ internal object PreviewEntry {
 
     /** Where a file link opens: in the browser when it names a page, else in the file viewer. */
     fun fileRoute(agent: AgentKey, link: FileLink): Route =
-        forFile(link, Bridge::opensAsPage)?.let { Route.Browser(agent, it) } ?: Route.File(agent, link)
+        forFile(link, Bridge::opensAsPage)?.let { Route.Browser(agent, it) } ?: Route.File(FilesOf(agent), link)
 }
 
 /**

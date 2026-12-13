@@ -89,18 +89,27 @@ import sh.amux.uiview.ReviewRun
 import sh.amux.uiview.ReviewRowOf
 import sh.amux.uiview.ReviewRow
 import sh.amux.uiview.ReviewPage
-import sh.amux.uiview.ReviewHunkHead
 import sh.amux.uiview.ReviewHeader
-import sh.amux.uiview.ReviewGap
 import sh.amux.uiview.ReviewFileHead
 import sh.amux.uiview.ReviewFileFlag
 import sh.amux.uiview.ReviewEmpty
-import sh.amux.uiview.ReviewContextAsk
 import sh.amux.uiview.ReviewCommentState
 import sh.amux.uiview.ReviewCommentRow
 import sh.amux.uiview.ReviewCommentAt
 import sh.amux.uiview.ReviewCodeLine
 import sh.amux.uiview.ReviewBanner
+import sh.amux.uiview.ReviewBreak
+import sh.amux.uiview.FoundRun
+import sh.amux.uiview.ReviewFound
+import sh.amux.uiview.ReviewFoundDefinition
+import sh.amux.uiview.ReviewFoundFile
+import sh.amux.uiview.ReviewFoundLine
+import sh.amux.uiview.ReviewLines
+import sh.amux.uiview.ReviewNoLines
+import sh.amux.uiview.ReviewOutlineEntry
+import sh.amux.uiview.ReviewWhole
+import sh.amux.uiview.ReviewWholeOf
+import sh.amux.uiview.CodeScope
 import sh.amux.uiview.ReviewAnchor
 
 /**
@@ -1060,7 +1069,14 @@ object ReviewStory {
      */
     fun page(banners: List<ReviewBanner> = emptyList(), folded: Boolean = false): ReviewPage {
         val rows = mutableListOf<ReviewRow>()
-        rows += head(OPEN, added = 2, removed = 1, comments = 1, folded = folded)
+        rows += head(
+            OPEN, added = 3, removed = 2, comments = 1, folded = folded,
+            outline = listOf(
+                outline("fn", "open", listOf("impl Store"), added = 2, removed = 1, target = "l/$OPEN/41/0"),
+                outline("fn", "migrate", emptyList(), added = 1, removed = 1, target = "l/$OPEN/109/0"),
+            ),
+            scopes = openScopes,
+        )
         if (!folded) {
             rows += openBody(
                 drafts = listOf(
@@ -1071,7 +1087,13 @@ object ReviewStory {
                 ),
             )
         }
-        rows += head(LIB, added = 3, removed = 0, comments = 1, folded = folded)
+        rows += head(
+            LIB, added = 3, removed = 0, comments = 1, folded = folded,
+            outline = listOf(
+                outline("const", "FLAGS", emptyList(), added = 1, removed = 0, target = "l/$LIB/0/13"),
+                outline("const", "BUSY", emptyList(), added = 2, removed = 0, target = "l/$LIB/0/14"),
+            ),
+        )
         if (!folded) {
             rows += comment(
                 ByteKey.of(0x02), LIB, "Keep the flags beside the open that uses them.",
@@ -1082,7 +1104,7 @@ object ReviewStory {
         rows += head(LOCK, added = 4, removed = 1, flags = listOf(ReviewFileFlag.LOCKFILE), folded = true)
         return ReviewPage(
             banners = banners, rows = rows, toFetch = emptyList(), opening = false, empty = null,
-            header = header(view = ReviewView.ALL, files = 3, added = 9, removed = 2, drafts = 2, sent = 0, rounds = 0),
+            header = header(view = ReviewView.ALL, files = 3, added = 10, removed = 3, drafts = 2, sent = 0, rounds = 0),
         )
     }
 
@@ -1094,15 +1116,14 @@ object ReviewStory {
     fun sinceLast(): ReviewPage {
         val sentInFirst = ReviewCommentState.Sent(round = 1u)
         val rows = listOf(
-            head(OPEN, added = 1, removed = 1, comments = 3, changedSinceLast = true),
+            head(OPEN, added = 1, removed = 1, comments = 3, changedSinceLast = true, scopes = openScopes),
             comment(
                 ByteKey.of(0x0a), OPEN, "Return the store’s own error, not rusqlite’s.", sentInFirst,
                 ReviewCommentAt.Outdated,
                 snippet = listOf(line(OPEN, LineKind.REMOVED, old = 41, text = "        let conn = Connection::open(path)?;")),
                 folded = true,
             ),
-            gap(OPEN, hidden = 39, up = ask(OPEN, 1, 39, "impl Store"), down = null),
-            hunk(OPEN, old = 40, new = 40, listOf("impl Store", "pub fn open")),
+            above(),
             code(OPEN, LineKind.CONTEXT, old = 40, new = 40, text = "    pub fn open(path: &Path) -> Result<Store, StoreError> {"),
             code(OPEN, LineKind.CONTEXT, old = 41, new = 41, text = "        let conn = Connection::open_with_flags(path, FLAGS)?;"),
             code(OPEN, LineKind.REMOVED, old = 42, text = "        conn.busy_timeout(BUSY)?;", changed = listOf("BUSY")),
@@ -1119,7 +1140,7 @@ object ReviewStory {
                 ReviewCommentAt.Lines(start = 42u, end = 42u),
             ),
             code(OPEN, LineKind.CONTEXT, old = 43, new = 43, text = "        migrate(&conn)?;"),
-            gap(OPEN, hidden = null, up = null, down = ask(OPEN, 44, 63, null)),
+            between(first = 44, old = 42),
         )
         return ReviewPage(
             banners = emptyList(), rows = rows, toFetch = emptyList(), opening = false, empty = null,
@@ -1148,11 +1169,38 @@ object ReviewStory {
         header = header(view = ReviewView.SINCE_LAST, files = 0, added = 0, removed = 0, drafts = 0, sent = 1, rounds = 1),
     )
 
-    /** An agent whose computer runs no reviews. */
-    fun notOffered(): ReviewPage = ReviewPage(
-        banners = listOf(ReviewBanner.NotOffered), rows = emptyList(), toFetch = emptyList(),
-        opening = false, empty = null, header = null,
-    )
+    /** A change spread over folders, with a file read, one deleted, one renamed and one with no lines to show. */
+    fun spread(): ReviewPage {
+        val first = page()
+        val more = listOf(
+            head(
+                "crates/store/src/migrations/a_very_long_migration_name_that_runs_past_the_edge_of_the_phone.rs",
+                added = 48, removed = 0, status = FileStatus.ADDED, folded = true,
+                outline = listOf(
+                    outline("fn", "widen_the_session_table_and_backfill_every_row_from_the_journal", emptyList(), 48, 0, "f/"),
+                ),
+            ),
+            head(
+                "crates/store/tests/open.rs", added = 18, removed = 0, read = true, folded = true,
+                outline = listOf(outline("fn", "a_locked_store_waits", emptyList(), 18, 0, "f/")),
+            ),
+            head("docs/STORE.md", added = 6, removed = 2, folded = true),
+            head("docs/store-states.png", added = 0, removed = 0, status = FileStatus.ADDED),
+            ReviewRow(
+                key = "n/docs/store-states.png",
+                of = ReviewRowOf.NoLines(path = "docs/store-states.png", why = ReviewNoLines.BINARY),
+            ),
+            head(
+                "crates/store/src/legacy.rs", added = 0, removed = 112, status = FileStatus.DELETED, folded = true,
+                outline = listOf(outline("fn", "open_v0", emptyList(), 0, 60, "f/", gone = true)),
+            ),
+        )
+        val rows = first.rows.dropLast(1) + more + first.rows.last()
+        return first.copy(
+            rows = rows,
+            header = first.header?.copy(files = 8u, read = 1u, added = 82u, removed = 117u),
+        )
+    }
 
     /**
      * The first round as its chip opens it: its whole diff, from main to the
@@ -1162,8 +1210,8 @@ object ReviewStory {
         val scope = listOf("impl Store", "pub fn open")
         val sentInFirst = ReviewCommentState.Sent(round = 1u)
         val rows = listOf(
-            head(OPEN, added = 2, removed = 0, comments = 2),
-            hunk(OPEN, old = 40, new = 40, scope),
+            head(OPEN, added = 2, removed = 0, comments = 2, scopes = openScopes),
+            above(),
             code(OPEN, LineKind.CONTEXT, old = 40, new = 40, text = "    pub fn open(path: &Path) -> Result<Store, StoreError> {"),
             code(OPEN, LineKind.ADDED, new = 41, text = "        let conn = Connection::open(path)?;", commented = true),
             comment(
@@ -1185,11 +1233,39 @@ object ReviewStory {
             header = ReviewHeader(
                 baseBranch = "main", baseCommit = BASE, snapshot = LAST_ROUND, view = ReviewView.ALL,
                 comparedWith = BASE, comparedBase = "", views = listOf(ReviewViewTab(view = ReviewView.ALL, files = 2u)),
-                rounds = 0u, files = 2u, added = 5u, removed = 0u, drafts = 0u, sent = 2u,
+                rounds = 0u, files = 2u, added = 5u, removed = 0u, read = 0u, drafts = 0u, sent = 2u,
                 discardDrafts = false, startOver = true,
             ),
         )
     }
+
+    /** What searching [spread] for "open" finds. */
+    val found: ReviewFound = ReviewFound(
+        files = listOf(
+            ReviewFoundFile(path = OPEN, name = lit("open", ".rs"), folder = plain("crates/store/src"), added = 3u, removed = 2u),
+            ReviewFoundFile(path = "crates/store/tests/open.rs", name = lit("open", ".rs"), folder = plain("crates/store/tests"), added = 18u, removed = 0u),
+        ),
+        definitions = listOf(
+            ReviewFoundDefinition(path = OPEN, word = "fn", name = lit("open"), gone = false, added = 2u, removed = 1u, target = "l/$OPEN/41/0"),
+            ReviewFoundDefinition(
+                path = "crates/store/src/legacy.rs", word = "fn", name = lit("open", "_v0"), gone = true, added = 0u, removed = 60u, target = "f/",
+            ),
+        ),
+        lines = listOf(
+            ReviewFoundLine(
+                path = OPEN, added = true,
+                text = plain("let conn = Connection::") + lit("open", "_with_flags(path, FLAGS)?;"), target = "l/$OPEN/0/41",
+            ),
+            ReviewFoundLine(
+                path = OPEN, added = false, text = plain("let conn = Connection::") + lit("open", "(path)?;"), target = "l/$OPEN/41/0",
+            ),
+        ),
+        count = 14u,
+    )
+
+    private fun plain(text: String) = listOf(FoundRun(text, lit = false))
+    private fun lit(text: String, rest: String = "") =
+        listOfNotNull(FoundRun(text, lit = true), rest.ifEmpty { null }?.let { FoundRun(it, lit = false) })
 
     // --- Pieces --------------------------------------------------------------
 
@@ -1209,14 +1285,26 @@ object ReviewStory {
             comparedWith = if (view == ReviewView.ALL) BASE else LAST_ROUND,
             comparedBase = if (view == ReviewView.ALL) "" else BASE,
             views = views, rounds = rounds.toUInt(), files = files.toUInt(), added = added.toUInt(), removed = removed.toUInt(),
-            drafts = drafts.toUInt(), sent = sent.toUInt(), discardDrafts = drafts > 0, startOver = true,
+            read = 0u, drafts = drafts.toUInt(), sent = sent.toUInt(), discardDrafts = drafts > 0, startOver = true,
         )
     }
 
-    /** The change to how the store opens: a gap above, the hunk in `impl Store › pub fn open`, and the rest below. */
+    /** Where the code of the store's open sits, by line. */
+    private val openScopes = listOf(
+        CodeScope(line = 30u, labels = listOf("impl Store")),
+        CodeScope(line = 40u, labels = listOf("impl Store", "pub fn open")),
+        CodeScope(line = 46u, labels = listOf("impl Store")),
+        CodeScope(line = 60u, labels = emptyList()),
+        CodeScope(line = 71u, labels = listOf("fn migrate")),
+        CodeScope(line = 121u, labels = emptyList()),
+    )
+
+    /**
+     * The change to how the store opens: what is hidden above `open`, the
+     * change in it, a long break into `migrate`, and the change there.
+     */
     private fun openBody(drafts: List<ReviewRow>): List<ReviewRow> = listOf(
-        gap(OPEN, hidden = 39, up = ask(OPEN, 1, 39, "impl Store"), down = null),
-        hunk(OPEN, old = 40, new = 40, listOf("impl Store", "pub fn open")),
+        above(),
         code(OPEN, LineKind.CONTEXT, old = 40, new = 40, text = "    pub fn open(path: &Path) -> Result<Store, StoreError> {"),
         code(OPEN, LineKind.REMOVED, old = 41, text = "        let conn = Connection::open(path)?;", changed = listOf("open")),
         code(
@@ -1228,12 +1316,16 @@ object ReviewStory {
         code(OPEN, LineKind.CONTEXT, old = 42, new = 43, text = "        migrate(&conn)?;"),
         code(OPEN, LineKind.CONTEXT, old = 43, new = 44, text = "        Ok(Store { conn })"),
         code(OPEN, LineKind.CONTEXT, old = 44, new = 45, text = "    }"),
-        gap(OPEN, hidden = null, up = null, down = ask(OPEN, 46, 65, null)),
+        between(first = 46, old = 44),
+        code(OPEN, LineKind.CONTEXT, old = 108, new = 109, text = "    for step in STEPS.iter().skip(from as usize) {"),
+        code(OPEN, LineKind.REMOVED, old = 109, text = "        step(conn).unwrap();", changed = listOf("unwrap")),
+        code(OPEN, LineKind.ADDED, new = 110, text = "        step(conn)?;"),
+        code(OPEN, LineKind.CONTEXT, old = 110, new = 111, text = "    }"),
+        breakRow(OPEN, first = 112, hidden = 9, all = ReviewLines(112u, 120u, hold = "l/$OPEN/110/111")),
     )
 
     private fun libBody(): List<ReviewRow> = listOf(
-        gap(LIB, hidden = 11, up = ask(LIB, 1, 11, null), down = null),
-        hunk(LIB, old = 12, new = 12, emptyList()),
+        breakRow(LIB, first = 1, hidden = 11, all = ReviewLines(1u, 11u, hold = "l/$LIB/12/12")),
         code(LIB, LineKind.CONTEXT, old = 12, new = 12, text = "use rusqlite::{Connection, OpenFlags};"),
         code(LIB, LineKind.ADDED, new = 13, text = "const FLAGS: OpenFlags = OpenFlags::SQLITE_OPEN_READ_WRITE;"),
         code(LIB, LineKind.ADDED, new = 14, text = "/// How long a write waits on another before giving up."),
@@ -1248,30 +1340,67 @@ object ReviewStory {
         flags: List<ReviewFileFlag> = emptyList(),
         folded: Boolean = false,
         changedSinceLast: Boolean = false,
+        status: FileStatus = FileStatus.MODIFIED,
+        read: Boolean = false,
+        outline: List<ReviewOutlineEntry> = emptyList(),
+        scopes: List<CodeScope> = emptyList(),
     ): ReviewRow = ReviewRow(
         key = "f/$path",
         of = ReviewRowOf.File(
             ReviewFileHead(
-                path = path, status = FileStatus.MODIFIED, added = added.toUInt(), removed = removed.toUInt(), binary = false,
+                path = path, status = status, added = added.toUInt(), removed = removed.toUInt(), binary = false,
                 language = "rust", flags = flags, folded = folded || flags.isNotEmpty(),
                 changedSinceLast = changedSinceLast, inChange = true, comments = comments.toUInt(),
-                outline = emptyList(), oldPath = null,
+                outline = outline, oldPath = null, read = read, opened = false, scopes = scopes,
             ),
         ),
     )
 
-    private fun hunk(path: String, old: Int, new: Int, scope: List<String>): ReviewRow = ReviewRow(
-        key = "h/$path/$old/$new",
-        of = ReviewRowOf.Hunk(ReviewHunkHead(path = path, oldCommit = BASE, oldStart = old.toUInt(), newStart = new.toUInt(), scope = scope)),
+    private fun outline(
+        word: String,
+        name: String,
+        scope: List<String>,
+        added: Int,
+        removed: Int,
+        target: String,
+        gone: Boolean = false,
+    ) = ReviewOutlineEntry(
+        word = word, name = name, scope = scope, added = added.toUInt(), removed = removed.toUInt(), gone = gone, target = target,
     )
 
-    private fun gap(path: String, hidden: Int?, up: ReviewContextAsk?, down: ReviewContextAsk?): ReviewRow = ReviewRow(
-        key = "g/$path/${up?.start ?: down?.start ?: 0u}",
-        of = ReviewRowOf.Gap(ReviewGap(path = path, loading = false, down = down, hidden = hidden?.toUInt(), up = up)),
+    /** What is hidden over the store's open, where the head of its `impl` is. */
+    private fun above(): ReviewRow = breakRow(
+        OPEN, first = 1, hidden = 39, scope = listOf("impl Store"),
+        up = ReviewLines(20u, 39u, hold = "l/$OPEN/40/40"),
     )
 
-    private fun ask(path: String, start: Int, end: Int, definition: String?): ReviewContextAsk =
-        ReviewContextAsk(path = path, commit = SNAPSHOT, start = start.toUInt(), end = end.toUInt(), definition = definition)
+    /** What is hidden between the two changes: the rest of one function's `impl`, and the start of the next. */
+    private fun between(first: Int, old: Int): ReviewRow = breakRow(
+        OPEN, first = first, hidden = 109 - first, scope = listOf("fn migrate"),
+        whole = ReviewWhole(
+            lines = ReviewLines(71u, 108u, hold = "l/$OPEN/108/109"), of = ReviewWholeOf.FUNCTION, count = 50u,
+        ),
+        up = ReviewLines(89u, 108u, hold = "l/$OPEN/108/109"),
+        down = ReviewLines(first.toUInt(), (first + 19).toUInt(), hold = "l/$OPEN/$old/${first - 1}"),
+    )
+
+    private fun breakRow(
+        path: String,
+        first: Int,
+        hidden: Int,
+        scope: List<String> = emptyList(),
+        all: ReviewLines? = null,
+        whole: ReviewWhole? = null,
+        up: ReviewLines? = null,
+        down: ReviewLines? = null,
+    ): ReviewRow = ReviewRow(
+        key = "b/$path/$first",
+        of = ReviewRowOf.Break(
+            ReviewBreak(
+                path = path, hidden = hidden.toUInt(), scope = scope, all = all, whole = whole, up = up, down = down, loading = false,
+            ),
+        ),
+    )
 
     private fun comment(
         id: ByteKey,
@@ -1317,6 +1446,9 @@ object ReviewStory {
     ): ReviewCodeLine = ReviewCodeLine(
         path = path, kind = kind, text = text, runs = runs(text, changed), commented = commented,
         extra = false, newLine = new?.toUInt(), oldLine = old?.toUInt(),
+        scope = (new ?: old)?.takeIf { path == OPEN }?.let { number ->
+            openScopes.indexOfLast { it.line.toInt() <= number }.takeIf { it >= 0 }?.toUInt()
+        },
     )
 
     /** A line as the host would colour it: Rust's keywords, types, numbers and comments, and the words named changed. */

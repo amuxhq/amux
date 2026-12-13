@@ -115,6 +115,12 @@ class Router(
         return true
     }
 
+    /** Goes back to [route] where it is under the pages on the active stack, else pushes it. */
+    fun returnTo(route: Route) {
+        if (route !in _state.value.currentStack) return push(route)
+        while (_state.value.topRoute != route) pop()
+    }
+
     /**
      * Takes [route] away: popped when it is on top of the active stack, and
      * true; otherwise taken out from under the pages above it, wherever it

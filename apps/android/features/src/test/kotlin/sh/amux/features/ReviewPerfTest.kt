@@ -4,10 +4,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import org.junit.Rule
@@ -31,20 +33,18 @@ import sh.amux.core.runtime.RuntimeFailure
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.uistate.InputState
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.FilePage
 import sh.amux.uiview.FileStatus
 import sh.amux.uiview.FormValue
 import sh.amux.uiview.LineKind
 import sh.amux.uiview.QuestionResponse
 import sh.amux.uiview.ReviewAnchor
+import sh.amux.uiview.ReviewBreak
+import sh.amux.uiview.ReviewLines
+import sh.amux.uiview.CodeScope
 import sh.amux.uiview.ReviewCodeLine
-import sh.amux.uiview.ReviewContextAsk
 import sh.amux.uiview.ReviewFileHead
 import sh.amux.uiview.ReviewFilePatch
-import sh.amux.uiview.ReviewGap
 import sh.amux.uiview.ReviewHeader
-import sh.amux.uiview.ReviewHunkHead
 import sh.amux.uiview.ReviewPage
 import sh.amux.uiview.ReviewPagePatch
 import sh.amux.uiview.ReviewRow
@@ -202,7 +202,7 @@ class ReviewPerfTest {
         record("selection tap/extend (20x)", "total work", listOf(selTimes.sum()), "ms")
         record("selection tap/extend (20x)", "hitches (>50ms)", listOf(selTimes.count { it > 50.0 }.toDouble()), "count")
 
-        // 7. Files menu open + pick file jump (5x across the 120-file diff).
+        // 7. Map open + pick file jump (5x across the 120-file diff).
         val targetIndices = listOf(60, 114, 12, 90, 0)
         val menuOpenTimes = mutableListOf<Double>()
         val fileJumpTimes = mutableListOf<Double>()
@@ -213,16 +213,16 @@ class ReviewPerfTest {
             composeRule.waitForIdle()
             menuOpenTimes += (System.nanoTime() - tOpen) / 1_000_000.0
 
-            composeRule.onNodeWithTag(ReviewTags.FILES_MENU).performScrollToIndex(idx)
+            composeRule.onNodeWithTag(ReviewTags.MAP_ROWS).performScrollToNode(hasTestTag(ReviewTags.mapFile(path)))
             composeRule.waitForIdle()
 
             val tJump = System.nanoTime()
-            composeRule.onNodeWithTag(ReviewTags.filesItem(path)).performClick()
+            composeRule.onNodeWithTag(ReviewTags.mapFile(path)).performClick()
             composeRule.waitForIdle()
             fileJumpTimes += (System.nanoTime() - tJump) / 1_000_000.0
         }
-        record("files menu open (5x)", "compose + layout", menuOpenTimes, "ms")
-        record("files menu open (5x)", "hitches (>50ms)", listOf(menuOpenTimes.count { it > 50.0 }.toDouble()), "count")
+        record("map open (5x)", "compose + layout", menuOpenTimes, "ms")
+        record("map open (5x)", "hitches (>50ms)", listOf(menuOpenTimes.count { it > 50.0 }.toDouble()), "count")
         record("file selector jump (5x)", "dismiss + jump", fileJumpTimes, "ms")
         record("file selector jump (5x)", "hitches (>50ms)", listOf(fileJumpTimes.count { it > 50.0 }.toDouble()), "count")
 
@@ -322,6 +322,9 @@ class ReviewPerfTest {
                         inChange = true,
                         comments = if (f % 20 == 0) 1u else 0u,
                         outline = emptyList(),
+                        read = false,
+                        opened = false,
+                        scopes = (0 until 3).map { CodeScope((it * 60 + 1).toUInt(), listOf("impl Engine$f", "fn process_batch_$it")) },
                     ),
                 ),
             )
@@ -330,20 +333,6 @@ class ReviewPerfTest {
             fileRows.add(headRow)
             for (h in 0 until 3) {
                 val start = (h * 60 + 1).toUInt()
-                fileRows.add(
-                    ReviewRow(
-                        key = "h/$path/$h",
-                        of = ReviewRowOf.Hunk(
-                            ReviewHunkHead(
-                                path = path,
-                                oldCommit = "bbbb",
-                                oldStart = start,
-                                newStart = start,
-                                scope = listOf("impl Engine$f", "fn process_batch_$h"),
-                            ),
-                        ),
-                    ),
-                )
                 for (l in 0 until 52) {
                     val lineNo = start + l.toUInt()
                     val kind = when {
@@ -381,6 +370,7 @@ class ReviewPerfTest {
                                     runs = runs,
                                     commented = f % 20 == 0 && h == 0 && l == 5,
                                     extra = false,
+                                    scope = h.toUInt(),
                                 ),
                             ),
                         ),
@@ -389,18 +379,15 @@ class ReviewPerfTest {
                 if (h < 2) {
                     fileRows.add(
                         ReviewRow(
-                            key = "g/$path/$h",
-                            of = ReviewRowOf.Gap(
-                                ReviewGap(
+                            key = "b/$path/$h",
+                            of = ReviewRowOf.Break(
+                                ReviewBreak(
                                     path = path,
-                                    hidden = 24u,
-                                    up = ReviewContextAsk(
-                                        path = path,
-                                        commit = "5555",
-                                        start = start + 52u,
-                                        end = start + 60u,
-                                        definition = null,
-                                    ),
+                                    hidden = 8u,
+                                    scope = listOf("fn process_batch_${h + 1}"),
+                                    all = ReviewLines(start + 52u, start + 59u, hold = "l/$path/$h/51"),
+                                    whole = null,
+                                    up = null,
                                     down = null,
                                     loading = false,
                                 ),
@@ -425,6 +412,7 @@ class ReviewPerfTest {
             files = files.toUInt(),
             added = totalAdded,
             removed = totalRemoved,
+            read = 0u,
             drafts = 0u,
             sent = 0u,
             discardDrafts = false,
@@ -445,7 +433,7 @@ class ReviewPerfTest {
         override fun reviewPage(): ReviewPage = page
         override suspend fun openReview(baseBranch: String?, refresh: Boolean): ReviewOutcome = ReviewOutcome.Done
         override suspend fun reviewFiles(paths: List<String>): ReviewOutcome = ReviewOutcome.Done
-        override suspend fun reviewContext(ask: ReviewContextAsk): ReviewOutcome = ReviewOutcome.Done
+        override suspend fun reviewLines(path: String, start: UInt, end: UInt): ReviewOutcome = ReviewOutcome.Done
         override suspend fun editReview(changes: List<ReviewChange>): ReviewOutcome = ReviewOutcome.Done
         override fun chooseInReview(choice: ReviewChoice) {}
         override fun reviewAnchor(from: Int, to: Int): ReviewAnchor? = null
@@ -480,7 +468,5 @@ class ReviewPerfTest {
         override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef> =
             Result.failure(RuntimeFailure("no blobs"))
         override fun blob(hash: ByteKey): ByteArray? = null
-        override suspend fun readFile(link: FileLink): Result<FilePage> =
-            Result.failure(RuntimeFailure("no"))
     }
 }

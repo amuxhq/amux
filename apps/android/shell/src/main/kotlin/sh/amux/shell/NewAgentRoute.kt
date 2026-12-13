@@ -62,6 +62,7 @@ internal class NewAgentHold(val scope: CoroutineScope) {
 /** Starting a new agent: choosing a computer, a provider and a folder. */
 @Composable
 internal fun NewAgentRoute(
+    route: Route.NewAgent,
     stores: StoreBundle,
     router: Router,
     hold: NewAgentHold,
@@ -86,10 +87,17 @@ internal fun NewAgentRoute(
     }
 
     LaunchedEffect(store) {
-        if (store === returned) return@LaunchedEffect
+        if (store === returned) {
+            // Asked for in a folder, what was left unsent goes there.
+            route.host?.let(store::selectHost)
+            route.folder?.let { store.chooseDirectory(it.path, it.inRepository) }
+            return@LaunchedEffect
+        }
         store.open(
             hosts = hosts.hosts,
+            initialHost = route.host,
             rows = fleet.rows,
+            folder = route.folder,
         )
     }
     LaunchedEffect(store, hosts.hosts) {
@@ -121,7 +129,7 @@ internal fun NewAgentRoute(
             refused = true
             hold.keepRefused(source, store)
             val shown = router.close(chat)
-            if (shown || router.snapshot.topRoute == null) router.push(Route.NewAgent)
+            if (shown || router.snapshot.topRoute == null) router.push(Route.NewAgent())
         }
         // Its chat is opened before the route shows, so the route draws the
         // first message from its first frame rather than an empty page.
@@ -133,7 +141,7 @@ internal fun NewAgentRoute(
             }
             // A refusal that came first already brought the person back
             // here, and one who went elsewhere meanwhile stays there.
-            if (!refused && router.close(Route.NewAgent)) router.push(chat)
+            if (!refused && router.close(route)) router.push(chat)
             lease?.release()
         }
     }
@@ -170,11 +178,11 @@ internal fun NewAgentRoute(
                 }
                 is NewAgentAction.SelectProvider -> store.selectProvider(action.provider)
                 is NewAgentAction.SetBrowsing -> store.setBrowsing(action.open)
-                is NewAgentAction.ChooseDirectory -> store.chooseDirectory(action.path)
-                is NewAgentAction.UpdateQuery -> store.updateQuery(action.query)
-                is NewAgentAction.UpdateTypedPath -> store.updateTypedPath(action.path)
-                is NewAgentAction.PinFolder -> store.pinFolder(action.directory, action.pinned)
-                is NewAgentAction.RemoveFolder -> store.removeFolder(action.directory)
+                is NewAgentAction.ChooseDirectory -> store.chooseDirectory(action.path, action.inRepository)
+                is NewAgentAction.SearchFolders -> store.searchFolders(action.words)
+                is NewAgentAction.WalkTo -> store.walkTo(action.path)
+                is NewAgentAction.PinFolder -> store.pinFolder(action.path, action.pinned)
+                is NewAgentAction.RemoveFolder -> store.removeFolder(action.path)
                 is NewAgentAction.PickSetting -> store.pick(action.pick)
                 is NewAgentAction.SetNewWorktree -> store.setNewWorktree(action.enabled)
                 is NewAgentAction.UpdateName -> store.updateName(action.name)

@@ -30,6 +30,7 @@ import sh.amux.core.runtime.PickedAttachment
 import sh.amux.core.runtime.RuntimeFailure
 import sh.amux.uiview.FileBody
 import sh.amux.uiview.FilePage
+import sh.amux.uiview.FilesProblem
 import sh.amux.words.OpenableLink
 
 /**
@@ -198,30 +199,32 @@ object ShellPlatform {
     }
 
     /**
-     * Shares what the phone read of a file off an agent's computer, under the
-     * file's own name.
+     * Shares a file off a device, under its own name. The page can hold only
+     * its start, so [save] fetches the whole of it; why it could not, or null.
      */
-    suspend fun sharePage(context: Context, page: FilePage): Result<Unit> {
+    suspend fun sharePage(
+        context: Context,
+        page: FilePage,
+        save: suspend (path: String, to: String) -> FilesProblem?,
+    ): FilesProblem? {
+        val file = withContext(Dispatchers.IO) { sharedFile(context.cacheDir, page.name) }
+        save(page.path, file.path)?.let { return it }
         // What the file holds says its type: by its name alone, TypeScript
         // is a video.
-        val (bytes, mime) = when (val body = page.body) {
-            is FileBody.Text -> body.text.encodeToByteArray() to "text/plain"
-            is FileBody.Prose -> body.markdown.source.encodeToByteArray() to "text/plain"
-            is FileBody.Image -> body.bytes to body.mime
-            FileBody.Other -> return Result.failure(IllegalStateException("Nothing of ${page.name} was read"))
+        val mime = when (val body = page.body) {
+            is FileBody.Text, is FileBody.Prose -> "text/plain"
+            is FileBody.Image -> body.mime
+            FileBody.Other -> resolveShareMime(file)
         }
-        val file = runCatching {
-            withContext(Dispatchers.IO) { writeSharedPage(context.cacheDir, page.name, bytes) }
-        }.getOrElse { return Result.failure(it) }
-        return shareFile(context, file, mime)
+        return shareFile(context, file, mime).exceptionOrNull()?.let { FilesProblem.Failed(it.message.orEmpty()) }
     }
 
-    /** Writes a file to share into [cacheDir], in place of the one shared before it. */
-    internal fun writeSharedPage(cacheDir: File, name: String, bytes: ByteArray): File {
+    /** Where in [cacheDir] a file named [name] goes to be shared, in place of the one shared before it. */
+    internal fun sharedFile(cacheDir: File, name: String): File {
         val folder = File(cacheDir, "exports/file")
         folder.deleteRecursively()
         folder.mkdirs()
-        return File(folder, name).apply { writeBytes(bytes) }
+        return File(folder, name)
     }
 
     internal fun buildShareIntent(

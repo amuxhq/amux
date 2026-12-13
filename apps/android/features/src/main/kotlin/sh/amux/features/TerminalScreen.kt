@@ -41,7 +41,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -64,7 +63,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.PopupProperties
-import kotlinx.coroutines.flow.drop
 import sh.amux.appvalues.TerminalCaptureOf
 import sh.amux.appvalues.TerminalHeader
 import sh.amux.appvalues.TerminalItem
@@ -166,8 +164,6 @@ data class TerminalCallbacks(
     val onNewTerminal: () -> Unit = {},
     /** Leaves the terminal on purpose, which ends one waiting at its prompt that nobody else views. */
     val onClose: () -> Unit = {},
-    /** A pinch left the type at this size over the app's code size. */
-    val onTextScale: (Float) -> Unit = {},
     val onEnd: (id: String) -> Unit = {},
     val onTryAgain: () -> Unit = {},
     /** The words on the clipboard, if any. */
@@ -193,19 +189,16 @@ fun TerminalScreen(
     modifier: Modifier = Modifier,
     selection: TerminalSelection? = null,
     keyboardShown: Boolean = WindowInsets.isImeVisible,
-    /** The type's size over the app's code size, as a pinch last left it. */
-    textScale: Float = 1f,
 ) {
     val colors = AmuxTheme.colors
     val header = state.header
     val context = LocalContext.current
-    val viewport = remember { TerminalViewport(selection, textScale) }
+    val viewport = remember { TerminalViewport(selection) }
     val keyboard = remember(context) { TerminalInputView(context) }
     var focused by remember { mutableStateOf(true) }
     var listOpen by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<TerminalQuestion?>(null) }
     val live by rememberUpdatedState(callbacks)
-    LaunchedEffect(viewport) { snapshotFlow { viewport.settledScale }.drop(1).collect { live.onTextScale(it) } }
     val bracketed by rememberUpdatedState(header?.bracketedPaste == true)
 
     // A key types at the cursor, so typing comes back to it.

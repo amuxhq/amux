@@ -57,6 +57,8 @@ import sh.amux.features.NetworkSight
 import sh.amux.features.DiagnosticsExportState
 import sh.amux.features.HomeScope
 import sh.amux.features.ReportOfferBanner
+import androidx.compose.runtime.CompositionLocalProvider
+import sh.amux.features.LocalCodeSize
 import sh.amux.features.SettingsNotificationStatus
 import sh.amux.features.TestTags
 
@@ -229,15 +231,13 @@ fun Shell(
                     )
                     is Route.Review -> ReviewRoute(
                         agent = route.agent,
+                        place = route.place,
                         stores = stores,
                         router = router,
                     )
-                    is Route.File -> FileRoute(
-                        agent = route.agent,
-                        link = route.link,
-                        stores = stores,
-                        router = router,
-                    )
+                    is Route.Folder -> FolderRoute(of = route.of, path = route.path, stores = stores, router = router)
+                    is Route.FilesSearch -> FilesSearchRoute(of = route.of, folder = route.folder, stores = stores, router = router)
+                    is Route.File -> FileRoute(route = route, stores = stores, router = router)
                     is Route.Browser -> BrowserRoute(
                         agent = route.agent,
                         opening = route.opening,
@@ -274,7 +274,8 @@ fun Shell(
                         onAction = onAction,
                     )
                     is Route.Usage -> UsageRoute(account = route.account, stores = stores, router = router)
-                    Route.NewAgent -> NewAgentRoute(
+                    is Route.NewAgent -> NewAgentRoute(
+                        route = route,
                         stores = stores,
                         router = router,
                         hold = newAgentHold,
@@ -374,8 +375,9 @@ private fun ShellRoutes(
         kept -= gone
     }
 
+    val codeSize = rememberKeptCodeSize()
     holder.SaveableStateProvider(key) {
-        content(top)
+        CompositionLocalProvider(LocalCodeSize provides codeSize) { content(top) }
     }
 }
 

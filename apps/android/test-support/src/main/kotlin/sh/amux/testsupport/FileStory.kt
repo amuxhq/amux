@@ -1,7 +1,12 @@
 package sh.amux.testsupport
 
 import sh.amux.uiview.FileBody
+import sh.amux.uiview.CodeScope
+import sh.amux.uiview.FileCrumb
 import sh.amux.uiview.FileLink
+import sh.amux.uiview.FileMarks
+import sh.amux.uiview.LinesChanged
+import sh.amux.uiview.MarkedLines
 import sh.amux.uiview.FilePage
 import sh.amux.uiview.InlineRun
 import sh.amux.uiview.Markdown
@@ -10,7 +15,7 @@ import sh.amux.uiview.ProseItem
 
 /** The files the storybook opens, as the shared view would hand them over. */
 internal object FileStory {
-    private const val FOLDER = "/Users/ada/src/amux"
+    const val FOLDER = "/Users/ada/src/amux"
 
     val link = FileLink(path = "crates/link/src/lease.rs", line = 12u, lastLine = 14u)
 
@@ -35,7 +40,23 @@ internal object FileStory {
     """.trimIndent() + "\n"
 
     val code = page("crates/link/src/lease.rs", FileBody.Text(source), source.length)
-        .copy(line = 12u, lastLine = 14u)
+        .copy(
+            line = 12u,
+            lastLine = 14u,
+            scopes = listOf(
+                CodeScope(line = 10u, labels = listOf("impl Lease")),
+                CodeScope(line = 11u, labels = listOf("impl Lease", "pub fn lapsed")),
+                CodeScope(line = 15u, labels = listOf("impl Lease")),
+                CodeScope(line = 16u, labels = emptyList()),
+            ),
+        )
+
+    /** What the agent changed in it: a line added, and one gone from over the grace. */
+    val marks = FileMarks(
+        path = code.path,
+        changed = LinesChanged(added = 2u, removed = 1u),
+        lines = listOf(MarkedLines(start = 11u, count = 2u, removed = 0u), MarkedLines(start = 18u, count = 0u, removed = 1u)),
+    )
 
     private val proseSource = """
         # Links
@@ -94,9 +115,19 @@ internal object FileStory {
 
     fun picture(png: ByteArray) = page("docs/link-states.png", FileBody.Image("image/png", png), png.size)
 
+    /** The folders from the repository to [path], as the page shows them. */
+    fun crumbs(path: String): List<FileCrumb> {
+        val parts = path.split('/').filter { it.isNotEmpty() }
+        return listOf(FileCrumb("amux", FOLDER)) +
+            parts.mapIndexed { index, name -> FileCrumb(name, "$FOLDER/" + parts.take(index + 1).joinToString("/")) }
+    }
+
     private fun page(path: String, body: FileBody, size: Int) = FilePage(
         path = "$FOLDER/$path",
         name = path.substringAfterLast('/'),
+        place = path,
+        crumbs = crumbs(path),
+        scopes = emptyList(),
         size = size.toULong(),
         cut = false,
         body = body,

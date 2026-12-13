@@ -1,5 +1,14 @@
 package sh.amux.features
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertTextEquals
+import sh.amux.uiview.FileCrumb
+import sh.amux.uiview.FilesProblem
+import sh.amux.uiview.FolderChoice
+import sh.amux.uiview.FolderChoices
+import sh.amux.uiview.FoundRun
 import sh.amux.fixtures.deviceFixture
 import sh.amux.wire.ByteKey
 
@@ -160,6 +169,7 @@ class NewAgentScreenTest {
                         repositories = listOf(Directory("/Users/ada/source/amux", "amux")),
                         recent = listOf(Directory("/Users/ada/source/web", "web")),
                         directory = "/Users/ada/source/amux",
+                        inRepository = true,
                     ),
                     onAction = { actions += it },
                 )
@@ -210,63 +220,118 @@ class NewAgentScreenTest {
         assertEquals(NewAgentAction.SetNewWorktree(true), actions.last())
     }
 
-    @Test
-    fun folderBrowserSupportsSearchPinningSelectionAndTypedPath() {
-        val desk = host(1, "desk")
-        val amuxRepo = Directory("/Users/ada/source/amux", "amux")
-        val scratchDir = Directory("/Users/ada/scratch", "scratch")
-        val actions = mutableListOf<NewAgentAction>()
+    private val home = "/Users/ada"
 
+    private fun folder(name: String, takes: Boolean = true, inRepository: Boolean = false) = FolderChoice(
+        path = "$home/$name", shown = "~/$name", name = listOf(FoundRun(name, lit = false)), takes = takes,
+        inRepository = inRepository, mark = null,
+    )
+
+    private fun choices(
+        words: String = "",
+        inside: FileCrumb? = null,
+        above: String? = null,
+        folders: List<FolderChoice> = emptyList(),
+        recent: List<FolderChoice> = emptyList(),
+        take: FolderChoice? = null,
+        missing: String? = null,
+    ) = FolderChoices(
+        words = words, inside = inside, above = above, folders = folders, recent = recent, take = take, missing = missing,
+        problem = null, loading = false,
+    )
+
+    @Test
+    fun theFolderIsTakenFromThoseUsedSearchedForOrWalkedTo() {
+        val desk = host(1, "desk")
+        val amux = folder("amux", inRepository = true)
+        val scratch = folder("scratch")
+        val actions = mutableListOf<NewAgentAction>()
+        val opened = NewAgentScreenState(
+            hosts = listOf(desk), selectedHostId = desk.hostId, listing = NewAgentListingUi.Ready,
+            repositories = listOf(Directory(amux.path, "amux")), recent = listOf(Directory(scratch.path, "scratch")),
+            browsing = true,
+        )
+        var state by mutableStateOf(opened)
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                NewAgentDirectoriesContent(
-                    state = NewAgentScreenState(
-                        hosts = listOf(desk),
-                        selectedHostId = desk.hostId,
-                        listing = NewAgentListingUi.Ready,
-                        repositories = listOf(amuxRepo),
-                        recent = listOf(scratchDir),
-                        directory = amuxRepo.path,
-                        typedPath = "~/other/project",
-                        browsing = true,
-                    ),
-                    onAction = { actions += it },
-                )
+                NewAgentScreen(state = state, onAction = { actions += it })
             }
         }
+        fun tap(tag: String) = composeRule.onNodeWithTag(tag).performClick()
 
-        composeRule.onNodeWithTag(NewAgentTags.BROWSE_SHEET).assertIsDisplayed()
-        composeRule.onNodeWithTag(NewAgentTags.browseDirectory("amux")).assertIsDisplayed()
-        composeRule.onNodeWithTag(NewAgentTags.browseDirectory("scratch")).assertIsDisplayed()
+        // Nothing to take until the device has said what it has.
+        composeRule.onNodeWithTag(FilesTags.LOADING).assertIsDisplayed()
+        composeRule.onNodeWithTag(NewAgentTags.FOLDER_USE).assertDoesNotExist()
 
-        // Pin recent folder.
-        composeRule.onNodeWithTag(NewAgentTags.browsePin("scratch")).performClick()
-        assertEquals(NewAgentAction.PinFolder(scratchDir, pinned = true), actions.last())
+        state = opened.copy(choices = choices(folders = listOf(amux), recent = listOf(scratch)))
+        tap(NewAgentTags.browseDirectory("amux"))
+        assertEquals(NewAgentAction.ChooseDirectory(amux.path, inRepository = true), actions.last())
 
-        // Unpin repository.
-        composeRule.onNodeWithTag(NewAgentTags.browsePin("amux")).performClick()
-        assertEquals(NewAgentAction.PinFolder(amuxRepo, pinned = false), actions.last())
-
-        // Held, a recent folder leaves the list and a repository is let go.
+        // Held, a recent folder can be kept or forgotten, and a kept one let go.
         composeRule.onNodeWithTag(NewAgentTags.browseDirectory("scratch")).performTouchInput { longClick() }
-        composeRule.onNodeWithTag(NewAgentTags.FOLDER_REMOVE).performClick()
-        assertEquals(NewAgentAction.RemoveFolder(scratchDir), actions.last())
+        tap(NewAgentTags.FOLDER_REMOVE)
+        assertEquals(NewAgentAction.RemoveFolder(scratch.path), actions.last())
+        composeRule.onNodeWithTag(NewAgentTags.browseDirectory("scratch")).performTouchInput { longClick() }
+        tap(NewAgentTags.FOLDER_KEEP)
+        assertEquals(NewAgentAction.PinFolder(scratch.path, pinned = true), actions.last())
         composeRule.onNodeWithTag(NewAgentTags.browseDirectory("amux")).performTouchInput { longClick() }
-        composeRule.onNodeWithTag(NewAgentTags.FOLDER_REMOVE).performClick()
-        assertEquals(NewAgentAction.PinFolder(amuxRepo, pinned = false), actions.last())
+        composeRule.onNodeWithTag(NewAgentTags.FOLDER_REMOVE).assertDoesNotExist()
+        tap(NewAgentTags.FOLDER_KEEP)
+        assertEquals(NewAgentAction.PinFolder(amux.path, pinned = false), actions.last())
 
-        // Search input updates query.
-        composeRule.onNodeWithTag(NewAgentTags.BROWSE_SEARCH).performTextInput("scr")
-        assertTrue(actions.any { it is NewAgentAction.UpdateQuery })
+        composeRule.onNodeWithTag(NewAgentTags.FOLDER_SEARCH).performTextInput("~/s")
+        assertEquals(NewAgentAction.SearchFolders("~/s"), actions.last())
 
-        // Selecting a folder chooses it and closes browser.
-        composeRule.onNodeWithTag(NewAgentTags.browseDirectory("scratch")).performClick()
-        assertTrue(actions.contains(NewAgentAction.ChooseDirectory(scratchDir.path)))
+        tap(NewAgentTags.FOLDER_BROWSE)
+        assertEquals(NewAgentAction.WalkTo("~"), actions.last())
+
+        // Inside a folder: itself to use, its repositories to take or look
+        // in, and the rest to look in.
+        val notes = folder("notes", takes = false)
+        val itself = FolderChoice(home, "~", listOf(FoundRun("~", lit = false)), takes = true, inRepository = false, mark = null)
+        state = opened.copy(
+            choices = choices(inside = FileCrumb("~", home), folders = listOf(amux, notes), take = itself),
+        )
+        composeRule.onNodeWithText("Use \u201CHome\u201D").performClick()
+        assertEquals(NewAgentAction.ChooseDirectory(home, inRepository = false), actions.last())
+        tap(NewAgentTags.browseDirectory("notes"))
+        assertEquals(NewAgentAction.WalkTo(notes.path), actions.last())
+        tap(NewAgentTags.folderOpen("amux"))
+        assertEquals(NewAgentAction.WalkTo(amux.path), actions.last())
+
+        // Back goes up from inside a folder, and off the page from its start.
+        tap(NewAgentTags.FOLDERS_BACK)
+        assertEquals(NewAgentAction.WalkTo(null), actions.last())
+        state = opened.copy(choices = choices(inside = FileCrumb("notes", notes.path), above = home, take = notes))
+        tap(NewAgentTags.FOLDERS_BACK)
+        assertEquals(NewAgentAction.WalkTo(home), actions.last())
+        state = opened.copy(choices = choices(folders = listOf(amux)))
+        tap(NewAgentTags.FOLDERS_BACK)
         assertEquals(NewAgentAction.SetBrowsing(false), actions.last())
 
-        // Using typed custom path emits ChooseDirectory.
-        composeRule.onNodeWithTag(NewAgentTags.BROWSE_TYPED_USE).performScrollTo().performClick()
-        assertTrue(actions.contains(NewAgentAction.ChooseDirectory("~/other/project")))
+        state = opened.copy(folderWords = "~/nope/", choices = choices(words = "~/nope/", missing = "~/nope"))
+        composeRule.onNodeWithTag(NewAgentTags.FOLDER_NOTE).assertTextEquals("desk has no folder called ~/nope.")
+
+        // Allowed on the Mac's own screen, the folder is asked for again as it was.
+        state = opened.copy(folderWords = "~/notes/", choices = choices(words = "~/notes/").copy(problem = FilesProblem.Ask))
+        tap(FilesTags.TRY_AGAIN)
+        assertEquals(NewAgentAction.SearchFolders("~/notes/"), actions.last())
+        tap(NewAgentTags.FOLDER_SEARCH_CLEAR)
+        assertEquals(NewAgentAction.SearchFolders(""), actions.last())
+    }
+
+    @Test
+    fun aNewWorkspaceIsOfferedOnlyInARepository() {
+        val desk = host(1, "desk")
+        var state by mutableStateOf(
+            NewAgentScreenState(hosts = listOf(desk), selectedHostId = desk.hostId, directory = "$home/notes"),
+        )
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) { NewAgentScreen(state = state, onAction = {}) }
+        }
+        composeRule.onNodeWithTag(NewAgentTags.WORKTREE_ROW).assertDoesNotExist()
+        state = state.copy(directory = "$home/amux", inRepository = true)
+        composeRule.onNodeWithTag(NewAgentTags.WORKTREE_ROW).performScrollTo().assertIsDisplayed()
     }
 
     @Test

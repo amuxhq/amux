@@ -38,8 +38,6 @@ import sh.amux.uistate.Composer
 import sh.amux.appvalues.Draft
 import sh.amux.appvalues.DraftAttachment
 import sh.amux.appvalues.DraftPart
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormProblem
 import sh.amux.uiview.FormValue
@@ -1067,6 +1065,27 @@ class ChatModel(
     }
 
     /**
+     * Names lines of a file at the draft's end, the keyboard up for what is
+     * to be said of them.
+     */
+    fun refer(reference: String) {
+        if (!_state.value.takesReplies) return
+        replied += 1
+        val gap = if (draftText.isEmpty() || draftText.last().isWhitespace()) "" else " "
+        message = Draft(parts = message.parts + DraftPart.Text("$gap$reference ")).joined()
+        keepDraft()
+        recomputeSlashMatches()
+        publish()
+    }
+
+    /** Raises the keyboard on the draft as it is, as the review does to have its comments sent. */
+    fun focusMessage() {
+        if (!_state.value.takesReplies) return
+        replied += 1
+        publish()
+    }
+
+    /**
      * The draft as the composer has it after one of the person's edits, each
      * attachment staying where they put it among the words. Counted, and
      * answered even when it leaves the draft as it was, so the composer can
@@ -1330,9 +1349,6 @@ class ChatModel(
      * from the page open on the chat; null once the host holds none of it.
      */
     suspend fun reviewRound(sent: SentReviewRef): ReviewPage? = source.reviewRound(sent)
-
-    /** Reads the file [link] names off the agent's host, as it is now. */
-    suspend fun readFile(link: FileLink): Result<FilePage> = source.readFile(link)
 
     /** A file a page opened from the chat asks for, by its absolute path on the agent's device. */
     suspend fun pageFile(path: String): Result<sh.amux.appvalues.PageFile> = source.pageFile(path)

@@ -1,5 +1,6 @@
 package sh.amux.features
 
+import androidx.compose.runtime.mutableIntStateOf
 import sh.amux.design.AmuxIcon
 import sh.amux.design.Icon
 import androidx.compose.ui.focus.focusRequester
@@ -792,10 +793,13 @@ private fun StandardComposerCard(
                 onDraftChange = callbacks.onDraftChange,
             )
             val focus = remember { FocusRequester() }
-            val seenReplies = remember { intArrayOf(state.replied) }
+            // Kept while another page is over the chat, which can write into
+            // the message too: the keyboard is up when the person comes back.
+            var seenReplies by rememberSaveable { mutableIntStateOf(state.replied) }
             LaunchedEffect(state.replied) {
-                if (state.replied == seenReplies[0]) return@LaunchedEffect
-                seenReplies[0] = state.replied
+                val more = state.replied > seenReplies
+                seenReplies = state.replied
+                if (!more) return@LaunchedEffect
                 field.state.edit { selection = TextRange(length) }
                 focus.requestFocus()
             }

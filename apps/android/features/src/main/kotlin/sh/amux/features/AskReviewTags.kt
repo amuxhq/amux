@@ -63,6 +63,7 @@ object AskReviewTags {
     const val OVERVIEW_STOP_CANCEL: String = "chat.overview.stop-cancel"
     const val OVERVIEW_CHANGES: String = "chat.overview.changes"
     const val OVERVIEW_CHANGES_NONE: String = "chat.overview.changes.none"
+    const val OVERVIEW_FILES: String = "chat.overview.files"
     const val OVERVIEW_PARENT: String = "chat.overview.parent"
     const val OVERVIEW_DONE: String = "chat.overview.done"
     const val OVERVIEW_OVER: String = "chat.overview.over"

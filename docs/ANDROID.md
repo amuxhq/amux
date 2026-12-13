@@ -62,10 +62,10 @@ Retrofit), with OkHttp and `kotlinx.serialization` behind plain interfaces.
 | `:core:values` | Pure JVM | UniFFI-generated Kotlin value types mirroring `wire`, `ui-state`, `ui-view` and `app-values` (`uniffi-bindgen`), written by the build and never committed; zero Android imports |
 | `:core:words` | Pure JVM | Wording (`ChatWords`, `ChatCard` and `LiveWork`, what the overview lists and what its tab says, `FleetWords`, `FleetRow`, `DeleteWords`, `SignInWords`, `PlaceNames`, `Elapsed`, `OpenableLink`, `RowState`, `RailJoin`, `Subagents`); zero Android imports, runs on the JVM. It parses no markdown: prose arrives parsed from the shared view layer as `Markdown` blocks and inline runs, which `:features`' `MarkdownView` draws |
 | `:push` | Pure JVM | `Said.kt`, `OpenedPush`, `PushWords`, `PushAlert`, the HPKE opener (`Hpke`, `SealedPush`: `X25519` + `HKDF-SHA256` + `ChaCha20-Poly1305`, info `amux push 1`) and `PushKeyStore`; its tests open the sealed pushes the daemon's tests write (`apps/apple/Packages/AmuxPush/Tests/AmuxPushTests/Fixtures/sealed-pushes.json`, shared with the iPhone's); zero Rust and zero Android UI |
-| `:core:runtime` | Android library | Generated UniFFI bridge bindings (`amux_bridge.kt`), `CoreLoop`, `Runtime`, `Profile`, `Chat`, `RuntimeCoordinator`, `StoreBundle`, `ChatModel`, `ReviewSession`, `FileSession`, `TerminalSession`, `FleetStore`, `HostsStore`, `PairingStore`, `NewAgentStore`, `AccountRegistry`, `SignInStore`, `SignInOffers`, `RemovalStore`, `DeletionStore`, `EntitlementWatch`, `AndroidLocalDiscovery`, `AndroidNetworkWatch`, `AppLifecycleObserver`, `AmuxCloudService`, `ReportStore` / `ReportAssembly`, and the `PushRegistrar` and `BillingStoreFront` seams |
+| `:core:runtime` | Android library | Generated UniFFI bridge bindings (`amux_bridge.kt`), `CoreLoop`, `Runtime`, `Profile`, `Chat`, `RuntimeCoordinator`, `StoreBundle`, `ChatModel`, `ReviewSession`, `Files` and `FilesModel`, `TerminalSession`, `FleetStore`, `HostsStore`, `PairingStore`, `NewAgentStore`, `AccountRegistry`, `SignInStore`, `SignInOffers`, `RemovalStore`, `DeletionStore`, `EntitlementWatch`, `AndroidLocalDiscovery`, `AndroidNetworkWatch`, `AppLifecycleObserver`, `AmuxCloudService`, `ReportStore` / `ReportAssembly`, and the `PushRegistrar` and `BillingStoreFront` seams |
 | `:design` | Android library (Compose) | Light and dark neutral grey ramp (`ground`, `raised`, `sunken`, `hairline`, `ink`, `inkMuted`, `inkFaint`), single chromatic accent, code and diff colours after One Dark Pro and One Light, bundled Geist (words) and JetBrains Mono (code) fonts, a terminal's 16 colours and the contrast they are held to (`TerminalPalette`), tonal surfaces with `1.dp` hairlines (Material You Dynamic Color explicitly disabled), spacing, motion and 48 dp touch-target helpers (`thumbTarget`, `edgeTarget`, `spillTarget`) |
-| `:features` | Android library (Compose) | Pure `@Composable` screens and components (`AgentsHome`, `FirstRun`, `HostsTab`, `HostPage`, `PairingSheet`, `ChatScreen`, `ChatRows`, `ChatComposer`, `AskCardView`, `OverviewCard`, `ChatSettingsSheet`, `ReviewScreen`, `ReviewRows`, `ReviewRoundSheet`, `FileScreen`, `TerminalScreen`, `NewAgentScreen`, `AgentDialogs`, `SettingsScreen`, `PaywallScreen`, `UsageScreen`, `AccountSheets`, `ReportSheet`, `StoreFailureScreen`) taking immutable state and action callbacks, and `CodeHighlighting`, the shared view's code colours fetched off the main thread and kept by content |
-| `:shell` | Android library (Compose) | `Router`, `Route`, `Shell` (2-tab Material 3 `NavigationBar`, left-aligned `TopAppBar`, top-right account avatar menu, full-screen Settings route, Extended FAB, predictive back), `DeepLink`, `OAuthBrowser`, `AndroidSpeechDictation`, `ShellPlatform`, `NotificationChannels`, one route composable per screen (`AgentsRoute`, `HostsRoute`, `ChatRoute`, `ReviewRoute`, `FileRoute`, `TerminalRoute`, `SettingsRoute`, `NewAgentRoute`) that collects its own stores, and pure per-screen mappers (`ChatMappers`, `AgentsMappers`, `HostsMappers` and the rest) |
+| `:features` | Android library (Compose) | Pure `@Composable` screens and components (`AgentsHome`, `FirstRun`, `HostsTab`, `HostPage`, `PairingSheet`, `ChatScreen`, `ChatRows`, `ChatComposer`, `AskCardView`, `OverviewCard`, `ChatSettingsSheet`, `ReviewScreen`, `ReviewRows`, `ReviewMap`, `ReviewRoundSheet`, `FolderScreen`, `FilesSearchScreen`, `FileScreen`, `TerminalScreen`, `NewAgentScreen`, `AgentDialogs`, `SettingsScreen`, `PaywallScreen`, `UsageScreen`, `AccountSheets`, `ReportSheet`, `StoreFailureScreen`) taking immutable state and action callbacks, and `CodeHighlighting`, the shared view's code colours fetched off the main thread and kept by content |
+| `:shell` | Android library (Compose) | `Router`, `Route`, `Shell` (2-tab Material 3 `NavigationBar`, left-aligned `TopAppBar`, top-right account avatar menu, full-screen Settings route, Extended FAB, predictive back), `DeepLink`, `OAuthBrowser`, `AndroidSpeechDictation`, `ShellPlatform`, `NotificationChannels`, one route composable per screen (`AgentsRoute`, `HostsRoute`, `ChatRoute`, `ReviewRoute`, `FolderRoute`, `FilesSearchRoute`, `FileRoute`, `TerminalRoute`, `SettingsRoute`, `NewAgentRoute`) that collects its own stores, and pure per-screen mappers (`ChatMappers`, `AgentsMappers`, `HostsMappers` and the rest) |
 | `:test-support` | Android library (debug/test only) | `Door` NDJSON protocol, `ScriptedChat`, `ScriptedCloudService`, `ScriptedBillingStoreFront` and `Stories` aligned with `tests/stories.json`; never linked into `release` |
 | `:app` | Android application | `AmuxApplication`, edge-to-edge portrait `MainActivity`, `Composition.kt`, `ReportFreezer`, `FileProvider`; under `src/debug/`: `DoorServer`, `DoorHost`, `StorybookActivity` and debug hooks; under `src/release/`: no-op hooks |
 
@@ -295,16 +295,38 @@ Platform chrome follows Android conventions:
   that landed, the name opens the file and the rest of the row does what it
   did; TalkBack has an **Open File** action on the row. Ask cards link no
   files, since a tap there picks an answer.
-- **The page of a file:** `Route.File` is pushed over the chat, or over
-  another file that links to it, and `FileRoute` takes its own lease on the
-  chat, as the review does. `FileSession` reads the file off the agent's host
-  when the page opens, when the reader comes back to it from a file it links
-  to, and when asked; nothing is kept once the page is left. The host sends up to 8 MiB, so both ways of drawing a file are
-  lazy: prose is a markdown block to a row, and source is a line to a row,
-  found by its offset in the text (`FileLines`). A line over 2,000 characters
-  runs over several rows and is drawn plain, and a text over 1,000,000
-  characters is not coloured, since the colours cross the bridge as several
-  boxed numbers a word.
+- **One size for code:** `CodeSize` holds the size code is drawn at in Files,
+  Review and terminals, in sp so that the system's text size still applies on
+  top. `Shell` provides the one the phone keeps as `LocalCodeSize`, and a
+  pinch over code sets it in steps of half a point, because each step lays out
+  what is on screen again.
+
+## Files
+
+The folders, the search and the file pages of one agent, or of one device,
+draw one look through its files ([FILES.md](FILES.md)). `OpenFiles` in
+`:core:runtime` opens a look when a screen first needs it and leases it to
+every screen that shows a part, so going back shows what was there; one that
+nobody shows stays a while, with the files opened lately. `FilesModel` turns
+what moves in it into state, and `FileSession` is one file on its page: it
+reads as the page opens and when the person asks, and shows the page read
+before meanwhile. The last few files read are kept, since a file can be
+megabytes.
+
+`Route.Folder`, `Route.FilesSearch` and `Route.File` are pushed over what
+opened them: the chat card, a device's page, the review, or another file. A
+file the review opens is named from the top of the repository, which the look
+says once it has begun.
+
+Both ways of drawing a file are lazy: prose is a markdown block to a row, and
+source is a line to a row, found by its offset in the text (`FileLines`). A
+line over 2,000 characters runs over several rows and is drawn plain, and a
+text over 1,000,000 characters is not coloured, since the colours cross the
+bridge as several boxed numbers a word. A row of code, in a file or a review,
+is one text with its number, bars and tints drawn behind it (`CodeText`), so a
+screenful of code is a screenful of nodes rather than four times that.
+
+Only the number column picks lines, so holding the text still selects it.
 
 ## Accounts, lifecycle and backup exclusion
 

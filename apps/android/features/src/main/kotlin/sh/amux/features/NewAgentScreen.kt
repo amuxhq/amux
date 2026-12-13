@@ -3,7 +3,6 @@ package sh.amux.features
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,7 +32,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -49,10 +47,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -72,6 +68,7 @@ import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
 import sh.amux.design.backdrop
+import sh.amux.uiview.FolderChoices
 import sh.amux.uiview.NewAgentPick
 import sh.amux.uiview.SettingsView
 import sh.amux.wire.AgentNameProblem
@@ -94,15 +91,14 @@ object NewAgentTags {
     const val PROVIDER_ROW: String = "new-agent.provider"
     const val DIRECTORY_ROW: String = "new-agent.directory"
     const val DIRECTORY_UNAVAILABLE: String = "new-agent.directory.unavailable"
-    const val BROWSE_SHEET: String = "new-agent.browsing"
-    const val BROWSE_DONE: String = "new-agent.browsing.done"
-    const val BROWSE_SEARCH: String = "new-agent.browsing.search"
-    const val BROWSE_SEARCH_CLEAR: String = "new-agent.browsing.search.clear"
-    const val BROWSE_EMPTY: String = "new-agent.browsing.empty"
-    const val BROWSE_READING: String = "new-agent.browsing.reading"
-    const val BROWSE_UNAVAILABLE: String = "new-agent.browsing.unavailable"
-    const val BROWSE_TYPED: String = "new-agent.typed"
-    const val BROWSE_TYPED_USE: String = "new-agent.typed.use"
+    const val FOLDERS: String = "new-agent.folders"
+    const val FOLDERS_BACK: String = "new-agent.folders.back"
+    const val FOLDER_ROWS: String = "new-agent.folders.rows"
+    const val FOLDER_SEARCH: String = "new-agent.folders.search"
+    const val FOLDER_SEARCH_CLEAR: String = "new-agent.folders.search.clear"
+    const val FOLDER_BROWSE: String = "new-agent.folders.browse"
+    const val FOLDER_USE: String = "new-agent.folders.use"
+    const val FOLDER_NOTE: String = "new-agent.folders.note"
     const val MODEL_ROW: String = "new-agent.model"
     const val EFFORT_ROW: String = "new-agent.effort"
     const val PERMISSION_ROW: String = "new-agent.permission"
@@ -128,14 +124,15 @@ object NewAgentTags {
     fun hostOption(name: String): String = "new-agent.host.$name"
     /** An agent's choice in the Agent list, by the id its host lists it by. */
     fun providerChip(provider: String): String = "new-agent.provider.$provider"
-    const val FOLDER_REMOVE = "new-agent.remove"
+    const val FOLDER_KEEP: String = "new-agent.keep"
+    const val FOLDER_REMOVE: String = "new-agent.remove"
     fun recentChip(name: String): String = "new-agent.recent.$name"
     fun browseDirectory(name: String): String = "new-agent.repository.$name"
-    fun browsePin(name: String): String = "new-agent.pin.$name"
+    fun folderOpen(name: String): String = "new-agent.open.$name"
     fun pickerOption(value: String): String = "new-agent.picker.$value"
 }
 
-/** Listing status displayed on [NewAgentScreen] and its folder browser. */
+/** How far a device has come in saying which folders are used there. */
 enum class NewAgentListingUi {
     None,
     Asking,
@@ -171,11 +168,13 @@ data class NewAgentScreenState(
     val listing: NewAgentListingUi = NewAgentListingUi.None,
     val repositories: List<Directory> = emptyList(),
     val recent: List<Directory> = emptyList(),
-    val history: List<Directory> = emptyList(),
     val directory: String = "",
-    val query: String = "",
-    val typedPath: String = "",
+    /** [directory] is in a repository, where the agent can have a workspace of its own. */
+    val inRepository: Boolean = false,
+    /** The page that chooses the folder is open, with what was typed on it and what that offers. */
     val browsing: Boolean = false,
+    val folderWords: String = "",
+    val choices: FolderChoices? = null,
     val newWorktree: Boolean = false,
     val name: String = "",
     val nameProblem: AgentNameProblem? = null,
@@ -192,18 +191,6 @@ data class NewAgentScreenState(
 ) {
     val selectedHost: HostView?
         get() = selectedHostId?.let { id -> hosts.firstOrNull { it.hostId == id } }
-
-    val searching: Boolean
-        get() = query.trim().isNotEmpty()
-
-    val found: List<Directory>
-        get() {
-            val wanted = query.trim().lowercase()
-            if (wanted.isEmpty()) return emptyList()
-            return (repositories + recent + history).filter { dir ->
-                dir.name.lowercase().contains(wanted) || dir.path.lowercase().contains(wanted)
-            }
-        }
 
     val likely: List<Directory>
         get() = likelyFolders(recent, repositories)
@@ -232,11 +219,15 @@ sealed interface NewAgentAction {
     data class SelectHost(val hostId: ByteKey) : NewAgentAction
     data class SelectProvider(val provider: String) : NewAgentAction
     data class SetBrowsing(val open: Boolean) : NewAgentAction
-    data class ChooseDirectory(val path: String) : NewAgentAction
-    data class UpdateQuery(val query: String) : NewAgentAction
-    data class UpdateTypedPath(val path: String) : NewAgentAction
-    data class PinFolder(val directory: Directory, val pinned: Boolean) : NewAgentAction
-    data class RemoveFolder(val directory: Directory) : NewAgentAction
+    data class ChooseDirectory(val path: String, val inRepository: Boolean) : NewAgentAction
+    /** Finds a folder by part of its name, or its path. */
+    data class SearchFolders(val words: String) : NewAgentAction
+    /** Looks inside a folder, or with none goes back to those used before. */
+    data class WalkTo(val path: String?) : NewAgentAction
+    /** Keeps a folder among its device's repositories, or not. */
+    data class PinFolder(val path: String, val pinned: Boolean) : NewAgentAction
+    /** Takes a folder off its device's recent ones. */
+    data class RemoveFolder(val path: String) : NewAgentAction
     data class PickSetting(val pick: NewAgentPick) : NewAgentAction
     data class SetNewWorktree(val enabled: Boolean) : NewAgentAction
     data class UpdateName(val name: String) : NewAgentAction
@@ -257,9 +248,8 @@ private enum class ActiveNewAgentPicker {
 }
 
 /**
- * Full-screen New Agent form with sticky bottom Start bar, host/provider
- * selection, folder browser sheet, M3 bottom-sheet setting pickers, worktree
- * switch, live name validation, and large-text stacking.
+ * The form a new agent is started from, its Start bar at the foot. Its
+ * folder is chosen on a page over it, its other settings in sheets.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -274,6 +264,11 @@ fun NewAgentScreen(
     val isLargeText = fontScale >= 1.3f
     var activePicker by remember { mutableStateOf<ActiveNewAgentPicker?>(null) }
     val scroll = rememberScrollState()
+
+    if (state.browsing) {
+        NewAgentFolderPage(state = state, onAction = onAction, modifier = modifier)
+        return
+    }
 
     val hostName = state.selectedHost?.name ?: stringResource(R.string.new_agent_host_fallback)
     val providerTitle = state.chosenAgent?.name ?: stringResource(R.string.new_agent_provider_choose)
@@ -354,7 +349,7 @@ fun NewAgentScreen(
                             AmuxInsetHairline()
                             val hasDirectory = state.directory.isNotEmpty()
                             NewAgentFieldRow(
-                                label = stringResource(R.string.new_agent_directory_label),
+                                label = stringResource(R.string.new_agent_folder_label),
                                 value = if (hasDirectory) {
                                     PlaceNames.path(state.directory)
                                 } else {
@@ -385,10 +380,13 @@ fun NewAgentScreen(
                                 for (dir in chips) {
                                     val chipSpoken = stringResource(R.string.new_agent_recent_spoken, dir.name)
                                     FolderHold(
-                                        pinned = state.isPinned(dir.path),
-                                        onClick = { onAction(NewAgentAction.ChooseDirectory(dir.path)) },
-                                        onUnpin = { onAction(NewAgentAction.PinFolder(dir, pinned = false)) },
-                                        onRemove = { onAction(NewAgentAction.RemoveFolder(dir)) },
+                                        path = dir.path,
+                                        kept = state.isPinned(dir.path),
+                                        recent = state.recent.any { it.path == dir.path },
+                                        onClick = {
+                                            onAction(NewAgentAction.ChooseDirectory(dir.path, dir.repository != null))
+                                        },
+                                        onAction = onAction,
                                     ) { held ->
                                         Box(
                                             modifier = Modifier
@@ -522,12 +520,16 @@ fun NewAgentScreen(
                             }
                         }
 
-                        if (hasPrecedingRow) AmuxInsetHairline()
-                        WorktreeToggleRow(
-                            checked = state.newWorktree,
-                            isLargeText = isLargeText,
-                            onCheckedChange = { onAction(NewAgentAction.SetNewWorktree(it)) },
-                        )
+                        // A folder outside a repository has nothing to make
+                        // a workspace from.
+                        if (state.inRepository) {
+                            if (hasPrecedingRow) AmuxInsetHairline()
+                            WorktreeToggleRow(
+                                checked = state.newWorktree,
+                                isLargeText = isLargeText,
+                                onCheckedChange = { onAction(NewAgentAction.SetNewWorktree(it)) },
+                            )
+                        }
                     }
 
                     val chosenAgent = state.chosenAgent
@@ -635,18 +637,6 @@ fun NewAgentScreen(
                 }
 
             }
-        }
-    }
-
-    // Folder browsing modal sheet
-    if (state.browsing) {
-        AmuxSheet(
-            onDismissRequest = { onAction(NewAgentAction.SetBrowsing(false)) },
-        ) {
-            NewAgentDirectoriesContent(
-                state = state,
-                onAction = onAction,
-            )
         }
     }
 
@@ -991,383 +981,6 @@ private fun WorktreeToggleRow(
                     style = AmuxTheme.typography.detail,
                     color = colors.inkMuted,
                 )
-            }
-        }
-    }
-}
-
-/**
- * Pure Compose body of the folder browser sheet. Exposed directly for headless
- * storybook and Robolectric tests alongside [NewAgentScreen].
- */
-@Composable
-fun NewAgentDirectoriesContent(
-    state: NewAgentScreenState,
-    onAction: (NewAgentAction) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = AmuxTheme.colors
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(AmuxTheme.backdrop)
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = Space.xl)
-            .testTag(NewAgentTags.BROWSE_SHEET),
-        verticalArrangement = Arrangement.spacedBy(Space.m),
-    ) {
-        AmuxSheetHeader(title = stringResource(R.string.new_agent_browse_title)) {
-            TextButton(
-                onClick = { onAction(NewAgentAction.SetBrowsing(false)) },
-                modifier = Modifier.testTag(NewAgentTags.BROWSE_DONE),
-            ) {
-                Text(
-                    text = stringResource(R.string.new_agent_browse_done),
-                    style = AmuxTheme.typography.bodyEmphasis,
-                    color = colors.accent,
-                )
-            }
-        }
-
-        if (state.listing != NewAgentListingUi.Unavailable) {
-            AmuxField(
-                value = state.query,
-                onValueChange = { onAction(NewAgentAction.UpdateQuery(it)) },
-                placeholder = stringResource(R.string.new_agent_browse_search_placeholder),
-                leadingIcon = {
-                    Icon(
-                        icon = AmuxIcon.Search,
-                        contentDescription = null,
-                        tint = colors.inkMuted,
-                    )
-                },
-                trailingIcon = if (state.query.isNotEmpty()) {
-                    {
-                        val clearLabel = stringResource(R.string.new_agent_browse_search_clear)
-                        IconButton(
-                            onClick = { onAction(NewAgentAction.UpdateQuery("")) },
-                            modifier = Modifier.testTag(NewAgentTags.BROWSE_SEARCH_CLEAR),
-                        ) {
-                            Icon(
-                                icon = AmuxIcon.X,
-                                contentDescription = clearLabel,
-                                tint = colors.inkMuted,
-                                modifier = Modifier.size(IconSize.Control),
-                            )
-                        }
-                    }
-                } else {
-                    null
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Space.margin)
-                    .testTag(NewAgentTags.BROWSE_SEARCH),
-            )
-        }
-
-        // Directory sections
-        if (state.searching) {
-            if (state.found.isNotEmpty()) {
-                DirectorySection(
-                    title = stringResource(R.string.new_agent_browse_section_found),
-                    directories = state.found,
-                    selectedPath = state.directory,
-                    isRecent = false,
-                    isPinned = state::isPinned,
-                    onChoose = { dir ->
-                        onAction(NewAgentAction.ChooseDirectory(dir.path))
-                        onAction(NewAgentAction.SetBrowsing(false))
-                    },
-                    onTogglePin = { dir, pin -> onAction(NewAgentAction.PinFolder(dir, pin)) },
-                    onRemove = { dir -> onAction(NewAgentAction.RemoveFolder(dir)) },
-                )
-            } else if (state.listing != NewAgentListingUi.Asking) {
-                Text(
-                    text = stringResource(R.string.new_agent_browse_no_matches),
-                    style = AmuxTheme.typography.detail,
-                    color = colors.inkMuted,
-                    modifier = Modifier
-                        .padding(horizontal = Space.margin)
-                        .testTag(NewAgentTags.BROWSE_EMPTY),
-                )
-            }
-        } else {
-            if (state.repositories.isNotEmpty()) {
-                DirectorySection(
-                    title = stringResource(R.string.new_agent_browse_section_repositories),
-                    directories = state.repositories,
-                    selectedPath = state.directory,
-                    isRecent = false,
-                    isPinned = state::isPinned,
-                    onChoose = { dir ->
-                        onAction(NewAgentAction.ChooseDirectory(dir.path))
-                        onAction(NewAgentAction.SetBrowsing(false))
-                    },
-                    onTogglePin = { dir, pin -> onAction(NewAgentAction.PinFolder(dir, pin)) },
-                    onRemove = { dir -> onAction(NewAgentAction.RemoveFolder(dir)) },
-                )
-            }
-            if (state.recent.isNotEmpty()) {
-                DirectorySection(
-                    title = stringResource(R.string.new_agent_browse_section_recent),
-                    directories = state.recent,
-                    selectedPath = state.directory,
-                    isRecent = true,
-                    isPinned = state::isPinned,
-                    onChoose = { dir ->
-                        onAction(NewAgentAction.ChooseDirectory(dir.path))
-                        onAction(NewAgentAction.SetBrowsing(false))
-                    },
-                    onTogglePin = { dir, pin -> onAction(NewAgentAction.PinFolder(dir, pin)) },
-                    onRemove = { dir -> onAction(NewAgentAction.RemoveFolder(dir)) },
-                )
-            }
-            if (state.history.isNotEmpty()) {
-                DirectorySection(
-                    title = stringResource(R.string.new_agent_browse_section_history),
-                    directories = state.history,
-                    selectedPath = state.directory,
-                    isRecent = true,
-                    isPinned = state::isPinned,
-                    onChoose = { dir ->
-                        onAction(NewAgentAction.ChooseDirectory(dir.path))
-                        onAction(NewAgentAction.SetBrowsing(false))
-                    },
-                    onTogglePin = { dir, pin -> onAction(NewAgentAction.PinFolder(dir, pin)) },
-                    onRemove = { dir -> onAction(NewAgentAction.RemoveFolder(dir)) },
-                )
-            }
-            if (state.listing == NewAgentListingUi.Ready &&
-                state.repositories.isEmpty() &&
-                state.recent.isEmpty() &&
-                state.history.isEmpty()
-            ) {
-                Text(
-                    text = stringResource(R.string.new_agent_browse_empty),
-                    style = AmuxTheme.typography.detail,
-                    color = colors.inkMuted,
-                    modifier = Modifier
-                        .padding(horizontal = Space.margin)
-                        .testTag(NewAgentTags.BROWSE_EMPTY),
-                )
-            }
-        }
-
-        when (state.listing) {
-            NewAgentListingUi.Asking -> {
-                Text(
-                    text = stringResource(R.string.new_agent_browse_reading),
-                    style = AmuxTheme.typography.detail,
-                    color = colors.inkMuted,
-                    modifier = Modifier
-                        .padding(horizontal = Space.margin)
-                        .testTag(NewAgentTags.BROWSE_READING),
-                )
-            }
-            NewAgentListingUi.Unavailable -> {
-                Text(
-                    text = stringResource(R.string.new_agent_browse_unavailable),
-                    style = AmuxTheme.typography.detail,
-                    color = colors.inkMuted,
-                    modifier = Modifier
-                        .padding(horizontal = Space.margin)
-                        .testTag(NewAgentTags.BROWSE_UNAVAILABLE),
-                )
-            }
-            NewAgentListingUi.None, NewAgentListingUi.Ready -> Unit
-        }
-
-        // Typed custom path entry
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(Space.s),
-        ) {
-            AmuxSectionHeader(title = stringResource(R.string.new_agent_browse_section_typed))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Space.margin),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.s),
-            ) {
-                AmuxField(
-                    value = state.typedPath,
-                    onValueChange = { onAction(NewAgentAction.UpdateTypedPath(it)) },
-                    placeholder = stringResource(R.string.new_agent_browse_typed_placeholder),
-                    textStyle = AmuxTheme.typography.mono,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag(NewAgentTags.BROWSE_TYPED),
-                )
-                val trimmedTyped = state.typedPath.trim()
-                val useSpoken = stringResource(R.string.new_agent_browse_typed_use_spoken)
-                AmuxActionButton(
-                    label = stringResource(R.string.new_agent_browse_typed_use),
-                    kind = ActionButtonKind.Outline,
-                    enabled = trimmedTyped.isNotEmpty(),
-                    onClick = {
-                        if (trimmedTyped.isNotEmpty()) {
-                            onAction(NewAgentAction.ChooseDirectory(trimmedTyped))
-                            onAction(NewAgentAction.SetBrowsing(false))
-                        }
-                    },
-                    modifier = Modifier
-                        .semantics { contentDescription = useSpoken }
-                        .testTag(NewAgentTags.BROWSE_TYPED_USE),
-                )
-            }
-        }
-    }
-}
-
-/**
- * A folder that is chosen by a tap and, held, opens its one other act: off
- * the host's recent folders, or out of its repositories where it is kept
- * there. [content] puts the modifier it is given on what is pressed.
- */
-@Composable
-private fun FolderHold(
-    pinned: Boolean,
-    onClick: () -> Unit,
-    onUnpin: () -> Unit,
-    onRemove: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable (Modifier) -> Unit,
-) {
-    val colors = AmuxTheme.colors
-    var open by remember { mutableStateOf(false) }
-    val act = if (pinned) onUnpin else onRemove
-    val label = stringResource(
-        if (pinned) R.string.new_agent_browse_pin_remove else R.string.new_agent_recent_remove,
-    )
-    Box(modifier = modifier) {
-        content(
-            Modifier
-                .combinedClickable(
-                    role = Role.Button,
-                    onClick = onClick,
-                    onLongClick = { open = true },
-                    onLongClickLabel = stringResource(R.string.action_more),
-                )
-                .semantics {
-                    customActions = listOf(
-                        CustomAccessibilityAction(label) {
-                            act()
-                            true
-                        },
-                    )
-                },
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = colors.raised) {
-            DropdownMenuItem(
-                text = { Text(text = label, color = colors.ink) },
-                leadingIcon = {
-                    Icon(
-                        icon = if (pinned) AmuxIcon.PinOff else AmuxIcon.X,
-                        contentDescription = null,
-                        tint = colors.inkMuted,
-                    )
-                },
-                onClick = {
-                    open = false
-                    act()
-                },
-                modifier = Modifier.testTag(NewAgentTags.FOLDER_REMOVE),
-            )
-        }
-    }
-}
-
-@Composable
-private fun DirectorySection(
-    title: String,
-    directories: List<Directory>,
-    selectedPath: String,
-    isRecent: Boolean,
-    isPinned: (String) -> Boolean,
-    onChoose: (Directory) -> Unit,
-    onTogglePin: (Directory, Boolean) -> Unit,
-    onRemove: (Directory) -> Unit,
-) {
-    val colors = AmuxTheme.colors
-    Column(modifier = Modifier.fillMaxWidth()) {
-        AmuxSectionHeader(title = title)
-        AmuxRowCard(modifier = Modifier.padding(horizontal = Space.margin)) {
-            directories.forEachIndexed { index, dir ->
-                if (index > 0) AmuxInsetHairline()
-                val pinned = isPinned(dir.path)
-                val chosen = selectedPath == dir.path
-                val pinDesc = stringResource(
-                    if (pinned) R.string.new_agent_browse_pin_remove else R.string.new_agent_browse_pin_add,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FolderHold(
-                        pinned = pinned,
-                        onClick = { onChoose(dir) },
-                        onUnpin = { onTogglePin(dir, false) },
-                        onRemove = { onRemove(dir) },
-                        modifier = Modifier.weight(1f),
-                    ) { held ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = ThumbTarget.MinSize)
-                                .then(held)
-                                .padding(start = Space.l, end = Space.s, top = Space.s, bottom = Space.s)
-                                .semantics {
-                                    contentDescription = dir.path
-                                    selected = chosen
-                                }
-                                .testTag(NewAgentTags.browseDirectory(dir.name)),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Space.m),
-                        ) {
-                            Icon(
-                                icon = if (isRecent) AmuxIcon.Clock else AmuxIcon.Folder,
-                                contentDescription = null,
-                                tint = colors.inkFaint,
-                                modifier = Modifier.size(IconSize.Control),
-                            )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(Space.xxs),
-                            ) {
-                                Text(
-                                    text = dir.name,
-                                    style = AmuxTheme.typography.identifier,
-                                    color = colors.ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = PlaceNames.path(dir.path),
-                                    style = AmuxTheme.typography.monoSmall,
-                                    color = colors.inkFaint,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (chosen) {
-                                AmuxCheckMark()
-                            }
-                        }
-                    }
-                    IconButton(
-                        onClick = { onTogglePin(dir, !pinned) },
-                        modifier = Modifier.testTag(NewAgentTags.browsePin(dir.name)),
-                    ) {
-                        Icon(
-                            icon = if (pinned) AmuxIcon.Pin else AmuxIcon.Pin,
-                            contentDescription = pinDesc,
-                            tint = if (pinned) colors.accent else colors.inkFaint,
-                            modifier = Modifier.size(IconSize.Control),
-                        )
-                    }
-                }
             }
         }
     }

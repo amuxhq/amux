@@ -2,7 +2,6 @@ package sh.amux.core.runtime
 
 import sh.amux.wire.ByteKey
 
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -19,8 +18,6 @@ import sh.amux.appvalues.ActOutcome
 import sh.amux.wire.BlobRef
 import sh.amux.appvalues.ChatDelta
 import sh.amux.appvalues.Draft
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.FilePage
 import sh.amux.uiview.FileStatus
 import sh.amux.uiview.FormValue
 import sh.amux.uistate.InputState
@@ -33,7 +30,7 @@ import sh.amux.uiview.ReviewBanner
 import sh.amux.appvalues.ReviewChange
 import sh.amux.appvalues.ReviewChoice
 import sh.amux.uiview.ReviewCodeLine
-import sh.amux.uiview.ReviewContextAsk
+import sh.amux.uiview.ReviewLines
 import sh.amux.uiview.ReviewFileHead
 import sh.amux.uiview.ReviewHeader
 import sh.amux.appvalues.ReviewOutcome
@@ -66,7 +63,7 @@ internal class ReviewChat : ChatSource {
     val opens = mutableListOf<Pair<String?, Boolean>>()
     val fetches = mutableListOf<List<String>>()
     val prioritized = mutableListOf<List<String>>()
-    val contexts = mutableListOf<ReviewContextAsk>()
+    val lines = mutableListOf<Pair<String, UIntRange>>()
     val edits = mutableListOf<List<ReviewChange>>()
     val choices = mutableListOf<ReviewChoice>()
     val anchorsAsked = mutableListOf<Pair<Int, Int>>()
@@ -86,8 +83,8 @@ internal class ReviewChat : ChatSource {
         prioritized += paths
     }
 
-    override suspend fun reviewContext(ask: ReviewContextAsk): ReviewOutcome? {
-        contexts += ask
+    override suspend fun reviewLines(path: String, start: UInt, end: UInt): ReviewOutcome? {
+        lines += path to start..end
         return answering
     }
 
@@ -140,14 +137,6 @@ internal class ReviewChat : ChatSource {
     override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef> =
         Result.failure(RuntimeFailure("no blobs"))
     override fun blob(hash: ByteKey): ByteArray? = null
-    /** What reading a file answers; held back while it is not complete. */
-    var file: CompletableDeferred<Result<FilePage>> = CompletableDeferred(Result.failure(RuntimeFailure("no files")))
-    val filesRead = mutableListOf<FileLink>()
-
-    override suspend fun readFile(link: FileLink): Result<FilePage> {
-        filesRead += link
-        return file.await()
-    }
 }
 
 /** Review pages as the shared view composes them. */
@@ -159,7 +148,7 @@ internal object ReviewPages {
         ReviewHeader(
             baseBranch = "main", baseCommit = BASE, snapshot = snapshot, view = view, comparedWith = BASE,
             comparedBase = "", views = listOf(ReviewViewTab(view = ReviewView.ALL, files = 2u)), rounds = 0u,
-            files = 2u, added = 3u, removed = 1u, drafts = drafts.toUInt(), sent = 0u, discardDrafts = drafts > 0, startOver = true,
+            files = 2u, added = 3u, removed = 1u, read = 0u, drafts = drafts.toUInt(), sent = 0u, discardDrafts = drafts > 0, startOver = true,
         )
 
     fun file(path: String): ReviewRow = ReviewRow(
@@ -168,7 +157,7 @@ internal object ReviewPages {
             ReviewFileHead(
                 path = path, status = FileStatus.MODIFIED, added = 2u, removed = 1u, binary = false, language = "rust",
                 flags = emptyList(), folded = false, changedSinceLast = false, inChange = true, comments = 0u,
-                outline = emptyList(), oldPath = null,
+                outline = emptyList(), oldPath = null, read = false, opened = false, scopes = emptyList(),
             ),
         ),
     )
@@ -341,12 +330,11 @@ class ReviewSessionTest {
     }
 
     @Test
-    fun moreContextAsksForTheGapsLines() = runTest {
+    fun hiddenLinesAreAskedForByTheirNumbers() = runTest {
         val chat = ReviewChat()
         val session = session(chat)
-        val ask = ReviewContextAsk(path = "a.rs", commit = p.SNAPSHOT, start = 4u, end = 24u, definition = "fn open")
-        session.moreContext(ask)?.join()
-        assertEquals(listOf(ask), chat.contexts)
+        session.showLines("a.rs", ReviewLines(start = 4u, end = 24u, hold = "l/a.rs/25/25"))?.join()
+        assertEquals(listOf("a.rs" to 4u..24u), chat.lines)
     }
 
     @Test
@@ -354,12 +342,14 @@ class ReviewSessionTest {
         val chat = ReviewChat()
         val session = session(chat)
         session.show(ReviewView.SINCE_LAST)
-        session.toggleFile("Cargo.lock")
+        session.fold("Cargo.lock", folded = false)
+        session.onlyChanges("Cargo.lock")
         session.toggleComment(ByteKey.of(7))
         assertEquals(
             listOf(
                 ReviewChoice.View(ReviewView.SINCE_LAST),
-                ReviewChoice.ToggleFile("Cargo.lock"),
+                ReviewChoice.Fold(path = "Cargo.lock", folded = false),
+                ReviewChoice.OnlyChanges("Cargo.lock"),
                 ReviewChoice.ToggleComment(ByteKey.of(7)),
             ),
             chat.choices,
@@ -472,12 +462,14 @@ class ReviewSessionTest {
         assertNull("blank words change nothing", session.reword(ByteKey.of(1), "  "))
         session.reword(ByteKey.of(1), " Sharper words. ")?.join()
         session.delete(ByteKey.of(2))?.join()
+        session.markRead("Cargo.lock", read = true)?.join()
         session.discardDrafts()?.join()
         session.startOver()?.join()
         assertEquals(
             listOf(
                 listOf(ReviewChange.Reword(id = ByteKey.of(1), text = "Sharper words.")),
                 listOf(ReviewChange.Delete(ByteKey.of(2))),
+                listOf(ReviewChange.Read(path = "Cargo.lock", read = true)),
                 listOf(ReviewChange.DiscardDrafts),
                 listOf(ReviewChange.StartOver),
             ),

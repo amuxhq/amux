@@ -10,8 +10,9 @@ import sh.amux.uiview.ReviewAnchor
 import sh.amux.uiview.ReviewBanner
 import sh.amux.appvalues.ReviewChange
 import sh.amux.appvalues.ReviewChoice
-import sh.amux.uiview.ReviewContextAsk
 import sh.amux.appvalues.ReviewOutcome
+import sh.amux.uiview.ReviewFound
+import sh.amux.uiview.ReviewLines
 import sh.amux.uiview.ReviewPage
 import sh.amux.uiview.ReviewPagePatch
 import sh.amux.uiview.ReviewRow
@@ -336,16 +337,23 @@ class ReviewSession(
         source.prioritizeReviewFiles(ordered)
     }
 
-    /** Loads the lines one of a gap's asks names; the gap says it is loading until they arrive. */
-    fun moreContext(ask: ReviewContextAsk): Job? = act(changing = false) { it.reviewContext(ask) }
+    /** Shows lines one of a file's breaks offers; the break says they are on their way until they come. */
+    fun showLines(path: String, lines: ReviewLines): Job? =
+        act(changing = false) { it.reviewLines(path, lines.start, lines.end) }
+
+    /** What the page holds of [words]: its files, what they define, and the changed lines. */
+    fun find(words: String): ReviewFound? = if (closed) null else source.findInReview(words)
 
     // --- Choosing ----------------------------------------------------------
 
     /** Switches to one of the views the header offers. */
     fun show(view: ReviewView) = choose(ReviewChoice.View(view))
 
-    /** Folds an open file or opens a folded one. */
-    fun toggleFile(path: String) = choose(ReviewChoice.ToggleFile(path))
+    /** Folds a file, or opens a folded one. */
+    fun fold(path: String, folded: Boolean) = choose(ReviewChoice.Fold(path = path, folded = folded))
+
+    /** Puts away every line opened out of a file's breaks. */
+    fun onlyChanges(path: String) = choose(ReviewChoice.OnlyChanges(path))
 
     /** Opens a folded outdated comment, or folds it again. */
     fun toggleComment(id: ByteKey) = choose(ReviewChoice.ToggleComment(id))
@@ -419,6 +427,10 @@ class ReviewSession(
 
     /** Deletes a comment, draft or sent; the chat keeps a sent one. */
     fun delete(id: ByteKey): Job? = act { it.editReview(listOf(ReviewChange.Delete(id))) }
+
+    /** Marks a file read, or unread again; it folds and opens with its mark. */
+    fun markRead(path: String, read: Boolean): Job? =
+        act { it.editReview(listOf(ReviewChange.Read(path = path, read = read))) }
 
     /** Deletes every draft, leaving what was sent, once the person said so. */
     fun discardDrafts(): Job? = act { it.editReview(listOf(ReviewChange.DiscardDrafts)) }

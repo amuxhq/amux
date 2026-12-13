@@ -940,7 +940,7 @@
     },
     {
       "name": "tools.new-tab",
-      "shows": "A new tab beside the review's, listing the tools.",
+      "shows": "A new tab beside the review's, listing the tools, with the terminals no tab shows in Terminal's card.",
       "clients": ["mac"],
       "why": "Only the Mac has a tool window of tabs beside the chat."
     },

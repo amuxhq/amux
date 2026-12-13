@@ -2430,7 +2430,8 @@ private struct MainStory: View {
                     if let page = pages[id] { PreviewPane(page: page).id(id) }
                 case .newTab, nil:
                     ToolsPage(
-                        reviews: true, terminals: terminal?.terminals, device: previewDevice,
+                        reviews: true, terminals: terminal?.terminals,
+                        untabbed: place.tab == nil ? [] : terminal?.terminals?.terminals ?? [], device: previewDevice,
                         openReview: { place.show(.review) },
                         openTerminal: { _ in place.show(.terminal(storyTerminal)) }, openBrowser: {})
                 }

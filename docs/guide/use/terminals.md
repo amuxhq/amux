@@ -31,8 +31,8 @@ doesn't open them: you're in a terminal already.
 - **Mac:** show the tools (⌥⌘I) and pick **Terminal** to start one. Each has
   a tab of its own, beside Review and your pages; start another with ⌘T, or
   **+** and **Terminal**. ⌃` goes back to the last one. Terminals without a
-  tab, such as one you opened on your phone, are listed under **+** and on
-  the [chat's card](mac.md#the-chats-card); click one to open it.
+  tab, such as one you opened on your phone, are listed under **Terminal**
+  there and on the [chat's card](mac.md#the-chats-card); click one to open it.
 - **iPhone and Android:** choose **Terminal** from the chat's menu. You get
   the one you used last, or a new one if there isn't one. Tap its name (the
   list button on Android) to switch to another or start a new one.

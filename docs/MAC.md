@@ -106,8 +106,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   the review anew, and dropped a comment half written, on every switch.
 - **Each terminal has a tab**, called what its terminal is. It turns while a
   command runs and says the exit status of one that failed, behind another
-  tab too. Terminal on the tools page, or ⌘T in one, starts a new one; the
-  tools page lists under it the workspace's terminals no tab shows. Only the
+  tab too. Terminal on the tools page, or ⌘T in one, starts a new one; its
+  card there has a row for each of the workspace's terminals no tab shows,
+  since a running command is something to go back to, not another tool. Only the
   one on screen is connected: a view open at the device takes part in the
   terminal's size and holds back word of a command that finished. Another
   shows the screen it was left with until it answers, dimmed if that takes

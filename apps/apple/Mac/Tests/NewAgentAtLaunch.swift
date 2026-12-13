@@ -45,13 +45,8 @@ final class NewAgentAtLaunch: XCTestCase {
     private func until(_ what: String, _ check: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(10)
         while !check() {
-            if Date() > deadline { throw Waited(what: what) }
+            if Date() > deadline { throw NeverSaw(what) }
             try await Task.sleep(for: .milliseconds(50))
         }
-    }
-
-    private struct Waited: LocalizedError {
-        let what: String
-        var errorDescription: String? { "never saw \(what)" }
     }
 }

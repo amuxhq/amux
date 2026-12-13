@@ -70,10 +70,16 @@ jobs:
       - name: Check the model
         run: nix develop --command scripts/py scripts/nightly.py models ${{ matrix.model }}
 
+  # Cargo builds everything here but the terminal emulator's library, which
+  # crates/ghostty-vt/build.rs has Buck2 build. Buck2 runs no Linux action
+  # without a worker, so the job reaches the build host's, and its cache, as
+  # the quarantine probe below does.
   cargo:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.timeout }}
+    env:
+      BUILD_HOST: ${{ vars.BUILD_HOST }}
     strategy:
       fail-fast: false
       matrix:
@@ -86,7 +92,27 @@ jobs:
             timeout: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &need-build-host
+        name: Need the build host
+        env:
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+        run: |
+          if [ -z "$TS_OAUTH_CLIENT_ID" ] || [ -z "$BUILD_HOST" ]; then
+            echo "::error::this job builds on the build host, which this run cannot reach (no Tailscale secrets or BUILD_HOST variable)"
+            exit 1
+          fi
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - &join-tailnet
+        name: Join the tailnet
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: ${{ env.BUILD_HOST }}
+      - &use-build-host
+        name: Send Buck2's actions to the build host
+        run: echo "AMUX_NATIVELINK=grpc://$BUILD_HOST:50051" >> "$GITHUB_ENV"
       - name: Fetch the pinned tools
         run: nix develop --command true
       - name: Run ${{ matrix.kind }}
@@ -137,24 +163,10 @@ jobs:
       BUILD_HOST: ${{ vars.BUILD_HOST }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Need the build host
-        env:
-          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-        run: |
-          if [ -z "$TS_OAUTH_CLIENT_ID" ] || [ -z "$BUILD_HOST" ]; then
-            echo "::error::the quarantine probe builds on the build host, which this run cannot reach (no Tailscale secrets or BUILD_HOST variable)"
-            exit 1
-          fi
+      - *need-build-host
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-      - name: Join the tailnet
-        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
-        with:
-          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: tag:ci
-          ping: ${{ env.BUILD_HOST }}
-      - name: Send Buck2's actions to the build host
-        run: echo "AMUX_NATIVELINK=grpc://$BUILD_HOST:50051" >> "$GITHUB_ENV"
+      - *join-tailnet
+      - *use-build-host
       - name: Fetch the pinned tools
         run: nix develop --command true
       # The build host links the tests against its realization of the

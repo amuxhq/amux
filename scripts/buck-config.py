@@ -34,6 +34,7 @@ with AMUX_NATIVELINK naming another (`grpc://host:50051`), to that one: a
 CI runner sends them to the build host's over the tailnet.
 """
 
+import ctypes
 import json
 import os
 import platform
@@ -161,11 +162,25 @@ def connects(host: str, port: int) -> bool:
         return False
 
 
+def sandboxed() -> bool:
+    """Whether macOS runs this process in a sandbox, as some agents run
+    their commands."""
+    if platform.system() != "Darwin":
+        return False
+    return ctypes.CDLL("/usr/lib/system/libsystem_sandbox.dylib").sandbox_check(os.getpid(), None, 0) != 0
+
+
 def answers(url: str) -> bool:
     """Whether the remote is in reach: the address its worker registers at
     is this machine's, and its NativeLink takes a connection. Remembered for
     a while so a recipe's many Buck2 commands don't each wait on a
     timeout."""
+    if sandboxed():
+        # A sandbox may refuse every connection off this machine, however
+        # well the remote is, and going offline restarts NativeLink under
+        # every tree's builds. NativeLink runs outside it and does the
+        # reaching, so what it found as it started stands.
+        return serving()[0] == "remote"
     try:
         when, was = REACHABLE.read_text().split()
         if time.time() - float(when) < REACHABLE_SECONDS:

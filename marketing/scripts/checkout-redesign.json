@@ -216,7 +216,7 @@
         "input": {
           "file_path": "crates/api/src/checkout.rs",
           "old_string": "    let payment = state\n        .payments\n        .charge(&request.card_token, invoice.total_cents, &invoice.currency)\n        .await?;",
-          "new_string": "    let card = match request.saved_card_id {\n        Some(id) => state.cards.for_client(invoice.client_id, id).await?.token,\n        None => request.card_token.ok_or(Error::MissingCard)?,\n    };\n    let payment = state\n        .payments\n        .charge(&card, invoice.total_cents, &invoice.currency)\n        .await?;"
+          "new_string": "    let card = match request.saved_card_id {\n        Some(id) => invoice.client.card(id).await?.token,\n        None => request.card_token.ok_or(Error::MissingCard)?,\n    };\n    let payment = state\n        .payments\n        .charge(&card, invoice.total_cents, &invoice.currency)\n        .await?;"
         },
         "outcome": {
           "output": ""
@@ -231,10 +231,18 @@
           "ss, a card picker that d",
           "efaults to the client's ",
           "saved card, and one **Pa",
-          "y** button. The API take",
-          "s `saved_card_id`. Waiti",
-          "ng on `payment-tests` an",
-          "d `copy-pass`."
+          "y** button. The API char",
+          "ges a saved card when th",
+          "e page sends one:\n\n```ru",
+          "st\nlet card = match requ",
+          "est.saved_card_id {\n    ",
+          "Some(id) => invoice.clie",
+          "nt.card(id).await?.token",
+          ",\n    None => request.ca",
+          "rd_token.ok_or(Error::Mi",
+          "ssingCard)?,\n};\n```\n\nWai",
+          "ting on `payment-tests` ",
+          "and `copy-pass`."
         ]
       }
     },

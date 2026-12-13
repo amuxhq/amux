@@ -2,24 +2,10 @@ import AmuxMacStories
 import AppKit
 import Foundation
 
-/// Draws stories to PNG files with nothing on the desktop: each in a real
-/// window past the edge of every display, photographed by the window server.
-/// Drawing a view into a bitmap leaves its glass and sidebars blank, so only
-/// the window server's picture shows the window as it really is.
+/// Draws stories to PNG files with nothing on the desktop, each in a window
+/// past the edge of every display.
 @MainActor
 enum Capture {
-    private typealias WindowImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-
-    /// The deprecated window photograph, looked up at run time because the
-    /// SDK hides it from Swift. It takes this process's own windows without
-    /// any permission prompt, which an unattended run needs.
-    private static let windowImage: WindowImage = unsafeBitCast(
-        dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"), to: WindowImage.self)
-
-    private static let includingWindow: UInt32 = 1 << 3
-    private static let ignoringFraming: UInt32 = 1 << 0
-    private static let bestResolution: UInt32 = 1 << 3
-
     private static let appearances: [(name: String, appearance: NSAppearance.Name)] = [
         ("dark", .darkAqua), ("light", .aqua),
     ]
@@ -62,7 +48,7 @@ enum Capture {
                     if let blank = empty[key], differing(image, blank) < drawnPixels {
                         failed.append("\(file): the window is empty")
                     }
-                    write(image, to: out.appending(path: file))
+                    try? image.write(to: out.appending(path: file))
                     index += "![\(file)](\(file))\n\n"
                 }
             }
@@ -78,75 +64,22 @@ enum Capture {
     private static func photograph(
         _ drawn: Story?, story: Story, size: StorySize, appearance: NSAppearance.Name
     ) async -> CGImage? {
-        let stage = StageWindow()
-        stage.offDisplay = true
-        defer {
-            stage.contentViewController = nil
-            stage.orderOut(nil)
-            stage.close()
-        }
-        stage.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+        let stage = OffDisplayWindow()
+        defer { stage.dismiss() }
         stage.appearance = NSAppearance(named: appearance)
         if let drawn {
-            stage.show(drawn, size: size)
+            stage.draw(drawn, size: size)
         } else {
-            stage.show(story, size: size)
+            stage.draw(story, size: size)
             stage.contentViewController = nil
             stage.contentView = NSView()
         }
-        stage.orderBack(nil)
+        stage.appear()
         if let press = drawn?.press {
             try? await Task.sleep(for: .milliseconds(400))
             await stage.press(press)
         }
-        return await settled(stage)
-    }
-
-    /// Glass finishes on the window server's schedule, so a picture counts
-    /// once it has held for half a second. A spinner never holds, and takes
-    /// whatever three seconds leave. A window redrawing every frame is
-    /// sometimes caught between frames with no picture at all, so the last
-    /// picture taken stands.
-    private static func settled(_ window: NSWindow) async -> CGImage? {
-        try? await Task.sleep(for: .milliseconds(400))
-        overlayScrollers(in: window.contentView)
-        let deadline = ContinuousClock.now + .seconds(3)
-        var last = image(of: window)
-        var held = 0
-        while held < 5, ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(100))
-            overlayScrollers(in: window.contentView)
-            guard let now = image(of: window) else { continue }
-            held = same(last, now) ? held + 1 : 0
-            last = now
-        }
-        return last
-    }
-
-    /// Scroll bars as a trackpad Mac at rest draws them, which is not at
-    /// all, whatever the machine running the captures has plugged in, so
-    /// captures from different machines compare. Overlay scrollers alone
-    /// still flash as a view first appears.
-    private static func overlayScrollers(in view: NSView?) {
-        guard let view else { return }
-        if let scroll = view as? NSScrollView {
-            scroll.scrollerStyle = .overlay
-            scroll.verticalScroller?.alphaValue = 0
-            scroll.horizontalScroller?.alphaValue = 0
-        }
-        view.subviews.forEach(overlayScrollers)
-    }
-
-    private static func image(of window: NSWindow) -> CGImage? {
-        windowImage(.null, includingWindow, UInt32(window.windowNumber), ignoringFraming | bestResolution)?
-            .takeRetainedValue()
-    }
-
-    private static func same(_ one: CGImage?, _ other: CGImage?) -> Bool {
-        guard let one, let other, let a = one.dataProvider?.data, let b = other.dataProvider?.data else {
-            return false
-        }
-        return one.width == other.width && one.height == other.height && a as Data == b as Data
+        return await stage.settled()
     }
 
     private static func differing(_ one: CGImage, _ other: CGImage) -> Int {
@@ -157,9 +90,5 @@ enum Capture {
         return stride(from: 0, to: a.count - step, by: step).reduce(0) { count, at in
             count + (a[at..<(at + step)] == b[at..<(at + step)] ? 0 : 1)
         }
-    }
-
-    private static func write(_ image: CGImage, to url: URL) {
-        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
     }
 }

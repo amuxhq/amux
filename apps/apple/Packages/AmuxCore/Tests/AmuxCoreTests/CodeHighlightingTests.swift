@@ -7,9 +7,9 @@ import XCTest
 @testable import AmuxCore
 @testable import AmuxWords
 
-/// Code is coloured by the shared view through the bridge, drawn as it is
+/// Code is coloured by the shared view, drawn as it is
 /// while unsettled and asked for again shortly, and kept once settled so a
-/// block scrolled back into view does not cross the bridge again.
+/// block scrolled back into view does not ask Rust again.
 private func piece(_ text: String, _ kind: TokenKind) -> CodeRun {
     CodeRun(text: text, kind: kind)
 }
@@ -182,8 +182,8 @@ final class CodeHighlightingTests: XCTestCase {
         var drawn = 0
         await CodeHighlighting.plain.follow(request) { _ in drawn += 1 }
         XCTAssertEqual(drawn, 0)
-        XCTAssertEqual(CodeHighlighting.bridge, CodeHighlighting.bridge)
-        XCTAssertNotEqual(CodeHighlighting.bridge, CodeHighlighting.plain)
+        XCTAssertEqual(CodeHighlighting.shared, CodeHighlighting.shared)
+        XCTAssertNotEqual(CodeHighlighting.shared, CodeHighlighting.plain)
         XCTAssertNotEqual(Scripted(settleAt: 1).highlighting, Scripted(settleAt: 1).highlighting)
     }
 
@@ -220,13 +220,13 @@ final class CodeHighlightingTests: XCTestCase {
     /// for line: the shared parser hands its code over with `\n` line ends,
     /// and the lines drawn are split by the same rule as the lines the
     /// shared view answered, so every one reads as its answer.
-    func testABlockWithWindowsLineEndingsIsColouredThroughTheBridge() async throws {
+    func testABlockWithWindowsLineEndingsIsColouredByTheSharedView() async throws {
         let parsed = MarkdownFixtures.parsed("```rust\r\nfn a() {}\r\nfn b() {}\r\n```\r\n")
         guard case .code(let language, let text, _) = try XCTUnwrap(parsed.blocks.first)
         else { return XCTFail("expected code") }
         let request = CodeHighlighting.Request.block(code: text, info: language, streaming: false)
         var drawn: HighlightedCode?
-        await CodeHighlighting.bridge.follow(request) { drawn = $0 }
+        await CodeHighlighting.shared.follow(request) { drawn = $0 }
         let runs = try XCTUnwrap(drawn).runs(CodeText.lines(text))
         XCTAssertEqual(runs.count, 2)
         for line in runs {
@@ -234,7 +234,7 @@ final class CodeHighlightingTests: XCTestCase {
         }
     }
 
-    /// Through the real bridge: the shared view's answer decodes into the
+    /// Through the real library: the shared view's answer decodes into the
     /// generated values and ends settled and coloured, for a fenced block
     /// and for an edit card's patch. Any answer before that is unsettled
     /// and plain, as while the grammar is built; whether there is one
@@ -242,11 +242,11 @@ final class CodeHighlightingTests: XCTestCase {
     /// grammar first, so every answer handed is held to that rule rather
     /// than one being expected. The building itself is shown step by step
     /// by the shared view's own tests, which hold the background work.
-    func testTheBridgeColoursABlockAndAnEdit() async {
+    func testTheSharedViewColoursABlockAndAnEdit() async {
         let block = CodeHighlighting.Request.block(
             code: "fn main() {}\n", info: "rust", streaming: false)
         var answers: [HighlightedCode?] = []
-        await CodeHighlighting.bridge.follow(block) { answers.append($0) }
+        await CodeHighlighting.shared.follow(block) { answers.append($0) }
         Self.assertPlainUntilSettled(answers)
         let code = answers.last ?? nil
         XCTAssertEqual(code?.settled, true)
@@ -256,7 +256,7 @@ final class CodeHighlightingTests: XCTestCase {
             PatchHunk(start: HunkStart(old: 3, new: 3), lines: [PatchLine(number: 3, kind: .added, text: "n = 1")]),
         ])
         var patches: [HighlightedCode?] = []
-        await CodeHighlighting.bridge.follow(edit) { patches.append($0) }
+        await CodeHighlighting.shared.follow(edit) { patches.append($0) }
         Self.assertPlainUntilSettled(patches)
         XCTAssertEqual(patches.last??.settled, true)
         let lines = (patches.last ?? nil)?.runs(["n = 1"])
@@ -264,11 +264,11 @@ final class CodeHighlightingTests: XCTestCase {
         XCTAssertTrue(lines?.last?.contains(piece("1", .number)) ?? false, "\(String(describing: lines))")
     }
 
-    /// Through the real bridge, an edit's two hunks are coloured apart, as
+    /// Through the real library, an edit's two hunks are coloured apart, as
     /// the app hands them over: the block comment the first leaves open
     /// does not reach the second, which is elsewhere in the file. Read as
     /// one hunk, the second would be comment.
-    func testTheBridgeColoursAnEditsHunksApart() async throws {
+    func testTheSharedViewColoursAnEditsHunksApart() async throws {
         let opened = PatchLine(number: nil, kind: .added, text: "/* opened here")
         let far = PatchLine(number: nil, kind: .added, text: "fn far() {}")
         let apart = CodeHighlighting.Request.patch(path: "src/lib.rs", hunks: [
@@ -276,7 +276,7 @@ final class CodeHighlightingTests: XCTestCase {
             PatchHunk(start: nil, lines: [far]),
         ])
         var drawn: HighlightedCode?
-        await CodeHighlighting.bridge.follow(apart) { drawn = $0 }
+        await CodeHighlighting.shared.follow(apart) { drawn = $0 }
         let lines = try XCTUnwrap(drawn).runs(["/* opened here", "fn far() {}"])
         XCTAssertEqual(lines.count, 2, "a line for each of the hunks' lines")
         XCTAssertEqual(lines.first, [piece("/* opened here", .comment)])
@@ -285,7 +285,7 @@ final class CodeHighlightingTests: XCTestCase {
         let joined = CodeHighlighting.Request.patch(path: "src/lib.rs", hunks: [
             PatchHunk(start: nil, lines: [opened, far]),
         ])
-        await CodeHighlighting.bridge.follow(joined) { drawn = $0 }
+        await CodeHighlighting.shared.follow(joined) { drawn = $0 }
         XCTAssertNotEqual(
             try XCTUnwrap(drawn).runs(["/* opened here", "fn far() {}"]).last?.first?.kind,
             .keyword, "the test no longer tells")

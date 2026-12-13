@@ -335,7 +335,7 @@ apple_bundle(
 swift_library(
     name = "AmuxMacStorybook-module",
     module_name = "AmuxStorybook",
-    srcs = glob(["Mac/Storybook/*.swift"]),
+    srcs = glob(["Mac/Photograph/*.swift", "Mac/Storybook/*.swift"]),
     deps = [
         _PACKAGES + "AmuxMacScreens:AmuxMacScreens",
         _PACKAGES + "AmuxMacScreens:AmuxMacStories",
@@ -432,6 +432,42 @@ apple_bundle(
         "CFBundlePackageType": "BNDL",
     },
     default_target_platform = _MAC_MEASURED,
+)
+
+# The app against the launch scene's amux, photographed with nothing on the
+# desktop (marketing/README.md): the app's sources without its entry point.
+swift_library(
+    name = "AmuxMacScene-module",
+    module_name = "AmuxScene",
+    srcs = glob(["Mac/Photograph/*.swift", "Mac/Scene/*.swift", "Mac/Sources/*.swift"], exclude = ["Mac/Sources/AmuxMacApp.swift"]),
+    deps = _MAC_PACKAGES,
+    default_target_platform = MAC,
+)
+
+apple_binary(
+    name = "AmuxMacScene-binary",
+    product_name = "AmuxScene",
+    deps = [":AmuxMacScene-module"],
+    default_target_platform = MAC,
+)
+
+apple_bundle(
+    name = "AmuxMacScene",
+    product_name = "AmuxScene",
+    identifier = "sh.amux.desktop.scene",
+    binary = ":AmuxMacScene-binary",
+    info = {
+        "CFBundleDevelopmentRegion": "en",
+        "CFBundleExecutable": "AmuxScene",
+        "CFBundleIdentifier": "sh.amux.desktop.scene",
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleName": "AmuxScene",
+        "CFBundlePackageType": "APPL",
+        "CFBundleShortVersionString": "1.0",
+        "CFBundleVersion": "1",
+        "NSPrincipalClass": "NSApplication",
+    },
+    default_target_platform = MAC,
 )
 
 # The app's screens and model, compiled without its entry point into a test

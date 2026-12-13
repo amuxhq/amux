@@ -144,7 +144,7 @@ final class Viewer: NSObject, NSApplicationDelegate {
     private let placeFile: URL
     private let statusFile: URL
     private let background: Bool
-    private let stage = StageWindow()
+    private let stage = NSWindow()
     private var panel: NSWindow?
     private var poll: Timer?
 
@@ -172,6 +172,8 @@ final class Viewer: NSObject, NSApplicationDelegate {
         panel.contentMaxSize = CGSize(width: 420, height: 640)
         place(panel, name: "Stories")
         self.panel = panel
+        stage.isReleasedWhenClosed = false
+        stage.draw(book.story, size: book.size)
         place(stage, name: "Stage")
         book.onChange = { [weak self] in self?.draw() }
         draw()
@@ -210,7 +212,7 @@ final class Viewer: NSObject, NSApplicationDelegate {
 
     private func draw() {
         stage.appearance = book.appearance.appearance
-        stage.show(book.story, size: book.size)
+        stage.draw(book.story, size: book.size)
         if let data = try? JSONEncoder().encode(book.place) { try? data.write(to: placeFile) }
     }
 

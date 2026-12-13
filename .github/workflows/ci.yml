@@ -359,7 +359,8 @@ jobs:
       # store is about a fifth of this. A cold build writes 5.8 GiB, and at
       # 6 its first outputs were gone before the tests ran: the test step
       # built 800 of its 1,800 actions again, and failed on a test whose
-      # input had gone.
+      # input had gone. The Mac app's job failed that way at 6 too, when a
+      # change deep in the app wrote 5 GiB beside the 2 it read.
       JOB_CAS_GIB: "10"
       JOB_BUILD: >-
         scripts/buck2 build --materializations none --target-platforms root//build/platforms:ios-sim-shipping-dev
@@ -590,7 +591,7 @@ jobs:
       AMUX_BUILD_HERE: "1"
       JOB_KEY: mac
       JOB_NAME: Mac app
-      JOB_CAS_GIB: "6"
+      JOB_CAS_GIB: "10"
       JOB_RUN: >-
         scripts/buck2 test --build-default-info --target-platforms root//build/platforms:macos-testing-dev
         $(scripts/buck2 uquery "attrregexfilter(default_target_platform, macos, //apps/apple/...)")
@@ -857,7 +858,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           scripts/py scripts/ci_cache.py prune "$STORE"
-          --except "$STORE${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}"
+          --except "${STORE}${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}"
       - name: Stop Buck2
         if: always()
         run: |

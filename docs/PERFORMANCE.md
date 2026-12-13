@@ -513,7 +513,7 @@ are what that link carried, encrypted and compressed: what a network between the
 of chat runs on a net of its own.
 
 **Android** (`testnet journey android-bench`) installs the debug APK on the pinned emulator and pairs it with the
-served host by PIN, as a person does. The app's door has `bench` verbs, which the app measures itself:
+served host by comparing the number, as a person does. The app's door has `bench` verbs, which the app measures itself:
 
 - the main thread, from its looper (each message it dispatches is timed);
 - frames, from the window's frame metrics, counted over budget when the app's own work on the main and render

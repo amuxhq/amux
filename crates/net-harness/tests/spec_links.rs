@@ -732,8 +732,8 @@ async fn entitlement_lapse_stops_forwarding_and_both_hosts_read_away_told_once()
 }
 
 /// Two hosts on a paid account with no network between them pair through
-/// the relay: the PIN exchange is the same pinned-handshake pairing as on
-/// the same network, carried by the relay's forwarding, and the link that
+/// the relay: the exchange is the same pinned-handshake pairing as on the
+/// same network, carried by the relay's forwarding, and the link that
 /// follows runs through the relay as well.
 #[tokio::test(flavor = "multi_thread")]
 async fn pairing_relay_paid_pairs_through_the_relay_and_reaches_a_session() {

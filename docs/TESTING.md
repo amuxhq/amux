@@ -356,7 +356,8 @@ classify it: a second failure prints `CONFIRMED FAIL`, while a passing retry pri
 non-zero** so NativeLink never caches a flaky pass. Local `just premerge` and non-interactive `just test` runs append
 any `FLAKY SIGNAL` / `CONFIRMED FAIL` under a failing target (with host load average and git context) to a per-machine
 ledger (`~/Library/Logs/amux/flakes.jsonl` on macOS; inspect with `just flakes`) so repeat offenders stand out from
-one-off local load hiccups.
+one-off local load hiccups. A landing the queue stops ran its tests on the landing host, so `just land` copies its events
+into the ledger of the machine that sent it. `just flakes` counts a test once however its suite is sharded.
 
 To prove a repeat flake reproduces on `main` rather than on a branch, run `just flake-verify <target> <test>`, which runs
 `just flaky --load` in a clean detached worktree at `origin/main`. If it reproduces on `origin/main`, it prints a

@@ -528,16 +528,6 @@ pub fn command_matches(
     ui_view::command_matches(&commands, &draft)
 }
 
-#[uniffi::export]
-pub fn highlight_block(code: String, info: String) -> ui_view::HighlightedCode {
-    ui_code::highlight_block(&code, &info)
-}
-
-#[uniffi::export]
-pub fn highlight_patch(path: String, hunks: Vec<ui_view::PatchHunk>) -> ui_view::HighlightedCode {
-    ui_code::highlight_patch(&path, &hunks)
-}
-
 /// Whether any preview has a connection open, which a phone put away waits
 /// on for a while before it suspends the runtime. The app does the waiting:
 /// a [`Lifecycle`] input holds the runtime's one queue until it is carried
@@ -585,11 +575,6 @@ pub fn typed_address(typed: String, name: String) -> Option<ui_view::TypedAddres
 #[uniffi::export]
 pub fn shown_address(url: String, name: String) -> String {
     ui_view::shown_address(&url, &name)
-}
-
-#[uniffi::export]
-pub fn highlight_file(path: String, text: String) -> ui_view::HighlightedCode {
-    ui_code::highlight_file(&path, &text)
 }
 
 #[uniffi::export]

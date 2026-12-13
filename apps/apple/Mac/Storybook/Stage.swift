@@ -21,32 +21,16 @@ enum StorySize: String, CaseIterable, Codable {
 
 /// A story's window, with the style the app's own has, so its title bar,
 /// toolbar and glass are the ones the app gets.
-@MainActor
-final class StageWindow: NSWindow {
-    /// Past the edge of every display: drawn, and seen by nobody.
-    var offDisplay = false
-
+extension NSWindow {
     private static let settingsSize = CGSize(width: 540, height: 760)
     private static let sheetSize = CGSize(width: 540, height: 640)
-
-    init() {
-        super.init(
-            contentRect: CGRect(origin: .zero, size: StorySize.regular.points), styleMask: Self.mainStyle,
-            backing: .buffered, defer: false)
-        isReleasedWhenClosed = false
-    }
 
     private static let mainStyle: NSWindow.StyleMask = [
         .titled, .closable, .miniaturizable, .resizable, .fullSizeContentView,
     ]
 
-    // AppKit otherwise pulls a titled window back onto a display.
-    override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect {
-        offDisplay ? frame : super.constrainFrameRect(frame, to: screen)
-    }
-
     /// Replaces what the window shows, its top-left corner staying put.
-    func show(_ story: Story, size: StorySize) {
+    func draw(_ story: Story, size: StorySize) {
         let top = frame.maxY
         let left = frame.minX
         styleMask =

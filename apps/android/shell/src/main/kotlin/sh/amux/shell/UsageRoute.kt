@@ -17,22 +17,16 @@ import sh.amux.words.id
 /** How often what is left is read again: a window resets with the clock alone. */
 private const val READ_EVERY_MS = 30_000L
 
-/** Keeps what is left current while a screen that draws it is in front. */
+/** What is left of every account and what the agents used, or the same of one [account]. */
 @Composable
-internal fun ReadsUsage(stores: StoreBundle) {
+internal fun UsageRoute(account: ByteKey?, stores: StoreBundle, router: Router) {
+    val page by stores.usage.state.collectAsState()
     LaunchedEffect(stores) {
         while (true) {
             stores.usage.read()
             delay(READ_EVERY_MS)
         }
     }
-}
-
-/** What is left of every account and what the agents used, or the same of one [account]. */
-@Composable
-internal fun UsageRoute(account: ByteKey?, stores: StoreBundle, router: Router) {
-    val page by stores.usage.state.collectAsState()
-    ReadsUsage(stores)
     // What was used is asked for only while a page shows it.
     DisposableEffect(stores) {
         stores.usage.opened()

@@ -10,7 +10,7 @@ import sh.amux.uiview.UsedView
 import sh.amux.wire.ByteKey
 
 /**
- * What the glyph and the Usage screen draw: the accounts as they stand, and
+ * What the Usage screen draws: the accounts as they stand, and
  * the activity last answered for the range chosen.
  */
 data class UsagePage(

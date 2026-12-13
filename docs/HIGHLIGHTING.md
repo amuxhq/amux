@@ -18,8 +18,9 @@ Two callers use it in different ways:
 
 - **Clients** colour the code a chat or file view shows: fenced blocks in an
   agent's markdown, the hunks an edit card shows, and opened source files. The
-  terminal calls `ui_code` directly and the Mac, iPhone and Android apps call
-  the same pure functions through the UniFFI bridge.
+  terminal calls `ui_code` directly and the Mac, iPhone, Android apps, and Mac
+  storybook call the same pure functions through `app-values` (no runtime
+  required).
 - **The agent's host** colours a review's diffs from whole files via
   `highlight::analyze`, because a hunk coloured alone is wrong whenever it
   starts inside a block comment or a string ([reviews](REVIEWS.md#file-bodies)).
@@ -106,19 +107,25 @@ code and schema languages (data and markup languages report
 
 ## Where it runs
 
-- **The view layer (`crates/ui-code` & `crates/ui-view`):**
+- **The view layer (`crates/ui-code`, `crates/ui-view` & `crates/app-values`):**
   Pure synchronous `highlight_block(code, info)`, `highlight_patch(path, hunks)`,
   and `highlight_file(path, text)` pack directly from `highlight_with` /
   `highlight_line` into `ui_view::HighlightedCode` (packed `(start, end, tag)`
   `u32` triples + 31-bit FNV-1a line hashes) with zero per-token `String`
   allocations. Each hunk of a patch is coloured independently, and old/new
-  sides within a hunk are lexed separately with `highlight_line`.
+  sides within a hunk are lexed separately with `highlight_line`. The UniFFI
+  exports live in [`crates/app-values/src/code.rs`](../crates/app-values/src/code.rs)
+  rather than `app-bridge` because colouring needs no runtime, so the Mac
+  storybook — which links only `app-values` — colours code identically to the
+  apps ([iPhone](IOS.md), [Mac](MAC.md)).
 - **The terminal (`crates/tui/src/code.rs`):** Calls `ui_code` synchronously
   with no unsettled redraw scheduling; maps each `TokenKind` to the theme's
   syntax palette (and over diff tints on edit cards).
 - **Apple (`CodeHighlighting.swift`) & Android (`CodeHighlighting.kt`):**
-  Fetch once off the main thread (or hit the in-memory request cache), keep
-  block/patch results by content, and draw. No 50 ms `settled` retry polling.
+  `CodeHighlighting.shared` is the SwiftUI environment default on Apple; both
+  platforms fetch once off the main thread (or hit the in-memory request
+  cache), keep block/patch results by content, and draw. No 50 ms `settled`
+  retry polling.
 - **The agent's host (`crates/node/src/reviews/files.rs`):** Runs
   `highlight::analyze` once per uncached blob, caches flat `Body::Code`
   (`Box<[ReviewRun]>` + `Box<[u32]>` line starts + `Definitions`) by object id

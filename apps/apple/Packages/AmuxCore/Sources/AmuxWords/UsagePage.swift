@@ -1,7 +1,7 @@
 import AmuxValues
 import Foundation
 
-/// What the glyph and the Usage page draw: the accounts as they stand, and
+/// What the Usage page draws: the accounts as they stand, and
 /// the activity last answered for the range chosen.
 public struct UsagePage: Equatable, Sendable {
     public var usage: UsageView?

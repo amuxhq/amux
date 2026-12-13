@@ -69,6 +69,14 @@ holds a path per tab, and the stack shows the one of the tab it is over. New
 Agent is a button of the app's own laid beside the tab bar (`NewAgentButton`),
 since the system moves the tabs to the leading edge for a prominent tab.
 
+Each page carries its own title bar (`PageController`), and the stack's own is
+kept out of sight. Two simpler arrangements do not hold up under a finger. One
+bar for the whole stack has to slide away as the tabs come back, and UIKit
+drops a bar's side margins as soon as it slides, so the back button and the
+title jump to the page's edge. A stack under each tab, with
+`hidesBottomBarWhenPushed`, floats the tab bar over the page, across the
+chat's reply box, for as long as the finger is down.
+
 UIKit moves the tabs' view to slide it, and the list's title bar lays itself
 out afresh when it is moved: with the list at its top, a search field left
 open folds away and a small title is large again. A list scrolled further
@@ -80,10 +88,9 @@ swiped left settles (or, once settled, un-settles, beside Delete), swiped
 right pins, and held offers the same with Rename. The settled agents sit
 behind one row at the list's foot, on a page of their own; a search finds
 them under the rest, and the narrowings (needs you, working, a host) are the
-search field's scopes. The usage glyph is a button at the bar's trailing
-end, after the Working toggle, and pushes `UsageScreen`: what is left of each
-provider account, then what the agents used, with an account's own page
-pushed from its row. Pushed pages keep the system's back button, chevron
+search field's scopes. **Usage**, in the account menu beside **Settings**,
+pushes `UsageScreen`: what is left of each provider account, then what the
+agents used, with an account's own page pushed from its row. Pushed pages keep the system's back button, chevron
 only, so its edge swipe follows the finger and can be changed mid-way.
 
 `Composition` builds one `RuntimeCoordinator` per process. The coordinator
@@ -212,23 +219,19 @@ thread. A chat is a `ChatModel` over an open `Chat`:
 A bundle keeps every chat a page shows open, plus chats viewed in the last
 five minutes, plus a chat a push is bringing current.
 
-Code is coloured by the shared view's highlighting, the terminal's own:
-fenced blocks in the agent's markdown and the patch on an edit card. A
-row's markdown arrives parsed by the shared view layer, the same blocks
-every client draws, and each code block asks the bridge for its runs (`CodeHighlighting`, read from the environment, which the app
-and the catalogue set to the bridge's) away from the main thread, and draws
-them in the design's `syntax` colours (`Design.ink(_:)`, in `AmuxFeatures`:
-the design package holds the colours and no bridge values). Only the open fence
-of a message still streaming is asked for as streaming, which the shared
-view colours at a bounded rate. An answer that is not settled yet (a grammar
-building on first use, a streaming pass under way) is drawn as it is and
-asked for again 50 ms later; settled answers are kept by content, so a
-block scrolled back into view draws coloured at once, and while a newer
-answer is on its way the last one keeps colouring the lines that still read
-the same. `SyntaxContrastTests` holds every token colour to 4.5:1 on the
-code well and under an edit card's green and red; the Mac's palette is held
-to the same rule, by the same checking code (`CodeContrast`), in the Mac's
-own tests.
+Code is coloured by the shared view's pure-Rust highlighting, the terminal's
+own: fenced blocks in the agent's markdown and the patch on an edit card. A
+row's markdown arrives parsed by the shared view layer, the same blocks every
+client draws, and each code block asks `app-values` for its runs
+(`CodeHighlighting`, read from the environment) away from the main thread, and
+draws them in the design's `syntax` colours (`Design.ink(_:)`, in `AmuxFeatures`:
+the design package holds the colours and no bridge values). Every answer is
+final on the first call and kept by content, so a block scrolled back into view
+draws coloured at once, and while a newer answer for a streaming block is on
+its way the last one keeps colouring the lines that still read the same.
+`SyntaxContrastTests` holds every token colour to 4.5:1 on the code well and
+under an edit card's green and red; the Mac's palette is held to the same rule,
+by the same checking code (`CodeContrast`), in the Mac's own tests.
 
 ## Accounts and profiles
 

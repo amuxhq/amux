@@ -9,7 +9,7 @@ use ui_state::{AgentKey, FleetState};
 use ui_view::{
     AccountActivity, AccountOn, ActivityBar, ActivityRange, ActivitySummary, ActivityView,
     AgentUse, LimitStanding, LimitView, ModelUse, PaceView, ProviderPart, Repository,
-    RepositoryUse, ResetView, UsageAccount, UsageRing, UsageView, UsedView,
+    RepositoryUse, ResetView, UsageAccount, UsageView, UsedView,
 };
 use wire::ByteKey;
 
@@ -76,10 +76,7 @@ pub fn account() -> UsageScene {
 
 /// Everyone well within their limits, and today by the hour.
 pub fn today() -> UsageScene {
-    let mut scene = UsageScene::new(
-        view(vec![claude(), antigravity()], 0, LimitStanding::Fine),
-        &[],
-    );
+    let mut scene = UsageScene::new(view(vec![claude(), antigravity()], 0), &[]);
     scene.key(KeyCode::Left);
     scene
 }
@@ -88,7 +85,7 @@ pub fn today() -> UsageScene {
 pub fn no_limits() -> UsageScene {
     UsageScene::new(
         UsageView {
-            ring: None,
+            nearest: None,
             accounts: vec![api_key(), bedrock()],
             activity_mark: 1,
         },
@@ -101,30 +98,17 @@ pub fn blocked() -> UsageScene {
     let mut spent = claude();
     spent.limits[0] = limit(300, "", 0, LimitStanding::Blocked, Some(47), None, None);
     spent.tightest = Some(0);
-    UsageScene::new(
-        view(vec![spent, antigravity()], 0, LimitStanding::Blocked),
-        &[],
-    )
+    UsageScene::new(view(vec![spent, antigravity()], 0), &[])
 }
 
 /// Codex's week nearly out, with two resets to redeem.
 pub fn nearly_out() -> UsageView {
-    view(
-        vec![claude(), codex(), antigravity(), api_key()],
-        1,
-        LimitStanding::NearlyOut,
-    )
+    view(vec![claude(), codex(), antigravity(), api_key()], 1)
 }
 
-fn view(accounts: Vec<UsageAccount>, ring: usize, standing: LimitStanding) -> UsageView {
-    let left = accounts[ring].tightest().map(|limit| limit.left_percent);
+fn view(accounts: Vec<UsageAccount>, nearest: u32) -> UsageView {
     UsageView {
-        ring: Some(UsageRing {
-            account: ring as u32,
-            left_percent: left.unwrap_or_default(),
-            next_left_percent: None,
-            standing,
-        }),
+        nearest: Some(nearest),
         accounts,
         activity_mark: 1,
     }

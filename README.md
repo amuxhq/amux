@@ -25,7 +25,7 @@ curl -fsSL https://amux.sh/install | sh      # macOS, Linux
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/readme/hero-dark.png">
-    <img src="images/readme/hero-light.png" alt="The amux terminal app and the amux iPhone app showing the same agents across three machines, with the phone approving an agent's request to run tests">
+    <img src="images/readme/hero-light.png" alt="The amux Mac app showing a Claude agent's chat beside the agents on three machines, with the amux iPhone app in front approving another agent's request to run tests">
   </picture>
 </p>
 

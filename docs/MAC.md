@@ -103,24 +103,17 @@ panel, repository tiles, rows, tabs, chips, cards).
 - **The rail** down the frame's left edge switches between surfaces:
   Agents and Devices today, with room for more. Its buttons are 36-point
   rounded squares; the open surface's sits on the hover fill. Its foot
-  holds the usage glyph (below), Settings and the open profile's picture, whose menu signs in or out
+  holds the usage button (below), Settings and the open profile's picture, whose menu signs in or out
   and switches profiles. A blue count on Agents says how many threads of
   work need the person. Hiding the sidebar leaves the rail.
-- **The usage glyph** (⌘3) is one ring showing the provider account nearest
-  its limit among those used in the last week: the solid arc is what is left
-  of its tightest window, the faint one the next tightest, and it empties
-  clockwise as a timer does. It is grey until a window is nearly out, then
-  yellow, and only a red tip once one is spent. It answers one question,
-  whether anything is about to stop work; resting the pointer on it opens a
-  popover with every account and window, and a click opens Usage. One ring
-  per provider was tried and dropped: three concentric rings at this size
-  say which provider is which to nobody, and a person with two accounts of
-  one provider breaks it. With no limits to show, for someone who pays by
-  use, it is a bar chart that claims no level.
+- **The usage button** (⌘3) is a bar chart. Resting the pointer on it opens a
+  popover with every account and window, and a click opens Usage. A ring that
+  emptied as the account nearest its limit ran out was tried and dropped, as
+  was one ring per provider: what is left is a glance away in the popover.
 - **Usage** lists the accounts in the sidebar and shows everything, or one
   account, in the pane: the windows with their pace, the resets to redeem,
   and the activity with its chart and lists. A meter fills with what is
-  left, so it and the ring always agree.
+  left.
 - **The agents sidebar** lists threads of work and which of them need the
   person. Its bar is search (Edit ▸ Find, ⌘F, which brings the sidebar
   back and switches to Agents first); under it, fixed over the list, the way
@@ -590,12 +583,11 @@ generated values (`AmuxValues`), which build for macOS as well as iOS:
   the Mac's.
 
 - Code colouring: chat code blocks and edit cards take their runs from the
-  shared view through the bridge, as the phone's do (`CodeHighlighting` in
-  `AmuxWords`), drawn in the palette's `syntax` colours. The app puts the
-  bridge's into the window's environment; the storybook, which links no
-  bridge, draws code plain. `just mac test` holds every syntax colour to
-  4.5:1 on the code well and under an edit's green and red, in light and
-  dark, with the phone's checking code (`SyntaxContrast`).
+  shared view, as the phone's do (`CodeHighlighting` in `AmuxWords`), drawn
+  in the palette's `syntax` colours. The storybook's is coloured the same
+  way, since the highlighter needs no bridge. `just mac test` holds every
+  syntax colour to 4.5:1 on the code well and under an edit's green and red,
+  in light and dark, with the phone's checking code (`SyntaxContrast`).
 
 Screens, navigation and layout are the desktop's own; nothing from
 `AmuxFeatures` or `AmuxShell` is linked. The words are shared: rows and chats
@@ -657,8 +649,9 @@ log show --predicate 'subsystem == "sh.amux.desktop"' --last 5m
 ## Storybook
 
 The storybook is the app's whole screens by name, each drawn from values with
-inert actions. It links `AmuxMacScreens` and the generated values and not the
-Rust bridge, so a change builds in seconds and it cannot reach anyone's amux.
+inert actions. It links `AmuxMacScreens` and the generated values, with the
+highlighter that comes with them, and not the Rust bridge, so a change builds
+in seconds and it cannot reach anyone's amux.
 
 ```sh
 just mac storybook                         # the viewer, rebuilding on save
@@ -683,14 +676,19 @@ photographs it. Drawing a view into a bitmap would not do: that leaves glass
 and sidebars blank. A sheet's story is drawn alone, without a window around
 it, at one size, and so is a story with a size of its own, which shows how a
 screen is laid out at one width. A story may say where to press once it
-is drawn, for what a screen shows only then. The window is never active, so its traffic lights are grey
-and its selection muted. A capture fails when a story's window comes out empty.
+is drawn, for what a screen shows only then. The window is drawn as the one
+in front, its buttons and selection in colour, though it never takes the
+keyboard. A capture fails when a story's window comes out empty.
 
 The stories are `Packages/AmuxMacScreens/Sources/AmuxMacStories/Stories.swift`.
 The list of stories is `tests/stories.json`, shared with the terminal and the
 phone: a story drawn on the Mac names `mac` among its clients, and a test fails
 when the catalogue and the list differ. No picture is compared while the
 screens are still being designed.
+
+Pictures for the README, a website or a store come from the app itself on the
+launch scene's agents, not from the storybook:
+[`marketing/README.md`](../marketing/README.md).
 
 ## Updates
 

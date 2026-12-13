@@ -9,26 +9,19 @@ Every amux app shows how much of your subscriptions is left and what your
 agents used, across all your devices at once. An account you're signed in to
 on several devices is shown once.
 
-## At a glance
+## Open Usage
 
-On the Mac and the phones, a small ring shows the account that's closest to
-its limit, out of the ones you used in the last week. The solid arc is what's
-left of its tightest limit, and the faint one behind it is the next tightest.
-The ring empties clockwise. It turns yellow when a tenth or less is left. When
-the provider has stopped your agents until the limit resets, only a red tip is
-left.
-
-- **Mac**: the ring is above Settings, at the foot of the bar on the left.
-  Rest the pointer on it to see every account. Click it, or press ⌘3, to open
-  Usage.
-- **iPhone and Android**: the ring is at the top of the agent list. Tap it to
-  open Usage.
-- **Terminal**: the top line of home says the same in words, such as
-  `Codex 9% left`. Press `u` to open Usage.
+- **Mac**: rest the pointer on the bar chart above Settings, at the foot of the
+  bar on the left, to see what's left of every account. Click it, or press ⌘3,
+  to open Usage.
+- **iPhone and Android**: tap your picture at the top of the agent list, then
+  **Usage**. It's there once a device is paired.
+- **Terminal**: the top line of home names the account that's closest to its
+  limit, out of the ones you used in the last week, such as `Codex 9% left`.
+  Press `u` to open Usage.
 
 If you pay by use, with an API key or through a cloud platform, there's no
-limit to show. You see a bar chart instead of a ring, and Usage still shows what
-your agents used.
+limit to show, and Usage still shows what your agents used.
 
 ## Limits
 

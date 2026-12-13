@@ -33,8 +33,9 @@ many there are; tap it to list them too, and tap it again to hide them. The
 app remembers your choice. Pinned agents, the one you have open, ones with
 a subagent that needs you, and search results always show.
 
-The ring at the top right shows how much of your Claude, Codex or Antigravity limits
-is left. Tap it to open [Usage](usage.md).
+Tap your picture at the top left to switch accounts, or to open **Settings** or
+[**Usage**](usage.md), which shows how much of your Claude, Codex or
+Antigravity limits is left.
 
 Cards above the list offer things to do, such as pairing a device it found
 or turning on notifications, or say something is wrong, such as a device
@@ -137,6 +138,7 @@ Tap an agent to open its chat.
   **Reply**, which quotes the selection into the message box, and **Copy
   Message**, which copies the whole message as Markdown, beside the usual
   **Copy**. A selection stays within one paragraph run, code block or table.
+  To copy a whole code block, tap the copy button in its top corner.
 - **Stopped agents:** an agent that stopped or was suspended keeps its
   usual message box. Sending a message starts it again where it left off.
   Why it stopped, if it failed, stays in the chat.

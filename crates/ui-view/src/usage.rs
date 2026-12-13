@@ -119,32 +119,26 @@ pub struct UsageAccount {
     pub tokens_7d: u64,
 }
 
+impl UsageView {
+    pub fn nearest(&self) -> Option<&UsageAccount> {
+        self.accounts.get(self.nearest? as usize)
+    }
+}
+
 impl UsageAccount {
     pub fn tightest(&self) -> Option<&LimitView> {
         self.limits.get(self.tightest? as usize)
     }
 }
 
-/// The glyph: the most depleted of the accounts in use.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
-pub struct UsageRing {
-    /// The index of its account in [`UsageView::accounts`].
-    pub account: u32,
-    /// What is left of its tightest window: the solid arc.
-    pub left_percent: u8,
-    /// What is left of its next tightest: the faint arc behind it.
-    #[uniffi(default = None)]
-    pub next_left_percent: Option<u8>,
-    pub standing: LimitStanding,
-}
-
-/// Every account the fleet knows, and the one the glyph shows.
+/// Every account the fleet knows, and the one nearest its limit.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, uniffi::Record)]
 pub struct UsageView {
-    /// None when no account signed in to has limits, which is ordinary:
-    /// the glyph is then a plain dial that claims no level.
+    /// The index in `accounts` of the one with least left of its tightest
+    /// window. None when no account signed in to has limits, which is
+    /// ordinary.
     #[uniffi(default = None)]
-    pub ring: Option<UsageRing>,
+    pub nearest: Option<u32>,
     /// Those signed in to first, then by provider and email.
     pub accounts: Vec<UsageAccount>,
     /// Moves when activity read earlier may be out of date: more was used,
@@ -396,7 +390,7 @@ pub fn usage_view(fleet: &FleetState, local_host: &[u8], now_ms: i64) -> UsageVi
                 plan: held.account.plan,
                 on,
                 signed_in: held.signed_in,
-                tightest: by_tightness(&windows).first().map(|at| *at as u32),
+                tightest: tightest(&windows),
                 read_at_ms: (limits.windows.iter())
                     .map(|window| window.observed_at_ms)
                     .chain([limits.listed_at_ms])
@@ -423,7 +417,7 @@ pub fn usage_view(fleet: &FleetState, local_host: &[u8], now_ms: i64) -> UsageVi
     // The map gave them by provider; within one, by email.
     accounts.sort_by_key(|account| !account.signed_in);
     UsageView {
-        ring: ring(&accounts),
+        nearest: nearest(&accounts),
         accounts,
         activity_mark: mark.0,
     }
@@ -501,24 +495,24 @@ fn pace(window: &LimitWindow, now_ms: i64) -> Option<PaceView> {
     })
 }
 
-/// The indexes of `limits`, least left first; of two with the same left, the
-/// one that resets later.
-fn by_tightness(limits: &[LimitView]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..limits.len()).collect();
-    order.sort_by_key(|at| {
-        let limit = &limits[*at];
-        (
-            std::cmp::Reverse(limit.standing),
-            limit.left_percent,
-            std::cmp::Reverse(limit.resets_at_ms),
-        )
-    });
-    order
+/// The index of the limit with least left; of two with the same left, the one
+/// that resets later.
+fn tightest(limits: &[LimitView]) -> Option<u32> {
+    (0..limits.len())
+        .min_by_key(|at| {
+            let limit = &limits[*at];
+            (
+                std::cmp::Reverse(limit.standing),
+                limit.left_percent,
+                std::cmp::Reverse(limit.resets_at_ms),
+            )
+        })
+        .map(|at| at as u32)
 }
 
 /// The account with least left in its tightest window, of those used in the
 /// last seven days on any device; of all signed in to while none was.
-fn ring(accounts: &[UsageAccount]) -> Option<UsageRing> {
+fn nearest(accounts: &[UsageAccount]) -> Option<u32> {
     let limited = || {
         accounts
             .iter()
@@ -526,7 +520,7 @@ fn ring(accounts: &[UsageAccount]) -> Option<UsageRing> {
             .filter(|(_, account)| account.signed_in && !account.limits.is_empty())
     };
     let used = limited().any(|(_, account)| account.tokens_7d > 0);
-    let (at, account) = limited()
+    limited()
         .filter(|(_, account)| !used || account.tokens_7d > 0)
         .min_by_key(|(_, account)| {
             let tightest = account.tightest().expect("it has limits");
@@ -535,15 +529,8 @@ fn ring(accounts: &[UsageAccount]) -> Option<UsageRing> {
                 tightest.left_percent,
                 std::cmp::Reverse(account.tokens_7d),
             )
-        })?;
-    let order = by_tightness(&account.limits);
-    let tightest = &account.limits[order[0]];
-    Some(UsageRing {
-        account: at as u32,
-        left_percent: tightest.left_percent,
-        next_left_percent: order.get(1).map(|at| account.limits[*at].left_percent),
-        standing: tightest.standing,
-    })
+        })
+        .map(|(at, _)| at as u32)
 }
 
 /// FNV-1a, for a value that moves when what it was made of does.

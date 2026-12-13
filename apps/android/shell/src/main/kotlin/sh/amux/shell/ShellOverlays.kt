@@ -67,6 +67,10 @@ internal fun AccountOverlays(
                 router.dismissAccountSheet()
                 onAction(ShellAction.AddAccount)
             },
+            onOpenUsage = {
+                router.dismissAccountSheet()
+                router.push(Route.Usage())
+            }.takeIf { stores.fleet.snapshot.machines.isNotEmpty() },
             onOpenSettings = {
                 router.dismissAccountSheet()
                 router.push(Route.Settings)

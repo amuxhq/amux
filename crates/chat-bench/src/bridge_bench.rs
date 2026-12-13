@@ -294,7 +294,7 @@ fn bench_highlight_block(recorder: &mut Recorder) -> Result<()> {
         let code = format!("// iter {i}\n{base_code}");
         let (b1, n1) = lower_buf(code);
         let (b2, n2) = lower_buf("rust".to_owned());
-        let out = app_bridge::highlight_block(lift_buf(b1), lift_buf(b2));
+        let out = app_values::highlight_block(lift_buf(b1), lift_buf(b2));
         let (bout, nout) = lower_buf(out);
         let lifted: ui_view::HighlightedCode = lift_buf(bout);
         cold_bytes = n1 + n2 + nout;
@@ -303,12 +303,12 @@ fn bench_highlight_block(recorder: &mut Recorder) -> Result<()> {
     let cold_us = cold_start.elapsed().as_secs_f64() * 1e6 / HIGHLIGHT_COLD_ITERS as f64;
 
     // Repeated highlight
-    let _ = app_bridge::highlight_block(base_code.clone(), "rust".into());
+    let _ = app_values::highlight_block(base_code.clone(), "rust".into());
     let warm_start = Instant::now();
     for _ in 0..ITERS {
         let (b1, _) = lower_buf(black_box(base_code.clone()));
         let (b2, _) = lower_buf(black_box("rust".to_owned()));
-        let out = app_bridge::highlight_block(lift_buf(b1), lift_buf(b2));
+        let out = app_values::highlight_block(lift_buf(b1), lift_buf(b2));
         let (bout, _) = lower_buf(out);
         let lifted: ui_view::HighlightedCode = lift_buf(bout);
         black_box(lifted);

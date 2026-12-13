@@ -59,20 +59,6 @@ extension Bridge {
         AmuxCore.commandMatches(commands: commands, draft: draft)
     }
 
-    public static func highlightBlock(
-        code: String, info: String
-    ) -> HighlightedCode {
-        AmuxCore.highlightBlock(code: code, info: info)
-    }
-
-    public static func highlightPatch(path: String, hunks: [PatchHunk]) -> HighlightedCode {
-        AmuxCore.highlightPatch(path: path, hunks: hunks)
-    }
-
-    public static func highlightFile(path: String, text: String) -> HighlightedCode {
-        AmuxCore.highlightFile(path: path, text: text)
-    }
-
     public static func pastesAsAttachment(_ pasted: String) -> Bool {
         AmuxCore.pastesAsAttachment(pasted: pasted)
     }
@@ -115,18 +101,4 @@ extension Bridge {
 extension Result where Failure == RuntimeFailure {
     /// The answer, or nil when there was none.
     public var answer: Success? { try? get() }
-}
-
-extension CodeHighlighting {
-    /// Code coloured by the shared view, through the UniFFI bridge.
-    public static let bridge = CodeHighlighting { request in
-        switch request {
-        case .block(let code, let info):
-            Bridge.highlightBlock(code: code, info: info)
-        case .patch(let path, let hunks):
-            Bridge.highlightPatch(path: path, hunks: hunks)
-        case .file(let path, let text):
-            Bridge.highlightFile(path: path, text: text)
-        }
-    }
 }

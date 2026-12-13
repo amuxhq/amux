@@ -850,6 +850,9 @@ fun DeleteAccountSheetContent(
 
 /**
  * Account switcher M3 [ModalBottomSheet] opened from the top-right account avatar.
+ *
+ * [onOpenUsage] is absent until a device is paired: before then nothing has
+ * limits or activity to tell.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -858,6 +861,7 @@ fun AccountSwitcherSheet(
     onSelectAccount: (String) -> Unit,
     onSignInAgain: (String) -> Unit,
     onAddAccount: () -> Unit,
+    onOpenUsage: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -870,6 +874,7 @@ fun AccountSwitcherSheet(
             onSelectAccount = onSelectAccount,
             onSignInAgain = onSignInAgain,
             onAddAccount = onAddAccount,
+            onOpenUsage = onOpenUsage,
             onOpenSettings = onOpenSettings,
         )
     }
@@ -885,6 +890,7 @@ fun AccountSwitcherContent(
     onSelectAccount: (String) -> Unit,
     onSignInAgain: (String) -> Unit,
     onAddAccount: () -> Unit,
+    onOpenUsage: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -987,6 +993,14 @@ fun AccountSwitcherContent(
 
         AmuxHairline(modifier = Modifier.padding(vertical = Space.xs))
 
+        if (onOpenUsage != null) {
+            AmuxActionRow(
+                icon = AmuxIcon.Usage,
+                label = stringResource(R.string.accounts_usage),
+                onClick = onOpenUsage,
+                modifier = Modifier.testTag(TestTags.ACCOUNTS_USAGE),
+            )
+        }
         AmuxActionRow(
             icon = AmuxIcon.Settings,
             label = stringResource(R.string.accounts_settings),

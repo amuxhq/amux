@@ -2,7 +2,6 @@ import AmuxCore
 import AmuxDesign
 import AmuxWords
 import SwiftUI
-import UIKit
 
 /// The overview: the Mac's chat card, on the phone. Where the agent works
 /// and what it changed, then what it has under way, each kind under a

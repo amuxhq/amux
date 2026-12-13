@@ -31,6 +31,7 @@ use crate::chat::composer::editor_lines;
 use crate::clipboard::{Clip, ClipboardContent};
 use crate::devices::{Devices, DevicesAct};
 use crate::editor::Editor;
+use crate::pair::{PairAct, PairNews, PairWindow, Pressed};
 use crate::setup::{Item as Setting, Pick, Picker, Setup};
 use crate::text::{self, pad_to, push};
 use crate::theme::Theme;
@@ -82,6 +83,7 @@ pub enum FleetEffect {
         ignored: bool,
     },
     Unpair(Vec<u8>),
+    Pair(PairAct),
     /// The person looked at the device list.
     DevicesSeen,
     /// Leave amux.
@@ -128,6 +130,8 @@ const FOLDER_LEAST: usize = 8;
 /// Something the list can highlight.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Target {
+    /// A device asking to pair, by its ask's token.
+    Ask(Vec<u8>),
     New,
     /// "Finish setting up": back into onboarding.
     Finish,
@@ -221,6 +225,11 @@ pub struct Draft {
 #[derive(Debug)]
 enum Overlay {
     Devices(Devices),
+    Pair {
+        window: PairWindow,
+        /// The devices window this opened from, and goes back to.
+        devices: Option<Devices>,
+    },
     Rename {
         agent: AgentKey,
         editor: Editor,
@@ -266,6 +275,8 @@ pub struct Home {
     /// The cards home shows under "+ New Agent": trying it from the phone,
     /// the trial.
     pub cards: Vec<ui_view::HomeCard>,
+    /// The devices asking to pair, shown above everything else.
+    asks: Vec<wire::WaitingAsk>,
     /// The first list line drawn.
     top: usize,
     /// A key moved the highlight, so the list scrolls to keep it in view.
@@ -289,6 +300,8 @@ enum Confirmed {
 
 /// One block of the list.
 enum Item {
+    /// A device asking to pair.
+    Ask(wire::WaitingAsk),
     New,
     /// "Finish setting up (n)".
     Finish(u32),
@@ -446,6 +459,44 @@ impl Home {
         self.overlay = Some(Overlay::Devices(Devices::default()));
     }
 
+    /// The asks to pair changed. A new one is brought into sight.
+    pub fn asks_changed(&mut self, asks: Vec<wire::WaitingAsk>) {
+        if let Some(Overlay::Pair { window, .. }) = &mut self.overlay {
+            window.asks_changed(&asks);
+        }
+        if asks.len() > self.asks.len() {
+            self.top = 0;
+        }
+        self.asks = asks;
+    }
+
+    /// The pairing this client holds open moved on.
+    pub fn pair_news(&mut self, news: PairNews) {
+        let paired = matches!(news, PairNews::Paired(_));
+        if let Some(Overlay::Pair { window, .. }) = &mut self.overlay {
+            window.news(news);
+            if paired {
+                self.close_pair();
+            }
+        }
+    }
+
+    /// How a yes said in the pairing window ended.
+    pub fn pair_answered(&mut self, token: &[u8], ended: Option<&ui_view::PairEnd>) {
+        if let Some(Overlay::Pair { window, .. }) = &mut self.overlay
+            && window.answered(token, ended)
+        {
+            self.close_pair();
+        }
+    }
+
+    /// Back to the devices window the pairing window opened from, or home.
+    fn close_pair(&mut self) {
+        if let Some(Overlay::Pair { devices, .. }) = self.overlay.take() {
+            self.overlay = devices.map(Overlay::Devices);
+        }
+    }
+
     /// The create call failed: the draft takes the person's settings back
     /// and says why, with `later`, what was written in the agent's chat
     /// meanwhile, after its own words, and `files`, what was attached there.
@@ -583,7 +634,8 @@ impl Home {
     }
 
     fn items(&self, fleet: &FleetState, view: FleetView) -> Vec<Item> {
-        let mut items = vec![Item::New];
+        let mut items: Vec<Item> = self.asks.iter().cloned().map(Item::Ask).collect();
+        items.push(Item::New);
         if self.finish > 0 && self.needle().is_none() {
             items.push(Item::Finish(self.finish));
         }
@@ -646,6 +698,7 @@ impl Home {
         items
             .iter()
             .filter_map(|item| match item {
+                Item::Ask(ask) => Some(Target::Ask(ask.token.clone())),
                 Item::New => Some(Target::New),
                 Item::Finish(_) => Some(Target::Finish),
                 Item::Card(at) => Some(Target::Card(*at)),
@@ -703,6 +756,14 @@ impl Home {
 
     fn activate(&mut self, target: Target) -> Vec<FleetEffect> {
         match target {
+            Target::Ask(token) => {
+                if let Some(ask) = self.asks.iter().find(|ask| ask.token == token) {
+                    self.overlay = Some(Overlay::Pair {
+                        window: PairWindow::answering(ask.clone()),
+                        devices: None,
+                    });
+                }
+            }
             Target::New => self.open_draft(),
             Target::Finish => return vec![FleetEffect::FinishSetup],
             Target::Card(at) => {
@@ -946,10 +1007,42 @@ impl Home {
                         Some(FleetEffect::Ignore { host, ignored })
                     }
                     Some(DevicesAct::Unpair { host }) => Some(FleetEffect::Unpair(host)),
+                    Some(DevicesAct::Pair { host, name }) => {
+                        let (window, act) = PairWindow::with(&host, &name, &self.asks);
+                        self.overlay = Some(Overlay::Pair {
+                            window,
+                            devices: Some(devices),
+                        });
+                        return act.map(FleetEffect::Pair).into_iter().collect();
+                    }
+                    Some(DevicesAct::AddAnother) => {
+                        let (window, act) = PairWindow::code();
+                        self.overlay = Some(Overlay::Pair {
+                            window,
+                            devices: Some(devices),
+                        });
+                        return vec![FleetEffect::Pair(act)];
+                    }
                     None => None,
                 };
                 self.overlay = Some(Overlay::Devices(devices));
                 effect.into_iter().collect()
+            }
+            Overlay::Pair {
+                mut window,
+                devices,
+            } => {
+                let act = match window.key(key) {
+                    Pressed::Stays(act) => {
+                        self.overlay = Some(Overlay::Pair { window, devices });
+                        act
+                    }
+                    Pressed::Closes(act) => {
+                        self.overlay = devices.map(Overlay::Devices);
+                        act
+                    }
+                };
+                act.map(FleetEffect::Pair).into_iter().collect()
             }
             Overlay::Rename { agent, mut editor } => match key.code {
                 KeyCode::Esc => vec![],
@@ -1183,7 +1276,10 @@ impl Home {
             }
             return effect;
         }
-        if matches!(self.overlay, Some(Overlay::Devices(_))) {
+        if matches!(
+            self.overlay,
+            Some(Overlay::Devices(_) | Overlay::Pair { .. })
+        ) {
             return vec![];
         }
         // A flyover is open: a click on a choice picks it, anywhere else
@@ -1402,6 +1498,14 @@ impl Home {
                 let lines = crate::panel::bordered("Devices", rows, inner, &[], None, theme);
                 crate::panel::centre(paint, lines, area);
             }
+            Some(Overlay::Pair { window, .. }) => {
+                let rows = window.draw(area, theme);
+                let inner = crate::panel::content_width(&rows)
+                    .max(40)
+                    .min(width.saturating_sub(4));
+                let lines = crate::panel::bordered(&window.title(), rows, inner, &[], None, theme);
+                crate::panel::centre(paint, lines, area);
+            }
             Some(Overlay::Confirm {
                 agent,
                 name,
@@ -1555,13 +1659,7 @@ impl Home {
         }
         match revoked.as_slice() {
             [] => {}
-            [(one, _)] => parts.push((
-                format!(
-                    "{one} unpaired this device · amux pair {}",
-                    crate::devices::shell_target(one)
-                ),
-                theme.warning(),
-            )),
+            [(one, _)] => parts.push((format!("{one} unpaired this device · h"), theme.warning())),
             many => parts.push((
                 format!("{} devices unpaired this one", many.len()),
                 theme.warning(),
@@ -1655,6 +1753,29 @@ impl Home {
         for item in items {
             let start = laid.len();
             match item {
+                Item::Ask(ask) => {
+                    let target = Target::Ask(ask.token.clone());
+                    let chosen = selected == target;
+                    let name = crate::pair::peer_name(ask);
+                    let mut line = control_lead(chosen, theme);
+                    pad_to(&mut line, HEAD_COL);
+                    push(&mut line, "●", theme.attention(), width);
+                    pad_to(&mut line, MARK_COL);
+                    let words = if ask.answered {
+                        format!("Waiting for {name}")
+                    } else {
+                        format!("{name} wants to pair")
+                    };
+                    let ink = theme.attention().add_modifier(Modifier::BOLD);
+                    push(&mut line, words, ink, width);
+                    let digits = format!(" · {}", ui_view::pairing_digits(ask.number));
+                    push(&mut line, digits, theme.muted(), width);
+                    let to = text::line_width(&line);
+                    laid.push(Laid {
+                        line: tint(line, chosen, width, theme),
+                        spots: vec![(Some((HEAD_COL, to)), Hit::Row(target))],
+                    });
+                }
                 Item::New => {
                     // A control, not a card: highlighted, its words brighten
                     // rather than the row filling in, and only the words
@@ -1800,6 +1921,7 @@ impl Home {
             }
             let is_selected = match item {
                 Item::New => selected == Target::New,
+                Item::Ask(ask) => selected == Target::Ask(ask.token.clone()),
                 Item::Finish(_) => selected == Target::Finish,
                 Item::Card(at) => selected == Target::Card(*at),
                 Item::Heading(section, ..) => selected == Target::Section(*section),
@@ -2033,7 +2155,9 @@ impl Home {
             }
             // A modal carries its own keys.
             Some(Overlay::Confirm { .. }) => return (Laid::plain(line), None),
-            Some(Overlay::Devices(_)) => return (Laid::plain(line), None),
+            Some(Overlay::Devices(_) | Overlay::Pair { .. }) => {
+                return (Laid::plain(line), None);
+            }
             None if footer.is_some() => {
                 // The app's words start with their own margin.
                 let footer = footer.unwrap_or_default();
@@ -2123,6 +2247,7 @@ impl Home {
             ],
             None => {
                 let mut hints = match &self.selected {
+                    Some(Target::Ask(_)) => vec![("enter", "answer", key(KeyCode::Enter))],
                     Some(Target::New) => vec![("enter", "start", key(KeyCode::Enter))],
                     Some(Target::Finish) => vec![
                         ("enter", "finish", key(KeyCode::Enter)),

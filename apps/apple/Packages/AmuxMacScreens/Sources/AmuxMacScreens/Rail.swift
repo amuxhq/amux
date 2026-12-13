@@ -42,11 +42,15 @@ struct Rail: View {
         .frame(width: Metrics.rail)
     }
 
-    /// The rail counts the families that need the person, as their rows
-    /// say it: the head itself, or a subagent its head speaks for.
+    /// The rail counts what waits for the person: the families that need
+    /// them, as their rows say it (the head itself, or a subagent its head
+    /// speaks for), and the devices asking to pair.
     private func badge(_ surface: Surface) -> Int {
-        guard surface == .agents else { return 0 }
-        return content.fleet.live.flatMap(\.rows).filter { $0.state == .needsYou }.count
+        switch surface {
+        case .agents: content.fleet.live.flatMap(\.rows).filter { $0.state == .needsYou }.count
+        case .hosts: content.asks.filter { !$0.answered }.count
+        case .usage: 0
+        }
     }
 }
 

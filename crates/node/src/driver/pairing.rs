@@ -1,67 +1,36 @@
 //! What the driver carries for the core's pairing and trust: the pairing
-//! streams in both directions, the trust store and the pairing window as
-//! the core last published them, and the work that follows a trust change
-//! on the connections.
+//! streams in both directions, the trust store and the asks as the core last
+//! published them, and the work that follows a trust change on the
+//! connections.
 //!
 //! Every decision is the core's. A carrier here reads a stream's messages
 //! into [`Input::PairingMessage`], writes each [`Output::Pair`] to it, and
 //! ends it as [`Output::PairEnded`] says.
 
 use std::collections::HashMap;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 
-use daemon_core::pairing::{Failure, Initiate, Opened, PairFailure, PairingEvent, WindowStatus};
+use daemon_core::pairing::{Asking, Opened, PairFailure, PairingEvent, PairingStatus};
 use daemon_core::payload::{CallError, ClientRequest, PairMessage, Response, Status};
 use daemon_core::{Input, PairingId};
 use futures_util::{Stream, stream};
-use link_layer::pairing::PairWindow;
 use link_layer::trust::{Reachability, SharedTrustStore};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use wire::pairing_error::Reason;
 
 use super::calls::Delivered;
 use super::{Ask, Driver};
 
-/// The window as the wire says it.
-pub(crate) fn status_to_wire(status: &WindowStatus) -> wire::PairingStatus {
-    use wire::pairing_status::Window;
-    // Opening a window forgives a lockout, and a lockout closes the window,
-    // so the two are never both so.
-    let window = if status.active {
-        Window::Open
-    } else if status.locked_out {
-        Window::LockedOut
-    } else {
-        Window::Closed
-    };
-    wire::PairingStatus {
-        window: window as i32,
-        joining: status.joining,
-        paired: status.paired.as_ref().map(|peer| wire::Peer {
-            host_id: peer.host.0.to_vec(),
-            name: peer.name.clone(),
-            pubkey: peer.pubkey.clone(),
-            ssh_target: None,
-        }),
-    }
-}
-
-/// What the joining side learned, held until a person decides.
-pub(crate) struct Pending {
-    pub(crate) token: Vec<u8>,
-    pub(crate) peer: wire::PairingIdentity,
-}
-
 /// One pairing stream the driver carries for the core.
 pub(crate) enum Carrier {
-    /// A peer's stream to this host's window: the replies go back on it.
-    Responder(mpsc::UnboundedSender<Result<PairMessage, tonic::Status>>),
-    /// This host's stream to a peer's window, and whoever waits to learn
-    /// who the peer is.
-    Initiator {
+    /// A device asking this host: the replies go back on its stream.
+    Asked(mpsc::UnboundedSender<Result<PairMessage, tonic::Status>>),
+    /// This host asking a device, and whoever waits to hear why it came to
+    /// nothing.
+    Asker {
         out: mpsc::UnboundedSender<PairMessage>,
-        pending: Option<oneshot::Sender<Result<Pending, PairFailure>>>,
+        failed: oneshot::Sender<PairFailure>,
     },
 }
 
@@ -80,23 +49,13 @@ impl Carriers {
     /// Carries `message` on the conversation's stream.
     pub(crate) fn send(&self, session: PairingId, message: PairMessage) {
         match self.open.lock().unwrap().get(&session) {
-            Some(Carrier::Responder(out)) => {
+            Some(Carrier::Asked(out)) => {
                 let _ = out.send(Ok(message));
             }
-            Some(Carrier::Initiator { out, .. }) => {
+            Some(Carrier::Asker { out, .. }) => {
                 let _ = out.send(message);
             }
             None => {}
-        }
-    }
-
-    /// The joining side's conversation holds a pending pairing.
-    pub(crate) fn pending(&self, session: PairingId, token: Vec<u8>, peer: wire::PairingIdentity) {
-        if let Some(Carrier::Initiator { pending, .. }) =
-            self.open.lock().unwrap().get_mut(&session)
-            && let Some(pending) = pending.take()
-        {
-            let _ = pending.send(Ok(Pending { token, peer }));
         }
     }
 
@@ -105,22 +64,16 @@ impl Carriers {
         let Some(carrier) = self.open.lock().unwrap().remove(&session) else {
             return;
         };
-        match (carrier, failure) {
-            (Carrier::Responder(out), Some(failure)) => {
+        let Some(failure) = failure else {
+            return;
+        };
+        match carrier {
+            Carrier::Asked(out) => {
                 let _ = out.send(Err(status(&failure)));
             }
-            (
-                Carrier::Initiator {
-                    pending: Some(pending),
-                    ..
-                },
-                failure,
-            ) => {
-                let _ = pending.send(Err(failure.unwrap_or_else(|| {
-                    PairFailure::new(wire::ErrorCode::Unavailable, "pairing stream closed")
-                })));
+            Carrier::Asker { failed, .. } => {
+                let _ = failed.send(failure);
             }
-            _ => {}
         }
     }
 
@@ -130,39 +83,76 @@ impl Carriers {
     }
 }
 
-/// A pairing refusal as the carrier's status says it: its reason rides in
-/// the details as a `PairingError`, so the other side never reads the
-/// words to tell refusals apart.
+/// Why a pairing came to nothing, as a status says it, to the other device
+/// and to this one's clients: its reason rides in the details as a
+/// `PairingError`, so nobody reads the words to tell one from another.
 pub(crate) fn status(failure: &PairFailure) -> tonic::Status {
-    crate::grpc::status(
-        wire::Error::new(failure.code, failure.message.clone()).with_detail(&wire::PairingError {
-            reason: failure.reason as i32,
-            detail: String::new(),
-        }),
-    )
+    use wire::{ErrorCode, ErrorReason};
+    let message = failure.detail.clone();
+    let code = match failure.reason {
+        Reason::Unreachable => {
+            return with_reason(
+                wire::Error::because(ErrorReason::HostUnreachable, message),
+                failure,
+            );
+        }
+        Reason::NeedsPro => {
+            return with_reason(
+                wire::Error::because(ErrorReason::PaymentRequired, message),
+                failure,
+            );
+        }
+        Reason::ProtocolViolation | Reason::SelfPairing => ErrorCode::InvalidArgument,
+        Reason::Declined | Reason::BadInvitation | Reason::NotAdmitted => {
+            ErrorCode::PermissionDenied
+        }
+        Reason::Busy | Reason::Resting => ErrorCode::ResourceExhausted,
+        Reason::Crossed | Reason::Withdrawn => ErrorCode::Aborted,
+        Reason::Timeout => ErrorCode::DeadlineExceeded,
+        Reason::AlreadyPaired | Reason::TooOld => ErrorCode::FailedPrecondition,
+        Reason::Unspecified => ErrorCode::Internal,
+    };
+    with_reason(wire::Error::new(code, message), failure)
 }
 
-/// A carrier's status, as the core reads a refusal.
-pub(crate) fn failure(status: &tonic::Status) -> PairFailure {
-    let reason = link_layer::net_error::from_status(status)
+fn with_reason(error: wire::Error, failure: &PairFailure) -> tonic::Status {
+    crate::grpc::status(error.with_detail(&wire::PairingError {
+        reason: failure.reason as i32,
+        detail: failure.detail.clone(),
+        wait_ms: failure.wait_ms,
+    }))
+}
+
+/// A carrier's status, as the core reads a refusal. A status that says no
+/// reason is the connection's own.
+fn failure(status: &tonic::Status) -> PairFailure {
+    link_layer::net_error::from_status(status)
         .and_then(|error| error.detail::<wire::PairingError>())
-        .map_or(Reason::Unspecified, |error| error.reason());
-    PairFailure::because(
-        wire::ErrorCode::try_from(status.code() as i32).unwrap_or(wire::ErrorCode::Unknown),
-        reason,
-        status.message(),
-    )
+        .map_or_else(
+            || PairFailure::new(Reason::Unspecified, status.message()),
+            |error| PairFailure {
+                reason: error.reason(),
+                detail: error.detail,
+                wait_ms: error.wait_ms,
+            },
+        )
 }
 
 /// A failure as analytics counts it.
-pub(crate) fn counted_as(failure: Failure) -> analytics::PairingFailure {
-    match failure {
-        Failure::Abandoned => analytics::PairingFailure::Abandoned,
-        Failure::WrongSecret => analytics::PairingFailure::WrongSecret,
-        Failure::TimedOut => analytics::PairingFailure::TimedOut,
-        Failure::SelfPairing => analytics::PairingFailure::SelfPairing,
-        Failure::Unreachable => analytics::PairingFailure::Unreachable,
-        Failure::Other => analytics::PairingFailure::Other,
+pub(crate) fn counted_as(reason: Reason) -> analytics::PairingFailure {
+    use analytics::PairingFailure as Counted;
+    match reason {
+        Reason::Declined => Counted::Declined,
+        Reason::Busy | Reason::Resting | Reason::Crossed => Counted::Busy,
+        Reason::Timeout => Counted::TimedOut,
+        Reason::SelfPairing => Counted::SelfPairing,
+        Reason::AlreadyPaired => Counted::AlreadyPaired,
+        Reason::BadInvitation => Counted::BadInvitation,
+        Reason::Withdrawn => Counted::Abandoned,
+        Reason::Unreachable | Reason::NotAdmitted => Counted::Unreachable,
+        Reason::NeedsPro => Counted::NeedsPro,
+        Reason::TooOld => Counted::TooOld,
+        Reason::Unspecified | Reason::ProtocolViolation => Counted::Other,
     }
 }
 
@@ -213,9 +203,10 @@ impl Driver {
         self.trust.clone()
     }
 
-    /// The pairing window as the core last said.
-    pub(crate) fn pair_window(&self) -> Arc<PairWindow> {
-        self.window.clone()
+    /// The ask waiting here and whether a code is on show, now and on every
+    /// change, as the core says it.
+    pub(crate) fn pairing_status(&self) -> watch::Receiver<PairingStatus> {
+        self.asks.subscribe()
     }
 
     /// Hands a unary call to the core and waits for its answer: what it
@@ -232,12 +223,14 @@ impl Driver {
         Ok(answered)
     }
 
-    /// Carries a peer's pairing stream to this host's window: the core
-    /// answers on the stream returned.
+    /// Carries the stream of a device asking to pair: the core answers on the
+    /// stream returned. `admitted` says whether asks are taken from where it
+    /// comes from.
     pub(crate) async fn respond(
         &self,
         local: wire::PairingIdentity,
         reachability: Option<Reachability>,
+        admitted: bool,
         inbound: tonic::Streaming<wire::PairRequest>,
     ) -> impl Stream<Item = Result<PairMessage, tonic::Status>> + Send + 'static {
         let session = self.pairings.mint();
@@ -246,12 +239,13 @@ impl Driver {
             .open
             .lock()
             .unwrap()
-            .insert(session, Carrier::Responder(out));
+            .insert(session, Carrier::Asked(out));
         self.feed(Input::PairingOpened {
             session,
-            opened: Opened::Responder {
+            opened: Opened::Asked {
                 local,
                 reachability,
+                admitted,
             },
         })
         .await;
@@ -261,26 +255,26 @@ impl Driver {
         })
     }
 
-    /// Runs the joining side of a pairing over `client`'s stream until the
-    /// core learned who the peer is, or why not.
-    pub(crate) async fn initiate(
+    /// Asks the device at the far end of `channel` to pair, and returns only
+    /// if that came to nothing, with why. What comes of it otherwise is told
+    /// on the call the ask is made for; once it has told anything, this may
+    /// be dropped and the conversation goes on.
+    pub(crate) async fn ask_peer(
         &self,
-        client: &mut wire::pairing_service_client::PairingServiceClient<tonic::transport::Channel>,
-        initiate: Initiate,
-    ) -> Result<Pending, PairFailure> {
+        channel: tonic::transport::Channel,
+        asking: Asking,
+    ) -> PairFailure {
         let session = self.pairings.mint();
         let (out, outbound) = mpsc::unbounded_channel();
-        let (pending, learned) = oneshot::channel();
-        self.pairings.open.lock().unwrap().insert(
-            session,
-            Carrier::Initiator {
-                out,
-                pending: Some(pending),
-            },
-        );
+        let (failed, came_to) = oneshot::channel();
+        self.pairings
+            .open
+            .lock()
+            .unwrap()
+            .insert(session, Carrier::Asker { out, failed });
         self.feed(Input::PairingOpened {
             session,
-            opened: Opened::Initiator(Box::new(initiate)),
+            opened: Opened::Asker(Box::new(asking)),
         })
         .await;
         let outbound = stream::unfold(outbound, |mut outbound| async move {
@@ -291,7 +285,10 @@ impl Driver {
                 (request, outbound)
             })
         });
-        match client.pair(tonic::Request::new(outbound)).await {
+        match wire::pairing_service_client::PairingServiceClient::new(channel)
+            .pair(tonic::Request::new(outbound))
+            .await
+        {
             Ok(inbound) => read_into_core(self.inputs.downgrade(), session, inbound.into_inner()),
             Err(status) => {
                 self.feed(Input::PairingClosed {
@@ -301,11 +298,8 @@ impl Driver {
                 .await
             }
         }
-        learned.await.unwrap_or_else(|_| {
-            Err(PairFailure::new(
-                wire::ErrorCode::Unavailable,
-                "the profile is no longer running",
-            ))
+        came_to.await.unwrap_or_else(|_| {
+            PairFailure::new(Reason::Unspecified, "the profile is no longer running")
         })
     }
 }
@@ -316,29 +310,37 @@ pub(crate) fn record(event: &PairingEvent, analytics: &analytics::Analytics) {
     use daemon_core::pairing::{Method, Outcome, Role};
 
     let method = match event.method {
-        Method::Pin | Method::Demo => analytics::Method::Pin,
-        Method::Qr => analytics::Method::Qr,
+        Method::Ask => analytics::Method::Ask,
+        Method::Invitation => analytics::Method::Invitation,
         Method::Ssh => analytics::Method::Ssh,
     };
     let role = match event.role {
-        Role::Offerer => analytics::Role::Offerer,
-        Role::Joiner => analytics::Role::Joiner,
+        Role::Asked => analytics::Role::Offerer,
+        Role::Asker => analytics::Role::Joiner,
     };
+    // The side that asks, and the one that shows a code, counted a start when
+    // its person pressed the button. The side that is asked and the SSH one
+    // hear of a pairing only as it happens, so theirs is counted here.
+    if matches!(
+        (event.role, event.method),
+        (Role::Asked, Method::Ask) | (_, Method::Ssh)
+    ) {
+        analytics.record(analytics::Event::PairingStarted { role, method });
+    }
     match &event.outcome {
-        Outcome::Failed { reason, counted } => {
+        Outcome::Failed(failure) => {
             tracing::warn!(
                 role = ?event.role,
                 method = ?event.method,
-                reason = %reason,
+                reason = ?failure.reason,
+                detail = %failure.detail,
                 "a pairing failed"
             );
-            if let Some(counted) = counted {
-                analytics.record(analytics::Event::PairingFailed {
-                    role,
-                    method,
-                    reason: counted_as(*counted),
-                });
-            }
+            analytics.record(analytics::Event::PairingFailed {
+                role,
+                method,
+                reason: counted_as(failure.reason),
+            });
         }
         Outcome::Succeeded { host } => {
             let remote_host = uuid::Uuid::from_bytes(host.0);
@@ -348,11 +350,6 @@ pub(crate) fn record(event: &PairingEvent, analytics: &analytics::Analytics) {
                 host = %remote_host,
                 "paired"
             );
-            // SSH pairings reach the daemon only once the exchange worked,
-            // so a start and its success are counted together.
-            if event.method == Method::Ssh {
-                analytics.record(analytics::Event::PairingStarted { role, method });
-            }
             analytics.record(analytics::Event::PairingSucceeded {
                 role,
                 method,

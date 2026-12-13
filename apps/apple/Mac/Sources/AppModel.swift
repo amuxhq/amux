@@ -86,6 +86,12 @@ final class AppModel {
     /// Said once about something that just happened, such as the agent the
     /// phone started.
     private(set) var note: String?
+    /// The devices asking this Mac to pair, whichever profile they asked.
+    private(set) var asks: [WaitingAsk] = []
+    /// The pairing this Mac started, by the device asked.
+    private var asked: HostId?
+    /// The code "Add a device" shows.
+    private let code = CodeOnShow()
     private(set) var signingIn = false
     /// The browser device-flow code while a sign-in is waiting for approval.
     private(set) var signInCode: SignInCodeView?
@@ -156,7 +162,9 @@ final class AppModel {
             phase = .attaching
             let config = AttachConfig(config: Self.config)
             let attached = try await Task.detached { () throws(RuntimeFailure) -> Runtime in
-                try Runtime.attach(config) { [weak self] listed in self?.show(listed) }
+                try Runtime.attach(
+                    config, profilesMoved: { [weak self] listed in self?.show(listed) },
+                    asksMoved: { [weak self] asks in self?.asks = asks })
             }.value
             runtime = attached
             phase = .attached
@@ -215,6 +223,8 @@ final class AppModel {
         if signingIn { cancelSignIn() }
         setup?.close()
         setup = nil
+        code.hide()
+        leavePairing()
         chat = nil
         feed = nil
         recent = []
@@ -290,7 +300,6 @@ final class AppModel {
             stores?.moved(moved)
             setup?.offersMoved(offers)
         case .onboarding(let state): setup?.stepsMoved(state)
-        case .pairing(let status): setup?.pairingMoved(status)
         }
     }
 
@@ -665,6 +674,81 @@ final class AppModel {
         if let why = await stores.unpair(id) { return why.description }
         if place.host == host { place.host = nil }
         return nil
+    }
+
+    // MARK: - Pairing
+
+    var shownCode: ShownCode? { code.code }
+
+    /// The pairing this Mac started, as the window shows it.
+    var started: StartedPairing? {
+        guard let asked, let phase = stores?.pairing.phase else { return nil }
+        return StartedPairing(device: asked.bytes, phase: phase)
+    }
+
+    /// Asks a device to pair, its page saying where that stands. One whose
+    /// own ask waits here has its question opened instead.
+    func pair(_ host: [UInt8]) {
+        guard let id = HostId(bytes: host), let stores else { return }
+        place.surface = .hosts
+        place.host = host
+        guard !asks.contains(where: { $0.device.hostId == host && $0.profile == selected }) else { return }
+        asked = id
+        stores.pair(id)
+        watchPairing()
+    }
+
+    /// Once the two are paired the device's own page takes over.
+    private func watchPairing() {
+        guard let pairing = stores?.pairing else { return }
+        withObservationTracking { _ = pairing.phase } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.asked != nil, self.stores?.pairing === pairing else { return }
+                if case .paired(let device) = pairing.phase {
+                    self.leavePairing()
+                    self.say("Paired with \(PlaceNames.host(device.name))")
+                } else {
+                    self.watchPairing()
+                }
+            }
+        }
+    }
+
+    func leavePairing() {
+        asked = nil
+        stores?.leavePairing()
+    }
+
+    /// Answers a device asking this Mac, for the profile it asked.
+    func answer(_ ask: WaitingAsk, _ answer: AskAnswer) {
+        guard let runtime else { return }
+        Task {
+            let ended = await runtime.answerAsk(profile: ask.profile, token: ask.token, answer)
+            guard answer == .pair else { return }
+            if let ended {
+                problem = PairingWords.ended(ended, with: PlaceNames.host(ask.device.name))
+            } else {
+                paired(ask.device, in: ask.profile)
+            }
+        }
+    }
+
+    /// Shows a code on "Add a device".
+    func showCode() {
+        guard let profile, let id = selected else { return }
+        code.show(profile) { [weak self] device in self?.paired(device, in: id) }
+    }
+
+    func hideCode() { code.hide() }
+
+    /// A device paired here by asking or scanning.
+    private func paired(_ device: PairingDevice, in profile: String) {
+        if profile == selected, setup?.step == .pairPhone {
+            setup?.phonePaired(device)
+            return
+        }
+        if profile == selected, place.surface == .hosts { place.host = device.hostId }
+        say("Paired with \(PlaceNames.host(device.name))")
     }
 
     func ignore(_ host: [UInt8], _ ignored: Bool) {

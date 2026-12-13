@@ -20,6 +20,9 @@ struct DeviceRow: View {
     @Environment(\.design) private var design
     let host: HostView
     let now: Date
+    /// On the empty home rather than the Devices tab. Home stays drawn behind
+    /// that tab, so the two lists' rows go by names of their own.
+    var onHome = false
     let end: End
     let open: @MainActor () -> Void
 
@@ -56,13 +59,14 @@ struct DeviceRow: View {
                     }
                 }
                 .padding(.leading, 14)
+                .padding(.trailing, opens ? 14 : 0)
                 .padding(.vertical, 12)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.amuxPush)
             .accessibilityLabel(spoken)
-            .identified("hosts.row.\(Self.key(host))", label: spoken, value: host.line.name)
+            .identified("\(onHome ? "home.device" : "hosts.row").\(Self.key(host))", label: spoken, value: host.line.name)
             if case .button(let title, let identifier, let act) = end {
                 Button { act() } label: {
                     Text(title)
@@ -76,12 +80,14 @@ struct DeviceRow: View {
                 }
                 .buttonStyle(.amuxControl)
                 .accessibilityLabel("\(title) \(host.name)")
-                .identified(identifier, label: title)
+                .identified(identifier, label: "\(title) \(host.name)")
                 .reclaimingThumbTarget(y: 6)
             }
         }
-        .padding(.trailing, 14)
+        .padding(.trailing, opens ? 0 : 14)
     }
+
+    private var opens: Bool { if case .opens = end { true } else { false } }
 
     /// What a row says to somebody who cannot see it, in the order the row
     /// says it: which device, what it is, and how it stands.
@@ -104,13 +110,13 @@ struct DeviceRow: View {
     /// What can be done with a device nobody paired: pair it, or, when only
     /// the relay reaches it and the plan does not carry that, subscribe.
     static func offer(
-        _ host: HostView, pair: @escaping @MainActor (HostId) -> Void, subscribe: @escaping @MainActor () -> Void
+        _ host: HostView, onHome: Bool = false, pair: @escaping @MainActor (HostId) -> Void, subscribe: @escaping @MainActor () -> Void
     ) -> End {
         if host.line == .needsPro {
             return .button(
-                String(localized: "Get Pro"), identifier: "hosts.subscribe.\(key(host))", act: subscribe)
+                String(localized: "Get Pro"), identifier: "\(onHome ? "home" : "hosts").subscribe.\(key(host))", act: subscribe)
         }
-        return .button(String(localized: "Pair"), identifier: "hosts.pair.\(key(host))") {
+        return .button(String(localized: "Pair"), identifier: "\(onHome ? "home" : "hosts").pair.\(key(host))") {
             if let id = host.id { pair(id) }
         }
     }

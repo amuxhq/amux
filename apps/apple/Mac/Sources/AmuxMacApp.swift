@@ -53,8 +53,7 @@ struct AmuxMacApp: App {
 }
 
 /// Keeps what is written to a new agent and applies a staged update as the
-/// app quits, however it quits, and closes a pairing window setting up holds
-/// open first.
+/// app quits, however it quits.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var model: AppModel?
 
@@ -67,21 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MainActor.assumeIsolated {
             Self.model?.cancelSignIn()
-            guard let setup = Self.model?.setup else { return .terminateNow }
-            // Whichever comes first, the window closed or two seconds, lets
-            // the app go: a daemon that does not answer does not hold it
-            // open. Closing ignores cancellation, so nothing waits for it
-            // to end once the time is up.
-            let reply = QuitReply(sender)
-            Task { @MainActor in
-                await setup.closeForQuit()
-                reply.send()
-            }
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(2))
-                reply.send()
-            }
-            return .terminateLater
+            return .terminateNow
         }
     }
 
@@ -90,19 +75,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Self.model?.keepDraft()
             Self.model?.applyUpdate()
         }
-    }
-}
-
-/// Answers a deferred quit once, whichever of its answers comes first.
-@MainActor
-private final class QuitReply {
-    private var sender: NSApplication?
-
-    init(_ sender: NSApplication) { self.sender = sender }
-
-    func send() {
-        sender?.reply(toApplicationShouldTerminate: true)
-        sender = nil
     }
 }
 

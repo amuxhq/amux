@@ -98,7 +98,7 @@ and another Claude to rewrite the error messages, and hears back from each one w
   checked against keys they exchanged when you paired them, whether it's local, direct, or
   relayed through amux's relay.
 - **Trust you grant in person.** Machines trust each other only once you pair them, with a
-  PIN or QR code on the screen in front of you. No account or server can grant access, and
+  number both of them show or a QR code on the screen in front of you. No account or server can grant access, and
   unpairing takes effect at once.
 
 <p align="center">
@@ -120,8 +120,8 @@ https://github.com/user-attachments/assets/a3107516-9e6f-4f48-be5e-e22091125002
 ```sh
 curl -fsSL https://amux.sh/install | sh   # install
 amux                                      # open the terminal app
-amux pair --qr                            # pair your phone: scan the code with the camera
-amux pair desk                            # or pair another device found nearby
+amux pair                                 # pair your phone: scan the code with the camera
+amux pair desk                            # or pair another device: both show one number
 ```
 
 amux keeps itself up to date.

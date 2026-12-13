@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,6 +28,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -147,6 +152,10 @@ import sh.amux.uiview.NewAgentPick
 import sh.amux.uiview.Overview
 import sh.amux.appvalues.PageOutcome
 import sh.amux.appvalues.PairedPeer
+import sh.amux.appvalues.PairProgress
+import sh.amux.appvalues.PairTarget
+import sh.amux.appvalues.PairingDevice
+import sh.amux.uiview.PairEnd
 import sh.amux.uistate.PhaseView
 import sh.amux.uiview.Placement
 import sh.amux.wire.Platform
@@ -244,8 +253,6 @@ class ShellTest {
             modal = modal,
             signedIn = false,
             signingIn = false,
-            nowMs = 0L,
-            found = emptyList(),
         )
         assertTrue(beforeDiscovery.phase is sh.amux.features.PairingPhaseUi.NeedsAccount)
 
@@ -262,10 +269,9 @@ class ShellTest {
             modal = modal,
             signedIn = false,
             signingIn = false,
-            nowMs = 0L,
-            found = listOf(discoveredHost),
+            known = discoveredHost,
         )
-        assertTrue(afterDiscovery.phase is sh.amux.features.PairingPhaseUi.Checking)
+        assertTrue(afterDiscovery.phase is sh.amux.features.PairingPhaseUi.Connecting)
     }
 
     @Test
@@ -278,61 +284,46 @@ class ShellTest {
             name = "Ada's Mac",
         )
         val pairing = sh.amux.core.runtime.PairingState(
-            phase = sh.amux.core.runtime.PairingStore.Phase.Unreachable,
-            throughAccount = true,
+            phase = sh.amux.core.runtime.PairingStore.Phase.Ended(PairEnd.Unreachable),
         )
         val sheet = HostsMappers.toPairingSheetState(
             pairing = pairing,
             modal = PairingModal.Link(invitation),
             signedIn = true,
             signingIn = false,
-            nowMs = 0L,
         )
-        assertEquals(
-            sh.amux.features.PairingPhaseUi.Unreachable(
-                device = "Ada's Mac",
-                throughAccount = true,
-                signedIn = true,
-                signingIn = false,
-            ),
-            sheet.phase,
-        )
+        assertEquals(sh.amux.features.PairingPhaseUi.Ended(PairEnd.Unreachable), sheet.phase)
+        assertEquals("Ada's Mac", sheet.name)
+        assertTrue(sheet.scanned)
     }
 
     @Test
-    fun closingConfirmingPairingSheetAbandonsPendingPair() {
+    fun closingThePairingSheetWithdrawsTheAsk() {
+        val hostId = HostId(UUID.fromString("66666666-6666-6666-6666-666666666666"))
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
-        val abandoned = java.util.concurrent.CopyOnWriteArrayList<sh.amux.appvalues.PendingPair>()
+        val asked = java.util.concurrent.CopyOnWriteArrayList<PairTarget>()
+        val withdrawn = java.util.concurrent.atomic.AtomicBoolean()
         val stores = StoreBundle(
             account = AccountId("signed-out"),
             scope = shellScope,
-            abandonPairOp = { pending ->
-                abandoned += pending
-                Result.success(Unit)
+            pairOp = { target ->
+                asked += target
+                flow {
+                    emit(
+                        PairProgress.Compare(
+                            token = ByteKey.of(1, 2, 3, 4),
+                            device = PairingDevice(hostId = hostId.bytes, name = "desk", platform = Platform.MACOS),
+                            digits = "482 913",
+                        ),
+                    )
+                    awaitCancellation()
+                }.onCompletion { withdrawn.set(true) }
             },
         )
         stores.fleet.show(FleetView(sections = emptyList(), needYou = 0u, working = 0u), hosts = emptyList())
 
-        val hostId = HostId(UUID.fromString("66666666-6666-6666-6666-666666666666"))
-        val desk = deviceFixture(
-            hostId = hostId.bytes,
-            name = "desk",
-            place = DevicePlace.READY,
-            addrs = listOf("192.168.1.9:4433"),
-        )
-        val pending = sh.amux.appvalues.PendingPair(
-            token = ByteKey.of(1, 2, 3, 4),
-            hostId = hostId.bytes,
-            name = "desk",
-            fingerprint = "abcd 1234",
-            expiresAtMs = 999_999L,
-            via = RouteKind.DIRECT,
-        )
-        stores.pairing.open(machine = desk)
-        val attempt = stores.pairing.checking()
-        stores.pairing.reached(Result.success(pending), attempt = attempt)
-        router.presentPairing(PairingModal.Code(hostId))
+        router.presentPairing(PairingModal.Device(hostId))
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
@@ -345,13 +336,17 @@ class ShellTest {
             }
         }
 
-        composeRule.onNodeWithTag(TestTags.PAIR_CONFIRM_TRUST).assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = 2_000L) {
+            composeRule.onAllNodesWithTag(TestTags.PAIR_NUMBER).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(TestTags.PAIR_MATCH).assertIsDisplayed()
+        assertFalse(withdrawn.get())
         composeRule.onNodeWithTag(TestTags.PAIRING_CLOSE).performClick()
         composeRule.waitForIdle()
-        composeRule.waitUntil(timeoutMillis = 2_000L) { abandoned.isNotEmpty() }
+        composeRule.waitUntil(timeoutMillis = 2_000L) { withdrawn.get() }
 
         assertNull(router.snapshot.pairing)
-        assertEquals(listOf(pending), abandoned.toList())
+        assertEquals(listOf<PairTarget>(PairTarget.Device(hostId.bytes)), asked.toList())
     }
 
     @Test
@@ -1038,7 +1033,7 @@ class ShellTest {
         // Pair Again raises the pairing sheet
         composeRule.onNodeWithTag(HostPageTags.PAIR_AGAIN).performScrollTo().performClick()
         composeRule.waitForIdle()
-        assertEquals(PairingModal.Code(hostId), router.snapshot.pairing)
+        assertEquals(PairingModal.Device(hostId), router.snapshot.pairing)
         composeRule.onNodeWithTag(TestTags.PAIRING_CLOSE).performClick()
         composeRule.waitForIdle()
 
@@ -1357,9 +1352,9 @@ class ShellTest {
                 StoreBundle(
                     account = id,
                     scope = scope,
-                    beginPairOp = {
+                    pairOp = {
                         pairCalls += 1
-                        Result.failure(RuntimeFailure("should not pair when selected profile is signed out"))
+                        emptyFlow()
                     },
                 )
             },

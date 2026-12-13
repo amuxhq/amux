@@ -19,11 +19,13 @@ use app_bridge::{
     runtime_start, version,
 };
 use app_values::{
-    AccountBinding, ActOutcome, ActResult, AgentAct, BridgeError, ChatDelta, ChatFrame,
-    CommandOutcome, Draft, Found, HostView, KeysMoved, Lifecycle, OnboardingAnswer,
-    OnboardingState, PageOutcome, PairRequest, PairingStatusView, ProfileView, ReviewChange,
+    AccountBinding, ActOutcome, ActResult, AgentAct, AskAnswer, BridgeError, ChatDelta, ChatFrame,
+    CommandOutcome, Draft, Found, HostView, InviteProgress, KeysMoved, Lifecycle, OnboardingAnswer,
+    OnboardingState, PageOutcome, PairProgress, PairTarget, ProfileView, ReviewChange,
     ReviewChoice, ReviewOutcome, SettingsChange, SignInAnswer, SignInCodeView, StepState, Stepped,
+    WaitingAsk,
 };
+use net_harness::pairing::YES;
 use net_harness::{AgentDecl, FakeKind, HostDecl, Net, Topology};
 use node::SourcePolicy;
 use node::link_log::LinkTransition;
@@ -36,10 +38,7 @@ use ui_view::{
     Overview, PatchHunk, PatchLine, QuestionResponse, ReviewBanner, ReviewPage, ReviewView, Row,
     SentReviewRef, SetupRun, SetupStep,
 };
-use wire::{
-    AgentNameProblem, ByteKey, Catalogue, Empty, OfferedModel, RouteKind, StartPairingRequest,
-    start_pairing_request,
-};
+use wire::{AgentNameProblem, ByteKey, Catalogue, OfferedModel};
 
 const PATIENCE: Duration = Duration::from_secs(30);
 
@@ -189,6 +188,9 @@ struct Seen {
     answers: VecDeque<(u64, ActResult)>,
     /// The profile list the latest step that carried one handed over.
     profiles: Option<Vec<ProfileView>>,
+    /// How the pairings started stand, in the order the steps said so.
+    pairing: VecDeque<(u64, PairProgress)>,
+    invites: VecDeque<(u64, InviteProgress)>,
 }
 
 /// The app's queue: a thread that watches the wake descriptor and steps
@@ -392,6 +394,34 @@ impl Phone {
         for answer in stepped.answers {
             seen.answers.push_back((answer.ticket, answer.result));
         }
+        for moved in stepped.pairing {
+            seen.pairing.push_back((moved.ticket, moved.progress));
+        }
+        for moved in stepped.invites {
+            seen.invites.push_back((moved.ticket, moved.progress));
+        }
+    }
+
+    /// The next thing `next` takes from what the steps handed over.
+    fn next<T>(&self, what: &str, next: impl Fn(&mut Seen) -> Option<T>) -> T {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            if let Some(found) = next(&mut self.seen.borrow_mut()) {
+                return found;
+            }
+            assert!(Instant::now() < deadline, "never saw {what}");
+            self.pump(Duration::from_millis(50));
+        }
+    }
+
+    /// What the pairing `ticket` names says next.
+    fn pairing(&self, ticket: u64) -> PairProgress {
+        self.next("the pairing move on", |seen| {
+            seen.pairing.pop_front().map(|(of, progress)| {
+                assert_eq!(of, ticket, "one pairing at a time");
+                progress
+            })
+        })
     }
 
     /// Holds on to an act's ticket for [`Phone::result`].
@@ -466,49 +496,42 @@ impl Drop for Phone {
     }
 }
 
-fn pin(net: &Net, tokio: &tokio::runtime::Runtime) -> (String, Vec<String>) {
-    let started = tokio.block_on(async {
-        net.admin("desk")
-            .await
-            .unwrap()
-            .start_pairing(StartPairingRequest {
-                method: Some(start_pairing_request::Method::Pin(Empty {})),
-                ttl_seconds: None,
-            })
-            .await
-            .unwrap()
-            .into_inner()
-            .window
-            .unwrap()
+/// Pairs the phone with the desk by the code it shows.
+fn pair_desk(phone: &Phone, net: &Net, tokio: &tokio::runtime::Runtime) {
+    let code = tokio.block_on(async {
+        let mut desk = net.pairer("desk").await.unwrap();
+        desk.invite(wire::InviteRequest::default()).await.unwrap()
     });
-    let Some(pin) = started.pin else {
-        panic!("the desk shows a PIN");
+    let ticket = phone.profile.pair(PairTarget::Link(code.link.clone()));
+    assert_eq!(phone.pairing(ticket), PairProgress::Connecting);
+    let token = match phone.pairing(ticket) {
+        // The code proved the desk: there is no number to compare.
+        PairProgress::Compare {
+            token,
+            device,
+            digits: None,
+        } => {
+            assert_eq!(device.name, "desk");
+            token
+        }
+        other => panic!("expected the desk's name, got {other:?}"),
     };
-    (pin, started.addrs)
-}
-
-/// Pairs the phone with the desk by the PIN it shows; returns the desk's
-/// fingerprint.
-fn pair_desk(phone: &Phone, net: &Net, tokio: &tokio::runtime::Runtime) -> String {
-    let (pin, addrs) = pin(net, tokio);
-    let desk = net.host("desk").unwrap();
-    phone.started(phone.profile.begin_pair(PairRequest::Pin {
-        host_id: ByteKey(desk.host_id.as_bytes().to_vec()),
-        pin,
-        addrs,
-    }));
-    let pending = match phone.result() {
-        ActResult::PendingPair(pending) => pending,
-        other => panic!("expected PendingPair, got {other:?}"),
+    phone.started(
+        phone
+            .runtime
+            .answer_ask(phone.id.clone(), token, AskAnswer::Pair),
+    );
+    assert_eq!(phone.result(), ActResult::Unit);
+    let paired = phone.pairing(ticket);
+    let PairProgress::Paired(device) = &paired else {
+        panic!("expected the desk paired, got {paired:?}");
     };
-    assert_eq!(pending.name, "desk", "{pending:?}");
-    assert_eq!(pending.via, RouteKind::Direct, "{pending:?}");
-    let fingerprint = pending.fingerprint.clone();
-    assert_eq!(fingerprint.len(), 64, "{pending:?}");
-    phone.started(phone.profile.confirm_pair(pending.token));
-    let paired = phone.result();
-    assert_eq!(paired, ActResult::Unit, "{paired:?}");
-    fingerprint
+    phone.until("the desk among the paired devices", || {
+        phone
+            .hosts(phone.fleet)
+            .iter()
+            .any(|host| host.host_id == device.host_id && host.place == DevicePlace::Paired)
+    });
 }
 
 /// Whether the rows the phone holds say `wanted`; the deltas handed over a
@@ -542,7 +565,7 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_bridge() 
     let phone = Phone::start();
     assert!(version().starts_with(node::version()));
 
-    let fingerprint = pair_desk(&phone, &net, &tokio);
+    pair_desk(&phone, &net, &tokio);
     let desk = net.host("desk").unwrap();
 
     // The profile that paired it is the one that trusts it.
@@ -553,7 +576,7 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_bridge() 
     );
     assert_eq!(phone.result(), ActResult::Strings(vec![phone.id.clone()]));
 
-    // The roster names this phone and the desk by the same fingerprint.
+    // The roster names this phone, and the desk by the desk's own key.
     phone.started(phone.profile.roster());
     let roster = match phone.result() {
         ActResult::Roster(roster) => roster,
@@ -561,7 +584,20 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_bridge() 
     };
     assert_eq!(roster.identity.name, "phone", "{roster:?}");
     assert_eq!(roster.peers[0].name, "desk", "{roster:?}");
-    assert_eq!(roster.peers[0].fingerprint, fingerprint);
+    let identity = tokio
+        .block_on(async {
+            let mut desk = net.admin("desk").await.unwrap();
+            desk.get_device_identity(wire::GetDeviceIdentityRequest {})
+                .await
+        })
+        .unwrap()
+        .into_inner()
+        .identity
+        .unwrap();
+    assert_eq!(
+        roster.peers[0].fingerprint,
+        app_values::fingerprint(&identity.pubkey)
+    );
 
     // Never signed in: the profile lends no bearer.
     let profile = phone.id.clone();
@@ -950,15 +986,6 @@ fn the_profile_registry_through_the_bridge() {
     assert!(!phone.runtime.source_policy_listed(other_id.clone()));
     assert!(phone.runtime.source_policy_listed(my_id.clone()));
     opened.shutdown();
-
-    // Only a driving build offers pairing from the phone.
-    phone.started(phone.runtime.offer_pairing(other_id.clone()));
-    let offered = phone.result();
-    assert_eq!(
-        matches!(offered, ActResult::Text(_)),
-        cfg!(feature = "debug-tools"),
-        "{offered:?}"
-    );
 
     phone.started(phone.runtime.delete_profile(other_id));
     assert_eq!(phone.result(), ActResult::Unit);
@@ -1600,15 +1627,14 @@ fn an_attached_app_hears_the_profile_list_again_after_the_daemon_restarts() {
     tokio.block_on(net.shutdown()).unwrap();
 }
 
-/// The profile's pairing window is followed across a daemon restart: a
-/// window opened again afterwards is handed over as open, as the Mac app
-/// needs to say when a phone pairs with it.
+/// A code on show is shown again once a restarted daemon is back, as another
+/// code: the one before died with the daemon that made it.
 #[test]
 #[cfg_attr(
     miri,
     ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
 )]
-fn an_attached_app_follows_its_pairing_window_after_the_daemon_restarts() {
+fn an_attached_app_shows_a_new_code_after_the_daemon_restarts() {
     let tokio = tokio::runtime::Runtime::new().unwrap();
     let topology = Topology::new().host_decl(HostDecl {
         name: "desk".into(),
@@ -1631,37 +1657,106 @@ fn an_attached_app_follows_its_pairing_window_after_the_daemon_restarts() {
     let profile = runtime.open_profile(id).unwrap();
     let fleet = profile.fleet_id();
     let mut kept = Kept::default();
-    let open = |kept: &mut Kept| {
-        kept.until(&queue, fleet, "the window open", |kept| {
-            kept.pairing
-                .iter()
-                .any(|status| status.active)
-                .then_some(())
-        });
-    };
-    let window = kept.answer(&queue, fleet, profile.open_pairing(60));
-    assert!(
-        matches!(&window, ActResult::PairingWindow(w) if !w.pin.is_empty()),
-        "{window:?}"
-    );
-    open(&mut kept);
+    let ticket = profile.show_code();
+    let first = kept.code(&queue, fleet, ticket);
 
     tokio.block_on(net.stop_daemon("desk")).unwrap();
     tokio.block_on(net.restart_daemon("desk")).unwrap();
-    kept.pairing.clear();
-    // The window went with the daemon; the app renews it.
-    let renewed = loop {
-        let answered = kept.answer(&queue, fleet, profile.open_pairing(60));
-        if matches!(answered, ActResult::PairingWindow(_)) {
-            break answered;
-        }
-        std::thread::sleep(Duration::from_millis(100));
+    let second = kept.code(&queue, fleet, ticket);
+    assert_ne!(first, second);
+
+    drop(queue);
+    profile.shutdown();
+    runtime.stop();
+    tokio.block_on(net.shutdown()).unwrap();
+}
+
+/// The Mac app and a person at another computer pair by a number: an ask
+/// from either side shows on the other, the app answers through the daemon,
+/// and a device it ignores leaves the list and asks nothing more.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn an_attached_app_asks_answers_and_ignores() {
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    let nearby = |name: &str| HostDecl {
+        name: name.into(),
+        lan: true,
+        discovery: true,
+        scope: Some("home".into()),
+        ..HostDecl::default()
     };
-    assert!(
-        matches!(&renewed, ActResult::PairingWindow(w) if !w.pin.is_empty()),
-        "{renewed:?}"
-    );
-    open(&mut kept);
+    let topology = Topology::new()
+        .host_decl(nearby("desk"))
+        .host_decl(nearby("laptop"))
+        .host_decl(nearby("stranger"));
+    let net = tokio.block_on(Net::start(topology)).unwrap();
+    let door = net.host("desk").unwrap().front_door.clone();
+    let runtime = attach(&door).unwrap();
+    let queue = Queue::start(Arc::clone(&runtime));
+    let id = net.host("desk").unwrap().profile.to_string();
+    let profile = runtime.open_profile(id.clone()).unwrap();
+    let fleet = profile.fleet_id();
+    let mut kept = Kept::default();
+    let key = |name: &str| ByteKey(net.host(name).unwrap().host_id.as_bytes().to_vec());
+    let listed = |kept: &mut Kept, name: &str, place: DevicePlace| {
+        kept.until(&queue, fleet, "the device listed", |_| {
+            let opening = profile.fleet_opening().ok()?;
+            let hosts = opening.hosts.unwrap_or_default();
+            let host = hosts.iter().find(|host| host.name == name)?;
+            (host.place == place).then_some(())
+        });
+    };
+    for name in ["laptop", "stranger"] {
+        listed(&mut kept, name, DevicePlace::Ready);
+    }
+
+    // The app asks, and the laptop's person says yes too.
+    let mut laptop = tokio.block_on(net.pairer("laptop")).unwrap();
+    let ticket = profile.pair(PairTarget::Device(key("laptop")));
+    let (token, digits) = kept.until(&queue, fleet, "a number", |kept| {
+        kept.pairing.iter().find_map(|progress| match progress {
+            PairProgress::Compare {
+                token,
+                digits: Some(digits),
+                ..
+            } => Some((token.clone(), digits.clone())),
+            _ => None,
+        })
+    });
+    let asked = tokio.block_on(laptop.asked()).unwrap();
+    assert_eq!(digits, ui_view::pairing_digits(asked.number));
+    let yes = runtime.answer_ask(id.clone(), token, AskAnswer::Pair);
+    tokio.block_on(laptop.answer(&asked.token, YES)).unwrap();
+    assert_eq!(kept.answer(&queue, fleet, yes), ActResult::Unit);
+    kept.until(&queue, fleet, "the laptop paired", |kept| {
+        let paired = |progress: &PairProgress| matches!(progress, PairProgress::Paired(_));
+        kept.pairing.iter().any(paired).then_some(())
+    });
+    listed(&mut kept, "laptop", DevicePlace::Paired);
+    profile.stop_pairing(ticket);
+
+    // The stranger asks, and is ignored from the ask itself.
+    let mut stranger = tokio.block_on(net.pairer("stranger")).unwrap();
+    let desk = wire::ask_to_pair_request::Of::HostId(key("desk").0);
+    let mut asking = tokio.block_on(stranger.ask(desk)).unwrap();
+    tokio.block_on(asking.compare()).unwrap();
+    let ask = kept.until(&queue, fleet, "the stranger's ask", |kept| {
+        kept.asks
+            .iter()
+            .find(|ask| ask.device.name == "stranger")
+            .cloned()
+    });
+    assert_eq!(ask.profile, id);
+    let ignore = runtime.answer_ask(id, ask.token, AskAnswer::Ignore);
+    assert_eq!(kept.answer(&queue, fleet, ignore), ActResult::Unit);
+    tokio.block_on(asking.paired()).expect_err("it was ignored");
+    kept.until(&queue, fleet, "the ask gone", |kept| {
+        kept.asks.is_empty().then_some(())
+    });
+    listed(&mut kept, "stranger", DevicePlace::Ignored);
 
     drop(queue);
     profile.shutdown();
@@ -1804,7 +1899,10 @@ fn an_attached_app_unpairs_a_device() {
 struct Kept {
     answers: HashMap<u64, ActResult>,
     onboarding: Vec<OnboardingState>,
-    pairing: Vec<PairingStatusView>,
+    pairing: Vec<PairProgress>,
+    invites: Vec<(u64, InviteProgress)>,
+    /// The asks waiting, as the latest step that carried them said.
+    asks: Vec<WaitingAsk>,
     sign_in_codes: Vec<SignInCodeView>,
 }
 
@@ -1818,12 +1916,29 @@ impl Kept {
             self.onboarding.push(moved.onboarding);
         }
         for moved in stepped.pairing {
-            assert_eq!(moved.fleet, fleet);
-            self.pairing.push(moved.status);
+            self.pairing.push(moved.progress);
+        }
+        for moved in stepped.invites {
+            self.invites.push((moved.ticket, moved.progress));
+        }
+        if let Some(asks) = stepped.asks {
+            self.asks = asks;
         }
         if let Some(code) = stepped.sign_in_code {
             self.sign_in_codes.push(code);
         }
+    }
+
+    /// The next code the ticket's show puts up.
+    fn code(&mut self, queue: &Queue, fleet: u64, ticket: u64) -> String {
+        self.until(queue, fleet, "a code", |kept| {
+            kept.invites
+                .drain(..)
+                .find_map(|(of, progress)| match progress {
+                    InviteProgress::Open { link } if of == ticket => Some(link),
+                    _ => None,
+                })
+        })
     }
 
     /// Keeps what the queue hands back until `check` finds what it wants.
@@ -1856,8 +1971,8 @@ impl Kept {
 
 /// The Mac app sets the Mac up through the attached runtime: it is counted
 /// as the Mac app opening, follows the daemon's steps and answers them as
-/// the Mac app, reads and changes the settings, and holds a pairing window
-/// that takes the PIN or the QR code's link while it follows its status.
+/// the Mac app, reads and changes the settings, and shows a code a phone
+/// pairs by.
 #[test]
 #[cfg_attr(
     miri,
@@ -1970,22 +2085,10 @@ fn an_attached_mac_app_sets_up_through_the_bridge() {
     };
     assert!(!changed.keep_awake, "{changed:?}");
 
-    // One window takes the PIN or the QR code's link, and its status is
-    // handed over while it is open.
-    let window = match kept.answer(&queue, fleet, profile.open_pairing(60)) {
-        ActResult::PairingWindow(window) => window,
-        other => panic!("expected PairingWindow, got {other:?}"),
-    };
-    assert_eq!(window.pin.len(), 6, "{window:?}");
-    assert!(window.qr_link.contains("/p#"), "{window:?}");
-    kept.until(&queue, fleet, "the window open", |kept| {
-        kept.pairing
-            .iter()
-            .any(|status| status.active)
-            .then_some(())
-    });
-    let closed = kept.answer(&queue, fleet, profile.close_pairing());
-    assert_eq!(closed, ActResult::Unit, "{closed:?}");
+    let ticket = profile.show_code();
+    let link = kept.code(&queue, fleet, ticket);
+    assert!(link.contains("/p#"), "{link}");
+    profile.stop_pairing(ticket);
 
     // The browser's sign-in link needs an account.
     let link = kept.answer(&queue, fleet, runtime.web_sign_in_link(id, "/offer".into()));

@@ -461,7 +461,7 @@ backed by the NDJSON `Door` protocol in `:test-support` and bridged over
 link `:test-support` or `debug-tools`.
 
 The door drives the real running app through Compose Semantics and platform
-hooks (`query`, `tap`, `type`, `paste`, `scroll`, `back`, `pairByCode`, `pair`,
+hooks (`query`, `tap`, `type`, `paste`, `scroll`, `back`, `pair`,
 `open`, `settle`, `capture`, `connect`, `cloud`, `appearance`, `fontScale`),
 scoped to a per-launch `amux_door_token` with data directories restricted inside
 `filesDir/amux-door`.

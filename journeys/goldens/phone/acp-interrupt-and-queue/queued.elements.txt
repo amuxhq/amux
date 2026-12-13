@@ -33,5 +33,4 @@ chat.title | <bar> | soaker
  | Starting the long job. |  | 16,236,370,21
  | Run the soak. |  | 258,269,128,41
  | Running the soak. |  | 16,322,370,21
- | Working, <t> |  | 16,355,370,28
 BackButton | Agents |  | 16,62,44,44

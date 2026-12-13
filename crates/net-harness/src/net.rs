@@ -670,50 +670,33 @@ impl Net {
         Ok(())
     }
 
-    /// Pairs `a` with `b` the way a person does, through their profiles'
-    /// sockets:
-    /// `b` opens a pairing window, `a` dials it with the PIN at the gate the
-    /// net keeps for the pair, so the link they make can be cut there.
+    /// Pairs `a` with `b` the way their people do, through their sockets:
+    /// `b` shows a code and `a` scans it, dialling the gate the net keeps
+    /// for the pair, so the link they make can be cut there.
     async fn pair_for_real(&mut self, a: &str, b: &str) -> Result<(), NetError> {
         let gate = self.pair_gate(a, b)?;
-        let id_b = self.host(b)?.host_id;
         let refused = |status: tonic::Status| NetError::Refused(Box::new(status));
-        let window = self
-            .admin(b)
+        let shown = self
+            .pairer(b)
             .await?
-            .start_pairing(wire::StartPairingRequest {
-                method: Some(wire::start_pairing_request::Method::Pin(wire::Empty {})),
-                ..wire::StartPairingRequest::default()
-            })
+            .invite(wire::InviteRequest::default())
             .await
-            .map_err(refused)?
-            .into_inner()
-            .window;
-        let Some(pin) = window.and_then(|window| window.pin) else {
-            return Err(NetError::Host {
-                host: b.to_owned(),
-                error: "its pairing window has no PIN".to_owned(),
-            });
-        };
-        let mut admin_a = self.admin(a).await?;
-        let pending = admin_a
-            .begin_pair(wire::BeginPairRequest {
-                host_id: id_b.as_bytes().to_vec(),
-                secret: Some(wire::begin_pair_request::Secret::Pin(pin)),
-                addrs: vec![gate.to_string()],
-            })
-            .await
-            .map_err(refused)?
-            .into_inner()
-            .pending
-            .expect("a begun pairing is answered");
-        admin_a
-            .confirm_pair(wire::ConfirmPairRequest {
-                token: pending.token,
-            })
+            .map_err(refused)?;
+        self.pairer(a)
+            .await?
+            .scan(&crate::pairing::link_at(&shown.link, gate))
             .await
             .map_err(refused)?;
         self.wait_paired(a, b).await
+    }
+
+    /// `host`'s person, for pairing it.
+    pub async fn pairer(&self, host: &str) -> Result<crate::pairing::Pairer, NetError> {
+        Ok(crate::pairing::Pairer {
+            door: self.front_door(host).await?,
+            admin: self.admin(host).await?,
+            profile: self.host(host)?.profile,
+        })
     }
 
     /// Waits until each of two hosts lists the other as online in its

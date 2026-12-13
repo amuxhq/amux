@@ -994,9 +994,9 @@ public struct AgentsHome: View {
                     VStack(alignment: .leading, spacing: Space.l) {
                         RowGroup(items: hosts.ready) { host in
                             DeviceRow(
-                                host: host, now: hosts.now,
+                                host: host, now: hosts.now, onHome: true,
                                 end: DeviceRow.offer(
-                                    host, pair: { actions(.pair($0)) }, subscribe: { actions(.subscribe) })
+                                    host, onHome: true, pair: { actions(.pair($0)) }, subscribe: { actions(.subscribe) })
                             ) {
                                 if host.line == .needsPro {
                                     actions(.subscribe)
@@ -1013,6 +1013,7 @@ public struct AgentsHome: View {
                     haveAnAccount.padding(.horizontal, design.metrics.gutter)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 30)
             .padding(.bottom, 120)
         }
@@ -1067,7 +1068,7 @@ public struct AgentsHome: View {
                 Text("Nothing found yet")
                     .designFont(.bodyEmphasis, design)
                     .foregroundStyle(design.ink.color)
-                Explain("On your computer, open amux and choose **Show QR Code**, then scan it with this phone’s camera. That works on networks that keep devices apart.")
+                Explain("On your computer, open amux and choose Show QR Code, then scan it with this phone’s camera. That works on networks that keep devices apart.")
                 HStack(spacing: Space.s) {
                     Explain("No amux there yet?")
                     ShareLink(item: Self.install) {

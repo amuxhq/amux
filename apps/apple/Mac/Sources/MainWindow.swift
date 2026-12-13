@@ -76,8 +76,8 @@ struct AppWindow: View {
                 apps: model.folderApps, cardActions: cardActions(agent))
         } else if model.place.surface == .agents, model.place.agent == nil {
             newAgentPage
-        } else if model.place.surface == .hosts, let id = model.place.host, let host = host(id) {
-            hostPage(host, id: id)
+        } else if model.place.surface == .hosts {
+            DevicesCentre(content: main, place: model.place, actions: actions)
         } else if model.place.surface == .usage {
             UsagePane(page: model.usage, account: model.place.account, actions: usageActions)
         } else {
@@ -115,13 +115,6 @@ struct AppWindow: View {
         if let starting = model.starting {
             NewAgentPage(surface: starting).transition(.opacity)
         }
-    }
-
-    private func hostPage(_ host: HostView, id: [UInt8]) -> some View {
-        HostPage(
-            host: host, now: model.stores?.fleet.orderedAt ?? Date(),
-            unpair: { await model.unpair($0) }, ignore: { model.ignore($0, $1) })
-        .id(id)
     }
 
     @ViewBuilder private var tools: some View {
@@ -191,12 +184,6 @@ struct AppWindow: View {
             previewDevice: { model.previewDevice(agent) })
     }
 
-    /// A host on the hosts surface, this Mac among them.
-    private func host(_ id: [UInt8]) -> HostView? {
-        guard let hosts = model.stores?.hosts else { return nil }
-        return ([hosts.local].compactMap { $0 } + hosts.hosts + hosts.ready + hosts.ignored).first { $0.hostId == id }
-    }
-
     private func launch(_ state: LaunchState) -> some View {
         LaunchScreen(
             state: state, updateReady: model.update != nil,
@@ -212,6 +199,7 @@ struct AppWindow: View {
                 now: stores?.fleet.orderedAt ?? Date()),
             hosts: stores?.hosts.hosts ?? [], thisMac: stores?.hosts.local, ready: stores?.hosts.ready ?? [],
             ignored: stores?.hosts.ignored ?? [], newDevices: stores?.hosts.anyNew ?? false,
+            asks: model.asks, started: model.started, code: model.shownCode,
             toFinish: model.setup?.toFinish ?? 0, offer: model.offer, usage: model.usage, problem: model.problem, note: model.note,
             signingIn: model.signingIn, signInCode: model.signInCode?.userCode,
             updateReady: model.update != nil,
@@ -254,7 +242,11 @@ struct AppWindow: View {
             folderApp: { model.folderApps.chosen.name },
             openFolder: { model.openFolder($0) },
             unpair: { await model.unpair($0) }, ignore: { model.ignore($0, $1) },
-            lookAtDevices: { model.lookAtDevices($0) })
+            lookAtDevices: { model.lookAtDevices($0) },
+            pairing: PairingActions(
+                pair: { model.pair($0) }, agree: { model.stores?.agreeToPair() }, leave: { model.leavePairing() },
+                answer: { model.answer($0, $1) }, showCode: { model.showCode() }, hideCode: { model.hideCode() },
+                getPro: { model.openTrial() }))
     }
 }
 

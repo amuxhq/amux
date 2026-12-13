@@ -115,6 +115,55 @@ impl Installation {
         ))
     }
 
+    /// The asks to pair waiting in any profile, now and on every change.
+    pub async fn subscribe_asks(&self) -> Result<EventStream<Vec<wire::WaitingAsk>>, RpcError> {
+        let request = wire::SubscribeAsksRequest {};
+        let stream = self.stub().subscribe_asks(request).await?.into_inner();
+        Ok(held_events(stream, |response| Some(response.asks)))
+    }
+
+    /// Answers the ask `token` names in `profile`, on either side of it. A
+    /// yes returns once the two are paired, or says why they are not
+    /// ([`RpcError::pairing`]).
+    pub async fn answer_ask(
+        &self,
+        profile: &[u8],
+        token: Vec<u8>,
+        answer: wire::answer_ask_request::Answer,
+    ) -> Result<(), RpcError> {
+        let request = wire::AnswerAskRequest {
+            profile_id: profile.to_vec(),
+            token,
+            answer: Some(answer),
+        };
+        self.stub().answer_ask(request).await?;
+        Ok(())
+    }
+
+    /// Pairs `profile`, administered by `admin`, with the device whose link
+    /// this is, its person having already said yes to whichever it is.
+    pub async fn pair_by_link(
+        &self,
+        profile: &[u8],
+        admin: &crate::Admin,
+        link: &str,
+    ) -> Result<wire::Peer, RpcError> {
+        use futures_util::StreamExt as _;
+        use wire::answer_ask_request::Answer;
+        use wire::ask_to_pair_response::News;
+        let of = wire::ask_to_pair_request::Of::Link(link.to_owned());
+        let mut news = admin.ask_to_pair(of).await?;
+        loop {
+            match held(news.next().await)?? {
+                News::Compare(compare) => {
+                    self.answer_ask(profile, compare.token, Answer::Pair(wire::PairYes {}))
+                        .await?;
+                }
+                News::Paired(peer) => return Ok(peer),
+            }
+        }
+    }
+
     pub async fn create_profile(&self, request: CreateProfileRequest) -> Result<Profile, RpcError> {
         held(
             self.stub()

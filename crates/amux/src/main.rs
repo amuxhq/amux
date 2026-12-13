@@ -159,46 +159,23 @@ enum Command {
         #[arg(long)]
         send: bool,
     },
-    /// Pair with another device, or open this one for pairing.
+    /// Pair with another device.
     ///
-    /// With a target — a device found nearby by name, an address, or
-    /// user@host over SSH — this device pairs with it. With none, this device
-    /// opens pairing mode and shows a PIN, or a QR code for the phone.
+    /// With a target (a device `amux devices` lists, an address, the link
+    /// behind another device's QR code, or user@host over SSH) this device
+    /// asks it, and both show the same number to compare. With none, this
+    /// answers a device that is asking, and shows a QR code for a phone to
+    /// scan.
     Pair {
         target: Option<String>,
-        /// Show a QR code for the phone instead of a PIN.
-        #[arg(long, conflicts_with_all = ["target", "cancel"])]
-        qr: bool,
-        /// With --qr, print the QR code's link too, to paste into a simulator.
-        #[arg(long = "print-link", requires = "qr", hide = true)]
-        print_link: bool,
-        /// Close this device's pairing mode.
-        #[arg(long, conflicts_with = "target", hide = true)]
-        cancel: bool,
-        /// Hold a PIN you choose open for an unattended demo, such as an app
-        /// reviewer pairing a phone with a machine nobody watches. Every
-        /// device that presents it pairs, and wrong guesses do not close it.
-        /// The command returns; the window lasts until it expires,
-        /// `amux pair --cancel`, or amux restarts.
-        #[arg(
-            long,
-            requires_all = ["pin", "for"],
-            conflicts_with_all = ["target", "qr", "cancel"],
-            hide = true
-        )]
-        demo: bool,
-        /// The six-digit PIN a demo window holds.
-        #[arg(long, value_name = "DIGITS", requires = "demo", hide = true)]
-        pin: Option<String>,
-        /// How long a demo window stays open: 30d, 12h, 45m; at most 90 days.
-        #[arg(
-            long = "for",
-            value_name = "DURATION",
-            requires = "demo",
-            value_parser = pairing::parse_duration,
-            hide = true
-        )]
-        r#for: Option<std::time::Duration>,
+        /// Print the QR code's link too.
+        #[arg(long, conflicts_with = "target")]
+        link: bool,
+        /// Show a code that goes on working, the same each time, made from
+        /// the 64 hex digits in this file. Every device that scans it pairs,
+        /// for as long as the command runs.
+        #[arg(long, value_name = "FILE", conflicts_with = "target")]
+        secret_file: Option<PathBuf>,
     },
     /// List the paired devices, the ones ready to pair and the ignored
     /// ones.
@@ -599,25 +576,22 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
             Command::Attach { .. } => Err(no_terminal_client()),
             Command::Pair {
                 target,
-                qr,
-                print_link,
-                cancel,
-                demo: _,
-                pin,
-                r#for,
+                link,
+                secret_file,
             } => {
-                let selected = connect::profile(&config, profile).await?;
+                let door = connect::front_door(&config).await?;
+                let selected = connect::select(&door, profile).await?;
                 let client = connect::client_of(&selected).await?;
-                let admin = client.admin();
-                if cancel {
-                    pairing::cancel(admin).await
-                } else if let (Some(pin), Some(ttl)) = (pin, r#for) {
-                    pairing::demo(admin, pin, ttl).await
-                } else if let Some(target) = target {
+                if let Some(target) = target {
                     let target = pairing::Target::parse(&target)?;
-                    pairing::pair(admin, &client, target).await
+                    pairing::pair(&door, &selected, &client, target).await
                 } else {
-                    pairing::wait(admin, qr, print_link).await
+                    let secret = secret_file
+                        .as_deref()
+                        .map(pairing::read_secret)
+                        .transpose()?;
+                    let showing = pairing::Showing { link, secret };
+                    pairing::wait(&door, &selected, &client.admin(), showing).await
                 }
             }
             Command::Devices => {
@@ -781,31 +755,6 @@ mod tests {
     use clap::CommandFactory as _;
 
     use super::*;
-
-    #[test]
-    fn a_demo_window_needs_its_pin_and_its_length() {
-        let parse = |args: &[&str]| Cli::try_parse_from(args);
-        assert!(parse(&["amux", "pair", "--demo"]).is_err());
-        assert!(parse(&["amux", "pair", "--demo", "--pin", "123456"]).is_err());
-        assert!(parse(&["amux", "pair", "--pin", "123456", "--for", "1d"]).is_err());
-        assert!(
-            parse(&[
-                "amux", "pair", "--demo", "--pin", "123456", "--for", "30d", "--qr"
-            ])
-            .is_err()
-        );
-        let cli = parse(&["amux", "pair", "--demo", "--pin", "123456", "--for", "30d"]).unwrap();
-        match cli.command {
-            Some(Command::Pair {
-                demo, pin, r#for, ..
-            }) => {
-                assert!(demo);
-                assert_eq!(pin.as_deref(), Some("123456"));
-                assert_eq!(r#for, Some(std::time::Duration::from_secs(30 * 86_400)));
-            }
-            other => panic!("not a pairing: {other:?}"),
-        }
-    }
 
     /// The catalogue helper takes an ACP agent's arguments in order, a
     /// flag among them, and none for Claude or Codex.

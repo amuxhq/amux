@@ -156,7 +156,15 @@ package_tests(
     name = "AmuxCoreTests",
     package = "AmuxCore",
     srcs = glob(["Tests/AmuxCoreTests/**/*.swift"]),
-    deps = [":AmuxCore", ":AmuxFeed", ":AmuxPreview", ":AmuxReview", ":AmuxWords", ":AmuxFixtures"],
+    deps = [
+        ":AmuxCore",
+        ":AmuxFeed",
+        ":AmuxFixtures",
+        ":AmuxPreview",
+        ":AmuxReview",
+        ":AmuxWords",
+        "//apps/apple/Packages/AmuxTestSupport:AmuxTestSupport",
+    ],
     # The record a Mac advertises, which the phone's parser is held to.
     test_srcs = ["//crates/link-layer:tests/fixtures/discovery/advertisement.json"],
 )

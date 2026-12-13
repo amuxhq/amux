@@ -87,7 +87,7 @@ pub enum AttemptOutcome {
     Linked { addr: Option<SocketAddr> },
     /// No link came up, in the driver's words.
     Failed(String),
-    /// The host refused this one's certificate: it no longer trusts it.
+    /// The host refused this one's certificate: it does not trust it.
     Revoked,
     /// Something answered on `path` that ended the attempt before any other
     /// path could: a machine with another key where the host used to be,
@@ -609,8 +609,11 @@ impl Daemon {
             }
             AttemptOutcome::Failed(error) => self.failed(host, error, out),
             AttemptOutcome::Revoked => {
-                self.peer_revoked(host);
-                self.failed(host, crate::payload::TRUST_REVOKED.to_owned(), out);
+                let error = match self.peer_revoked(host) {
+                    true => crate::payload::TRUST_REVOKED,
+                    false => "the host does not trust this machine yet",
+                };
+                self.failed(host, error.to_owned(), out);
             }
             // Not wanted any more: the run ends as any failure would.
             AttemptOutcome::TurnedAway { error, .. } => self.failed(host, error, out),

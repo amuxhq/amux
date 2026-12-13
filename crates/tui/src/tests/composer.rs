@@ -542,10 +542,7 @@ fn a_host_that_revoked_trust_says_so_instead_of_not_signed_in() {
         ..Default::default()
     });
     let screen = fleet_screen(&mut fleet_view, &fleet);
-    assert!(
-        screen.contains("desk unpaired this device · amux pair desk"),
-        "{screen}"
-    );
+    assert!(screen.contains("desk unpaired this device · h"), "{screen}");
     assert!(!screen.contains("away"), "{screen}");
 }
 
@@ -679,13 +676,24 @@ fn the_devices_window_lists_every_device_and_acts_on_one() {
     assert!(row(&screen, "den mac").starts_with("› "), "{screen}");
     assert!(row(&screen, "den mac").ends_with("nearby"), "{screen}");
     assert!(row(&screen, "nova").ends_with("needs Pro"), "{screen}");
-    assert!(screen.contains("amux pair 'den mac'"), "{screen}");
+    assert!(
+        screen.contains("enter pair   i ignore   a add another   esc close"),
+        "{screen}"
+    );
     assert!(screen.contains("1 ignored"), "{screen}");
     assert!(!screen.contains("work"), "{screen}");
     let at = |words: &str| screen.find(words).unwrap();
     assert!(at("laptop") < at("Ready to pair") && at("Ready to pair") < at("den mac"));
 
     let mut press = |code| devices.key(&fleet, b"a", key(code));
+    assert_eq!(
+        press(KeyCode::Enter),
+        Some(DevicesAct::Pair {
+            host: b"c".to_vec(),
+            name: "den mac".into()
+        })
+    );
+    assert_eq!(press(KeyCode::Char('a')), Some(DevicesAct::AddAnother));
     assert_eq!(
         press(KeyCode::Char('i')),
         Some(DevicesAct::Ignore {
@@ -746,6 +754,119 @@ fn a_new_device_shows_on_home_until_the_window_is_looked_at() {
         home.key(&fleet, key(KeyCode::Esc)),
         vec![crate::home::FleetEffect::DevicesSeen]
     );
+}
+
+/// Pairing from the devices window: both screens show one number, only `y`
+/// agrees to it, and how it ends is said in the window.
+#[test]
+fn a_device_is_asked_to_pair_from_the_devices_window() {
+    use crate::home::FleetEffect;
+    use crate::pair::{PairAct, PairNews};
+    let mut fleet = FleetState::new();
+    inventory(&mut fleet, host(b"a", "studio", Reads::Online));
+    inventory(&mut fleet, host(b"c", "den mac", Reads::Candidate));
+    let mut home = crate::home::Home::new(crate::home::Place {
+        local_host: b"a".to_vec(),
+        ..Default::default()
+    });
+    home.key(&fleet, key(KeyCode::Char('h')));
+    let ask = vec![FleetEffect::Pair(PairAct::Ask(b"c".to_vec()))];
+    assert_eq!(home.key(&fleet, key(KeyCode::Enter)), ask);
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("Getting a number to compare"), "{screen}");
+    home.pair_news(PairNews::Compare {
+        token: b"t".to_vec(),
+        name: "den mac".into(),
+        number: Some(482_913),
+    });
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(
+        screen.contains("Does den mac show this number?"),
+        "{screen}"
+    );
+    assert!(screen.contains("482 913"), "{screen}");
+    assert_eq!(home.key(&fleet, key(KeyCode::Enter)), vec![]);
+    assert_eq!(
+        home.key(&fleet, key(KeyCode::Char('y'))),
+        vec![FleetEffect::Pair(PairAct::Answer {
+            profile: Vec::new(),
+            token: b"t".to_vec(),
+            answer: wire::answer_ask_request::Answer::Pair(wire::PairYes {}),
+        })]
+    );
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("Waiting for den mac"), "{screen}");
+    home.pair_news(PairNews::Ended(ui_view::PairEnd::Unanswered));
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("Nobody answered on den mac."), "{screen}");
+    assert_eq!(home.key(&fleet, key(KeyCode::Enter)), ask);
+    // Leaving withdraws the ask and goes back to the devices.
+    assert_eq!(
+        home.key(&fleet, key(KeyCode::Esc)),
+        vec![FleetEffect::Pair(PairAct::Stop)]
+    );
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("Ready to pair"), "{screen}");
+}
+
+/// A device asking to pair is the first line of home, and is answered from
+/// there; pressing Pair on that device opens the same ask.
+#[test]
+fn an_ask_waits_at_the_top_of_home() {
+    use wire::answer_ask_request::Answer;
+
+    use crate::home::FleetEffect;
+    use crate::pair::PairAct;
+    let mut fleet = FleetState::new();
+    inventory(&mut fleet, host(b"a", "studio", Reads::Online));
+    inventory(&mut fleet, host(b"c", "laptop", Reads::Candidate));
+    inventory(&mut fleet, agent_row(b"p", "planner", Phase::Working, None));
+    let mut home = crate::home::Home::new(crate::home::Place {
+        local_host: b"a".to_vec(),
+        ..Default::default()
+    });
+    let ask = wire::WaitingAsk {
+        profile_id: b"work".to_vec(),
+        token: b"t".to_vec(),
+        peer: Some(wire::PairPeer {
+            host_id: b"c".to_vec(),
+            name: "laptop".into(),
+            ..Default::default()
+        }),
+        number: 731_206,
+        ..Default::default()
+    };
+    home.asks_changed(vec![ask.clone()]);
+    let screen = fleet_screen(&mut home, &fleet);
+    let at = |words: &str| {
+        screen
+            .find(words)
+            .unwrap_or_else(|| panic!("{words}\n{screen}"))
+    };
+    assert!(at("laptop wants to pair · 731 206") < at("New Agent"));
+    home.key(&fleet, key(KeyCode::Char('g')));
+    assert_eq!(home.key(&fleet, key(KeyCode::Enter)), vec![]);
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(
+        screen.contains("It can then run agents here as you."),
+        "{screen}"
+    );
+    let no = |ignore| {
+        vec![FleetEffect::Pair(PairAct::Answer {
+            profile: b"work".to_vec(),
+            token: b"t".to_vec(),
+            answer: Answer::No(wire::PairNo { ignore }),
+        })]
+    };
+    assert_eq!(home.key(&fleet, key(KeyCode::Char('i'))), no(true));
+
+    home.key(&fleet, key(KeyCode::Char('h')));
+    assert_eq!(home.key(&fleet, key(KeyCode::Enter)), vec![]);
+    // Withdrawn over there, the window says so rather than take an answer.
+    home.asks_changed(Vec::new());
+    let screen = fleet_screen(&mut home, &fleet);
+    assert!(screen.contains("laptop stopped asking."), "{screen}");
+    assert_eq!(home.key(&fleet, key(KeyCode::Char('y'))), vec![]);
 }
 
 pub(super) fn agent_row(

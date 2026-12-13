@@ -14,7 +14,6 @@ import sh.amux.appvalues.HostView
 import sh.amux.appvalues.Identity
 import sh.amux.uiview.Offline
 import sh.amux.appvalues.PairedPeer
-import sh.amux.appvalues.PairingWindowView
 import sh.amux.uiview.Reach
 import sh.amux.appvalues.Roster
 import sh.amux.wire.RouteKind
@@ -215,7 +214,4 @@ private fun telling(told: MutableList<Set<HostId>>): HostActions = object : Host
     }
 
     override fun offerSignIn(host: HostView) = Unit
-
-    override suspend fun offerPairing(ttlSeconds: Long): Result<PairingWindowView> =
-        Result.failure(RuntimeFailure("nothing is running"))
 }

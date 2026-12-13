@@ -2101,7 +2101,6 @@ impl Transition<'_> {
                 | Output::Retained(_)
                 | Output::Shell(_)
                 | Output::Pair { .. }
-                | Output::PairPending { .. }
                 | Output::PairEnded { .. }
                 | Output::RefuseResumed { .. }
                 | Output::PeerAddresses { .. }
@@ -2758,7 +2757,6 @@ fn timer_kind(id: &TimerId) -> &'static str {
         TimerId::Start(_) => "Start",
         TimerId::Exit(_) => "Exit",
         TimerId::Grace(_) => "Grace",
-        TimerId::PairWindow => "PairWindow",
         TimerId::Pairing(_) => "Pairing",
         TimerId::Attempt(_) => "Attempt",
         TimerId::Retry(_) => "Retry",

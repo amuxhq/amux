@@ -164,7 +164,7 @@ impl ConnectionManager {
         peer: HostId,
         forwarder: HostId,
         deadline: std::time::Duration,
-    ) -> Result<Channel, ChannelError> {
+    ) -> Result<link_layer::transport::PairingQuic, ChannelError> {
         self.channels
             .pairing_channel(peer, forwarder, deadline)
             .await

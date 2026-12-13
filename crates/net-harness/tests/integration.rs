@@ -12,7 +12,7 @@ mod spec_families;
 mod spec_inventory;
 mod spec_links;
 mod spec_network;
-mod spec_pairing_window;
+mod spec_pairing;
 mod spec_replication;
 mod spec_reports;
 mod spec_reviews;

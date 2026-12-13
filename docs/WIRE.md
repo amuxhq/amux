@@ -61,7 +61,7 @@ to show something, ask your node; to do something, address the owner.
 | An agent's tool server, and its agent process for a spawn | gRPC over the agent's `tools.sock`; the socket is the caller's identity | The local and host services, for that agent; no administration |
 | A paired host's daemon | An application stream on the link | The host services, for this host's own agents, carried for that host's people and agents; `PeerService` for itself |
 | Profile and installation management | gRPC over the installation's front-door socket | `InstallationService` |
-| A host pairing with this one | A link stream while a pairing window is open | `PairingService` |
+| A host pairing with this one | A link stream with no certificate presented | `PairingService` |
 
 The [`client`](../crates/client/src/lib.rs) crate is the one library every
 client calls its node through: the same generated stubs over the profile

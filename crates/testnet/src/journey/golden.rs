@@ -161,7 +161,8 @@ pub(crate) fn screen(
     volatile: &[&str],
     ids: &BTreeMap<String, String>,
 ) -> String {
-    let bars = bar_frames(elements);
+    let bars = frames(elements, &BARS);
+    let moving = frames(elements, volatile);
     lines(elements, ids, |element| {
         let name = identifier(element);
         if BARS.contains(&name) {
@@ -171,7 +172,9 @@ pub(crate) fn screen(
                 state(element)
             ));
         }
-        if name.is_empty() && within(element, &bars) {
+        // What VoiceOver reads of an element stands as a nameless one on it,
+        // with the same words.
+        if name.is_empty() && (within(element, &bars) || within(element, &moving)) {
             return None;
         }
         if name.ends_with(VOLATILE) || volatile.contains(&name) || OWN_IDENTITY.contains(&name) {
@@ -186,7 +189,7 @@ pub(crate) fn screen(
 /// The chat's bars alone, whole: their words, what VoiceOver reads of them
 /// and where they stand.
 pub(crate) fn bars(elements: &[Value], ids: &BTreeMap<String, String>) -> String {
-    let bars = bar_frames(elements);
+    let bars = frames(elements, &BARS);
     lines(elements, ids, |element| {
         let name = identifier(element);
         (BARS.contains(&name) || (name.is_empty() && within(element, &bars)))
@@ -255,23 +258,23 @@ fn frame(element: &Value) -> [f64; 4] {
     ["x", "y", "width", "height"].map(|side| element["frame"][side].as_f64().unwrap_or_default())
 }
 
-fn bar_frames(elements: &[Value]) -> Vec<[f64; 4]> {
+fn frames(elements: &[Value], names: &[&str]) -> Vec<[f64; 4]> {
     elements
         .iter()
-        .filter(|element| BARS.contains(&identifier(element)))
+        .filter(|element| names.contains(&identifier(element)))
         .map(frame)
         .collect()
 }
 
-/// Whether an element stands inside one of `bars`, to the rounding of a
+/// Whether an element stands inside one of `frames`, to the rounding of a
 /// point.
-fn within(element: &Value, bars: &[[f64; 4]]) -> bool {
+fn within(element: &Value, frames: &[[f64; 4]]) -> bool {
     let [x, y, width, height] = frame(element);
-    bars.iter().any(|bar| {
-        x >= bar[0] - 1.0
-            && y >= bar[1] - 1.0
-            && x + width <= bar[0] + bar[2] + 1.0
-            && y + height <= bar[1] + bar[3] + 1.0
+    frames.iter().any(|outer| {
+        x >= outer[0] - 1.0
+            && y >= outer[1] - 1.0
+            && x + width <= outer[0] + outer[2] + 1.0
+            && y + height <= outer[1] + outer[3] + 1.0
     })
 }
 
@@ -472,6 +475,7 @@ mod tests {
                 [16.0, 500.0, 358.0, 44.0],
                 Some("Identity, amux-iphone-1 · af8c…5013"),
             ),
+            element("", [16.0, 500.0, 358.0, 44.0], Some("af8c…5013")),
             button,
             element(
                 "home.row.11111111-2222-3333-4444-555555555555",

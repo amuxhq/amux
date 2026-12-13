@@ -1,0 +1,34 @@
+
+  amux                                                      ✓ Welcome   ● Phone   ○ Account   ○ Repositories
+
+
+  laptop wants to pair
+  Does your phone show the same number? Confirm on both.
+
+
+
+     000 000
+
+
+
+  Paired, it can run agents on this Mac as you.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  y they match   n not <a>   esc later

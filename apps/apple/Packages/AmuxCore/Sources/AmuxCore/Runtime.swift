@@ -31,7 +31,8 @@ public final class Runtime: @unchecked Sendable {
     public static func start(
         _ config: StartConfig, profilesMoved: @escaping @MainActor @Sendable ([ProfileView]) -> Void
     ) throws(RuntimeFailure) -> Runtime {
-        let loop = CoreLoop(profilesMoved: profilesMoved)
+        // Nobody asks a phone to pair, so there is nothing to hear of.
+        let loop = CoreLoop(profilesMoved: profilesMoved, asksMoved: { _ in })
         let started = loop.blocking { () -> Result<AmuxRuntime, RuntimeFailure> in
             do {
                 let started = try runtimeStart(config: config)
@@ -48,9 +49,10 @@ public final class Runtime: @unchecked Sendable {
     /// Attaches to amux on this Mac: the same runtime `start` answers, with
     /// the daemon's profiles and their agents, reached over its sockets.
     public static func attach(
-        _ config: AttachConfig, profilesMoved: @escaping @MainActor @Sendable ([ProfileView]) -> Void
+        _ config: AttachConfig, profilesMoved: @escaping @MainActor @Sendable ([ProfileView]) -> Void,
+        asksMoved: @escaping @MainActor @Sendable ([WaitingAsk]) -> Void
     ) throws(RuntimeFailure) -> Runtime {
-        let loop = CoreLoop(profilesMoved: profilesMoved)
+        let loop = CoreLoop(profilesMoved: profilesMoved, asksMoved: asksMoved)
         let attached = loop.blocking { () -> Result<AmuxRuntime, RuntimeFailure> in
             do {
                 let attached = try runtimeAttach(config: config)
@@ -145,8 +147,17 @@ public final class Runtime: @unchecked Sendable {
         Bridge.expectStrings(await loop.answer { $0.trustingProfiles(hostId: hostId) })
     }
 
-    public func offerPairing(profile: String) async -> Result<String, RuntimeFailure> {
-        Bridge.expectText(await loop.answer { $0.offerPairing(profile: profile) })
+    /// Answers an ask to pair, on either side of it. A yes comes back once
+    /// the two devices are paired, or why they are not going to be.
+    public func answerAsk(
+        profile: String, token: [UInt8], _ answer: AskAnswer
+    ) async -> PairEnd? {
+        switch await loop.answer({ $0.answerAsk(profile: profile, token: token, answer: answer) }) {
+        case .unit: nil
+        case .pairEnded(let end): end
+        case .err(let reason): .failed(words: reason)
+        default: .failed(words: Bridge.unexpectedReason)
+        }
     }
 
     public func accessToken(profile: String) async -> Result<Bearer, RuntimeFailure> {
@@ -219,7 +230,6 @@ public enum Moved: Sendable {
     case chat(ChatDelta)
     case signInOffers([SignInOfferView])
     case onboarding(OnboardingState)
-    case pairing(PairingStatusView)
 }
 
 /// One profile's fleet and chats, open while it is on screen.
@@ -333,16 +343,28 @@ public final class Profile: @unchecked Sendable {
         Bridge.expectText(await ticketed { $0.dump(reason: reason) })
     }
 
-    public func beginPair(_ request: PairRequest) async -> Result<PendingPair, RuntimeFailure> {
-        Bridge.expectPendingPair(await ticketed { $0.beginPair(request: request) })
+    /// Asks a device to pair, and says where it stands until the two are
+    /// paired or are not going to be. Ending the stream early withdraws the
+    /// ask.
+    public func pair(_ target: PairTarget) -> AsyncStream<PairProgress> {
+        loop.follow(
+            in: \.pairings, opening: .connecting,
+            otherwise: .ended(.failed(words: Bridge.stoppedReason))
+        ) { [self] in
+            call(nil) { $0.pair(target: target) }
+        } stop: { [self] ticket in
+            call(()) { $0.stopPairing(ticket: ticket) }
+        }
     }
 
-    public func confirmPair(token: [UInt8]) async -> Result<Nothing, RuntimeFailure> {
-        Bridge.expectUnit(await ticketed { $0.confirmPair(token: token) })
-    }
-
-    public func abandonPair(token: [UInt8]) async -> Result<Nothing, RuntimeFailure> {
-        Bridge.expectUnit(await ticketed { $0.abandonPair(token: token) })
+    /// Shows a code to pair by, with its link and who takes it up, until one
+    /// device has paired. Ending the stream puts the code away.
+    public func showCode() -> AsyncStream<InviteProgress> {
+        loop.follow(in: \.invites, opening: nil, otherwise: nil) { [self] in
+            call(nil) { $0.showCode() }
+        } stop: { [self] ticket in
+            call(()) { $0.stopPairing(ticket: ticket) }
+        }
     }
 
     public func offerSignIn(hostId: [UInt8]) async -> Result<Nothing, RuntimeFailure> {
@@ -355,14 +377,6 @@ public final class Profile: @unchecked Sendable {
 
     public func answerOnboarding(_ answer: OnboardingAnswer) async -> Result<OnboardingState, RuntimeFailure> {
         Bridge.expectOnboarding(await ticketed { $0.answerOnboarding(answer: answer) })
-    }
-
-    public func openPairing(ttlSeconds: UInt64) async -> Result<PairingWindowView, RuntimeFailure> {
-        Bridge.expectPairingWindow(await ticketed { $0.openPairing(ttlSeconds: ttlSeconds) })
-    }
-
-    public func closePairing() async -> Result<Nothing, RuntimeFailure> {
-        Bridge.expectUnit(await ticketed { $0.closePairing() })
     }
 
     public func unpair(hostId: [UInt8]) async -> Result<Nothing, RuntimeFailure> {
@@ -488,18 +502,26 @@ final class CoreLoop: @unchecked Sendable {
     private let queue = DispatchQueue(label: "amux.core", qos: .userInitiated)
     private let onQueue = DispatchSpecificKey<Bool>()
     private let profilesMoved: @MainActor @Sendable ([ProfileView]) -> Void
+    private let asksMoved: @MainActor @Sendable ([WaitingAsk]) -> Void
 
     private(set) var live: AmuxRuntime?
     private var source: DispatchSourceRead?
     private var waiting: [UInt64: CheckedContinuation<ActResult, Never>] = [:]
     private var signInCodeHandlers: [UInt64: @MainActor @Sendable (SignInCodeView) -> Void] = [:]
+    /// The asks this app made and the codes it shows, by ticket.
+    fileprivate var pairings: [UInt64: AsyncStream<PairProgress>.Continuation] = [:]
+    fileprivate var invites: [UInt64: AsyncStream<InviteProgress>.Continuation] = [:]
 
     private let lock = NSLock()
     private var moves: [UInt64: @MainActor @Sendable (Moved) -> Void] = [:]
     private let opened = NSHashTable<Profile>.weakObjects()
 
-    init(profilesMoved: @escaping @MainActor @Sendable ([ProfileView]) -> Void) {
+    init(
+        profilesMoved: @escaping @MainActor @Sendable ([ProfileView]) -> Void,
+        asksMoved: @escaping @MainActor @Sendable ([WaitingAsk]) -> Void
+    ) {
         self.profilesMoved = profilesMoved
+        self.asksMoved = asksMoved
         queue.setSpecific(key: onQueue, value: true)
     }
 
@@ -538,6 +560,38 @@ final class CoreLoop: @unchecked Sendable {
         }
     }
 
+    /// What `start` began, as later steps move it under its ticket. Nothing
+    /// to say is ever lost: the ticket is kept on the queue the steps run
+    /// on, before the next one.
+    func follow<Progress: Sendable>(
+        in followed: ReferenceWritableKeyPath<CoreLoop, [UInt64: AsyncStream<Progress>.Continuation]>,
+        opening: Progress?, otherwise stopped: Progress?,
+        start: @escaping @Sendable () -> UInt64?, stop: @escaping @Sendable (UInt64) -> Void
+    ) -> AsyncStream<Progress> {
+        // A key path is immutable and safe to hand to the queue; the
+        // compiler does not say so for one of a class with its own locking.
+        nonisolated(unsafe) let followed = followed
+        return AsyncStream { continuation in
+            queue.async { [self] in
+                guard live != nil, let ticket = start(), ticket != 0 else {
+                    if let stopped { continuation.yield(stopped) }
+                    continuation.finish()
+                    return
+                }
+                self[keyPath: followed][ticket] = continuation
+                let forget: @Sendable () -> Void = { [weak self] in
+                    self?.queue.async {
+                        self?[keyPath: followed][ticket] = nil
+                        stop(ticket)
+                    }
+                }
+                continuation.onTermination = { _ in forget() }
+                // Left before it began, which set off no handler.
+                if let opening, case .terminated = continuation.yield(opening) { forget() }
+            }
+        }
+    }
+
     func run(_ runtime: AmuxRuntime) {
         dispatchPrecondition(condition: .onQueue(queue))
         live = runtime
@@ -559,6 +613,10 @@ final class CoreLoop: @unchecked Sendable {
         let unanswered = waiting
         waiting = [:]
         signInCodeHandlers = [:]
+        for continuation in pairings.values { continuation.finish() }
+        for continuation in invites.values { continuation.finish() }
+        pairings = [:]
+        invites = [:]
         for continuation in unanswered.values {
             continuation.resume(returning: .err(Bridge.stoppedReason))
         }
@@ -587,7 +645,7 @@ final class CoreLoop: @unchecked Sendable {
             }
         if stepped.profiles != nil || !stepped.fleets.isEmpty || !stepped.chats.isEmpty
             || !stepped.signInOffers.isEmpty || !stepped.onboarding.isEmpty
-            || !stepped.pairing.isEmpty || signInCode != nil {
+            || stepped.asks != nil || signInCode != nil {
             DispatchQueue.main.async { [self] in
                 MainActor.assumeIsolated {
                     for moved in stepped.fleets {
@@ -602,13 +660,22 @@ final class CoreLoop: @unchecked Sendable {
                     for moved in stepped.onboarding {
                         lock.withLock { moves[moved.fleet] }?(.onboarding(moved.onboarding))
                     }
-                    for moved in stepped.pairing {
-                        lock.withLock { moves[moved.fleet] }?(.pairing(moved.status))
-                    }
+                    if let asks = stepped.asks { asksMoved(asks) }
                     if let (code, handler) = signInCode { handler(code) }
                     if let profiles = stepped.profiles { profilesMoved(profiles) }
                 }
             }
+        }
+        for moved in stepped.pairing {
+            pairings[moved.ticket]?.yield(moved.progress)
+            switch moved.progress {
+            case .paired, .ended: pairings[moved.ticket]?.finish()
+            case .connecting, .compare: break
+            }
+        }
+        for moved in stepped.invites {
+            invites[moved.ticket]?.yield(moved.progress)
+            if case .paired = moved.progress { invites[moved.ticket]?.finish() }
         }
         for answer in stepped.answers {
             signInCodeHandlers.removeValue(forKey: answer.ticket)
@@ -625,7 +692,7 @@ final class CoreLoop: @unchecked Sendable {
 /// Bridge helpers and typed `ActResult` extractors.
 public enum Bridge {
     static let stoppedReason = "the runtime has stopped"
-    private static let unexpectedReason = "the runtime answered what this build cannot read"
+    static let unexpectedReason = "the runtime answered what this build cannot read"
 
     static func failure(_ error: any Error, otherwise: String? = nil) -> RuntimeFailure {
         if let bridgeError = error as? BridgeError {
@@ -693,14 +760,6 @@ public enum Bridge {
         }
     }
 
-    static func expectPendingPair(_ result: ActResult) -> Result<PendingPair, RuntimeFailure> {
-        switch result {
-        case .pendingPair(let value): .success(value)
-        case .err(let reason): .failure(RuntimeFailure(reason))
-        default: .failure(RuntimeFailure(unexpectedReason))
-        }
-    }
-
     static func expectSignInOfferOutcome(_ result: ActResult) -> Result<SignInOfferOutcome, RuntimeFailure> {
         switch result {
         case .signInOfferOutcome(let value): .success(value)
@@ -712,14 +771,6 @@ public enum Bridge {
     static func expectOnboarding(_ result: ActResult) -> Result<OnboardingState, RuntimeFailure> {
         switch result {
         case .onboarding(let value): .success(value)
-        case .err(let reason): .failure(RuntimeFailure(reason))
-        default: .failure(RuntimeFailure(unexpectedReason))
-        }
-    }
-
-    static func expectPairingWindow(_ result: ActResult) -> Result<PairingWindowView, RuntimeFailure> {
-        switch result {
-        case .pairingWindow(let value): .success(value)
         case .err(let reason): .failure(RuntimeFailure(reason))
         default: .failure(RuntimeFailure(unexpectedReason))
         }

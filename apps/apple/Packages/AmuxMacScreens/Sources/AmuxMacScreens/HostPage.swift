@@ -11,17 +11,20 @@ public struct HostPage: View {
     let now: Date
     let unpair: Unpair
     let ignore: @MainActor ([UInt8], Bool) -> Void
+    let pairing: PairingActions
     @State private var unpairing: HostView?
     @State private var removal: String?
 
     public init(
         host: HostView, now: Date = Date(), unpair: @escaping Unpair = { _ in nil },
-        ignore: @escaping @MainActor ([UInt8], Bool) -> Void = { _, _ in }
+        ignore: @escaping @MainActor ([UInt8], Bool) -> Void = { _, _ in },
+        pairing: PairingActions = PairingActions()
     ) {
         self.host = host
         self.now = now
         self.unpair = unpair
         self.ignore = ignore
+        self.pairing = pairing
     }
 
     public var body: some View {
@@ -58,16 +61,23 @@ public struct HostPage: View {
         .asksToUnpair($unpairing, now: now, unpair: unpair)
     }
 
-    /// One nobody paired: what pairing gives, and Ignore in plain sight.
+    /// One nobody paired: what pairing gives, Pair, and Ignore in plain sight.
     private var offered: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Pair to see its agents here and start new ones on it.")
                 .font(.ui(.title))
                 .fixedSize(horizontal: false, vertical: true)
-            Button(host.place == .ignored ? "Restore" : "Ignore") {
-                ignore(host.hostId, host.place != .ignored)
+            HStack(spacing: 8) {
+                if host.line == .needsPro {
+                    Button("Get Pro") { pairing.getPro() }.buttonStyle(PillButtonStyle(prominent: true))
+                } else if host.place != .ignored {
+                    Button("Pair") { pairing.pair(host.hostId) }.buttonStyle(PillButtonStyle(prominent: true))
+                }
+                Button(host.place == .ignored ? "Restore" : "Ignore") {
+                    ignore(host.hostId, host.place != .ignored)
+                }
+                .buttonStyle(PillButtonStyle())
             }
-            .buttonStyle(PillButtonStyle())
         }
     }
 
@@ -101,11 +111,13 @@ public struct HostPage: View {
         }
         if host.line == .unpaired {
             VStack(alignment: .leading, spacing: 8) {
-                // It is lost to both already, so there is nothing to ask.
-                Button("Remove \(PlaceNames.host(host.name))") {
-                    Task { removal = await unpair(host.hostId) }
+                HStack(spacing: 8) {
+                    Button("Pair Again") { pairing.pair(host.hostId) }
+                        .buttonStyle(PillButtonStyle(prominent: true))
+                    // It is lost to both already, so there is nothing to ask.
+                    Button("Remove") { Task { removal = await unpair(host.hostId) } }
+                        .buttonStyle(PillButtonStyle())
                 }
-                .buttonStyle(PillButtonStyle())
                 if let removal { Text(removal).foregroundStyle(Palette.failure).textSelection(.enabled) }
             }
         } else if !host.local {

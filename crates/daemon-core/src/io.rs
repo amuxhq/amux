@@ -616,13 +616,6 @@ pub enum Output {
         session: PairingId,
         message: PairMessage,
     },
-    /// The joining side's conversation learned who the peer is: it waits,
-    /// under `token`, for a person to confirm or abandon it.
-    PairPending {
-        session: PairingId,
-        token: Vec<u8>,
-        peer: wire::PairingIdentity,
-    },
     /// End the pairing conversation's carrier: cleanly, or with `failure`
     /// as its status.
     PairEnded {
@@ -748,8 +741,9 @@ pub enum ShellWork {
         store: Box<crate::trust::TrustStore>,
         changed: Option<(HostId, crate::trust::TrustChanged)>,
     },
-    /// How the pairing window stands, said whenever that moves.
-    PairWindow(crate::pairing::WindowStatus),
+    /// The ask waiting here and whether an invitation is open, said
+    /// whenever either moves.
+    PairingStatus(crate::pairing::PairingStatus),
     /// What a pairing did, for the audit log and analytics.
     Pairing(crate::pairing::PairingEvent),
 }

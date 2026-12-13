@@ -411,7 +411,6 @@ CRATES = {
             "//crates/wire:wire",
             "//crates/workspace-core:workspace-core",
             "//third-party/rust:aws-lc-rs",
-            "//third-party/rust:curve25519-dalek",
             "//third-party/rust:postcard",
             "//third-party/rust:prost",
             "//third-party/rust:serde",

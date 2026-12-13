@@ -3390,12 +3390,6 @@ third_party_rust_library(
     deps = [":cmov-0.5"],
 )
 
-alias(
-    name = "curve25519-dalek",
-    actual = ":curve25519-dalek-5",
-    visibility = ["PUBLIC"],
-)
-
 third_party_http_archive(
     name = "curve25519-dalek-5.1.0.crate",
     sha256 = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f",
@@ -3429,12 +3423,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
         "OUT_DIR": "$(location :curve25519-dalek-5-build-script-run[out_dir])",
     },
-    features = [
-        "alloc",
-        "default",
-        "precomputed-tables",
-        "zeroize",
-    ],
+    features = ["zeroize"],
     platform = {
         "android-x86_64": dict(
             deps = [
@@ -3487,12 +3476,7 @@ cargo.rust_binary(
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = [
-        "alloc",
-        "default",
-        "precomputed-tables",
-        "zeroize",
-    ],
+    features = ["zeroize"],
     visibility = [],
     deps = [":rustc_version-0.4"],
 )
@@ -3513,12 +3497,7 @@ third_party_buildscript_run(
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = [
-        "alloc",
-        "default",
-        "precomputed-tables",
-        "zeroize",
-    ],
+    features = ["zeroize"],
     rustc_link_lib = True,
     rustc_link_search = True,
     version = "5.1.0",

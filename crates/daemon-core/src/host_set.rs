@@ -181,6 +181,13 @@ impl Daemon {
         Ok(())
     }
 
+    /// Whether the person ignores `host`.
+    pub(crate) fn ignores(&self, host: HostId) -> bool {
+        self.known_devices()
+            .get(host.0.as_slice())
+            .is_some_and(|device| device.ignored)
+    }
+
     /// Keeps that a host not paired is ignored, or is no news.
     pub(crate) fn know(
         &mut self,

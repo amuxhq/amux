@@ -3,6 +3,7 @@ package sh.amux.core.runtime
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import sh.amux.bridge.AmuxProfile
 import sh.amux.appvalues.ActResult
 import sh.amux.appvalues.AgentAct
@@ -21,9 +22,8 @@ import sh.amux.uiview.FleetFilter
 import sh.amux.appvalues.NewAgent
 import sh.amux.appvalues.OnboardingAnswer
 import sh.amux.appvalues.OnboardingState
-import sh.amux.appvalues.PairRequest
-import sh.amux.appvalues.PairingWindowView
-import sh.amux.appvalues.PendingPair
+import sh.amux.appvalues.PairProgress
+import sh.amux.appvalues.PairTarget
 import sh.amux.appvalues.PreviewProblem
 import sh.amux.appvalues.PreviewProxy
 import sh.amux.appvalues.ReportSent
@@ -150,14 +150,14 @@ class Profile internal constructor(
     suspend fun dump(reason: String): Result<String> =
         Bridge.expectText(ticketed { it.dump(reason = reason) })
 
-    suspend fun beginPair(request: PairRequest): Result<PendingPair> =
-        Bridge.expectPendingPair(ticketed { it.beginPair(request = request) })
-
-    suspend fun confirmPair(token: ByteKey): Result<Unit> =
-        Bridge.expectUnit(ticketed { it.confirmPair(token = token) })
-
-    suspend fun abandonPair(token: ByteKey): Result<Unit> =
-        Bridge.expectUnit(ticketed { it.abandonPair(token = token) })
+    /**
+     * Asks a device to pair, and says where it stands until the two are
+     * paired or are not going to be. Leaving the flow early withdraws the ask.
+     */
+    fun pair(target: PairTarget): Flow<PairProgress> = loop.followPairing(
+        start = { withOpen(0UL) { it.pair(target = target) } },
+        stop = { ticket -> withOpen(Unit) { it.stopPairing(ticket = ticket) } },
+    )
 
     suspend fun offerSignIn(hostId: ByteKey): Result<Unit> =
         Bridge.expectUnit(ticketed { it.offerSignIn(hostId = hostId) })
@@ -167,12 +167,6 @@ class Profile internal constructor(
 
     suspend fun answerOnboarding(answer: OnboardingAnswer): Result<OnboardingState> =
         Bridge.expectOnboarding(ticketed { it.answerOnboarding(answer = answer) })
-
-    suspend fun openPairing(ttlSeconds: ULong): Result<PairingWindowView> =
-        Bridge.expectPairingWindow(ticketed { it.openPairing(ttlSeconds = ttlSeconds) })
-
-    suspend fun closePairing(): Result<Unit> =
-        Bridge.expectUnit(ticketed { it.closePairing() })
 
     suspend fun unpair(hostId: ByteKey): Result<Unit> =
         Bridge.expectUnit(ticketed { it.unpair(hostId = hostId) })

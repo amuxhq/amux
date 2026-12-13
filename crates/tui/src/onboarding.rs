@@ -11,9 +11,9 @@
 //! anywhere else, through amux's relay, which carries connections only on
 //! Pro.
 //!
-//! The pairing step holds one window that takes the PIN or the QR's secret
-//! while it shows, renewed before it expires and closed when the step is
-//! left. After [`ui_view::CANT_FIND_AFTER`] with no phone it offers the way
+//! The pairing step shows a code for as long as it is on screen. A phone
+//! that has amux can ask instead, and its number takes the code's place
+//! until it is answered. After [`ui_view::CANT_FIND_AFTER`] with no phone it offers the way
 //! round: the likely causes, and pairing through the account. Pairing ends on
 //! the next step still to do, or home when there is none; a phone that is signed out is first offered this machine's account
 //! when it has one. A step the daemon sees happen elsewhere (a phone
@@ -28,10 +28,11 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ui_state::FleetState;
 use ui_view::SetupStep;
+use wire::answer_ask_request::Answer as AskAnswer;
 use wire::answer_onboarding_request::Answer;
-use wire::pairing_status::Window;
 
 use crate::editor::Editor;
+use crate::pair::{PairAct, PairNews, peer_name};
 use crate::qr::Code;
 use crate::text::{self, push};
 use crate::theme::Theme;
@@ -41,11 +42,6 @@ const MARGIN: usize = 2;
 const TEXT_LEAST: usize = 34;
 /// Columns between the steps and the QR code beside them.
 const GAP: usize = 4;
-/// How long a pairing window is asked for. Long, so the PIN does not change
-/// while someone types it; the screen renews it before it ends.
-pub const WINDOW_SECONDS: u64 = 10 * 60;
-/// How long before a window ends the screen renews it.
-const RENEW_BEFORE_MS: i64 = 30_000;
 /// How long a run that could offer a phone this machine's account waits for
 /// the phone just paired to say whether it is signed in. It says so as it
 /// connects, right after pairing; past this it is asked about anyway, and
@@ -58,9 +54,6 @@ const MEASURE: usize = 84;
 const TALL: usize = 30;
 /// The keys' row and the blank above it.
 const FOOT: usize = 2;
-/// The columns a digit block adds around its digits.
-const INSET: usize = 3;
-
 /// What the app does for the onboarding screen.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SetupEffect {
@@ -80,10 +73,8 @@ pub enum SetupEffect {
     },
     /// Rename this machine.
     Rename(String),
-    /// Open the pairing window (a fresh one, closing any first) and watch it.
-    OpenPairing,
-    /// Close the pairing window and stop watching it.
-    ClosePairing,
+    /// Show the code, put it away, or answer a phone's ask.
+    Pair(PairAct),
     /// Start the browser sign-in.
     SignIn,
     /// Abandon a browser sign-in in progress.
@@ -100,26 +91,22 @@ pub enum SetupEffect {
     Home,
 }
 
-/// The pairing window as this screen holds it.
+/// The pairing step as this screen holds it.
 #[derive(Debug, Default)]
 struct Pairing {
-    window: Option<wire::PairingWindow>,
-    /// When the window was opened, in Unix milliseconds.
-    opened_ms: i64,
-    /// The codes the window's link makes: the whole link, which pairs a
-    /// phone that scans it, and the page alone, which still sends a phone
-    /// to the App Store when the whole code does not fit (it takes 41
-    /// columns by 21 rows, more than a usual 80 by 24 terminal has room
-    /// for beside the steps).
+    /// The codes the link makes: the whole link, which pairs a phone that
+    /// scans it, and the page alone, which still sends a phone to the App
+    /// Store when the whole code does not fit (it takes 41 columns by 21
+    /// rows, more than a usual 80 by 24 terminal has room for beside the
+    /// steps).
     codes: Option<(Code, Option<Code>)>,
-    status: Option<wire::PairingStatus>,
-    /// A fresh window was asked for: the old one closing is not an end.
-    renewing: bool,
-    /// A window was seen open since the step showed. The watch's first
-    /// status can be the last window's outcome, a pairing made long ago,
-    /// which is not this one.
-    seen_open: bool,
-    /// Why no window opened.
+    /// A phone scanned the code and is not paired yet.
+    joining: bool,
+    /// The phone asking to pair, in the code's place.
+    ask: Option<wire::WaitingAsk>,
+    /// The person here said yes to it.
+    said_yes: bool,
+    /// Why no code shows, or why the last ask came to nothing.
     failed: Option<String>,
 }
 
@@ -327,12 +314,12 @@ fn number_of(version: &str) -> &str {
         .unwrap_or_default()
 }
 
-/// A PIN as people read it aloud: two groups of three.
-fn spaced(pin: &str) -> String {
-    if pin.len() == 6 && pin.is_ascii() {
-        format!("{} {}", &pin[..3], &pin[3..])
-    } else {
-        pin.to_owned()
+fn peer_of(ask: &wire::WaitingAsk) -> wire::Peer {
+    let peer = ask.peer.clone().unwrap_or_default();
+    wire::Peer {
+        host_id: peer.host_id,
+        name: peer.name,
+        ..Default::default()
     }
 }
 
@@ -399,7 +386,7 @@ impl Onboarding {
         let mut effects = vec![SetupEffect::Answer(Answer::Shown(step.id() as i32))];
         match step {
             SetupStep::Welcome => self.auto_reports = self.settings.auto_reports,
-            SetupStep::PairPhone => effects.push(SetupEffect::OpenPairing),
+            SetupStep::PairPhone => effects.push(SetupEffect::Pair(PairAct::ShowCode)),
             SetupStep::KeepReachable => {
                 // Both on until the person has answered; after that, what
                 // they chose.
@@ -445,12 +432,10 @@ impl Onboarding {
     fn leave(&mut self) -> Vec<SetupEffect> {
         let mut effects = Vec::new();
         match self.step {
-            // Closed even when the window already ended with a pairing:
-            // the watch on it stops too.
             SetupStep::PairPhone => {
                 self.pairing = Pairing::default();
                 self.phone_wait = None;
-                effects.push(SetupEffect::ClosePairing);
+                effects.push(SetupEffect::Pair(PairAct::Stop));
             }
             SetupStep::SignIn if self.sign_in.waiting => {
                 self.sign_in.waiting = false;
@@ -510,21 +495,10 @@ impl Onboarding {
         effects
     }
 
-    /// Whether a pairing window is open for this screen, which opening
-    /// another replaces.
-    pub fn holds_window(&self) -> bool {
-        self.pairing.window.is_some()
-    }
-
     pub fn paste(&mut self, pasted: &str) {
         if let Some(editor) = self.rename.as_mut().or(self.repositories.adding.as_mut()) {
             editor.insert_str(pasted.trim());
         }
-    }
-
-    /// Closes what the screen holds open, as the client quits.
-    pub fn close(&mut self) -> Vec<SetupEffect> {
-        self.leave()
     }
 
     /// Whether a field with text has the keys, for Ctrl+C to clear.
@@ -574,7 +548,7 @@ impl Onboarding {
 
     /// Folders this machine's entry offers after the repositories step
     /// opened join it, as the daemon finds them.
-    pub fn fleet_changed(&mut self, fleet: &FleetState) -> Vec<SetupEffect> {
+    pub fn fleet_changed(&mut self, fleet: &FleetState, now_ms: i64) -> Vec<SetupEffect> {
         // The phone just paired said whether it is signed in; or, offered
         // the account, it signed in by itself meanwhile.
         let phone = self.phone_signed_in(fleet);
@@ -582,6 +556,9 @@ impl Onboarding {
             || (self.step == SetupStep::SignIn && self.sign_in.offering && phone == Some(true))
         {
             return self.advance(fleet);
+        }
+        if let Some(peer) = self.paired_elsewhere(fleet) {
+            return self.paired_with(peer, fleet, now_ms);
         }
         self.readiness = readiness(fleet, &self.local_host);
         if self.step == SetupStep::Repositories
@@ -592,93 +569,120 @@ impl Onboarding {
         Vec::new()
     }
 
-    /// A window opened for the pairing screen; one that answers after the
-    /// screen was left is closed by the close queued after it, and is not
-    /// this screen's to show or renew.
-    pub fn pairing_opened(&mut self, window: wire::PairingWindow, now_ms: i64) {
-        if self.step != SetupStep::PairPhone {
-            return;
-        }
-        self.pair_since_ms.get_or_insert(now_ms);
-        let codes = Code::encode(&window.qr_link).map(|whole| {
-            let page = page_of(&window.qr_link).and_then(Code::encode);
-            (whole, page)
-        });
-        self.pairing = Pairing {
-            window: Some(window),
-            opened_ms: now_ms,
-            codes,
-            status: None,
-            renewing: false,
-            failed: None,
-            seen_open: self.pairing.seen_open,
-        };
-    }
-
-    pub fn pairing_failed(&mut self, why: String) {
-        self.pairing.failed = Some(why);
-        self.pairing.renewing = false;
-    }
-
-    /// The pairing window's status moved: a phone proving the code, then
-    /// paired, which ends the step.
-    pub fn pairing_status(
+    /// The code this screen shows, and who scanned it.
+    pub fn pair_news(
         &mut self,
-        status: wire::PairingStatus,
+        news: PairNews,
         fleet: &FleetState,
         now_ms: i64,
     ) -> Vec<SetupEffect> {
         if self.step != SetupStep::PairPhone || self.phone_wait.is_some() {
             return Vec::new();
         }
-        let open = status.window() == Window::Open;
-        if open {
-            self.pairing.seen_open = true;
-        } else if !self.pairing.seen_open {
-            return Vec::new();
-        }
-        if !open && let Some(peer) = status.paired.clone() {
-            self.paired = Some(peer);
-            self.done.push(SetupStep::PairPhone);
-            // Signed in here, what follows depends on whether the phone is:
-            // the screen goes on saying it is pairing until the phone says.
-            if !ui_view::step_open(&self.steps, SetupStep::SignIn)
-                && self.phone_signed_in(fleet).is_none()
-            {
-                self.phone_wait = Some(now_ms + PHONE_WAIT_MS);
-                self.pairing.status = Some(wire::PairingStatus {
-                    joining: true,
-                    ..Default::default()
-                });
-                return Vec::new();
+        match news {
+            PairNews::Code(link) => {
+                self.pair_since_ms.get_or_insert(now_ms);
+                self.pairing.codes =
+                    Code::encode(&link).map(|whole| (whole, page_of(&link).and_then(Code::encode)));
+                self.pairing.joining = false;
+                self.pairing.failed = None;
             }
-            return self.advance(fleet);
+            PairNews::Joining(_) => self.pairing.joining = true,
+            PairNews::Paired(peer) => return self.paired_with(peer, fleet, now_ms),
+            PairNews::Ended(end) => {
+                self.pairing.failed = Some(end.words("your phone"));
+            }
+            PairNews::Compare { .. } => {}
         }
-        if self.pairing.renewing && !open {
-            return Vec::new();
-        }
-        self.pairing.status = Some(status);
         Vec::new()
     }
 
-    /// When the window wants renewing, in Unix milliseconds.
-    pub fn renew_at(&self) -> Option<i64> {
-        let window = self.pairing.window.as_ref()?;
-        if self.step != SetupStep::PairPhone || self.joining() || self.pairing.renewing {
-            return None;
+    /// The asks to pair waiting on this machine changed: the first one to
+    /// this profile takes the code's place.
+    pub fn asks_changed(
+        &mut self,
+        asks: Vec<wire::WaitingAsk>,
+        fleet: &FleetState,
+        now_ms: i64,
+    ) -> Vec<SetupEffect> {
+        // Said yes here, the answer says how it ended, and the ask leaves
+        // the list before it does.
+        if self.step != SetupStep::PairPhone || self.pairing.said_yes || self.phone_wait.is_some() {
+            return Vec::new();
         }
-        let ttl = i64::try_from(window.ttl_seconds.saturating_mul(1000)).unwrap_or(i64::MAX);
-        Some(self.pairing.opened_ms + (ttl - RENEW_BEFORE_MS).max(ttl / 2))
+        let next = asks
+            .into_iter()
+            .find(|ask| ask.profile_id == self.steps.profile_id);
+        if next.is_none()
+            && let Some(peer) = self.paired_elsewhere(fleet)
+        {
+            return self.paired_with(peer, fleet, now_ms);
+        }
+        if next.is_some() {
+            self.pairing.failed = None;
+        }
+        self.pairing.ask = next;
+        Vec::new()
+    }
+
+    /// The phone asking, once another client here has said yes to it.
+    fn paired_elsewhere(&self, fleet: &FleetState) -> Option<wire::Peer> {
+        let ask = self.pairing.ask.as_ref()?;
+        let peer = ask.peer.as_ref()?;
+        let trusted = fleet
+            .host(&peer.host_id)
+            .is_some_and(|host| host.trusted().is_some());
+        (trusted && !self.pairing.said_yes).then(|| peer_of(ask))
+    }
+
+    /// A yes said here ended: the two are paired, or why they are not.
+    pub fn answered(
+        &mut self,
+        token: &[u8],
+        ended: Option<ui_view::PairEnd>,
+        fleet: &FleetState,
+        now_ms: i64,
+    ) -> Vec<SetupEffect> {
+        let Some(ask) = self.pairing.ask.take_if(|ask| ask.token == token) else {
+            return Vec::new();
+        };
+        self.pairing.said_yes = false;
+        match ended {
+            None => self.paired_with(peer_of(&ask), fleet, now_ms),
+            Some(end) => {
+                self.pairing.failed = Some(end.words(peer_name(&ask)));
+                Vec::new()
+            }
+        }
+    }
+
+    /// The phone is paired, which ends the step.
+    fn paired_with(
+        &mut self,
+        peer: wire::Peer,
+        fleet: &FleetState,
+        now_ms: i64,
+    ) -> Vec<SetupEffect> {
+        self.paired = Some(peer);
+        self.pairing.ask = None;
+        self.done.push(SetupStep::PairPhone);
+        // Signed in here, what follows depends on whether the phone is:
+        // the screen goes on saying it is pairing until the phone says.
+        if !ui_view::step_open(&self.steps, SetupStep::SignIn)
+            && self.phone_signed_in(fleet).is_none()
+        {
+            self.phone_wait = Some(now_ms + PHONE_WAIT_MS);
+            self.pairing.joining = true;
+            return Vec::new();
+        }
+        self.advance(fleet)
     }
 
     /// When [`tick`](Self::tick) next has something to do, in Unix
     /// milliseconds.
     pub fn due_at(&self) -> Option<i64> {
         let way_round = self.way_round_at().filter(|_| !self.way_round_shown);
-        [self.phone_wait, self.renew_at(), way_round]
-            .into_iter()
-            .flatten()
-            .min()
+        self.phone_wait.into_iter().chain(way_round).min()
     }
 
     /// When the pairing screen offers the way round: once no phone has
@@ -686,47 +690,29 @@ impl Onboarding {
     fn way_round_at(&self) -> Option<i64> {
         // Where the account comes first, the screen says so from the start.
         let nearby = self.order == ui_view::SetupOrder::PhoneFirst && !self.through_account();
-        if self.step != SetupStep::PairPhone || self.joining() || !nearby {
+        if self.step != SetupStep::PairPhone || self.pairing.joining || !nearby {
             return None;
         }
         let after = i64::try_from(ui_view::CANT_FIND_AFTER.as_millis()).unwrap_or(i64::MAX);
         self.pair_since_ms.map(|since| since + after)
     }
 
-    /// Renews the window when it is due, and stops waiting for a phone that
-    /// never said whether it is signed in.
+    /// Offers the way round when it is due, and stops waiting for a phone
+    /// that never said whether it is signed in.
     pub fn tick(&mut self, now_ms: i64, fleet: &FleetState) -> Vec<SetupEffect> {
         if self.way_round_at().is_some_and(|at| now_ms >= at) {
             self.way_round_shown = true;
         }
-        if let Some(until) = self.phone_wait {
-            return if now_ms >= until {
-                self.advance(fleet)
-            } else {
-                Vec::new()
-            };
-        }
-        match self.renew_at() {
-            Some(at) if now_ms >= at => {
-                self.pairing.renewing = true;
-                vec![SetupEffect::OpenPairing]
-            }
+        match self.phone_wait {
+            Some(until) if now_ms >= until => self.advance(fleet),
             _ => Vec::new(),
         }
     }
 
-    fn joining(&self) -> bool {
-        self.pairing
-            .status
-            .as_ref()
-            .is_some_and(|status| status.joining)
-    }
-
-    fn locked_out(&self) -> bool {
-        self.pairing
-            .status
-            .as_ref()
-            .is_some_and(|status| status.window() == Window::LockedOut)
+    /// The ask on screen, until it is answered here.
+    fn asking(&self) -> Option<&wire::WaitingAsk> {
+        let here = self.step == SetupStep::PairPhone && !self.pairing.said_yes;
+        self.pairing.ask.as_ref().filter(|_| here)
     }
 
     pub fn sign_in_code(&mut self, code: wire::SignInCode, opened: bool) {
@@ -971,6 +957,28 @@ impl Onboarding {
         if self.busy {
             return Vec::new();
         }
+        if let Some(ask) = self.asking() {
+            let act = |answer| {
+                SetupEffect::Pair(PairAct::Answer {
+                    profile: ask.profile_id.clone(),
+                    token: ask.token.clone(),
+                    answer,
+                })
+            };
+            match key.code {
+                KeyCode::Char('y') => {
+                    let yes = act(AskAnswer::Pair(wire::PairYes {}));
+                    self.pairing.said_yes = true;
+                    return vec![yes];
+                }
+                KeyCode::Char('n') => {
+                    let no = act(AskAnswer::No(wire::PairNo { ignore: false }));
+                    self.pairing.ask = None;
+                    return vec![no];
+                }
+                _ => {}
+            }
+        }
         let rows = self.rows();
         match key.code {
             KeyCode::Esc if self.step == SetupStep::SignIn && self.sign_in.waiting => {
@@ -1000,10 +1008,6 @@ impl Onboarding {
                     effects.extend(self.enter(SetupStep::SignIn, fleet));
                     return effects;
                 }
-            }
-            KeyCode::Char('n') if self.step == SetupStep::PairPhone && self.locked_out() => {
-                self.pairing.renewing = true;
-                return vec![SetupEffect::OpenPairing];
             }
             KeyCode::Char('n') if self.step == SetupStep::SignIn => {
                 if let Some(offer) = self.sign_in.offers.first() {
@@ -1160,7 +1164,11 @@ impl Onboarding {
             SetupStep::Welcome => {
                 vec![enter("continue"), toggle, letter("r", "rename", 'r'), later]
             }
-            SetupStep::PairPhone if self.locked_out() => vec![letter("n", "new code", 'n'), later],
+            SetupStep::PairPhone if self.asking().is_some() => vec![
+                letter("y", "they match", 'y'),
+                letter("n", "not now", 'n'),
+                later,
+            ],
             SetupStep::PairPhone if self.offers_account() => {
                 vec![letter("a", "pair through my account", 'a'), later]
             }
@@ -1518,16 +1526,29 @@ impl Onboarding {
         push(line, if on { "[x] " } else { "[ ] " }, ink, width);
     }
 
-    /// The digits the phone takes, once a window is open to take them.
-    fn pin(&self) -> String {
-        let window = self.pairing.window.as_ref();
-        window
-            .filter(|_| !self.locked_out())
-            .and_then(|window| window.pin.as_deref())
-            .map_or_else(|| "…".to_owned(), spaced)
+    /// A phone asks: its number, in the place of the code.
+    fn ask_body(&self, ask: &wire::WaitingAsk, screen: &mut Screen) {
+        let name = peer_name(ask);
+        let theme = screen.theme;
+        screen.title(
+            &format!("{name} wants to pair"),
+            "Does your phone show the same number? Confirm on both.",
+        );
+        screen.space();
+        screen.digits(0, &ui_view::pairing_digits(ask.number));
+        screen.space();
+        if self.pairing.said_yes || ask.answered {
+            screen.waiting(0, &format!("Waiting for {name}…"));
+        } else {
+            let grants = format!("Paired, it can run agents on {} as you.", self.this());
+            screen.words(&grants, theme.muted());
+        }
     }
 
     fn pair_body(&self, screen: &mut Screen) {
+        if let Some(ask) = &self.pairing.ask {
+            return self.ask_body(ask, screen);
+        }
         if self.through_account() {
             return self.account_pair_body(screen);
         }
@@ -1541,10 +1562,9 @@ impl Onboarding {
         );
         screen.space();
 
-        // Beside the whole code, scanning pairs and the digits are the other
-        // way; beside the page's code, scanning only gets the app and the
-        // digits pair.
-        let pin = self.pin();
+        // Beside the whole code, scanning pairs; beside the page's code,
+        // scanning only gets the app, which then asks.
+        let name = &self.settings.host_name;
         let whole = |side: &mut Screen| {
             side.words("Scan the QR code", theme.emphasis());
             side.words(
@@ -1552,17 +1572,19 @@ impl Onboarding {
                 theme.muted(),
             );
             side.gap(2);
-            side.words("Or type this in the app", theme.emphasis());
-            side.gap(1);
-            side.digits(0, &pin);
+            side.words("Or ask from the app", theme.emphasis());
+            side.words(&format!("Press Pair next to {name}."), theme.muted());
             side.gap(1);
             self.pair_status(side, 0);
             self.pair_help(side);
         };
-        let typed = |side: &mut Screen| {
+        let asks = |side: &mut Screen| {
             side.gap(1);
-            side.words("Type this in the app", theme.emphasis());
-            side.chip(&pin);
+            side.words("Pair from the app", theme.emphasis());
+            side.words(
+                &format!("Open it and press Pair next to {name}."),
+                theme.muted(),
+            );
             side.gap(1);
             self.pair_status(side, 0);
             self.pair_help(side);
@@ -1578,7 +1600,7 @@ impl Onboarding {
                         "Scan the QR code, or search the App Store or Google Play.",
                         theme.muted(),
                     );
-                    typed(side);
+                    asks(side);
                 })
             {
                 return;
@@ -1590,7 +1612,7 @@ impl Onboarding {
             "Search for amux in the App Store or Google Play.",
             theme.muted(),
         );
-        typed(screen);
+        asks(screen);
         if let Some((_, Some(page))) = &self.pairing.codes {
             screen.gap(1);
             screen.room_for(page, "to show a QR code");
@@ -1642,11 +1664,10 @@ impl Onboarding {
     }
 
     /// Pairing a phone signed in to the same account: it lists this machine,
-    /// and takes the digits.
+    /// and asks it.
     fn account_pair_body(&self, screen: &mut Screen) {
         let theme = screen.theme;
         let name = &self.settings.host_name;
-        let pin = self.pin();
         let sub = match (self.account.as_str(), self.free) {
             ("", false) => "You're signed in to amux.".to_owned(),
             (account, false) => format!("You're signed in as {account}."),
@@ -1662,8 +1683,8 @@ impl Onboarding {
 
         let steps = [
             "Open amux on your phone, signed in to the same account".to_owned(),
-            format!("Under Devices, tap {name}"),
-            "Enter these six digits".to_owned(),
+            format!("Under Devices, press Pair on {name}"),
+            "Compare the number both show".to_owned(),
         ];
         let numbered = |screen: &mut Screen, left: usize| {
             for (at, step) in steps.iter().enumerate() {
@@ -1696,21 +1717,19 @@ impl Onboarding {
                 );
                 side.gap(2);
                 if self.free {
-                    side.words("Or type this in the app", theme.emphasis());
+                    side.words("Or ask from the app", theme.emphasis());
                     side.words(
-                        &format!(
-                            "{}, tap {name} under Devices. From anywhere else, get Pro at \
+                    &format!(
+                        "{}, press Pair on {name} under Devices. From anywhere else, get Pro at \
                              amux.sh/offer first.",
-                            self.network()
-                        ),
-                        theme.muted(),
-                    );
+                        self.network()
+                    ),
+                    theme.muted(),
+                );
                 } else {
                     side.words("Or pair from anywhere", theme.emphasis());
                     numbered(side, 0);
                 }
-                side.gap(1);
-                side.digits(0, &pin);
                 side.gap(1);
                 self.pair_status(side, 0);
             })
@@ -1724,7 +1743,7 @@ impl Onboarding {
                 &[
                     [
                         self.network(),
-                        format!("Tap {name} under Devices, enter the digits below"),
+                        format!("Press Pair on {name} under Devices"),
                     ],
                     [
                         "Anywhere else".to_owned(),
@@ -1737,8 +1756,6 @@ impl Onboarding {
             numbered(screen, 2);
             5
         };
-        screen.gap(1);
-        screen.digits(left, &pin);
         screen.gap(1);
         self.pair_status(screen, left);
         screen.gap(1);
@@ -1756,24 +1773,17 @@ impl Onboarding {
         }
     }
 
-    /// What the pairing window is doing, in words.
+    /// What pairing is waiting on, in words.
     fn pair_status(&self, screen: &mut Screen, indent: usize) {
-        let theme = screen.theme;
         if let Some(why) = &self.pairing.failed {
-            let why = format!("Pairing could not open: {why}");
-            screen.words_at(indent, &why, theme.warning());
-        } else if self.locked_out() {
-            screen.words_at(
-                indent,
-                "Closed after too many wrong codes.",
-                theme.warning(),
-            );
-        } else if self.joining() {
+            let warning = screen.theme.warning();
+            screen.words_at(indent, why, warning);
+        } else if self.pairing.joining {
             screen.waiting(indent, "Your phone is pairing…");
-        } else if self.pairing.window.is_some() {
+        } else if self.pairing.codes.is_some() {
             screen.waiting(indent, "Waiting for your phone…");
         } else {
-            screen.waiting(indent, "Opening pairing…");
+            screen.waiting(indent, "Making a code…");
         }
     }
 
@@ -2302,22 +2312,11 @@ impl Screen {
 
     /// Digits or a code to type elsewhere, in a block of their own.
     fn digits(&mut self, indent: usize, digits: &str) {
-        let block = self.theme.chip_raised().patch(self.theme.emphasis());
-        let blank = " ".repeat(text::str_width(digits) + 2 * INSET);
-        let inset = " ".repeat(INSET);
-        for row in [blank.clone(), format!("{inset}{digits}{inset}"), blank] {
+        for row in crate::pair::digits(digits, self.theme) {
             let mut line = self.start(indent);
-            push(&mut line, row, block, self.width);
+            line.spans.extend(row.spans);
             self.lines.push(line);
         }
-    }
-
-    /// The same on one row, where there is no room for a block.
-    fn chip(&mut self, digits: &str) {
-        let block = self.theme.chip_raised().patch(self.theme.emphasis());
-        let mut line = self.start(0);
-        push(&mut line, format!(" {digits} "), block, self.width);
-        self.lines.push(line);
     }
 
     /// A small table: a faint head, a hairline, the first column in the

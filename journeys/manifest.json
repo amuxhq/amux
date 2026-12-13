@@ -216,7 +216,7 @@
       "stage": 16,
       "clients": ["phone"],
       "topology": "journeys/topologies/phone-offer.json",
-      "claim": "A phone nobody has signed in on pairs on the keypad with a machine signed in to an account. The machine offers the phone its account: the phone asks to sign in as the account's address, naming the machine that offers it, and one tap on Sign In signs it in to that account with nothing else to press, so Settings shows it signed in. The phone still lists the machine under its own name."
+      "claim": "A phone nobody has signed in on pairs by comparing a number with a machine signed in to an account. The machine offers the phone its account: the phone asks to sign in as the account's address, naming the machine that offers it, and one tap on Sign In signs it in to that account with nothing else to press, so Settings shows it signed in. The phone still lists the machine under its own name."
     },
     {
       "id": "purchase-restore",
@@ -237,7 +237,7 @@
       "stage": 16,
       "clients": ["phone"],
       "topology": "journeys/topologies/phone-accessible.json",
-      "claim": "The app, saying it draws at an accessibility text size, pairs with a machine on the keypad, opens a Claude agent and sends it a prompt; the permission card it raises is read and answered with Allow once at that size, the machine holds the prompt once and finishes the turn, and the provider receives exactly one allow. At that size every control on Hosts and Settings lies whole across the screen, and the Appearance choices are clear of one another."
+      "claim": "The app, saying it draws at an accessibility text size, pairs with a machine by comparing a number, opens a Claude agent and sends it a prompt; the permission card it raises is read and answered with Allow once at that size, the machine holds the prompt once and finishes the turn, and the provider receives exactly one allow. At that size every control on Hosts and Settings lies whole across the screen, and the Appearance choices are clear of one another."
     },
     {
       "id": "local-network",

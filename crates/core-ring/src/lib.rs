@@ -29,8 +29,8 @@ pub use limit::{Admitted, DumpKind, DumpLimit, with_suppressed};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 pub use shared::{
-    CarrierKind, ChannelError, ChannelId, HostId, LinkId, PairedPeer, PeerAddress, PublicKey,
-    Route, Source, TRUST_REVOKED, WindowStatus,
+    CarrierKind, ChannelError, ChannelId, HostId, LinkId, PairingStatus, PeerAddress, PublicKey,
+    Route, Source, TRUST_REVOKED, WaitingAsk,
 };
 pub use step::{Check, DumpReason, StepBudget, StepStart, Violation, finish_step};
 pub use window::{WINDOW_INPUTS, Window};

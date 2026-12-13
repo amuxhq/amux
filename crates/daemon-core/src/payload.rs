@@ -200,20 +200,25 @@ pub enum ClientRequest {
     },
     /// The person looked at the device list; answered with nothing.
     DevicesSeen,
-    /// Opens the pairing window for `ttl_ms`.
-    StartPairing {
-        method: crate::pairing::WindowMethod,
-        ttl_ms: u64,
+    /// Asks a host to pair, named by its id or found at an address: a
+    /// stream of [`PairNews`](crate::pairing::PairNews) that closing
+    /// withdraws the ask.
+    AskToPair {
+        host: Option<HostId>,
+        addrs: Vec<std::net::SocketAddr>,
     },
-    /// Closes the pairing window.
-    CancelPairing,
-    /// Finishes the pending pairing a person confirmed.
-    ConfirmPair {
-        token: Vec<u8>,
+    /// Shows a code or link with this secret for as long as the call is
+    /// held: a stream of [`PairNews`](crate::pairing::PairNews). It works
+    /// once unless `reusable`.
+    Invite {
+        secret: crate::codec::Secret,
+        reusable: bool,
     },
-    /// Abandons the pending pairing a person turned down.
-    AbandonPair {
+    /// Answers the ask `token` names, on either side of it: a yes is
+    /// answered with the peer once the two are paired, a no with nothing.
+    AnswerAsk {
         token: Vec<u8>,
+        press: crate::pairing::Press,
     },
     /// Trusts a peer whose identity an SSH exchange carried; `reachability`
     /// is how this host reaches it, when this host dialled.
@@ -398,17 +403,8 @@ pub enum Response {
     Draft(wire::Draft),
     /// What a trust change did, once it is on the drive.
     Trust(crate::trust::TrustChanged),
-    /// The pairing window is open, with this secret.
-    PairingWindow(crate::pairing::WindowSecret),
-    /// The pairing window is closed; whether one was open.
-    PairingCancelled {
-        was_active: bool,
-    },
-    /// The pairing is committed: `host` is trusted, and the core dials it
-    /// on the paths the pairing left it.
-    Paired {
-        host: HostId,
-    },
+    /// What an ask to pair or an invitation did next.
+    Pairing(crate::pairing::PairNews),
     /// What a write to a review left.
     Review(Box<crate::reviews::Written>),
 }
@@ -444,8 +440,6 @@ pub enum CallError {
     Message(MessageRefusal),
     /// A trust change was refused or could not be saved.
     Trust(crate::trust::TrustError),
-    /// The pairing window could not open.
-    Window(crate::pairing::WindowRefusal),
     /// A pairing did not finish.
     Pairing(crate::pairing::PairFailure),
     /// A write to a review was refused.

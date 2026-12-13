@@ -186,8 +186,8 @@ pub(crate) struct Driver {
     slot: std::sync::OnceLock<Arc<stepped::Slot>>,
     /// The trust store as the core last published it.
     trust: link_layer::trust::SharedTrustStore,
-    /// The pairing window as the core last said.
-    window: Arc<link_layer::pairing::PairWindow>,
+    /// The asks and invitations as the core last said.
+    asks: Arc<watch::Sender<daemon_core::pairing::PairingStatus>>,
     /// The pairing streams the driver carries for the core.
     pairings: Arc<pairing::Carriers>,
     /// Ends once the core is gone, its store and ring closed.
@@ -221,7 +221,7 @@ impl Driver {
         let calls = Arc::new(CallTable::default());
         let reports = Arc::new(Mutex::new(VecDeque::new()));
         let outgoing = Outgoing::default();
-        let window = Arc::new(link_layer::pairing::PairWindow::default());
+        let asks = Arc::new(watch::Sender::new(Default::default()));
         let pairings = Arc::new(pairing::Carriers::default());
         let daemon = Daemon::new(store, options);
         let trust = Arc::new(std::sync::RwLock::new(daemon.trust().clone()));
@@ -280,7 +280,7 @@ impl Driver {
             settings: None,
             holding: std::collections::BTreeSet::new(),
             trust: trust.clone(),
-            window: window.clone(),
+            asks: asks.clone(),
             pairings: pairings.clone(),
             _closed: closed,
         };
@@ -293,7 +293,7 @@ impl Driver {
             stepper,
             slot: std::sync::OnceLock::new(),
             trust,
-            window,
+            asks,
             pairings,
             closed: closed_seen,
         };
@@ -607,7 +607,7 @@ pub(crate) struct CoreThread {
     /// runtime's `busy` once each turn is done.
     holding: std::collections::BTreeSet<JobId>,
     trust: link_layer::trust::SharedTrustStore,
-    window: Arc<link_layer::pairing::PairWindow>,
+    asks: Arc<watch::Sender<daemon_core::pairing::PairingStatus>>,
     pairings: Arc<pairing::Carriers>,
     /// Dropped after every other field, so whoever waits on it finds the
     /// store and the ring closed.
@@ -625,7 +625,7 @@ fn limited_dump_reason(
 }
 
 /// Fresh randomness for the core to draw from.
-fn entropy() -> [u8; 32] {
+pub(crate) fn entropy() -> [u8; 32] {
     use aws_lc_rs::rand::SecureRandom as _;
     let mut seed = [0_u8; 32];
     aws_lc_rs::rand::SystemRandom::new()
@@ -634,17 +634,10 @@ fn entropy() -> [u8; 32] {
     seed
 }
 
-/// Whether `input` opens a pairing window or a pairing conversation: the
-/// steps that draw a pairing's first secret. Every later draw is the same
-/// pairing's.
+/// Whether `input` opens a pairing conversation: the step that draws its
+/// first random value. Every later draw is the same conversation's.
 fn opens_pairing(input: &Input) -> bool {
-    matches!(
-        input,
-        Input::ClientCall {
-            request: ClientRequest::StartPairing { .. },
-            ..
-        } | Input::PairingOpened { .. }
-    )
+    matches!(input, Input::PairingOpened { .. })
 }
 
 impl CoreThread {
@@ -996,7 +989,7 @@ impl CoreThread {
         {
             self.outgoing.lock().unwrap().remove(call);
         }
-        // A pairing draws its secrets after fresh randomness, so the seed a
+        // A pairing draws its values after fresh randomness, so the seed a
         // checkpoint or the ring holds reveals no pairing opened after it.
         if opens_pairing(&input) {
             self.step(runtime, Input::Entropy(entropy()), out);
@@ -1486,11 +1479,6 @@ impl CoreThread {
                 ));
             }
             Output::Pair { session, message } => self.pairings.send(session, message),
-            Output::PairPending {
-                session,
-                token,
-                peer,
-            } => self.pairings.pending(session, token, peer),
             Output::PairEnded { session, failure } => self.pairings.end(session, failure),
             // The peer's path machine probes what it lists.
             Output::PeerAddresses { host, addrs } => {
@@ -1592,8 +1580,8 @@ impl CoreThread {
                     Self::trust_changed(runtime, uuid::Uuid::from_bytes(host.0), changed);
                 }
             }
-            ShellWork::PairWindow(status) => {
-                self.window.publish(status);
+            ShellWork::PairingStatus(status) => {
+                self.asks.send_replace(status);
             }
             ShellWork::Pairing(event) => pairing::record(&event, runtime.analytics()),
         }

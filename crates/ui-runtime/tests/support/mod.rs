@@ -427,7 +427,8 @@ impl Reviews1 for FakeRuntime {
 
 #[tonic::async_trait]
 impl ProfileAdminService for FakeRuntime {
-    type SubscribePairingStream = Streamed<wire::SubscribePairingResponse>;
+    type AskToPairStream = Streamed<wire::AskToPairResponse>;
+    type InviteStream = Streamed<wire::InviteResponse>;
     type SubscribeSignInOffersStream = Streamed<wire::SubscribeSignInOffersResponse>;
 
     async fn dump(&self, request: Request<DumpRequest>) -> Result<Response<DumpResponse>, Status> {
@@ -444,46 +445,18 @@ impl ProfileAdminService for FakeRuntime {
         unimplemented!("sign_out")
     }
 
-    async fn start_pairing(
+    async fn ask_to_pair(
         &self,
-        _: Request<wire::StartPairingRequest>,
-    ) -> Result<Response<wire::StartPairingResponse>, Status> {
-        unimplemented!("start_pairing")
+        _: Request<wire::AskToPairRequest>,
+    ) -> Result<Response<Self::AskToPairStream>, Status> {
+        unimplemented!("ask_to_pair")
     }
 
-    async fn subscribe_pairing(
+    async fn invite(
         &self,
-        _: Request<wire::SubscribePairingRequest>,
-    ) -> Result<Response<Self::SubscribePairingStream>, Status> {
-        unimplemented!("subscribe_pairing")
-    }
-
-    async fn cancel_pairing(
-        &self,
-        _: Request<wire::CancelPairingRequest>,
-    ) -> Result<Response<wire::CancelPairingResponse>, Status> {
-        unimplemented!("cancel_pairing")
-    }
-
-    async fn begin_pair(
-        &self,
-        _: Request<wire::BeginPairRequest>,
-    ) -> Result<Response<wire::BeginPairResponse>, Status> {
-        unimplemented!("begin_pair")
-    }
-
-    async fn confirm_pair(
-        &self,
-        _: Request<wire::ConfirmPairRequest>,
-    ) -> Result<Response<wire::ConfirmPairResponse>, Status> {
-        unimplemented!("confirm_pair")
-    }
-
-    async fn abandon_pair(
-        &self,
-        _: Request<wire::AbandonPairRequest>,
-    ) -> Result<Response<wire::AbandonPairResponse>, Status> {
-        unimplemented!("abandon_pair")
+        _: Request<wire::InviteRequest>,
+    ) -> Result<Response<Self::InviteStream>, Status> {
+        unimplemented!("invite")
     }
 
     async fn get_device_identity(

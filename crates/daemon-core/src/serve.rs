@@ -282,28 +282,26 @@ impl Daemon {
                 self.set_ignored(call, host, ignored, out)
             }
             ClientRequest::DevicesSeen => self.devices_seen(call, out),
-            ClientRequest::StartPairing { method, ttl_ms } => {
-                self.start_pairing(call, method, ttl_ms, out);
+            ClientRequest::AskToPair { host, addrs } => {
+                self.ask_to_pair(call, host, &addrs, out);
                 Ok(())
             }
-            ClientRequest::CancelPairing => {
-                self.cancel_pairing(call, out);
+            ClientRequest::Invite { secret, reusable } => {
+                self.invite(call, secret, reusable);
+                self.publish_pairing(out);
                 Ok(())
             }
-            ClientRequest::ConfirmPair { token } => {
-                self.confirm_pair(call, token, out);
-                Ok(())
-            }
-            ClientRequest::AbandonPair { token } => {
-                self.abandon_pair(call, token, out);
-                Ok(())
+            ClientRequest::AnswerAsk { token, press } => {
+                let answered = self.answer_ask(call, &token, press, out);
+                self.publish_pairing(out);
+                answered
             }
             ClientRequest::PairOverSsh {
                 local,
                 peer,
                 reachability,
             } => {
-                self.pair_over_ssh(call, local, peer, reachability, out);
+                self.pair_over_ssh(call, &local, peer, reachability, out);
                 Ok(())
             }
             ClientRequest::SendMessage { envelope } => self.send_message(call, *envelope, out),

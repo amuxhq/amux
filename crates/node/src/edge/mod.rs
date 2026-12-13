@@ -7,12 +7,13 @@
 //! application streams, each opened with a preface naming the host it is
 //! for. Inside each stream the two hosts run a TLS handshake pinned to the
 //! keys they exchanged when they paired; a trusted caller reaches the
-//! profile's agent and session services with its host id as the caller, and a caller that
-//! presents no trusted key reaches only PairingService, and only while the
-//! profile is in pairing mode.
+//! profile's agent and session services with its host id as the caller, and
+//! a caller that presents no trusted key reaches only PairingService, and
+//! only from where asks to pair are taken from.
 
 pub(crate) mod account;
 mod admin;
+mod asking;
 mod binding;
 mod cloud;
 pub(crate) mod first_flight;
@@ -301,11 +302,12 @@ pub struct Edge {
     channels: Arc<ChannelPool>,
     connections: Arc<ConnectionManager>,
     incoming_streams_tx: mpsc::Sender<link_layer::link::InboundStream>,
-    pair_mode: Arc<link_layer::pairing::PairWindow>,
+    /// The ask waiting here and whether a code is on show.
+    pairing_status: watch::Receiver<daemon_core::pairing::PairingStatus>,
     reachability: ReachabilityLinkConnector,
     discovery: Arc<dyn Discovery>,
     /// What this host advertises on the local network, when it does: said
-    /// again when its name changes or its pairing window opens or closes.
+    /// again when its name changes.
     advert: Arc<Mutex<Option<Advertisement>>>,
     /// The one-tap sign-in offers this profile made and was made.
     sign_in_offers: sign_in_offers::SignInOffers,
@@ -361,7 +363,8 @@ impl Edge {
         identity.liveness = options.liveness;
         // The core holds the trust store; the edge reads it as the core
         // publishes it.
-        let (trust, pair_mode) = (live.driver().trust(), live.driver().pair_window());
+        let trust = live.driver().trust();
+        let pairing_status = live.driver().pairing_status();
         let account = Account::open(dir).map_err(EdgeError::Account)?;
         let own = runtime.clone();
         account.on_change(Box::new(move || {
@@ -402,7 +405,7 @@ impl Edge {
         let refusing_links = Arc::new(AtomicBool::new(false));
         let dispatcher = TunnelDispatcher::new(
             trust.clone(),
-            pair_mode.clone(),
+            pairing_status.clone(),
             trusted_tx,
             pairing_tx,
             DEVICE_TLS_HANDSHAKE_TIMEOUT,
@@ -558,7 +561,7 @@ impl Edge {
             channels,
             connections,
             incoming_streams_tx,
-            pair_mode,
+            pairing_status,
             reachability,
             discovery,
             advert: Arc::new(Mutex::new(advert)),

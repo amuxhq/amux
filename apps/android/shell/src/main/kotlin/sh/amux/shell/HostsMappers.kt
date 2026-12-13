@@ -65,49 +65,26 @@ object HostsMappers {
         modal: PairingModal,
         signedIn: Boolean,
         signingIn: Boolean,
-        nowMs: Long,
-        found: List<HostView> = emptyList(),
+        known: HostView? = null,
     ): PairingSheetState {
-        val viaLink = modal is PairingModal.Link
-        val alreadyConfirmedOrConfirming = pairing.phase is PairingStore.Phase.Confirming ||
-            pairing.phase is PairingStore.Phase.Trusted
-        val phase: PairingPhaseUi = when {
-            modal is PairingModal.Link &&
-                !alreadyConfirmedOrConfirming &&
-                invitationNeedsAccount(modal.invitation, found) &&
-                !signedIn -> {
-                PairingPhaseUi.NeedsAccount(signingIn = signingIn)
-            }
-            else -> when (val raw = pairing.phase) {
-                PairingStore.Phase.Entering -> {
-                    if (viaLink) PairingPhaseUi.Checking(viaLink = true) else PairingPhaseUi.Entering
+        val invitation = (modal as? PairingModal.Link)?.invitation
+        val phase: PairingPhaseUi = when (val at = pairing.phase) {
+            null, PairingStore.Phase.Connecting ->
+                if (invitation != null && !signedIn && invitationNeedsAccount(invitation, listOfNotNull(known))) {
+                    PairingPhaseUi.NeedsAccount(signingIn = signingIn)
+                } else {
+                    PairingPhaseUi.Connecting
                 }
-                PairingStore.Phase.Checking -> PairingPhaseUi.Checking(viaLink = viaLink)
-                is PairingStore.Phase.Confirming -> PairingPhaseUi.Confirming(
-                    pending = raw.pending,
-                    platformName = pairing.machine?.platform?.label,
-                )
-                is PairingStore.Phase.Trusted -> PairingPhaseUi.Trusted(raw.name)
-                PairingStore.Phase.Refused -> PairingPhaseUi.Refused(
-                    message = pairing.told,
-                    viaLink = viaLink,
-                )
-                PairingStore.Phase.NeedsSubscription -> PairingPhaseUi.NeedsSubscription
-                PairingStore.Phase.Unreachable -> PairingPhaseUi.Unreachable(
-                    device = (modal as? PairingModal.Link)?.invitation?.name?.takeIf { it.isNotBlank() }
-                        ?: pairing.machine?.name,
-                    throughAccount = pairing.throughAccount,
-                    signedIn = signedIn,
-                    signingIn = signingIn,
-                )
-            }
+            is PairingStore.Phase.Comparing -> PairingPhaseUi.Comparing(at.digits)
+            is PairingStore.Phase.Waiting -> PairingPhaseUi.Waiting(at.digits)
+            PairingStore.Phase.Paired -> PairingPhaseUi.Paired
+            is PairingStore.Phase.Ended -> PairingPhaseUi.Ended(at.end)
         }
         return PairingSheetState(
-            digits = pairing.digits,
             phase = phase,
-            machine = pairing.machine,
-            offerWindow = PairingStore.OFFER_WINDOW,
-            nowMs = nowMs,
+            name = pairing.name ?: known?.name ?: invitation?.name?.takeIf { it.isNotBlank() },
+            machine = known,
+            scanned = invitation != null,
         )
     }
 

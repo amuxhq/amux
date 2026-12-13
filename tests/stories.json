@@ -33,15 +33,15 @@
     },
     {
       "name": "onboarding.pair",
-      "shows": "Pairing the phone: the QR code that pairs the phone scanning it beside the PIN to enter instead, with an agent at work on this machine reaching for the phone. On a usual 80 by 24 terminal the code is the page that gets amux on the phone.",
+      "shows": "Pairing the phone: the QR code that pairs the phone scanning it, with an agent at work on this machine reaching for the phone. On a usual 80 by 24 terminal the code is the page that gets amux on the phone.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.pair-cant-find",
       "shows": "Half a minute with no phone: the way round, pairing through the account instead.",
-      "clients": ["terminal", "mac"],
-      "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
+      "clients": ["terminal"],
+      "why": "The Mac offers the way round from the start, folded under its help."
     },
     {
       "name": "onboarding.pair-help",
@@ -51,13 +51,13 @@
     },
     {
       "name": "onboarding.pair-through-account",
-      "shows": "Pairing through the account: the PIN the phone enters once both are signed in to the same account.",
+      "shows": "Pairing through the account: the phone signs in to the same account and asks from its Devices.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.pair-account-first-tailscale",
-      "shows": "Signed in first with Tailscale reaching the phone: the PIN beside a QR code that dials this machine directly.",
+      "shows": "Signed in first with Tailscale reaching the phone: a QR code that dials this machine directly.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
@@ -75,9 +75,27 @@
     },
     {
       "name": "onboarding.pairing",
-      "shows": "The phone proved the PIN and is confirming the pairing.",
+      "shows": "The phone scanned the code, and its person is confirming.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
+    },
+    {
+      "name": "onboarding.pair-asked",
+      "shows": "The phone asked from its app instead of scanning: the number both show, to answer here.",
+      "clients": ["terminal", "mac"],
+      "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
+    },
+    {
+      "name": "onboarding.pair-answered",
+      "shows": "This person said the numbers match, and the phone has not been answered yet.",
+      "clients": ["mac"],
+      "why": "The terminal says it in a line under the number, which its tests read."
+    },
+    {
+      "name": "onboarding.paired-phone",
+      "shows": "The phone paired, with Continue.",
+      "clients": ["mac"],
+      "why": "The terminal says it above the next step's choices, onboarding.paired."
     },
     {
       "name": "onboarding.paired",
@@ -387,46 +405,110 @@
       "why": "The terminal gives each machine one line in its hosts window, with no page of its own."
     },
     {
-      "name": "pair.code-empty",
-      "shows": "Pairing with a machine found on this network: an empty keypad and where to get the code.",
-      "clients": ["phone"],
-      "why": "The terminal shows the code a phone enters, onboarding.pair; it has no keypad of its own."
+      "name": "pair.connecting",
+      "shows": "Pair was pressed, and the number is on its way.",
+      "clients": ["phone", "mac"],
+      "why": "The terminal says it in a line of the window pair.compare shows."
     },
     {
-      "name": "pair.code-checking",
-      "shows": "All six digits typed and the code being checked.",
-      "clients": ["phone"],
-      "why": "The terminal shows the code a phone enters, onboarding.pair; it has no keypad of its own."
+      "name": "pair.compare",
+      "shows": "The number both devices show, to say whether they match.",
+      "clients": ["phone", "terminal", "mac"]
     },
     {
-      "name": "pair.code-refused",
-      "shows": "A code that did not work, with the keypad ready for another.",
-      "clients": ["phone"],
-      "why": "The terminal shows the code a phone enters, onboarding.pair; it has no keypad of its own."
+      "name": "pair.waiting",
+      "shows": "This person said they match, and the other device has not been answered yet.",
+      "clients": ["phone", "mac"],
+      "why": "The terminal says it in a line of the window pair.compare shows."
     },
     {
-      "name": "pair.code-subscribe",
-      "shows": "A code that reached a machine only the relay can carry, on the free plan.",
+      "name": "pair.paired",
+      "shows": "The pairing done.",
       "clients": ["phone"],
-      "why": "The terminal shows the code a phone enters, onboarding.pair; it has no keypad of its own."
+      "why": "The terminal pairs in a window over home, in its own example there."
+    },
+    {
+      "name": "pair.nobody",
+      "shows": "The number came and went with nobody at the other device.",
+      "clients": ["phone", "terminal", "mac"]
+    },
+    {
+      "name": "pair.unreachable",
+      "shows": "A device that does not answer, with its code as the way round.",
+      "clients": ["phone"],
+      "why": "The computers say it where pair.nobody says its words."
+    },
+    {
+      "name": "pair.already-paired",
+      "shows": "A device that still holds this phone under another key.",
+      "clients": ["phone"],
+      "why": "The computers say it where pair.nobody says its words."
+    },
+    {
+      "name": "pair.needs-pro",
+      "shows": "A machine only the relay can carry, on the free plan.",
+      "clients": ["phone"],
+      "why": "The computers say it where pair.nobody says its words."
+    },
+    {
+      "name": "pair.scanned",
+      "shows": "A scanned code, which proved the device: Pair, with no number to compare.",
+      "clients": ["phone"],
+      "why": "Only a phone scans a code."
+    },
+    {
+      "name": "pair.scanned-unreachable",
+      "shows": "A scanned code whose device does not answer: why, and pairing through the account.",
+      "clients": ["phone"],
+      "why": "Only a phone scans a code."
+    },
+    {
+      "name": "pair.scanned-used",
+      "shows": "A scanned code that was used already or is no longer shown.",
+      "clients": ["phone"],
+      "why": "Only a phone scans a code."
     },
     {
       "name": "pair.needs-account",
-      "shows": "An invitation naming a machine only the relay can reach, on a phone with no account.",
+      "shows": "A code for a machine only the relay can reach, on a phone with no account.",
       "clients": ["phone"],
-      "why": "The terminal shows the code a phone enters, onboarding.pair; it has no keypad of its own."
+      "why": "Only a phone scans a code."
     },
     {
-      "name": "pair.confirm",
-      "shows": "The machine's own name and key, waiting for Pair or Not Now.",
-      "clients": ["phone"],
-      "why": "The terminal shows the code a phone enters, onboarding.pair; it has no keypad of its own."
+      "name": "pair.asked",
+      "shows": "Another device asking to pair, where a person sees it first: its name and the number.",
+      "clients": ["terminal", "mac"],
+      "why": "Asked only of computers: a phone is never asked to pair."
     },
     {
-      "name": "pair.trusted",
-      "shows": "The pairing done.",
-      "clients": ["phone"],
-      "why": "The terminal shows the code a phone enters, onboarding.pair; it has no keypad of its own."
+      "name": "pair.asked-open",
+      "shows": "The ask opened: the number, what a yes allows, and Not Now and Ignore beside it.",
+      "clients": ["terminal", "mac"],
+      "why": "Asked only of computers: a phone is never asked to pair."
+    },
+    {
+      "name": "pair.asked-other-profile",
+      "shows": "An ask to a profile other than the one on screen, already answered and waiting for the other device.",
+      "clients": ["mac"],
+      "why": "The terminal opens one profile, and home's line reads the same."
+    },
+    {
+      "name": "pair.add",
+      "shows": "Adding a device: the QR code a phone scans, and how another computer is paired.",
+      "clients": ["terminal", "mac"],
+      "why": "A phone adds a computer from the computer's own screen."
+    },
+    {
+      "name": "pair.add-closed",
+      "shows": "Adding a device before its code is shown.",
+      "clients": ["mac"],
+      "why": "The terminal shows the code at once."
+    },
+    {
+      "name": "pair.add-no-code",
+      "shows": "Adding a device when no code could be made.",
+      "clients": ["mac"],
+      "why": "The terminal says it in the code's place, in a line."
     },
     {
       "name": "new-agent.claude",

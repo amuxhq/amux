@@ -261,7 +261,7 @@ class AgentsHomeTest {
 
         composeRule.onNodeWithTag(TestTags.HOME_EMPTY_FIRST_RUN).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.HOME_NEW_AGENT).assertDoesNotExist()
-        composeRule.onNodeWithTag(TestTags.hostsPair(laptop.hostId)).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(TestTags.homePair(laptop.hostId)).assertIsDisplayed().performClick()
         assertEquals(HomeAction.Pair(laptop.hostId), actions.last())
     }
 

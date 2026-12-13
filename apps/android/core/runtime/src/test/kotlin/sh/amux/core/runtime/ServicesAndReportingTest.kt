@@ -9,6 +9,9 @@ import java.nio.charset.StandardCharsets
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -25,6 +28,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import sh.amux.appvalues.Found
+import sh.amux.appvalues.PairProgress
 import sh.amux.appvalues.ReportSent
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -147,17 +151,12 @@ class ServicesAndReportingTest {
     }
 
     @Test
-    fun storeBundleCachesPartialFleetDeltasAndAbandonsLatePendingPair() = runTest {
-        val abandoned = mutableListOf<sh.amux.appvalues.PendingPair>()
-        val pairDeferred = CompletableDeferred<Result<sh.amux.appvalues.PendingPair>>()
+    fun storeBundleCachesPartialFleetDeltasAndWithdrawsAPairingThatIsLeft() = runTest {
+        val withdrawn = CompletableDeferred<Unit>()
         val bundle = StoreBundle(
             account = AccountId("signed-out"),
             scope = this,
-            beginPairOp = { pairDeferred.await() },
-            abandonPairOp = { pending ->
-                abandoned.add(pending)
-                Result.success(Unit)
-            },
+            pairOp = { flow<PairProgress> { awaitCancellation() }.onCompletion { withdrawn.complete(Unit) } },
         )
 
         val view = sh.amux.uiview.FleetView(sections = emptyList(), needYou = 0u, working = 0u)
@@ -176,25 +175,14 @@ class ServicesAndReportingTest {
         assertEquals(1, bundle.hosts.snapshot.hosts.size)
         assertEquals("desk", bundle.hosts.snapshot.hosts.single().name)
 
-        // Start pairing via link, then cancel before beginPair completes.
+        // Leaving a pairing ends the ask, which is what withdraws it.
         assertTrue(bundle.pairLink("https://amux.sh/p#abc"))
-        assertEquals(PairingStore.Phase.Checking, bundle.pairing.snapshot.phase)
-        bundle.cancelPairing()
-        assertEquals(PairingStore.Phase.Entering, bundle.pairing.snapshot.phase)
-
-        val latePending = sh.amux.appvalues.PendingPair(
-            token = ByteKey.of(9, 8, 7),
-            hostId = hostId.bytes,
-            name = "desk",
-            fingerprint = "deadbeef",
-            expiresAtMs = 999_999L,
-            via = sh.amux.wire.RouteKind.DIRECT,
-        )
-        pairDeferred.complete(Result.success(latePending))
-        advanceTimeBy(100L)
-
-        assertEquals(PairingStore.Phase.Entering, bundle.pairing.snapshot.phase)
-        assertEquals(listOf(latePending), abandoned)
+        assertEquals(PairingStore.Phase.Connecting, bundle.pairing.snapshot.phase)
+        runCurrent()
+        bundle.leavePairing()
+        runCurrent()
+        assertEquals(PairingState(), bundle.pairing.snapshot)
+        assertTrue(withdrawn.isCompleted)
     }
 
     @Test

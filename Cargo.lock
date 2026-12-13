@@ -1123,7 +1123,6 @@ version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "core-ring",
- "curve25519-dalek",
  "journal",
  "postcard",
  "prost",

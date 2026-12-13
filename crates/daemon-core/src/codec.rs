@@ -136,6 +136,33 @@ pub(crate) mod hash {
     }
 }
 
+/// What a pairing code carries. A code can go on working after a report was
+/// written, so a report's copy of it is zeros, and printing one says nothing.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Secret(pub Vec<u8>);
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret")
+    }
+}
+
+impl Serialize for Secret {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        if to.is_human_readable() {
+            write_opaque(Opaque::Secret, &hex(&self.0), to)
+        } else {
+            write_opaque_bytes(Opaque::Secret, &self.0, to)
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Secret {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Secret, D::Error> {
+        read_bytes(from).map(Secret)
+    }
+}
+
 /// Bytes the core only sizes and hands on, such as an upload's: recorded
 /// as their length, so a blob is not copied into the ring beside the file
 /// a job writes, and read back as that many zero bytes. The step depends

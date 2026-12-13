@@ -8,21 +8,22 @@ import "amux/v1/inventory.proto";
 import "amux/v1/pairing_service.proto";
 import "amux/v1/records.proto";
 
-// One profile's administration: its account connection, its pairing
-// windows, pairings it begins, the hosts it trusts, and its diagnostic dump.
+// One profile's administration: its account connection, the devices it asks
+// and invites to pair, the hosts it trusts, and its diagnostic dump.
 
 // Served on a profile's socket beside AgentService and SessionService, and
 // never on an agent's tools socket or a link. The socket names the profile.
 // Not retried, as the front door.
 service ProfileAdminService {
   rpc SignOut(SignOutRequest) returns (SignOutResponse);
-  rpc StartPairing(StartPairingRequest) returns (StartPairingResponse);
-  // The pairing status now, then again on every change.
-  rpc SubscribePairing(SubscribePairingRequest) returns (stream SubscribePairingResponse);
-  rpc CancelPairing(CancelPairingRequest) returns (CancelPairingResponse);
-  rpc BeginPair(BeginPairRequest) returns (BeginPairResponse);
-  rpc ConfirmPair(ConfirmPairRequest) returns (ConfirmPairResponse);
-  rpc AbandonPair(AbandonPairRequest) returns (AbandonPairResponse);
+  // Asks a device to pair. The stream says the number to compare once the
+  // device answered, which InstallationService.AnswerAsk answers, and then
+  // who was paired; or it ends with a PairingError. Letting go of the stream
+  // withdraws the ask.
+  rpc AskToPair(AskToPairRequest) returns (stream AskToPairResponse);
+  // A code or link that pairs whoever holds it without a number. It works
+  // for as long as the stream is held, and once unless it is reusable.
+  rpc Invite(InviteRequest) returns (stream InviteResponse);
   rpc GetDeviceIdentity(GetDeviceIdentityRequest) returns (GetDeviceIdentityResponse);
   rpc TrustSshPeer(TrustSshPeerRequest) returns (TrustSshPeerResponse);
   rpc ListPeers(ListPeersRequest) returns (ListPeersResponse);
@@ -81,103 +82,62 @@ message AnswerSignInOfferResponse {
   Profile profile = 1;
 }
 
-message StartPairingRequest {
-  oneof method {
-    // A one-shot PIN the daemon generates.
-    Empty pin = 1;
-    // A one-shot secret for a QR code.
-    Empty qr = 2;
-    // An operator-chosen reusable PIN for unattended demos: the window is
-    // neither consumed by success nor locked out by failures.
-    string demo_pin = 3;
-    // One window that accepts either a PIN or a QR secret.
-    Empty pin_or_qr = 5;
+message AskToPairRequest {
+  oneof of {
+    // A host on the device list.
+    bytes host_id = 1;
+    // Whichever host is at this address and port.
+    string addr = 2;
+    // The link a QR code shows.
+    string link = 3;
   }
-  // How long the window stays open; absent is the daemon's default for
-  // the method.
-  optional uint64 ttl_seconds = 4;
 }
 
-message StartPairingResponse {
-  PairingWindow window = 1;
-}
-
-message PairingWindow {
-  PairingIdentity identity = 1;
-  uint64 ttl_seconds = 2;
-  repeated string addrs = 3;
-  // The PIN a person types. Absent for a window opened with `qr`.
-  optional string pin = 4;
-  // The link the QR shows, composed by the daemon:
-  // https://<amux.sh>/p#<payload>. Empty for a window without a QR secret.
-  string qr_link = 5;
-}
-
-message SubscribePairingRequest {}
-
-message SubscribePairingResponse {
-  PairingStatus status = 1;
-}
-
-message CancelPairingRequest {}
-
-message CancelPairingResponse {}
-
-message PairingStatus {
-  enum Window {
-    WINDOW_UNSPECIFIED = 0;
-    // None is open: none was opened, or the last was cancelled, ran out,
-    // or was used (`paired` then names who).
-    WINDOW_CLOSED = 1;
-    WINDOW_OPEN = 2;
-    // Too many wrong secrets closed the last window; a new one is needed.
-    WINDOW_LOCKED_OUT = 3;
+message AskToPairResponse {
+  oneof news {
+    PairCompare compare = 1;
+    Peer paired = 2;
   }
-
-  Window window = 1;
-  // A joiner proved the window's secret and is confirming.
-  bool joining = 2;
-  // The peer the last pairing of this window trusted.
-  optional Peer paired = 3;
 }
 
-message BeginPairRequest {
-  bytes host_id = 1;
-  oneof secret {
-    string pin = 2;
-    bytes qr_secret = 3;
+// The device answered: its person and this one's decide.
+message PairCompare {
+  // What AnswerAsk answers.
+  bytes token = 1;
+  PairPeer peer = 2;
+  // Both screens show it, as six digits. Absent for a link, which already
+  // proved the device: only this side's person is asked.
+  optional uint32 number = 3;
+}
+
+message InviteRequest {
+  // It goes on working after a device has paired by it.
+  bool reusable = 1;
+  // The secret of a reusable invitation, 32 random bytes, so that its link
+  // is the same each time. Absent, a fresh one is made.
+  optional bytes secret = 2;
+}
+
+message InviteResponse {
+  oneof news {
+    // The first message, and the only one that says it.
+    Invitation open = 1;
+    // A device holds the code, and its person is deciding.
+    PairPeer joining = 2;
+    // Ends the stream unless the invitation is reusable.
+    Peer paired = 3;
   }
-  repeated string addrs = 4;
 }
 
-message BeginPairResponse {
-  PendingPair pending = 1;
+message Invitation {
+  // What the QR code shows: https://<amux.sh>/p#<payload>.
+  string link = 1;
+  // The addresses this machine answers at.
+  repeated string addrs = 2;
 }
 
-message PendingPair {
-  bytes token = 1;
-  PairingIdentity peer = 2;
-  RouteKind via = 3;
-}
-
-message ConfirmPairRequest {
-  // PendingPair.token.
-  bytes token = 1;
-}
-
-message ConfirmPairResponse {
-  Peer peer = 1;
-}
-
-message AbandonPairRequest {
-  // PendingPair.token.
-  bytes token = 1;
-}
-
-message AbandonPairResponse {}
-
-// SSH has already authenticated its peer outside the secret-based pairing
-// protocol, so its identity commit is a separate, SSH-only operation.
+// SSH has already authenticated its peer, so there is nothing to compare:
+// its identity commit is a separate, SSH-only operation.
 message TrustSshPeerRequest {
   PairingIdentity peer = 1;
   SshTarget ssh_target = 2;

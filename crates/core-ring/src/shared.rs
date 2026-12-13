@@ -98,24 +98,28 @@ pub enum ChannelError {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PublicKey(pub Vec<u8>);
 
-/// A host a window's pairing trusted.
+/// An ask to pair that waits for this host's person, as its clients show
+/// it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct PairedPeer {
+pub struct WaitingAsk {
+    /// What answers it.
+    pub token: Vec<u8>,
     pub host: HostId,
     pub name: String,
-    pub pubkey: Vec<u8>,
+    /// The `Platform` it said, as the wire numbers it.
+    pub platform: i32,
+    /// The number both screens show.
+    pub number: u32,
+    /// This host's person said yes; the other has not yet.
+    pub answered: bool,
+    pub until_ms: u64,
 }
 
-/// The pairing window as people watching it see it.
+/// Where this host's pairing stands, for what decides who may ask and for
+/// the clients that show an ask.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct WindowStatus {
-    pub active: bool,
-    /// Too many wrong secrets closed the last window.
-    pub locked_out: bool,
-    /// A joiner proved the secret: its person is confirming, or its key
-    /// is being written.
-    pub joining: bool,
-    /// The host the window's last pairing trusted, until another window
-    /// opens.
-    pub paired: Option<PairedPeer>,
+pub struct PairingStatus {
+    /// A code or link is on show, so its holder may ask from anywhere.
+    pub inviting: bool,
+    pub ask: Option<WaitingAsk>,
 }

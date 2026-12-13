@@ -757,14 +757,14 @@
         }
       }
     },
-    "%@ is paired" : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+    "%@ is pairing with another device. Try again in a minute." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/PairingWords.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ is paired"
+            "value" : "%@ is pairing with another device. Try again in a minute."
           }
         }
       }
@@ -897,6 +897,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ is working."
+          }
+        }
+      }
+    },
+    "%@ isn’t answering. Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account, from any network: sign in on both. That needs Pro." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ isn’t answering. Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account, from any network: sign in on both. That needs Pro."
+          }
+        }
+      }
+    },
+    "%@ isn’t answering. It may be asleep, or amux isn’t running there." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/PairingWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ isn’t answering. It may be asleep, or amux isn’t running there."
           }
         }
       }
@@ -1341,6 +1365,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ runs this subagent"
+          }
+        }
+      }
+    },
+    "%@ said no." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/PairingWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ said no."
           }
         }
       }
@@ -2061,18 +2097,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "30 days"
-          }
-        }
-      }
-    },
-    "5 minutes" : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxCore/Sources/AmuxCore/PairingStore.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "5 minutes"
           }
         }
       }
@@ -3265,18 +3289,6 @@
         }
       }
     },
-    "Checking the invitation…" : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Checking the invitation…"
-          }
-        }
-      }
-    },
     "Checking whether its worktree is removed too…" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatScreen.swift.",
       "extractionState" : "manual",
@@ -3285,18 +3297,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Checking whether its worktree is removed too…"
-          }
-        }
-      }
-    },
-    "Checking…" : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Checking…"
           }
         }
       }
@@ -3357,18 +3357,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Close"
-          }
-        }
-      }
-    },
-    "Code" : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Code"
           }
         }
       }
@@ -4201,6 +4189,18 @@
         }
       }
     },
+    "Does %@ show the same number? Confirm on both." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Does %@ show the same number? Confirm on both."
+          }
+        }
+      }
+    },
     "Done" : {
       "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/HostsTab.swift, ios/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift, ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift, ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Paywall.swift. Also read aloud in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatRows.swift for a task list item that is done.",
       "extractionState" : "manual",
@@ -4473,18 +4473,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enter a whole number"
-          }
-        }
-      }
-    },
-    "Enter the code" : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter the code"
           }
         }
       }
@@ -4801,18 +4789,6 @@
         }
       }
     },
-    "Get a new one from the device." : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Get a new one from the device."
-          }
-        }
-      }
-    },
     "Get notified" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AgentsHome.swift.",
       "extractionState" : "manual",
@@ -4821,6 +4797,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Get notified"
+          }
+        }
+      }
+    },
+    "Getting a number to compare" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getting a number to compare"
           }
         }
       }
@@ -5197,18 +5185,6 @@
         }
       }
     },
-    "Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account, from any network: sign in on both. That needs Pro." : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account, from any network: sign in on both. That needs Pro."
-          }
-        }
-      }
-    },
     "It can still reach this phone. %@" : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/HostPage.swift.",
       "extractionState" : "manual",
@@ -5257,14 +5233,14 @@
         }
       }
     },
-    "Its agents are on the Agents tab." : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+    "Its agents are on your phone now." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Its agents are on the Agents tab."
+            "value" : "Its agents are on your phone now."
           }
         }
       }
@@ -5361,18 +5337,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Its edits stay. Nothing is reverted."
-          }
-        }
-      }
-    },
-    "Its invitation names no address here, so only a relayed connection reaches it. Sign in and this phone can take it up." : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Its invitation names no address here, so only a relayed connection reaches it. Sign in and this phone can take it up."
           }
         }
       }
@@ -6037,6 +6001,18 @@
         }
       }
     },
+    "New" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxShell/Sources/AmuxShell/Shell.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New"
+          }
+        }
+      }
+    },
     "New Agent" : {
       "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/AgentsHome.swift, ios/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
       "extractionState" : "manual",
@@ -6277,6 +6253,18 @@
         }
       }
     },
+    "Nobody answered on %@." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/PairingWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nobody answered on %@."
+          }
+        }
+      }
+    },
     "Nobody let amux look at the network this phone is on, so no device on it can be found. Turn on Local Network for amux in Settings." : {
       "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/HostsTab.swift.",
       "extractionState" : "manual",
@@ -6349,14 +6337,14 @@
         }
       }
     },
-    "Not paired" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+    "Not paired with %@" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not paired"
+            "value" : "Not paired with %@"
           }
         }
       }
@@ -6553,18 +6541,6 @@
         }
       }
     },
-    "Nothing is paired yet." : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nothing is paired yet."
-          }
-        }
-      }
-    },
     "Nothing needed resetting, so the reset is kept." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/UsageWords.swift.",
       "extractionState" : "manual",
@@ -6597,6 +6573,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nothing needs you · %@ working"
+          }
+        }
+      }
+    },
+    "Nothing on %@? Open amux there." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing on %@? Open amux there."
           }
         }
       }
@@ -6693,6 +6681,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Now"
+          }
+        }
+      }
+    },
+    "Number" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Number"
           }
         }
       }
@@ -6829,6 +6829,18 @@
         }
       }
     },
+    "Only a relayed connection reaches %@, and relayed connections need Pro." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/PairingWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only a relayed connection reaches %@, and relayed connections need Pro."
+          }
+        }
+      }
+    },
     "Only a relayed connection reaches it, and relayed connections need Pro." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/HostPage.swift.",
       "extractionState" : "manual",
@@ -6837,6 +6849,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Only a relayed connection reaches it, and relayed connections need Pro."
+          }
+        }
+      }
+    },
+    "Only a relayed connection reaches it, and that needs your amux account. Sign in to pair." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only a relayed connection reaches it, and that needs your amux account. Sign in to pair."
           }
         }
       }
@@ -7117,18 +7141,6 @@
         }
       }
     },
-    "Over SSH" : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Over SSH"
-          }
-        }
-      }
-    },
     "PERMISSIONS" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
       "extractionState" : "manual",
@@ -7177,18 +7189,6 @@
         }
       }
     },
-    "Pair %@" : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pair %@"
-          }
-        }
-      }
-    },
     "Pair Again" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/HostPage.swift.",
       "extractionState" : "manual",
@@ -7209,6 +7209,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pair Again with %@"
+          }
+        }
+      }
+    },
+    "Pair Through My Account" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair Through My Account"
           }
         }
       }
@@ -7293,6 +7305,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Paired %@"
+          }
+        }
+      }
+    },
+    "Paired with %@" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paired with %@"
+          }
+        }
+      }
+    },
+    "Pairing with %@" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pairing with %@"
+          }
+        }
+      }
+    },
+    "Pairing with %@ didn’t work." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/PairingWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pairing with %@ didn’t work."
+          }
+        }
+      }
+    },
+    "Pairing with %@ didn’t work: %@." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/PairingWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pairing with %@ didn’t work: %@."
           }
         }
       }
@@ -8485,30 +8545,6 @@
         }
       }
     },
-    "Run %@ on %@ to get one." : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Run %@ on %@ to get one."
-          }
-        }
-      }
-    },
-    "Run %@ on the device to get one." : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Run %@ on the device to get one."
-          }
-        }
-      }
-    },
     "Running" : {
       "comment" : "English app copy. Used in ios/Packages/AmuxCore/Sources/AmuxCore/ComposerState.swift.",
       "extractionState" : "manual",
@@ -8553,6 +8589,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Save"
+          }
+        }
+      }
+    },
+    "Scan the code on %@ instead." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan the code on %@ instead."
           }
         }
       }
@@ -10009,26 +10057,26 @@
         }
       }
     },
-    "That code didn’t work. Get a new one from %@." : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+    "That code is this device’s own." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/PairingWords.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "That code didn’t work. Get a new one from %@."
+            "value" : "That code is this device’s own."
           }
         }
       }
     },
-    "That code didn’t work. Get a new one from the device." : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+    "That code no longer works. Show a new one on %@." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/PairingWords.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "That code didn’t work. Get a new one from the device."
+            "value" : "That code no longer works. Show a new one on %@."
           }
         }
       }
@@ -10077,18 +10125,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "That did not go through"
-          }
-        }
-      }
-    },
-    "That invitation didn’t work" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "That invitation didn’t work"
           }
         }
       }
@@ -10237,18 +10273,6 @@
         }
       }
     },
-    "The code expires %@ after %@ prints it." : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The code expires %@ after %@ prints it."
-          }
-        }
-      }
-    },
     "The code near it changed" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
       "extractionState" : "manual",
@@ -10297,18 +10321,6 @@
         }
       }
     },
-    "The invitation is kept until then." : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The invitation is kept until then."
-          }
-        }
-      }
-    },
     "The model refused to go on" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
       "extractionState" : "manual",
@@ -10317,6 +10329,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The model refused to go on"
+          }
+        }
+      }
+    },
+    "The request was withdrawn." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/PairingWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The request was withdrawn."
           }
         }
       }
@@ -10405,6 +10429,18 @@
         }
       }
     },
+    "Then the pairing goes on from here." : {
+      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Then the pairing goes on from here."
+          }
+        }
+      }
+    },
     "Then with Pro this phone can reach %@ through the relay." : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/SignInOffer.swift.",
       "extractionState" : "manual",
@@ -10425,6 +10461,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "There is no preview of this file (%@)."
+          }
+        }
+      }
+    },
+    "They Match" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "They Match"
           }
         }
       }
@@ -11053,6 +11101,18 @@
         }
       }
     },
+    "Update amux on %@ to pair." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/PairingWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update amux on %@ to pair."
+          }
+        }
+      }
+    },
     "Updated %@ ago" : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/UsageWords.swift.",
       "extractionState" : "manual",
@@ -11241,6 +11301,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "View"
+          }
+        }
+      }
+    },
+    "Waiting for %@" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for %@"
           }
         }
       }
@@ -11701,6 +11773,18 @@
         }
       }
     },
+    "You scanned its code. This phone can then run agents there as you." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You scanned its code. This phone can then run agents there as you."
+          }
+        }
+      }
+    },
     "You signed in as %@, not %@." : {
       "comment" : "Explains which account came back and which was asked for; addresses substituted. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/SigningIn.swift.",
       "extractionState" : "manual",
@@ -11853,18 +11937,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your subscription through %@ is not refunded."
-          }
-        }
-      }
-    },
-    "You’ll see its agents here and can start new ones, which run on that device as you. Pair only with your own devices. This invitation expires %@." : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You’ll see its agents here and can start new ones, which run on that device as you. Pair only with your own devices. This invitation expires %@."
           }
         }
       }
@@ -12069,18 +12141,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "amux looks for your devices on this network, so iOS asks for local network access next."
-          }
-        }
-      }
-    },
-    "amux pair" : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "amux pair"
           }
         }
       }
@@ -12333,18 +12393,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "chat.settings.effort.%@"
-          }
-        }
-      }
-    },
-    "checking" : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "checking"
           }
         }
       }
@@ -12621,18 +12669,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "edited files"
-          }
-        }
-      }
-    },
-    "empty" : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "empty"
           }
         }
       }
@@ -13645,18 +13681,6 @@
         }
       }
     },
-    "search" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "search"
-          }
-        }
-      }
-    },
     "searched" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
       "extractionState" : "manual",
@@ -13749,18 +13773,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "settled"
-          }
-        }
-      }
-    },
-    "shortly" : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "shortly"
           }
         }
       }
@@ -13953,18 +13965,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "system"
-          }
-        }
-      }
-    },
-    "that device" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "that device"
           }
         }
       }
@@ -14421,18 +14421,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "trash"
-          }
-        }
-      }
-    },
-    "trusted %@" : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "trusted %@"
           }
         }
       }

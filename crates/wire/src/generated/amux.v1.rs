@@ -11567,6 +11567,589 @@ pub mod peer_service_server {
         const NAME: &'static str = SERVICE_NAME;
     }
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PairRequest {
+    #[prost(message, optional, tag = "1")]
+    pub message: ::core::option::Option<PairMessage>,
+}
+impl ::prost::Name for PairRequest {
+    const NAME: &'static str = "PairRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PairRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PairRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PairResponse {
+    #[prost(message, optional, tag = "1")]
+    pub message: ::core::option::Option<PairMessage>,
+}
+impl ::prost::Name for PairResponse {
+    const NAME: &'static str = "PairResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PairResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PairResponse".into()
+    }
+}
+/// Either side's step of the exchange.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PairMessage {
+    #[prost(oneof = "pair_message::Body", tags = "1, 2, 3, 4")]
+    pub body: ::core::option::Option<pair_message::Body>,
+}
+/// Nested message and enum types in `PairMessage`.
+pub mod pair_message {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Body {
+        #[prost(message, tag = "1")]
+        Ask(super::PairAsk),
+        #[prost(message, tag = "2")]
+        Answer(super::PairAnswer),
+        #[prost(message, tag = "3")]
+        Reveal(super::PairReveal),
+        #[prost(message, tag = "4")]
+        Accept(super::PairAccept),
+    }
+}
+impl ::prost::Name for PairMessage {
+    const NAME: &'static str = "PairMessage";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PairMessage".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PairMessage".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PairAsk {
+    #[prost(message, optional, tag = "1")]
+    pub identity: ::core::option::Option<PairingIdentity>,
+    /// SHA-256 of the nonce PairReveal carries.
+    #[prost(bytes = "vec", tag = "2")]
+    pub commitment: ::prost::alloc::vec::Vec<u8>,
+    /// HMAC-SHA-256 under an invitation's secret over the two fields above.
+    #[prost(bytes = "vec", optional, tag = "3")]
+    pub invitation_proof: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+}
+impl ::prost::Name for PairAsk {
+    const NAME: &'static str = "PairAsk";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PairAsk".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PairAsk".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PairAnswer {
+    #[prost(message, optional, tag = "1")]
+    pub identity: ::core::option::Option<PairingIdentity>,
+    /// 32 random bytes.
+    #[prost(bytes = "vec", tag = "2")]
+    pub nonce: ::prost::alloc::vec::Vec<u8>,
+    /// HMAC-SHA-256 under the same secret over the whole ask and the two
+    /// fields above; present when the ask carried a proof.
+    #[prost(bytes = "vec", optional, tag = "3")]
+    pub invitation_proof: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+}
+impl ::prost::Name for PairAnswer {
+    const NAME: &'static str = "PairAnswer";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PairAnswer".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PairAnswer".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PairReveal {
+    /// 32 random bytes.
+    #[prost(bytes = "vec", tag = "1")]
+    pub nonce: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for PairReveal {
+    const NAME: &'static str = "PairReveal";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PairReveal".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PairReveal".into()
+    }
+}
+/// This side's person agreed.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PairAccept {}
+impl ::prost::Name for PairAccept {
+    const NAME: &'static str = "PairAccept";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PairAccept".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PairAccept".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PairingIdentity {
+    #[prost(bytes = "vec", tag = "1")]
+    pub host_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bytes = "vec", tag = "2")]
+    pub pubkey: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "3")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(enumeration = "Platform", tag = "4")]
+    pub platform: i32,
+}
+impl ::prost::Name for PairingIdentity {
+    const NAME: &'static str = "PairingIdentity";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PairingIdentity".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PairingIdentity".into()
+    }
+}
+/// The device at the other end of a pairing, as a client shows it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PairPeer {
+    #[prost(bytes = "vec", tag = "1")]
+    pub host_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(enumeration = "Platform", tag = "3")]
+    pub platform: i32,
+}
+impl ::prost::Name for PairPeer {
+    const NAME: &'static str = "PairPeer";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PairPeer".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PairPeer".into()
+    }
+}
+/// Why a pairing ended unpaired: in the details of the status that ends the
+/// exchange's stream, or a client's AskToPair, Invite or AnswerAsk.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PairingError {
+    #[prost(enumeration = "pairing_error::Reason", tag = "1")]
+    pub reason: i32,
+    #[prost(string, tag = "2")]
+    pub detail: ::prost::alloc::string::String,
+    /// With REASON_RESTING: milliseconds until the next ask is taken.
+    #[prost(uint64, tag = "3")]
+    pub wait_ms: u64,
+}
+/// Nested message and enum types in `PairingError`.
+pub mod pairing_error {
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum Reason {
+        Unspecified = 0,
+        ProtocolViolation = 1,
+        /// The other device's person said not now, or ignores this device; which
+        /// of the two is never said.
+        Declined = 2,
+        /// Another device's ask waits there.
+        Busy = 3,
+        /// An ask there has only just ended: `wait_ms` says when it takes the
+        /// next.
+        Resting = 4,
+        /// Both asked at once, and the other device's ask stands.
+        Crossed = 5,
+        /// Nobody answered in two minutes.
+        Timeout = 6,
+        SelfPairing = 7,
+        /// The other device is already paired under another key. The detail is the
+        /// sentence a person is shown, naming it.
+        AlreadyPaired = 8,
+        /// The code or link was used, is no longer shown, or is another
+        /// device's.
+        BadInvitation = 9,
+        /// The device takes no asks from this address.
+        NotAdmitted = 10,
+        /// This side's client withdrew the ask, or the ask is over.
+        Withdrawn = 11,
+        /// Nothing answered at any address, or the connection was lost.
+        Unreachable = 12,
+        /// Only the relay reaches it, and this account does not pay for that.
+        NeedsPro = 13,
+        /// The amux there is too old to be asked.
+        TooOld = 14,
+    }
+    impl Reason {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "REASON_UNSPECIFIED",
+                Self::ProtocolViolation => "REASON_PROTOCOL_VIOLATION",
+                Self::Declined => "REASON_DECLINED",
+                Self::Busy => "REASON_BUSY",
+                Self::Resting => "REASON_RESTING",
+                Self::Crossed => "REASON_CROSSED",
+                Self::Timeout => "REASON_TIMEOUT",
+                Self::SelfPairing => "REASON_SELF_PAIRING",
+                Self::AlreadyPaired => "REASON_ALREADY_PAIRED",
+                Self::BadInvitation => "REASON_BAD_INVITATION",
+                Self::NotAdmitted => "REASON_NOT_ADMITTED",
+                Self::Withdrawn => "REASON_WITHDRAWN",
+                Self::Unreachable => "REASON_UNREACHABLE",
+                Self::NeedsPro => "REASON_NEEDS_PRO",
+                Self::TooOld => "REASON_TOO_OLD",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "REASON_UNSPECIFIED" => Some(Self::Unspecified),
+                "REASON_PROTOCOL_VIOLATION" => Some(Self::ProtocolViolation),
+                "REASON_DECLINED" => Some(Self::Declined),
+                "REASON_BUSY" => Some(Self::Busy),
+                "REASON_RESTING" => Some(Self::Resting),
+                "REASON_CROSSED" => Some(Self::Crossed),
+                "REASON_TIMEOUT" => Some(Self::Timeout),
+                "REASON_SELF_PAIRING" => Some(Self::SelfPairing),
+                "REASON_ALREADY_PAIRED" => Some(Self::AlreadyPaired),
+                "REASON_BAD_INVITATION" => Some(Self::BadInvitation),
+                "REASON_NOT_ADMITTED" => Some(Self::NotAdmitted),
+                "REASON_WITHDRAWN" => Some(Self::Withdrawn),
+                "REASON_UNREACHABLE" => Some(Self::Unreachable),
+                "REASON_NEEDS_PRO" => Some(Self::NeedsPro),
+                "REASON_TOO_OLD" => Some(Self::TooOld),
+                _ => None,
+            }
+        }
+    }
+}
+impl ::prost::Name for PairingError {
+    const NAME: &'static str = "PairingError";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PairingError".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PairingError".into()
+    }
+}
+/// Generated client implementations.
+#[cfg(feature = "grpc")]
+pub mod pairing_service_client {
+    #![allow(
+        unused_variables,
+        dead_code,
+        missing_docs,
+        clippy::wildcard_imports,
+        clippy::let_unit_value,
+    )]
+    use tonic::codegen::*;
+    use tonic::codegen::http::Uri;
+    #[derive(Debug, Clone)]
+    pub struct PairingServiceClient<T> {
+        inner: tonic::client::Grpc<T>,
+    }
+    impl<T> PairingServiceClient<T>
+    where
+        T: tonic::client::GrpcService<tonic::body::Body>,
+        T::Error: Into<StdError>,
+        T::ResponseBody: Body<Data = Bytes> + std::marker::Send + 'static,
+        <T::ResponseBody as Body>::Error: Into<StdError> + std::marker::Send,
+    {
+        pub fn new(inner: T) -> Self {
+            let inner = tonic::client::Grpc::new(inner);
+            Self { inner }
+        }
+        pub fn with_origin(inner: T, origin: Uri) -> Self {
+            let inner = tonic::client::Grpc::with_origin(inner, origin);
+            Self { inner }
+        }
+        pub fn with_interceptor<F>(
+            inner: T,
+            interceptor: F,
+        ) -> PairingServiceClient<InterceptedService<T, F>>
+        where
+            F: tonic::service::Interceptor,
+            T::ResponseBody: Default,
+            T: tonic::codegen::Service<
+                http::Request<tonic::body::Body>,
+                Response = http::Response<
+                    <T as tonic::client::GrpcService<tonic::body::Body>>::ResponseBody,
+                >,
+            >,
+            <T as tonic::codegen::Service<
+                http::Request<tonic::body::Body>,
+            >>::Error: Into<StdError> + std::marker::Send + std::marker::Sync,
+        {
+            PairingServiceClient::new(InterceptedService::new(inner, interceptor))
+        }
+        /// Compress requests with the given encoding.
+        ///
+        /// This requires the server to support it otherwise it might respond with an
+        /// error.
+        #[must_use]
+        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.inner = self.inner.send_compressed(encoding);
+            self
+        }
+        /// Enable decompressing responses.
+        #[must_use]
+        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.inner = self.inner.accept_compressed(encoding);
+            self
+        }
+        /// Limits the maximum size of a decoded message.
+        ///
+        /// Default: `4MB`
+        #[must_use]
+        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
+            self.inner = self.inner.max_decoding_message_size(limit);
+            self
+        }
+        /// Limits the maximum size of an encoded message.
+        ///
+        /// Default: `usize::MAX`
+        #[must_use]
+        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
+            self.inner = self.inner.max_encoding_message_size(limit);
+            self
+        }
+        pub async fn pair(
+            &mut self,
+            request: impl tonic::IntoStreamingRequest<Message = super::PairRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::PairResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.PairingService/Pair",
+            );
+            let mut req = request.into_streaming_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.PairingService", "Pair"));
+            self.inner.streaming(req, path, codec).await
+        }
+    }
+}
+/// Generated server implementations.
+#[cfg(feature = "grpc")]
+pub mod pairing_service_server {
+    #![allow(
+        unused_variables,
+        dead_code,
+        missing_docs,
+        clippy::wildcard_imports,
+        clippy::let_unit_value,
+    )]
+    use tonic::codegen::*;
+    /// Generated trait containing gRPC methods that should be implemented for use with PairingServiceServer.
+    #[async_trait]
+    pub trait PairingService: std::marker::Send + std::marker::Sync + 'static {
+        /// Server streaming response type for the Pair method.
+        type PairStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::PairResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        async fn pair(
+            &self,
+            request: tonic::Request<tonic::Streaming<super::PairRequest>>,
+        ) -> std::result::Result<tonic::Response<Self::PairStream>, tonic::Status>;
+    }
+    #[derive(Debug)]
+    pub struct PairingServiceServer<T> {
+        inner: Arc<T>,
+        accept_compression_encodings: EnabledCompressionEncodings,
+        send_compression_encodings: EnabledCompressionEncodings,
+        max_decoding_message_size: Option<usize>,
+        max_encoding_message_size: Option<usize>,
+    }
+    impl<T> PairingServiceServer<T> {
+        pub fn new(inner: T) -> Self {
+            Self::from_arc(Arc::new(inner))
+        }
+        pub fn from_arc(inner: Arc<T>) -> Self {
+            Self {
+                inner,
+                accept_compression_encodings: Default::default(),
+                send_compression_encodings: Default::default(),
+                max_decoding_message_size: None,
+                max_encoding_message_size: None,
+            }
+        }
+        pub fn with_interceptor<F>(
+            inner: T,
+            interceptor: F,
+        ) -> InterceptedService<Self, F>
+        where
+            F: tonic::service::Interceptor,
+        {
+            InterceptedService::new(Self::new(inner), interceptor)
+        }
+        /// Enable decompressing requests with the given encoding.
+        #[must_use]
+        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.accept_compression_encodings.enable(encoding);
+            self
+        }
+        /// Compress responses with the given encoding, if the client supports it.
+        #[must_use]
+        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.send_compression_encodings.enable(encoding);
+            self
+        }
+        /// Limits the maximum size of a decoded message.
+        ///
+        /// Default: `4MB`
+        #[must_use]
+        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
+            self.max_decoding_message_size = Some(limit);
+            self
+        }
+        /// Limits the maximum size of an encoded message.
+        ///
+        /// Default: `usize::MAX`
+        #[must_use]
+        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
+            self.max_encoding_message_size = Some(limit);
+            self
+        }
+    }
+    impl<T, B> tonic::codegen::Service<http::Request<B>> for PairingServiceServer<T>
+    where
+        T: PairingService,
+        B: Body + std::marker::Send + 'static,
+        B::Error: Into<StdError> + std::marker::Send + 'static,
+    {
+        type Response = http::Response<tonic::body::Body>;
+        type Error = std::convert::Infallible;
+        type Future = BoxFuture<Self::Response, Self::Error>;
+        fn poll_ready(
+            &mut self,
+            _cx: &mut Context<'_>,
+        ) -> Poll<std::result::Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+        fn call(&mut self, req: http::Request<B>) -> Self::Future {
+            match req.uri().path() {
+                "/amux.v1.PairingService/Pair" => {
+                    #[allow(non_camel_case_types)]
+                    struct PairSvc<T: PairingService>(pub Arc<T>);
+                    impl<
+                        T: PairingService,
+                    > tonic::server::StreamingService<super::PairRequest>
+                    for PairSvc<T> {
+                        type Response = super::PairResponse;
+                        type ResponseStream = T::PairStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<tonic::Streaming<super::PairRequest>>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as PairingService>::pair(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = PairSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                _ => {
+                    Box::pin(async move {
+                        let mut response = http::Response::new(
+                            tonic::body::Body::default(),
+                        );
+                        let headers = response.headers_mut();
+                        headers
+                            .insert(
+                                tonic::Status::GRPC_STATUS,
+                                (tonic::Code::Unimplemented as i32).into(),
+                            );
+                        headers
+                            .insert(
+                                http::header::CONTENT_TYPE,
+                                tonic::metadata::GRPC_CONTENT_TYPE,
+                            );
+                        Ok(response)
+                    })
+                }
+            }
+        }
+    }
+    impl<T> Clone for PairingServiceServer<T> {
+        fn clone(&self) -> Self {
+            let inner = self.inner.clone();
+            Self {
+                inner,
+                accept_compression_encodings: self.accept_compression_encodings,
+                send_compression_encodings: self.send_compression_encodings,
+                max_decoding_message_size: self.max_decoding_message_size,
+                max_encoding_message_size: self.max_encoding_message_size,
+            }
+        }
+    }
+    /// Generated gRPC service name
+    pub const SERVICE_NAME: &str = "amux.v1.PairingService";
+    impl<T> tonic::server::NamedService for PairingServiceServer<T> {
+        const NAME: &'static str = SERVICE_NAME;
+    }
+}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetInstallationRequest {}
 impl ::prost::Name for GetInstallationRequest {
@@ -11616,6 +12199,134 @@ impl ::prost::Name for ShutdownResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ShutdownResponse".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubscribeAsksRequest {}
+impl ::prost::Name for SubscribeAsksRequest {
+    const NAME: &'static str = "SubscribeAsksRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SubscribeAsksRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SubscribeAsksRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SubscribeAsksResponse {
+    /// One at most from each profile.
+    #[prost(message, repeated, tag = "1")]
+    pub asks: ::prost::alloc::vec::Vec<WaitingAsk>,
+}
+impl ::prost::Name for SubscribeAsksResponse {
+    const NAME: &'static str = "SubscribeAsksResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SubscribeAsksResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SubscribeAsksResponse".into()
+    }
+}
+/// A device asking to pair with one of this machine's profiles.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WaitingAsk {
+    #[prost(bytes = "vec", tag = "1")]
+    pub profile_id: ::prost::alloc::vec::Vec<u8>,
+    /// What AnswerAsk answers.
+    #[prost(bytes = "vec", tag = "2")]
+    pub token: ::prost::alloc::vec::Vec<u8>,
+    #[prost(message, optional, tag = "3")]
+    pub peer: ::core::option::Option<PairPeer>,
+    /// Both screens show it, as six digits.
+    #[prost(uint32, tag = "4")]
+    pub number: u32,
+    /// Somebody here said yes, and the other side has not yet.
+    #[prost(bool, tag = "5")]
+    pub answered: bool,
+    /// When it ends by itself, in Unix time.
+    #[prost(uint64, tag = "6")]
+    pub until_ms: u64,
+}
+impl ::prost::Name for WaitingAsk {
+    const NAME: &'static str = "WaitingAsk";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.WaitingAsk".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.WaitingAsk".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AnswerAskRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub profile_id: ::prost::alloc::vec::Vec<u8>,
+    /// WaitingAsk.token or PairCompare.token.
+    #[prost(bytes = "vec", tag = "2")]
+    pub token: ::prost::alloc::vec::Vec<u8>,
+    #[prost(oneof = "answer_ask_request::Answer", tags = "3, 4")]
+    pub answer: ::core::option::Option<answer_ask_request::Answer>,
+}
+/// Nested message and enum types in `AnswerAskRequest`.
+pub mod answer_ask_request {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Answer {
+        #[prost(message, tag = "3")]
+        Pair(super::PairYes),
+        #[prost(message, tag = "4")]
+        No(super::PairNo),
+    }
+}
+impl ::prost::Name for AnswerAskRequest {
+    const NAME: &'static str = "AnswerAskRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AnswerAskRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AnswerAskRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PairYes {}
+impl ::prost::Name for PairYes {
+    const NAME: &'static str = "PairYes";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PairYes".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PairYes".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PairNo {
+    /// Ask no more: the device is ignored, as SetIgnored would.
+    #[prost(bool, tag = "1")]
+    pub ignore: bool,
+}
+impl ::prost::Name for PairNo {
+    const NAME: &'static str = "PairNo";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PairNo".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PairNo".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AnswerAskResponse {}
+impl ::prost::Name for AnswerAskResponse {
+    const NAME: &'static str = "AnswerAskResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AnswerAskResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AnswerAskResponse".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -13044,6 +13755,59 @@ pub mod installation_service_client {
                 .insert(GrpcMethod::new("amux.v1.InstallationService", "AnswerSignIn"));
             self.inner.unary(req, path, codec).await
         }
+        /// The asks to pair waiting for this machine's person, whichever profile
+        /// they came to, now and on every change. Every client gets every ask.
+        pub async fn subscribe_asks(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SubscribeAsksRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::SubscribeAsksResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.InstallationService/SubscribeAsks",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.InstallationService", "SubscribeAsks"));
+            self.inner.server_streaming(req, path, codec).await
+        }
+        /// Answers an ask, on either side of it. The first answer counts, and the
+        /// ask then leaves every client. A yes returns once the two are paired, or
+        /// fails with a PairingError saying why they are not.
+        pub async fn answer_ask(
+            &mut self,
+            request: impl tonic::IntoRequest<super::AnswerAskRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::AnswerAskResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.InstallationService/AnswerAsk",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.InstallationService", "AnswerAsk"));
+            self.inner.unary(req, path, codec).await
+        }
         /// The installation's everyday settings, as the config file resolves them.
         pub async fn get_settings(
             &mut self,
@@ -13281,6 +14045,31 @@ pub mod installation_service_server {
             request: tonic::Request<super::AnswerSignInRequest>,
         ) -> std::result::Result<
             tonic::Response<super::AnswerSignInResponse>,
+            tonic::Status,
+        >;
+        /// Server streaming response type for the SubscribeAsks method.
+        type SubscribeAsksStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::SubscribeAsksResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// The asks to pair waiting for this machine's person, whichever profile
+        /// they came to, now and on every change. Every client gets every ask.
+        async fn subscribe_asks(
+            &self,
+            request: tonic::Request<super::SubscribeAsksRequest>,
+        ) -> std::result::Result<
+            tonic::Response<Self::SubscribeAsksStream>,
+            tonic::Status,
+        >;
+        /// Answers an ask, on either side of it. The first answer counts, and the
+        /// ask then leaves every client. A yes returns once the two are paired, or
+        /// fails with a PairingError saying why they are not.
+        async fn answer_ask(
+            &self,
+            request: tonic::Request<super::AnswerAskRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::AnswerAskResponse>,
             tonic::Status,
         >;
         /// The installation's everyday settings, as the config file resolves them.
@@ -13878,6 +14667,99 @@ pub mod installation_service_server {
                     };
                     Box::pin(fut)
                 }
+                "/amux.v1.InstallationService/SubscribeAsks" => {
+                    #[allow(non_camel_case_types)]
+                    struct SubscribeAsksSvc<T: InstallationService>(pub Arc<T>);
+                    impl<
+                        T: InstallationService,
+                    > tonic::server::ServerStreamingService<super::SubscribeAsksRequest>
+                    for SubscribeAsksSvc<T> {
+                        type Response = super::SubscribeAsksResponse;
+                        type ResponseStream = T::SubscribeAsksStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SubscribeAsksRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as InstallationService>::subscribe_asks(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SubscribeAsksSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.InstallationService/AnswerAsk" => {
+                    #[allow(non_camel_case_types)]
+                    struct AnswerAskSvc<T: InstallationService>(pub Arc<T>);
+                    impl<
+                        T: InstallationService,
+                    > tonic::server::UnaryService<super::AnswerAskRequest>
+                    for AnswerAskSvc<T> {
+                        type Response = super::AnswerAskResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::AnswerAskRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as InstallationService>::answer_ask(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = AnswerAskSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
                 "/amux.v1.InstallationService/GetSettings" => {
                     #[allow(non_camel_case_types)]
                     struct GetSettingsSvc<T: InstallationService>(pub Arc<T>);
@@ -14159,524 +15041,6 @@ pub mod installation_service_server {
         const NAME: &'static str = SERVICE_NAME;
     }
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PairRequest {
-    #[prost(message, optional, tag = "1")]
-    pub message: ::core::option::Option<PairMessage>,
-}
-impl ::prost::Name for PairRequest {
-    const NAME: &'static str = "PairRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PairRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PairRequest".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PairResponse {
-    #[prost(message, optional, tag = "1")]
-    pub message: ::core::option::Option<PairMessage>,
-}
-impl ::prost::Name for PairResponse {
-    const NAME: &'static str = "PairResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PairResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PairResponse".into()
-    }
-}
-/// Either side's step of the exchange.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PairMessage {
-    /// Set on the joining side's first message: which kind of secret it
-    /// presents, so a window that takes either a PIN or a QR secret runs the
-    /// exchange with that one. A window with one secret ignores it.
-    #[prost(enumeration = "PairingSecretKind", tag = "7")]
-    pub secret_kind: i32,
-    #[prost(oneof = "pair_message::Body", tags = "1, 2, 3, 4, 5, 6")]
-    pub body: ::core::option::Option<pair_message::Body>,
-}
-/// Nested message and enum types in `PairMessage`.
-pub mod pair_message {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum Body {
-        #[prost(bytes, tag = "1")]
-        Spake2Message(::prost::alloc::vec::Vec<u8>),
-        #[prost(bytes, tag = "2")]
-        KeyConfirmation(::prost::alloc::vec::Vec<u8>),
-        #[prost(bytes, tag = "3")]
-        SealedIdentity(::prost::alloc::vec::Vec<u8>),
-        #[prost(message, tag = "4")]
-        Error(super::PairingError),
-        #[prost(message, tag = "5")]
-        PairingComplete(super::PairingComplete),
-        #[prost(message, tag = "6")]
-        PairingAbandoned(super::PairingAbandoned),
-    }
-}
-impl ::prost::Name for PairMessage {
-    const NAME: &'static str = "PairMessage";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PairMessage".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PairMessage".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PairingComplete {}
-impl ::prost::Name for PairingComplete {
-    const NAME: &'static str = "PairingComplete";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PairingComplete".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PairingComplete".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PairingAbandoned {}
-impl ::prost::Name for PairingAbandoned {
-    const NAME: &'static str = "PairingAbandoned";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PairingAbandoned".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PairingAbandoned".into()
-    }
-}
-/// Why a pairing was refused: sent in the stream, or carried in the details
-/// of the status a refusal ends the stream with, so the other side tells
-/// refusals apart without reading their words.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PairingError {
-    #[prost(enumeration = "pairing_error::Reason", tag = "1")]
-    pub reason: i32,
-    #[prost(string, tag = "2")]
-    pub detail: ::prost::alloc::string::String,
-}
-/// Nested message and enum types in `PairingError`.
-pub mod pairing_error {
-    #[derive(
-        Clone,
-        Copy,
-        Debug,
-        PartialEq,
-        Eq,
-        Hash,
-        PartialOrd,
-        Ord,
-        ::prost::Enumeration
-    )]
-    #[repr(i32)]
-    pub enum Reason {
-        Unspecified = 0,
-        InvalidPin = 1,
-        ProtocolViolation = 2,
-        Timeout = 3,
-        UserRejected = 4,
-        SelfPairing = 5,
-        /// The peer claimed a host this one already trusts under another key.
-        /// The detail is the sentence a person is shown, naming that host.
-        AlreadyPaired = 6,
-        /// Too many wrong secrets closed the window.
-        Locked = 7,
-    }
-    impl Reason {
-        /// String value of the enum field names used in the ProtoBuf definition.
-        ///
-        /// The values are not transformed in any way and thus are considered stable
-        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-        pub fn as_str_name(&self) -> &'static str {
-            match self {
-                Self::Unspecified => "REASON_UNSPECIFIED",
-                Self::InvalidPin => "REASON_INVALID_PIN",
-                Self::ProtocolViolation => "REASON_PROTOCOL_VIOLATION",
-                Self::Timeout => "REASON_TIMEOUT",
-                Self::UserRejected => "REASON_USER_REJECTED",
-                Self::SelfPairing => "REASON_SELF_PAIRING",
-                Self::AlreadyPaired => "REASON_ALREADY_PAIRED",
-                Self::Locked => "REASON_LOCKED",
-            }
-        }
-        /// Creates an enum from field names used in the ProtoBuf definition.
-        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-            match value {
-                "REASON_UNSPECIFIED" => Some(Self::Unspecified),
-                "REASON_INVALID_PIN" => Some(Self::InvalidPin),
-                "REASON_PROTOCOL_VIOLATION" => Some(Self::ProtocolViolation),
-                "REASON_TIMEOUT" => Some(Self::Timeout),
-                "REASON_USER_REJECTED" => Some(Self::UserRejected),
-                "REASON_SELF_PAIRING" => Some(Self::SelfPairing),
-                "REASON_ALREADY_PAIRED" => Some(Self::AlreadyPaired),
-                "REASON_LOCKED" => Some(Self::Locked),
-                _ => None,
-            }
-        }
-    }
-}
-impl ::prost::Name for PairingError {
-    const NAME: &'static str = "PairingError";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PairingError".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PairingError".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PairingIdentity {
-    #[prost(bytes = "vec", tag = "1")]
-    pub host_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(bytes = "vec", tag = "2")]
-    pub pubkey: ::prost::alloc::vec::Vec<u8>,
-    #[prost(string, tag = "3")]
-    pub name: ::prost::alloc::string::String,
-    /// Authenticated along with the responder identity by SPAKE2 sealing.
-    #[prost(int64, tag = "4")]
-    pub expires_at_ms: i64,
-}
-impl ::prost::Name for PairingIdentity {
-    const NAME: &'static str = "PairingIdentity";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PairingIdentity".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PairingIdentity".into()
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum PairingSecretKind {
-    Unspecified = 0,
-    Pin = 1,
-    Qr = 2,
-}
-impl PairingSecretKind {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "PAIRING_SECRET_KIND_UNSPECIFIED",
-            Self::Pin => "PAIRING_SECRET_KIND_PIN",
-            Self::Qr => "PAIRING_SECRET_KIND_QR",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "PAIRING_SECRET_KIND_UNSPECIFIED" => Some(Self::Unspecified),
-            "PAIRING_SECRET_KIND_PIN" => Some(Self::Pin),
-            "PAIRING_SECRET_KIND_QR" => Some(Self::Qr),
-            _ => None,
-        }
-    }
-}
-/// Generated client implementations.
-#[cfg(feature = "grpc")]
-pub mod pairing_service_client {
-    #![allow(
-        unused_variables,
-        dead_code,
-        missing_docs,
-        clippy::wildcard_imports,
-        clippy::let_unit_value,
-    )]
-    use tonic::codegen::*;
-    use tonic::codegen::http::Uri;
-    #[derive(Debug, Clone)]
-    pub struct PairingServiceClient<T> {
-        inner: tonic::client::Grpc<T>,
-    }
-    impl<T> PairingServiceClient<T>
-    where
-        T: tonic::client::GrpcService<tonic::body::Body>,
-        T::Error: Into<StdError>,
-        T::ResponseBody: Body<Data = Bytes> + std::marker::Send + 'static,
-        <T::ResponseBody as Body>::Error: Into<StdError> + std::marker::Send,
-    {
-        pub fn new(inner: T) -> Self {
-            let inner = tonic::client::Grpc::new(inner);
-            Self { inner }
-        }
-        pub fn with_origin(inner: T, origin: Uri) -> Self {
-            let inner = tonic::client::Grpc::with_origin(inner, origin);
-            Self { inner }
-        }
-        pub fn with_interceptor<F>(
-            inner: T,
-            interceptor: F,
-        ) -> PairingServiceClient<InterceptedService<T, F>>
-        where
-            F: tonic::service::Interceptor,
-            T::ResponseBody: Default,
-            T: tonic::codegen::Service<
-                http::Request<tonic::body::Body>,
-                Response = http::Response<
-                    <T as tonic::client::GrpcService<tonic::body::Body>>::ResponseBody,
-                >,
-            >,
-            <T as tonic::codegen::Service<
-                http::Request<tonic::body::Body>,
-            >>::Error: Into<StdError> + std::marker::Send + std::marker::Sync,
-        {
-            PairingServiceClient::new(InterceptedService::new(inner, interceptor))
-        }
-        /// Compress requests with the given encoding.
-        ///
-        /// This requires the server to support it otherwise it might respond with an
-        /// error.
-        #[must_use]
-        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
-            self.inner = self.inner.send_compressed(encoding);
-            self
-        }
-        /// Enable decompressing responses.
-        #[must_use]
-        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
-            self.inner = self.inner.accept_compressed(encoding);
-            self
-        }
-        /// Limits the maximum size of a decoded message.
-        ///
-        /// Default: `4MB`
-        #[must_use]
-        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
-            self.inner = self.inner.max_decoding_message_size(limit);
-            self
-        }
-        /// Limits the maximum size of an encoded message.
-        ///
-        /// Default: `usize::MAX`
-        #[must_use]
-        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
-            self.inner = self.inner.max_encoding_message_size(limit);
-            self
-        }
-        pub async fn pair(
-            &mut self,
-            request: impl tonic::IntoStreamingRequest<Message = super::PairRequest>,
-        ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::PairResponse>>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.PairingService/Pair",
-            );
-            let mut req = request.into_streaming_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.PairingService", "Pair"));
-            self.inner.streaming(req, path, codec).await
-        }
-    }
-}
-/// Generated server implementations.
-#[cfg(feature = "grpc")]
-pub mod pairing_service_server {
-    #![allow(
-        unused_variables,
-        dead_code,
-        missing_docs,
-        clippy::wildcard_imports,
-        clippy::let_unit_value,
-    )]
-    use tonic::codegen::*;
-    /// Generated trait containing gRPC methods that should be implemented for use with PairingServiceServer.
-    #[async_trait]
-    pub trait PairingService: std::marker::Send + std::marker::Sync + 'static {
-        /// Server streaming response type for the Pair method.
-        type PairStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<super::PairResponse, tonic::Status>,
-            >
-            + std::marker::Send
-            + 'static;
-        async fn pair(
-            &self,
-            request: tonic::Request<tonic::Streaming<super::PairRequest>>,
-        ) -> std::result::Result<tonic::Response<Self::PairStream>, tonic::Status>;
-    }
-    #[derive(Debug)]
-    pub struct PairingServiceServer<T> {
-        inner: Arc<T>,
-        accept_compression_encodings: EnabledCompressionEncodings,
-        send_compression_encodings: EnabledCompressionEncodings,
-        max_decoding_message_size: Option<usize>,
-        max_encoding_message_size: Option<usize>,
-    }
-    impl<T> PairingServiceServer<T> {
-        pub fn new(inner: T) -> Self {
-            Self::from_arc(Arc::new(inner))
-        }
-        pub fn from_arc(inner: Arc<T>) -> Self {
-            Self {
-                inner,
-                accept_compression_encodings: Default::default(),
-                send_compression_encodings: Default::default(),
-                max_decoding_message_size: None,
-                max_encoding_message_size: None,
-            }
-        }
-        pub fn with_interceptor<F>(
-            inner: T,
-            interceptor: F,
-        ) -> InterceptedService<Self, F>
-        where
-            F: tonic::service::Interceptor,
-        {
-            InterceptedService::new(Self::new(inner), interceptor)
-        }
-        /// Enable decompressing requests with the given encoding.
-        #[must_use]
-        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
-            self.accept_compression_encodings.enable(encoding);
-            self
-        }
-        /// Compress responses with the given encoding, if the client supports it.
-        #[must_use]
-        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
-            self.send_compression_encodings.enable(encoding);
-            self
-        }
-        /// Limits the maximum size of a decoded message.
-        ///
-        /// Default: `4MB`
-        #[must_use]
-        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
-            self.max_decoding_message_size = Some(limit);
-            self
-        }
-        /// Limits the maximum size of an encoded message.
-        ///
-        /// Default: `usize::MAX`
-        #[must_use]
-        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
-            self.max_encoding_message_size = Some(limit);
-            self
-        }
-    }
-    impl<T, B> tonic::codegen::Service<http::Request<B>> for PairingServiceServer<T>
-    where
-        T: PairingService,
-        B: Body + std::marker::Send + 'static,
-        B::Error: Into<StdError> + std::marker::Send + 'static,
-    {
-        type Response = http::Response<tonic::body::Body>;
-        type Error = std::convert::Infallible;
-        type Future = BoxFuture<Self::Response, Self::Error>;
-        fn poll_ready(
-            &mut self,
-            _cx: &mut Context<'_>,
-        ) -> Poll<std::result::Result<(), Self::Error>> {
-            Poll::Ready(Ok(()))
-        }
-        fn call(&mut self, req: http::Request<B>) -> Self::Future {
-            match req.uri().path() {
-                "/amux.v1.PairingService/Pair" => {
-                    #[allow(non_camel_case_types)]
-                    struct PairSvc<T: PairingService>(pub Arc<T>);
-                    impl<
-                        T: PairingService,
-                    > tonic::server::StreamingService<super::PairRequest>
-                    for PairSvc<T> {
-                        type Response = super::PairResponse;
-                        type ResponseStream = T::PairStream;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::ResponseStream>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<tonic::Streaming<super::PairRequest>>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as PairingService>::pair(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = PairSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.streaming(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                _ => {
-                    Box::pin(async move {
-                        let mut response = http::Response::new(
-                            tonic::body::Body::default(),
-                        );
-                        let headers = response.headers_mut();
-                        headers
-                            .insert(
-                                tonic::Status::GRPC_STATUS,
-                                (tonic::Code::Unimplemented as i32).into(),
-                            );
-                        headers
-                            .insert(
-                                http::header::CONTENT_TYPE,
-                                tonic::metadata::GRPC_CONTENT_TYPE,
-                            );
-                        Ok(response)
-                    })
-                }
-            }
-        }
-    }
-    impl<T> Clone for PairingServiceServer<T> {
-        fn clone(&self) -> Self {
-            let inner = self.inner.clone();
-            Self {
-                inner,
-                accept_compression_encodings: self.accept_compression_encodings,
-                send_compression_encodings: self.send_compression_encodings,
-                max_decoding_message_size: self.max_decoding_message_size,
-                max_encoding_message_size: self.max_encoding_message_size,
-            }
-        }
-    }
-    /// Generated gRPC service name
-    pub const SERVICE_NAME: &str = "amux.v1.PairingService";
-    impl<T> tonic::server::NamedService for PairingServiceServer<T> {
-        const NAME: &'static str = SERVICE_NAME;
-    }
-}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SignOutRequest {}
 impl ::prost::Name for SignOutRequest {
@@ -14812,328 +15176,154 @@ impl ::prost::Name for AnswerSignInOfferResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct StartPairingRequest {
-    /// How long the window stays open; absent is the daemon's default for
-    /// the method.
-    #[prost(uint64, optional, tag = "4")]
-    pub ttl_seconds: ::core::option::Option<u64>,
-    #[prost(oneof = "start_pairing_request::Method", tags = "1, 2, 3, 5")]
-    pub method: ::core::option::Option<start_pairing_request::Method>,
+pub struct AskToPairRequest {
+    #[prost(oneof = "ask_to_pair_request::Of", tags = "1, 2, 3")]
+    pub of: ::core::option::Option<ask_to_pair_request::Of>,
 }
-/// Nested message and enum types in `StartPairingRequest`.
-pub mod start_pairing_request {
+/// Nested message and enum types in `AskToPairRequest`.
+pub mod ask_to_pair_request {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum Method {
-        /// A one-shot PIN the daemon generates.
-        #[prost(message, tag = "1")]
-        Pin(super::Empty),
-        /// A one-shot secret for a QR code.
-        #[prost(message, tag = "2")]
-        Qr(super::Empty),
-        /// An operator-chosen reusable PIN for unattended demos: the window is
-        /// neither consumed by success nor locked out by failures.
-        #[prost(string, tag = "3")]
-        DemoPin(::prost::alloc::string::String),
-        /// One window that accepts either a PIN or a QR secret.
-        #[prost(message, tag = "5")]
-        PinOrQr(super::Empty),
-    }
-}
-impl ::prost::Name for StartPairingRequest {
-    const NAME: &'static str = "StartPairingRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.StartPairingRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.StartPairingRequest".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct StartPairingResponse {
-    #[prost(message, optional, tag = "1")]
-    pub window: ::core::option::Option<PairingWindow>,
-}
-impl ::prost::Name for StartPairingResponse {
-    const NAME: &'static str = "StartPairingResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.StartPairingResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.StartPairingResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PairingWindow {
-    #[prost(message, optional, tag = "1")]
-    pub identity: ::core::option::Option<PairingIdentity>,
-    #[prost(uint64, tag = "2")]
-    pub ttl_seconds: u64,
-    #[prost(string, repeated, tag = "3")]
-    pub addrs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// The PIN a person types. Absent for a window opened with `qr`.
-    #[prost(string, optional, tag = "4")]
-    pub pin: ::core::option::Option<::prost::alloc::string::String>,
-    /// The link the QR shows, composed by the daemon:
-    /// <https://\<amux.sh>/p#<payload>.> Empty for a window without a QR secret.
-    #[prost(string, tag = "5")]
-    pub qr_link: ::prost::alloc::string::String,
-}
-impl ::prost::Name for PairingWindow {
-    const NAME: &'static str = "PairingWindow";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PairingWindow".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PairingWindow".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SubscribePairingRequest {}
-impl ::prost::Name for SubscribePairingRequest {
-    const NAME: &'static str = "SubscribePairingRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SubscribePairingRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SubscribePairingRequest".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SubscribePairingResponse {
-    #[prost(message, optional, tag = "1")]
-    pub status: ::core::option::Option<PairingStatus>,
-}
-impl ::prost::Name for SubscribePairingResponse {
-    const NAME: &'static str = "SubscribePairingResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SubscribePairingResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SubscribePairingResponse".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct CancelPairingRequest {}
-impl ::prost::Name for CancelPairingRequest {
-    const NAME: &'static str = "CancelPairingRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.CancelPairingRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.CancelPairingRequest".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct CancelPairingResponse {}
-impl ::prost::Name for CancelPairingResponse {
-    const NAME: &'static str = "CancelPairingResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.CancelPairingResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.CancelPairingResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PairingStatus {
-    #[prost(enumeration = "pairing_status::Window", tag = "1")]
-    pub window: i32,
-    /// A joiner proved the window's secret and is confirming.
-    #[prost(bool, tag = "2")]
-    pub joining: bool,
-    /// The peer the last pairing of this window trusted.
-    #[prost(message, optional, tag = "3")]
-    pub paired: ::core::option::Option<Peer>,
-}
-/// Nested message and enum types in `PairingStatus`.
-pub mod pairing_status {
-    #[derive(
-        Clone,
-        Copy,
-        Debug,
-        PartialEq,
-        Eq,
-        Hash,
-        PartialOrd,
-        Ord,
-        ::prost::Enumeration
-    )]
-    #[repr(i32)]
-    pub enum Window {
-        Unspecified = 0,
-        /// None is open: none was opened, or the last was cancelled, ran out,
-        /// or was used (`paired` then names who).
-        Closed = 1,
-        Open = 2,
-        /// Too many wrong secrets closed the last window; a new one is needed.
-        LockedOut = 3,
-    }
-    impl Window {
-        /// String value of the enum field names used in the ProtoBuf definition.
-        ///
-        /// The values are not transformed in any way and thus are considered stable
-        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-        pub fn as_str_name(&self) -> &'static str {
-            match self {
-                Self::Unspecified => "WINDOW_UNSPECIFIED",
-                Self::Closed => "WINDOW_CLOSED",
-                Self::Open => "WINDOW_OPEN",
-                Self::LockedOut => "WINDOW_LOCKED_OUT",
-            }
-        }
-        /// Creates an enum from field names used in the ProtoBuf definition.
-        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-            match value {
-                "WINDOW_UNSPECIFIED" => Some(Self::Unspecified),
-                "WINDOW_CLOSED" => Some(Self::Closed),
-                "WINDOW_OPEN" => Some(Self::Open),
-                "WINDOW_LOCKED_OUT" => Some(Self::LockedOut),
-                _ => None,
-            }
-        }
-    }
-}
-impl ::prost::Name for PairingStatus {
-    const NAME: &'static str = "PairingStatus";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PairingStatus".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PairingStatus".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct BeginPairRequest {
-    #[prost(bytes = "vec", tag = "1")]
-    pub host_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(string, repeated, tag = "4")]
-    pub addrs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(oneof = "begin_pair_request::Secret", tags = "2, 3")]
-    pub secret: ::core::option::Option<begin_pair_request::Secret>,
-}
-/// Nested message and enum types in `BeginPairRequest`.
-pub mod begin_pair_request {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum Secret {
+    pub enum Of {
+        /// A host on the device list.
+        #[prost(bytes, tag = "1")]
+        HostId(::prost::alloc::vec::Vec<u8>),
+        /// Whichever host is at this address and port.
         #[prost(string, tag = "2")]
-        Pin(::prost::alloc::string::String),
-        #[prost(bytes, tag = "3")]
-        QrSecret(::prost::alloc::vec::Vec<u8>),
+        Addr(::prost::alloc::string::String),
+        /// The link a QR code shows.
+        #[prost(string, tag = "3")]
+        Link(::prost::alloc::string::String),
     }
 }
-impl ::prost::Name for BeginPairRequest {
-    const NAME: &'static str = "BeginPairRequest";
+impl ::prost::Name for AskToPairRequest {
+    const NAME: &'static str = "AskToPairRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.BeginPairRequest".into()
+        "amux.v1.AskToPairRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.BeginPairRequest".into()
+        "type.googleapis.com/amux.v1.AskToPairRequest".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct BeginPairResponse {
-    #[prost(message, optional, tag = "1")]
-    pub pending: ::core::option::Option<PendingPair>,
+pub struct AskToPairResponse {
+    #[prost(oneof = "ask_to_pair_response::News", tags = "1, 2")]
+    pub news: ::core::option::Option<ask_to_pair_response::News>,
 }
-impl ::prost::Name for BeginPairResponse {
-    const NAME: &'static str = "BeginPairResponse";
+/// Nested message and enum types in `AskToPairResponse`.
+pub mod ask_to_pair_response {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum News {
+        #[prost(message, tag = "1")]
+        Compare(super::PairCompare),
+        #[prost(message, tag = "2")]
+        Paired(super::Peer),
+    }
+}
+impl ::prost::Name for AskToPairResponse {
+    const NAME: &'static str = "AskToPairResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.BeginPairResponse".into()
+        "amux.v1.AskToPairResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.BeginPairResponse".into()
+        "type.googleapis.com/amux.v1.AskToPairResponse".into()
     }
 }
+/// The device answered: its person and this one's decide.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PendingPair {
+pub struct PairCompare {
+    /// What AnswerAsk answers.
     #[prost(bytes = "vec", tag = "1")]
     pub token: ::prost::alloc::vec::Vec<u8>,
     #[prost(message, optional, tag = "2")]
-    pub peer: ::core::option::Option<PairingIdentity>,
-    #[prost(enumeration = "RouteKind", tag = "3")]
-    pub via: i32,
+    pub peer: ::core::option::Option<PairPeer>,
+    /// Both screens show it, as six digits. Absent for a link, which already
+    /// proved the device: only this side's person is asked.
+    #[prost(uint32, optional, tag = "3")]
+    pub number: ::core::option::Option<u32>,
 }
-impl ::prost::Name for PendingPair {
-    const NAME: &'static str = "PendingPair";
+impl ::prost::Name for PairCompare {
+    const NAME: &'static str = "PairCompare";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PendingPair".into()
+        "amux.v1.PairCompare".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PendingPair".into()
+        "type.googleapis.com/amux.v1.PairCompare".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ConfirmPairRequest {
-    /// PendingPair.token.
-    #[prost(bytes = "vec", tag = "1")]
-    pub token: ::prost::alloc::vec::Vec<u8>,
+pub struct InviteRequest {
+    /// It goes on working after a device has paired by it.
+    #[prost(bool, tag = "1")]
+    pub reusable: bool,
+    /// The secret of a reusable invitation, 32 random bytes, so that its link
+    /// is the same each time. Absent, a fresh one is made.
+    #[prost(bytes = "vec", optional, tag = "2")]
+    pub secret: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
 }
-impl ::prost::Name for ConfirmPairRequest {
-    const NAME: &'static str = "ConfirmPairRequest";
+impl ::prost::Name for InviteRequest {
+    const NAME: &'static str = "InviteRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ConfirmPairRequest".into()
+        "amux.v1.InviteRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ConfirmPairRequest".into()
+        "type.googleapis.com/amux.v1.InviteRequest".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ConfirmPairResponse {
-    #[prost(message, optional, tag = "1")]
-    pub peer: ::core::option::Option<Peer>,
+pub struct InviteResponse {
+    #[prost(oneof = "invite_response::News", tags = "1, 2, 3")]
+    pub news: ::core::option::Option<invite_response::News>,
 }
-impl ::prost::Name for ConfirmPairResponse {
-    const NAME: &'static str = "ConfirmPairResponse";
+/// Nested message and enum types in `InviteResponse`.
+pub mod invite_response {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum News {
+        /// The first message, and the only one that says it.
+        #[prost(message, tag = "1")]
+        Open(super::Invitation),
+        /// A device holds the code, and its person is deciding.
+        #[prost(message, tag = "2")]
+        Joining(super::PairPeer),
+        /// Ends the stream unless the invitation is reusable.
+        #[prost(message, tag = "3")]
+        Paired(super::Peer),
+    }
+}
+impl ::prost::Name for InviteResponse {
+    const NAME: &'static str = "InviteResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ConfirmPairResponse".into()
+        "amux.v1.InviteResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ConfirmPairResponse".into()
+        "type.googleapis.com/amux.v1.InviteResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct AbandonPairRequest {
-    /// PendingPair.token.
-    #[prost(bytes = "vec", tag = "1")]
-    pub token: ::prost::alloc::vec::Vec<u8>,
+pub struct Invitation {
+    /// What the QR code shows: <https://\<amux.sh>/p#<payload>.>
+    #[prost(string, tag = "1")]
+    pub link: ::prost::alloc::string::String,
+    /// The addresses this machine answers at.
+    #[prost(string, repeated, tag = "2")]
+    pub addrs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
-impl ::prost::Name for AbandonPairRequest {
-    const NAME: &'static str = "AbandonPairRequest";
+impl ::prost::Name for Invitation {
+    const NAME: &'static str = "Invitation";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.AbandonPairRequest".into()
+        "amux.v1.Invitation".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.AbandonPairRequest".into()
+        "type.googleapis.com/amux.v1.Invitation".into()
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct AbandonPairResponse {}
-impl ::prost::Name for AbandonPairResponse {
-    const NAME: &'static str = "AbandonPairResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.AbandonPairResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.AbandonPairResponse".into()
-    }
-}
-/// SSH has already authenticated its peer outside the secret-based pairing
-/// protocol, so its identity commit is a separate, SSH-only operation.
+/// SSH has already authenticated its peer, so there is nothing to compare:
+/// its identity commit is a separate, SSH-only operation.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TrustSshPeerRequest {
     #[prost(message, optional, tag = "1")]
@@ -15467,11 +15657,15 @@ pub mod profile_admin_service_client {
                 .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "SignOut"));
             self.inner.unary(req, path, codec).await
         }
-        pub async fn start_pairing(
+        /// Asks a device to pair. The stream says the number to compare once the
+        /// device answered, which InstallationService.AnswerAsk answers, and then
+        /// who was paired; or it ends with a PairingError. Letting go of the stream
+        /// withdraws the ask.
+        pub async fn ask_to_pair(
             &mut self,
-            request: impl tonic::IntoRequest<super::StartPairingRequest>,
+            request: impl tonic::IntoRequest<super::AskToPairRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::StartPairingResponse>,
+            tonic::Response<tonic::codec::Streaming<super::AskToPairResponse>>,
             tonic::Status,
         > {
             self.inner
@@ -15484,45 +15678,20 @@ pub mod profile_admin_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.ProfileAdminService/StartPairing",
+                "/amux.v1.ProfileAdminService/AskToPair",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "StartPairing"));
-            self.inner.unary(req, path, codec).await
-        }
-        /// The pairing status now, then again on every change.
-        pub async fn subscribe_pairing(
-            &mut self,
-            request: impl tonic::IntoRequest<super::SubscribePairingRequest>,
-        ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::SubscribePairingResponse>>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.ProfileAdminService/SubscribePairing",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(
-                    GrpcMethod::new("amux.v1.ProfileAdminService", "SubscribePairing"),
-                );
+                .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "AskToPair"));
             self.inner.server_streaming(req, path, codec).await
         }
-        pub async fn cancel_pairing(
+        /// A code or link that pairs whoever holds it without a number. It works
+        /// for as long as the stream is held, and once unless it is reusable.
+        pub async fn invite(
             &mut self,
-            request: impl tonic::IntoRequest<super::CancelPairingRequest>,
+            request: impl tonic::IntoRequest<super::InviteRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::CancelPairingResponse>,
+            tonic::Response<tonic::codec::Streaming<super::InviteResponse>>,
             tonic::Status,
         > {
             self.inner
@@ -15535,84 +15704,12 @@ pub mod profile_admin_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.ProfileAdminService/CancelPairing",
+                "/amux.v1.ProfileAdminService/Invite",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "CancelPairing"));
-            self.inner.unary(req, path, codec).await
-        }
-        pub async fn begin_pair(
-            &mut self,
-            request: impl tonic::IntoRequest<super::BeginPairRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::BeginPairResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.ProfileAdminService/BeginPair",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "BeginPair"));
-            self.inner.unary(req, path, codec).await
-        }
-        pub async fn confirm_pair(
-            &mut self,
-            request: impl tonic::IntoRequest<super::ConfirmPairRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::ConfirmPairResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.ProfileAdminService/ConfirmPair",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "ConfirmPair"));
-            self.inner.unary(req, path, codec).await
-        }
-        pub async fn abandon_pair(
-            &mut self,
-            request: impl tonic::IntoRequest<super::AbandonPairRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::AbandonPairResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.ProfileAdminService/AbandonPair",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "AbandonPair"));
-            self.inner.unary(req, path, codec).await
+                .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "Invite"));
+            self.inner.server_streaming(req, path, codec).await
         }
         pub async fn get_device_identity(
             &mut self,
@@ -15914,58 +16011,32 @@ pub mod profile_admin_service_server {
             &self,
             request: tonic::Request<super::SignOutRequest>,
         ) -> std::result::Result<tonic::Response<super::SignOutResponse>, tonic::Status>;
-        async fn start_pairing(
-            &self,
-            request: tonic::Request<super::StartPairingRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::StartPairingResponse>,
-            tonic::Status,
-        >;
-        /// Server streaming response type for the SubscribePairing method.
-        type SubscribePairingStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<
-                    super::SubscribePairingResponse,
-                    tonic::Status,
-                >,
+        /// Server streaming response type for the AskToPair method.
+        type AskToPairStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::AskToPairResponse, tonic::Status>,
             >
             + std::marker::Send
             + 'static;
-        /// The pairing status now, then again on every change.
-        async fn subscribe_pairing(
+        /// Asks a device to pair. The stream says the number to compare once the
+        /// device answered, which InstallationService.AnswerAsk answers, and then
+        /// who was paired; or it ends with a PairingError. Letting go of the stream
+        /// withdraws the ask.
+        async fn ask_to_pair(
             &self,
-            request: tonic::Request<super::SubscribePairingRequest>,
-        ) -> std::result::Result<
-            tonic::Response<Self::SubscribePairingStream>,
-            tonic::Status,
-        >;
-        async fn cancel_pairing(
+            request: tonic::Request<super::AskToPairRequest>,
+        ) -> std::result::Result<tonic::Response<Self::AskToPairStream>, tonic::Status>;
+        /// Server streaming response type for the Invite method.
+        type InviteStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::InviteResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// A code or link that pairs whoever holds it without a number. It works
+        /// for as long as the stream is held, and once unless it is reusable.
+        async fn invite(
             &self,
-            request: tonic::Request<super::CancelPairingRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::CancelPairingResponse>,
-            tonic::Status,
-        >;
-        async fn begin_pair(
-            &self,
-            request: tonic::Request<super::BeginPairRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::BeginPairResponse>,
-            tonic::Status,
-        >;
-        async fn confirm_pair(
-            &self,
-            request: tonic::Request<super::ConfirmPairRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::ConfirmPairResponse>,
-            tonic::Status,
-        >;
-        async fn abandon_pair(
-            &self,
-            request: tonic::Request<super::AbandonPairRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::AbandonPairResponse>,
-            tonic::Status,
-        >;
+            request: tonic::Request<super::InviteRequest>,
+        ) -> std::result::Result<tonic::Response<Self::InviteStream>, tonic::Status>;
         async fn get_device_identity(
             &self,
             request: tonic::Request<super::GetDeviceIdentityRequest>,
@@ -16182,76 +16253,26 @@ pub mod profile_admin_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.ProfileAdminService/StartPairing" => {
+                "/amux.v1.ProfileAdminService/AskToPair" => {
                     #[allow(non_camel_case_types)]
-                    struct StartPairingSvc<T: ProfileAdminService>(pub Arc<T>);
+                    struct AskToPairSvc<T: ProfileAdminService>(pub Arc<T>);
                     impl<
                         T: ProfileAdminService,
-                    > tonic::server::UnaryService<super::StartPairingRequest>
-                    for StartPairingSvc<T> {
-                        type Response = super::StartPairingResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::StartPairingRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as ProfileAdminService>::start_pairing(&inner, request)
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = StartPairingSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.ProfileAdminService/SubscribePairing" => {
-                    #[allow(non_camel_case_types)]
-                    struct SubscribePairingSvc<T: ProfileAdminService>(pub Arc<T>);
-                    impl<
-                        T: ProfileAdminService,
-                    > tonic::server::ServerStreamingService<
-                        super::SubscribePairingRequest,
-                    > for SubscribePairingSvc<T> {
-                        type Response = super::SubscribePairingResponse;
-                        type ResponseStream = T::SubscribePairingStream;
+                    > tonic::server::ServerStreamingService<super::AskToPairRequest>
+                    for AskToPairSvc<T> {
+                        type Response = super::AskToPairResponse;
+                        type ResponseStream = T::AskToPairStream;
                         type Future = BoxFuture<
                             tonic::Response<Self::ResponseStream>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::SubscribePairingRequest>,
+                            request: tonic::Request<super::AskToPairRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as ProfileAdminService>::subscribe_pairing(
-                                        &inner,
-                                        request,
-                                    )
+                                <T as ProfileAdminService>::ask_to_pair(&inner, request)
                                     .await
                             };
                             Box::pin(fut)
@@ -16263,7 +16284,7 @@ pub mod profile_admin_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = SubscribePairingSvc(inner);
+                        let method = AskToPairSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -16279,26 +16300,26 @@ pub mod profile_admin_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.ProfileAdminService/CancelPairing" => {
+                "/amux.v1.ProfileAdminService/Invite" => {
                     #[allow(non_camel_case_types)]
-                    struct CancelPairingSvc<T: ProfileAdminService>(pub Arc<T>);
+                    struct InviteSvc<T: ProfileAdminService>(pub Arc<T>);
                     impl<
                         T: ProfileAdminService,
-                    > tonic::server::UnaryService<super::CancelPairingRequest>
-                    for CancelPairingSvc<T> {
-                        type Response = super::CancelPairingResponse;
+                    > tonic::server::ServerStreamingService<super::InviteRequest>
+                    for InviteSvc<T> {
+                        type Response = super::InviteResponse;
+                        type ResponseStream = T::InviteStream;
                         type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
+                            tonic::Response<Self::ResponseStream>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::CancelPairingRequest>,
+                            request: tonic::Request<super::InviteRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as ProfileAdminService>::cancel_pairing(&inner, request)
-                                    .await
+                                <T as ProfileAdminService>::invite(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -16309,7 +16330,7 @@ pub mod profile_admin_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = CancelPairingSvc(inner);
+                        let method = InviteSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -16320,145 +16341,7 @@ pub mod profile_admin_service_server {
                                 max_decoding_message_size,
                                 max_encoding_message_size,
                             );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.ProfileAdminService/BeginPair" => {
-                    #[allow(non_camel_case_types)]
-                    struct BeginPairSvc<T: ProfileAdminService>(pub Arc<T>);
-                    impl<
-                        T: ProfileAdminService,
-                    > tonic::server::UnaryService<super::BeginPairRequest>
-                    for BeginPairSvc<T> {
-                        type Response = super::BeginPairResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::BeginPairRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as ProfileAdminService>::begin_pair(&inner, request)
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = BeginPairSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.ProfileAdminService/ConfirmPair" => {
-                    #[allow(non_camel_case_types)]
-                    struct ConfirmPairSvc<T: ProfileAdminService>(pub Arc<T>);
-                    impl<
-                        T: ProfileAdminService,
-                    > tonic::server::UnaryService<super::ConfirmPairRequest>
-                    for ConfirmPairSvc<T> {
-                        type Response = super::ConfirmPairResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::ConfirmPairRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as ProfileAdminService>::confirm_pair(&inner, request)
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = ConfirmPairSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.ProfileAdminService/AbandonPair" => {
-                    #[allow(non_camel_case_types)]
-                    struct AbandonPairSvc<T: ProfileAdminService>(pub Arc<T>);
-                    impl<
-                        T: ProfileAdminService,
-                    > tonic::server::UnaryService<super::AbandonPairRequest>
-                    for AbandonPairSvc<T> {
-                        type Response = super::AbandonPairResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::AbandonPairRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as ProfileAdminService>::abandon_pair(&inner, request)
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = AbandonPairSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
+                        let res = grpc.server_streaming(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)

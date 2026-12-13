@@ -1,14 +1,14 @@
 //! Step outputs, lifecycle events, async act results, and errors crossing the UniFFI bridge.
 
 use ui_state::DeleteWarning;
-use ui_view::{ActivityView, FilePage, Overview, ResetRedeemed, ReviewPage};
+use ui_view::{ActivityView, FilePage, Overview, PairEnd, ResetRedeemed, ReviewPage};
 use wire::{BlobRef, ByteKey, Catalogue};
 
 use crate::{
-    ActOutcome, Bearer, ChatDelta, CommandOutcome, Directories, FleetDelta, MachineSettings,
-    OnboardingState, PageFile, PageOutcome, PairingStatusView, PairingWindowView, PendingPair,
-    PreviewProxy, ProfileView, ReportSent, ReviewOutcome, Roster, SendOutcome, SignInCodeView,
-    SignInOfferOutcome, SignInOfferView, StartOutcome,
+    ActOutcome, Bearer, ChatDelta, CommandOutcome, Directories, FleetDelta, InviteProgress,
+    MachineSettings, OnboardingState, PageFile, PageOutcome, PairProgress, PreviewProxy,
+    ProfileView, ReportSent, ReviewOutcome, Roster, SendOutcome, SignInCodeView,
+    SignInOfferOutcome, SignInOfferView, StartOutcome, WaitingAsk,
 };
 
 /// Error returned by fallible bridge operations.
@@ -79,9 +79,15 @@ pub struct Stepped {
     /// The followed profiles whose setting up moved, each as it is now.
     #[uniffi(default = [])]
     pub onboarding: Vec<OnboardingMoved>,
-    /// The profiles whose pairing window's status moved, each as it is now.
+    /// The devices asking to pair with any profile here, when they moved.
+    #[uniffi(default = None)]
+    pub asks: Option<Vec<WaitingAsk>>,
+    /// The asks this app made that moved, each as it stands now.
     #[uniffi(default = [])]
     pub pairing: Vec<PairingMoved>,
+    /// The codes this app shows that moved, each as it stands now.
+    #[uniffi(default = [])]
+    pub invites: Vec<InviteMoved>,
     /// The browser approval code emitted by an in-flight device sign-in.
     #[uniffi(default = None)]
     pub sign_in_code: Option<SignInCodeView>,
@@ -97,7 +103,9 @@ impl Stepped {
             && self.chats.is_empty()
             && self.sign_in_offers.is_empty()
             && self.onboarding.is_empty()
+            && self.asks.is_none()
             && self.pairing.is_empty()
+            && self.invites.is_empty()
             && self.sign_in_code.is_none()
             && self.answers.is_empty()
     }
@@ -115,10 +123,18 @@ pub struct OnboardingMoved {
     pub onboarding: OnboardingState,
 }
 
+/// An ask, by the ticket `AmuxProfile::pair` answered.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct PairingMoved {
-    pub fleet: u64,
-    pub status: PairingStatusView,
+    pub ticket: u64,
+    pub progress: PairProgress,
+}
+
+/// A code on show, by the ticket `AmuxProfile::show_code` answered.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct InviteMoved {
+    pub ticket: u64,
+    pub progress: InviteProgress,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -150,10 +166,10 @@ pub enum ActResult {
     Profile(ProfileView),
     Bearer(Bearer),
     Settings(MachineSettings),
-    PendingPair(PendingPair),
+    /// The ask answered yes to came to nothing, and why.
+    PairEnded(PairEnd),
     SignInOfferOutcome(SignInOfferOutcome),
     Onboarding(OnboardingState),
-    PairingWindow(PairingWindowView),
     Roster(Roster),
     Started(StartOutcome),
     Directories(Directories),

@@ -6,18 +6,17 @@
 
 use std::sync::Arc;
 
+use net_harness::pairing::{Pairer, Shown, YES};
 use net_harness::{HostDecl, Net, PATIENCE, until};
 use node::harness::LiveRoute;
 use node::{Edge, Relay, RelayCarrier};
 use provider_fakes::script::Step;
+use tonic::Status;
 use tonic::transport::Channel;
 use uuid::Uuid;
 use wire::installation_service_client::InstallationServiceClient;
 use wire::profile_admin_service_client::ProfileAdminServiceClient;
-use wire::{
-    BeginPairRequest, Empty, PairingWindow, SessionEvent, StartPairingRequest, begin_pair_request,
-    inventory_event, session_event, start_pairing_request,
-};
+use wire::{SessionEvent, ask_to_pair_request, inventory_event, session_event};
 
 /// A host listening for direct links on loopback and on the net's
 /// discovery bus, in `scope`.
@@ -134,116 +133,67 @@ pub async fn peer_inventory_hosts(from: &Edge, to: Uuid) -> Result<Vec<Vec<u8>>,
     }
 }
 
-/// Puts `responder`'s profile into pairing mode.
-pub async fn start_pairing(
-    net: &Net,
-    responder: &str,
-    pairing: StartPairingRequest,
-) -> Result<PairingWindow, tonic::Status> {
-    admin(net, responder)
-        .await
-        .start_pairing(pairing)
-        .await
-        .map(|answer| answer.into_inner().window.expect("a window is answered"))
+/// `host`'s person, for pairing it.
+pub async fn pairer(net: &Net, host: &str) -> Pairer {
+    net.pairer(host).await.expect("the host's sockets answer")
 }
 
-/// A one-shot PIN window.
-pub fn pin_window() -> StartPairingRequest {
-    StartPairingRequest {
-        method: Some(start_pairing_request::Method::Pin(Empty {})),
-        ..StartPairingRequest::default()
-    }
+/// A code on `host`'s screen.
+pub async fn show_code(net: &Net, host: &str) -> Shown {
+    pairer(net, host)
+        .await
+        .invite(wire::InviteRequest::default())
+        .await
+        .expect("the host shows a code")
 }
 
-/// A one-shot QR window.
-pub fn qr_window() -> StartPairingRequest {
-    StartPairingRequest {
-        method: Some(start_pairing_request::Method::Qr(Empty {})),
-        ..StartPairingRequest::default()
-    }
+/// Pressing Pair on the row of `host`.
+pub fn row_of(net: &Net, host: &str) -> ask_to_pair_request::Of {
+    ask_to_pair_request::Of::HostId(host_id(net, host).as_bytes().to_vec())
 }
 
-pub fn pin_of(started: &PairingWindow) -> String {
-    started.pin.clone().expect("a PIN pairing hands out a PIN")
-}
-
-/// The secret a window's QR code carries, read from its link as a phone
-/// that scans it reads it.
-pub fn qr_secret_of(started: &PairingWindow) -> Vec<u8> {
-    node::parse_pair_link(&started.qr_link)
-        .expect("a QR window shows a pairing link")
-        .secret
-        .to_vec()
-}
-
-/// Where `host`'s pairing window stands now: the first thing its stream
-/// says.
-pub async fn pairing_status(net: &Net, host: &str) -> wire::PairingStatus {
-    admin(net, host)
-        .await
-        .subscribe_pairing(wire::SubscribePairingRequest {})
-        .await
-        .unwrap()
-        .into_inner()
-        .message()
-        .await
-        .unwrap()
-        .and_then(|response| response.status)
-        .expect("the stream opens with the status")
-}
-
-/// `initiator` begins pairing with the host at `addrs` using `secret`,
-/// naming `host` when it knows it.
-pub async fn begin_pair(
-    net: &Net,
-    initiator: &str,
-    host: Option<Uuid>,
-    secret: begin_pair_request::Secret,
-    addrs: Vec<String>,
-) -> Result<wire::PendingPair, tonic::Status> {
-    admin(net, initiator)
-        .await
-        .begin_pair(BeginPairRequest {
-            host_id: host
-                .map(|host| host.as_bytes().to_vec())
-                .unwrap_or_default(),
-            secret: Some(secret),
-            addrs,
-        })
-        .await
-        .map(|answer| answer.into_inner().pending.expect("a pairing is answered"))
-}
-
-pub async fn confirm_pair(
-    net: &Net,
-    initiator: &str,
-    token: Vec<u8>,
-) -> Result<wire::Peer, tonic::Status> {
-    admin(net, initiator)
-        .await
-        .confirm_pair(wire::ConfirmPairRequest { token })
-        .await
-        .map(|answer| answer.into_inner().peer.expect("a peer is answered"))
-}
-
-/// Pairs `initiator` with `responder` through both front doors with a PIN
-/// over the responder's LAN listener.
+/// Pairs `initiator` with `responder` by the code `responder` shows, over
+/// the responder's LAN listener.
 pub async fn pair(net: &Net, initiator: &str, responder: &str) -> wire::Peer {
-    let started = start_pairing(net, responder, pin_window())
+    let shown = show_code(net, responder).await;
+    pairer(net, initiator)
         .await
-        .expect("the responder enters pairing mode");
-    let pending = begin_pair(
-        net,
-        initiator,
-        Some(host_id(net, responder)),
-        begin_pair_request::Secret::Pin(pin_of(&started)),
-        started.addrs,
-    )
-    .await
-    .expect("the SPAKE2 exchange completes");
-    confirm_pair(net, initiator, pending.token)
+        .scan(&shown.link)
         .await
-        .expect("the person confirms the peer")
+        .expect("the code pairs")
+}
+
+/// Pairs the two by the number both show: `asker` presses Pair on `asked`'s
+/// row, and each person says the numbers match.
+pub async fn pair_by_number(net: &Net, asker: &str, asked: &str) -> Result<wire::Peer, Status> {
+    let (mut near, mut far) = (pairer(net, asker).await, pairer(net, asked).await);
+    let mut asking = near.ask(row_of(net, asked)).await?;
+    let compare = asking.compare().await?;
+    let waiting = far.asked().await?;
+    assert_eq!(
+        Some(waiting.number),
+        compare.number,
+        "both screens show one number"
+    );
+    assert_eq!(waiting.peer.as_ref().unwrap().name, asker);
+    assert_eq!(compare.peer.as_ref().unwrap().name, asked);
+    let (said, answered) = tokio::join!(
+        near.answer(&compare.token, YES),
+        far.answer(&waiting.token, YES)
+    );
+    said?;
+    answered?;
+    asking.paired().await
+}
+
+/// Why a pairing call ended unpaired.
+pub fn why_unpaired(status: &Status) -> wire::pairing_error::Reason {
+    <wire::Error as prost::Message>::decode(status.details())
+        .ok()
+        .and_then(|error| error.detail::<wire::PairingError>())
+        .map_or(wire::pairing_error::Reason::Unspecified, |error| {
+            error.reason()
+        })
 }
 
 /// Opens `agent`'s session on `host` from `from` over the link, the way a

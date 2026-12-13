@@ -63,6 +63,7 @@ internal fun DeviceRow(
     end: DeviceRowEnd,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    onHome: Boolean = false,
     otherActions: List<CustomAccessibilityAction> = emptyList(),
 ) {
     val colors = AmuxTheme.colors
@@ -90,7 +91,7 @@ internal fun DeviceRow(
                 }
                 .padding(start = Space.l, end = if (end is DeviceRowEnd.Opens) Space.l else Space.s)
                 .padding(vertical = Space.m)
-                .testTag(TestTags.hostsRow(host.hostId)),
+                .testTag(if (onHome) TestTags.homeDevice(host.hostId) else TestTags.hostsRow(host.hostId)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.m),
         ) {
@@ -157,12 +158,21 @@ private fun DeviceRowButton(end: DeviceRowEnd.Button, device: String) {
  * relay reaches it and the plan does not carry that, subscribe.
  */
 @Composable
-internal fun deviceOffer(host: HostView, onPair: () -> Unit, onSubscribe: () -> Unit): DeviceRowEnd =
-    if (host.line == DeviceLine.NeedsPro) {
-        DeviceRowEnd.Button(stringResource(R.string.device_get_pro), TestTags.hostsSubscribe(host.hostId), onSubscribe)
+internal fun deviceOffer(
+    host: HostView,
+    onPair: () -> Unit,
+    onSubscribe: () -> Unit,
+    onHome: Boolean = false,
+): DeviceRowEnd.Button {
+    val id = host.hostId
+    return if (host.line == DeviceLine.NeedsPro) {
+        val tag = if (onHome) TestTags.homeSubscribe(id) else TestTags.hostsSubscribe(id)
+        DeviceRowEnd.Button(stringResource(R.string.device_get_pro), tag, onSubscribe)
     } else {
-        DeviceRowEnd.Button(stringResource(R.string.device_pair), TestTags.hostsPair(host.hostId), onPair)
+        val tag = if (onHome) TestTags.homePair(id) else TestTags.hostsPair(id)
+        DeviceRowEnd.Button(stringResource(R.string.device_pair), tag, onPair)
     }
+}
 
 /** The device drawn as the kind of device it said it was. */
 internal fun deviceGlyph(platform: Platform?): AmuxIcon = when (platform) {

@@ -31,6 +31,7 @@ mod markdown;
 mod onboarding;
 mod overview;
 mod page_file;
+mod pairing;
 mod preview;
 mod repository;
 mod review_page;
@@ -100,6 +101,7 @@ pub use overview::{
     overview,
 };
 pub use page_file::{opens_as_page, page_mime, page_path, page_url};
+pub use pairing::{PairEnd, pairing_digits};
 pub use preview::{
     PreviewTarget, TypedAddress, preview_link, preview_target, preview_workspaces, shown_address,
     typed_address,

@@ -14,7 +14,6 @@ import sh.amux.uiview.DeviceLine
 import sh.amux.uiview.DevicePlace
 import sh.amux.uiview.Offline
 import sh.amux.appvalues.PairedPeer
-import sh.amux.appvalues.PairingWindowView
 import sh.amux.uiview.Reach
 import sh.amux.appvalues.Roster
 import sh.amux.words.local
@@ -28,7 +27,6 @@ interface HostActions {
      */
     fun dialling(hosts: Set<HostId>)
     fun offerSignIn(host: HostView)
-    suspend fun offerPairing(ttlSeconds: Long = 0L): Result<PairingWindowView>
 }
 
 /**
@@ -256,10 +254,6 @@ class HostsStore(
     fun offerSignIn(host: HostView) {
         actions?.offerSignIn(host)
     }
-
-    suspend fun offerPairing(ttlSeconds: Long = 0L): Result<PairingWindowView> =
-        actions?.offerPairing(ttlSeconds)
-            ?: Result.failure(RuntimeFailure("nothing is running"))
 
     companion object {
         const val CONNECTING_PATIENCE_MS: Long = 12_000L

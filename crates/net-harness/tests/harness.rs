@@ -974,7 +974,7 @@ async fn the_ssh_stand_in_carries_a_link_into_the_far_hosts_link_socket() {
                 host_id: desk.host_id.as_bytes().to_vec(),
                 pubkey: desk_edge.public_key().to_vec(),
                 name: "desk".to_owned(),
-                expires_at_ms: 0,
+                platform: wire::Platform::here() as i32,
             }),
             ssh_target: Some(wire::SshTarget {
                 target: target.clone(),

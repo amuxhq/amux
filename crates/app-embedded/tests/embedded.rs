@@ -1,5 +1,5 @@
 //! The embedded runtime against served hosts: it pairs with a desk by the
-//! PIN the desk shows, holds the desk's agents as replica rows a chat reads
+//! code the desk shows, holds the desk's agents as replica rows a chat reads
 //! in process, switches its source policy, and signs in to an account whose
 //! relay links it to the account's hosts. Every account is a profile of the
 //! one installation, which the daemon's registry creates, binds and
@@ -7,20 +7,20 @@
 
 use std::sync::{Arc, Condvar, Mutex};
 
-use app_embedded::{Cores, EdgeOverrides, EmbeddedRuntime, PairRequest, ProfileId, StartConfig};
+use app_embedded::{Cores, EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
 use app_runtime::values::{
     AccountBinding, BillingInterval, Draft, PaywallFrom, ProfileView, RelayLink, UsageEvent,
 };
 use app_runtime::{AppRuntime, Wake};
 use client::{Surface, SystemClock};
 use futures_util::StreamExt as _;
+use net_harness::pairing::{Shown, YES, link_at};
 use net_harness::{AgentDecl, FakeKind, HostDecl, Net, Relay, Topology};
 use node::SourcePolicy;
 use patience::{PATIENCE, until};
 use provider_fakes::script::Step;
 use ui_state::{AgentKey, Connection};
-use ui_view::{DevicePlace, FleetCard};
-use wire::{Empty, StartPairingRequest, start_pairing_request};
+use ui_view::{DevicePlace, FleetCard, PairEnd};
 
 fn text(text: &str) -> Step {
     Step::Text {
@@ -104,14 +104,25 @@ async fn app(embedded: &EmbeddedRuntime, profile: ProfileId) -> AppRuntime {
     .unwrap()
 }
 
-/// Pairs in one step, trusting whoever the secret reaches.
-async fn pair(
+/// Scans a link and says yes to whichever device it names.
+async fn scan(
     embedded: &EmbeddedRuntime,
     profile: ProfileId,
-    request: &PairRequest,
-) -> Result<wire::Peer, app_embedded::EmbeddedError> {
-    let pending = embedded.begin_pair(profile, request).await?;
-    embedded.confirm_pair(profile, &pending.token).await
+    link: &str,
+) -> Result<wire::Peer, client::RpcError> {
+    let admin = embedded.node(profile).unwrap().admin();
+    let installation = embedded.installation().unwrap();
+    installation
+        .pair_by_link(profile.as_bytes(), &admin, link)
+        .await
+}
+
+/// Pairs with the desk by the code it shows.
+async fn pair(embedded: &EmbeddedRuntime, profile: ProfileId, net: &Net) -> wire::Peer {
+    let mut code = show_code(net).await;
+    let desk = scan(embedded, profile, &code.link).await.unwrap();
+    code.paired().await.unwrap();
+    desk
 }
 
 /// The one profile a fresh installation has.
@@ -166,32 +177,21 @@ async fn converse(app: &AppRuntime, net: &Net) {
     eventually(app, "the desk's answer", || says("answered from the phone")).await;
 }
 
-/// Opens pairing mode on the desk: the PIN it shows and where it listens.
-async fn pairing_pin(net: &Net) -> (String, Vec<String>) {
-    let started = net
-        .admin("desk")
-        .await
-        .unwrap()
-        .start_pairing(StartPairingRequest {
-            method: Some(start_pairing_request::Method::Pin(Empty {})),
-            ttl_seconds: None,
-        })
-        .await
-        .unwrap()
-        .into_inner()
-        .window
-        .unwrap();
-    let Some(pin) = started.pin else {
-        panic!("the desk shows a PIN: {started:?}");
-    };
-    (pin, started.addrs)
+/// Shows a code on the desk, for as long as it is held.
+async fn show_code(net: &Net) -> Shown {
+    let mut desk = net.pairer("desk").await.unwrap();
+    desk.invite(wire::InviteRequest::default()).await.unwrap()
 }
 
-/// Five wrong codes close the desk's pairing window; the right code after
-/// that is a lockout, which the phone tells apart by its typed reason and
-/// says as a sentence the person can act on.
+/// Where the desk listens.
+async fn desk_addrs(net: &Net) -> Vec<String> {
+    show_code(net).await.addrs
+}
+
+/// A code scanned for a machine the phone can't reach (one behind a VM's
+/// NAT, say) says so, and not that the code was wrong.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_phone_locked_out_of_pairing_says_so_in_words() {
+async fn a_phone_that_cannot_reach_the_machine_says_so_not_that_the_code_was_wrong() {
     let net = Net::start(Topology::new().host_decl(HostDecl {
         name: "desk".into(),
         lan: true,
@@ -210,76 +210,21 @@ async fn a_phone_locked_out_of_pairing_says_so_in_words() {
     .await
     .unwrap();
     let phone = only_profile(&embedded).await;
-    let desk = net.host("desk").unwrap();
-    let (pin, addrs) = pairing_pin(&net).await;
-    let request = |pin: String| PairRequest::Pin {
-        host_id: desk.host_id.as_bytes().into(),
-        pin,
-        addrs: addrs.clone(),
-    };
-    let wrong = if pin == "000000" { "111111" } else { "000000" };
-    for _ in 0..5 {
-        let refused = embedded
-            .begin_pair(phone, &request(wrong.to_owned()))
-            .await
-            .expect_err("a wrong code");
-        assert_ne!(refused.to_string(), app_embedded::PAIRING_LOCKED_WORDS);
-    }
-    let locked = embedded
-        .begin_pair(phone, &request(pin))
+    let code = show_code(&net).await;
+    let nobody = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let silent = link_at(&code.link, nobody.local_addr().unwrap());
+    let refused = scan(&embedded, phone, &silent)
         .await
-        .expect_err("the right code after the cap");
-    assert_eq!(locked.to_string(), app_embedded::PAIRING_LOCKED_WORDS);
+        .expect_err("nobody answers there");
+    let why = refused.pairing().expect("why it did not pair");
+    assert_eq!(PairEnd::of(&why), PairEnd::Unreachable, "{why:?}");
+    drop(nobody);
     embedded.shutdown().await.unwrap();
     net.shutdown().await.unwrap();
 }
 
-/// A code typed for a machine the phone found but can't reach (one behind a
-/// VM's NAT, say) is refused in a sentence that says so. The apps show a
-/// refusal written as a sentence as it is and say "That code didn't work"
-/// for anything else, so the reason must read as one. QA: a phone pairing
-/// with a Windows VM on Parallels' shared network said the code was wrong.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_phone_that_cannot_reach_the_machine_says_so_not_that_the_code_was_wrong() {
-    let dir = tempfile::tempdir().unwrap();
-    let embedded = EmbeddedRuntime::start_with(
-        &config(dir.path()),
-        loopback(),
-        Arc::new(SystemClock),
-        queue(),
-        Surface::Ios,
-    )
-    .await
-    .unwrap();
-    let phone = only_profile(&embedded).await;
-    let nobody = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    let silent = nobody.local_addr().unwrap().to_string();
-    let refused = embedded
-        .begin_pair(
-            phone,
-            &PairRequest::Pin {
-                host_id: vec![7; 16].into(),
-                pin: "123456".to_owned(),
-                addrs: vec![silent],
-            },
-        )
-        .await
-        .expect_err("nobody answers there");
-    let said = refused.to_string();
-    let mut start = said.chars();
-    assert!(
-        start.next().is_some_and(char::is_uppercase)
-            && start.next().is_some_and(char::is_lowercase)
-            && said.ends_with('.'),
-        "the refusal is not a sentence the phone shows: {said}"
-    );
-    assert!(said.contains("couldn't reach"), "{said}");
-    drop(nobody);
-    embedded.shutdown().await.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_phone_pairs_by_pin_and_reads_the_desks_agents_from_its_own_rows() {
+async fn a_phone_pairs_by_code_and_reads_the_desks_agents_from_its_own_rows() {
     let net = Net::start(
         Topology::new()
             .host_decl(HostDecl {
@@ -304,32 +249,7 @@ async fn a_phone_pairs_by_pin_and_reads_the_desks_agents_from_its_own_rows() {
     let phone = only_profile(&embedded).await;
 
     let desk = net.host("desk").unwrap();
-    let (pin, addrs) = pairing_pin(&net).await;
-    let wrong = pair(
-        &embedded,
-        phone,
-        &PairRequest::Pin {
-            host_id: desk.host_id.as_bytes().into(),
-            pin: "000000".into(),
-            addrs: addrs.clone(),
-        },
-    )
-    .await;
-    assert!(
-        wrong.is_err() || pin == "000000",
-        "a wrong PIN pairs: {wrong:?}"
-    );
-    let peer = pair(
-        &embedded,
-        phone,
-        &PairRequest::Pin {
-            host_id: desk.host_id.as_bytes().into(),
-            pin: pin.clone(),
-            addrs: addrs.clone(),
-        },
-    )
-    .await
-    .unwrap();
+    let peer = pair(&embedded, phone, &net).await;
     assert_eq!(peer.name, "desk");
     // The profile that paired the desk is the one that trusts it; a
     // profile made since trusts nothing.
@@ -347,10 +267,17 @@ async fn a_phone_pairs_by_pin_and_reads_the_desks_agents_from_its_own_rows() {
     assert!(admin.list_peers().await.unwrap().is_empty());
     // Two profiles of one installation pair like any two hosts; each
     // trusts the other and nobody else.
-    let link = embedded.offer_pairing(other).await.unwrap();
-    pair(&embedded, phone, &PairRequest::Link(link))
+    let mut shown = embedded
+        .node(other)
+        .unwrap()
+        .admin()
+        .invite(wire::InviteRequest::default())
         .await
         .unwrap();
+    let Some(Ok(wire::invite_response::News::Open(open))) = shown.next().await else {
+        panic!("the other profile shows a code");
+    };
+    scan(&embedded, phone, &open.link).await.unwrap();
     let other_host = embedded.host_id(other).unwrap();
     assert_eq!(embedded.trusting(&other_host).unwrap(), vec![phone]);
     assert_eq!(
@@ -484,18 +411,7 @@ async fn a_phone_links_to_its_desk_again_once_its_browser_finds_the_desk_back() 
     .unwrap();
     let phone = only_profile(&embedded).await;
     let desk = net.host("desk").unwrap().host_id;
-    let (pin, addrs) = pairing_pin(&net).await;
-    pair(
-        &embedded,
-        phone,
-        &PairRequest::Pin {
-            host_id: desk.as_bytes().into(),
-            pin,
-            addrs,
-        },
-    )
-    .await
-    .unwrap();
+    pair(&embedded, phone, &net).await;
     let app = app(&embedded, phone).await;
     eventually(&app, "the desk online", || desk_online(&app)).await;
 
@@ -504,7 +420,7 @@ async fn a_phone_links_to_its_desk_again_once_its_browser_finds_the_desk_back() 
     net.restart_daemon("desk").await.unwrap();
     // The phone's own browser sees the desk advertise again and hands it
     // over; nothing else tells the phone the desk is back.
-    let (_, addrs) = pairing_pin(&net).await;
+    let addrs = desk_addrs(&net).await;
     embedded.discovered(vec![found(desk, addrs.clone())]);
     eventually(&app, "the desk online again", || desk_online(&app)).await;
 
@@ -577,21 +493,10 @@ async fn a_phone_keeps_the_workspace_a_desks_row_says() {
     .await
     .unwrap();
     let phone = only_profile(&embedded).await;
-    let desk = net.host("desk").unwrap();
-    let (pin, addrs) = pairing_pin(&net).await;
-    pair(
-        &embedded,
-        phone,
-        &PairRequest::Pin {
-            host_id: desk.host_id.as_bytes().into(),
-            pin,
-            addrs,
-        },
-    )
-    .await
-    .unwrap();
+    pair(&embedded, phone, &net).await;
     let app = app(&embedded, phone).await;
 
+    let desk = net.host("desk").unwrap();
     let site = desk.work.with_file_name("repositories").join("site");
     let created = net
         .person("desk")
@@ -872,19 +777,7 @@ async fn a_phone_signed_in_to_the_account_reaches_its_hosts_over_the_relay() {
     assert_eq!(listed(&embedded, phone).await.account.pro, Some(true));
     // The account lists its hosts; pairing is what makes one trusted. The
     // desk listens on no local network: the pairing goes over the relay.
-    let (pin, _) = pairing_pin(&net).await;
-    let desk = net.host("desk").unwrap();
-    pair(
-        &embedded,
-        phone,
-        &PairRequest::Pin {
-            host_id: desk.host_id.as_bytes().into(),
-            pin,
-            addrs: Vec::new(),
-        },
-    )
-    .await
-    .unwrap();
+    pair(&embedded, phone, &net).await;
 
     let app = app(&embedded, phone).await;
     converse(&app, &net).await;
@@ -1025,19 +918,7 @@ async fn a_phone_relaunched_after_a_suspend_shows_the_fleet_and_chat_it_left() {
     .await
     .unwrap();
     let phone = only_profile(&embedded).await;
-    let desk = net.host("desk").unwrap();
-    let (pin, addrs) = pairing_pin(&net).await;
-    pair(
-        &embedded,
-        phone,
-        &PairRequest::Pin {
-            host_id: desk.host_id.as_bytes().into(),
-            pin,
-            addrs,
-        },
-    )
-    .await
-    .unwrap();
+    pair(&embedded, phone, &net).await;
     let first = app(&embedded, phone).await;
     converse(&first, &net).await;
     let agent = worker_key(&net);
@@ -1109,7 +990,7 @@ async fn a_phone_relaunched_after_a_suspend_shows_the_fleet_and_chat_it_left() {
     embedded.shutdown().await.unwrap();
 }
 
-/// The phone sees a nearby computer's pairing window open from what its
+/// The phone finds a nearby computer from what its
 /// browser hands over, pairs with it, and is offered the account the
 /// computer is signed in to; accepting signs the phone in to that account
 /// under the phone's own client.
@@ -1142,25 +1023,30 @@ async fn a_phone_paired_with_a_signed_in_desk_takes_its_offered_account() {
     let desk = net.host("desk").unwrap().host_id;
     let app = app(&embedded, phone).await;
 
-    let (pin, addrs) = pairing_pin(&net).await;
-    embedded.discovered(vec![found(desk, addrs.clone())]);
+    let addrs = desk_addrs(&net).await;
+    embedded.discovered(vec![found(desk, addrs)]);
     eventually(&app, "the desk offered", || {
         app.hosts()
             .iter()
             .any(|host| host.name == "desk" && host.place == DevicePlace::Ready)
     })
     .await;
-    pair(
-        &embedded,
-        phone,
-        &PairRequest::Pin {
-            host_id: desk.as_bytes().into(),
-            pin,
-            addrs,
-        },
-    )
-    .await
-    .unwrap();
+    // Pair is pressed on its row: both people compare one number.
+    let installation = embedded.installation().unwrap();
+    let of = wire::ask_to_pair_request::Of::HostId(desk.as_bytes().to_vec());
+    let mut asking = app.client().admin().ask_to_pair(of).await.unwrap();
+    let Some(Ok(wire::ask_to_pair_response::News::Compare(compare))) = asking.next().await else {
+        panic!("the phone shows a number");
+    };
+    let mut person = net.pairer("desk").await.unwrap();
+    let ask = person.asked().await.unwrap();
+    assert_eq!(compare.number, Some(ask.number));
+    let (here, there) = tokio::join!(
+        installation.answer_ask(phone.as_bytes(), compare.token, YES),
+        person.answer(&ask.token, YES),
+    );
+    here.unwrap();
+    there.unwrap();
     eventually(&app, "the desk online", || desk_online(&app)).await;
 
     let admin = embedded.node(phone).unwrap().admin();

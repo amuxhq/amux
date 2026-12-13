@@ -5,19 +5,17 @@
 
 use std::io::{IsTerminal as _, Write as _};
 use std::net::SocketAddr;
-use std::time::Duration;
+use std::path::Path;
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use client::{Admin, Installation, RpcError};
+use client::{Admin, EventStream, Installation, RpcError};
 use futures_util::StreamExt as _;
-use ui_view::{DeviceLine, DevicePlace};
+use ui_view::{DeviceLine, DevicePlace, PairEnd, pairing_digits};
 use uuid::Uuid;
-use wire::pairing_error::Reason as PairingReason;
-use wire::pairing_status::Window;
-use wire::{
-    BeginPairRequest, HostEntry, PairingIdentity, PairingWindow, PendingPair, RouteKind,
-    StartPairingRequest, TrustSshPeerRequest, begin_pair_request, start_pairing_request,
-};
+use wire::answer_ask_request::Answer;
+use wire::ask_to_pair_request::Of;
+use wire::invite_response::News;
+use wire::{HostEntry, PairingIdentity, TrustSshPeerRequest};
 
 /// Where Pro is bought, for a host only the relay reaches.
 fn upgrade_url() -> String {
@@ -32,6 +30,8 @@ pub enum Target {
     Found(String),
     /// A host's direct address.
     Addr(SocketAddr),
+    /// The link behind another host's QR code.
+    Link(String),
     /// An ssh destination: pairing runs `amux internal ssh-pair` there.
     Ssh(String),
 }
@@ -44,6 +44,8 @@ impl Target {
         }
         Ok(if let Ok(addr) = target.parse() {
             Target::Addr(addr)
+        } else if target.contains("://") {
+            Target::Link(target.to_owned())
         } else if target.contains('@') {
             Target::Ssh(target.to_owned())
         } else {
@@ -52,250 +54,257 @@ impl Target {
     }
 }
 
-/// Opens pairing mode on this host and waits until another host pairs, it
-/// expires, or the command is ended (Ctrl+C, its terminal closing, a kill),
-/// which closes it.
-pub async fn wait(admin: Admin, qr: bool, link: bool) -> Result<()> {
-    let method = if qr {
-        start_pairing_request::Method::Qr(wire::Empty {})
-    } else {
-        start_pairing_request::Method::Pin(wire::Empty {})
-    };
-    // Listening before pairing mode opens: a signal between the invitation
-    // and the wait would otherwise end the command with pairing left open.
-    // One that arrives while it opens is kept and closes it at once.
-    let ended = ended()?;
-    tokio::pin!(ended);
-    let started = admin
-        .start_pairing(StartPairingRequest {
-            method: Some(method),
-            ttl_seconds: None,
-        })
-        .await
-        .map_err(already_open)?;
-    match invitation(&started, link) {
-        Ok(lines) => lines.iter().for_each(|line| println!("{line}")),
-        Err(error) => {
-            cancel(admin).await?;
-            return Err(error);
-        }
+/// What the person types, a line at a time. One thread reads it for the
+/// command's life, so a question that stops mattering is dropped without
+/// losing the answer to the next.
+struct Typed(tokio::sync::mpsc::UnboundedReceiver<String>);
+
+impl Typed {
+    fn new() -> Typed {
+        let (lines, typed) = tokio::sync::mpsc::unbounded_channel();
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lines() {
+                let Ok(line) = line else { return };
+                if lines.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        Typed(typed)
     }
-    println!(
-        "Pairing mode is open for {}; Ctrl+C closes it.",
-        duration(started.ttl_seconds)
-    );
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(started.ttl_seconds);
-    let mut statuses = admin.subscribe_pairing().await.map_err(crate::refused)?;
-    let mut joining = false;
+
+    /// Asks a yes or no question; anything but yes is no, as is nothing more
+    /// to read.
+    async fn yes(&mut self, question: &str) -> Result<bool> {
+        // What was typed before the question was not an answer to it, except
+        // from a script, which wrote its answers ahead.
+        if std::io::stdin().is_terminal() {
+            while self.0.try_recv().is_ok() {}
+        }
+        print!("{question} [y/N] ");
+        std::io::stdout().flush()?;
+        let answer = self.0.recv().await.unwrap_or_default();
+        Ok(matches!(
+            answer.trim().to_ascii_lowercase().as_str(),
+            "y" | "yes"
+        ))
+    }
+}
+
+/// How a shown code is kept: the options of `amux pair` with no target.
+#[derive(Debug, Default)]
+pub struct Showing {
+    /// Print the code's link too.
+    pub link: bool,
+    /// The secret of a code that stays good, whoever pairs by it.
+    pub secret: Option<[u8; 32]>,
+}
+
+/// Reads the secret of a lasting code: 64 hex digits.
+pub fn read_secret(path: &Path) -> Result<[u8; 32]> {
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("reading the pairing secret in {}", path.display()))?;
+    let text = text.trim();
+    let bytes: Option<Vec<u8>> = (text.len() == 64 && text.is_ascii())
+        .then(|| {
+            (0..64)
+                .step_by(2)
+                .map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok())
+                .collect()
+        })
+        .flatten();
+    bytes
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or_else(|| {
+            anyhow!(
+                "{} does not hold 64 hex digits; `openssl rand -hex 32` makes them",
+                path.display()
+            )
+        })
+}
+
+/// Pairs whichever device comes: answers one that is asking, and shows a
+/// code for one that scans. Ends once a device paired, unless the code is
+/// a lasting one; ending the command puts the code away.
+pub async fn wait(
+    door: &Installation,
+    selected: &wire::Profile,
+    admin: &Admin,
+    showing: Showing,
+) -> Result<()> {
+    let mut typed = std::io::stdin().is_terminal().then(Typed::new);
+    let mut asks = door.subscribe_asks().await.map_err(crate::refused)?;
+    let mut waiting = next_asks(&mut asks).await?;
+    let mut code: Option<EventStream<News>> = None;
     loop {
-        tokio::select! {
-            () = &mut ended => {
-                let closed = cancel(admin).await;
-                // The clean end is done: Windows may end the process now.
-                os::signal::finished();
-                return closed;
-            }
-            () = tokio::time::sleep_until(deadline) => {
-                println!("Pairing mode ended.");
-                return Ok(());
-            }
-            status = statuses.next() => {
-                let Some(status) = status.transpose().map_err(crate::refused)? else {
-                    bail!("the daemon stopped while pairing mode was open");
-                };
-                if status.window() == Window::LockedOut {
-                    bail!(
-                        "Pairing mode closed after too many wrong PINs; \
-                         run `amux pair` again for a new one."
-                    );
-                }
-                if status.joining && !joining {
-                    println!("A device proved the code and is confirming…");
-                }
-                joining = status.joining;
-                if status.window() != Window::Open {
-                    match &status.paired {
-                        Some(peer) => println!("Paired with {}.", peer.name),
-                        None => println!("Pairing mode ended."),
-                    }
-                    return Ok(());
-                }
-            }
-        }
-    }
-}
-
-/// Holds a PIN the person chose open for `ttl` and returns at once: the
-/// daemon keeps the window, which every device that presents the PIN pairs
-/// through, until it expires, `amux pair --cancel` closes it, or the daemon
-/// restarts. For an unattended demo, such as an app reviewer pairing a
-/// phone with a machine nobody watches.
-pub async fn demo(admin: Admin, pin: String, ttl: Duration) -> Result<()> {
-    let started = admin
-        .start_pairing(StartPairingRequest {
-            method: Some(start_pairing_request::Method::DemoPin(pin)),
-            ttl_seconds: Some(ttl.as_secs()),
-        })
-        .await
-        .map_err(already_open)?;
-    // The PIN alone: the next steps are for a window someone watches.
-    if let Some(pin) = invitation(&started, false)?.first() {
-        println!("{pin}");
-    }
-    println!(
-        "Demo pairing is open for {}: this PIN pairs any device that presents it, again and \
-         again, until it expires, `amux pair --cancel` closes it, or amux restarts.",
-        duration(started.ttl_seconds)
-    );
-    Ok(())
-}
-
-/// The daemon's refusal to open pairing mode while it is open already.
-const PAIR_MODE_ALREADY_ACTIVE: &str = "PAIR_MODE_ALREADY_ACTIVE";
-
-/// The refusal does not say which kind of window is open. A PIN or QR
-/// window lives as long as the `amux pair` that opened it, but a demo
-/// window outlives its command, so the words cover both.
-fn already_open(error: RpcError) -> anyhow::Error {
-    if matches!(&error, RpcError::Refused(refusal) if refusal.message == PAIR_MODE_ALREADY_ACTIVE) {
-        anyhow!(
-            "Pairing is already open on this device; finish it or press Ctrl+C where it runs. \
-             A demo window has no command running: `amux pair --cancel` closes it."
-        )
-    } else {
-        crate::refused(error)
-    }
-}
-
-/// Reads a duration as a person writes one: `30d`, `12h`, `45m`, `90s`, or
-/// a bare number of seconds.
-pub fn parse_duration(input: &str) -> Result<Duration, String> {
-    let input = input.trim();
-    let (digits, unit) = match input.find(|c: char| !c.is_ascii_digit()) {
-        Some(index) => input.split_at(index),
-        None => (input, "s"),
-    };
-    let value: u64 = digits
-        .parse()
-        .map_err(|_| format!("{input:?} is not a duration; write it like 30d, 12h or 45m"))?;
-    let unit = match unit.trim() {
-        "s" => 1,
-        "m" => 60,
-        "h" => 3_600,
-        "d" => 86_400,
-        other => return Err(format!("{other:?} is not a unit; use s, m, h or d")),
-    };
-    let seconds = value
-        .checked_mul(unit)
-        .ok_or_else(|| format!("{input:?} is too long"))?;
-    if seconds == 0 {
-        return Err("a duration must be longer than nothing".to_owned());
-    }
-    Ok(Duration::from_secs(seconds))
-}
-
-/// Resolves when the command is asked to end: Ctrl+C, its terminal closing
-/// (SIGHUP) or a kill (SIGTERM); on Windows Ctrl+C, its console closing,
-/// a logoff or a shutdown. Any of them must close pairing mode, or it
-/// stays open until it expires and refuses the next `amux pair`. Listens
-/// from the call, so a stop before the first wait is kept for it.
-fn ended() -> Result<impl std::future::Future<Output = ()>> {
-    os::signal::listen().context("listening for the command to end")?;
-    Ok(async {
-        // One that can't be listened for was refused above.
-        let _ = os::signal::terminated().await;
-    })
-}
-
-/// What pairing mode shows the other host's person: the PIN and where this
-/// host listens, or a QR code the phone scans.
-fn invitation(started: &PairingWindow, link: bool) -> Result<Vec<String>> {
-    let mut lines = Vec::new();
-    match (&started.pin, started.qr_link.as_str()) {
-        (Some(pin), "") => {
-            // What to do next on each kind of device, so the PIN is never
-            // left to the docs to explain.
-            let name = started
-                .identity
-                .as_ref()
-                .map(|identity| identity.name.as_str())
-                .unwrap_or_default();
-            lines.push(format!("Pairing PIN: {}", spaced(pin)));
-            // Pairing gives the other device this machine's agents, so the
-            // person is told what the PIN grants where they read it.
-            lines.push(
-                "Whoever enters this PIN can run agents on this machine as you. Enter it only \
-                 on your own devices."
-                    .to_owned(),
-            );
-            lines.push(String::new());
-            lines.push(format!(
-                "On the phone: choose {} and enter the PIN, or run `amux pair --qr` here to scan \
-                 instead.",
-                if name.is_empty() { "this device" } else { name }
-            ));
-            // The window's addresses are sorted, so loopback comes first on
-            // most networks; another computer can only use one it can reach.
-            let reachable = started
-                .addrs
-                .iter()
-                .find(|addr| {
-                    !addr
-                        .parse::<std::net::SocketAddr>()
-                        .is_ok_and(|addr| addr.ip().is_loopback())
-                })
-                .or(started.addrs.first());
-            let command = match (name, reachable) {
-                ("", Some(addr)) => format!("`amux pair {addr}`"),
-                ("", None) => "`amux pair <this device>`".to_owned(),
-                (name, Some(addr)) => format!(
-                    "`{}` (or `amux pair {addr}` if it is not found nearby)",
-                    pair_command(name)
-                ),
-                (name, None) => format!("`{}`", pair_command(name)),
+        if let (Some(typed), Some(ask)) = (&mut typed, waiting.first().cloned()) {
+            waiting = match answer(door, selected, &ask, typed, &mut asks).await? {
+                Answered::Paired => return Ok(()),
+                Answered::Refused => next_asks(&mut asks).await?,
+                Answered::Gone(now) => now,
             };
-            lines.push(format!(
-                "On another device: run {command} and enter the PIN."
-            ));
+            continue;
         }
-        (None, payload) if !payload.is_empty() => {
-            lines.push(terminal_qr(payload)?);
-            lines.push("Scan it with the phone's camera.".to_owned());
-            lines.push(
-                "Whoever scans this code can run agents on this machine as you. Scan it only \
-                 with your own devices."
-                    .to_owned(),
-            );
-            if link {
-                lines.push(format!("Pairing link: {payload}"));
+        if code.is_none() {
+            let mut news = admin
+                .invite(wire::InviteRequest {
+                    reusable: showing.secret.is_some(),
+                    secret: showing.secret.map(Vec::from),
+                })
+                .await
+                .map_err(crate::refused)?;
+            match news.next().await.transpose().map_err(crate::refused)? {
+                Some(News::Open(open)) => {
+                    for line in invitation(&open, showing.link, showing.secret.is_some())? {
+                        println!("{line}");
+                    }
+                }
+                other => bail!("the daemon showed no code: {other:?}"),
             }
+            code = Some(news);
         }
-        (Some(_), _) => bail!("the daemon opened a window `amux pair` did not ask for"),
-        (None, _) => bail!("the daemon opened pairing mode without a secret"),
+        let news = code.as_mut().expect("shown above");
+        tokio::select! {
+            said = news.next() => match said.transpose().map_err(crate::refused)? {
+                Some(News::Joining(peer)) => println!("{} scanned it…", peer.name),
+                Some(News::Paired(peer)) => {
+                    println!("✓ Paired with {}", peer.name);
+                    if showing.secret.is_none() {
+                        return Ok(());
+                    }
+                }
+                Some(News::Open(_)) => {}
+                None => bail!("the daemon stopped while the code was shown"),
+            },
+            now = next_asks(&mut asks) => waiting = now?,
+        }
     }
-    Ok(lines)
 }
 
-/// A PIN as people read it aloud: two groups of three.
-fn spaced(pin: &str) -> String {
-    if pin.len() == 6 && pin.is_ascii() {
-        format!("{} {}", &pin[..3], &pin[3..])
+async fn next_asks(asks: &mut EventStream<Vec<wire::WaitingAsk>>) -> Result<Vec<wire::WaitingAsk>> {
+    asks.next()
+        .await
+        .transpose()
+        .map_err(crate::refused)?
+        .context("the daemon stopped")
+}
+
+/// Waits until the ask `token` names is over, and returns the ones waiting
+/// then.
+async fn gone(
+    asks: &mut EventStream<Vec<wire::WaitingAsk>>,
+    token: &[u8],
+) -> Result<Vec<wire::WaitingAsk>> {
+    loop {
+        let now = next_asks(asks).await?;
+        if now.iter().all(|ask| ask.token != token) {
+            return Ok(now);
+        }
+    }
+}
+
+fn peer_name(ask: &wire::WaitingAsk) -> &str {
+    ask.peer.as_ref().map_or("A device", |peer| &peer.name)
+}
+
+/// What came of putting an ask to the person.
+enum Answered {
+    Paired,
+    Refused,
+    /// The device stopped asking before they answered; the asks then.
+    Gone(Vec<wire::WaitingAsk>),
+}
+
+/// Puts one ask to the person, for as long as the device asks.
+async fn answer(
+    door: &Installation,
+    selected: &wire::Profile,
+    ask: &wire::WaitingAsk,
+    typed: &mut Typed,
+    asks: &mut EventStream<Vec<wire::WaitingAsk>>,
+) -> Result<Answered> {
+    let name = peer_name(ask);
+    // A device may ask any profile on this machine, whichever is selected.
+    let with = if ask.profile_id == selected.id {
+        String::new()
     } else {
-        pin.to_owned()
+        door.list_profiles()
+            .await
+            .map_err(crate::refused)?
+            .iter()
+            .find(|profile| profile.id == ask.profile_id)
+            .map(|profile| format!(" with {}", profile.label))
+            .unwrap_or_default()
+    };
+    let question = format!(
+        "{name} wants to pair{with}. Does it show {}?",
+        pairing_digits(ask.number)
+    );
+    // The question goes when the ask does. Once answered yes the ask goes
+    // by pairing too, so it is watched only until then.
+    let yes = tokio::select! {
+        yes = typed.yes(&question) => yes?,
+        now = gone(asks, &ask.token) => {
+            println!("\n{name} stopped asking.");
+            return Ok(Answered::Gone(now?));
+        }
+    };
+    if !yes {
+        let no = Answer::No(wire::PairNo { ignore: false });
+        door.answer_ask(&ask.profile_id, ask.token.clone(), no)
+            .await
+            .map_err(|error| refused(error, name))?;
+        println!("Not paired.");
+        return Ok(Answered::Refused);
     }
+    println!("Waiting for {name}.");
+    door.answer_ask(
+        &ask.profile_id,
+        ask.token.clone(),
+        Answer::Pair(wire::PairYes {}),
+    )
+    .await
+    .map_err(|error| refused(error, name))?;
+    println!("✓ Paired with {name}");
+    Ok(Answered::Paired)
 }
 
-fn duration(seconds: u64) -> String {
-    let (count, unit) = match seconds {
-        s if s >= 86_400 && s % 86_400 == 0 => (s / 86_400, "day"),
-        s if s >= 3_600 && s % 3_600 == 0 => (s / 3_600, "hour"),
-        s if s >= 120 && s % 60 == 0 => (s / 60, "minute"),
-        s => (s, "second"),
-    };
-    match count {
-        1 => format!("1 {unit}"),
-        count => format!("{count} {unit}s"),
+/// What a code shows: the QR code, what it grants, and where this device
+/// can be asked instead.
+fn invitation(open: &wire::Invitation, link: bool, lasting: bool) -> Result<Vec<String>> {
+    let mut lines = vec![terminal_qr(&open.link)?];
+    lines.push(
+        "Scan it with the phone's camera: it gets amux if the phone doesn't have it, and \
+         pairs if it does."
+            .to_owned(),
+    );
+    // Pairing gives the other device this machine's agents, so the person is
+    // told what the code grants where they show it.
+    lines.push(
+        "Whoever scans it can run agents on this machine as you. Scan it only with your own \
+         devices."
+            .to_owned(),
+    );
+    if link {
+        lines.push(format!("Pairing link: {}", open.link));
     }
+    if lasting {
+        lines.push("It pairs every device that scans it until you press Ctrl+C.".to_owned());
+        return Ok(lines);
+    }
+    // An address is for a network where devices do not find each other.
+    let elsewhere = open.addrs.iter().find(|addr| {
+        !addr
+            .parse::<std::net::SocketAddr>()
+            .is_ok_and(|addr| addr.ip().is_loopback())
+    });
+    let run = elsewhere.map_or(String::new(), |addr| {
+        format!(", or run `amux pair {addr}` there")
+    });
+    lines.push(format!(
+        "Or press Pair on the other device{run}. Ctrl+C stops."
+    ));
+    Ok(lines)
 }
 
 /// `payload` as a QR code of block characters, two modules to a line, in
@@ -308,61 +317,101 @@ fn terminal_qr(payload: &str) -> Result<String> {
         .build())
 }
 
-/// Closes this host's pairing mode.
-pub async fn cancel(admin: Admin) -> Result<()> {
-    admin.cancel_pairing().await.map_err(crate::refused)?;
-    // The terminal may be gone (SIGHUP): saying so must not fail the close.
-    let _ = writeln!(std::io::stdout(), "Pairing mode closed.");
-    Ok(())
-}
-
-/// Pairs with a host this machine knows of or at an address with the PIN
-/// its person reads out, or with a host over SSH. A host only the relay
-/// reaches is refused before the PIN on the free plan, since no PIN gets a
-/// pairing through.
-pub async fn pair(admin: Admin, client: &client::Client, target: Target) -> Result<()> {
-    let (host_id, addrs) = match target {
-        Target::Ssh(target) => return pair_over_ssh(admin, target).await,
-        Target::Addr(addr) => (Vec::new(), vec![addr.to_string()]),
+/// Pairs with a host this machine knows of, at an address, or by the link
+/// of the code it shows, its person and this one's both saying yes; or with
+/// a host over SSH.
+pub async fn pair(
+    door: &Installation,
+    selected: &wire::Profile,
+    client: &client::Client,
+    target: Target,
+) -> Result<()> {
+    let (of, mut name) = match target {
+        Target::Ssh(target) => return pair_over_ssh(client.admin(), target).await,
+        Target::Addr(addr) => (Of::Addr(addr.to_string()), addr.to_string()),
+        Target::Link(link) => (Of::Link(link), "the device".to_owned()),
         Target::Found(name) => {
             let (hosts, _) = crate::verbs::inventory(client).await?;
-            let host = candidate(&hosts, &name)?;
-            if host
-                .candidate()
-                .is_some_and(|candidate| candidate.needs_pro)
-            {
-                bail!("{}", needs_pro(host.name()));
-            }
-            (
-                host.host_id().to_vec(),
-                host.candidate()
-                    .map(|candidate| candidate.addrs.clone())
-                    .unwrap_or_default(),
-            )
+            let host = named(&hosts, &name)?;
+            (Of::HostId(host.host_id().to_vec()), host.name().to_owned())
         }
     };
-    let pin = ask("Pairing PIN shown on the other device: ")?;
-    let secret =
-        begin_pair_request::Secret::Pin(pin.chars().filter(char::is_ascii_digit).collect());
-    confirm(
-        admin,
-        BeginPairRequest {
-            host_id,
-            secret: Some(secret),
-            addrs,
-        },
-    )
-    .await
+    println!("Connecting to {name}");
+    let mut news = client
+        .admin()
+        .ask_to_pair(of)
+        .await
+        .map_err(|error| refused(error, &name))?;
+    let mut typed = Typed::new();
+    loop {
+        match heard(&mut news, &name).await? {
+            wire::ask_to_pair_response::News::Paired(peer) => {
+                println!("✓ Paired with {}", peer.name);
+                return Ok(());
+            }
+            wire::ask_to_pair_response::News::Compare(compare) => {
+                name = compare.peer.map_or(name, |peer| peer.name);
+                let question = match compare.number {
+                    Some(number) => format!("Does {name} show {}?", pairing_digits(number)),
+                    None => format!("Pair with {name}?"),
+                };
+                let yes = tokio::select! {
+                    yes = typed.yes(&question) => yes?,
+                    // It ended over there while the question stood.
+                    said = heard(&mut news, &name) => {
+                        println!();
+                        match said {
+                            Err(ended) => return Err(ended),
+                            Ok(other) => bail!("{other:?} came before an answer"),
+                        }
+                    }
+                };
+                if !yes {
+                    // Leaving withdraws the ask.
+                    println!("Not paired.");
+                    return Ok(());
+                }
+                if compare.number.is_some() {
+                    println!("Waiting for {name}. Nothing there? Open amux on it.");
+                }
+                door.answer_ask(&selected.id, compare.token, Answer::Pair(wire::PairYes {}))
+                    .await
+                    .map_err(|error| refused(error, &name))?;
+            }
+        }
+    }
+}
+
+/// What an ask says next, or why it came to nothing.
+async fn heard(
+    news: &mut EventStream<wire::ask_to_pair_response::News>,
+    name: &str,
+) -> Result<wire::ask_to_pair_response::News> {
+    news.next()
+        .await
+        .context("the daemon stopped")?
+        .map_err(|error| refused(error, name))
+}
+
+/// The device of this name that can be asked: one not paired, or one that
+/// unpaired this machine.
+fn named<'a>(hosts: &'a [HostEntry], name: &str) -> Result<&'a HostEntry> {
+    if let Some(gone) = hosts.iter().find(|host| {
+        host.offline().is_some_and(|offline| offline.revoked) && answers_to(host, name)
+    }) {
+        return Ok(gone);
+    }
+    candidate(hosts, name)
+}
+
+fn answers_to(host: &HostEntry, name: &str) -> bool {
+    host.name() == name || Uuid::from_slice(host.host_id()).is_ok_and(|id| id.to_string() == name)
 }
 
 fn candidate<'a>(hosts: &'a [HostEntry], name: &str) -> Result<&'a HostEntry> {
     let found = hosts
         .iter()
-        .filter(|host| host.candidate().is_some())
-        .filter(|host| {
-            host.name() == name
-                || Uuid::from_slice(host.host_id()).is_ok_and(|id| id.to_string() == name)
-        })
+        .filter(|host| host.candidate().is_some() && answers_to(host, name))
         .collect::<Vec<_>>();
     match found.as_slice() {
         [host] => Ok(host),
@@ -376,74 +425,20 @@ fn candidate<'a>(hosts: &'a [HostEntry], name: &str) -> Result<&'a HostEntry> {
     }
 }
 
-async fn confirm(admin: Admin, pairing: BeginPairRequest) -> Result<()> {
-    let pending = admin.begin_pair(pairing).await.map_err(refused)?;
-    let peer = admin
-        .confirm_pair(pending.token.clone())
-        .await
-        .map_err(refused)?;
-    println!("{}", paired(&peer, &pending));
-    Ok(())
-}
-
-/// A pairing's refusal in words. A wrong secret and a closed pairing
-/// window read the same on the wire, so a guesser learns nothing, and so
-/// the words name both.
-fn refused(error: RpcError) -> anyhow::Error {
-    match pairing_reason(&error) {
-        Some(PairingReason::Locked) => {
-            return anyhow!(
-                "the other device closed its pairing window after too many wrong PINs; \
-                 run `amux pair` there again for a new PIN"
-            );
-        }
-        Some(PairingReason::InvalidPin) => {
-            return anyhow!(
-                "the PIN did not match, or the other device's pairing window has closed; \
-                 check the PIN it shows and try again"
-            );
-        }
-        _ => {}
-    }
-    if error.reason() == Some(wire::ErrorReason::PaymentRequired) {
-        return anyhow!("{}", needs_pro("the other device"));
-    }
-    crate::refused(error)
-}
-
-/// The typed reason a pairing refusal carries in its details, which is
-/// what tells refusals apart: never their words.
-fn pairing_reason(error: &RpcError) -> Option<PairingReason> {
-    match error {
-        RpcError::Refused(error) => error
-            .detail::<wire::PairingError>()
-            .map(|error| error.reason()),
-        RpcError::Transport(_) => None,
-    }
-}
-
-/// Why a host only the relay reaches cannot be paired on the free plan,
-/// and what pairs it.
-fn needs_pro(name: &str) -> String {
-    format!(
-        "{name} can be reached only through amux's relay, and relayed connections need Pro: \
-         {}. On the same network, or through a device both are paired with, pairing works on \
-         any plan.",
-        upgrade_url()
-    )
-}
-
-fn paired(peer: &wire::Peer, pending: &PendingPair) -> String {
-    let route = match pending.via() {
-        RouteKind::Relay => "through amux's relay",
-        RouteKind::Ssh => "over SSH",
-        _ => "directly",
+/// Why a pairing with `name` came to nothing, in words.
+fn refused(error: RpcError, name: &str) -> anyhow::Error {
+    let Some(pairing) = error.pairing() else {
+        return crate::refused(error);
     };
-    format!(
-        "Paired with {} ({}) {route}.",
-        peer.name,
-        host(&peer.host_id)
-    )
+    match PairEnd::of(&pairing) {
+        PairEnd::NeedsPro => anyhow!(
+            "{name} can be reached only through amux's relay, and relayed connections need \
+             Pro: {}. On the same network, or through a device both are paired with, pairing \
+             works on any plan.",
+            upgrade_url()
+        ),
+        end => anyhow!("{}", end.words(name)),
+    }
 }
 
 fn host(id: &[u8]) -> String {
@@ -468,7 +463,7 @@ async fn own_identity(admin: &Admin) -> Result<PairingIdentity> {
         host_id: own.host_id,
         pubkey: own.pubkey,
         name: own.name,
-        expires_at_ms: 0,
+        platform: wire::Platform::here() as i32,
     })
 }
 
@@ -494,7 +489,7 @@ async fn pair_over_ssh(admin: Admin, target: String) -> Result<()> {
     let peer = node::exchange_over_ssh(&target, &own).await?;
     trust_ssh_peer(&admin, peer.clone(), Some(target)).await?;
     println!(
-        "Paired with {} ({}) over SSH.",
+        "✓ Paired with {} ({}) over SSH",
         peer.name,
         host(&peer.host_id)
     );
@@ -625,8 +620,8 @@ fn device_table(own: &[u8], hosts: Vec<HostEntry>, now: &jiff::Zoned) -> String 
         ]);
     }
     if rows.len() <= 2 {
-        return "No paired devices, and none found nearby or announced. `amux pair` opens pairing \
-                mode here.\n"
+        return "No paired devices, and none found nearby or announced. `amux pair` shows a \
+                code to scan here.\n"
             .to_owned();
     }
     let widths: Vec<usize> = (0..4)
@@ -761,54 +756,15 @@ pub async fn logout(admin: Admin, profile: &wire::Profile) -> Result<()> {
 mod tests {
     use super::*;
 
-    /// A pairing refusal as the daemon sends it: its typed reason in the
-    /// details, beside words that are not read.
-    fn pairing_refusal(reason: PairingReason, words: &str) -> RpcError {
-        node::status(
-            wire::Error::new(wire::ErrorCode::PermissionDenied, words).with_detail(
-                &wire::PairingError {
-                    reason: reason as i32,
-                    detail: String::new(),
-                },
-            ),
-        )
-        .into()
-    }
-
     #[test]
-    fn a_wrong_pin_is_refused_in_words() {
-        let refusal =
-            refused(pairing_refusal(PairingReason::InvalidPin, "INVALID_PIN")).to_string();
-        assert_eq!(
-            refusal,
-            "the PIN did not match, or the other device's pairing window has closed; \
-             check the PIN it shows and try again"
-        );
-        assert!(!refusal.contains("INVALID_PIN"));
-        // Locked out after too many wrong PINs: said so, with the way on.
-        let locked =
-            refused(pairing_refusal(PairingReason::Locked, "whatever it says")).to_string();
-        assert!(
-            locked.contains("too many wrong PINs") && locked.contains("amux pair"),
-            "{locked}"
-        );
-        // Told apart by the reason alone: the old words with no reason
-        // are any other refusal, which reads as it did.
-        assert_eq!(
-            refused(tonic::Status::permission_denied("PAIRING_LOCKED").into()).to_string(),
-            "PAIRING_LOCKED"
-        );
-        assert_eq!(
-            refused(tonic::Status::permission_denied("not allowed").into()).to_string(),
-            "not allowed"
-        );
-    }
-
-    #[test]
-    fn a_pair_target_is_an_address_an_ssh_destination_or_a_name() {
+    fn a_pair_target_is_an_address_a_link_an_ssh_destination_or_a_name() {
         assert_eq!(
             Target::parse("192.168.1.4:7420").unwrap(),
             Target::Addr("192.168.1.4:7420".parse().unwrap())
+        );
+        assert_eq!(
+            Target::parse("https://amux.sh/p#abc").unwrap(),
+            Target::Link("https://amux.sh/p#abc".into())
         );
         assert_eq!(
             Target::parse("me@studio.local").unwrap(),
@@ -821,84 +777,40 @@ mod tests {
         assert!(Target::parse("  ").is_err());
     }
 
+    /// A refusal reads as a sentence naming the device, and one only the
+    /// relay reaches says what would pair it.
     #[test]
-    fn a_qr_window_shows_the_link_the_daemon_composed() {
-        let host = Uuid::from_bytes([3; 16]);
-        let offered = node::QrPairingPayload {
-            host_id: host,
-            secret: [9; 32],
-            port: 7420,
-            addrs: vec![[10, 0, 0, 2].into()],
-            name: "desk".to_owned(),
-        };
-        let started = PairingWindow {
-            identity: Some(PairingIdentity {
-                host_id: host.as_bytes().to_vec(),
-                ..PairingIdentity::default()
-            }),
-            ttl_seconds: 300,
-            addrs: vec!["10.0.0.2:7420".into()],
-            qr_link: node::qr_link("https://amux.sh", &offered),
-            ..PairingWindow::default()
-        };
-        let lines = invitation(&started, true).unwrap();
-        let link = lines
-            .iter()
-            .find_map(|line| line.strip_prefix("Pairing link: "))
-            .unwrap();
-        assert!(link.starts_with("https://amux.sh/p#"), "{link}");
-        let parsed = node::parse_pair_link(link).unwrap();
-        assert_eq!(parsed, offered);
-    }
-
-    #[test]
-    fn a_pin_reads_in_two_groups_with_what_each_device_does_next() {
-        let started = PairingWindow {
-            identity: Some(PairingIdentity {
-                name: "den mac".into(),
-                ..PairingIdentity::default()
-            }),
-            ttl_seconds: 300,
-            // Sorted, as a window's are: loopback first, and never offered.
-            addrs: vec!["127.0.0.1:7420".into(), "10.0.0.2:7420".into()],
-            pin: Some("482913".into()),
-            ..PairingWindow::default()
+    fn a_pairing_refused_names_the_device_and_the_way_on() {
+        let refusal = |reason: wire::pairing_error::Reason| {
+            let error = node::status(
+                wire::Error::new(wire::ErrorCode::PermissionDenied, "DECLINED").with_detail(
+                    &wire::PairingError {
+                        reason: reason as i32,
+                        ..Default::default()
+                    },
+                ),
+            );
+            refused(error.into(), "studio").to_string()
         };
         assert_eq!(
-            invitation(&started, false).unwrap(),
-            vec![
-                "Pairing PIN: 482 913".to_owned(),
-                "Whoever enters this PIN can run agents on this machine as you. Enter it only \
-                 on your own devices."
-                    .to_owned(),
-                String::new(),
-                "On the phone: choose den mac and enter the PIN, or run `amux pair --qr` here \
-                 to scan instead."
-                    .to_owned(),
-                "On another device: run `amux pair 'den mac'` (or `amux pair 10.0.0.2:7420` \
-                 if it is not found nearby) and enter the PIN."
-                    .to_owned(),
-            ]
+            refusal(wire::pairing_error::Reason::Declined),
+            "studio said no."
         );
+        let pro = refusal(wire::pairing_error::Reason::NeedsPro);
+        assert!(pro.contains("https://amux.sh/account"), "{pro}");
     }
 
     #[test]
-    fn a_window_reads_in_its_largest_whole_unit() {
-        assert_eq!(duration(300), "5 minutes");
-        assert_eq!(duration(90), "90 seconds");
-        assert_eq!(duration(3_600), "1 hour");
-        assert_eq!(duration(30 * 86_400), "30 days");
-    }
-
-    #[test]
-    fn a_demo_duration_parses_its_unit_and_refuses_garbage() {
-        assert_eq!(parse_duration("45m"), Ok(Duration::from_secs(2_700)));
-        assert_eq!(parse_duration("12h"), Ok(Duration::from_secs(43_200)));
-        assert_eq!(parse_duration("30d"), Ok(Duration::from_secs(30 * 86_400)));
-        assert_eq!(parse_duration("90"), Ok(Duration::from_secs(90)));
-        assert!(parse_duration("0d").is_err());
-        assert!(parse_duration("3w").is_err());
-        assert!(parse_duration("abc").is_err());
+    fn a_lasting_codes_secret_is_64_hex_digits() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("secret");
+        std::fs::write(&file, format!("{}\n", "0f".repeat(32))).unwrap();
+        assert_eq!(read_secret(&file).unwrap(), [0x0f; 32]);
+        for bad in ["", "0f", &"zz".repeat(32), &"é".repeat(32)] {
+            std::fs::write(&file, bad).unwrap();
+            let said = read_secret(&file).unwrap_err().to_string();
+            assert!(said.contains("openssl rand -hex 32"), "{said}");
+        }
     }
 
     fn paired(id: u8, name: &str, reach: wire::trusted::Reach) -> HostEntry {

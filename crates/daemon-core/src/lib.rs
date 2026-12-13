@@ -223,6 +223,8 @@ impl Daemon {
             Input::PeerAnswer { call, answer } => self.peer_answered(call, answer, out),
             Input::CallCancelled { call } => {
                 self.cancelled(call);
+                self.pairing_call_closed(call, out);
+                self.publish_pairing(out);
                 self.message_cancelled(call, out);
             }
             Input::AnswerLagged { call } => self.lagged(call, out),
@@ -351,26 +353,28 @@ impl Daemon {
             Input::Timer {
                 id: TimerId::RelayRetry,
             } => self.relay_retry_due(out),
-            Input::PairingOpened { session, opened } => self.pairing_opened(session, opened, out),
+            Input::PairingOpened { session, opened } => {
+                self.pairing_opened(session, opened, out);
+                self.publish_pairing(out);
+            }
             Input::PairingMessage { session, message } => {
                 self.pairing_message(session, message, out);
-                self.publish_status(out);
+                self.publish_pairing(out);
             }
             Input::PairingClosed { session, status } => {
                 self.pairing_closed(session, status, out);
-                self.publish_status(out);
+                self.publish_pairing(out);
             }
             Input::Timer {
                 id: TimerId::Pairing(session),
             } => {
                 self.pairing_timer(session, out);
-                self.publish_status(out);
+                self.publish_pairing(out);
             }
-            Input::Timer {
-                id: TimerId::PairWindow,
-            } => self.window_timer(out),
             Input::Entropy(fresh) => self.entropy(fresh),
-            Input::PeerRevoked { host } => self.peer_revoked(host),
+            Input::PeerRevoked { host } => {
+                self.peer_revoked(host);
+            }
             Input::ChannelAnswered { channel } => self.channel_answered(channel, out),
             Input::OwnHost(entry) => self.own_host_said(*entry),
             Input::AccountRead(read) => self.account_read(&read, out),

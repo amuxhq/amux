@@ -21,19 +21,29 @@ In short:
 ## Pairing is the only way in
 
 Until two devices are paired, neither can see or touch the other's agents,
-whatever account they share. Pairing happens once, with both devices in
-front of you. One shows a six-digit PIN or a QR code, and you enter or scan
-it on the other. Over SSH there's no PIN: your SSH login to the other
-device is the proof.
+whatever account they share. Pairing happens once. One device asks, both show
+the same six-digit number, and a person at each says it's the same one. Or a
+phone scans a QR code the other device shows. Over SSH your SSH login to the
+other device is the proof.
 
-The PIN never crosses the network. The two devices use it in a
-password-authenticated key exchange that proves each is talking to the
-device in front of you, and someone listening learns nothing they can use.
-A PIN works once and expires when the pairing window closes: five minutes
-after `amux pair` opens one, or ten for the window setting up shows, which
-then opens a new one with a new PIN. Five wrong guesses close the window
-early: after that even the right PIN is refused, and pairing needs a new
-window. No pairing window survives amux restarting.
+The number isn't a password, and it's no use to anyone who sees it. It's
+worked out from both devices' keys and a random value from each, so if
+something sat between the two and swapped in its own keys, the two screens
+would show different numbers. It can't steer them to match: each side commits
+to its random value before it sees the other's, which leaves one chance in a
+million each time you're asked. That's why the number is worth reading, and
+why a number you didn't start asking for is one to turn down. The exchange
+rests on hashes alone, so a recording of it gives nothing away, to a quantum
+computer either.
+
+A QR code holds a secret too long to guess. It works once, and stops working
+when the code leaves the screen.
+
+A device can ask to pair only from a private network, over Tailscale, through
+the relay on your own account, or through a device you've paired: requests
+from a public address are refused. One request is shown at a time, and you can
+ignore a device that keeps asking. Nothing is trusted until you say yes, and
+phones are never asked: a phone only asks.
 
 What pairing produces is small and stays on your devices: each device
 remembers the other's public key. From then on, every connection between

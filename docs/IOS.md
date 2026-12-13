@@ -365,16 +365,15 @@ its key's fingerprint in full. One not paired yet offers Pair and Ignore there.
 A host that unpaired this phone offers Pair Again, which opens pairing with
 that host.
 
-Pairing is a sheet raised over whichever tab asked for it. By code, it takes
-the six digits `amux pair` printed in the system's number pad (a code pasted
-as "418 207" fills all six) and tries them once the sixth lands; by link, it
-opens straight onto checking the invitation. Either way the machine's name
-and how it would be reached (the header reads "Local" for a machine found on
-this network, "Relayed" for one reached through the relay) are shown before
-anything is trusted, with its
-key's fingerprint underneath, and the sheet closes itself once the machine
-is trusted. Signing in or subscribing from it opens on the tab beneath, and
-the sheet comes back with its pairing where it was when that is put away.
+Pairing is a sheet raised over whichever tab asked for it. Pair on a device
+opens it asking that device; it shows the number both devices show, big
+enough to read across a desk, with **They Match**, and then waits for the
+other device's person. A link opens it without a number, since the code
+already proved the device, asking only whether to pair. Every way it can end
+says why in a sentence (`PairingWords`), with Try Again where asking again
+could come out differently. Closing the sheet withdraws the ask. Signing in or
+subscribing from it opens on the tab beneath, and the sheet comes back when
+that is put away.
 
 An invitation reaches the app as `https://amux.sh/p#<invitation>`, the address
 a machine's QR code holds, which the Camera app opens; the app reads the
@@ -702,7 +701,7 @@ field takes no name from the screen; `choose` picks an item by its title
 from a dialog or a menu the system drew, whose items carry no names;
 `perform` runs an element's named accessibility action, which is how a hold
 or a drag that has one is driven;
-`pairByCode` and `pair` pair with a machine by the code or link it printed;
+`pair` pairs with a machine by the link of the code it shows;
 `appearance`, `dynamicType` and `assist` change how the app draws; `geometry`
 says whether identified elements report their frames, which a tap needs and a
 measurement leaves off; `settle` waits for the app to stop drawing and for
@@ -813,7 +812,7 @@ reduce-transparency flag on and the system's application accessibility
 switched on (the system otherwise turns it on by itself partway through a
 run, and with it on the app exposes more elements, so a screen's geometry
 would depend on which journeys ran first), and acts only as a person would, through the
-door: tap, type, paste, pair by the code or link a machine printed. It judges
+door: tap, type, paste, pair by asking a machine or by the link it printed. It judges
 by what the machines recorded (the served network's chat, inventory and
 provider-input reads) and by screens compared with reviewed goldens under
 `journeys/goldens/phone/<story>/`. A screen's golden is its element geometry,
@@ -848,7 +847,7 @@ live provider; the by-hand recipes on [the cloud page](CLOUD.md) are.
 ### The accessibility audit
 
 `just ios accessibility` serves `journeys/topologies/phone-audit.json`,
-pairs with its desk by the code it printed and taps to each page a person
+pairs with its desk by comparing the number and taps to each page a person
 reads: pairing, hosts, the fleet, an answered chat, a question, the way out of
 an ask the phone cannot answer, a draft holding two files at an
 accessibility text size, Settings and New Agent. At each one it asks a

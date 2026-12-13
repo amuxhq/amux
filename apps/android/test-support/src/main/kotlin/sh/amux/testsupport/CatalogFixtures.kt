@@ -59,7 +59,6 @@ import sh.amux.uiview.Offline
 import sh.amux.uiview.OpenedAgent
 import sh.amux.uiview.OptionView
 import sh.amux.uiview.PatchLine
-import sh.amux.appvalues.PendingPair
 import sh.amux.uiview.PermissionChoice
 import sh.amux.uiview.PermissionGrant
 import sh.amux.uistate.PhaseView
@@ -985,15 +984,6 @@ internal object CatalogFixtures {
         oldLaptop,
         nearbyLaptop,
         ignoredDevices.first(),
-    )
-
-    val pendingLaptop = PendingPair(
-        token = ByteKey.of(1, 2, 3),
-        hostId = nearbyLaptop.hostId,
-        name = "laptop",
-        fingerprint = fingerprint(5),
-        expiresAtMs = NOW_MS + (4 * 60 + 12) * 1_000L,
-        via = RouteKind.DIRECT,
     )
 
     /** A key's fingerprint as the runtime writes one: 64 hex characters. */

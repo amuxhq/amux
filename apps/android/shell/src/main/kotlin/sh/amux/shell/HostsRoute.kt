@@ -41,7 +41,7 @@ internal fun HostsRoute(
                     HostId.fromBytes(action.hostId)?.let { id -> router.push(Route.Host(id)) }
                 }
                 is HostsAction.Pair -> {
-                    HostId.fromBytes(action.hostId)?.let { id -> presentPairing(stores, router, id) }
+                    HostId.fromBytes(action.hostId)?.let { id -> router.presentPairing(PairingModal.Device(id)) }
                 }
                 is HostsAction.Ignore -> {
                     HostId.fromBytes(action.hostId)?.let { id -> stores.ignore(id, action.ignored) }
@@ -91,7 +91,7 @@ internal fun HostRoute(
             when (action) {
                 HostPageAction.Back -> router.pop()
                 is HostPageAction.Pair -> {
-                    HostId.fromBytes(action.hostId)?.let { id -> presentPairing(stores, router, id) }
+                    HostId.fromBytes(action.hostId)?.let { id -> router.presentPairing(PairingModal.Device(id)) }
                 }
                 is HostPageAction.Ignore -> {
                     HostId.fromBytes(action.hostId)?.let { id ->

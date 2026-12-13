@@ -1,20 +1,19 @@
 //! The app's side of onboarding and the settings screen: the
-//! installation's calls (settings, onboarding, sign-in) and the profile's
-//! pairing window and sign-in offers, run as tasks whose answers come back
-//! as [`DeskEvent`]s. The screens decide; this only carries.
+//! installation's calls (settings, onboarding, sign-in, the asks to pair)
+//! and the profile's pairings and sign-in offers, run as tasks whose answers
+//! come back as [`DeskEvent`]s. The screens decide; this only carries.
 
 use std::future::Future;
-use std::pin::Pin;
 
 use client::Installation;
 use futures_util::StreamExt as _;
-use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
-use ui_view::SetupStep;
+use ui_view::{PairEnd, SetupStep};
 use wire::answer_onboarding_request::Answer;
 
 use super::{App, AppEvent, Tone, now_ms};
-use crate::onboarding::{Onboarding, SetupEffect, WINDOW_SECONDS};
+use crate::onboarding::{Onboarding, SetupEffect};
+use crate::pair::{PairAct, PairNews};
 use crate::settings_screen::{SettingsEffect, SettingsScreen};
 
 /// What the terminal client needs to run onboarding and settings: the
@@ -40,8 +39,20 @@ pub enum DeskEvent {
     Settings(wire::Settings),
     Profiles(Vec<wire::Profile>),
     Offers(Vec<wire::SignInOffer>),
-    PairingOpened(Result<wire::PairingWindow, String>),
-    Pairing(wire::PairingStatus),
+    /// The asks to pair waiting in any profile here.
+    Asks(Vec<wire::WaitingAsk>),
+    /// The pairing this client holds open moved on. `held` says which it
+    /// is of: news of one let go since is nobody's.
+    Pair {
+        held: u64,
+        news: PairNews,
+    },
+    /// A yes to the ask `token` names ended: paired, or why not.
+    Answered {
+        token: Vec<u8>,
+        name: String,
+        ended: Option<PairEnd>,
+    },
     SignInCode {
         code: wire::SignInCode,
         opened: bool,
@@ -66,39 +77,12 @@ pub struct Desk {
     pub(super) onboarding: Option<Onboarding>,
     pub(super) page: Option<SettingsScreen>,
     sign_in: Option<AbortHandle>,
-    pairing_watch: Option<AbortHandle>,
-    /// Opening and closing the pairing window, one call after another.
-    pairing_calls: InOrder,
-}
-
-type Call = Pin<Box<dyn Future<Output = ()> + Send>>;
-
-/// Runs calls one after another, each finished before the next starts, in
-/// the order they were handed over. Opening the pairing window and closing
-/// it go through one of these: as independent tasks a close made while the
-/// open was still on its way could land first, leaving a window open that
-/// nothing on screen shows or follows, and that refuses the next one until
-/// it ends.
-#[derive(Default)]
-pub(super) struct InOrder {
-    calls: Option<mpsc::UnboundedSender<Call>>,
-}
-
-impl InOrder {
-    /// Queues `call` after every call handed over before it; the task that
-    /// runs them starts with the first.
-    pub(super) fn run(&mut self, call: impl Future<Output = ()> + Send + 'static) {
-        let calls = self.calls.get_or_insert_with(|| {
-            let (calls, mut queued) = mpsc::unbounded_channel::<Call>();
-            tokio::spawn(async move {
-                while let Some(call) = queued.recv().await {
-                    call.await;
-                }
-            });
-            calls
-        });
-        let _ = calls.send(Box::pin(call));
-    }
+    asks: Vec<wire::WaitingAsk>,
+    /// The ask this client made or the code it shows. Letting go of it
+    /// withdraws the one and puts the other away.
+    pairing: Option<AbortHandle>,
+    /// Counts the pairings held, to tell the one now from those before.
+    held: u64,
 }
 
 impl Desk {
@@ -112,8 +96,9 @@ impl Desk {
             onboarding: None,
             page: None,
             sign_in: None,
-            pairing_watch: None,
-            pairing_calls: InOrder::default(),
+            asks: Vec::new(),
+            pairing: None,
+            held: 0,
         }
     }
 
@@ -169,6 +154,15 @@ impl App {
                 profiles_send(DeskEvent::Profiles(listed.profiles));
             },
         );
+        let installation = desk.config.installation.clone();
+        let asks_send = send.clone();
+        follow(
+            move || {
+                let installation = installation.clone();
+                async move { installation.subscribe_asks().await }
+            },
+            move |asks| asks_send(DeskEvent::Asks(asks)),
+        );
         let client = self.client.admin();
         follow(
             move || {
@@ -191,6 +185,8 @@ impl App {
         let fleet = self.fleet.state();
         let mut effects = Vec::new();
         let mut started_from = None;
+        let mut asked = None;
+        let mut paired = None;
         match event {
             DeskEvent::Steps(steps) => {
                 // The first agent a phone starts opens selected, said where
@@ -252,19 +248,40 @@ impl App {
                     effects = onboarding.offers_changed(offers);
                 }
             }
-            DeskEvent::PairingOpened(Ok(window)) => {
-                if let Some(onboarding) = &mut desk.onboarding {
-                    onboarding.pairing_opened(window, now_ms());
+            DeskEvent::Asks(asks) => {
+                // Away from home the line there is out of sight, so a new
+                // ask is said where the person is.
+                let new = asks
+                    .iter()
+                    .find(|ask| !ask.answered && desk.asks.iter().all(|old| old.token != ask.token))
+                    .map(|ask| crate::pair::peer_name(ask).to_owned());
+                desk.asks = asks.clone();
+                self.home.asks_changed(asks.clone());
+                match &mut desk.onboarding {
+                    Some(onboarding) => effects = onboarding.asks_changed(asks, &fleet, now_ms()),
+                    None if self.chat.is_some() || desk.page.is_some() => asked = new,
+                    None => {}
                 }
             }
-            DeskEvent::PairingOpened(Err(why)) => {
+            DeskEvent::Pair { held, news } => {
+                if held != desk.held || desk.pairing.is_none() {
+                    return;
+                }
                 if let Some(onboarding) = &mut desk.onboarding {
-                    onboarding.pairing_failed(why);
+                    effects = onboarding.pair_news(news, &fleet, now_ms());
+                } else {
+                    if let PairNews::Paired(peer) = &news {
+                        paired = Some(peer.name.clone());
+                    }
+                    self.home.pair_news(news);
                 }
             }
-            DeskEvent::Pairing(status) => {
+            DeskEvent::Answered { token, name, ended } => {
                 if let Some(onboarding) = &mut desk.onboarding {
-                    effects = onboarding.pairing_status(status, &fleet, now_ms());
+                    effects = onboarding.answered(&token, ended, &fleet, now_ms());
+                } else {
+                    self.home.pair_answered(&token, ended.as_ref());
+                    paired = Some(name).filter(|_| ended.is_none());
                 }
             }
             DeskEvent::SignInCode { code, opened } => {
@@ -331,6 +348,12 @@ impl App {
             });
             self.notice(format!("Started from {device}"), Tone::Info);
         }
+        if let Some(name) = asked {
+            self.notice(format!("{name} wants to pair: answer on home"), Tone::Info);
+        }
+        if let Some(name) = paired {
+            self.notice(format!("paired with {name}"), Tone::Info);
+        }
         self.setup_effects(effects);
     }
 
@@ -361,6 +384,7 @@ impl App {
         let mut effects = effects;
         onboarding.account_changed(&desk.config.profile);
         effects.extend(onboarding.offers_changed(desk.offers.clone()));
+        effects.extend(onboarding.asks_changed(desk.asks.clone(), &fleet, now_ms()));
         desk.onboarding = Some(onboarding);
         desk.page = None;
         self.home.finish = 0;
@@ -533,7 +557,7 @@ impl App {
     pub(super) fn desk_fleet_changed(&mut self) {
         let fleet = self.fleet.state();
         let effects = match self.desk.as_mut().and_then(|desk| desk.onboarding.as_mut()) {
-            Some(onboarding) => onboarding.fleet_changed(&fleet),
+            Some(onboarding) => onboarding.fleet_changed(&fleet, now_ms()),
             None => return,
         };
         drop(fleet);
@@ -557,44 +581,95 @@ impl App {
         self.setup_effects(effects);
     }
 
-    /// Closes what onboarding holds open, as the client quits: the pairing
-    /// window first of all, so no window outlives the screen that showed
-    /// its code.
-    pub(crate) fn desk_closing(
-        &mut self,
-    ) -> impl std::future::Future<Output = ()> + Send + 'static {
-        let close = self
-            .desk
-            .as_mut()
-            .and_then(|desk| desk.onboarding.as_mut())
-            .map(Onboarding::close)
-            .unwrap_or_default()
-            .contains(&SetupEffect::ClosePairing);
-        let mut closed = None;
+    /// Lets go of what this client holds open, as it quits: the code shown,
+    /// the ask made and the sign-in.
+    pub(crate) fn desk_closing(&mut self) {
         if let Some(desk) = &mut self.desk {
-            if let Some(watch) = desk.pairing_watch.take() {
-                watch.abort();
-            }
-            if let Some(sign_in) = desk.sign_in.take() {
-                sign_in.abort();
-            }
-            if close {
-                // After any opening still on its way, so the window it
-                // opens is the one closed.
-                let (done, finished) = oneshot::channel();
-                let client = self.client.admin();
-                desk.pairing_calls.run(async move {
-                    let _ = client.cancel_pairing().await;
-                    let _ = done.send(());
-                });
-                closed = Some(finished);
+            for held in [desk.pairing.take(), desk.sign_in.take()] {
+                if let Some(held) = held {
+                    held.abort();
+                }
             }
         }
-        async move {
-            if let Some(closed) = closed {
-                let _ = closed.await;
-            }
+    }
+
+    /// Makes an ask, shows a code, answers an ask, or lets go of what is
+    /// held.
+    pub(super) fn pair_act(&mut self, act: PairAct) {
+        let send = self.desk_send();
+        let admin = self.client.admin();
+        let Some(desk) = &mut self.desk else {
+            return;
+        };
+        if let PairAct::Answer {
+            profile,
+            token,
+            answer,
+        } = act
+        {
+            let installation = desk.config.installation.clone();
+            // An ask made from here is this profile's, and its own stream
+            // says how it ends.
+            let own = profile.is_empty();
+            let profile = if own {
+                desk.config.profile.id.clone()
+            } else {
+                profile
+            };
+            let yes = matches!(answer, wire::answer_ask_request::Answer::Pair(_));
+            let name = desk
+                .asks
+                .iter()
+                .find(|ask| ask.token == token)
+                .map_or_else(String::new, |ask| crate::pair::peer_name(ask).to_owned());
+            tokio::spawn(async move {
+                let answered = installation
+                    .answer_ask(&profile, token.clone(), answer)
+                    .await;
+                if yes && !own {
+                    send(DeskEvent::Answered {
+                        token,
+                        name,
+                        ended: answered.err().map(|error| pair_end(&error)),
+                    });
+                }
+            });
+            return;
         }
+        if let Some(held) = desk.pairing.take() {
+            held.abort();
+        }
+        desk.held += 1;
+        let held = desk.held;
+        let say = move |news| send(DeskEvent::Pair { held, news });
+        let task = match act {
+            PairAct::Ask(host) => tokio::spawn(async move {
+                let of = wire::ask_to_pair_request::Of::HostId(host);
+                let mut news = match admin.ask_to_pair(of).await {
+                    Ok(news) => news,
+                    Err(error) => return say(PairNews::Ended(pair_end(&error))),
+                };
+                while let Some(said) = news.next().await {
+                    use wire::ask_to_pair_response::News;
+                    match said {
+                        Ok(News::Compare(compare)) => {
+                            let peer = compare.peer.unwrap_or_default();
+                            say(PairNews::Compare {
+                                token: compare.token,
+                                name: peer.name,
+                                number: compare.number,
+                            });
+                        }
+                        Ok(News::Paired(peer)) => return say(PairNews::Paired(peer)),
+                        Err(error) => return say(PairNews::Ended(pair_end(&error))),
+                    }
+                }
+                say(PairNews::Ended(PairEnd::Withdrawn));
+            }),
+            PairAct::ShowCode => tokio::spawn(show_code(admin, say)),
+            PairAct::Stop | PairAct::Answer { .. } => return,
+        };
+        desk.pairing = Some(task.abort_handle());
     }
 
     pub(super) fn draw_desk(
@@ -707,6 +782,7 @@ impl App {
         let profile_id = desk.config.profile.id.clone();
         match effect {
             SetupEffect::Answer(answer) => self.answer(answer),
+            SetupEffect::Pair(act) => self.pair_act(act),
             SetupEffect::Confirm { settings, step } => {
                 let confirm = step.filter(|step| {
                     desk.steps
@@ -736,49 +812,6 @@ impl App {
                 host_name: Some(name),
                 ..Default::default()
             }),
-            SetupEffect::OpenPairing => {
-                if desk.pairing_watch.is_none() {
-                    let watched = send.clone();
-                    let client = client.clone();
-                    let task = follow(
-                        move || {
-                            let client = client.clone();
-                            async move { client.subscribe_pairing().await }
-                        },
-                        move |status| watched(DeskEvent::Pairing(status)),
-                    );
-                    desk.pairing_watch = Some(task.abort_handle());
-                }
-                // A renewal closes the window it replaces first: one window
-                // is open at a time.
-                let renewing = desk
-                    .onboarding
-                    .as_ref()
-                    .is_some_and(Onboarding::holds_window);
-                desk.pairing_calls.run(async move {
-                    if renewing {
-                        let _ = client.cancel_pairing().await;
-                    }
-                    let opened = client
-                        .start_pairing(wire::StartPairingRequest {
-                            method: Some(wire::start_pairing_request::Method::PinOrQr(
-                                wire::Empty {},
-                            )),
-                            ttl_seconds: Some(WINDOW_SECONDS),
-                        })
-                        .await
-                        .map_err(|error| pairing_words(&error));
-                    send(DeskEvent::PairingOpened(opened));
-                });
-            }
-            SetupEffect::ClosePairing => {
-                if let Some(watch) = desk.pairing_watch.take() {
-                    watch.abort();
-                }
-                desk.pairing_calls.run(async move {
-                    let _ = client.cancel_pairing().await;
-                });
-            }
             SetupEffect::SignIn => self.start_sign_in(),
             SetupEffect::CancelSignIn => {
                 if let Some(running) = desk.sign_in.take() {
@@ -844,9 +877,6 @@ impl App {
                 });
             }
             SetupEffect::Home => {
-                if let Some(watch) = desk.pairing_watch.take() {
-                    watch.abort();
-                }
                 desk.onboarding = None;
                 self.home.finish = desk
                     .steps
@@ -936,12 +966,38 @@ fn sign_in_words(error: &client::RpcError) -> String {
     }
 }
 
-/// Why no pairing window opened.
-fn pairing_words(error: &client::RpcError) -> String {
-    if error.to_string().contains("PAIR_MODE_ALREADY_ACTIVE") {
-        "pairing is open in another terminal (amux pair); close it there".to_owned()
-    } else {
-        error.to_string()
+/// Why an ask came to nothing.
+fn pair_end(error: &client::RpcError) -> PairEnd {
+    error.pairing().map_or_else(
+        || PairEnd::Failed {
+            words: error.to_string(),
+        },
+        |why| PairEnd::of(&why),
+    )
+}
+
+/// Shows a code until a device pairs by it or this is dropped. The daemon
+/// restarting puts the code away, so another is shown once it is back.
+async fn show_code(admin: client::Admin, say: impl Fn(PairNews) + Send) {
+    use wire::invite_response::News;
+    let mut pause = REOPEN_FIRST;
+    loop {
+        match admin.invite(wire::InviteRequest::default()).await {
+            Ok(mut news) => {
+                while let Some(Ok(said)) = news.next().await {
+                    pause = REOPEN_FIRST;
+                    match said {
+                        News::Open(open) => say(PairNews::Code(open.link)),
+                        News::Joining(peer) => say(PairNews::Joining(peer.name)),
+                        News::Paired(peer) => return say(PairNews::Paired(peer)),
+                    }
+                }
+            }
+            Err(error) if error.is_transport() => {}
+            Err(error) => say(PairNews::Ended(pair_end(&error))),
+        }
+        tokio::time::sleep(pause).await;
+        pause = (pause * 2).min(REOPEN_MOST);
     }
 }
 
@@ -978,40 +1034,10 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
-
-    use super::*;
-
-    /// A close handed over while an open is still waiting on the daemon
-    /// runs after the open, not before it.
-    #[tokio::test]
-    async fn a_close_waits_for_the_open_before_it() {
-        let done = Arc::new(Mutex::new(Vec::new()));
-        let (answer, answered) = oneshot::channel::<()>();
-        let mut calls = InOrder::default();
-        let opened = done.clone();
-        calls.run(async move {
-            let _ = answered.await;
-            opened.lock().unwrap().push("open");
-        });
-        let (closing, closed) = oneshot::channel();
-        let closer = done.clone();
-        calls.run(async move {
-            closer.lock().unwrap().push("close");
-            let _ = closing.send(());
-        });
-        tokio::task::yield_now().await;
-        assert!(done.lock().unwrap().is_empty(), "the close waits");
-        answer.send(()).unwrap();
-        closed.await.unwrap();
-        assert_eq!(*done.lock().unwrap(), ["open", "close"]);
-    }
-}
-
-#[cfg(test)]
-mod follow_tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use tokio::sync::mpsc;
 
     use super::*;
 

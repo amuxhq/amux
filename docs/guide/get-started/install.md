@@ -86,13 +86,13 @@ until you do it or dismiss it.
    counts how it's used, which you can turn off in Settings. Neither ever
    includes your chats, code or file names. See
    [What amux sends](../understand/what-amux-sends.md).
-2. **Connect your phone.** A QR code and a six-digit code that pair your
-   iPhone or Android phone with this device. Scan the QR code with your
-   phone's camera, or enter the code in the amux app. If you don't have the
-   app yet, the QR code takes you to the App Store or Google Play. If your
-   phone can't find this device after half a minute, amux says why that
-   usually happens and offers to pair through your amux account instead, from
-   any network, which needs
+2. **Connect your phone.** A QR code that pairs your iPhone or Android phone
+   with this device. Scan it with your phone's camera; if you don't have the
+   app yet, it takes you to the App Store or Google Play. With the app
+   already open on the same Wi-Fi, tap **Pair** there instead and check that
+   both show the same number. If your phone can't find this device, amux says
+   why that usually happens and offers to pair through your amux account
+   instead, from any network, which needs
    [Pro](https://amux.sh/docs/account/plans-and-billing/). See
    [Connect your phone](connect-your-phone.md).
 3. **Paired.** **Start amux when you log in**, and keep the device awake
@@ -130,11 +130,11 @@ have it start when you sign in, and pair your phone.
 ```powershell
 amux server start
 amux config set start_at_login true
-amux pair --qr
+amux pair
 ```
 
-`amux pair --qr` shows a QR code to scan with your iPhone's camera, and
-`amux pair` a six-digit code to type into the app instead. To reach the PC
+`amux pair` shows a QR code to scan with your phone's camera, and answers a
+phone or computer that asks to pair. To reach the PC
 through the relay when you're away, sign in with `amux login`. To choose
 the folders new agents offer, see
 [Running amux on a server](../use/server.md#set-it-up).

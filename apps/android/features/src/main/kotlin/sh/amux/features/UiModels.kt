@@ -6,9 +6,9 @@ import sh.amux.uiview.FleetFilter
 import sh.amux.uiview.FleetRow
 import sh.amux.uiview.FleetSection
 import sh.amux.appvalues.HostView
-import sh.amux.appvalues.PendingPair
 import sh.amux.wire.ByteKey
 import sh.amux.appvalues.RelayLink
+import sh.amux.uiview.PairEnd
 import sh.amux.uiview.SectionKind
 import sh.amux.uiview.UsageView
 import sh.amux.words.atWork
@@ -176,61 +176,44 @@ sealed interface HostsAction {
 /** Phase rendered inside [PairingSheetContent]. */
 @Immutable
 sealed interface PairingPhaseUi {
-    data object Entering : PairingPhaseUi
-    data class Checking(val viaLink: Boolean = false) : PairingPhaseUi
-    data class Confirming(
-        val pending: PendingPair,
-        val platformName: String? = null,
-    ) : PairingPhaseUi
+    /** Reaching the device. */
+    data object Connecting : PairingPhaseUi
 
-    data class Trusted(val name: String) : PairingPhaseUi
-    data class Refused(
-        val message: String? = null,
-        val viaLink: Boolean = false,
-    ) : PairingPhaseUi
+    /** The person's turn; a scanned code already proved the device, so it has no number. */
+    data class Comparing(val digits: String?) : PairingPhaseUi
 
-    data object NeedsSubscription : PairingPhaseUi
+    /** They said yes, and the other device's person has not yet. */
+    data class Waiting(val digits: String?) : PairingPhaseUi
+    data object Paired : PairingPhaseUi
+    data class Ended(val end: PairEnd) : PairingPhaseUi
+
+    /** A code for a device only a relayed connection reaches, on a phone with no account. */
     data class NeedsAccount(val signingIn: Boolean = false) : PairingPhaseUi
-
-    /**
-     * None of the device's addresses answered. [device] is its name, from
-     * the code when it was scanned; [throughAccount] once the person chose
-     * to pair through their account instead.
-     */
-    data class Unreachable(
-        val device: String? = null,
-        val throughAccount: Boolean = false,
-        val signedIn: Boolean = false,
-        val signingIn: Boolean = false,
-    ) : PairingPhaseUi
 }
 
 /** Pure UI state rendered by [PairingSheetContent]. */
 @Immutable
 data class PairingSheetState(
-    val digits: String = "",
-    val phase: PairingPhaseUi = PairingPhaseUi.Entering,
+    val phase: PairingPhaseUi = PairingPhaseUi.Connecting,
+    /** The device's name, once anything has said it. */
+    val name: String? = null,
+    /** The device as the list knows it, for its icon. */
     val machine: HostView? = null,
-    val offerWindow: String = "5 minutes",
-    val nowMs: Long = 0L,
-) {
-    val takingDigits: Boolean
-        get() = phase is PairingPhaseUi.Entering ||
-            (phase is PairingPhaseUi.Refused && !phase.viaLink)
-}
+    /** The pairing was opened by a code rather than by pressing Pair. */
+    val scanned: Boolean = false,
+)
 
 /** Actions emitted by [PairingSheetContent]. */
 sealed interface PairingAction {
-    data class Digits(val typed: String) : PairingAction
-    data class Confirm(val pending: PendingPair) : PairingAction
-    data class Abandon(val pending: PendingPair) : PairingAction
-    data object Cancel : PairingAction
+    /** The numbers match, or the scanned device is the right one. */
+    data object Agree : PairingAction
+
+    /** Ask the same device again. */
+    data object Again : PairingAction
+    data object Close : PairingAction
     data object SignIn : PairingAction
     data object Subscribe : PairingAction
 
     /** "Pair Through My Account": sign in here, and pair with the device from Devices. */
     data object PairThroughAccount : PairingAction
-
-    /** Devices, where a device signed in to the same account shows to pair. */
-    data object ShowDevices : PairingAction
 }

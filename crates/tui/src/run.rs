@@ -39,9 +39,8 @@ pub async fn run(
         Ended::Quit
     };
     // A restart ends as a quit does: the new client finds every draft.
-    let closing = app.desk_closing();
+    app.desk_closing();
     app.keep_drafts().await;
-    closing.await;
     Ok(ended)
 }
 

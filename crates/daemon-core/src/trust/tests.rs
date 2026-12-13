@@ -219,6 +219,7 @@ fn pair(pubkey: u8) -> TrustChange {
         host: PEER,
         pubkey: vec![pubkey; PUBKEY_LEN],
         name: "peer".into(),
+        platform: wire::Platform::Unspecified,
         reachability: Some(Reachability::Cloud),
     }
 }

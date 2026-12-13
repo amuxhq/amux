@@ -106,6 +106,27 @@ impl Net {
         Ok((offer, profile))
     }
 
+    /// Answers the ask `host` shows, once a device asks to pair with it, as
+    /// the person there pressing They Match or Not Now: the ask, with the
+    /// number both devices show. A yes answers once the two are paired.
+    pub async fn answer_ask(&self, host: &str, pair: bool) -> Result<wire::WaitingAsk, NetError> {
+        use crate::pairing::{NO, YES};
+        let refused = |status: tonic::Status| NetError::Refused(Box::new(status));
+        let mut pairer = self.pairer(host).await?;
+        let ask = tokio::time::timeout(PATIENCE, pairer.asked())
+            .await
+            .map_err(|_| NetError::Host {
+                host: host.to_owned(),
+                error: "no device asked to pair with it".to_owned(),
+            })?
+            .map_err(refused)?;
+        pairer
+            .answer(&ask.token, if pair { YES } else { NO })
+            .await
+            .map_err(refused)?;
+        Ok(ask)
+    }
+
     /// The person on `host` offers its account to the device it trusts as
     /// `to`, as the "Also sign in" choice does after pairing: the device is
     /// a host of the net, or one outside it by the name it paired with;

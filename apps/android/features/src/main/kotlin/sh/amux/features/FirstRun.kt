@@ -95,8 +95,9 @@ internal fun FirstRunContent(
                                 host = host,
                                 onPair = { onAction(HomeAction.Pair(host.hostId)) },
                                 onSubscribe = { onAction(HomeAction.Subscribe) },
-                            ) as DeviceRowEnd.Button
-                            DeviceRow(host = host, nowMs = state.nowMs, end = end, onOpen = end.onClick)
+                                onHome = true,
+                            )
+                            DeviceRow(host = host, nowMs = state.nowMs, end = end, onOpen = end.onClick, onHome = true)
                         }
                     }
                     Looking(stringResource(R.string.first_run_looking_more))
@@ -198,7 +199,7 @@ private fun NetworkUnseen(sight: NetworkSight, onAction: (HomeAction) -> Unit) {
         )
         AmuxActionButton(
             label = stringResource(
-                if (noNetwork) R.string.network_unseen_open_wifi else R.string.network_unseen_try_again,
+                if (noNetwork) R.string.network_unseen_open_wifi else R.string.action_try_again,
             ),
             kind = ActionButtonKind.Outline,
             onClick = { onAction(if (noNetwork) HomeAction.OpenWifiSettings else HomeAction.LookAgain) },

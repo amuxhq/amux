@@ -175,7 +175,7 @@ private fun homeActions(
         }
         HomeAction.OpenUsage -> router.push(Route.Usage())
         is HomeAction.Pair -> {
-            HostId.fromBytes(action.hostId)?.let { id -> presentPairing(stores, router, id) }
+            HostId.fromBytes(action.hostId)?.let { id -> router.presentPairing(PairingModal.Device(id)) }
         }
         HomeAction.SendInstallLink -> onAction(ShellAction.SendInstallLink)
         HomeAction.OpenWifiSettings -> onAction(ShellAction.OpenWifiSettings)

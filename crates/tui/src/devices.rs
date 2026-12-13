@@ -7,21 +7,10 @@ use std::collections::HashSet;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::text::{Line, Span};
 use ui_state::FleetState;
-use ui_view::{Device, DevicePlace, device_words};
+use ui_view::{Device, DeviceLine, DevicePlace, device_words};
 
 use crate::text::{self, pad_to};
 use crate::theme::Theme;
-
-pub(crate) fn shell_target(target: &str) -> String {
-    if target
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
-    {
-        target.to_owned()
-    } else {
-        format!("'{}'", target.replace('\'', "'\\''"))
-    }
-}
 
 /// What the highlight is on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,8 +23,20 @@ enum Row {
 /// What the person did in the window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DevicesAct {
-    Ignore { host: Vec<u8>, ignored: bool },
-    Unpair { host: Vec<u8> },
+    Ignore {
+        host: Vec<u8>,
+        ignored: bool,
+    },
+    Unpair {
+        host: Vec<u8>,
+    },
+    /// Ask this device to pair.
+    Pair {
+        host: Vec<u8>,
+        name: String,
+    },
+    /// Show a code for a device that is not on the list.
+    AddAnother,
     Close,
 }
 
@@ -122,6 +123,15 @@ impl Devices {
                 self.selected = current;
                 self.show_ignored = !self.show_ignored;
             }
+            KeyCode::Enter if picked.is_some_and(can_pair) => {
+                let device = picked?;
+                self.selected = current.clone();
+                return Some(DevicesAct::Pair {
+                    host: device.entry.host_id().to_vec(),
+                    name: name(device),
+                });
+            }
+            KeyCode::Char('a') => return Some(DevicesAct::AddAnother),
             KeyCode::Char('i') => {
                 let device = picked?;
                 let ignored = match device.place {
@@ -234,33 +244,34 @@ impl Devices {
             ));
             return rows;
         }
-        match picked {
-            Some(device) if device.place == DevicePlace::Ready => {
-                rows.push(Line::from(vec![
-                    Span::styled("Pair it with ", theme.faint()),
-                    Span::styled(
-                        format!("amux pair {}", shell_target(device.entry.name())),
-                        theme.code(),
-                    ),
-                ]));
+        let mut keys: Vec<(&str, &str)> = Vec::new();
+        match (&current, picked) {
+            (Some(Row::Ignored), _) if self.show_ignored => keys.push(("enter", "hide")),
+            (Some(Row::Ignored), _) => keys.push(("enter", "show")),
+            (_, Some(device)) => {
+                if can_pair(device) {
+                    keys.push(("enter", "pair"));
+                }
+                match device.place {
+                    DevicePlace::Ready => keys.push(("i", "ignore")),
+                    DevicePlace::Ignored => keys.push(("i", "restore")),
+                    DevicePlace::Paired if can_pair(device) => keys.push(("x", "remove")),
+                    DevicePlace::Paired => keys.push(("x", "unpair")),
+                    DevicePlace::ThisDevice => {}
+                }
             }
-            _ => rows.push(Line::from(vec![
-                Span::styled("Pair another device with ", theme.faint()),
-                Span::styled("amux pair", theme.code()),
-            ])),
+            _ => {}
         }
-        let act = match (&current, picked.map(|device| device.place)) {
-            (Some(Row::Ignored), _) if self.show_ignored => Some(("enter", "hide")),
-            (Some(Row::Ignored), _) => Some(("enter", "show")),
-            (_, Some(DevicePlace::Ready)) => Some(("i", "ignore")),
-            (_, Some(DevicePlace::Ignored)) => Some(("i", "restore")),
-            (_, Some(DevicePlace::Paired)) => Some(("x", "unpair")),
-            _ => None,
-        };
-        let keys: Vec<(&str, &str)> = act.into_iter().chain([("esc", "close")]).collect();
+        keys.extend([("a", "add another"), ("esc", "close")]);
         rows.push(crate::panel::legend(&keys, theme));
         rows
     }
+}
+
+/// A device nobody paired yet, or one that unpaired this one: pressing
+/// Enter asks it.
+fn can_pair(device: &Device) -> bool {
+    device.place == DevicePlace::Ready || device.line == DeviceLine::Unpaired
 }
 
 fn name(device: &Device) -> String {

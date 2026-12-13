@@ -775,17 +775,17 @@ impl ForwardedDialer {
     }
 
     /// Dials `peer`'s pairing service through the forwarder at the far end
-    /// of `through`, presenting no certificate: the host answers only while
-    /// its pairing window is open. The dial is given up after `deadline`.
+    /// of `through`, presenting no certificate. The dial is given up after
+    /// `deadline`.
     pub(crate) async fn pair(
         &self,
         peer: HostId,
         through: LinkId,
         deadline: Duration,
-    ) -> Result<tonic::transport::Channel, ChannelError> {
+    ) -> Result<link_layer::transport::PairingQuic, ChannelError> {
         let inner = self.inner()?;
         let registry = inner.channels.link_registry();
-        let pairing = refused_or(
+        refused_or(
             registry.forward_refusals(),
             registry.as_ref(),
             peer,
@@ -797,8 +797,7 @@ impl ForwardedDialer {
             ),
         )
         .await?
-        .map_err(|error| ChannelError::Handshake(error.to_string()))?;
-        Ok(pairing.channel)
+        .map_err(|error| ChannelError::Handshake(error.to_string()))
     }
 }
 
@@ -844,7 +843,7 @@ impl ForwardedDial for ForwardedDialer {
         peer: HostId,
         through: LinkId,
         deadline: Duration,
-    ) -> BoxFuture<'_, Result<tonic::transport::Channel, ChannelError>> {
+    ) -> BoxFuture<'_, Result<link_layer::transport::PairingQuic, ChannelError>> {
         Box::pin(ForwardedDialer::pair(self, peer, through, deadline))
     }
 }

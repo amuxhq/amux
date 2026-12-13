@@ -150,124 +150,146 @@ restart. Binding or unbinding an account does not change them.
 Trust is a public-key pin in a local, never-shared store. Pairing adds pins;
 local revocation removes one. Revocation closes the peer's links and their
 streams immediately. Deleting a profile destroys its whole trust store.
-Profiles never inherit another profile's pairing window, pins, routes or
-account.
+Profiles never inherit another profile's pins, routes, asks or account.
 
 A trusted peer carries its people's and agents' calls to this host's host
 services, answered for this host's own agents, and its daemon asks for itself
 on the peer service
 ([chapter 7](#chapter-7-the-front-door-and-the-amuxv1-services)).
 Installation and profile lifecycle live on the installation front door;
-a profile's trust and pairing-window administration live on that profile's
-own socket; where the daemon is embedded, the app calls the same in
+a profile's trust, and asking and inviting other devices to pair, live on that
+profile's own socket; the asks other devices make are watched and answered on
+the front door, whichever profile they came to. Where the daemon is embedded, the app calls the same in
 process. None of them is ever a peer call.
 
 ## Chapter 2: Pairing
 
-PIN and QR pairing use one SPAKE2 exchange. The PIN is six digits. The QR
-holds the cloud's pairing page, `https://<cloud>/p#<invitation>`: the
-profile's cloud, amux.sh when it has none. The invitation is bytes in URL-safe
-base64 with no padding: a version byte (1), the host id (16 bytes), the
-one-shot 256-bit secret (32), the LAN listener's port (2, big-endian; 0 with no
-listener) and then zero or more IPv4 addresses (4 bytes each), all at that
-port. A link of another version, shorter than the 51 bytes before the
-addresses, with a partial address, or with addresses at port 0 is refused.
-There is no cloud field: the link's origin is the cloud. The daemon composes
-that link (`PairingWindow.qr_link`) for every window with a QR secret; a first
-run's is about 97 characters, QR version 5 at the lowest error correction.
-The invitation is a fragment, so it never reaches the server: a phone with the
-app opens the link in the app, and one without lands on the page, which sends
-it to the App Store.
+### The exchange
 
-For a listener on every interface, the addresses are at most one private
-home-network IPv4 address (RFC 1918; the one the default route leaves by when
-it is one of them, else the first listed) and at most one Tailscale address
-(100.64.0.0/10), and nothing else: no loopback, link-local or IPv6 address. A
-listener bound to one IPv4 address answers there alone and is named at it,
-as a test network's hosts and a driven phone on loopback are. A joiner dials the hosts discovery
-found under the invitation's host id first, which covers the home network;
-the home address is for a network that blocks discovery's multicast, and the
-Tailscale address travels in the code because Tailscale carries no multicast. A found advertisement, a typed address, the QR addresses, SSH, or
-a neighbor that forwards can all lead to the same exchange. Direct candidates
-are tried with a two-second QUIC dial each, so a silent address does not
-prevent trying the next one. After them, each neighbor announcing the other
-host is tried, paired hosts before the cloud relay: a paired host forwards a
-pairing on any plan, and the cloud relay only for a paid account, refusing a
-free one with `PAYMENT_REQUIRED`, which the joiner's `BeginPair` answers with
-the same reason. A host that answers a pairing forwarded by a paired host
-keeps no address for it: that host announcing it is the route.
+Two hosts that trust nothing of each other yet run one exchange of four
+messages, `PairMessage`, over `PairingService` on a link stream:
 
-SPAKE2 follows RFC 9382 over edwards25519, responder B and initiator A, with
-messages B to A then A to B. Both sides hash the length-prefixed SPAKE2
-messages. HKDF-SHA256 with salt
-`amux-pair-spake2-v1` derives confirmation keys (`kc/A`, `kc/B`) and
-ChaCha20-Poly1305 keys (`aead/A→B`, `aead/B→A`). The sealed identity contains
-the public key and a host name, with direction and transcript in the
-additional authenticated data. `PairingComplete` commits both stores. The
-joiner's first message names the kind of secret it presents
-(`PairMessage.secret_kind`, a PIN or a QR secret), never the secret, so a
-window that takes both runs the exchange against that one; a window with one
-secret ignores it.
-Every secret failure is the same opaque `INVALID_PIN`. A side that ends the
-stream with a refusal sends a status whose details carry a `PairingError`
-naming its reason (`INVALID_PIN`, `LOCKED` once too many wrong secrets closed
-the window, `TIMEOUT`, `SELF_PAIRING`), which the other side tells refusals
-apart by; the status message is only the words a person is shown.
+1. **Ask.** The host whose person pressed Pair sends its `PairingIdentity`
+   (host id, public key, name, platform) and a commitment: the SHA-256 of 32
+   random bytes it keeps to itself.
+2. **Answer.** The other sends its own identity and 32 random bytes of its own.
+3. **Reveal.** The asker sends the bytes it committed to.
+4. **Accept**, from each side once its person said yes.
+
+Both then derive one number and show it as six digits: SHA-256 over the ask,
+the answer and the revealed bytes, modulo a million. The transcript is each
+message's fields behind their lengths, not their encoding, so a field added
+later does not change the number an older build shows. A host in the middle
+must give the two sides different keys, so it must run two exchanges and make
+both numbers match. It cannot: it has to send the second host's answer before
+it sees what the first committed to, and has committed itself before it sees
+the second's. That leaves one chance in a million for each ask a person looks
+at. Nothing in the exchange is secret and nothing rests on a curve, so a
+recording of it is worth nothing, to a quantum computer either.
+
+A side stores the other's key only once its own person agreed and the other
+said its person did, and syncs it to the drive before saying so. Either
+person's no ends both. Each step has ten seconds, the people have two minutes,
+and the person who said yes first waits for the other within them.
+
+### Who may ask, and how often
+
+A host takes an ask at any time, with nothing to open first, so the asks are
+bounded instead:
+
+- **From where.** An ask is taken from a private, link-local, loopback or
+  Tailscale address, through the cloud relay (which joins one account's
+  devices only) and through a paired host that forwards it. From any other
+  address only a holder of an invitation is let in.
+- **One at a time.** While an ask waits, another is refused as `BUSY`. After
+  one that did not end in a pairing the host rests ten seconds; an ask then is
+  refused as `RESTING` with how long is left, which the asker waits out once
+  before it tells its person anything.
+- **Not a phone.** A phone asks and is never asked.
+- **Not an ignored host.** Its ask is refused as `DECLINED`, the same as a
+  person's no, so being ignored is never given away.
+
+Two people who press Pair on each other at once cross: the ask from the lower
+host id stands and the other is refused as `CROSSED`, whose daemon then shows
+the one that stands in its place. Pressing Pair on a host whose own ask
+already waits here is a client's matter: it opens that ask.
 
 Pairing never replaces a pinned key. Host ids are not secret (discovery
-advertises them), so a peer that proved the secret but names a host this one
-already trusts under another key is refused: the responder sends
-`ALREADY_PAIRED` with the sentence the joiner's person is shown,
-`Already paired with <name>. Unpair it first.`, and keeps its window open; a
-joiner that meets such a responder refuses before asking its person to
-confirm, with the same words (as a wrong secret, when discovery found the
-machine). SSH pairing refuses the same way. A machine whose key changed is
-unpaired on the other side and paired again.
+advertises them), so an ask that names a host this one already trusts under
+another key is refused as `ALREADY_PAIRED`, with the sentence the person is
+shown: `Already paired with <name>. Unpair it first.` SSH pairing refuses the
+same way. A machine whose key changed is unpaired on the other side and paired
+again.
 
-Before trust exists, an open pairing window lets the dispatcher admit one
-anonymous channel to `PairingService`. SPAKE2 authenticates that exchange and
-creates the pins later channel handshakes check. A window lasts the length
-its `StartPairing` names, five minutes when it names none, and never more
-than 90 days, whatever its method. PIN and QR windows are one-shot and allow
-five attempts. A `pin_or_qr` window, the one a first run opens, holds a fresh
-PIN and a fresh QR secret at once (`PairingWindow.pin` and `qr_link`): either pairs,
-one pairing uses both up, and every attempt counts against its one budget of
-five. A demo PIN window holds a PIN the operator chose
-(`amux pair --demo`) and is reusable: success does not consume it and failed
-attempts do not close it. A window lives in the daemon's memory, so none
-survives a restart, and a start run again afterwards opens a fresh one.
-SSH pairing instead exchanges
-identities over the already-authenticated SSH stream (`amux pair user@host`
-runs `amux internal ssh-pair` on the far side) and records outbound reachability only
-on the side that knows how to dial it.
+### Invitations
 
-A client can pause SPAKE2 before granting trust. `BeginPair` (PIN or QR
-secret, optional host id and addresses) returns a `PendingPair`: an
-opaque token, the responder's `PairingIdentity` (host id, public key, name and
-an expiry sealed inside the responder identity) and the route pairing found
-(a `RouteKind`: direct or through the relay). When no address and no relay
-route reaches the other host, `BeginPair` answers `FAILED_PRECONDITION` with
-reason `HOST_UNREACHABLE`, naming what it tried, never `UNAVAILABLE`, which
-means this daemon is not answering.
-Neither trust store changes during this phase. The profile's pairing
-administration holds the open stream behind the single-use token until that
-expiry, and holds at most 32 at once. `PairingStatus.window` says whether a
-window is open, closed, or closed by too many wrong secrets. While a joiner holds the window's secret
-proven and its person confirms, the window's `PairingStatus.joining` is set;
-once the pairing commits, `PairingStatus.paired` names the peer the window
-trusted until another window opens. `SubscribePairing` streams the status now and
-on every change, so a screen showing the code moves to "pairing…" and then
-"paired" without polling. The token is a local capability, not a
-trust decision a client could recreate from the identity fields it displays.
-`ConfirmPair` sends the initiator's sealed identity, waits for the responder's
-trust commit, stores the peer and dials it. A `ConfirmPair` or `AbandonPair`
-that names no token is refused as malformed (`INVALID_ARGUMENT`); a token that
-names no pending pairing reads as every other secret failure. `AbandonPair` sends a rejection
-and waits for `PairingAbandoned`, which the responder sends after releasing
-the attempt. Abandoning leaves existing trust unchanged and consumes no guess,
-and a token left to expire grants no trust. These calls, with
-`GetDeviceIdentity`, are served only by `ProfileAdminService` on the
-profile's own socket, never on an agent's tools socket or a peer stream.
+An invitation is a QR code, or the link it holds, that pairs whoever has it
+without a number: `https://<cloud>/p#<invitation>`, on the profile's cloud, or
+amux.sh when it has none. The payload is bytes in URL-safe base64 with no
+padding: a version byte, the host id (16 bytes), a 256-bit secret (32), the LAN
+listener's port (2, big-endian; 0 with no listener), the host's name behind its
+length, and then zero or more IPv4 addresses (4 bytes each), all at that port.
+A link of another version, with a partial address, or with addresses at port 0
+is refused. There is no cloud field: the link's origin is the cloud. The
+payload is a fragment, so it never reaches the server: a phone with the app
+opens the link in the app, and one without lands on the page, which sends it
+to the store.
+
+The exchange is the same four messages with a proof in the first two: an
+HMAC-SHA-256 under the secret, over the ask in the ask and over both in the
+answer. Each side checks the other's before it goes on, so neither needs a
+number, and the inviting side, whose person agreed by showing the code, sends
+its accept at once. Only the person who scanned is asked. An ask that proves
+an invitation skips the queue and the rest, and is taken from any address
+while the invitation stands.
+
+`Invite` holds an invitation open for as long as its call does: letting go of
+the stream closes it, so a code no screen shows opens nothing, and none
+survives a restart. It is used up when the pairing is stored, not when it is
+first tried. A reusable one, for a machine that pairs whoever comes, takes a
+32-byte secret from its caller and stays the same across restarts.
+
+For a listener on every interface, the addresses in the link are at most one
+private home-network IPv4 address (RFC 1918; the one the default route leaves
+by when it is one of them, else the first listed) and at most one Tailscale
+address (100.64.0.0/10), and nothing else: no loopback, link-local or IPv6
+address. A listener bound to one IPv4 address answers there alone and is named
+at it, as a test network's hosts and a driven phone on loopback are. The home
+address is for a network that blocks discovery's multicast, and the Tailscale
+address travels in the code because Tailscale carries no multicast.
+
+### Reaching the other host
+
+`AskToPair` names a device on the list by its host id, or one address, or a
+link. A device's found addresses are dialled first, then the link's, each with
+a two-second QUIC dial, so a silent address does not prevent trying the next
+one. After them, each neighbor announcing the other host is tried, paired
+hosts before the cloud relay: a paired host forwards a pairing on any plan,
+and the cloud relay only for a paid account, refusing a free one with
+`PAYMENT_REQUIRED`, which the asker's person hears as `NEEDS_PRO`. A host that
+answers a pairing forwarded by a paired host keeps no address for it: that
+host announcing it is the route. When nothing answers the ask ends
+`UNREACHABLE`, never `UNAVAILABLE`, which means this daemon is not answering.
+
+A host that will not take an ask, or ends one, closes the stream with a status
+whose details carry a `PairingError` naming its reason; the other side tells
+refusals apart by that, never by the status message. `BAD_INVITATION` covers a
+secret used, closed or never valid, and does not say which.
+
+Each ask and invitation is a stream of news to the client that started it
+(where it stands, the number to compare, who was paired), and letting go of
+the stream withdraws it. `SubscribeAsks` on the front door gives every client
+every ask made to any profile here, now and on each change, and `AnswerAsk`
+answers one by its token, on either side: the first answer counts, and the ask
+then leaves every client. A yes returns once the two are paired, or fails with
+the `PairingError` saying why they are not.
+
+### Over SSH
+
+SSH pairing exchanges identities over the already-authenticated SSH stream
+(`amux pair user@host` runs `amux internal ssh-pair` on the far side), so there
+is nothing to compare, and records outbound reachability only on the side that
+knows how to dial it.
 
 ## Chapter 3: Presence
 
@@ -292,8 +314,7 @@ it: nearby, through a paired host on any plan, or only through the cloud relay,
 which needs a paid account. Whether an announcer is the cloud relay comes from
 how this host admitted the link, not from the capabilities the neighbor
 claimed. A cloud relay a neighbor names is never a candidate, and nor is a
-phone, which shows no pairing code and only joins a pairing another host
-offers. Announcements go
+phone, which asks to pair and is never asked. Announcements go
 one hop: a neighbor lists only the hosts it holds links to.
 
 A trusted host's presence follows from the links up to it, decided in one
@@ -675,8 +696,8 @@ mutual TLS 1.3: the acceptor reads the live trust store and the dialler pins
 the key paired for the host it dialled. That is the same handshake on every
 route, the same network, SSH or through a forwarder, so a channel's stream
 carries no handshake of its own and its first bytes leave at once. A host
-presenting no certificate while a pairing window is open is admitted for
-pairing only, on any route; through the relay that is the same exchange as
+presenting no certificate is admitted for pairing only, on any route, when the
+address it comes from may ask ([chapter 2](#chapter-2-pairing)); through the relay that is the same exchange as
 on the same network.
 
 A host that revoked another closes any link it held with `USER_REVOKED`,
@@ -864,7 +885,7 @@ directory and journal are otherwise its whole interface (see
 | An agent's `agents/<id>/tools.sock` | The same, without `ProfileAdminService`, with that agent as the caller | the agent's MCP tool server and, for the child a spawn asks for, its agent process; nothing else |
 | A profile's `link.sock` (not on Windows) | a link, not a service | `amux internal ssh-link`, carrying an SSH link |
 | A link stream whose handshake presented a pinned key | The host services, for that host's people and agents, and `PeerService`, for its daemon | paired daemons, including a phone's embedded daemon |
-| A link stream admitted by an open pairing window | `PairingService` | a host pairing with this one |
+| A link stream of a host that presented no certificate | `PairingService` | a host pairing with this one |
 
 The front door is `amux.sock` in the installation's root (default
 `~/.local/share/amux`, or `$XDG_DATA_HOME/amux`); the config's `root` moves it,
@@ -947,9 +968,8 @@ door (`crates/node/src/front_door.rs`) converts.
 
 `ProfileAdminService`, on each profile's own socket, is that profile's
 administration, so none of its calls names a profile: it signs the profile
-out (`SignOut`); opens, reports and cancels pairing
-windows (`StartPairing`, `SubscribePairing`, `CancelPairing`); runs the
-initiator's side of pairing (`BeginPair`, `ConfirmPair`, `AbandonPair`);
+out (`SignOut`); asks a device to pair and shows an invitation (`AskToPair`,
+`Invite`, [chapter 2](#chapter-2-pairing));
 offers a paired host the profile's account and answers the offers paired
 hosts made it (`OfferSignIn`, `SubscribeSignInOffers`, `AnswerSignInOffer`,
 [link control](#link-control));

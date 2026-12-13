@@ -572,10 +572,11 @@ def android_store(skip_ready: bool = False) -> int:
         out.write_bytes(png)
         print(f"scene: {out.name} ({len(png)} bytes)", flush=True)
 
-    def start_host_pairing(host_name: str, config_path: str) -> tuple[str, subprocess.Popen[str]]:
+    def show_code(host_name: str, config_path: str) -> tuple[str, subprocess.Popen[str]]:
+        """The host's pairing link, good for as long as the command runs."""
         amux_bin = ROOT / "target/debug/amux"
         proc = subprocess.Popen(
-            [str(amux_bin), "--config", config_path, "pair"],
+            [str(amux_bin), "--config", config_path, "pair", "--link"],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
         deadline = time.monotonic() + 30
@@ -589,11 +590,11 @@ def android_store(skip_ready: bool = False) -> int:
                 time.sleep(0.1)
                 continue
             lines.append(line)
-            m = re.search(r"\b(\d{3})[\s-]?(\d{3})\b", line)
+            m = re.search(r"https?://\S+/p#\S+", line)
             if m:
-                return m.group(1) + m.group(2), proc
+                return m.group(0), proc
         proc.terminate()
-        raise SystemExit(f"scene: no pairing PIN from {host_name}: {''.join(lines)}")
+        raise SystemExit(f"scene: no pairing link from {host_name}: {''.join(lines)}")
 
     try:
         # Clean status bar (9:41, 100% battery, full Wi-Fi, no stray icons).
@@ -663,34 +664,21 @@ def android_store(skip_ready: bool = False) -> int:
                 "name": h["name"],
                 "addrs": [f"10.0.2.2:{h['lan_port']}"],
                 "scope": scope,
-                "pairing_open": True,
             }
             for h in hosts_meta
         ]
         door_call({"kind": "discovered", "found": found})
         door_call({"kind": "settle"})
         for h in hosts_meta:
-            deadline = time.monotonic() + 60.0
-            while True:
-                pin, proc = start_host_pairing(h["name"], h["config"])
+            link, proc = show_code(h["name"], h["config"])
+            try:
+                door_call({"kind": "pair", "qr": link}, timeout=60.0)
+            finally:
+                proc.terminate()
                 try:
-                    door_call({"kind": "pairByCode", "host": h["host_id"], "pin": pin}, timeout=30.0)
-                    break
-                except RuntimeError as exc:
-                    # The first pairing closes the welcome screen, and a
-                    # screen that closes cancels the pairing under way: it
-                    # reads as back at entering a code.
-                    again = "no host named" in str(exc) or str(exc).endswith("Entering")
-                    if not again or time.monotonic() > deadline:
-                        raise
-                    door_call({"kind": "discovered", "found": found})
-                    time.sleep(0.5)
-                finally:
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
             door_call({"kind": "settle"})
             print(f"scene: paired Android with {h['name']}", flush=True)
 

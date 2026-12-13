@@ -72,7 +72,7 @@ fn scroll_to(journey: &mut AndroidJourney, name: &str) -> Result<(), String> {
 
 pub(crate) fn fold_turns(journey: &mut AndroidJourney) -> Proved {
     journey.launch(super::phone::Launch::plain())?;
-    super::phone_stories::pair_by_code(journey, "desk")?;
+    super::phone_stories::pair_by_asking(journey, "desk")?;
     let tour = super::phone_stories::open_agent(journey, "tour")?;
 
     // A turn of reads between messages.

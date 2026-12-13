@@ -42,6 +42,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -467,7 +468,6 @@ internal object DoorHost {
             is DoorRequest.Tap -> tap(request.identifier, request.after)
             is DoorRequest.Type -> type(request.identifier, request.text)
             DoorRequest.Back -> back()
-            is DoorRequest.PairByCode -> pairByCode(request.host, request.pin)
             is DoorRequest.Pair -> pairByLink(request.qr)
             is DoorRequest.Discovered -> injectDiscovered(request.found)
             is DoorRequest.Open -> open(request.screen, request.fixture)
@@ -1065,33 +1065,30 @@ internal object DoorHost {
         return DoorReply.Ack
     }
 
-    private suspend fun pairByCode(host: String, pin: String): DoorReply {
-        val stores = awaitActiveStores()
-            ?: return DoorReply.Error("nothing is running")
-        val hostId = HostId.parse(host)
-        val known = if (hostId != null) {
-            stores.hosts.snapshot.known(hostId)
-        } else {
-            stores.hosts.snapshot.run { hosts + ready + ignored }
-                .firstOrNull { it.name == host }
-        }
-        if (known == null) {
-            return DoorReply.Error("no host named $host")
-        }
-        stores.pairing.open(machine = known)
-        if (!stores.pairDigits(pin)) {
-            return DoorReply.Error("the code was not six digits")
-        }
-        return confirmPairing(stores)
-    }
-
+    /** Pairs with the device the link is for, as scanning its code and pressing Pair does. */
     private suspend fun pairByLink(link: String): DoorReply {
         val stores = awaitActiveStores()
             ?: return DoorReply.Error("nothing is running")
         if (!stores.pairLink(link)) {
             return DoorReply.Error("nothing is running")
         }
-        return confirmPairing(stores)
+        val pairing = stores.pairing
+        pairing.settles { it is PairingStore.Phase.Comparing || it is PairingStore.Phase.Ended }
+        if (pairing.snapshot.phase !is PairingStore.Phase.Comparing) {
+            return DoorReply.Error("the pairing was refused: ${pairing.snapshot.phase}")
+        }
+        stores.agreeToPair()
+        pairing.settles { it == PairingStore.Phase.Paired || it is PairingStore.Phase.Ended }
+        if (pairing.snapshot.phase != PairingStore.Phase.Paired) {
+            return DoorReply.Error("the machine was not trusted: ${pairing.snapshot.phase}")
+        }
+        val name = pairing.snapshot.name.orEmpty()
+        stores.leavePairing()
+        return DoorReply.Paired(host = name)
+    }
+
+    private suspend fun PairingStore.settles(done: (PairingStore.Phase?) -> Boolean) {
+        withTimeoutOrNull(30_000L) { state.first { done(it.phase) } }
     }
 
     private suspend fun openUrl(url: String): DoorReply {
@@ -1122,31 +1119,6 @@ internal object DoorHost {
         }
         awaitFrame()
         return DoorReply.Ack
-    }
-
-    private suspend fun confirmPairing(stores: StoreBundle): DoorReply {
-        val checkingResult = awaitPairingPhase(stores.pairing)
-        val pending = (checkingResult as? PairingStore.Phase.Confirming)?.pending
-            ?: return DoorReply.Error(
-                "the pairing was refused: ${stores.pairing.snapshot.refusal ?: checkingResult}",
-            )
-        stores.confirmPairing(pending)
-        val confirmed = awaitPairingPhase(stores.pairing)
-        val trusted = confirmed as? PairingStore.Phase.Trusted
-            ?: return DoorReply.Error(
-                "the machine was not trusted: ${stores.pairing.snapshot.refusal ?: confirmed}",
-            )
-        return DoorReply.Paired(host = trusted.name)
-    }
-
-    private suspend fun awaitPairingPhase(pairing: PairingStore): PairingStore.Phase {
-        val deadline = SystemClock.elapsedRealtime() + 30_000L
-        while (pairing.snapshot.phase == PairingStore.Phase.Checking &&
-            SystemClock.elapsedRealtime() < deadline
-        ) {
-            delay(50L)
-        }
-        return pairing.snapshot.phase
     }
 
     private suspend fun awaitActiveStores(timeoutMs: Long = 30_000L): StoreBundle? {
@@ -1212,10 +1184,9 @@ internal object DoorHost {
             "new-agent" -> router.push(Route.NewAgent)
             "settled" -> router.push(Route.Settled)
             "paywall" -> router.push(Route.Paywall(router.snapshot.tab))
-            "pin" -> {
+            "pair" -> {
                 val id = host?.id ?: return DoorReply.Error("no host named ${fixture.orEmpty()}")
-                stores.pairing.open(machine = host)
-                router.presentPairing(PairingModal.Code(id))
+                router.presentPairing(PairingModal.Device(id))
             }
             "host" -> {
                 val id = host?.id ?: return DoorReply.Error("no host named ${fixture.orEmpty()}")
@@ -1279,13 +1250,7 @@ internal object DoorHost {
 
     private fun currentScreenName(comp: Composition?): String {
         val routerState = comp?.router?.snapshot ?: return "none"
-        if (routerState.showsPairing) {
-            return when (routerState.pairing) {
-                is PairingModal.Code -> "pin"
-                is PairingModal.Link -> "pair-link"
-                null -> "pairing"
-            }
-        }
+        if (routerState.showsPairing) return "pair"
         if (routerState.accountSheetOpen) return "accounts"
         return when (routerState.topRoute) {
             null -> when (routerState.tab) {
@@ -1327,9 +1292,9 @@ internal object DoorHost {
     }
 
     /**
-     * Waits for the keyboard a focused text field has asked for. A field that
-     * takes focus by itself (the pairing keypad does) raises the keyboard a
-     * beat later, from another process; until it is up the layout is quiet,
+     * Waits for the keyboard a focused text field has asked for. It rises a
+     * beat after the field takes focus, from another process; until it is up
+     * the layout is quiet,
      * so without this a screen is pictured with the keyboard up or down by
      * chance. Bounded, since a field keeps its focus after Back lowers the
      * keyboard and then nothing more comes; the layout loop after this waits

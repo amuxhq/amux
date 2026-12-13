@@ -5,13 +5,11 @@
 use tonic::{Request, Response, Status};
 use wire::profile_admin_service_server::{ProfileAdminService, ProfileAdminServiceServer};
 use wire::{
-    AbandonPairRequest, AbandonPairResponse, AnswerSignInOfferRequest, AnswerSignInOfferResponse,
-    BeginPairRequest, BeginPairResponse, CancelPairingRequest, CancelPairingResponse,
-    ConfirmPairRequest, ConfirmPairResponse, DevicesSeenRequest, DevicesSeenResponse, ErrorCode,
-    GetDeviceIdentityRequest, GetDeviceIdentityResponse, ListPeersRequest, ListPeersResponse,
+    AnswerSignInOfferRequest, AnswerSignInOfferResponse, AskToPairRequest, AskToPairResponse,
+    DevicesSeenRequest, DevicesSeenResponse, ErrorCode, GetDeviceIdentityRequest,
+    GetDeviceIdentityResponse, InviteRequest, InviteResponse, ListPeersRequest, ListPeersResponse,
     OfferSignInRequest, OfferSignInResponse, SetIgnoredRequest, SetIgnoredResponse, SignOutRequest,
-    SignOutResponse, StartPairingRequest, StartPairingResponse, SubscribePairingRequest,
-    SubscribePairingResponse, SubscribeSignInOffersRequest, SubscribeSignInOffersResponse,
+    SignOutResponse, SubscribeSignInOffersRequest, SubscribeSignInOffersResponse,
     TrustSshPeerRequest, TrustSshPeerResponse, UnpairRequest, UnpairResponse,
 };
 
@@ -48,34 +46,26 @@ fn host(bytes: &[u8]) -> Result<uuid::Uuid, Status> {
         .map_err(|_| failed(ErrorCode::InvalidArgument, "host_id names no host"))
 }
 
-/// A pairing's token, which `BeginPair` handed out: never empty.
-fn token(token: &[u8]) -> Result<&[u8], Status> {
-    if token.is_empty() {
-        return Err(failed(
-            ErrorCode::InvalidArgument,
-            "name the pairing by the token BeginPair answered",
-        ));
-    }
-    Ok(token)
-}
-
 #[tonic::async_trait]
 impl ProfileAdminService for ProfileAdmin {
-    type SubscribePairingStream = tonic::codegen::BoxStream<SubscribePairingResponse>;
+    type AskToPairStream = tonic::codegen::BoxStream<AskToPairResponse>;
+    type InviteStream = tonic::codegen::BoxStream<InviteResponse>;
     type SubscribeSignInOffersStream = tonic::codegen::BoxStream<SubscribeSignInOffersResponse>;
 
-    async fn subscribe_pairing(
+    async fn ask_to_pair(
         &self,
-        _request: Request<SubscribePairingRequest>,
-    ) -> Result<Response<Self::SubscribePairingStream>, Status> {
-        use futures_util::StreamExt as _;
-        Ok(Response::new(Box::pin(
-            self.edge()?.subscribe_pairing().map(|status| {
-                Ok(SubscribePairingResponse {
-                    status: Some(status),
-                })
-            }),
-        )))
+        request: Request<AskToPairRequest>,
+    ) -> Result<Response<Self::AskToPairStream>, Status> {
+        let news = self.edge()?.ask_to_pair(request.into_inner()).await?;
+        Ok(Response::new(Box::pin(news)))
+    }
+
+    async fn invite(
+        &self,
+        request: Request<InviteRequest>,
+    ) -> Result<Response<Self::InviteStream>, Status> {
+        let news = self.edge()?.invite(request.into_inner()).await?;
+        Ok(Response::new(Box::pin(news)))
     }
 
     async fn offer_sign_in(
@@ -137,51 +127,6 @@ impl ProfileAdminService for ProfileAdmin {
         Ok(Response::new(SignOutResponse {
             profile: Some(info(self.registry.sign_out(self.profile).await?)),
         }))
-    }
-
-    async fn start_pairing(
-        &self,
-        request: Request<StartPairingRequest>,
-    ) -> Result<Response<StartPairingResponse>, Status> {
-        Ok(Response::new(StartPairingResponse {
-            window: Some(self.edge()?.start_pairing(request.into_inner()).await?),
-        }))
-    }
-
-    async fn cancel_pairing(
-        &self,
-        _request: Request<CancelPairingRequest>,
-    ) -> Result<Response<CancelPairingResponse>, Status> {
-        self.edge()?.cancel_pairing().await?;
-        Ok(Response::new(CancelPairingResponse {}))
-    }
-
-    async fn begin_pair(
-        &self,
-        request: Request<BeginPairRequest>,
-    ) -> Result<Response<BeginPairResponse>, Status> {
-        Ok(Response::new(BeginPairResponse {
-            pending: Some(self.edge()?.begin_pair(request.into_inner()).await?),
-        }))
-    }
-
-    async fn confirm_pair(
-        &self,
-        request: Request<ConfirmPairRequest>,
-    ) -> Result<Response<ConfirmPairResponse>, Status> {
-        let request = request.into_inner();
-        Ok(Response::new(ConfirmPairResponse {
-            peer: Some(self.edge()?.confirm_pair(token(&request.token)?).await?),
-        }))
-    }
-
-    async fn abandon_pair(
-        &self,
-        request: Request<AbandonPairRequest>,
-    ) -> Result<Response<AbandonPairResponse>, Status> {
-        let request = request.into_inner();
-        self.edge()?.abandon_pair(token(&request.token)?).await?;
-        Ok(Response::new(AbandonPairResponse {}))
     }
 
     async fn get_device_identity(

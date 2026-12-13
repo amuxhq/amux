@@ -9,7 +9,6 @@ use crate::HostId;
 use crate::identity::{self, IdentityError};
 use crate::link::link_log::PathKind;
 use crate::link::{InboundStream, LinkCtx, QuicCarrier, accepted_quic_bidi_stream, run_link};
-use crate::pairing::PairWindow as PairMode;
 use crate::resource_limits::{Admitted, HandshakeAdmission};
 use crate::transport::{BoxedGrpcIo, Compressed, PreTrustPairingReachability};
 use crate::trust::SharedTrustStore;
@@ -50,7 +49,8 @@ fn link_outcome(error: crate::link::LinkError) -> DispatchError {
 #[derive(Clone)]
 pub struct TunnelDispatcher {
     trust_store: SharedTrustStore,
-    pair_mode: std::sync::Arc<PairMode>,
+    /// Whether a code or link is on show, as the core last said.
+    pairing: watch::Receiver<core_ring::PairingStatus>,
     trusted_tx: mpsc::Sender<BoxedGrpcIo>,
     pairing_tx: mpsc::Sender<BoxedGrpcIo>,
     handshake_timeout: Duration,
@@ -62,10 +62,9 @@ pub struct TunnelDispatcher {
 }
 
 /// What the dispatcher says, as a QUIC close reason, to a connection that
-/// presents no certificate while no pairing window is open. Nothing on this
-/// host reads the secret then, so this refusal is a closed window's whole
-/// answer to a pairing attempt.
-pub const NO_PAIRING_WINDOW: &[u8] = b"no pairing window is open";
+/// presents no certificate from an address asks are not taken from. Nothing
+/// on this host reads a message of it, so this refusal is its whole answer.
+pub const ASKS_NOT_TAKEN_HERE: &[u8] = b"this host takes no asks to pair from this address";
 
 /// A connection as far as the dispatcher takes it before serving it.
 enum Arrival {
@@ -99,10 +98,15 @@ fn report_outcome(addr: std::net::SocketAddr, error: DispatchError) {
     }
 }
 
-pub enum DispatchTarget {
+enum DispatchTarget {
     Trusted(HostId),
-    Pairing,
-    NoPairingWindow,
+    /// A device that may ask to pair; `admitted` as
+    /// [`BoxedGrpcAuth::PreTrustPairing`](crate::transport::BoxedGrpcAuth)
+    /// holds it.
+    Pairing {
+        admitted: bool,
+    },
+    NotAdmitted,
     /// A certificate this host does not pin. The verifier refuses one in
     /// the handshake; this is one whose pin went as the handshake ended.
     Revoked,
@@ -111,14 +115,14 @@ pub enum DispatchTarget {
 impl TunnelDispatcher {
     pub fn new(
         trust_store: SharedTrustStore,
-        pair_mode: std::sync::Arc<PairMode>,
+        pairing: watch::Receiver<core_ring::PairingStatus>,
         trusted_tx: mpsc::Sender<BoxedGrpcIo>,
         pairing_tx: mpsc::Sender<BoxedGrpcIo>,
         handshake_timeout: Duration,
     ) -> Self {
         Self {
             trust_store,
-            pair_mode,
+            pairing,
             trusted_tx,
             pairing_tx,
             handshake_timeout,
@@ -412,13 +416,19 @@ impl TunnelDispatcher {
             }
             Arrival::Full(connection) => connection,
         };
-        match self.classify_quic(&connection)? {
+        // The relay joins the devices of one account, and a paired host
+        // forwards for hosts it trusts.
+        let admitted = matches!(
+            path,
+            PathKind::RelayUdp | PathKind::RelayTcp | PathKind::ViaDaemon
+        ) || crate::pairing::may_ask_from(addr.ip());
+        match self.classify_quic(&connection, admitted)? {
             DispatchTarget::Trusted(peer) => {
                 serve(link_ctx()?.with_authenticated_peer(peer), connection)
                     .await
                     .map_err(link_outcome)
             }
-            DispatchTarget::Pairing => {
+            DispatchTarget::Pairing { admitted } => {
                 let (send, recv) =
                     tokio::time::timeout(self.handshake_timeout, connection.accept_bi())
                         .await
@@ -437,12 +447,13 @@ impl TunnelDispatcher {
                             PathKind::ViaDaemon => PreTrustPairingReachability::Forwarded,
                             _ => PreTrustPairingReachability::Direct(addr),
                         },
+                        admitted,
                     ))
                     .await
                     .map_err(|_| DispatchError::ChannelClosed)
             }
-            DispatchTarget::NoPairingWindow => {
-                connection.close(0_u32.into(), NO_PAIRING_WINDOW);
+            DispatchTarget::NotAdmitted => {
+                connection.close(0_u32.into(), ASKS_NOT_TAKEN_HERE);
                 Ok(())
             }
             DispatchTarget::Revoked => {
@@ -455,9 +466,10 @@ impl TunnelDispatcher {
         }
     }
 
-    pub fn classify_quic(
+    fn classify_quic(
         &self,
         connection: &quinn::Connection,
+        admitted: bool,
     ) -> Result<DispatchTarget, IdentityError> {
         let peer_certificates = connection
             .peer_identity()
@@ -471,12 +483,16 @@ impl TunnelDispatcher {
                     })
             })
             .transpose()?;
-        self.dispatch_target_for_certificate(peer_certificates.as_deref().and_then(|c| c.first()))
+        self.dispatch_target_for_certificate(
+            peer_certificates.as_deref().and_then(|c| c.first()),
+            admitted,
+        )
     }
 
     fn dispatch_target_for_certificate(
         &self,
         peer_cert: Option<&CertificateDer<'_>>,
+        admitted: bool,
     ) -> Result<DispatchTarget, IdentityError> {
         if let Some(cert) = peer_cert {
             let trust_store = self
@@ -496,15 +512,11 @@ impl TunnelDispatcher {
             );
         }
 
-        // A window closed by too many wrong secrets still takes the
-        // connection, so the attempt hears it is locked out.
-        if self.pair_mode.is_active() || self.pair_mode.is_locked_out() {
-            Ok(DispatchTarget::Pairing)
+        if admitted || self.pairing.borrow().inviting {
+            Ok(DispatchTarget::Pairing { admitted })
         } else {
-            tracing::warn!(
-                "a connection with no client certificate while no pairing window is open"
-            );
-            Ok(DispatchTarget::NoPairingWindow)
+            tracing::info!("a device asked to pair from an address asks are not taken from");
+            Ok(DispatchTarget::NotAdmitted)
         }
     }
 }

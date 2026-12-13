@@ -14,6 +14,5 @@ chat.more | <bar> |
 chat.header | <bar> | live
 chat.title | <bar> | decision-claude
  | Check the deployment once. |  | 75,124,311,123
- | Worked for <t> | folded | 16,259,370,54
  | The deploy check passed. |  | 16,328,370,103
 BackButton | Agents |  | 16,62,44,44

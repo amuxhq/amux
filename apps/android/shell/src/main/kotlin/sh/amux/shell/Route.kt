@@ -73,12 +73,6 @@ sealed interface Route {
  * Modal pairing sheet raised over whichever tab asked for it.
  */
 sealed interface PairingModal {
-    data class Code(val host: HostId) : PairingModal
+    data class Device(val host: HostId) : PairingModal
     data class Link(val invitation: PairingInvitation) : PairingModal
-
-    val modalName: String
-        get() = when (this) {
-            is Code -> "pin"
-            is Link -> "pair-confirm"
-        }
 }

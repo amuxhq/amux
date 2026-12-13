@@ -247,6 +247,7 @@ fn a_paired_device_was_last_seen_when_its_link_went_down() {
             host: Uuid::from_bytes(DESK.0),
             pubkey: vec![1; core_ring::trust::PUBKEY_LEN],
             name: "desk".into(),
+            platform: wire::Platform::Unspecified,
             reachability: None,
         }),
     );

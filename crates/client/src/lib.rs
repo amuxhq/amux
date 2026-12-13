@@ -290,6 +290,14 @@ impl RpcError {
         }
     }
 
+    /// Why a pairing came to nothing, when that is what this says.
+    pub fn pairing(&self) -> Option<wire::PairingError> {
+        match self {
+            RpcError::Transport(_) => None,
+            RpcError::Refused(error) => error.detail(),
+        }
+    }
+
     pub fn is_transport(&self) -> bool {
         matches!(self, RpcError::Transport(_))
     }

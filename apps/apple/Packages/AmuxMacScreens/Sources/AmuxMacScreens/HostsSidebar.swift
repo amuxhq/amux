@@ -3,7 +3,8 @@ import AppKit
 import AmuxWords
 import SwiftUI
 
-/// The devices the profile knows, as the shared list places them: this Mac,
+/// A device asking to pair, then the devices the profile knows, as the
+/// shared list places them: this Mac,
 /// the ones it is paired with, the ones ready to pair, and at the foot one
 /// row for the ones put out of sight.
 struct HostsSidebar: View {
@@ -20,6 +21,7 @@ struct HostsSidebar: View {
             WindowBar(leading: 14, rule: false) {
                 Text("Devices").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
                 Spacer()
+                BarButton(symbol: .plus, help: "Add a device") { place.host = nil }
             }
             list
             if !content.ignored.isEmpty { ignored }
@@ -38,6 +40,12 @@ struct HostsSidebar: View {
     private var list: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
+                ForEach(content.asks, id: \.token) { ask in
+                    PairingAskCard(
+                        ask: ask, profile: ask.profile == content.profile ? nil : content.profileName(ask.profile),
+                        answer: actions.pairing.answer)
+                    .padding(.top, 6)
+                }
                 // This Mac's row says so itself.
                 if let mac = content.thisMac {
                     item(mac).padding(.top, 6)
@@ -48,7 +56,9 @@ struct HostsSidebar: View {
                 }
                 if !content.ready.isEmpty {
                     SectionTitle(text: "Ready to pair", first: content.thisMac == nil && content.hosts.isEmpty)
-                    ForEach(content.ready, id: \.hostId) { host in item(host) }
+                    ForEach(content.ready, id: \.hostId) { host in
+                        item(host) { offer(host) }
+                    }
                 }
                 if content.thisMac != nil, content.hosts.isEmpty, content.ready.isEmpty {
                     // Nothing paired yet: setup's picture of this Mac with
@@ -108,6 +118,15 @@ struct HostsSidebar: View {
                 .padding(.horizontal, 8)
                 .padding(.bottom, 8)
             }
+        }
+    }
+
+    /// Pair, on a device nobody paired, until it is being asked or asks.
+    @ViewBuilder private func offer(_ host: HostView) -> some View {
+        if host.line == .needsPro {
+            Button("Get Pro") { actions.pairing.getPro() }.buttonStyle(PillButtonStyle(small: true))
+        } else if content.started?.device != host.hostId, !content.asks.contains(where: { $0.device.hostId == host.hostId }) {
+            Button("Pair") { actions.pairing.pair(host.hostId) }.buttonStyle(PillButtonStyle(small: true))
         }
     }
 
@@ -218,8 +237,10 @@ enum HostWords {
     }
 
     /// The host's kind as one of the app's icons.
-    static func symbol(_ host: HostView) -> AmuxIcon {
-        switch host.platform {
+    static func symbol(_ host: HostView) -> AmuxIcon { symbol(host.platform) }
+
+    static func symbol(_ platform: Platform?) -> AmuxIcon {
+        switch platform {
         case .ios, .android: .phone
         case .linux, .windows: .server
         case .macos, .unspecified, nil: .laptop

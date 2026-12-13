@@ -44,6 +44,12 @@ public struct MainContent {
     public var ignored: [HostView]
     /// One of the devices is new, and nobody has looked.
     public var newDevices: Bool
+    /// The devices asking this Mac to pair, whichever profile they asked.
+    public var asks: [WaitingAsk]
+    /// The pairing this Mac started.
+    public var started: StartedPairing?
+    /// The pairing code on show beside "Add a device".
+    public var code: ShownCode?
     /// How many setting-up steps the window offers to finish.
     public var toFinish: UInt32
     /// What home offers next, at the foot of the agent list.
@@ -71,7 +77,8 @@ public struct MainContent {
     public init(
         profiles: [ProfileView], profile: String? = nil, fleet: FleetContent = FleetContent(),
         hosts: [HostView] = [], thisMac: HostView? = nil, ready: [HostView] = [], ignored: [HostView] = [],
-        newDevices: Bool = false, toFinish: UInt32 = 0, offer: HomeCard? = nil,
+        newDevices: Bool = false, asks: [WaitingAsk] = [], started: StartedPairing? = nil,
+        code: ShownCode? = nil, toFinish: UInt32 = 0, offer: HomeCard? = nil,
         usage: UsagePage = UsagePage(), problem: String? = nil,
         note: String? = nil, signingIn: Bool = false, signInCode: String? = nil,
         updateReady: Bool = false,
@@ -87,6 +94,9 @@ public struct MainContent {
         self.ready = ready
         self.ignored = ignored
         self.newDevices = newDevices
+        self.asks = asks
+        self.started = started
+        self.code = code
         self.toFinish = toFinish
         self.offer = offer
         self.usage = usage
@@ -102,6 +112,9 @@ public struct MainContent {
     }
 
     var current: ProfileView? { profiles.first { $0.id == profile } }
+
+    /// What a profile other than the one on screen is called.
+    func profileName(_ id: String) -> String? { profiles.first { $0.id == id }.map(Words.profileName) }
 
     /// An agent's row, whether the sidebar lists it or a family's head
     /// stands for it there.
@@ -158,6 +171,7 @@ public struct MainActions {
     public var ignore: @MainActor ([UInt8], Bool) -> Void
     /// The device list came in front of somebody, or left.
     public var lookAtDevices: @MainActor (Bool) -> Void
+    public var pairing: PairingActions
 
     public init(
         openProfile: @escaping @MainActor (String) -> Void = { _ in },
@@ -181,7 +195,8 @@ public struct MainActions {
         openFolder: @escaping @MainActor (AgentKey) -> Void = { _ in },
         unpair: @escaping Unpair = { _ in nil },
         ignore: @escaping @MainActor ([UInt8], Bool) -> Void = { _, _ in },
-        lookAtDevices: @escaping @MainActor (Bool) -> Void = { _ in }
+        lookAtDevices: @escaping @MainActor (Bool) -> Void = { _ in },
+        pairing: PairingActions = PairingActions()
     ) {
         self.openProfile = openProfile
         self.signIn = signIn
@@ -205,6 +220,7 @@ public struct MainActions {
         self.unpair = unpair
         self.ignore = ignore
         self.lookAtDevices = lookAtDevices
+        self.pairing = pairing
     }
 }
 
@@ -750,10 +766,7 @@ public struct EmptyCentre: View {
                     .foregroundStyle(Palette.textSecondary)
                 Button("New Agent", action: newAgent)
                     .controlSize(.large)
-            case .hosts:
-                Text("Pick a device to see how it’s connected.")
-                    .foregroundStyle(Palette.textSecondary)
-            case .usage:
+            case .hosts, .usage:
                 EmptyView()
             }
         }

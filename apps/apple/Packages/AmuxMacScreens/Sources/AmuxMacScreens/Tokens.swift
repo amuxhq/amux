@@ -38,6 +38,8 @@ struct TextSize: Sendable {
     static let heading = TextSize(rawValue: 22)
     /// Setting up's heading.
     static let display = TextSize(rawValue: 26)
+    /// The number two devices show, read from one to the other.
+    static let number = TextSize(rawValue: 38)
     /// The one large mark on an empty page.
     static let hero = TextSize(rawValue: 46)
 }

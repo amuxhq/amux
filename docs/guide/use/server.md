@@ -37,7 +37,7 @@ amux config set repositories '["~/source/app", "~/source/api"]'
 ## Pair it
 
 From your laptop, pair over SSH. If you can `ssh` to the server, this is all it
-takes, with no code to type:
+takes, with nothing to compare:
 
 ```sh
 amux pair you@build-box
@@ -48,8 +48,8 @@ the same network. For your phone, and other ways to reach a server, such as
 the relay or Tailscale, see
 [Add another device](../get-started/add-another-computer.md).
 
-A Windows server can't be reached over SSH. Pair it with the six-digit code
-`amux pair` shows on it, or through the relay.
+A Windows server can't be reached over SSH. Run `amux pair` on it, press
+**Pair** on it from your laptop, and compare the number on both.
 
 ## Keep it running
 

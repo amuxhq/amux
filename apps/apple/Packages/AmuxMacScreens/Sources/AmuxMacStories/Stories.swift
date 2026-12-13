@@ -92,8 +92,8 @@ public struct ListedStory: Decodable, Sendable {
 public enum Stories {
     /// Every story, in the list's order.
     public static let all: [Story] = [
-        launch, setup, fleet, hosts, usage, newAgent, chat, cards, turns, reviews, fileLists, tools, wideTools,
-        terminals, settings,
+        launch, setup, fleet, hosts, usage, pairing, newAgent, chat, cards, turns, reviews, fileLists, tools,
+        wideTools, terminals, settings,
     ].flatMap { $0 }
 
     /// The list's Mac stories, in its order.
@@ -133,9 +133,14 @@ public enum Stories {
     // MARK: - Setting up
 
     private static let machine = "Ada’s MacBook Pro"
-    private static let phone = PairedDevice(hostId: Array(repeating: 7, count: 16), name: "Ada’s iPhone")
-    private static let window = PairingWindowView(
-        pin: "418207", qrLink: "https://amux.sh/pair#a-link-for-the-storybook", ttlSeconds: 600)
+    private static let phone = PairingDevice(hostId: Array(repeating: 7, count: 16), name: "Ada’s iPhone", platform: .ios)
+    private static let pairingLink = "https://amux.sh/pair#a-link-for-the-storybook"
+    private static let shown = ShownCode.open(link: pairingLink)
+
+    private static func ask(_ device: PairingDevice, profile: String, answered: Bool = false) -> WaitingAsk {
+        WaitingAsk(
+            profile: profile, token: [1], device: device, digits: "731 206", answered: answered, untilMs: 0)
+    }
 
     private static func home(_ path: String) -> String { NSHomeDirectory() + path }
 
@@ -164,36 +169,39 @@ public enum Stories {
             SetupStory(SetupContent(step: .welcome, machineName: machine, readiness: readiness, renaming: machine))
         },
         Story("onboarding.pair", window: .setup) {
-            SetupStory(SetupContent(step: .pairPhone, machineName: machine, pairing: PairingContent(window: window)))
-        },
-        Story("onboarding.pair-cant-find", window: .setup) {
-            SetupStory(
-                SetupContent(
-                    step: .pairPhone, wayRound: true, machineName: machine, pairing: PairingContent(window: window)))
+            SetupStory(SetupContent(step: .pairPhone, machineName: machine, code: shown))
         },
         Story("onboarding.pair-help", window: .setup) {
-            SetupStory(
-                SetupContent(
-                    step: .pairPhone, wayRound: true, helpOpen: true, machineName: machine,
-                    pairing: PairingContent(window: window)))
+            SetupStory(SetupContent(step: .pairPhone, helpOpen: true, machineName: machine, code: shown))
         },
         Story("onboarding.pair-through-account", window: .setup) {
             SetupStory(
                 SetupContent(
-                    step: .pairPhone, throughAccount: true, machineName: machine,
-                    pairing: PairingContent(window: window), account: "ada@example.com"))
+                    step: .pairPhone, throughAccount: true, machineName: machine, code: shown,
+                    account: "ada@example.com"))
         },
         Story("onboarding.pair-account-first-tailscale", window: .setup) {
             SetupStory(
                 SetupContent(
-                    step: .pairPhone, order: .accountFirst(directQr: true), machineName: machine,
-                    pairing: PairingContent(window: window), account: "ada@example.com"))
+                    step: .pairPhone, order: .accountFirst(directQr: true), machineName: machine, code: shown,
+                    account: "ada@example.com"))
         },
         Story("onboarding.pairing", window: .setup) {
             SetupStory(
+                SetupContent(step: .pairPhone, machineName: machine, code: .joining(link: pairingLink, phone)))
+        },
+        Story("onboarding.pair-asked", window: .setup) {
+            SetupStory(
+                SetupContent(step: .pairPhone, machineName: machine, code: shown, ask: ask(phone, profile: "p1")))
+        },
+        Story("onboarding.pair-answered", window: .setup) {
+            SetupStory(
                 SetupContent(
-                    step: .pairPhone, machineName: machine,
-                    pairing: PairingContent(window: window, joining: true)))
+                    step: .pairPhone, machineName: machine, code: shown,
+                    ask: ask(phone, profile: "p1", answered: true)))
+        },
+        Story("onboarding.paired-phone", window: .setup) {
+            SetupStory(SetupContent(step: .pairPhone, machineName: machine, paired: phone))
         },
         Story("onboarding.paired", window: .setup) {
             SetupStory(SetupContent(step: .keepReachable, machineName: machine, paired: phone))
@@ -491,6 +499,24 @@ public enum Stories {
         return box
     }
 
+    /// The first device ready to pair, as it names itself while pairing.
+    private static let studio = PairingDevice(hostId: ready[0].hostId, name: ready[0].name, platform: .macos)
+
+    private static func adding(_ code: ShownCode?) -> some View {
+        MainStory(
+            MainContent(
+                profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: ready, code: code),
+            place: Place(surface: .hosts))
+    }
+
+    private static func asking(_ phase: PairingPhase) -> some View {
+        MainStory(
+            MainContent(
+                profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: ready,
+                started: StartedPairing(device: studio.hostId, phase: phase)),
+            place: Place(surface: .hosts, host: studio.hostId))
+    }
+
     private static let hosts = [
         Story("hosts.list") {
             MainStory(
@@ -537,6 +563,40 @@ public enum Stories {
         Story("hosts.empty") {
             MainStory(MainContent(profiles: [work], thisMac: thisMac), place: Place(surface: .hosts))
         },
+    ]
+
+    // MARK: - Pairing
+
+    private static let pairing = [
+        Story("pair.connecting") { asking(.connecting) },
+        Story("pair.compare") { asking(.comparing(studio, digits: "482 913")) },
+        Story("pair.waiting") { asking(.waiting(studio, digits: "482 913")) },
+        Story("pair.nobody") { asking(.ended(.unanswered)) },
+        Story("pair.asked") {
+            MainStory(
+                MainContent(
+                    profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: ready,
+                    asks: [ask(phone, profile: signedIn.id)]),
+                place: Place(surface: .hosts))
+        },
+        Story("pair.asked-open") {
+            MainStory(
+                MainContent(
+                    profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac, ready: ready,
+                    asks: [ask(studio, profile: signedIn.id)]),
+                place: Place(surface: .hosts, host: studio.hostId))
+        },
+        // It asked a profile that is not the one on screen.
+        Story("pair.asked-other-profile") {
+            MainStory(
+                MainContent(
+                    profiles: [signedIn, work], profile: signedIn.id, fleet: busy, hosts: paired, thisMac: thisMac,
+                    ready: ready, asks: [ask(phone, profile: work.id, answered: true)]),
+                place: Place(surface: .hosts))
+        },
+        Story("pair.add") { adding(shown) },
+        Story("pair.add-closed") { adding(nil) },
+        Story("pair.add-no-code") { adding(.failed) },
     ]
 
     // MARK: - Usage
@@ -2430,8 +2490,8 @@ private struct MainStory: View {
                 ChatPane(chat: chat, row: row, actions: actions, card: card(chat, row), apps: Self.apps)
             } else if place.surface == .agents, place.agent == nil {
                 NewAgentPage(surface: starting)
-            } else if place.surface == .hosts, let host = place.host.flatMap(content.device) {
-                HostPage(host: host, now: content.fleet.now)
+            } else if place.surface == .hosts {
+                DevicesCentre(content: content, place: place)
             } else if place.surface == .usage {
                 UsagePane(
                     page: content.usage, account: place.account,

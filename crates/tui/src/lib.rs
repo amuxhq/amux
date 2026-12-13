@@ -18,6 +18,7 @@ pub mod home;
 pub(crate) mod markdown;
 pub mod onboarding;
 mod open;
+pub mod pair;
 pub(crate) mod panel;
 mod platform;
 pub mod qr;

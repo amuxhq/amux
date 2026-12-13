@@ -9,6 +9,8 @@
     <string name="action_ok">OK</string>
     <string name="action_clear">Clear</string>
     <string name="action_retry">Retry</string>
+    <string name="action_try_again">Try Again</string>
+    <string name="action_done">Done</string>
     <string name="action_more">More</string>
 
     <!-- Agents home -->
@@ -80,7 +82,6 @@
     <string name="network_unseen_no_wifi">Join the Wi-Fi your device is on, and amux looks for it there.</string>
     <string name="network_unseen_refused">Android didn’t let amux look for devices on this network. Try again, or join another Wi-Fi.</string>
     <string name="network_unseen_open_wifi">Open Wi-Fi Settings</string>
-    <string name="network_unseen_try_again">Try Again</string>
     <string name="first_run_have_account">Have an amux account?</string>
 
     <!-- Account switcher -->
@@ -117,56 +118,39 @@
 
     <!-- Pairing sheet -->
     <string name="pairing_title_generic">Pair a Device</string>
-    <string name="pairing_title_host">Pair %1$s</string>
-    <string name="pairing_route_local">Local</string>
-    <string name="pairing_route_direct">Direct</string>
-    <string name="pairing_route_relay">Relayed</string>
-    <string name="pairing_route_ssh">Over SSH</string>
-    <string name="pairing_headline_code">Enter the code</string>
-    <string name="pairing_headline_host">Pair with %1$s?</string>
-    <string name="pairing_instruction_command_literal">amux pair</string>
-    <string name="pairing_instruction_command_generic">Run %1$s on the device to get one.</string>
-    <string name="pairing_instruction_command_host">Run %1$s on %2$s to get one.</string>
-    <string name="pairing_code_label">Code</string>
-    <string name="pairing_code_empty">empty</string>
-    <string name="pairing_checking">Checking…</string>
-    <string name="pairing_checking_title">Checking the invitation…</string>
-    <string name="pairing_checking_detail">Nothing is paired yet.</string>
-    <string name="pairing_expiry_generic">The code expires %1$s after the device prints it.</string>
-    <string name="pairing_expiry_host">The code expires %1$s after %2$s prints it.</string>
-    <string name="pairing_refused_generic">That code didn’t work. Get a new one from the device.</string>
-    <string name="pairing_refused_host">That code didn’t work. Get a new one from %1$s.</string>
-    <string name="pairing_refused_invitation_title">That invitation didn’t work</string>
-    <string name="pairing_refused_not_paired_title">Not paired</string>
-    <string name="pairing_refused_invitation_detail">Get a new one from the device.</string>
-    <string name="pairing_confirm_route_local">Local</string>
-    <string name="pairing_confirm_route_direct">Direct</string>
-    <string name="pairing_confirm_route_relay">Relayed</string>
-    <string name="pairing_confirm_route_ssh">over SSH</string>
-    <string name="pairing_confirm_explain">You’ll see its agents here and can start new ones, which run on that device as you. Pair only with your own devices. This invitation expires %1$s.</string>
-    <string name="pairing_confirm_expires_in">in %1$s</string>
-    <string name="pairing_confirm_expires_shortly">shortly</string>
-    <string name="pairing_fingerprint_label">Fingerprint</string>
+    <string name="pairing_title_pairing">Pairing with %1$s</string>
+    <string name="pairing_title_scanned">Pair with %1$s?</string>
+    <string name="pairing_title_paired">Paired with %1$s</string>
+    <string name="pairing_title_ended">Not paired with %1$s</string>
+    <string name="pairing_device_fallback">the device</string>
+    <string name="pairing_number_label">Number</string>
+    <string name="pairing_number_spoken">Number, %1$s</string>
+    <string name="pairing_compare">Does %1$s show the same number? Confirm on both.</string>
+    <string name="pairing_scanned_detail">You scanned its code. This phone can then run agents there as you.</string>
+    <string name="pairing_paired_detail">Its agents are on your phone now.</string>
+    <string name="pairing_connecting">Getting a number to compare</string>
+    <string name="pairing_waiting">Waiting for %1$s</string>
+    <string name="pairing_nothing_there">Nothing on %1$s? Open amux there.</string>
+    <string name="pairing_button_match">They Match</string>
     <string name="pairing_button_pair">Pair</string>
     <string name="pairing_button_not_now">Not Now</string>
-    <string name="pairing_trusted_title">%1$s is paired</string>
-    <string name="pairing_trusted_detail">Its agents are on the Agents tab.</string>
-    <string name="pairing_subscribe_title">Relayed connections need Pro</string>
-    <string name="pairing_subscribe_detail_generic">Pro relays connections when this phone and this device aren’t on the same network. Devices on this network connect without it.</string>
-    <string name="pairing_subscribe_detail_host">Pro relays connections when this phone and %1$s aren’t on the same network. Devices on this network connect without it.</string>
-    <string name="pairing_unreachable_title_host">Can’t reach %1$s</string>
-    <string name="pairing_unreachable_title_generic">Can’t reach that device</string>
-    <string name="pairing_unreachable_detail">Is your phone on the same Wi-Fi? Guest and office networks keep devices apart, and a VPN on either one can hide it.</string>
-    <string name="pairing_unreachable_through_account">Pair Through My Account</string>
-    <string name="pairing_unreachable_through_account_detail">Sign in here and on %1$s with the same amux account, and this phone finds it on any network. That needs Pro.</string>
-    <string name="pairing_through_account_title">Pair through your account</string>
-    <string name="pairing_through_account_detail_host">On %1$s, choose Pair Through My Account and sign in with the same account. It then shows under Devices here: tap it and enter the code it shows.</string>
-    <string name="pairing_through_account_detail_generic">On the device, choose Pair Through My Account and sign in with the same account. It then shows under Devices here: tap it and enter the code it shows.</string>
-    <string name="pairing_through_account_devices">Show Devices</string>
-    <string name="pairing_device_fallback">the device</string>
+    <string name="pairing_button_get_pro">Get Pro</string>
+    <string name="pairing_button_through_account">Pair Through My Account</string>
+    <string name="pairing_ended_said_no">%1$s said no.</string>
+    <string name="pairing_ended_busy">%1$s is pairing with another device. Try again in a minute.</string>
+    <string name="pairing_ended_unanswered">Nobody answered on %1$s.</string>
+    <string name="pairing_ended_unreachable">%1$s isn’t answering. It may be asleep, or amux isn’t running there. Scan the code on %1$s instead.</string>
+    <string name="pairing_ended_unreachable_scanned">%1$s isn’t answering. Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account, from any network: sign in on both. That needs Pro.</string>
+    <string name="pairing_ended_too_old">Update amux on %1$s to pair.</string>
+    <string name="pairing_ended_needs_pro">Only a relayed connection reaches %1$s, and relayed connections need Pro.</string>
+    <string name="pairing_ended_code_used">That code no longer works. Show a new one on %1$s.</string>
+    <string name="pairing_ended_this_device">That code is this device’s own.</string>
+    <string name="pairing_ended_withdrawn">The request was withdrawn.</string>
+    <string name="pairing_ended_failed">Pairing with %1$s didn’t work.</string>
+    <string name="pairing_ended_failed_words">Pairing with %1$s didn’t work: %2$s.</string>
     <string name="pairing_needs_account_title">That device is not on this network</string>
-    <string name="pairing_needs_account_detail">Its invitation names no address here, so only a relayed connection reaches it. Sign in and this phone can take it up.</string>
-    <string name="pairing_needs_account_kept">The invitation is kept until then.</string>
+    <string name="pairing_needs_account_detail">Only a relayed connection reaches it, and that needs your amux account. Sign in to pair.</string>
+    <string name="pairing_needs_account_kept">Then the pairing goes on from here.</string>
 
     <!-- Store failure -->
     <string name="store_failure_title">Store unavailable</string>

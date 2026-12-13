@@ -45,7 +45,7 @@ and the phone apps cover what a Windows machine needs.
 
 So the `tui` crate is built for Unix alone: its Buck2 targets are incompatible with Windows, so are those of the
 tools built on it alone (`shot`, `chat-bench`), `amux` and `testnet` take it on Unix only (`testnet` its renderer,
-`shot`, too), and its OS calls, in [`src/platform.rs`](../crates/tui/src/platform.rs), are Unix's. `amux pair --qr`
+`shot`, too), and its OS calls, in [`src/platform.rs`](../crates/tui/src/platform.rs), are Unix's. `amux pair`
 draws its QR code in `amux` itself, so it works on Windows too.
 
 The client redraws only when something changed: a key, a change from the fleet or the open chat, or a finished
@@ -113,17 +113,16 @@ The steps, in order:
   where to get it, or `○ checking…` until the daemon has asked. Once every check is in and none is ready, `Install and
   sign in to one of them, then come back; this list updates by itself.` `Privacy` has `Send a report automatically
   when something goes wrong`, unticked, and says once that amux counts how it's used and that Settings turns that off.
-- **Connect your phone.** A QR code on the left; on the right `Scan the QR code` and `Or type this in the app` with
-  the six digits in a block, then `Waiting for your phone…`. The code holds the pairing link, the device's name in it:
-  scanned by a phone without amux it opens the store, with amux it pairs at once, with no digits. It takes 45 columns
-  by 23 rows with its margin, so it shows from 87 columns by 33 rows; a usual 80 by 24 window shows the code of the
-  page alone instead, which still sends the phone to the store, under `Get the app`, with the digits under `Type this
-  in the app`, and one too small even for that says how many columns and rows it needs. After half a minute with no
-  phone, `Phone can't find this Mac?` says why (not on the same network; guest or office Wi-Fi, or a VPN) and `a`
-  pairs through the account instead, which it says needs Pro. The pairing window is asked for ten minutes and renewed
-  half a minute before it ends, with a fresh PIN, except while a phone is confirming; leaving the step, or quitting,
-  closes it. While a phone proves the PIN it reads `Your phone is pairing…`; five wrong PINs close the window and `n`
-  opens a new one.
+- **Connect your phone.** A QR code on the left; on the right `Scan the QR code`, and what a phone that has amux does
+  instead: press Pair on this machine, which shows its number here. The code holds an invitation's link, the device's
+  name in it: scanned by a phone without amux it opens the store, with amux it asks whether to pair, with no number. It
+  takes 45 columns by 23 rows with its margin, so it shows from 87 columns by 33 rows; a usual 80 by 24 window shows
+  the code of the page alone instead, which still sends the phone to the store, under `Get the app`, and one too small
+  even for that says how many columns and rows it needs. A phone that asks takes the code's place: its number, `y` they
+  match, `n` not now. One that scanned is named while its person confirms. After half a minute with no phone, `Phone
+  can't find this Mac?` says why (not on the same network; guest or office Wi-Fi, or a VPN) and `a` pairs through the
+  account instead, which it says needs Pro. The code lasts as long as the step holds its call: leaving the step, or
+  quitting, ends it.
 - **Paired.** `✓ Paired with Jordan's iPhone`, then `Keep it reachable`: `Start amux when you log in` (only where a
   supervisor can) and `Keep this Mac awake while it's plugged in`, both ticked; Space changes one, Enter applies them.
   It is asked once: pairing a phone after it was answered goes on to the next step still to do, or home, which says
@@ -252,10 +251,21 @@ host to pair was found (`on your account`, `nearby`, `through studio`, or `needs
 on the free plan). One nobody has looked at yet has a dot, which closing the window clears on every client.
 
 Up and Down move the highlight, and the window's last line names what there is to do with the row under it: `i`
-ignores a device ready to pair and restores an ignored one, `x` unpairs a paired one after Enter confirms it, and
-Enter on the ignored row shows and hides them. A device ready to pair comes with the command that pairs it, `amux pair
-desk`. Esc, `q` or `h` closes the window. [How amux works](guide/understand/how-amux-works.md) explains hosts,
+ignores a device ready to pair and restores an ignored one, `x` unpairs a paired one after Enter confirms it, Enter on
+the ignored row shows and hides them, Enter on a device ready to pair asks it, and `a` adds one by a code. Esc, `q` or `h` closes the window. [How amux works](guide/understand/how-amux-works.md) explains hosts,
 pairing and the relay.
+
+### Pairing
+
+Asking a device opens the pairing window ([`pair.rs`](../crates/tui/src/pair.rs)) in the devices window's place: `Getting
+a number to compare`, then `Does desk show this number?` with the digits in a block, then `Waiting for desk`, and how
+it ended when it did not pair, with Enter to try again. Only `y` agrees; Enter does nothing there, so a key pressed a
+moment too late cannot pair. Esc withdraws the ask and goes back to the devices. `a` shows the QR code a phone scans,
+held open as long as the window is.
+
+A device asking to pair with this one is the first line of home, `laptop wants to pair · 731 206`, above New Agent and
+whatever the profile it asked. Enter opens it: `y` they match, `n` not now, `i` ignore that device, Esc to leave it
+waiting. An ask that ends, or that another client answers, goes by itself.
 
 ### The chat
 
@@ -656,7 +666,7 @@ stops the agent or answers an ask; clearing a field and stopping the agent are n
 | Enter | The step's action: apply, sign in, accept, add a folder, finish |
 | `r` | Rename this machine, on Welcome |
 | `a` | Pair through the account, where the pairing step offers it |
-| `n` | A new pairing window after too many wrong PINs; decline an offered account |
+| `y`, `n` | Say whether an asking phone shows the same number; `n` also declines an offered account |
 | Esc | Later: skip the step; while signing in, cancel it |
 
 ### Chat
@@ -764,7 +774,7 @@ these; the entries amux and service managers run are hidden from it and listed a
 | `amux rename <agent> <name>` | Renames an agent. |
 | `amux rm <agent>` | Deletes an agent and its history; its children follow on their own hosts, a host that is away once it is back. |
 | `amux dump` | Writes this host's debug report, with an optional `--reason`, and prints its path; `--send` also sends it to the profile's amux account. See [DEBUGGING.md](DEBUGGING.md). |
-| `amux pair [target]` | Pairs with another host by name (one found nearby or announced by the relay or a paired host), an address, or `user@host` over SSH; on the free plan it refuses a host only the relay reaches before asking for the PIN, and says Pro pairs it. With no target this host opens pairing mode and shows a PIN with what the phone and another device do with it, or with `--qr` a QR code for the phone's camera: a link to amux.sh's pairing page, which opens the app, or the App Store when the app is not installed yet. It says when a device has proved the code and is confirming, and which one paired, as it happens. |
+| `amux pair [target]` | Pairs with another device by name (one found nearby or announced by the relay or a paired host), an address, the link behind its QR code, or `user@host` over SSH. Both devices show one number, and the command asks whether it matches, then waits for the other's person. With no target it answers whichever device is asking, and meanwhile shows a QR code for a phone's camera: a link to amux.sh's pairing page, which opens the app, or the store when the app is not installed yet. It ends once a device paired. `--link` also prints the code's link (`https://amux.sh/p#…`), and `--secret-file <path>` shows a code made from the 64 hex digits in that file, the same each time, that pairs every device that scans it for as long as the command runs. |
 | `amux devices` | Lists every device the window above does, with its id, how it stands with this one and the day it was paired, or the command that pairs it. |
 | `amux ignore <device>` | Stops offering to pair with a device, on every client of this machine; `--undo` offers it again. |
 | `amux unpair <host>` | Stops trusting a paired host, asking first unless `--force`. |
@@ -783,9 +793,6 @@ these; the entries amux and service managers run are hidden from it and listed a
 | `amux server stop` | Stops amux cleanly, the supervisor first where one runs; agents keep running. |
 
 Hidden flags serve tests and demos: the global `--config <path>` (or `AMUX_CONFIG`) names another config file;
-`amux pair --qr --print-link` also prints the QR code's link (`https://amux.sh/p#…`), to paste into a simulator;
-`amux pair --demo --pin <digits> --for <duration>` holds a PIN you choose open for an
-unattended demo (`30d`, `12h`, `45m`; at most 90 days) and returns at once, and `amux pair --cancel` closes it;
 `amux login --cloud-url` signs in to another account service.
 
 Hidden commands are for service managers and for amux itself. Each is called by another amux build — a login item,
@@ -809,7 +816,7 @@ only with all of its callers:
 | What | Where | Run |
 |---|---|---|
 | Behaviour: keys, effects, layout, paging, asks, the queue, home, the review page | `crates/tui/src/tests.rs` | `just test-tui` |
-| Setting up and the settings screen: each step's effects and words, the QR code at each size, renewing the pairing window, home's `Finish setting up`, the new-agent folders | `crates/tui/src/tests/onboarding.rs` | `just test-tui` |
+| Setting up and the settings screen: each step's effects and words, the QR code at each size, a phone that asks and one that scans, home's `Finish setting up`, the new-agent folders | `crates/tui/src/tests/onboarding.rs` | `just test-tui` |
 | Component goldens, text and style classes: every row kind as the feed draws it, each ask in its box, the queue, the composer's states and the row above it, the sign-in notice, the review page | `crates/tui/tests/golden.rs`, `crates/tui/tests/golden/` | `just test-tui`; rewrite with `UPDATE_GOLDENS=1 just test-tui` |
 | Against served hosts: drafts across leaving a chat and the client closing, chats on agents a far host deleted or stopped linking | `crates/tui/tests/served.rs` | `just test-tui` |
 | PNG renderings of the components | [`crates/shot`](../crates/shot/README.md) | `just shot -- render --out DIR` |

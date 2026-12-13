@@ -220,8 +220,8 @@ one, as in **macOS · Local**:
 **Ready to pair**, below them, lists devices running amux that you haven't
 paired yet: ones on your network, ones signed in to your account, and ones a
 device you've paired can see. A dot on the Devices tab says a new one has
-turned up, and goes once you've looked. Tap **Pair** to pair one, or swipe it
-left to ignore it if it isn't yours. Ignored devices stay at the bottom of the
+turned up, and goes once you've looked. Tap **Pair** to pair one and compare
+the number both devices show, or swipe it left to ignore it if it isn't yours. Ignored devices stay at the bottom of the
 list under **Ignored**, where **Restore** brings one back.
 
 Tap a device to see its details, including when you paired it, when your phone

@@ -131,8 +131,6 @@ pub enum TrustChanged {
     Removed(TrustEntry),
     /// A remembered fact or address.
     Remembered,
-    /// A pairing's commit undone.
-    Restored,
     /// Nothing needed writing.
     Unchanged,
 }
@@ -253,6 +251,7 @@ impl Daemon {
                 host,
                 pubkey,
                 name,
+                platform,
                 reachability,
             } => {
                 let paired = staged.upsert_paired_peer(
@@ -262,6 +261,7 @@ impl Daemon {
                     reachability.clone(),
                 );
                 staged.paired_at(*host, self.timers.now_ms as i64);
+                staged.remember_platform(*host, *platform);
                 // A host the relay claimed before this profile trusted it,
                 // as one on the account is from sign-in, is not claimed
                 // again when the pairing lands: the relay reaching it is
@@ -321,10 +321,6 @@ impl Daemon {
                 TrustChanged::Unchanged
             }),
             TrustChange::Linked { .. } => unreachable!("kept apart, above"),
-            TrustChange::Restore { host, entry } => {
-                staged.restore(*host, entry.clone());
-                Ok(TrustChanged::Restored)
-            }
         };
         let changed = match changed {
             Ok(TrustChanged::Unchanged) => {
@@ -427,7 +423,7 @@ impl Daemon {
             },
             Some(Waiter::Pairing(session)) => {
                 self.pairing_committed(session, result, out);
-                self.publish_status(out);
+                self.publish_pairing(out);
             }
             Some(Waiter::Ssh { call, host, role }) => {
                 self.ssh_committed(call, host, role, result, out)

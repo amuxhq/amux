@@ -112,9 +112,9 @@ other way round too.
 Pairing is how one device comes to trust another. Until two devices are paired,
 neither can see or touch the other's agents, whatever account they share.
 
-You pair once, in person: one device shows a six-digit PIN or a QR code, and
-you enter or scan it on the other. Over SSH, your SSH login is the proof and
-there's no PIN. From then on the two recognise each other by the
+You pair once: press **Pair** on one device, and both show the same six-digit
+number, which you confirm on each. A phone can scan a QR code instead. Over
+SSH, your SSH login is the proof and there's no number. From then on the two recognise each other by the
 keys they exchanged, on any network.
 
 - To pair your phone, see [Connect your phone](../get-started/connect-your-phone.md).

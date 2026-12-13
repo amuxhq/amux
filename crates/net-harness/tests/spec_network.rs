@@ -1,6 +1,5 @@
 //! The network edge between whole daemons, past what the first edge
-//! specification shows: pairing windows that expire and lock out, keys
-//! that do not match, profiles and accounts that share nothing, revocation
+//! specification shows: keys that do not match, profiles and accounts that share nothing, revocation
 //! closing what a link carries, the relay's QUIC carrier and its TCP
 //! fallback, credential refresh under a live link, malformed peer calls,
 //! and a slow subscriber beside one that keeps up.
@@ -16,7 +15,6 @@ use net_harness::{Net, RELAY_HOST, Topology, holds_for, until};
 use node::RelayCarrier;
 use node::harness::{Advertisement, LiveRoute};
 use support::*;
-use wire::begin_pair_request;
 
 use crate::support;
 
@@ -162,451 +160,6 @@ async fn reconnect(net: &Net, host: &str, account: &str) {
     })
     .await
     .unwrap();
-}
-
-/// The refusal every failed secret reads as, so a guesser learns nothing
-/// from which way it failed.
-fn is_invalid_secret(status: &tonic::Status) -> bool {
-    status.code() == tonic::Code::PermissionDenied && status.message() == "INVALID_PIN"
-}
-
-/// The pairing reason a refusal's status carries in its details.
-fn pairing_reason(status: &tonic::Status) -> wire::pairing_error::Reason {
-    <wire::Error as prost::Message>::decode(status.details())
-        .ok()
-        .and_then(|error| error.detail::<wire::PairingError>())
-        .map_or(wire::pairing_error::Reason::Unspecified, |error| {
-            error.reason()
-        })
-}
-
-/// A PIN one off from `pin`.
-fn wrong_pin(pin: &str) -> String {
-    format!("{:06}", (pin.parse::<u32>().unwrap() + 1) % 1_000_000)
-}
-
-// Every host in the net dials from 127.0.0.1, and a LAN listener admits ten
-// new handshakes a minute from one address, so each part of this story
-// pairs with a responder of its own.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_pairing_window_is_one_shot_attempt_capped_and_expires() {
-    let net = Net::start(
-        Topology::new()
-            .host_decl(lan_host("desk", "home"))
-            .host_decl(lan_host("shed", "home"))
-            .host_decl(lan_host("attic", "home"))
-            .host_decl(net_harness::HostDecl {
-                name: "porch".to_owned(),
-                lan: true,
-                ..net_harness::HostDecl::default()
-            })
-            .host_decl(lan_host("laptop", "home"))
-            .host_decl(lan_host("intruder", "home")),
-    )
-    .await
-    .unwrap();
-    let (desk, shed, attic) = (
-        host_id(&net, "desk"),
-        host_id(&net, "shed"),
-        host_id(&net, "attic"),
-    );
-
-    // One responder at a time, whatever the secret's form.
-    let started = start_pairing(&net, "desk", pin_window()).await.unwrap();
-    for second in [pin_window(), qr_window()] {
-        let refused = start_pairing(&net, "desk", second)
-            .await
-            .expect_err("a second window while one is open");
-        assert_eq!(refused.code(), tonic::Code::FailedPrecondition);
-        assert_eq!(refused.message(), "PAIR_MODE_ALREADY_ACTIVE");
-    }
-    let pin = pin_of(&started);
-
-    // A wrong, a malformed and a wrong-length secret fail alike and commit
-    // nothing, and the window stays open.
-    for (what, secret) in [
-        (
-            "a wrong PIN",
-            begin_pair_request::Secret::Pin(wrong_pin(&pin)),
-        ),
-        (
-            "a malformed PIN",
-            begin_pair_request::Secret::Pin("12ab56".to_owned()),
-        ),
-        (
-            "a QR secret of the wrong length",
-            begin_pair_request::Secret::QrSecret(vec![7; 5]),
-        ),
-    ] {
-        let status = begin_pair(&net, "laptop", Some(desk), secret, started.addrs.clone())
-            .await
-            .expect_err("a bad secret pairs nothing");
-        assert!(
-            is_invalid_secret(&status),
-            "{what} reads as every other refusal, not {status:?}"
-        );
-    }
-    assert!(edge(&net, "desk").trusted().is_empty());
-    assert!(edge(&net, "laptop").trusted().is_empty());
-    assert!(edge(&net, "desk").pairing_active());
-
-    // The correct PIN, at an address alone: the initiator learns whom it
-    // reached from the exchange, and nothing is trusted before the person
-    // confirms it. Abandoning releases the attempt, so more abandoned
-    // attempts than the guess cap still leave the PIN usable.
-    let now_ms = jiff::Timestamp::now().as_millisecond();
-    for _ in 0..6 {
-        let pending = begin_pair(
-            &net,
-            "laptop",
-            None,
-            begin_pair_request::Secret::Pin(pin.clone()),
-            started.addrs.clone(),
-        )
-        .await
-        .expect("the correct PIN");
-        let peer = pending.peer.clone().unwrap();
-        assert_eq!(peer.host_id, desk.as_bytes());
-        assert_eq!(peer.name, "desk");
-        assert_eq!(peer.pubkey, edge(&net, "desk").public_key());
-        assert!(peer.expires_at_ms > now_ms);
-        assert!(peer.expires_at_ms <= now_ms + 5 * 60 * 1000 + 1000);
-        assert!(edge(&net, "desk").trusted().is_empty());
-        assert!(edge(&net, "laptop").trusted().is_empty());
-        admin(&net, "laptop")
-            .await
-            .abandon_pair(wire::AbandonPairRequest {
-                token: pending.token,
-            })
-            .await
-            .expect("the person abandons the pairing");
-    }
-    assert!(edge(&net, "desk").trusted().is_empty());
-    println!(
-        "three bad secrets refused alike; six abandoned attempts left the PIN usable and \
-         nothing trusted"
-    );
-    let pending = begin_pair(
-        &net,
-        "laptop",
-        None,
-        begin_pair_request::Secret::Pin(pin.clone()),
-        started.addrs.clone(),
-    )
-    .await
-    .unwrap();
-    confirm_pair(&net, "laptop", pending.token).await.unwrap();
-    until("the desk to trust the laptop", || async {
-        edge(&net, "desk")
-            .is_trusted(host_id(&net, "laptop"))
-            .then_some(())
-            .ok_or("not trusted")
-    })
-    .await
-    .unwrap();
-
-    // The first success consumes the PIN: the window closes and a second
-    // machine cannot race in on it. A host with no window open refuses the
-    // connection before reading any PIN, and the initiator answers that
-    // refusal with the same INVALID_PIN as a wrong guess, whether it lands
-    // during the dial or on the call after it.
-    assert!(!edge(&net, "desk").pairing_active());
-    let late = begin_pair(
-        &net,
-        "intruder",
-        Some(desk),
-        begin_pair_request::Secret::Pin(pin),
-        started.addrs.clone(),
-    )
-    .await
-    .expect_err("a consumed PIN pairs nothing");
-    assert!(is_invalid_secret(&late), "{late:?}");
-    assert!(!edge(&net, "desk").is_trusted(host_id(&net, "intruder")));
-    println!("the PIN paired the laptop once; the intruder's late try: {late:?}");
-
-    // Five wrong guesses close the window; after that the right PIN is
-    // refused as locked out, not as a PIN that did not match, until
-    // someone opens a new window, and the host says so to whoever opened
-    // it.
-    let started = start_pairing(&net, "shed", pin_window()).await.unwrap();
-    let pin = pin_of(&started);
-    for _ in 0..5 {
-        let status = begin_pair(
-            &net,
-            "intruder",
-            Some(shed),
-            begin_pair_request::Secret::Pin(wrong_pin(&pin)),
-            started.addrs.clone(),
-        )
-        .await
-        .expect_err("a wrong guess");
-        assert!(is_invalid_secret(&status), "{status:?}");
-    }
-    assert!(!edge(&net, "shed").pairing_active());
-    let closed = begin_pair(
-        &net,
-        "intruder",
-        Some(shed),
-        begin_pair_request::Secret::Pin(pin),
-        started.addrs.clone(),
-    )
-    .await
-    .expect_err("the right PIN after the cap");
-    assert!(
-        closed.code() == tonic::Code::PermissionDenied && closed.message() == "PAIRING_LOCKED",
-        "the right PIN after five wrong ones reads as a wrong PIN: {closed:?}"
-    );
-    assert_eq!(
-        pairing_reason(&closed),
-        wire::pairing_error::Reason::Locked,
-        "the lockout crosses both hops as its typed reason"
-    );
-    assert!(edge(&net, "shed").pairing_locked_out());
-    assert!(edge(&net, "shed").trusted().is_empty());
-    println!("five wrong guesses closed the window; the right PIN then: {closed:?}");
-
-    // A window lasts its time and no longer, and a new one opens after it.
-    let started = start_pairing(
-        &net,
-        "attic",
-        wire::StartPairingRequest {
-            ttl_seconds: Some(1),
-            ..pin_window()
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(started.ttl_seconds, 1);
-    // The window keeps to the net's policy clock, as every daemon's
-    // deadlines do.
-    net.advance(Duration::from_secs(1)).unwrap();
-    until("the window to expire", || async {
-        (!edge(&net, "attic").pairing_active())
-            .then_some(())
-            .ok_or("pairing still active")
-    })
-    .await
-    .unwrap();
-    let expired = begin_pair(
-        &net,
-        "intruder",
-        Some(attic),
-        begin_pair_request::Secret::Pin(pin_of(&started)),
-        started.addrs.clone(),
-    )
-    .await
-    .expect_err("an expired PIN");
-    assert!(is_invalid_secret(&expired), "{expired:?}");
-    let started = start_pairing(&net, "attic", pin_window())
-        .await
-        .expect("a new window after expiry");
-
-    // A host cannot pair with itself: by its own id before anything is
-    // dialled, and by the key it meets when it dials its own listener.
-    for named in [Some(attic), None] {
-        let refused = begin_pair(
-            &net,
-            "attic",
-            named,
-            begin_pair_request::Secret::Pin(pin_of(&started)),
-            started.addrs.clone(),
-        )
-        .await
-        .expect_err("pairing with itself");
-        assert_eq!(refused.code(), tonic::Code::InvalidArgument);
-        assert_eq!(refused.message(), "SELF_PAIRING");
-        assert_eq!(
-            pairing_reason(&refused),
-            wire::pairing_error::Reason::SelfPairing
-        );
-    }
-    assert!(edge(&net, "attic").trusted().is_empty());
-    println!("the window expired after its second; self-pairing refused by id and by key");
-
-    // A QR code carries the responder's addresses, so it pairs with no
-    // discovery and no account; an address that answers nothing, a stale
-    // interface say, gets one short try before the next.
-    let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    let started = start_pairing(&net, "porch", qr_window()).await.unwrap();
-    let secret = qr_secret_of(&started);
-    let mut addrs = vec![silent.local_addr().unwrap().to_string()];
-    addrs.extend(started.addrs.clone());
-    let begun = tokio::time::Instant::now();
-    let pending = begin_pair(
-        &net,
-        "laptop",
-        Some(host_id(&net, "porch")),
-        begin_pair_request::Secret::QrSecret(secret),
-        addrs,
-    )
-    .await
-    .expect("the QR pairs past the silent address");
-    let took = begun.elapsed();
-    assert!(took < Duration::from_secs(4), "{took:?}");
-    assert_eq!(pending.via, wire::RouteKind::Direct as i32);
-    confirm_pair(&net, "laptop", pending.token).await.unwrap();
-    println!("a QR code paired over its second address after {took:?} on the silent first");
-
-    net.shutdown().await.unwrap();
-}
-
-/// A pairing whose start lost its reply to a daemon that went away is run
-/// again by the person: the window died with the daemon, so nothing stuck
-/// is left open to refuse the re-run, the re-run opens a fresh window with
-/// a fresh PIN, and only that PIN pairs.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_pairing_rerun_after_the_daemon_restarts_opens_a_fresh_window() {
-    let mut net = Net::start(
-        Topology::new()
-            .host_decl(lan_host("desk", "home"))
-            .host_decl(lan_host("laptop", "home")),
-    )
-    .await
-    .unwrap();
-    let desk = host_id(&net, "desk");
-    let first = start_pairing(&net, "desk", pin_window()).await.unwrap();
-    assert!(edge(&net, "desk").pairing_active());
-
-    // The daemon crashes mid-pairing, before the PIN reaches anyone.
-    net.kill_daemon("desk").await.unwrap();
-    net.restart_daemon("desk").await.unwrap();
-    let open = pairing_status(&net, "desk").await.window() == wire::pairing_status::Window::Open;
-    assert!(!open, "no window outlives the daemon that opened it");
-
-    // The person runs it again: a window opens, not a refusal, and its PIN
-    // is a new one.
-    let second = start_pairing(&net, "desk", pin_window())
-        .await
-        .expect("a re-run after the restart opens a window");
-    assert_ne!(pin_of(&second), pin_of(&first), "a fresh PIN");
-    let stale = begin_pair(
-        &net,
-        "laptop",
-        Some(desk),
-        begin_pair_request::Secret::Pin(pin_of(&first)),
-        second.addrs.clone(),
-    )
-    .await
-    .expect_err("the lost window's PIN pairs nothing");
-    assert!(is_invalid_secret(&stale), "{stale:?}");
-    let pending = begin_pair(
-        &net,
-        "laptop",
-        Some(desk),
-        begin_pair_request::Secret::Pin(pin_of(&second)),
-        second.addrs.clone(),
-    )
-    .await
-    .expect("the fresh PIN pairs");
-    let peer = confirm_pair(&net, "laptop", pending.token).await.unwrap();
-    assert_eq!(peer.host_id, desk.as_bytes());
-    assert!(edge(&net, "laptop").is_trusted(desk));
-    println!(
-        "restarted mid-pairing: no window left open, the re-run's fresh PIN paired, the lost one did not"
-    );
-
-    net.shutdown().await.unwrap();
-}
-
-/// `amux pair --demo --pin <digits> --for <duration>`, as an operator
-/// leaves a demo machine for an app reviewer: the command returns at once,
-/// the daemon holds the chosen PIN open, a wrong guess does not close it,
-/// and every device that presents the PIN pairs, until `amux pair
-/// --cancel` closes it.
-#[tokio::test(flavor = "multi_thread")]
-async fn demo_pin_from_the_cli() {
-    let net = Net::start(
-        Topology::new()
-            .host_decl(lan_host("desk", "home"))
-            .host_decl(lan_host("laptop", "home"))
-            .host_decl(lan_host("phone", "home")),
-    )
-    .await
-    .unwrap();
-    let desk = host_id(&net, "desk");
-    let config = net.host("desk").unwrap().config.clone();
-    let amux = |args: &'static [&'static str]| {
-        let config = config.clone();
-        async move {
-            let ran = tokio::process::Command::new(net_harness::Binaries::built().amux())
-                .arg("--config")
-                .arg(&config)
-                .args(args)
-                .env_remove("AMUX_LOG")
-                .output()
-                .await
-                .unwrap();
-            let out = String::from_utf8_lossy(&ran.stdout).into_owned();
-            assert!(
-                ran.status.success(),
-                "amux {args:?}: {out}{}",
-                String::from_utf8_lossy(&ran.stderr)
-            );
-            out
-        }
-    };
-
-    let said = amux(&["pair", "--demo", "--pin", "246810", "--for", "30d"]).await;
-    assert!(said.contains("Pairing PIN: 246 810"), "{said}");
-    assert!(said.contains("Demo pairing is open for 30 days"), "{said}");
-    assert!(
-        edge(&net, "desk").pairing_active(),
-        "the window outlives the command"
-    );
-    // A second window is refused, and the words say how to close a demo
-    // window, which has no command of its own to stop.
-    let second = tokio::process::Command::new(net_harness::Binaries::built().amux())
-        .arg("--config")
-        .arg(&config)
-        .args(["pair", "--demo", "--pin", "135790", "--for", "1h"])
-        .env_remove("AMUX_LOG")
-        .output()
-        .await
-        .unwrap();
-    assert!(!second.status.success(), "a second window is refused");
-    let refused = String::from_utf8_lossy(&second.stderr);
-    assert!(
-        refused.contains("`amux pair --cancel` closes it"),
-        "{refused}"
-    );
-    let addrs = vec![edge(&net, "desk").lan_addr().unwrap().to_string()];
-
-    let wrong = begin_pair(
-        &net,
-        "laptop",
-        Some(desk),
-        begin_pair_request::Secret::Pin("135790".to_owned()),
-        addrs.clone(),
-    )
-    .await
-    .expect_err("a wrong PIN pairs nothing");
-    assert!(is_invalid_secret(&wrong), "{wrong:?}");
-    for device in ["laptop", "phone"] {
-        let pending = begin_pair(
-            &net,
-            device,
-            Some(desk),
-            begin_pair_request::Secret::Pin("246810".to_owned()),
-            addrs.clone(),
-        )
-        .await
-        .unwrap_or_else(|status| panic!("{device} pairs with the demo PIN: {status:?}"));
-        confirm_pair(&net, device, pending.token).await.unwrap();
-        assert!(edge(&net, device).is_trusted(desk), "{device}");
-        assert!(
-            edge(&net, "desk").pairing_active(),
-            "{device}'s pairing leaves the window open"
-        );
-    }
-
-    let said = amux(&["pair", "--cancel"]).await;
-    assert!(said.contains("Pairing mode closed."), "{said}");
-    assert!(!edge(&net, "desk").pairing_active());
-    println!(
-        "amux pair --demo held 246810 open through a wrong guess and two pairings; --cancel closed it"
-    );
-
-    net.shutdown().await.unwrap();
 }
 
 /// The desk's advertisement as its own daemon makes it, at `addr`.
@@ -759,20 +312,10 @@ async fn a_key_that_does_not_match_the_pinned_one_is_refused() {
             .await
             .is_err()
     );
-    let window = start_pairing(&net, "laptop", pin_window()).await.unwrap();
-    let join = async || {
-        let pending = begin_pair(
-            &net,
-            "desk",
-            Some(laptop),
-            begin_pair_request::Secret::Pin(pin_of(&window)),
-            window.addrs.clone(),
-        )
-        .await
-        .expect("the SPAKE2 exchange completes");
-        confirm_pair(&net, "desk", pending.token).await
-    };
-    let refused = join()
+    let shown = show_code(&net, "laptop").await;
+    let mut rotated_desk = pairer(&net, "desk").await;
+    let refused = rotated_desk
+        .scan(&shown.link)
         .await
         .expect_err("the laptop still trusts the old key");
     assert_eq!(
@@ -786,7 +329,10 @@ async fn a_key_that_does_not_match_the_pinned_one_is_refused() {
         .unwrap();
     assert_eq!(pinned.2, desk_key, "the refused pairing left the old key");
     edge(&net, "laptop").unpair(desk.as_bytes()).await.unwrap();
-    join().await.expect("the person confirms the peer");
+    rotated_desk
+        .scan(&shown.link)
+        .await
+        .expect("the same code pairs once the old key is gone");
     until_via(&net, "laptop", "desk", LiveRoute::Direct).await;
     let pinned = edge(&net, "laptop")
         .trusted()
@@ -866,17 +412,10 @@ async fn a_pairing_under_a_paired_hosts_id_with_another_key_is_refused() {
     let new_key = edge(&net, "new-desk").public_key().to_vec();
     assert_ne!(new_key, old_key);
 
-    let window = start_pairing(&net, "laptop", pin_window()).await.unwrap();
-    let pending = begin_pair(
-        &net,
-        "new-desk",
-        Some(host_id(&net, "laptop")),
-        begin_pair_request::Secret::Pin(pin_of(&window)),
-        window.addrs.clone(),
-    )
-    .await
-    .expect("the SPAKE2 exchange completes");
-    let refused = confirm_pair(&net, "new-desk", pending.token)
+    let shown = show_code(&net, "laptop").await;
+    let refused = pairer(&net, "new-desk")
+        .await
+        .scan(&shown.link)
         .await
         .expect_err("the laptop already trusts the desk under its old key");
     assert_eq!(
@@ -1200,22 +739,9 @@ async fn revoking_a_host_closes_what_it_holds_open_over_a_direct_link_and_over_t
 
     // The relay's word that the tablet is online is what lets it pair
     // again, by the code the desk shows, with neither side reconnecting:
-    // the exchange runs over a handshake the relay forwards and cannot read,
-    // with a QR secret as well as a PIN.
+    // the exchange runs over a handshake the relay forwards and cannot read.
     let links_before = net.relay().unwrap().links("ada").await;
-    let started = start_pairing(&net, "desk", qr_window()).await.unwrap();
-    let secret = qr_secret_of(&started);
-    let pending = begin_pair(
-        &net,
-        "tablet",
-        Some(desk),
-        begin_pair_request::Secret::QrSecret(secret),
-        Vec::new(),
-    )
-    .await
-    .expect("pairing through the relay");
-    assert_eq!(pending.via, wire::RouteKind::Relay as i32);
-    confirm_pair(&net, "tablet", pending.token).await.unwrap();
+    pair(&net, "tablet", "desk").await;
     until("the tablet's calls to go through again", || async {
         peer_inventory_hosts(&edge(&net, "tablet"), desk)
             .await
@@ -1225,13 +751,13 @@ async fn revoking_a_host_closes_what_it_holds_open_over_a_direct_link_and_over_t
     .await
     .unwrap();
     assert_eq!(net.relay().unwrap().links("ada").await, links_before);
-    println!("the tablet paired again through the relay with a QR secret, on the same links");
+    println!("the tablet paired again through the relay by a code, on the same links");
 
     net.shutdown().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn profiles_and_accounts_share_no_keys_windows_presence_or_administration() {
+async fn profiles_and_accounts_share_no_keys_codes_presence_or_administration() {
     let net = Net::start(
         Topology::new()
             .relay(&["ada", "bob"])
@@ -1275,73 +801,20 @@ async fn profiles_and_accounts_share_no_keys_windows_presence_or_administration(
             || edge(&net, "desk").via(shop).await != LiveRoute::Offline
     })
     .await;
-    let started = start_pairing(&net, "desk", pin_window()).await.unwrap();
-    let across = begin_pair(
-        &net,
-        "shop",
-        Some(desk),
-        begin_pair_request::Secret::Pin(pin_of(&started)),
-        Vec::new(),
-    )
-    .await
+    let mut shop_person = pairer(&net, "shop").await;
+    let across = match shop_person.ask(row_of(&net, "desk")).await {
+        Ok(mut asking) => asking.compare().await,
+        Err(refused) => Err(refused),
+    }
     .expect_err("no pairing route through another account's relay");
-    // The other host not being reachable is the daemon's answer, typed
-    // unreachable; Unavailable would say this host's daemon went away.
-    assert_eq!(across.code(), tonic::Code::FailedPrecondition);
     assert_eq!(
-        <wire::Error as prost::Message>::decode(across.details())
-            .ok()
-            .and_then(|error| error.reason()),
-        Some(wire::ErrorReason::HostUnreachable)
+        why_unpaired(&across),
+        wire::pairing_error::Reason::Unreachable
     );
-    start_pairing(&net, "desk", qr_window())
-        .await
-        .expect_err("the desk's PIN window is still open");
-    admin(&net, "desk")
-        .await
-        .cancel_pairing(wire::CancelPairingRequest {})
-        .await
-        .unwrap();
-    let qr = start_pairing(&net, "desk", qr_window()).await.unwrap();
-    let secret = qr_secret_of(&qr);
-    let across_qr = begin_pair(
-        &net,
-        "shop",
-        Some(desk),
-        begin_pair_request::Secret::QrSecret(secret),
-        Vec::new(),
-    )
-    .await
-    .expect_err("no pairing route for a QR secret either");
-    assert_eq!(across_qr.code(), across.code());
-    assert_eq!(across_qr.message(), across.message());
-    admin(&net, "desk")
-        .await
-        .cancel_pairing(wire::CancelPairingRequest {})
-        .await
-        .unwrap();
-    let started = start_pairing(&net, "desk", pin_window()).await.unwrap();
     println!("ada's relay links {ada:?}; bob's shop sees none of them: {across:?}");
 
-    // Pairing at an address the desk hands out is authority of its own,
-    // whatever account either host is on.
-    let pending = begin_pair(
-        &net,
-        "shop",
-        Some(desk),
-        begin_pair_request::Secret::Pin(pin_of(&started)),
-        started.addrs.clone(),
-    )
-    .await
-    .expect("pairing across accounts at the desk's address");
-    confirm_pair(&net, "shop", pending.token).await.unwrap();
-    until_via(&net, "shop", "desk", LiveRoute::Direct).await;
-    peer_inventory_hosts(&edge(&net, "shop"), desk)
-        .await
-        .expect("the shop calls the desk it paired with");
-
     // A second profile on the desk's installation is a host of its own:
-    // its own id and key, its own pairing window and attempt budget.
+    // its own id and key, and codes of its own.
     let work = door(&net, "desk")
         .await
         .create_profile(wire::CreateProfileRequest {
@@ -1356,56 +829,36 @@ async fn profiles_and_accounts_share_no_keys_windows_presence_or_administration(
     let work_edge = net.profile_edge("desk", work_profile).unwrap();
     assert_ne!(work_edge.host_id(), desk);
     assert_ne!(work_edge.public_key(), edge(&net, "desk").public_key());
-    let work_start = net
-        .admin_of("desk", work_profile)
-        .await
-        .unwrap()
-        .start_pairing(pin_window())
-        .await
-        .expect("the work profile opens its own window beside the desk's")
-        .into_inner()
-        .window
-        .unwrap();
-    let desk_start = start_pairing(&net, "desk", pin_window()).await.unwrap();
-    let wrong_for_work = begin_pair(
-        &net,
-        "laptop",
-        Some(work_edge.host_id()),
-        begin_pair_request::Secret::Pin(pin_of(&desk_start)),
-        work_start.addrs.clone(),
-    )
-    .await
-    .expect_err("the desk's PIN at the work profile");
-    assert!(is_invalid_secret(&wrong_for_work));
-    for _ in 0..4 {
-        begin_pair(
-            &net,
-            "laptop",
-            Some(work_edge.host_id()),
-            begin_pair_request::Secret::Pin(wrong_pin(&pin_of(&work_start))),
-            work_start.addrs.clone(),
-        )
-        .await
-        .expect_err("a wrong guess at the work profile");
+    let work_code = net_harness::pairing::Pairer {
+        door: door(&net, "desk").await,
+        admin: net.admin_of("desk", work_profile).await.unwrap(),
+        profile: work_profile,
     }
-    assert!(
-        !work_edge.pairing_active(),
-        "five guesses closed work's window"
-    );
-    assert!(
-        edge(&net, "desk").pairing_active(),
-        "the desk's window keeps its own budget"
-    );
-    let pending = begin_pair(
-        &net,
-        "laptop",
-        Some(desk),
-        begin_pair_request::Secret::Pin(pin_of(&desk_start)),
-        desk_start.addrs.clone(),
-    )
+    .invite(wire::InviteRequest::default())
     .await
-    .unwrap();
-    confirm_pair(&net, "laptop", pending.token).await.unwrap();
+    .expect("the work profile shows a code of its own beside the desk's");
+    let desk_code = show_code(&net, "desk").await;
+    let at_work = shop_person
+        .scan(&net_harness::pairing::link_at(
+            &desk_code.link,
+            work_edge.lan_addr().unwrap(),
+        ))
+        .await
+        .expect_err("the desk's code at the work profile");
+    assert_eq!(
+        why_unpaired(&at_work),
+        wire::pairing_error::Reason::BadInvitation
+    );
+    drop(work_code);
+
+    // Pairing by a code the desk shows is authority of its own, whatever
+    // account either host is on.
+    shop_person.scan(&desk_code.link).await.unwrap();
+    until_via(&net, "shop", "desk", LiveRoute::Direct).await;
+    peer_inventory_hosts(&edge(&net, "shop"), desk)
+        .await
+        .expect("the shop calls the desk it paired with");
+    pair(&net, "laptop", "desk").await;
     until_via(&net, "laptop", "desk", LiveRoute::Direct).await;
     assert!(
         work_edge.trusted().is_empty(),
@@ -1433,12 +886,12 @@ async fn profiles_and_accounts_share_no_keys_windows_presence_or_administration(
         "a key one profile pinned never authenticates into another"
     );
     assert_eq!(work_edge.via(laptop).await, LiveRoute::Offline);
-    println!("work profile {work_profile}: own key, own window, the desk's peers refused");
+    println!("work profile {work_profile}: own key, own codes, the desk's peers refused");
 
     // Administration stays on this machine: a trusted peer's tunnel serves
     // neither the installation's profiles nor a profile's pairing, and a
-    // profile's socket serves its own pairing (the work profile's window
-    // above opened there) but not the installation's profiles.
+    // profile's socket serves its own pairing (the work profile's code
+    // above came from there) but not the installation's profiles.
     let tunnel = edge(&net, "laptop").channel(desk).await.unwrap();
     let over_tunnel =
         wire::installation_service_client::InstallationServiceClient::new(tunnel.clone())
@@ -1448,8 +901,9 @@ async fn profiles_and_accounts_share_no_keys_windows_presence_or_administration(
     assert_eq!(over_tunnel.code(), tonic::Code::Unimplemented);
     let pairing_over_tunnel =
         wire::profile_admin_service_client::ProfileAdminServiceClient::new(tunnel)
-            .start_pairing(pin_window())
+            .invite(wire::InviteRequest::default())
             .await
+            .map(|_| ())
             .expect_err("no pairing administration over a peer tunnel");
     assert_eq!(pairing_over_tunnel.code(), tonic::Code::Unimplemented);
     let socket = node::profile_dir(
@@ -1541,8 +995,7 @@ async fn a_free_link_lists_its_hosts_and_opens_nothing_until_a_refresh_brings_pr
     assert_eq!(tier(&net, "desk"), Some(node::Tier::Free));
 
     // On a free account the relay lists the account's hosts and forwards
-    // nothing between them, for calls or for pairing; the refused pairing
-    // leaves the responder's window open, as the secret never reached it.
+    // nothing between them, for calls or for pairing.
     until_via(&net, "desk", "phone", LiveRoute::Relay).await;
     let call = peer_inventory_hosts(&edge(&net, "phone"), desk)
         .await
@@ -1555,21 +1008,17 @@ async fn a_free_link_lists_its_hosts_and_opens_nothing_until_a_refresh_brings_pr
         |row| row.away(),
     )
     .await;
-    let started = start_pairing(&net, "desk", pin_window()).await.unwrap();
-    let pairing = begin_pair(
-        &net,
-        "phone",
-        Some(desk),
-        begin_pair_request::Secret::Pin(pin_of(&started)),
-        Vec::new(),
-    )
-    .await
-    .expect_err("no pairing forwarded on a free account");
-    assert!(edge(&net, "desk").pairing_active());
+    let pairing = pair_by_number(&net, "phone", "desk")
+        .await
+        .expect_err("no pairing forwarded on a free account");
+    assert_eq!(
+        why_unpaired(&pairing),
+        wire::pairing_error::Reason::NeedsPro
+    );
     println!(
-        "free: listed via the relay; call {:?}; pairing {:?}",
+        "free: listed via the relay; call {:?}; pairing refused: {}",
         call.code(),
-        pairing.code()
+        pairing.message()
     );
 
     // The tablet sees the desk through the relay and on the local network
@@ -1577,17 +1026,9 @@ async fn a_free_link_lists_its_hosts_and_opens_nothing_until_a_refresh_brings_pr
     // succeed on a free account, and a client already watching is told
     // the desk is now directly linked.
     let mut fleet = net.observe_inventory("tablet").await.unwrap();
-    let pending = begin_pair(
-        &net,
-        "tablet",
-        Some(desk),
-        begin_pair_request::Secret::Pin(pin_of(&started)),
-        Vec::new(),
-    )
-    .await
-    .expect("pairing on the local network on a free account");
-    assert_eq!(pending.via, wire::RouteKind::Direct as i32);
-    confirm_pair(&net, "tablet", pending.token).await.unwrap();
+    pair_by_number(&net, "tablet", "desk")
+        .await
+        .expect("pairing on the local network on a free account");
     row_until(
         &mut fleet,
         desk,
@@ -2570,20 +2011,11 @@ async fn a_host_is_seen_going_and_coming_with_its_identity_and_its_sign_in() {
         .await
         .expect_err("no call to a host nobody paired");
 
-    // That sight is what lets the two pair by a PIN through the relay; and
-    // once the tablet goes away, the desk sees it go.
-    let started = start_pairing(&net, "desk", pin_window()).await.unwrap();
-    let pending = begin_pair(
-        &net,
-        "tablet",
-        Some(desk),
-        begin_pair_request::Secret::Pin(pin_of(&started)),
-        Vec::new(),
-    )
-    .await
-    .expect("a PIN pairing through the relay");
-    assert_eq!(pending.via, wire::RouteKind::Relay as i32);
-    confirm_pair(&net, "tablet", pending.token).await.unwrap();
+    // That sight is what lets the two pair through the relay; and once the
+    // tablet goes away, the desk sees it go.
+    pair_by_number(&net, "tablet", "desk")
+        .await
+        .expect("pairing through the relay");
     until("the tablet's calls to go through", || async {
         peer_inventory_hosts(&edge(&net, "tablet"), desk)
             .await
@@ -2618,8 +2050,7 @@ async fn a_host_is_seen_going_and_coming_with_its_identity_and_its_sign_in() {
     net.restart_daemon("desk").await.unwrap();
     assert_eq!(host_id(&net, "desk"), desk);
     assert_eq!(edge(&net, "desk").public_key(), key.as_slice());
-    // What the desk says of itself is what the laptop pinned, and asking
-    // opens no pairing window.
+    // What the desk says of itself is what the laptop pinned.
     let identity = admin(&net, "desk")
         .await
         .get_device_identity(wire::GetDeviceIdentityRequest {})
@@ -2634,7 +2065,6 @@ async fn a_host_is_seen_going_and_coming_with_its_identity_and_its_sign_in() {
         .find(|(host, ..)| *host == desk)
         .unwrap();
     assert_eq!(identity.pubkey, pinned.2);
-    assert!(!edge(&net, "desk").pairing_active());
     row_until(&mut fleet, desk, "the desk back online", |row| {
         row.online().is_some()
     })
@@ -2888,9 +2318,9 @@ async fn until_link(net: &Net, a: &str, b: &str, up: bool, within: Duration) {
     .unwrap_or_else(|stuck| panic!("{stuck:?}"));
 }
 
-/// A pairing request naming an address nothing answers at before the
-/// desk's real one pairs on the real one, the silent address holding it up
-/// by its short try at most, not by the dial's whole deadline.
+/// A code naming an address nothing answers at before the desk's real one
+/// pairs on the real one, the silent address holding it up by its short try
+/// at most, not by the dial's whole deadline.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_silent_first_pairing_address_costs_only_its_short_try() {
     let net = Net::start(
@@ -2900,24 +2330,20 @@ async fn a_silent_first_pairing_address_costs_only_its_short_try() {
     )
     .await
     .unwrap();
-    let started = start_pairing(&net, "desk", pin_window()).await.unwrap();
-    let silent = net_harness::UdpGate::bind(None).unwrap();
-    silent.block(true);
+    let shown = show_code(&net, "desk").await;
+    let mut invitation = node::parse_pair_link(&shown.link).unwrap();
+    // The desk listens on 127.0.0.1 alone, so its port is silent here.
+    invitation
+        .addrs
+        .insert(0, std::net::Ipv4Addr::new(127, 0, 0, 2));
     let began = std::time::Instant::now();
-    let pending = begin_pair(
-        &net,
-        "laptop",
-        None,
-        begin_pair_request::Secret::Pin(pin_of(&started)),
-        vec![silent.addr().to_string(), started.addrs[0].clone()],
-    )
-    .await
-    .expect("the desk's own address answers");
+    let peer = pairer(&net, "laptop")
+        .await
+        .scan(&node::qr_link("https://amux.sh", &invitation))
+        .await
+        .expect("the desk's own address answers");
     let took = began.elapsed();
-    assert_eq!(
-        pending.peer.unwrap().host_id,
-        host_id(&net, "desk").as_bytes()
-    );
+    assert_eq!(peer.host_id, host_id(&net, "desk").as_bytes());
     assert!(
         took < Duration::from_millis(daemon_core::reach::PAIRING_DIAL_MS),
         "the silent address held the pairing up {took:?}"
@@ -2939,8 +2365,8 @@ async fn a_pairing_dial_whose_first_packets_are_lost_still_pairs() {
     )
     .await
     .unwrap();
-    let started = start_pairing(&net, "desk", pin_window()).await.unwrap();
-    let listener = started.addrs[0].parse().unwrap();
+    let shown = show_code(&net, "desk").await;
+    let listener = edge(&net, "desk").lan_addr().unwrap();
     let gate = std::sync::Arc::new(net_harness::UdpGate::bind(Some(listener)).unwrap());
     gate.block(true);
     let lossy = gate.clone();
@@ -2948,19 +2374,12 @@ async fn a_pairing_dial_whose_first_packets_are_lost_still_pairs() {
         tokio::time::sleep(Duration::from_millis(1500)).await;
         lossy.block(false);
     });
-    let pending = begin_pair(
-        &net,
-        "laptop",
-        None,
-        begin_pair_request::Secret::Pin(pin_of(&started)),
-        vec![gate.addr().to_string()],
-    )
-    .await
-    .expect("the dial waits for the packets sent again");
-    assert_eq!(
-        pending.peer.unwrap().host_id,
-        host_id(&net, "desk").as_bytes()
-    );
+    let peer = pairer(&net, "laptop")
+        .await
+        .scan(&net_harness::pairing::link_at(&shown.link, gate.addr()))
+        .await
+        .expect("the dial waits for the packets sent again");
+    assert_eq!(peer.host_id, host_id(&net, "desk").as_bytes());
     println!("the laptop reached the desk though its first one and a half seconds were lost");
 
     net.shutdown().await.unwrap();

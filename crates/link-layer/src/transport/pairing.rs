@@ -1,6 +1,5 @@
 //! The pairing service's QUIC connection: a client with no certificate of
-//! its own, answered only while the host's pairing window is open, dialled
-//! at an address or through the relay.
+//! its own, dialled at an address or through a host that forwards.
 
 use std::fmt;
 use std::net::SocketAddr;
@@ -22,31 +21,34 @@ pub struct PairingQuic {
 }
 
 impl PairingQuic {
-    /// Whether the host closed this connection for having no pairing window
-    /// open. Its dispatcher decides that only once the handshake completes,
-    /// so the refusal can land after the dial succeeded and fail the first
-    /// call on the channel instead: a failed call asks this.
-    pub fn refused(&self) -> bool {
+    /// Why the host closed this connection, when it refused it. Its
+    /// dispatcher decides only once the handshake completes, so the refusal
+    /// can land after the dial succeeded and fail the first call on the
+    /// channel instead: a failed call asks this.
+    pub fn refusal(&self) -> Option<TransportError> {
         self.connection
             .close_reason()
-            .is_some_and(|error| no_pairing_window(&error))
+            .and_then(|error| refusal(&error))
     }
 }
 
-fn no_pairing_window(error: &quinn::ConnectionError) -> bool {
-    matches!(
-        error,
-        quinn::ConnectionError::ApplicationClosed(close)
-            if close.reason.as_ref() == crate::dispatcher::NO_PAIRING_WINDOW
-    )
+/// What a host from before asks to pair closes a connection with: it took
+/// one only while a person had opened a pairing window there.
+const NO_PAIRING_WINDOW: &[u8] = b"no pairing window is open";
+
+fn refusal(error: &quinn::ConnectionError) -> Option<TransportError> {
+    let quinn::ConnectionError::ApplicationClosed(close) = error else {
+        return None;
+    };
+    match close.reason.as_ref() {
+        crate::dispatcher::ASKS_NOT_TAKEN_HERE => Some(TransportError::AsksNotTakenHere),
+        NO_PAIRING_WINDOW => Some(TransportError::TooOldToAsk),
+        _ => None,
+    }
 }
 
 fn pairing_dial_error(error: quinn::ConnectionError) -> TransportError {
-    if no_pairing_window(&error) {
-        TransportError::NoPairingWindow
-    } else {
-        TransportError::Config(error.to_string())
-    }
+    refusal(&error).unwrap_or_else(|| TransportError::Config(error.to_string()))
 }
 
 pub async fn pairing_quic_channel(
@@ -92,9 +94,9 @@ async fn pairing_quic(connecting: quinn::Connecting) -> Result<PairingQuic> {
     })
 }
 
-/// A client presenting no certificate and checking none: the pairing
-/// exchange proves both ends to each other with the secret the person
-/// carries between them.
+/// A client presenting no certificate and checking none: the people at both
+/// ends compare a number made from both keys, or one of them carried a
+/// secret between the two.
 pub fn pairing_quic_client_config() -> Result<quinn::ClientConfig> {
     let verifier = Arc::new(NoServerVerification {
         supported_algs: tls::links().signature_verification_algorithms,

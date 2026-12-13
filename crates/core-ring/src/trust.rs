@@ -230,17 +230,6 @@ impl TrustStore {
         self.entries.remove(&host_id)
     }
 
-    pub fn restore(&mut self, host_id: Uuid, entry: Option<TrustEntry>) {
-        match entry {
-            Some(entry) => {
-                self.entries.insert(host_id, entry);
-            }
-            None => {
-                self.entries.remove(&host_id);
-            }
-        }
-    }
-
     pub fn replace_direct_addrs(&mut self, host_id: Uuid, addrs: Vec<SocketAddr>) -> bool {
         let Some(entry) = self.entries.get_mut(&host_id) else {
             return false;
@@ -392,6 +381,7 @@ pub enum TrustChange {
         host: Uuid,
         pubkey: Vec<u8>,
         name: String,
+        platform: wire::Platform,
         reachability: Option<Reachability>,
     },
     /// Forget `host`.
@@ -416,11 +406,6 @@ pub enum TrustChange {
         signed_in: Option<bool>,
         platform: wire::Platform,
     },
-    /// Put `host`'s entry back as it was: a pairing's commit undone.
-    Restore {
-        host: Uuid,
-        entry: Option<TrustEntry>,
-    },
     /// The relay said `host` is on this profile's account, so a launch
     /// may reach it through the relay.
     OnTheAccount { host: Uuid },
@@ -439,7 +424,6 @@ impl TrustChange {
             | TrustChange::Listed { host, .. }
             | TrustChange::Remember { host, .. }
             | TrustChange::PushKey { host, .. }
-            | TrustChange::Restore { host, .. }
             | TrustChange::Looked { host }
             | TrustChange::Linked { host, .. }
             | TrustChange::OnTheAccount { host } => *host,

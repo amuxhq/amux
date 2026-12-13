@@ -98,6 +98,7 @@ import sh.amux.shell.ShellFrame
 import sh.amux.shell.Tab
 import sh.amux.uistate.ActivityKind
 import sh.amux.uiview.ActivityRange
+import sh.amux.uiview.PairEnd
 import sh.amux.uiview.AskBody
 import sh.amux.uiview.AskCard
 import sh.amux.uiview.CardState
@@ -1118,72 +1119,76 @@ object Stories {
 
         // --- Pairing -------------------------------------------------------
         pairingStory(
-            "pair.code-empty",
-            "Pairing code entry",
-            "Six-digit code entry for a device found on this network, saying where to get the code.",
-            PairingSheetState(machine = F.nearbyLaptop, nowMs = NOW_MS),
+            "pair.connecting",
+            "Asking a device to pair",
+            "Pair was pressed on a device found on this network, and the number is on its way.",
+            PairingSheetState(name = "laptop", machine = F.nearbyLaptop),
         ),
         pairingStory(
-            "pair.code-typing",
-            "Pairing code typing",
-            "Three of the six digits typed.",
-            PairingSheetState(digits = "418", machine = F.nearbyLaptop, nowMs = NOW_MS),
+            "pair.compare",
+            "Comparing the number",
+            "The number both devices show, waiting for the person to say it matches.",
+            PairingSheetState(phase = PairingPhaseUi.Comparing("482 913"), name = "laptop", machine = F.nearbyLaptop),
         ),
         pairingStory(
-            "pair.code-checking",
-            "Pairing code checking",
-            "All six digits typed and the pairing code being checked.",
-            PairingSheetState(digits = "418207", phase = PairingPhaseUi.Checking(viaLink = false), machine = F.nearbyLaptop, nowMs = NOW_MS),
+            "pair.waiting",
+            "Waiting for the other device",
+            "This person said they match; the device has not been answered yet.",
+            PairingSheetState(phase = PairingPhaseUi.Waiting("482 913"), name = "laptop", machine = F.nearbyLaptop),
         ),
         pairingStory(
-            "pair.code-refused",
-            "Pairing code refused",
-            "Uniform refusal state after an invalid or expired code, ready for another entry.",
-            PairingSheetState(phase = PairingPhaseUi.Refused(message = null, viaLink = false), machine = F.nearbyLaptop, nowMs = NOW_MS),
+            "pair.paired",
+            "Paired",
+            "The two devices trust each other.",
+            PairingSheetState(phase = PairingPhaseUi.Paired, name = "laptop", machine = F.nearbyLaptop),
         ),
         pairingStory(
-            "pair.code-subscribe",
-            "Pairing needs Pro subscription",
-            "A pairing code that reached a device only the relay can carry, on the free plan.",
-            PairingSheetState(digits = "418207", phase = PairingPhaseUi.NeedsSubscription, machine = F.relayLaptop, nowMs = NOW_MS),
+            "pair.nobody",
+            "Nobody answered",
+            "The number came and went with nobody at the device.",
+            PairingSheetState(phase = PairingPhaseUi.Ended(PairEnd.Unanswered), name = "laptop", machine = F.nearbyLaptop),
         ),
         pairingStory(
             "pair.unreachable",
-            "Pairing can't reach the device",
-            "A scanned code whose addresses did not answer: the device named from the code, the likely causes, and pairing through the account.",
-            PairingSheetState(phase = PairingPhaseUi.Unreachable(device = "Ada's MacBook Pro"), machine = null, nowMs = NOW_MS),
+            "Device not answering",
+            "The device did not answer at all, and its code is the way round.",
+            PairingSheetState(phase = PairingPhaseUi.Ended(PairEnd.Unreachable), name = "laptop", machine = F.nearbyLaptop),
         ),
         pairingStory(
-            "pair.through-account",
-            "Pairing through the account",
-            "After choosing to pair through the account, signed in: what to do on the device, and where it will show.",
-            PairingSheetState(
-                phase = PairingPhaseUi.Unreachable(device = "Ada's MacBook Pro", throughAccount = true, signedIn = true),
-                machine = null,
-                nowMs = NOW_MS,
-            ),
+            "pair.already-paired",
+            "Paired under another identity",
+            "The device still holds this phone from before it was reset.",
+            PairingSheetState(phase = PairingPhaseUi.Ended(PairEnd.AlreadyPaired("Already paired with laptop. Unpair it first.")), name = "laptop", machine = F.nearbyLaptop),
+        ),
+        pairingStory(
+            "pair.needs-pro",
+            "Pairing needs Pro",
+            "A device only a relayed connection reaches, on the free plan.",
+            PairingSheetState(phase = PairingPhaseUi.Ended(PairEnd.NeedsPro), name = "laptop", machine = F.relayLaptop),
+        ),
+        pairingStory(
+            "pair.scanned",
+            "Scanned a code",
+            "The code already proved the device, so there is no number to compare.",
+            PairingSheetState(phase = PairingPhaseUi.Comparing(null), name = "Ada’s MacBook Pro", scanned = true),
+        ),
+        pairingStory(
+            "pair.scanned-unreachable",
+            "Scanned device not answering",
+            "A scanned code whose addresses did not answer: the likely causes, and pairing through the account.",
+            PairingSheetState(phase = PairingPhaseUi.Ended(PairEnd.Unreachable), name = "Ada’s MacBook Pro", scanned = true),
+        ),
+        pairingStory(
+            "pair.scanned-used",
+            "Scanned a used code",
+            "The code was used, or closed, before this phone reached the device.",
+            PairingSheetState(phase = PairingPhaseUi.Ended(PairEnd.CodeUsed), name = "Ada’s MacBook Pro", scanned = true),
         ),
         pairingStory(
             "pair.needs-account",
             "Pairing needs sign-in",
-            "An invitation naming a device only the relay can reach on a phone with no account.",
-            PairingSheetState(phase = PairingPhaseUi.NeedsAccount(signingIn = false), machine = null, nowMs = NOW_MS),
-        ),
-        pairingStory(
-            "pair.confirm",
-            "Pairing confirmation",
-            "Authenticated device name, route, and full key fingerprint awaiting confirmation.",
-            PairingSheetState(
-                phase = PairingPhaseUi.Confirming(pending = F.pendingLaptop, platformName = "macOS"),
-                machine = F.nearbyLaptop,
-                nowMs = NOW_MS,
-            ),
-        ),
-        pairingStory(
-            "pair.trusted",
-            "Pairing completed",
-            "Confirmation state once the device has been paired and trusted.",
-            PairingSheetState(phase = PairingPhaseUi.Trusted(name = "laptop"), machine = F.nearbyLaptop, nowMs = NOW_MS),
+            "A code for a device only a relayed connection reaches, on a phone with no account.",
+            PairingSheetState(phase = PairingPhaseUi.NeedsAccount()),
         ),
 
         // --- Usage ---------------------------------------------------------

@@ -48,6 +48,7 @@ mod lan;
 pub mod link_log;
 mod net;
 pub mod observe;
+pub mod pairing;
 pub mod probes;
 mod process;
 mod providers;

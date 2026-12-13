@@ -412,7 +412,6 @@ pub(crate) fn down(folder: &Folder) -> Result<Outcome, String> {
     let mut said = Vec::new();
     super::tui::close_all(folder);
     super::phone::close(folder);
-    stop_pairings(folder);
     // Pinned before the door is asked: a serve that answers it was alive
     // when this was opened, so the pid was still its own.
     let serve = os::process::ProcessRef::open(record.pid).ok();
@@ -477,13 +476,6 @@ fn kill_agents_of(root: &Path) {
 
 pub(crate) fn alive(pid: u32) -> bool {
     os::process::ProcessRef::open(pid).is_ok_and(|process| process.alive())
-}
-
-/// Ends the process `pid` names, if one does.
-fn end(pid: u32) {
-    if let Ok(process) = os::process::ProcessRef::open(pid) {
-        let _ = process.kill();
-    }
 }
 
 /// The real `amux` CLI against a host's installation config.
@@ -565,39 +557,42 @@ fn gate_for(folder: &Folder, from: &str, target: &str) -> Result<Option<String>,
     Ok(gate["addr"].as_str().map(str::to_owned))
 }
 
-/// The waiting side of a pairing, `amux pair`, which holds its window open
-/// for minutes: run in the background, answering once it has printed its
-/// PIN and address.
+/// `amux pair` with no device named, which shows a code until a device pairs
+/// by it: run in the background, answering once it has printed the link.
 fn pair_waiting(
     folder: &Folder,
     host: &str,
     config: &str,
     args: &[String],
 ) -> Result<Outcome, String> {
-    let (pin, said) = start_pairing(folder, host, config, args)?;
+    let link = show_code(folder, host, config, args)?;
     Ok(Outcome::new(
         format!(
-            "{said}\n(the pairing window stays open in the background, up to five minutes; \
-             join it with: echo {pin} | testnet ctl amux OTHER-HOST -- pair {host})"
+            "{host} shows a code in the background until a device pairs by it:\n{link}\n\
+             (scan it with: testnet ctl amux OTHER-HOST -- pair '{link}')"
         ),
-        json!({"pin": pin, "output": said}),
+        json!({"link": link}),
     ))
 }
 
-/// Starts `amux pair` on a host in the background and answers its PIN and
-/// what it printed.
-pub(crate) fn start_pairing(
+/// Starts `amux pair` on a host in the background and answers its code's
+/// link. The command ends when a device pairs by the code or the host's
+/// daemon stops, so nothing need end it.
+pub(crate) fn show_code(
     folder: &Folder,
     host: &str,
     config: &str,
     args: &[String],
-) -> Result<(String, String), String> {
+) -> Result<String, String> {
     let dir = folder.net_dir().join("pairing");
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let out = dir.join(format!("{host}.out"));
     let mut command = amux_command(config);
+    command.args(args);
+    if !args.iter().any(|arg| arg == "--link") {
+        command.arg("--link");
+    }
     command
-        .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::fs::File::create(&out).map_err(|error| error.to_string())?)
         .stderr(std::process::Stdio::from(
@@ -610,15 +605,11 @@ pub(crate) fn start_pairing(
     let mut child = command
         .spawn()
         .map_err(|error| format!("starting amux pair: {error}"))?;
-    std::fs::write(dir.join(format!("{host}.pid")), child.id().to_string())
-        .map_err(|error| error.to_string())?;
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let text = std::fs::read_to_string(&out).unwrap_or_default();
-        if let Some(pin) = pin_in(&text)
-            && (text.contains("listens at") || text.lines().count() >= 2)
-        {
-            return Ok((pin, text.trim().to_owned()));
+        if let Some(link) = text.lines().find_map(printed_link) {
+            return Ok(link);
         }
         if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
             return Err(format!("amux pair exited ({status}):\n{}", text.trim()));
@@ -626,9 +617,8 @@ pub(crate) fn start_pairing(
         if Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
-            close_pairing(folder, host, config);
             return Err(format!(
-                "amux pair printed no PIN within a minute:\n{}",
+                "amux pair printed no link within a minute:\n{}",
                 text.trim()
             ));
         }
@@ -636,53 +626,10 @@ pub(crate) fn start_pairing(
     }
 }
 
-/// The digits of the PIN `amux pair` printed ("Pairing PIN: 774 749").
-pub(crate) fn pin_in(text: &str) -> Option<String> {
-    let line = text.lines().find(|line| line.contains("PIN"))?;
-    let digits: String = line
-        .split_once(':')?
-        .1
-        .chars()
-        .filter(char::is_ascii_digit)
-        .collect();
-    (digits.len() >= 4).then_some(digits)
-}
-
-/// Closes the pairing window `start_pairing` opened on `host`: ends the
-/// `amux pair` holding it, then closes whatever window is left on the host
-/// as `amux pair --cancel` does.
-pub(crate) fn close_pairing(folder: &Folder, host: &str, config: &str) {
-    let pid_file = folder.net_dir().join("pairing").join(format!("{host}.pid"));
-    if let Ok(pid) = std::fs::read_to_string(&pid_file) {
-        let pid: Option<u32> = pid.trim().parse().ok();
-        if let Some(pid) = pid {
-            end(pid);
-        }
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while pid.is_some_and(alive) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        let _ = std::fs::remove_file(&pid_file);
-    }
-    let _ = amux_command(config)
-        .args(["pair", "--cancel"])
-        .stdin(std::process::Stdio::null())
-        .output();
-}
-
-/// Ends every pairing window this session left open.
-fn stop_pairings(folder: &Folder) {
-    let Ok(entries) = std::fs::read_dir(folder.net_dir().join("pairing")) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if entry.path().extension().is_some_and(|ext| ext == "pid")
-            && let Ok(pid) = std::fs::read_to_string(entry.path())
-            && let Ok(pid) = pid.trim().parse()
-        {
-            end(pid);
-        }
-    }
+/// The link on a line `amux pair --link` printed.
+pub(crate) fn printed_link(line: &str) -> Option<String> {
+    let link = line.strip_prefix("Pairing link: ")?;
+    Some(link.trim().to_owned())
 }
 
 #[cfg(test)]

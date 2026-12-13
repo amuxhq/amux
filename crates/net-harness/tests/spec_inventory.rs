@@ -951,23 +951,7 @@ async fn pairing_again_with_a_peer_that_revoked_trust_clears_the_mark_at_once() 
 
     // The desk shows a code and the tablet pairs with it over the relay;
     // the tablet's pairing commits the key it already held.
-    let started = support::start_pairing(&net, "desk", support::qr_window())
-        .await
-        .unwrap();
-    let secret = support::qr_secret_of(&started);
-    let pending = support::begin_pair(
-        &net,
-        "tablet",
-        Some(desk_id),
-        wire::begin_pair_request::Secret::QrSecret(secret),
-        Vec::new(),
-    )
-    .await
-    .expect("pairing through the relay");
-    assert_eq!(pending.via, wire::RouteKind::Relay as i32);
-    support::confirm_pair(&net, "tablet", pending.token)
-        .await
-        .unwrap();
+    support::pair(&net, "tablet", "desk").await;
     fleet
         .observe_until(
             |events| {

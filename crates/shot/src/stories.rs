@@ -29,6 +29,7 @@ use serde::Deserialize;
 use tui::Theme;
 use tui::chat::ChatView;
 use tui::chat::review::Page as ReviewPage;
+use tui::pair::PairNews;
 use tui::report::Report;
 use tui::sessions::{agent, caught_up, host_entry, offered, offered_providers};
 use tui::setup_scenes::{SettingsScene, SetupScene};
@@ -172,6 +173,9 @@ pub fn all() -> Vec<Story> {
         story("onboarding.pairing", || {
             Scene::Setup(Box::new(setup::pairing()))
         }),
+        story("onboarding.pair-asked", || {
+            Scene::Setup(Box::new(setup::pair_asked()))
+        }),
         story("onboarding.paired", || {
             Scene::Setup(Box::new(setup::paired()))
         }),
@@ -265,6 +269,40 @@ pub fn all() -> Vec<Story> {
         }),
         story("usage.blocked", || {
             Scene::Usage(Box::new(tui::usage_scenes::blocked()))
+        }),
+        // Pairing.
+        story("pair.compare", || {
+            let mut home = asking_home();
+            home.home.pair_news(PairNews::Compare {
+                token: b"ask".to_vec(),
+                name: "den-mini".to_owned(),
+                number: Some(482_913),
+            });
+            Scene::Home(Box::new(home))
+        }),
+        story("pair.nobody", || {
+            let mut home = asking_home();
+            home.home
+                .pair_news(PairNews::Ended(ui_view::PairEnd::Unanswered));
+            Scene::Home(Box::new(home))
+        }),
+        story("pair.asked", || {
+            let mut home = tui::vocabulary::authored_home();
+            home.home.asks_changed(vec![setup::ask()]);
+            Scene::Home(Box::new(home))
+        }),
+        story("pair.asked-open", || {
+            let mut home = tui::vocabulary::authored_home();
+            home.home.asks_changed(vec![setup::ask()]);
+            home.key(KeyCode::Char('g'));
+            home.key(KeyCode::Enter);
+            Scene::Home(Box::new(home))
+        }),
+        whole("pair.add", || {
+            let mut home = devices_home();
+            home.key(KeyCode::Char('a'));
+            home.home.pair_news(PairNews::Code(setup::LINK.to_owned()));
+            Scene::Home(Box::new(home))
         }),
         // A new agent.
         story("new-agent.claude", || {
@@ -419,6 +457,11 @@ fn settle() -> Scene {
 /// The hosts window over home, with a paired machine reached through the
 /// relay and one found nearby that is not paired.
 fn hosts() -> Scene {
+    Scene::Home(Box::new(devices_home()))
+}
+
+/// The devices window open over home.
+fn devices_home() -> tui::vocabulary::HomeScene {
     use wire::inventory_event::Of;
 
     let mut home = tui::vocabulary::authored_home();
@@ -440,7 +483,17 @@ fn hosts() -> Scene {
             })));
     }
     home.key(KeyCode::Char('h'));
-    Scene::Home(Box::new(home))
+    home
+}
+
+/// The one device ready to pair just asked, from the devices window.
+fn asking_home() -> tui::vocabulary::HomeScene {
+    let mut home = devices_home();
+    for _ in 0..8 {
+        home.key(KeyCode::Down);
+    }
+    home.key(KeyCode::Enter);
+    home
 }
 
 /// A chat just opened: nothing of it held yet, and long enough since it

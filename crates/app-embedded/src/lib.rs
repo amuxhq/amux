@@ -24,8 +24,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use app_runtime::values::{Bearer, BillingInterval, Found, PaywallFrom, PendingPair};
-pub use app_runtime::values::{PairRequest, ProfileView, StartConfig, UsageEvent};
+use app_runtime::values::{Bearer, BillingInterval, Found, PaywallFrom};
+pub use app_runtime::values::{ProfileView, StartConfig, UsageEvent};
 use client::{Client, Clock, Installation, Surface};
 use node::{
     CloudOptions, Daemon, DiscoveryFactory, EdgeOptions, LanOptions, ProfileRefusal,
@@ -34,9 +34,6 @@ use node::{
 pub use node::{Cores, ProfileId};
 pub use phone::Phone;
 use wire::installation_service_server::InstallationServiceServer;
-use wire::{
-    BeginPairRequest, Empty, StartPairingRequest, begin_pair_request, start_pairing_request,
-};
 
 /// What a test or a driving build changes about the network edge.
 #[derive(Clone)]
@@ -109,12 +106,10 @@ pub enum EmbeddedError {
     Start(#[from] StartError),
     #[error("the installation hosts no profile {0}")]
     NoProfile(ProfileId),
-    #[error("{}", refusal(.0))]
+    #[error("{}", .0.message())]
     Refused(#[from] tonic::Status),
     #[error("{0}")]
     Profile(#[from] ProfileRefusal),
-    #[error(transparent)]
-    Link(#[from] node::QrPairingError),
     #[error("profile {0} is not signed in")]
     SignedOut(ProfileId),
     #[error("{0}")]
@@ -124,28 +119,6 @@ pub enum EmbeddedError {
     #[error("binding profile {0}'s link socket afresh: {1}")]
     Rebind(ProfileId, io::Error),
 }
-
-/// A refusal in the words the phone shows. A pairing lockout is told
-/// apart by the typed reason in its details and said as a sentence for the
-/// person, since what they do next differs: a new code from the other
-/// machine. Every other refusal keeps the runtime's words.
-fn refusal(status: &tonic::Status) -> String {
-    let reason = match client::RpcError::from(status.clone()) {
-        client::RpcError::Refused(error) => error
-            .detail::<wire::PairingError>()
-            .map(|error| error.reason()),
-        client::RpcError::Transport(_) => None,
-    };
-    if reason == Some(wire::pairing_error::Reason::Locked) {
-        return PAIRING_LOCKED_WORDS.to_owned();
-    }
-    status.message().to_owned()
-}
-
-/// What the phone says when too many wrong codes closed the other
-/// machine's pairing window.
-pub const PAIRING_LOCKED_WORDS: &str =
-    "Too many wrong codes closed pairing on that machine. Open pairing there again for a new code.";
 
 /// One installation with every profile it hosts, in process.
 pub struct EmbeddedRuntime {
@@ -467,92 +440,6 @@ impl EmbeddedRuntime {
 
     pub fn source_policy(&self, profile: ProfileId) -> Result<SourcePolicy, EmbeddedError> {
         Ok(self.runtime(profile)?.source_policy())
-    }
-
-    /// Reaches a machine by the PIN its person reads out or the link its QR
-    /// code carries, and authenticates it; nothing is trusted until the
-    /// attempt is confirmed.
-    pub async fn begin_pair(
-        &self,
-        profile: ProfileId,
-        request: &PairRequest,
-    ) -> Result<PendingPair, EmbeddedError> {
-        let pairing = match request {
-            PairRequest::Pin {
-                host_id,
-                pin,
-                addrs,
-            } => BeginPairRequest {
-                host_id: host_id.0.clone(),
-                secret: Some(begin_pair_request::Secret::Pin(
-                    pin.chars().filter(char::is_ascii_digit).collect(),
-                )),
-                addrs: addrs.clone(),
-            },
-            PairRequest::Link(link) => {
-                let invitation = node::parse_pair_link(link)?;
-                BeginPairRequest {
-                    host_id: invitation.host_id.as_bytes().to_vec(),
-                    secret: Some(begin_pair_request::Secret::QrSecret(
-                        invitation.secret.to_vec(),
-                    )),
-                    addrs: invitation
-                        .dial_addrs()
-                        .iter()
-                        .map(ToString::to_string)
-                        .collect(),
-                }
-            }
-        };
-        let pending = self.edge(profile)?.begin_pair(pairing).await?;
-        let via = pending.via();
-        let peer = pending.peer.unwrap_or_default();
-        Ok(PendingPair {
-            token: wire::ByteKey(pending.token),
-            host_id: wire::ByteKey(peer.host_id),
-            name: peer.name,
-            fingerprint: app_runtime::values::fingerprint(&peer.pubkey),
-            expires_at_ms: peer.expires_at_ms,
-            via,
-        })
-    }
-
-    /// Opens pairing mode on a profile and answers the link its QR code
-    /// would carry: whoever pairs with it by that link is trusted. The phone
-    /// shows no pairing code of its own; a driving build uses this to pair
-    /// two of its profiles.
-    pub async fn offer_pairing(&self, profile: ProfileId) -> Result<String, EmbeddedError> {
-        let started = self
-            .edge(profile)?
-            .start_pairing(StartPairingRequest {
-                method: Some(start_pairing_request::Method::Qr(Empty {})),
-                ttl_seconds: None,
-            })
-            .await?;
-        if started.qr_link.is_empty() {
-            return Err(EmbeddedError::Relay(
-                "pairing mode opened without a link secret".into(),
-            ));
-        }
-        Ok(started.qr_link)
-    }
-
-    /// Trusts the machine an attempt reached.
-    pub async fn confirm_pair(
-        &self,
-        profile: ProfileId,
-        token: &[u8],
-    ) -> Result<wire::Peer, EmbeddedError> {
-        Ok(self.edge(profile)?.confirm_pair(token).await?)
-    }
-
-    /// Turns away the machine an attempt reached, telling it so.
-    pub async fn abandon_pair(
-        &self,
-        profile: ProfileId,
-        token: &[u8],
-    ) -> Result<(), EmbeddedError> {
-        Ok(self.edge(profile)?.abandon_pair(token).await?)
     }
 
     /// Hands over the whole set the phone's own browser found on the local

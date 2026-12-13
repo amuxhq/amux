@@ -1,8 +1,12 @@
 shell |  | hosts | 0,62,402,778
 home |  | signed-out | 0,174,402,617
 hosts |  |  | 0,174,402,617
-hosts.found.<desk> | desk is nearby | Open amux on desk to pair | 16,180,370,60
- | desk is nearby, Open amux on desk to pair |  | 16,180,370,60
+hosts.row.<desk> | desk, Nearby | nearby | 16,220,289,68
+hosts.pair.<desk> | Pair desk |  | 315,232,57,44
+hosts.ready |  | 1 | 36,190,96,20
+ | Ready to pair |  | 16,180,370,40
+ | desk, Nearby |  | 16,220,289,68
+ | Pair desk |  | 315,232,57,44
  | Devices |  | 16,126,132,44
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54

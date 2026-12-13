@@ -121,7 +121,7 @@ mod tests {
             host_id: vec![7; 16],
             pubkey: vec![1; 1952],
             name: "laptop".into(),
-            expires_at_ms: 0,
+            platform: 0,
         };
         write_ssh_identity(&mut near, &identity).await.unwrap();
         assert_eq!(read_ssh_identity(&mut far).await.unwrap(), identity);

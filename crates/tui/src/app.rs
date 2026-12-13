@@ -1841,6 +1841,7 @@ impl App {
                     .err()
                     .map(|error| AppEvent::Notice(error.to_string(), Tone::Warn))
             }),
+            FleetEffect::Pair(act) => self.pair_act(act),
             FleetEffect::Unpair(host) => self.spawn(async move {
                 let unpaired = client.admin().unpair(host).await;
                 Some(match unpaired {

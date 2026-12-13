@@ -59,8 +59,8 @@ Its chat fills in again when the device is back.
   networks, and some office networks, keep devices from seeing each other.
 - Check that the app may use the local network: in the iPhone's **Settings**
   app, go to **Privacy & Security** → **Local Network** and turn on amux.
-- Open amux on the device and start pairing there, with `amux pair`. The
-  phone offers to pair only with a device that's waiting for it.
+- Check that amux is running on the device: `amux status` there says so.
+- Scan a code instead, from `amux pair` on the device.
 - If the device runs Windows, check its firewall (next section).
 
 [Connect your phone](../get-started/connect-your-phone.md) has the other ways
@@ -68,8 +68,9 @@ to pair, including when the phone and device are on different networks.
 
 ## The phone finds my device but can't reach it
 
-If the phone says **Pairing couldn't reach that device** after you type the
-code, it found the device but nothing it sent got through. That's usual for
+If the phone lists the device but says it **isn't answering** when you tap
+**Pair**, nothing the phone sent got through. The device may be asleep. It's
+also usual for
 a device in a virtual machine on its app's shared network (Parallels' and
 VMware's default): the phone hears it announce itself, but can't reach the
 address inside the VM. Either:

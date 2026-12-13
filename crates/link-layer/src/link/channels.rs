@@ -239,7 +239,7 @@ pub trait ForwardedDial: Send + Sync + 'static {
         peer: HostId,
         through: LinkId,
         deadline: std::time::Duration,
-    ) -> BoxFuture<'_, Result<Channel, ChannelError>>;
+    ) -> BoxFuture<'_, Result<crate::transport::PairingQuic, ChannelError>>;
 }
 
 /// A calls channel kept for reuse, and whether the one connection under it
@@ -609,7 +609,7 @@ impl ChannelPool {
         peer: HostId,
         forwarder: HostId,
         deadline: std::time::Duration,
-    ) -> Result<Channel, ChannelError> {
+    ) -> Result<crate::transport::PairingQuic, ChannelError> {
         let (through, _) = self
             .links
             .native_carrier_to_peer(forwarder)

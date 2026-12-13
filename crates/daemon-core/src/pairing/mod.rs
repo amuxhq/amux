@@ -1,125 +1,96 @@
 //! Pairing: how two hosts come to trust each other.
 //!
-//! A host in pairing mode holds a window: a one-shot secret (a typed PIN
-//! or a QR code's 256 bits) or a reusable demo PIN, until it expires, is
-//! used, or too many wrong secrets close it. A host that was handed the
-//! secret runs SPAKE2 against the window over a pairing carrier — a
-//! pre-trust QUIC stream or the relay — confirms the derived keys, and the
-//! two exchange their identities sealed under them. The joining side holds
-//! what it learned as a pending pairing until a person confirms or
-//! abandons it; a confirmed pairing commits the peer's key on both sides.
+//! One exchange serves every way in. The asker sends who it is and a
+//! commitment to a random value; the asked side answers with who it is and
+//! a value of its own; the asker reveals. Both then hold the same three
+//! messages, show the six digits they come to, and each person says whether
+//! the other device shows them too. Neither side stores a key before its own
+//! person agreed and the other side said its person did.
+//!
+//! An invitation (a QR code or a link) carries a secret, and the same
+//! exchange with a proof of it in each of the first two messages needs no
+//! number: the inviting side agreed by showing the code, so only the asker's
+//! person is asked.
+//!
+//! What keeps guessing hopeless: the commitment means nobody in the middle
+//! can pick a value that makes two numbers match, so they have one chance in
+//! a million an ask. One ask with a number is taken at a time, and after one
+//! that did not end in a pairing this host rests before it takes another, so
+//! dropping the exchange and starting again buys a dozen guesses before the
+//! person in front of the other screen has run out of time.
 //!
 //! Every message is an [`Input::PairingMessage`](crate::Input) and every
-//! reply an [`Output::Pair`]: the carrier and its stream are the driver's.
-//! The window's expiry, each conversation's deadline and each pending
-//! pairing's token are timers. A commit goes through the trust store's
-//! one-at-a-time writes, and the window is consumed only once the peer's
-//! key is on the drive; a commit that lands after its conversation gave up
-//! (the window cancelled, the deadline passed) is undone.
+//! reply an [`Output::Pair`]: the carrier and its stream are the driver's,
+//! as is dialling. What a person waits on is a call: [`AskToPair`] and
+//! [`Invite`] are streams of [`PairNews`], and closing one withdraws what it
+//! started. Each conversation's deadline is a timer, and a commit goes
+//! through the trust store's one-at-a-time writes.
 //!
 //! SSH pairing is the same commit over another carrier: SSH authenticated
-//! the identities, so no secret is exchanged and the conversation starts
-//! at the commit.
+//! the identities, so there is nothing to compare.
+//!
+//! [`AskToPair`]: crate::payload::ClientRequest::AskToPair
+//! [`Invite`]: crate::payload::ClientRequest::Invite
 
-pub(crate) mod crypto;
+pub(crate) mod exchange;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
 
-use crypto::{Entropy, Keys, Side, Spake2};
+pub use core_ring::{PairingStatus, WaitingAsk};
+use exchange::{Entropy, RANDOM_LEN};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use wire::pair_message::Body;
 use wire::pairing_error::Reason;
-use wire::{ErrorCode, PairingSecretKind};
+use wire::{PairAccept, PairAnswer, PairAsk, PairReveal, PairingIdentity};
 
+pub use crate::codec::Secret;
 use crate::ids::{CallId, HostId, PairingId, TimerId};
 use crate::io::{Output, ShellWork};
 use crate::payload::{CallError, PairMessage, Response, Status};
+use crate::reach::PairingDial;
 use crate::serve::answered;
-use crate::trust::{
-    PUBKEY_LEN, Reachability, TrustChange, TrustChanged, TrustEntry, TrustError, Waiter,
-};
+use crate::trust::{PUBKEY_LEN, Reachability, TrustChange, TrustChanged, TrustError, Waiter};
 use crate::{Daemon, codec};
 
-/// Wrong secrets a one-shot window takes, those in flight included,
-/// before it closes.
-pub const ATTEMPT_LIMIT: u8 = 5;
-/// How long the window's side waits on a conversation, at most.
-pub const RESPONDER_PATIENCE_MS: u64 = 5 * 60 * 1000;
-/// How long the joining side waits on each leg of a conversation.
-pub const INITIATOR_PATIENCE_MS: u64 = 30 * 1000;
-/// Pending pairings a profile holds at once, awaiting confirmation.
-pub const MAX_PENDING: usize = 32;
-/// The bytes of a QR code's secret.
-pub const QR_SECRET_LEN: usize = 32;
+/// How long either side waits for the other's next message.
+pub const STEP_MS: u64 = 10_000;
+/// How long two people have to compare a number, or to say yes to an
+/// invitation.
+pub const COMPARING_MS: u64 = 120_000;
+/// How long this host takes no ask after one that did not end in a pairing.
+pub const REST_MS: u64 = 10_000;
+/// The bytes of an invitation's secret.
+pub const INVITATION_SECRET_LEN: usize = RANDOM_LEN;
 const HOST_ID_LEN: usize = 16;
+const TOKEN_LEN: usize = 16;
 
-/// How a window's secret is delivered.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum WindowMethod {
-    /// A fresh six-digit PIN.
-    Pin,
-    /// A fresh 256-bit secret for a QR code.
-    Qr,
-    /// The operator's fixed PIN, which survives successes and failures
-    /// until it expires or is cancelled: for handing one PIN to someone
-    /// with no access to this machine who may pair more than once.
-    Demo(String),
-    /// A fresh PIN and a fresh QR secret at once: one window a person can
-    /// type into or scan, whichever their device offers.
-    PinOrQr,
-}
-
-/// The secret a window opened with.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum WindowSecret {
-    Pin(String),
-    Qr(Vec<u8>),
-    PinAndQr { pin: String, qr: Vec<u8> },
-}
-
-pub use core_ring::{PairedPeer, WindowStatus};
-
-/// How a secret travelled, as analytics and the reason log count it.
+/// How two devices paired, as analytics and the reason log count it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Method {
-    Pin,
-    Demo,
-    Qr,
+    /// Two people compared a number.
+    Ask,
+    /// A QR code or a link.
+    Invitation,
     Ssh,
 }
 
 /// Which side of a pairing this host was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Role {
-    /// The host whose window was used.
-    Offerer,
-    /// The host that presented the secret, or dialled over SSH.
-    Joiner,
-}
-
-/// Why a pairing failed, as analytics counts it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Failure {
-    Abandoned,
-    WrongSecret,
-    TimedOut,
-    SelfPairing,
-    Unreachable,
-    Other,
+    /// The host that was asked, showed the invitation, or was dialled over
+    /// SSH.
+    Asked,
+    /// The host that asked, or dialled.
+    Asker,
 }
 
 /// What a pairing came to, for the reason log and analytics.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Outcome {
-    /// The reason log's words, and the failure analytics counts, if any.
-    Failed {
-        reason: String,
-        counted: Option<Failure>,
-    },
-    Succeeded {
-        host: HostId,
-    },
+    Failed(PairFailure),
+    Succeeded { host: HostId },
 }
 
 /// One thing a pairing did that the shell records.
@@ -130,378 +101,318 @@ pub struct PairingEvent {
     pub outcome: Outcome,
 }
 
-/// Why a pairing conversation or call ended unpaired: its code and reason,
-/// which both sides tell refusals apart by, and the words the person is
-/// told.
+/// Why a pairing ended unpaired. Both sides and every client tell one from
+/// another by its reason; the detail is a sentence for the log, or for the
+/// person where the reason says it needs one.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PairFailure {
-    /// The carrier's status code.
-    #[serde(with = "codec::numbered")]
-    pub code: ErrorCode,
     #[serde(with = "codec::numbered")]
     pub reason: Reason,
-    pub message: String,
+    pub detail: String,
+    /// How long until the other side takes an ask again, when it is resting.
+    pub wait_ms: u64,
 }
 
 impl PairFailure {
-    /// A refusal its code alone tells apart.
-    pub fn new(code: ErrorCode, message: impl Into<String>) -> PairFailure {
-        PairFailure::because(code, Reason::Unspecified, message)
-    }
-
-    pub fn because(code: ErrorCode, reason: Reason, message: impl Into<String>) -> PairFailure {
+    pub fn new(reason: Reason, detail: impl Into<String>) -> PairFailure {
         PairFailure {
-            code,
             reason,
-            message: message.into(),
+            detail: detail.into(),
+            wait_ms: 0,
         }
     }
 
-    /// Every refusal a guessing peer could learn from reads the same.
-    pub fn invalid_pin() -> PairFailure {
-        PairFailure::because(
-            ErrorCode::PermissionDenied,
-            Reason::InvalidPin,
-            "INVALID_PIN",
-        )
-    }
-
-    fn locked() -> PairFailure {
-        PairFailure::because(
-            ErrorCode::PermissionDenied,
-            Reason::Locked,
-            "PAIRING_LOCKED",
-        )
+    fn violation(detail: &str) -> PairFailure {
+        PairFailure::new(Reason::ProtocolViolation, detail)
     }
 
     /// Both sides of the pairing are this host.
     pub fn self_pairing() -> PairFailure {
-        PairFailure::because(
-            ErrorCode::InvalidArgument,
-            Reason::SelfPairing,
-            "SELF_PAIRING",
-        )
+        PairFailure::new(Reason::SelfPairing, "a device cannot pair with itself")
     }
 
-    fn timeout() -> PairFailure {
-        PairFailure::because(
-            ErrorCode::DeadlineExceeded,
-            Reason::Timeout,
-            "PAIRING_TIMEOUT",
-        )
-    }
-
-    fn closed() -> PairFailure {
-        PairFailure::new(ErrorCode::Unavailable, "pairing stream closed")
-    }
-
-    fn violation(detail: &str) -> PairFailure {
-        PairFailure::because(
-            ErrorCode::InvalidArgument,
-            Reason::ProtocolViolation,
-            format!("PROTOCOL_VIOLATION: {detail}"),
-        )
-    }
-
-    /// A peer that proved the secret claimed a host this one already
-    /// trusts under another key: never a silent replacement, which would
-    /// cut the real host off and show the newcomer under its name.
+    /// A peer claims a host this one already trusts under another key: never
+    /// a silent replacement, which would cut the real host off and show the
+    /// newcomer under its name.
     fn already_paired(name: &str) -> PairFailure {
-        PairFailure::because(
-            ErrorCode::AlreadyExists,
+        PairFailure::new(
             Reason::AlreadyPaired,
             format!("Already paired with {name}. Unpair it first."),
         )
     }
 
-    /// The refusal a person is shown: every one a guessing peer could
-    /// learn from reads as a wrong secret, but a host that cannot be
-    /// reached, a self pairing, a lockout and a host already paired under
-    /// another key (said only once the secret was proved) say so.
-    pub fn opaque(self) -> PairFailure {
-        match (self.reason, self.code) {
-            (Reason::SelfPairing | Reason::Locked, _) => self,
-            (_, ErrorCode::Unavailable | ErrorCode::Internal | ErrorCode::AlreadyExists) => self,
-            _ => PairFailure::invalid_pin(),
-        }
+    /// The ask `token` named has ended.
+    fn over() -> PairFailure {
+        PairFailure::new(Reason::Withdrawn, "this ask is over")
     }
 
-    /// How analytics counts this refusal.
-    pub fn counted(&self) -> Failure {
-        match (self.code, self.reason) {
-            (ErrorCode::PermissionDenied, _) => Failure::WrongSecret,
-            (_, Reason::SelfPairing) => Failure::SelfPairing,
-            (ErrorCode::Unavailable, _) => Failure::Unreachable,
-            (ErrorCode::DeadlineExceeded, _) => Failure::TimedOut,
-            _ => Failure::Other,
-        }
-    }
-
-    /// What the other side's error says, as this side reports it.
-    fn from_peer(error: &wire::PairingError) -> PairFailure {
-        let reason = Reason::try_from(error.reason).unwrap_or(Reason::Unspecified);
-        if reason == Reason::InvalidPin {
-            return PairFailure::invalid_pin();
-        }
-        // Its detail is already the sentence the person is shown.
-        if reason == Reason::AlreadyPaired {
-            return PairFailure::because(ErrorCode::AlreadyExists, reason, error.detail.clone());
-        }
-        let code = match reason {
-            Reason::InvalidPin | Reason::Locked => ErrorCode::PermissionDenied,
-            Reason::ProtocolViolation | Reason::SelfPairing | Reason::Unspecified => {
-                ErrorCode::InvalidArgument
-            }
-            Reason::Timeout => ErrorCode::DeadlineExceeded,
-            Reason::UserRejected => ErrorCode::Cancelled,
-            Reason::AlreadyPaired => ErrorCode::AlreadyExists,
-        };
-        let label = reason.as_str_name();
-        if error.detail.is_empty() {
-            PairFailure::because(code, reason, label)
-        } else {
-            PairFailure::because(code, reason, format!("{label}: {}", error.detail))
-        }
+    fn lost() -> PairFailure {
+        PairFailure::new(Reason::Unreachable, "the connection was lost")
     }
 
     /// A trust commit's refusal, as the conversation reports it.
     fn from_trust(error: &TrustError) -> PairFailure {
         match error {
-            TrustError::DuplicatePubkey(_) => PairFailure::violation("pubkey is already trusted"),
+            TrustError::DuplicatePubkey(_) => {
+                PairFailure::violation("this key is already trusted under another device id")
+            }
             TrustError::PairedUnderAnotherKey { name, .. } => PairFailure::already_paired(name),
-            other => PairFailure::new(ErrorCode::Internal, other.to_string()),
+            other => PairFailure::new(Reason::Unspecified, other.to_string()),
         }
     }
 }
 
-/// Why a window could not open.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum WindowRefusal {
-    AlreadyActive,
-    InvalidPinFormat,
-    /// No entropy has arrived to draw a secret from.
-    NoEntropy,
+/// What a person waiting on an ask or an invitation is told next.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum PairNews {
+    /// Dial the host here to ask it: nothing of it is waiting on this host.
+    Dial(PairingDial),
+    /// Somebody scanned the invitation, and their person is deciding.
+    Joining(#[serde(with = "codec::message")] PairingIdentity),
+    /// The other side answered: is this the device, and does it show this
+    /// number? `token` is what answers it.
+    Compare {
+        token: Vec<u8>,
+        #[serde(with = "codec::message")]
+        peer: PairingIdentity,
+        /// None for an invitation, whose secret already proved the device.
+        number: Option<u32>,
+    },
+    /// The two are paired.
+    Paired(HostId),
+}
+
+/// What a person answers an ask with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Press {
+    /// The numbers match, or yes to an invitation's device.
+    Pair,
+    /// Not now; and with `ignore`, not again either.
+    No { ignore: bool },
 }
 
 /// How a pairing conversation opened.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Opened {
-    /// A peer dialled this host's window. `reachability` is how this host
-    /// can reach it again, when the carrier says.
-    Responder {
+    /// A peer dialled this host to ask.
+    Asked {
         #[serde(with = "codec::message")]
-        local: wire::PairingIdentity,
+        local: PairingIdentity,
+        /// How this host can reach it again, when the carrier says.
         reachability: Option<Reachability>,
+        /// Whether it comes from where asks are taken from. Elsewhere, only
+        /// an invitation's proof is answered.
+        admitted: bool,
     },
-    /// This host dialled a host in pairing mode with the secret it was
-    /// handed.
-    Initiator(Box<Initiate>),
+    /// This host dialled a peer, for a call that asked to pair.
+    Asker(Box<Asking>),
 }
 
-/// What the joining side starts a conversation with.
+/// What an ask this host makes starts from.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Initiate {
+pub struct Asking {
+    /// The [`AskToPair`](crate::payload::ClientRequest::AskToPair) call it is
+    /// made for.
+    pub call: CallId,
     #[serde(with = "codec::message")]
-    pub local: wire::PairingIdentity,
-    pub secret: Vec<u8>,
-    /// The host the person meant to pair with, when they named one.
-    pub expect: Option<HostId>,
-    /// Whether the carrier dialled an address discovery found: a machine
-    /// that already has a key here must then present that key.
-    pub found: bool,
+    pub local: PairingIdentity,
+    /// The invitation's secret, when the call holds one.
+    pub secret: Option<Secret>,
     /// How the peer is reached once paired: the route this carrier took,
-    /// when that is something to keep. Through a paired host forwarding
-    /// for both there is none: that host announcing the peer is the route.
+    /// when that is something to keep. Through a paired host forwarding for
+    /// both there is none: that host announcing the peer is the route.
     pub reachability: Option<Reachability>,
-    /// How the secret was handed over, as analytics counts it.
-    pub method: Method,
 }
 
-/// The window: its secrets and how its attempts stand. Every attempt
-/// counts against one budget, whichever secret it presents.
+/// A call that asked to pair, until it ends.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-struct Window {
-    pin: Option<Vec<u8>>,
-    qr: Option<Vec<u8>>,
-    /// The PIN is the operator's reusable demo PIN.
-    demo: bool,
-    failed: u8,
-    in_flight: BTreeSet<PairingId>,
-    /// The conversation whose commit holds the window.
-    reserved: Option<PairingId>,
-    expires_at_ms: u64,
+struct Wanted {
+    /// The host the person pressed Pair on; none for a bare address.
+    host: Option<HostId>,
+    /// The conversation it watches: its own, or the other side's ask.
+    session: Option<PairingId>,
 }
 
-impl Window {
-    fn reusable(&self) -> bool {
-        self.demo
-    }
-
-    fn pin_method(&self) -> Method {
-        if self.demo { Method::Demo } else { Method::Pin }
-    }
-
-    /// How the window counts before an attempt says which secret it holds.
-    fn method(&self) -> Method {
-        match self.pin {
-            Some(_) => self.pin_method(),
-            None => Method::Qr,
-        }
-    }
-
-    /// The secret an attempt presenting `kind` runs against, and how that
-    /// attempt counts. A window with one secret runs every attempt against
-    /// it; one with both takes the QR secret only when the joiner says it
-    /// holds that, so a joiner that says nothing is held to the PIN.
-    fn secret_for(&self, kind: PairingSecretKind) -> (Vec<u8>, Method) {
-        match (&self.pin, &self.qr) {
-            (_, Some(qr)) if kind == PairingSecretKind::Qr || self.pin.is_none() => {
-                (qr.clone(), Method::Qr)
-            }
-            (Some(pin), _) => (pin.clone(), self.pin_method()),
-            (None, _) => (Vec::new(), Method::Qr),
-        }
-    }
-}
-
+/// A code or link being shown.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+struct Invitation {
+    secret: Secret,
+    /// It outlives the pairings it makes.
+    reusable: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 enum Stage {
-    // The window's side.
-    AwaitSpake,
-    AwaitConfirmation {
-        keys: Keys,
-    },
-    AwaitIdentity {
-        keys: Keys,
-    },
-    /// The peer's key is being written.
-    Committing {
-        peer: PairedPeer,
-    },
-    // The joining side.
-    Started {
-        spake: Spake2,
-        msg_b: Vec<u8>,
-    },
-    Confirming {
-        keys: Keys,
-    },
-    Identifying {
-        keys: Keys,
-    },
-    Pending {
-        token: Vec<u8>,
-        #[serde(with = "codec::message")]
-        peer: wire::PairingIdentity,
-        sealed: Vec<u8>,
-    },
-    Completing {
-        call: CallId,
-        #[serde(with = "codec::message")]
-        peer: wire::PairingIdentity,
-    },
-    Joining {
-        call: CallId,
-        host: HostId,
-    },
-    Abandoning {
-        call: CallId,
-    },
+    /// The asked side: the other's ask, then its nonce.
+    AwaitAsk,
+    AwaitReveal,
+    /// The asking side: the other's answer.
+    AwaitAnswer,
+    /// Two people are comparing, or one is deciding on an invitation.
+    Comparing,
+    /// The asking side, both having said yes: the other is storing this
+    /// host's key.
+    Finishing,
+    /// The peer's key is being written here.
+    Committing,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Session {
-    opened: Opened,
+    role: Role,
     stage: Stage,
-    /// The method of the window a responder runs against.
-    method: Method,
+    #[serde(with = "codec::message")]
+    local: PairingIdentity,
+    reachability: Option<Reachability>,
+    admitted: bool,
+    /// The asker's nonce, until it is revealed, and the secret it asks
+    /// under.
+    nonce: Vec<u8>,
+    secret: Option<Secret>,
+    #[serde(with = "codec::message")]
+    ask: PairAsk,
+    #[serde(with = "codec::message")]
+    answer: PairAnswer,
+    /// The invitation the asker proved it holds.
+    invitation: Option<CallId>,
+    token: Vec<u8>,
+    number: u32,
+    ours: bool,
+    theirs: bool,
+    /// When the two people run out of time.
+    until_ms: u64,
+    /// The calls that pressed yes and wait to hear what it came to.
+    presses: Vec<CallId>,
 }
 
-/// The pairing window and the pairing conversations in progress.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct PairingState {
-    entropy: Entropy,
-    window: Option<Window>,
-    /// Until when too many wrong secrets keep the window closed: an
-    /// attempt then is told it is locked out rather than that its secret
-    /// did not match.
-    locked_out_until_ms: Option<u64>,
-    sessions: BTreeMap<PairingId, Session>,
-    /// The joining side's pending pairings, by token.
-    tokens: BTreeMap<Vec<u8>, PairingId>,
-    /// Commits that landed for a conversation that had given up: undone.
-    abandoned: BTreeMap<PairingId, (Uuid, Option<TrustEntry>)>,
-    /// Commits under way, with the entry they replace.
-    committing: BTreeMap<PairingId, (Uuid, Option<TrustEntry>)>,
-    /// The host the window's last pairing trusted, until another opens.
-    paired: Option<PairedPeer>,
-    /// The window's status as the shell was last told.
-    published: WindowStatus,
-}
-
-impl PairingState {
-    /// Whether a window is open.
-    pub fn active(&self) -> bool {
-        self.window.is_some()
+impl Session {
+    fn new(role: Role, stage: Stage, local: PairingIdentity) -> Session {
+        Session {
+            role,
+            stage,
+            local,
+            reachability: None,
+            admitted: false,
+            nonce: Vec::new(),
+            secret: None,
+            ask: PairAsk::default(),
+            answer: PairAnswer::default(),
+            invitation: None,
+            token: Vec::new(),
+            number: 0,
+            ours: false,
+            theirs: false,
+            until_ms: 0,
+            presses: Vec::new(),
+        }
     }
 
-    /// Whether too many wrong secrets closed the last window.
-    pub fn locked_out(&self) -> bool {
-        self.locked_out_until_ms.is_some()
+    /// Who is on the other side, as far as it said.
+    fn peer(&self) -> Option<&PairingIdentity> {
+        match self.role {
+            Role::Asked => self.ask.identity.as_ref(),
+            Role::Asker => self.answer.identity.as_ref(),
+        }
     }
 
-    /// Whether a joiner proved the window's secret and the pairing is not
-    /// yet done: its person is confirming, or its key is being written.
-    pub fn joining(&self) -> bool {
-        self.sessions.values().any(|session| {
-            matches!(session.opened, Opened::Responder { .. })
-                && matches!(
-                    session.stage,
-                    Stage::AwaitIdentity { .. } | Stage::Committing { .. }
-                )
-        })
+    fn peer_host(&self) -> Option<HostId> {
+        HostId::from_slice(&self.peer()?.host_id)
     }
 
-    /// The window as people watching it see it.
-    pub fn status(&self) -> WindowStatus {
-        WindowStatus {
-            active: self.active(),
-            locked_out: self.locked_out(),
-            joining: self.joining(),
-            paired: self.paired.clone(),
+    /// Whether its people compare a number, rather than one of them having
+    /// agreed by showing an invitation.
+    fn numbered(&self) -> bool {
+        self.invitation.is_none() && self.secret.is_none()
+    }
+
+    /// Whether it is an ask this host is being asked, that holds the one
+    /// place for those: the other side has this host's nonce.
+    fn holds_the_place(&self) -> bool {
+        self.role == Role::Asked && self.numbered() && self.stage != Stage::AwaitAsk
+    }
+
+    fn method(&self) -> Method {
+        match self.numbered() {
+            true => Method::Ask,
+            false => Method::Invitation,
+        }
+    }
+
+    fn news(&self) -> PairNews {
+        PairNews::Compare {
+            token: self.token.clone(),
+            peer: self.peer().cloned().unwrap_or_default(),
+            number: self.numbered().then_some(self.number),
         }
     }
 }
 
+/// The asks and invitations in progress.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PairingState {
+    entropy: Entropy,
+    wanted: BTreeMap<CallId, Wanted>,
+    invitations: BTreeMap<CallId, Invitation>,
+    sessions: BTreeMap<PairingId, Session>,
+    /// Until when no ask with a number is taken.
+    rest_until_ms: u64,
+    /// What the shell was last told.
+    published: PairingStatus,
+}
+
+impl PairingState {
+    /// What everything outside the core needs to know: whether an
+    /// invitation is open, and the ask waiting on this host's person.
+    pub fn status(&self) -> PairingStatus {
+        let ask = self
+            .sessions
+            .values()
+            .find(|session| session.holds_the_place() && session.stage == Stage::Comparing)
+            .and_then(|session| {
+                let peer = session.peer()?;
+                Some(WaitingAsk {
+                    token: session.token.clone(),
+                    host: session.peer_host()?,
+                    name: peer.name.clone(),
+                    platform: peer.platform,
+                    number: session.number,
+                    answered: session.ours,
+                    until_ms: session.until_ms,
+                })
+            });
+        PairingStatus {
+            inviting: !self.invitations.is_empty(),
+            ask,
+        }
+    }
+
+    /// The conversation with `host` whose people are comparing.
+    fn comparing(&self, host: HostId) -> Option<PairingId> {
+        self.sessions
+            .iter()
+            .find(|(_, session)| {
+                session.stage == Stage::Comparing
+                    && session.numbered()
+                    && session.peer_host() == Some(host)
+            })
+            .map(|(id, _)| *id)
+    }
+
+    fn watchers(&self, session: PairingId) -> Vec<CallId> {
+        self.wanted
+            .iter()
+            .filter(|(_, wanted)| wanted.session == Some(session))
+            .map(|(call, _)| *call)
+            .collect()
+    }
+}
+
 fn message(body: Body) -> PairMessage {
-    PairMessage {
-        body: Some(body),
-        ..PairMessage::default()
-    }
-}
-
-fn error(reason: Reason, detail: &str) -> PairMessage {
-    message(Body::Error(wire::PairingError {
-        reason: reason as i32,
-        detail: detail.to_owned(),
-    }))
-}
-
-/// The reason log's words for an error this host sends.
-fn failure_words(reason: Reason, detail: &str) -> String {
-    match reason {
-        Reason::InvalidPin => "invalid PIN".to_owned(),
-        Reason::Locked => "pairing locked".to_owned(),
-        Reason::SelfPairing => "self pairing is not allowed".to_owned(),
-        Reason::Timeout => "pairing timed out".to_owned(),
-        Reason::UserRejected => "pairing rejected by peer".to_owned(),
-        Reason::ProtocolViolation | Reason::AlreadyPaired => detail.to_owned(),
-        Reason::Unspecified => "pairing failed".to_owned(),
-    }
+    PairMessage { body: Some(body) }
 }
 
 /// The host a pairing identity names, if it is well formed.
-pub fn validate_identity(identity: &wire::PairingIdentity) -> Result<HostId, &'static str> {
+pub fn validate_identity(identity: &PairingIdentity) -> Result<HostId, &'static str> {
     if identity.host_id.len() != HOST_ID_LEN {
         return Err("host_id must be 16 bytes");
     }
@@ -514,20 +425,32 @@ pub fn validate_identity(identity: &wire::PairingIdentity) -> Result<HostId, &'s
     Ok(HostId::from_slice(&identity.host_id).expect("16 bytes"))
 }
 
-fn is_self(local: &wire::PairingIdentity, peer: &wire::PairingIdentity) -> bool {
+fn is_self(local: &PairingIdentity, peer: &PairingIdentity) -> bool {
     peer.host_id == local.host_id || peer.pubkey == local.pubkey
 }
 
-fn valid_pin(pin: &str) -> bool {
-    pin.len() == 6 && pin.bytes().all(|byte| byte.is_ascii_digit())
+fn is_phone(identity: &PairingIdentity) -> bool {
+    matches!(
+        identity.platform(),
+        wire::Platform::Ios | wire::Platform::Android
+    )
+}
+
+fn fails(call: CallId, failure: PairFailure, out: &mut Vec<Output>) {
+    out.push(Output::EndCall {
+        call,
+        status: Status::Failed(CallError::Pairing(failure)),
+    });
+}
+
+fn tells(call: CallId, news: PairNews, out: &mut Vec<Output>) {
+    out.push(Output::Answer {
+        call,
+        response: Response::Pairing(news),
+    });
 }
 
 impl Daemon {
-    fn now_ms(&self) -> u64 {
-        self.timers.now_ms
-    }
-
-    /// Fresh randomness: mixed into what the core draws from.
     /// 64 random bytes from the entropy the core was given; none before
     /// any arrived.
     pub(crate) fn draw_entropy(&mut self) -> Option<[u8; 64]> {
@@ -538,158 +461,169 @@ impl Daemon {
         self.pairing.entropy.add(fresh);
     }
 
-    /// The pairing window and conversations, for reading.
+    /// The asks and invitations in progress, for reading.
     pub fn pairing(&self) -> &PairingState {
         &self.pairing
     }
 
-    /// The window expired, or its lockout lifted, as of now.
-    fn purge_window(&mut self, out: &mut Vec<Output>) {
-        let now = self.now_ms();
-        if self
-            .pairing
-            .locked_out_until_ms
-            .is_some_and(|until| now >= until)
-        {
-            self.pairing.locked_out_until_ms = None;
-        }
-        if let Some(window) = &self.pairing.window
-            && now >= window.expires_at_ms
-            && window.reserved.is_none()
-        {
-            let method = window.method();
-            self.pairing.window = None;
-            out.push(Output::Shell(ShellWork::Pairing(PairingEvent {
-                role: Role::Offerer,
-                method,
-                outcome: Outcome::Failed {
-                    reason: "pair mode expired".to_owned(),
-                    counted: None,
-                },
-            })));
-        }
-        self.publish_window(out);
-    }
-
-    /// Tells the shell how the window stands, when that moved: after every
-    /// step a conversation took, since whether a joiner is confirming moves
-    /// with the conversations.
-    pub(crate) fn publish_status(&mut self, out: &mut Vec<Output>) {
+    /// Tells the shell what moved of the asks and invitations, after every
+    /// step that may have moved them.
+    pub(crate) fn publish_pairing(&mut self, out: &mut Vec<Output>) {
         let now = self.pairing.status();
         if self.pairing.published != now {
             self.pairing.published = now.clone();
-            out.push(Output::Shell(ShellWork::PairWindow(now)));
+            out.push(Output::Shell(ShellWork::PairingStatus(now)));
         }
     }
 
-    /// Tells the shell how the window stands, when that moved, and arms
-    /// the window's timer for its next change.
-    fn publish_window(&mut self, out: &mut Vec<Output>) {
-        self.publish_status(out);
-        let next = self
-            .pairing
-            .window
-            .as_ref()
-            .filter(|window| window.reserved.is_none())
-            .map(|window| window.expires_at_ms)
-            .into_iter()
-            .chain(self.pairing.locked_out_until_ms)
-            .min();
-        match next {
-            Some(at_ms) => out.push(Output::ArmTimer {
-                id: TimerId::PairWindow,
-                at_ms,
-            }),
-            None => out.push(Output::CancelTimer {
-                id: TimerId::PairWindow,
-            }),
-        }
-    }
+    // --- what a person starts ---------------------------------------------
 
-    pub(crate) fn window_timer(&mut self, out: &mut Vec<Output>) {
-        self.purge_window(out);
-    }
-
-    /// Opens a window with a fresh secret, or the operator's demo PIN, for
-    /// `ttl_ms`.
-    pub(crate) fn start_pairing(
+    /// A person pressed Pair on `host`, or gave an address or a link. A call
+    /// that watches an ask already on screen is told its number; any other
+    /// is told where to dial.
+    pub(crate) fn ask_to_pair(
         &mut self,
         call: CallId,
-        method: WindowMethod,
-        ttl_ms: u64,
+        host: Option<HostId>,
+        addrs: &[SocketAddr],
         out: &mut Vec<Output>,
     ) {
-        self.purge_window(out);
-        let refused = |out: &mut Vec<Output>, refusal| {
-            out.push(Output::EndCall {
-                call,
-                status: Status::Failed(CallError::Window(refusal)),
-            })
-        };
-        if self.pairing.window.is_some() {
-            return refused(out, WindowRefusal::AlreadyActive);
+        if let Some(host) = host
+            && let Some(session) = self.pairing.comparing(host)
+        {
+            tells(call, self.pairing.sessions[&session].news(), out);
+            let wanted = Wanted {
+                host: Some(host),
+                session: Some(session),
+            };
+            self.pairing.wanted.insert(call, wanted);
+            return;
         }
-        let demo = matches!(method, WindowMethod::Demo(_));
-        let answer = match method {
-            WindowMethod::Demo(pin) if !valid_pin(&pin) => {
-                return refused(out, WindowRefusal::InvalidPinFormat);
+        // The same device asked again from here: the last press is the one
+        // that counts.
+        let earlier: Vec<CallId> = self
+            .pairing
+            .wanted
+            .iter()
+            .filter(|(_, wanted)| host.is_some() && wanted.host == host)
+            .map(|(call, _)| *call)
+            .collect();
+        for earlier in earlier {
+            self.pairing_call_closed(earlier, out);
+            fails(earlier, PairFailure::over(), out);
+        }
+        self.pairing.wanted.insert(
+            call,
+            Wanted {
+                host,
+                session: None,
+            },
+        );
+        tells(call, PairNews::Dial(self.pairing_dial(host, addrs)), out);
+    }
+
+    /// A code or link is on show for as long as `call` is held.
+    pub(crate) fn invite(&mut self, call: CallId, secret: Secret, reusable: bool) {
+        self.pairing
+            .invitations
+            .insert(call, Invitation { secret, reusable });
+    }
+
+    /// The client behind a call let go of it: its ask is withdrawn, or its
+    /// code no longer works.
+    pub(crate) fn pairing_call_closed(&mut self, call: CallId, out: &mut Vec<Output>) {
+        if let Some(wanted) = self.pairing.wanted.remove(&call)
+            && let Some(session) = wanted.session
+            && self.pairing.watchers(session).is_empty()
+            && let Some(current) = self.pairing.sessions.get(&session)
+            && current.role == Role::Asker
+            && !matches!(current.stage, Stage::Finishing | Stage::Committing)
+        {
+            self.session_fails(
+                session,
+                PairFailure::new(Reason::Withdrawn, "the ask was withdrawn here"),
+                out,
+            );
+        }
+        if self.pairing.invitations.remove(&call).is_some() {
+            let joining: Vec<PairingId> = self
+                .pairing
+                .sessions
+                .iter()
+                .filter(|(_, session)| {
+                    session.invitation == Some(call) && session.stage != Stage::Committing
+                })
+                .map(|(id, _)| *id)
+                .collect();
+            for session in joining {
+                self.session_fails(
+                    session,
+                    PairFailure::new(Reason::BadInvitation, "the code is no longer shown"),
+                    out,
+                );
             }
-            WindowMethod::Demo(pin) => WindowSecret::Pin(pin),
-            WindowMethod::Pin => match self.fresh_pin() {
-                Some(pin) => WindowSecret::Pin(pin),
-                None => return refused(out, WindowRefusal::NoEntropy),
-            },
-            WindowMethod::Qr => match self.fresh_qr() {
-                Some(qr) => WindowSecret::Qr(qr),
-                None => return refused(out, WindowRefusal::NoEntropy),
-            },
-            WindowMethod::PinOrQr => match (self.fresh_pin(), self.fresh_qr()) {
-                (Some(pin), Some(qr)) => WindowSecret::PinAndQr { pin, qr },
-                _ => return refused(out, WindowRefusal::NoEntropy),
-            },
+        }
+    }
+
+    /// A person answered the ask `token` names, on either side of it. A yes
+    /// is answered once the pairing finished or failed; the first answer
+    /// counts, and a no ends it for everyone.
+    pub(crate) fn answer_ask(
+        &mut self,
+        call: CallId,
+        token: &[u8],
+        press: Press,
+        out: &mut Vec<Output>,
+    ) -> Result<(), CallError> {
+        let found = self
+            .pairing
+            .sessions
+            .iter()
+            .find(|(_, session)| session.stage != Stage::AwaitAsk && session.token == token)
+            .map(|(id, session)| (*id, session.stage));
+        let Some((session, stage)) = found.filter(|_| !token.is_empty()) else {
+            return Err(CallError::Pairing(PairFailure::over()));
         };
-        let (pin, qr) = match &answer {
-            WindowSecret::Pin(pin) => (Some(pin.clone().into_bytes()), None),
-            WindowSecret::Qr(qr) => (None, Some(qr.clone())),
-            WindowSecret::PinAndQr { pin, qr } => {
-                (Some(pin.clone().into_bytes()), Some(qr.clone()))
+        match press {
+            Press::Pair => {
+                let current = self.pairing.sessions.get_mut(&session).expect("found");
+                current.presses.push(call);
+                if stage == Stage::Comparing && !current.ours {
+                    current.ours = true;
+                    out.push(Output::Pair {
+                        session,
+                        message: message(Body::Accept(PairAccept {})),
+                    });
+                    self.settle(session, out);
+                }
+                Ok(())
             }
-        };
-        self.pairing.locked_out_until_ms = None;
-        self.pairing.paired = None;
-        self.pairing.window = Some(Window {
-            pin,
-            qr,
-            demo,
-            failed: 0,
-            in_flight: BTreeSet::new(),
-            reserved: None,
-            expires_at_ms: self.now_ms().saturating_add(ttl_ms),
-        });
-        self.publish_window(out);
-        answered(call, Response::PairingWindow(answer), out);
+            Press::No { .. } if stage != Stage::Comparing => {
+                Err(CallError::Pairing(PairFailure::over()))
+            }
+            Press::No { ignore } => {
+                let current = &self.pairing.sessions[&session];
+                if ignore
+                    && let (Some(host), Some(peer)) = (current.peer_host(), current.peer().cloned())
+                    && self.trust().entry(Uuid::from_bytes(host.0)).is_none()
+                {
+                    self.know(host, peer.name.clone(), peer.platform(), true)?;
+                }
+                self.session_fails(
+                    session,
+                    PairFailure::new(Reason::Declined, "the answer was no"),
+                    out,
+                );
+                out.push(Output::EndCall {
+                    call,
+                    status: Status::Ok,
+                });
+                Ok(())
+            }
+        }
     }
 
-    /// A fresh six-digit PIN; none before any entropy arrived.
-    fn fresh_pin(&mut self) -> Option<String> {
-        let random = self.pairing.entropy.draw()?;
-        let value = u32::from_be_bytes(random[..4].try_into().expect("4 bytes")) % 1_000_000;
-        Some(format!("{value:06}"))
-    }
-
-    /// A fresh QR secret; none before any entropy arrived.
-    fn fresh_qr(&mut self) -> Option<Vec<u8>> {
-        Some(self.pairing.entropy.draw()?[..QR_SECRET_LEN].to_vec())
-    }
-
-    /// Closes the window, and lifts a lockout.
-    pub(crate) fn cancel_pairing(&mut self, call: CallId, out: &mut Vec<Output>) {
-        self.purge_window(out);
-        let was_active = self.pairing.window.take().is_some();
-        self.pairing.locked_out_until_ms = None;
-        self.publish_window(out);
-        answered(call, Response::PairingCancelled { was_active }, out);
-    }
+    // --- the conversation ---------------------------------------------------
 
     /// A pairing conversation's carrier opened.
     pub(crate) fn pairing_opened(
@@ -699,76 +633,72 @@ impl Daemon {
         out: &mut Vec<Output>,
     ) {
         match opened {
-            Opened::Responder { .. } => self.responder_opened(session, opened, out),
-            Opened::Initiator(initiate) => self.initiator_opened(session, *initiate, out),
+            Opened::Asked {
+                local,
+                reachability,
+                admitted,
+            } => {
+                let mut asked = Session::new(Role::Asked, Stage::AwaitAsk, local);
+                asked.reachability = reachability;
+                asked.admitted = admitted;
+                self.pairing.sessions.insert(session, asked);
+                self.arm_pairing(session, STEP_MS, out);
+            }
+            Opened::Asker(asking) => self.asker_opened(session, *asking, out),
         }
     }
 
-    fn responder_opened(&mut self, session: PairingId, opened: Opened, out: &mut Vec<Output>) {
-        self.purge_window(out);
-        if self.pairing.window.is_none() && self.pairing.locked_out() {
-            return Self::end_pairing(session, Some(PairFailure::locked()), out);
-        }
-        let now = self.now_ms();
-        let Some(window) = self.pairing.window.as_mut() else {
-            return Self::end_pairing(session, Some(PairFailure::invalid_pin()), out);
-        };
-        let spent = window.failed as usize + window.in_flight.len();
-        if window.reserved.is_some() || (!window.reusable() && spent >= ATTEMPT_LIMIT as usize) {
-            return Self::end_pairing(session, Some(PairFailure::invalid_pin()), out);
-        }
-        window.in_flight.insert(session);
-        let deadline = window
-            .expires_at_ms
-            .min(now.saturating_add(RESPONDER_PATIENCE_MS));
-        let method = window.method();
-        self.pairing.sessions.insert(
-            session,
-            Session {
-                opened,
-                stage: Stage::AwaitSpake,
-                method,
-            },
-        );
-        out.push(Output::ArmTimer {
-            id: TimerId::Pairing(session),
-            at_ms: deadline,
-        });
-    }
-
-    fn initiator_opened(&mut self, session: PairingId, initiate: Initiate, out: &mut Vec<Output>) {
-        let Some(random) = self.pairing.entropy.draw() else {
+    fn asker_opened(&mut self, session: PairingId, asking: Asking, out: &mut Vec<Output>) {
+        // The call went, or the other side's own ask arrived meanwhile.
+        let Some(wanted) = self
+            .pairing
+            .wanted
+            .get_mut(&asking.call)
+            .filter(|wanted| wanted.session.is_none())
+        else {
             return Self::end_pairing(
                 session,
                 Some(PairFailure::new(
-                    ErrorCode::Internal,
-                    "failed to generate SPAKE2 scalar",
+                    Reason::Crossed,
+                    "this ask is no longer needed",
                 )),
                 out,
             );
         };
-        let (spake, msg_b) = Spake2::start(Side::B, &initiate.secret, random);
+        let Some(random) = self.pairing.entropy.draw() else {
+            return Self::end_pairing(
+                session,
+                Some(PairFailure::new(Reason::Unspecified, "no entropy yet")),
+                out,
+            );
+        };
+        wanted.session = Some(session);
+        let nonce = random[..RANDOM_LEN].to_vec();
+        let mut ask = PairAsk {
+            identity: Some(asking.local.clone()),
+            commitment: exchange::commitment(&nonce),
+            invitation_proof: None,
+        };
+        if let Some(secret) = &asking.secret {
+            ask.invitation_proof = Some(exchange::prove_ask(&secret.0, &ask));
+        }
+        let mut asker = Session::new(Role::Asker, Stage::AwaitAnswer, asking.local);
+        asker.reachability = asking.reachability;
+        asker.nonce = nonce;
+        asker.secret = asking.secret;
+        asker.ask = ask.clone();
+        self.pairing.sessions.insert(session, asker);
         out.push(Output::Pair {
             session,
-            message: PairMessage {
-                secret_kind: match initiate.method {
-                    Method::Qr => PairingSecretKind::Qr,
-                    Method::Pin | Method::Demo | Method::Ssh => PairingSecretKind::Pin,
-                } as i32,
-                ..message(Body::Spake2Message(msg_b.clone()))
-            },
+            message: message(Body::Ask(ask)),
         });
-        self.pairing.sessions.insert(
-            session,
-            Session {
-                opened: Opened::Initiator(Box::new(initiate)),
-                stage: Stage::Started { spake, msg_b },
-                method: Method::Pin,
-            },
-        );
+        self.arm_pairing(session, STEP_MS, out);
+    }
+
+    fn arm_pairing(&self, session: PairingId, after_ms: u64, out: &mut Vec<Output>) {
         out.push(Output::ArmTimer {
             id: TimerId::Pairing(session),
-            at_ms: self.now_ms().saturating_add(INITIATOR_PATIENCE_MS),
+            at_ms: self.timers.now_ms.saturating_add(after_ms),
         });
     }
 
@@ -781,112 +711,6 @@ impl Daemon {
         out.push(Output::PairEnded { session, failure });
     }
 
-    /// Lets go of a responder's attempt without counting it.
-    fn release(&mut self, session: PairingId, out: &mut Vec<Output>) {
-        if let Some(window) = self.pairing.window.as_mut() {
-            window.in_flight.remove(&session);
-            if window.reserved == Some(session) {
-                window.reserved = None;
-            }
-        }
-        self.purge_window(out);
-    }
-
-    /// Counts a responder's wrong secret, closing a one-shot window at its
-    /// cap.
-    fn record_failure(&mut self, session: PairingId, out: &mut Vec<Output>) {
-        if let Some(window) = self.pairing.window.as_mut()
-            && window.in_flight.remove(&session)
-        {
-            window.failed = window.failed.saturating_add(1);
-            if !window.reusable() && window.failed >= ATTEMPT_LIMIT {
-                self.pairing.locked_out_until_ms = Some(window.expires_at_ms);
-                self.pairing.window = None;
-            }
-        }
-        self.publish_window(out);
-    }
-
-    fn pairing_event(method: Method, role: Role, outcome: Outcome, out: &mut Vec<Output>) {
-        out.push(Output::Shell(ShellWork::Pairing(PairingEvent {
-            role,
-            method,
-            outcome,
-        })));
-    }
-
-    fn joiner_failed(method: Method, failure: &PairFailure, out: &mut Vec<Output>) {
-        Self::pairing_event(
-            method,
-            Role::Joiner,
-            Outcome::Failed {
-                reason: failure.message.clone(),
-                counted: Some(failure.counted()),
-            },
-            out,
-        );
-    }
-
-    fn offerer_failed(
-        method: Method,
-        reason: &str,
-        counted: Option<Failure>,
-        out: &mut Vec<Output>,
-    ) {
-        Self::pairing_event(
-            method,
-            Role::Offerer,
-            Outcome::Failed {
-                reason: reason.to_owned(),
-                counted,
-            },
-            out,
-        );
-    }
-
-    /// The window's side sends an error, and the conversation ends.
-    fn responder_refuses(
-        &mut self,
-        session: PairingId,
-        method: Method,
-        reason: Reason,
-        detail: &str,
-        out: &mut Vec<Output>,
-    ) {
-        if reason == Reason::InvalidPin {
-            self.record_failure(session, out);
-            Self::offerer_failed(
-                method,
-                &failure_words(reason, detail),
-                Some(Failure::WrongSecret),
-                out,
-            );
-        } else {
-            self.release(session, out);
-            Self::offerer_failed(method, &failure_words(reason, detail), None, out);
-        }
-        self.pairing.sessions.remove(&session);
-        out.push(Output::Pair {
-            session,
-            message: error(reason, detail),
-        });
-        Self::end_pairing(session, None, out);
-    }
-
-    /// The window's side lets the conversation go: the peer left.
-    fn responder_left(
-        &mut self,
-        session: PairingId,
-        method: Method,
-        reason: &str,
-        out: &mut Vec<Output>,
-    ) {
-        self.release(session, out);
-        self.pairing.sessions.remove(&session);
-        Self::offerer_failed(method, reason, Some(Failure::Abandoned), out);
-        Self::end_pairing(session, None, out);
-    }
-
     /// A message of a pairing conversation.
     pub(crate) fn pairing_message(
         &mut self,
@@ -897,326 +721,361 @@ impl Daemon {
         let Some(current) = self.pairing.sessions.get(&session) else {
             return;
         };
-        match &current.opened {
-            Opened::Responder { .. } => {
-                let kind = message.secret_kind();
-                self.responder_message(session, kind, message.body, out)
+        match (current.role, current.stage, message.body) {
+            (Role::Asked, Stage::AwaitAsk, Some(Body::Ask(ask))) => self.asked(session, ask, out),
+            (Role::Asked, Stage::AwaitReveal, Some(Body::Reveal(reveal))) => {
+                self.revealed(session, reveal, out)
             }
-            Opened::Initiator(_) => self.initiator_message(session, message.body, out),
+            (Role::Asker, Stage::AwaitAnswer, Some(Body::Answer(answer))) => {
+                self.answered_ask(session, answer, out)
+            }
+            (_, Stage::Comparing, Some(Body::Accept(_))) => {
+                self.pairing
+                    .sessions
+                    .get_mut(&session)
+                    .expect("found")
+                    .theirs = true;
+                self.settle(session, out);
+            }
+            _ => self.session_fails(
+                session,
+                PairFailure::violation("a message out of turn"),
+                out,
+            ),
         }
     }
 
-    /// The carrier ended from the other side, with the status it ended
-    /// with, if any.
-    pub(crate) fn pairing_closed(
+    /// The asked side heard who asks: the checks a refusal needs nobody for,
+    /// then this side's half of the exchange.
+    fn asked(&mut self, session: PairingId, ask: PairAsk, out: &mut Vec<Output>) {
+        let mut answering = self.pairing.sessions[&session].clone();
+        let refusal = match self.refusal(&answering.local, answering.admitted, &ask, out) {
+            Ok(invitation) => {
+                answering.invitation = invitation;
+                None
+            }
+            Err(refusal) => Some(refusal),
+        };
+        let random = self.pairing.entropy.draw();
+        let (None, Some(random)) = (&refusal, random) else {
+            // Nothing was told yet, so there is nothing to rest after.
+            self.pairing.sessions.remove(&session);
+            let refusal =
+                refusal.unwrap_or_else(|| PairFailure::new(Reason::Unspecified, "no entropy yet"));
+            return Self::end_pairing(session, Some(refusal), out);
+        };
+        let mut answer = PairAnswer {
+            identity: Some(answering.local.clone()),
+            nonce: random[..RANDOM_LEN].to_vec(),
+            invitation_proof: None,
+        };
+        if let Some(invitation) = answering.invitation {
+            let secret = &self.pairing.invitations[&invitation].secret.0;
+            answer.invitation_proof = Some(exchange::prove_answer(secret, &ask, &answer));
+        }
+        answering.stage = Stage::AwaitReveal;
+        answering.token = random[RANDOM_LEN..RANDOM_LEN + TOKEN_LEN].to_vec();
+        answering.ask = ask;
+        answering.answer = answer.clone();
+        self.pairing.sessions.insert(session, answering);
+        out.push(Output::Pair {
+            session,
+            message: message(Body::Answer(answer)),
+        });
+        self.arm_pairing(session, STEP_MS, out);
+    }
+
+    /// Why `ask` is not taken, or the invitation it proved, if it holds one.
+    fn refusal(
         &mut self,
-        session: PairingId,
-        status: Option<PairFailure>,
+        local: &PairingIdentity,
+        admitted: bool,
+        ask: &PairAsk,
         out: &mut Vec<Output>,
-    ) {
-        let Some(current) = self.pairing.sessions.get(&session) else {
-            return;
+    ) -> Result<Option<CallId>, PairFailure> {
+        let nobody = || PairFailure::new(Reason::NotAdmitted, "this device takes no asks here");
+        let invitation = match ask.invitation_proof {
+            // A phone asks; nothing on it answers an ask.
+            None if !admitted || is_phone(local) => return Err(nobody()),
+            None => None,
+            Some(_) => Some(
+                self.pairing
+                    .invitations
+                    .iter()
+                    .find(|(_, invitation)| exchange::ask_proved(&invitation.secret.0, ask))
+                    .map(|(call, _)| *call)
+                    .ok_or_else(|| {
+                        PairFailure::new(Reason::BadInvitation, "no code with this secret is shown")
+                    })?,
+            ),
         };
-        let method = current.method;
-        match (&current.opened, &current.stage) {
-            (Opened::Responder { .. }, Stage::Committing { .. }) => {
-                // The commit goes on: the window's side owes nothing more
-                // to a peer that has gone.
-            }
-            (Opened::Responder { .. }, stage) => {
-                let before = match stage {
-                    Stage::AwaitSpake => "SPAKE2 message",
-                    Stage::AwaitConfirmation { .. } => "key confirmation",
-                    _ => "sealed identity",
-                };
-                self.responder_left(
-                    session,
-                    method,
-                    &format!("pairing stream closed before {before}"),
-                    out,
-                );
-            }
-            // The peer committed this host before its carrier went: the
-            // commit here goes on.
-            (Opened::Initiator(_), Stage::Joining { .. }) => {}
-            (Opened::Initiator(_), _) => {
-                let failure = match (status, &current.stage) {
-                    (Some(status), _) => status,
-                    (None, Stage::Abandoning { .. }) => PairFailure::new(
-                        ErrorCode::Unavailable,
-                        "pairing stream closed before abandonment acknowledgement",
-                    ),
-                    (None, _) => PairFailure::closed(),
-                };
-                self.initiator_fails(session, failure, out);
-            }
+        let peer = ask.identity.clone().unwrap_or_default();
+        let host = validate_identity(&peer).map_err(PairFailure::violation)?;
+        if ask.commitment.len() != RANDOM_LEN {
+            return Err(PairFailure::violation("commitment must be 32 bytes"));
         }
+        if is_self(local, &peer) {
+            return Err(PairFailure::self_pairing());
+        }
+        self.paired_under_another_key(host, &peer)?;
+        if invitation.is_some() {
+            return Ok(invitation);
+        }
+        // Read the same as a person's no: the other side is not told it is
+        // ignored.
+        if self.ignores(host) {
+            return Err(PairFailure::new(Reason::Declined, "the answer was no"));
+        }
+        self.crossing(local, host, out)?;
+        self.no_room(host, out)?;
+        Ok(None)
     }
 
-    /// A conversation's deadline, or a pending pairing's token, ran out.
-    pub(crate) fn pairing_timer(&mut self, session: PairingId, out: &mut Vec<Output>) {
-        let Some(current) = self.pairing.sessions.get(&session) else {
-            return;
-        };
-        match (&current.opened, &current.stage) {
-            (Opened::Responder { .. }, stage) => {
-                let method = current.method;
-                if matches!(stage, Stage::Committing { .. }) {
-                    // The commit that lands after this is undone.
-                    if let Some(commit) = self.pairing.committing.remove(&session) {
-                        self.pairing.abandoned.insert(session, commit);
-                    }
-                }
-                self.release(session, out);
-                self.pairing.sessions.remove(&session);
-                Self::offerer_failed(method, "PAIRING_TIMEOUT", Some(Failure::TimedOut), out);
-                Self::end_pairing(session, Some(PairFailure::timeout()), out);
-            }
-            (Opened::Initiator(_), Stage::Pending { .. }) => {
-                self.forget_pending(session);
-                Self::end_pairing(session, None, out);
-            }
-            (Opened::Initiator(_), Stage::Completing { .. } | Stage::Abandoning { .. }) => {
-                self.initiator_fails(session, PairFailure::invalid_pin(), out);
-            }
-            (Opened::Initiator(_), _) => self.initiator_fails(session, PairFailure::timeout(), out),
-        }
-    }
-
-    fn responder_message(
+    /// Both pressed Pair and the asks crossed on the way: the one from the
+    /// lower id stands, so both screens show one number. The other side's
+    /// asker moves to it when it arrives.
+    fn crossing(
         &mut self,
-        session: PairingId,
-        kind: PairingSecretKind,
-        body: Option<Body>,
-        out: &mut Vec<Output>,
-    ) {
-        let current = self.pairing.sessions.get(&session).expect("a session");
-        let mut method = current.method;
-        let Opened::Responder {
-            local,
-            reachability,
-        } = &current.opened
-        else {
-            unreachable!("a responder");
-        };
-        let (local, reachability) = (local.clone(), reachability.clone());
-        let expected = match current.stage {
-            Stage::AwaitSpake => "expected SPAKE2 initiator message",
-            Stage::AwaitConfirmation { .. } => "expected key confirmation",
-            Stage::AwaitIdentity { .. } => "expected sealed identity",
-            // Nothing more is read once the commit is under way.
-            _ => return,
-        };
-        match (current.stage.clone(), body) {
-            (_, Some(Body::Error(peer_error))) => {
-                let rejected = peer_error.reason == Reason::UserRejected as i32
-                    && matches!(current.stage, Stage::AwaitIdentity { .. });
-                // The attempt is released before any acknowledgement, so a
-                // joiner that rejected the pairing can begin again at once.
-                self.release(session, out);
-                self.pairing.sessions.remove(&session);
-                Self::offerer_failed(
-                    method,
-                    "peer rejected pairing",
-                    Some(Failure::Abandoned),
-                    out,
-                );
-                if rejected {
-                    out.push(Output::Pair {
-                        session,
-                        message: message(Body::PairingAbandoned(wire::PairingAbandoned {})),
-                    });
-                }
-                Self::end_pairing(session, None, out);
-            }
-            (Stage::AwaitSpake, Some(Body::Spake2Message(msg_b))) => {
-                let Some(random) = self.pairing.entropy.draw() else {
-                    self.release(session, out);
-                    self.pairing.sessions.remove(&session);
-                    return Self::end_pairing(
-                        session,
-                        Some(PairFailure::new(
-                            ErrorCode::Internal,
-                            "failed to generate SPAKE2 scalar",
-                        )),
-                        out,
-                    );
-                };
-                let (secret, presented) = self
-                    .pairing
-                    .window
-                    .as_ref()
-                    .map(|window| window.secret_for(kind))
-                    .unwrap_or((Vec::new(), method));
-                method = presented;
-                if let Some(current) = self.pairing.sessions.get_mut(&session) {
-                    current.method = method;
-                }
-                let (spake, msg_a) = Spake2::start(Side::A, &secret, random);
-                out.push(Output::Pair {
-                    session,
-                    message: message(Body::Spake2Message(msg_a.clone())),
-                });
-                let Some(shared) = spake.finish(&msg_b) else {
-                    return self.responder_refuses(
-                        session,
-                        method,
-                        Reason::InvalidPin,
-                        "invalid PIN",
-                        out,
-                    );
-                };
-                let keys = Keys::derive(&shared, &msg_b, &msg_a);
-                self.set_pairing_stage(session, Stage::AwaitConfirmation { keys });
-            }
-            (Stage::AwaitConfirmation { keys }, Some(Body::KeyConfirmation(tag))) => {
-                if !keys.confirms(Side::B, &tag) {
-                    return self.responder_refuses(
-                        session,
-                        method,
-                        Reason::InvalidPin,
-                        "invalid PIN",
-                        out,
-                    );
-                }
-                out.push(Output::Pair {
-                    session,
-                    message: message(Body::KeyConfirmation(keys.confirmation(Side::A))),
-                });
-                let now = self.now_ms();
-                let remaining = self
-                    .pairing
-                    .window
-                    .as_ref()
-                    .map_or(0, |window| window.expires_at_ms.saturating_sub(now))
-                    .min(RESPONDER_PATIENCE_MS);
-                let identity = wire::PairingIdentity {
-                    expires_at_ms: (now + remaining) as i64,
-                    ..local
-                };
-                out.push(Output::Pair {
-                    session,
-                    message: message(Body::SealedIdentity(keys.seal(Side::A, &identity))),
-                });
-                self.set_pairing_stage(session, Stage::AwaitIdentity { keys });
-            }
-            (Stage::AwaitIdentity { keys }, Some(Body::SealedIdentity(sealed))) => {
-                let Some(peer) = keys.open(Side::B, sealed) else {
-                    return self.responder_refuses(
-                        session,
-                        method,
-                        Reason::InvalidPin,
-                        "invalid PIN",
-                        out,
-                    );
-                };
-                let host = match validate_identity(&peer) {
-                    Ok(host) => host,
-                    Err(detail) => {
-                        return self.responder_refuses(
-                            session,
-                            method,
-                            Reason::ProtocolViolation,
-                            detail,
-                            out,
-                        );
-                    }
-                };
-                if is_self(&local, &peer) {
-                    return self.responder_refuses(
-                        session,
-                        method,
-                        Reason::SelfPairing,
-                        "self pairing is not allowed",
-                        out,
-                    );
-                }
-                if let Some(refusal) = self.paired_under_another_key(host, &peer) {
-                    return self.responder_refuses(
-                        session,
-                        method,
-                        Reason::AlreadyPaired,
-                        &refusal.message,
-                        out,
-                    );
-                }
-                self.responder_commits(session, host, peer, reachability, out);
-            }
-            (_, _) => {
-                self.responder_refuses(session, method, Reason::ProtocolViolation, expected, out)
-            }
-        }
-    }
-
-    fn set_pairing_stage(&mut self, session: PairingId, stage: Stage) {
-        if let Some(current) = self.pairing.sessions.get_mut(&session) {
-            current.stage = stage;
-        }
-    }
-
-    /// The peer proved the secret: the window is held for this
-    /// conversation while the peer's key is written.
-    fn responder_commits(
-        &mut self,
-        session: PairingId,
+        local: &PairingIdentity,
         host: HostId,
-        peer: wire::PairingIdentity,
-        reachability: Option<Reachability>,
         out: &mut Vec<Output>,
-    ) {
-        let method = self.pairing.sessions[&session].method;
+    ) -> Result<(), PairFailure> {
+        let ours: Vec<PairingId> = self
+            .pairing
+            .wanted
+            .values()
+            .filter(|wanted| wanted.host == Some(host))
+            .filter_map(|wanted| wanted.session)
+            .filter(|session| {
+                self.pairing.sessions.get(session).is_some_and(|session| {
+                    session.stage == Stage::AwaitAnswer && session.numbered()
+                })
+            })
+            .collect();
+        let crossed = || PairFailure::new(Reason::Crossed, "this device is asking too");
+        for session in ours {
+            if local.host_id.as_slice() < host.0.as_slice() {
+                return Err(crossed());
+            }
+            self.pairing.sessions.remove(&session);
+            for wanted in self.pairing.wanted.values_mut() {
+                if wanted.session == Some(session) {
+                    wanted.session = None;
+                }
+            }
+            Self::end_pairing(session, Some(crossed()), out);
+        }
+        Ok(())
+    }
+
+    /// One ask with a number at a time, and none while this host rests.
+    fn no_room(&mut self, host: HostId, out: &mut Vec<Output>) -> Result<(), PairFailure> {
         let held = self
             .pairing
-            .window
-            .as_mut()
-            .filter(|window| window.reserved.is_none() && window.in_flight.contains(&session));
-        let Some(window) = held else {
-            self.release(session, out);
-            self.pairing.sessions.remove(&session);
-            Self::offerer_failed(method, "INVALID_PIN", Some(Failure::Other), out);
-            return Self::end_pairing(session, Some(PairFailure::invalid_pin()), out);
-        };
-        window.in_flight.remove(&session);
-        window.reserved = Some(session);
-        self.set_pairing_stage(
-            session,
-            Stage::Committing {
-                peer: PairedPeer {
-                    host,
-                    name: peer.name.clone(),
-                    pubkey: peer.pubkey.clone(),
-                },
-            },
-        );
-        self.publish_window(out);
-        self.commit_peer(session, host, peer, reachability, out);
+            .sessions
+            .iter()
+            .find(|(_, session)| session.holds_the_place())
+            .map(|(id, session)| (*id, session.stage, session.peer_host()));
+        if let Some((session, stage, asking)) = held {
+            if asking != Some(host) || stage == Stage::Committing {
+                return Err(PairFailure::new(
+                    Reason::Busy,
+                    "another device is asking to pair",
+                ));
+            }
+            // It asked again, so its first ask is nobody's: an app that
+            // quit, or a connection that broke unnoticed. It waits like any
+            // ask after one that came to nothing.
+            self.session_fails(
+                session,
+                PairFailure::new(Reason::Withdrawn, "the device asked again"),
+                out,
+            );
+        }
+        let wait_ms = self
+            .pairing
+            .rest_until_ms
+            .saturating_sub(self.timers.now_ms);
+        if wait_ms > 0 {
+            return Err(PairFailure {
+                wait_ms,
+                ..PairFailure::new(Reason::Resting, "the last ask has only just ended")
+            });
+        }
+        Ok(())
     }
 
-    /// Writes `peer`'s key for the conversation `session`.
-    fn commit_peer(
-        &mut self,
-        session: PairingId,
+    /// The refusal for a peer that names a host this one trusts under
+    /// another key. Pairing never replaces a key: the person unpairs the
+    /// old host first.
+    fn paired_under_another_key(
+        &self,
         host: HostId,
-        peer: wire::PairingIdentity,
-        reachability: Option<Reachability>,
-        out: &mut Vec<Output>,
-    ) {
-        // The joiner dials the offerer once both have committed.
-        if matches!(
-            self.pairing
-                .sessions
-                .get(&session)
-                .map(|current| &current.opened),
-            Some(Opened::Responder { .. })
-        ) {
+        peer: &PairingIdentity,
+    ) -> Result<(), PairFailure> {
+        match self.trust().entry(Uuid::from_bytes(host.0)) {
+            Some(entry) if entry.pubkey != peer.pubkey => {
+                Err(PairFailure::already_paired(&entry.name))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The asked side holds all three messages: the number is settled.
+    fn revealed(&mut self, session: PairingId, reveal: PairReveal, out: &mut Vec<Output>) {
+        let current = self.pairing.sessions.get_mut(&session).expect("a session");
+        if exchange::commitment(&reveal.nonce) != current.ask.commitment {
+            return self.session_fails(
+                session,
+                PairFailure::violation("the value does not fit what was committed to"),
+                out,
+            );
+        }
+        current.number = exchange::number(&current.ask, &current.answer, &reveal.nonce);
+        let peer = current.peer().cloned().unwrap_or_default();
+        let invitation = current.invitation;
+        if let Some(invitation) = invitation {
+            // Showing the code was this side's yes.
+            current.ours = true;
+            out.push(Output::Pair {
+                session,
+                message: message(Body::Accept(PairAccept {})),
+            });
+            tells(invitation, PairNews::Joining(peer), out);
+        }
+        self.compare(session, out);
+    }
+
+    /// The asking side heard who answered: it reveals its value, and the
+    /// number is settled.
+    fn answered_ask(&mut self, session: PairingId, answer: PairAnswer, out: &mut Vec<Output>) {
+        let current = &self.pairing.sessions[&session];
+        let wanted = self
+            .pairing
+            .wanted
+            .values()
+            .find(|wanted| wanted.session == Some(session))
+            .and_then(|wanted| wanted.host);
+        let peer = answer.identity.clone().unwrap_or_default();
+        let checked = || {
+            let host = validate_identity(&peer).map_err(PairFailure::violation)?;
+            if answer.nonce.len() != RANDOM_LEN {
+                return Err(PairFailure::violation("nonce must be 32 bytes"));
+            }
+            if is_self(&current.local, &peer) {
+                return Err(PairFailure::self_pairing());
+            }
+            // Some other machine answers where this one was: a miss for the
+            // address, not an answer from the device.
+            if wanted.is_some_and(|wanted| wanted != host) {
+                return Err(PairFailure::new(
+                    Reason::Unreachable,
+                    "another device answered at this address",
+                ));
+            }
+            if let Some(secret) = &current.secret
+                && !exchange::answer_proved(&secret.0, &current.ask, &answer)
+            {
+                return Err(PairFailure::new(
+                    Reason::BadInvitation,
+                    "the device does not hold the code's secret",
+                ));
+            }
+            self.paired_under_another_key(host, &peer)
+        };
+        if let Err(failure) = checked() {
+            return self.session_fails(session, failure, out);
+        }
+        let Some(random) = self.pairing.entropy.draw() else {
+            return self.session_fails(
+                session,
+                PairFailure::new(Reason::Unspecified, "no entropy yet"),
+                out,
+            );
+        };
+        let current = self.pairing.sessions.get_mut(&session).expect("a session");
+        current.token = random[..TOKEN_LEN].to_vec();
+        current.number = exchange::number(&current.ask, &answer, &current.nonce);
+        current.answer = answer;
+        let nonce = std::mem::take(&mut current.nonce);
+        out.push(Output::Pair {
+            session,
+            message: message(Body::Reveal(PairReveal { nonce })),
+        });
+        self.compare(session, out);
+    }
+
+    /// The people have until the deadline to say yes; every call waiting on
+    /// this device is shown the number.
+    fn compare(&mut self, session: PairingId, out: &mut Vec<Output>) {
+        let until_ms = self.timers.now_ms.saturating_add(COMPARING_MS);
+        let current = self.pairing.sessions.get_mut(&session).expect("a session");
+        current.stage = Stage::Comparing;
+        current.until_ms = until_ms;
+        let current = &self.pairing.sessions[&session];
+        let (host, news, numbered) = (current.peer_host(), current.news(), current.numbered());
+        if numbered {
+            for wanted in self.pairing.wanted.values_mut() {
+                if wanted.session.is_none() && wanted.host.is_some() && wanted.host == host {
+                    wanted.session = Some(session);
+                }
+            }
+        }
+        for call in self.pairing.watchers(session) {
+            tells(call, news.clone(), out);
+        }
+        self.arm_pairing(session, COMPARING_MS, out);
+    }
+
+    /// Moves on once both sides said yes. The asked side stores first; the
+    /// asker stores once it hears that, or once the connection is gone, for
+    /// the other side may then have stored it.
+    fn settle(&mut self, session: PairingId, out: &mut Vec<Output>) {
+        let current = self.pairing.sessions.get_mut(&session).expect("a session");
+        if !(current.ours && current.theirs) {
+            return;
+        }
+        match current.role {
+            Role::Asker => {
+                current.stage = Stage::Finishing;
+                self.arm_pairing(session, STEP_MS, out);
+            }
+            Role::Asked => {
+                // Two phones may hold one code: the first to finish uses it.
+                let gone = current
+                    .invitation
+                    .is_some_and(|call| !self.pairing.invitations.contains_key(&call));
+                match gone {
+                    true => self.session_fails(
+                        session,
+                        PairFailure::new(Reason::BadInvitation, "the code was used"),
+                        out,
+                    ),
+                    false => self.commit_peer(session, out),
+                }
+            }
+        }
+    }
+
+    /// Writes the peer's key.
+    fn commit_peer(&mut self, session: PairingId, out: &mut Vec<Output>) {
+        let current = self.pairing.sessions.get_mut(&session).expect("a session");
+        current.stage = Stage::Committing;
+        let (Some(host), Some(peer)) = (current.peer_host(), current.peer().cloned()) else {
+            return;
+        };
+        let reachability = current.reachability.clone();
+        out.push(Output::CancelTimer {
+            id: TimerId::Pairing(session),
+        });
+        // The asker dials once both have stored.
+        if current.role == Role::Asked {
             self.expect_link(host, out);
         }
-        let host = Uuid::from_bytes(host.0);
-        let before = self.trust().entry(host).cloned();
-        self.pairing.committing.insert(session, (host, before));
         self.change_trust(
             TrustChange::Pair {
-                host,
+                host: Uuid::from_bytes(host.0),
+                platform: peer.platform(),
                 pubkey: peer.pubkey,
                 name: peer.name,
                 reachability,
@@ -1233,434 +1092,157 @@ impl Daemon {
         result: Result<TrustChanged, TrustError>,
         out: &mut Vec<Output>,
     ) {
-        let commit = self.pairing.committing.remove(&session);
-        if let Some((host, before)) = self.pairing.abandoned.remove(&session).or_else(|| {
-            commit
-                .clone()
-                .filter(|_| !self.pairing.sessions.contains_key(&session))
-        }) {
-            if result.is_ok() {
-                self.change_trust(
-                    TrustChange::Restore {
-                        host,
-                        entry: before,
-                    },
-                    None,
-                    out,
-                );
-            }
-            return;
+        if let Err(error) = &result {
+            return self.session_fails(session, PairFailure::from_trust(error), out);
         }
+        let Some(done) = self.pairing.sessions.remove(&session) else {
+            return;
+        };
+        let Some(host) = done.peer_host() else {
+            return;
+        };
+        out.push(Output::Shell(ShellWork::Pairing(PairingEvent {
+            role: done.role,
+            method: done.method(),
+            outcome: Outcome::Succeeded { host },
+        })));
+        Self::end_pairing(session, None, out);
+        for call in self.pairing.watchers(session) {
+            self.pairing.wanted.remove(&call);
+            answered(call, Response::Pairing(PairNews::Paired(host)), out);
+        }
+        for call in done.presses {
+            answered(call, Response::Pairing(PairNews::Paired(host)), out);
+        }
+        if let Some(call) = done.invitation
+            && let Some(invitation) = self.pairing.invitations.get(&call)
+        {
+            if invitation.reusable {
+                tells(call, PairNews::Paired(host), out);
+            } else {
+                answered(call, Response::Pairing(PairNews::Paired(host)), out);
+                self.pairing_call_closed(call, out);
+            }
+        }
+    }
+
+    /// The carrier ended from the other side, with the status it ended
+    /// with, if any.
+    pub(crate) fn pairing_closed(
+        &mut self,
+        session: PairingId,
+        status: Option<PairFailure>,
+        out: &mut Vec<Output>,
+    ) {
         let Some(current) = self.pairing.sessions.get(&session) else {
             return;
         };
-        let method = current.method;
-        match (&current.opened, current.stage.clone(), result) {
-            (Opened::Responder { .. }, stage, Ok(_)) => {
-                let consumed = match self.pairing.window.as_mut() {
-                    Some(window) if window.reserved == Some(session) => {
-                        if window.reusable() {
-                            window.reserved = None;
-                        } else {
-                            self.pairing.window = None;
-                        }
-                        true
-                    }
-                    _ => false,
-                };
-                self.pairing.sessions.remove(&session);
-                let Some((host, before)) = commit else {
-                    return;
-                };
-                if !consumed {
-                    // The window closed while the key was written: the
-                    // pairing it was for is undone.
-                    self.change_trust(
-                        TrustChange::Restore {
-                            host,
-                            entry: before,
-                        },
-                        None,
-                        out,
-                    );
-                    self.purge_window(out);
-                    Self::offerer_failed(method, "INVALID_PIN", Some(Failure::Other), out);
-                    return Self::end_pairing(session, Some(PairFailure::invalid_pin()), out);
-                }
-                if let Stage::Committing { peer } = stage {
-                    self.pairing.paired = Some(peer);
-                }
-                self.purge_window(out);
-                out.push(Output::Pair {
-                    session,
-                    message: message(Body::PairingComplete(wire::PairingComplete {})),
-                });
-                Self::pairing_event(
-                    method,
-                    Role::Offerer,
-                    Outcome::Succeeded {
-                        host: HostId(*host.as_bytes()),
-                    },
-                    out,
-                );
-                Self::end_pairing(session, None, out);
+        let refused = status.filter(|status| status.reason != Reason::Unspecified);
+        match (current.role, current.stage) {
+            (_, Stage::Committing) => {}
+            (Role::Asker, Stage::Finishing) if refused.is_none() => self.commit_peer(session, out),
+            (Role::Asker, _) => {
+                self.session_fails(session, refused.unwrap_or_else(PairFailure::lost), out)
             }
-            (Opened::Responder { .. }, _, Err(error)) => {
-                self.release(session, out);
-                self.pairing.sessions.remove(&session);
-                let failure = PairFailure::from_trust(&error);
-                Self::offerer_failed(method, &failure.message, Some(Failure::Other), out);
-                Self::end_pairing(session, Some(failure), out);
-            }
-            (Opened::Initiator(initiate), Stage::Joining { call, host }, result) => {
-                let method = initiate.method;
-                self.pairing.sessions.remove(&session);
-                Self::end_pairing(session, None, out);
-                match result {
-                    Ok(_) => {
-                        Self::pairing_event(method, Role::Joiner, Outcome::Succeeded { host }, out);
-                        answered(call, Response::Paired { host }, out);
-                    }
-                    Err(error) => {
-                        let failure = PairFailure::from_trust(&error).opaque();
-                        Self::joiner_failed(method, &failure, out);
-                        out.push(Output::EndCall {
-                            call,
-                            status: Status::Failed(CallError::Pairing(failure)),
-                        });
-                    }
-                }
-            }
-            (Opened::Initiator(_), _, _) => {}
+            (Role::Asked, _) => self.session_fails(
+                session,
+                PairFailure::new(Reason::Withdrawn, "the device stopped asking"),
+                out,
+            ),
         }
     }
 
-    fn initiator_message(&mut self, session: PairingId, body: Option<Body>, out: &mut Vec<Output>) {
-        let current = self.pairing.sessions.get(&session).expect("a session");
-        let Opened::Initiator(initiate) = &current.opened else {
-            unreachable!("an initiator");
+    /// A conversation's deadline ran out.
+    pub(crate) fn pairing_timer(&mut self, session: PairingId, out: &mut Vec<Output>) {
+        let Some(current) = self.pairing.sessions.get(&session) else {
+            return;
         };
-        let initiate = initiate.clone();
-        match (current.stage.clone(), body) {
-            (Stage::Abandoning { call }, Some(Body::PairingAbandoned(_))) => {
-                self.forget_pending(session);
-                Self::end_pairing(session, None, out);
-                out.push(Output::EndCall {
-                    call,
-                    status: Status::Ok,
-                });
-            }
-            (Stage::Completing { call, peer }, Some(Body::PairingComplete(_))) => {
-                let host = validate_identity(&peer).expect("validated when it arrived");
-                self.set_pairing_stage(session, Stage::Joining { call, host });
-                out.push(Output::CancelTimer {
-                    id: TimerId::Pairing(session),
-                });
-                self.commit_peer(session, host, peer, initiate.reachability.clone(), out);
-            }
-            (Stage::Joining { .. } | Stage::Pending { .. }, _) => {}
-            (_, Some(Body::Error(peer_error))) => {
-                self.initiator_fails(session, PairFailure::from_peer(&peer_error), out);
-            }
-            (Stage::Started { spake, msg_b }, Some(Body::Spake2Message(msg_a))) => {
-                let Some(shared) = spake.finish(&msg_a) else {
-                    return self.initiator_fails(session, PairFailure::invalid_pin(), out);
-                };
-                let keys = Keys::derive(&shared, &msg_b, &msg_a);
-                out.push(Output::Pair {
-                    session,
-                    message: message(Body::KeyConfirmation(keys.confirmation(Side::B))),
-                });
-                self.set_pairing_stage(session, Stage::Confirming { keys });
-            }
-            (Stage::Confirming { keys }, Some(Body::KeyConfirmation(tag))) => {
-                if !keys.confirms(Side::A, &tag) {
-                    return self.initiator_fails(session, PairFailure::invalid_pin(), out);
-                }
-                self.set_pairing_stage(session, Stage::Identifying { keys });
-            }
-            (Stage::Identifying { keys }, Some(Body::SealedIdentity(sealed))) => {
-                let Some(peer) = keys.open(Side::A, sealed) else {
-                    return self.initiator_fails(session, PairFailure::invalid_pin(), out);
-                };
-                let host = match validate_identity(&peer) {
-                    Ok(host) => host,
-                    Err(detail) => {
-                        return self.initiator_fails(
-                            session,
-                            PairFailure::new(ErrorCode::InvalidArgument, detail),
-                            out,
-                        );
-                    }
-                };
-                if is_self(&initiate.local, &peer) {
-                    return self.initiator_fails(session, PairFailure::self_pairing(), out);
-                }
-                self.pending(session, &initiate, keys, host, peer, out);
-            }
-            (Stage::Started { .. }, _) => self.initiator_fails(
+        match current.stage {
+            Stage::Committing => {}
+            Stage::Finishing => self.commit_peer(session, out),
+            Stage::Comparing => self.session_fails(
                 session,
-                PairFailure::violation("expected SPAKE2 responder message"),
+                PairFailure::new(Reason::Timeout, "nobody answered in time"),
                 out,
             ),
-            (Stage::Confirming { .. }, _) => self.initiator_fails(
-                session,
-                PairFailure::violation("expected key confirmation"),
-                out,
-            ),
-            (Stage::Identifying { .. }, _) => self.initiator_fails(
-                session,
-                PairFailure::violation("expected sealed identity"),
-                out,
-            ),
-            (Stage::Completing { .. }, _) => self.initiator_fails(
-                session,
-                PairFailure::new(ErrorCode::InvalidArgument, "expected pairing completion"),
-                out,
-            ),
-            (Stage::Abandoning { .. }, _) => {
-                self.initiator_fails(session, PairFailure::closed(), out)
+            Stage::AwaitAsk | Stage::AwaitReveal | Stage::AwaitAnswer => {
+                self.session_fails(session, PairFailure::lost(), out)
             }
-            (_, _) => {}
         }
     }
 
-    /// The joining side learned who the peer is: it waits for a person to
-    /// confirm or abandon the pairing, until the peer's window would close.
-    fn pending(
-        &mut self,
-        session: PairingId,
-        initiate: &Initiate,
-        keys: Keys,
-        host: HostId,
-        peer: wire::PairingIdentity,
-        out: &mut Vec<Output>,
-    ) {
-        if initiate.expect.is_some_and(|expected| expected != host) {
-            return self.initiator_fails(session, PairFailure::invalid_pin(), out);
-        }
-        if let Some(refusal) = self.paired_under_another_key(host, &peer) {
-            // A machine discovery found must present the key it has here:
-            // a stranger answering at its address is told nothing more
-            // than a wrong secret would tell it.
-            let refusal = match initiate.found {
-                true => PairFailure::invalid_pin(),
-                false => refusal,
-            };
-            return self.initiator_fails(session, refusal, out);
-        }
-        let now = self.now_ms() as i64;
-        if peer.expires_at_ms <= now {
-            return self.initiator_fails(session, PairFailure::invalid_pin(), out);
-        }
-        if self.pairing.tokens.len() >= MAX_PENDING {
-            return self.initiator_fails(
-                session,
-                PairFailure::new(ErrorCode::ResourceExhausted, "too many pending pairings"),
-                out,
-            );
-        }
-        let Some(random) = self.pairing.entropy.draw() else {
-            return self.initiator_fails(
-                session,
-                PairFailure::new(ErrorCode::Internal, "no entropy for a pairing token"),
-                out,
-            );
+    /// A conversation came to nothing: the carrier ends with why, and so do
+    /// the calls that were shown its number. An attempt that failed before
+    /// any number leaves its call waiting: the driver has other addresses to
+    /// try, and says when it has none.
+    fn session_fails(&mut self, session: PairingId, failure: PairFailure, out: &mut Vec<Output>) {
+        let Some(failed) = self.pairing.sessions.remove(&session) else {
+            return;
         };
-        let token = random[..16].to_vec();
-        let local = wire::PairingIdentity {
-            expires_at_ms: 0,
-            ..initiate.local.clone()
-        };
-        let sealed = keys.seal(Side::B, &local);
-        self.pairing.tokens.insert(token.clone(), session);
-        out.push(Output::ArmTimer {
-            id: TimerId::Pairing(session),
-            at_ms: peer.expires_at_ms as u64,
-        });
-        out.push(Output::PairPending {
-            session,
-            token: token.clone(),
-            peer: peer.clone(),
-        });
-        self.set_pairing_stage(
-            session,
-            Stage::Pending {
-                token,
-                peer,
-                sealed,
-            },
+        if failed.holds_the_place() {
+            self.pairing.rest_until_ms = self.timers.now_ms.saturating_add(REST_MS);
+        }
+        let shown = !matches!(
+            failed.stage,
+            Stage::AwaitAsk | Stage::AwaitReveal | Stage::AwaitAnswer
         );
-    }
-
-    /// The refusal for a peer that names a host this one trusts under
-    /// another key. Pairing never replaces a key: the person unpairs the
-    /// old host first.
-    fn paired_under_another_key(
-        &self,
-        host: HostId,
-        peer: &wire::PairingIdentity,
-    ) -> Option<PairFailure> {
-        let entry = self.trust().entry(Uuid::from_bytes(host.0))?;
-        (entry.pubkey != peer.pubkey).then(|| PairFailure::already_paired(&entry.name))
-    }
-
-    fn forget_pending(&mut self, session: PairingId) {
-        self.pairing.sessions.remove(&session);
-        self.pairing.tokens.retain(|_, pending| *pending != session);
-    }
-
-    /// The joining side's conversation failed: told to whoever waits on it.
-    fn initiator_fails(&mut self, session: PairingId, failure: PairFailure, out: &mut Vec<Output>) {
-        let waiting = self.pairing.sessions.get(&session).and_then(|current| {
-            let Opened::Initiator(initiate) = &current.opened else {
-                return None;
-            };
-            match current.stage {
-                Stage::Completing { call, .. } => Some((call, Some(initiate.method))),
-                Stage::Abandoning { call } => Some((call, None)),
-                _ => None,
+        for call in self.pairing.watchers(session) {
+            if shown {
+                self.pairing.wanted.remove(&call);
+                fails(call, failure.clone(), out);
+            } else if let Some(wanted) = self.pairing.wanted.get_mut(&call) {
+                wanted.session = None;
             }
-        });
-        self.forget_pending(session);
-        match waiting {
-            Some((call, confirming)) => {
-                let failure = failure.opaque();
-                if let Some(method) = confirming {
-                    Self::joiner_failed(method, &failure, out);
-                }
-                Self::end_pairing(session, None, out);
-                out.push(Output::EndCall {
-                    call,
-                    status: Status::Failed(CallError::Pairing(failure)),
-                });
-            }
-            None => Self::end_pairing(session, Some(failure), out),
         }
+        for call in failed.presses.iter().copied() {
+            fails(call, failure.clone(), out);
+        }
+        if shown {
+            out.push(Output::Shell(ShellWork::Pairing(PairingEvent {
+                role: failed.role,
+                method: failed.method(),
+                outcome: Outcome::Failed(failure.clone()),
+            })));
+        }
+        Self::end_pairing(session, Some(failure), out);
     }
 
-    fn take_token(
-        &mut self,
-        call: CallId,
-        token: &[u8],
-        out: &mut Vec<Output>,
-    ) -> Option<PairingId> {
-        let session = self.pairing.tokens.remove(token);
-        if session.is_none() {
-            out.push(Output::EndCall {
-                call,
-                status: Status::Failed(CallError::Pairing(PairFailure::invalid_pin())),
-            });
-        }
-        session
-    }
+    // --- pairing over SSH -----------------------------------------------
 
-    /// A person confirmed a pending pairing: this side's identity goes to
-    /// the peer, and once the peer committed it, the peer's key is written.
-    pub(crate) fn confirm_pair(&mut self, call: CallId, token: Vec<u8>, out: &mut Vec<Output>) {
-        let Some(session) = self.take_token(call, &token, out) else {
-            return;
-        };
-        let Some(Stage::Pending { peer, sealed, .. }) = self
-            .pairing
-            .sessions
-            .get(&session)
-            .map(|current| current.stage.clone())
-        else {
-            return;
-        };
-        if self.now_ms() as i64 >= peer.expires_at_ms {
-            self.set_pairing_stage(session, Stage::Completing { call, peer });
-            return self.initiator_fails(session, PairFailure::invalid_pin(), out);
-        }
-        out.push(Output::Pair {
-            session,
-            message: message(Body::SealedIdentity(sealed)),
-        });
-        out.push(Output::ArmTimer {
-            id: TimerId::Pairing(session),
-            at_ms: self.now_ms().saturating_add(INITIATOR_PATIENCE_MS),
-        });
-        self.set_pairing_stage(session, Stage::Completing { call, peer });
-    }
-
-    /// A person abandoned a pending pairing: the peer is told, and the
-    /// call answered once it acknowledged.
-    pub(crate) fn abandon_pair(&mut self, call: CallId, token: Vec<u8>, out: &mut Vec<Output>) {
-        let Some(session) = self.take_token(call, &token, out) else {
-            return;
-        };
-        if let Some(Opened::Initiator(initiate)) = self
-            .pairing
-            .sessions
-            .get(&session)
-            .map(|current| &current.opened)
-        {
-            Self::pairing_event(
-                initiate.method,
-                Role::Joiner,
-                Outcome::Failed {
-                    reason: "pairing abandoned".to_owned(),
-                    counted: Some(Failure::Abandoned),
-                },
-                out,
-            );
-        }
-        out.push(Output::Pair {
-            session,
-            message: error(Reason::UserRejected, ""),
-        });
-        out.push(Output::ArmTimer {
-            id: TimerId::Pairing(session),
-            at_ms: self.now_ms().saturating_add(INITIATOR_PATIENCE_MS),
-        });
-        self.set_pairing_stage(session, Stage::Abandoning { call });
-    }
-
-    /// Trusts a peer whose identity an SSH exchange carried. `joined` is
-    /// how this host reaches it, when this host dialled.
+    /// Trusts a peer whose identity an SSH exchange carried. `reachability`
+    /// is how this host reaches it, when this host dialled.
     pub(crate) fn pair_over_ssh(
         &mut self,
         call: CallId,
-        local: wire::PairingIdentity,
-        peer: wire::PairingIdentity,
+        local: &PairingIdentity,
+        peer: PairingIdentity,
         reachability: Option<Reachability>,
         out: &mut Vec<Output>,
     ) {
-        let host = match validate_identity(&peer) {
+        let checked = validate_identity(&peer)
+            .map_err(PairFailure::violation)
+            .and_then(|host| {
+                if is_self(local, &peer) {
+                    return Err(PairFailure::self_pairing());
+                }
+                self.paired_under_another_key(host, &peer)?;
+                Ok(host)
+            });
+        let host = match checked {
             Ok(host) => host,
-            Err(detail) => {
-                return out.push(Output::EndCall {
-                    call,
-                    status: Status::Failed(CallError::Pairing(PairFailure::new(
-                        ErrorCode::InvalidArgument,
-                        format!("PairingIdentity.{detail}"),
-                    ))),
-                });
-            }
+            Err(failure) => return fails(call, failure, out),
         };
-        if is_self(&local, &peer) {
-            return out.push(Output::EndCall {
-                call,
-                status: Status::Failed(CallError::Pairing(PairFailure::self_pairing())),
-            });
-        }
-        if let Some(refusal) = self.paired_under_another_key(host, &peer) {
-            return out.push(Output::EndCall {
-                call,
-                status: Status::Failed(CallError::Pairing(refusal)),
-            });
-        }
         let role = if reachability.is_some() {
-            Role::Joiner
+            Role::Asker
         } else {
             // The side with the SSH destination dials.
             self.expect_link(host, out);
-            Role::Offerer
+            Role::Asked
         };
         self.change_trust(
             TrustChange::Pair {
                 host: Uuid::from_bytes(host.0),
+                platform: peer.platform(),
                 pubkey: peer.pubkey,
                 name: peer.name,
                 reachability,
@@ -1679,16 +1261,15 @@ impl Daemon {
         result: Result<TrustChanged, TrustError>,
         out: &mut Vec<Output>,
     ) {
-        match result {
-            Ok(_) => {
-                Self::pairing_event(Method::Ssh, role, Outcome::Succeeded { host }, out);
-                answered(call, Response::Paired { host }, out);
-            }
-            Err(error) => out.push(Output::EndCall {
-                call,
-                status: Status::Failed(CallError::Pairing(PairFailure::from_trust(&error))),
-            }),
+        if let Err(error) = &result {
+            return fails(call, PairFailure::from_trust(error), out);
         }
+        out.push(Output::Shell(ShellWork::Pairing(PairingEvent {
+            role,
+            method: Method::Ssh,
+            outcome: Outcome::Succeeded { host },
+        })));
+        answered(call, Response::Pairing(PairNews::Paired(host)), out);
     }
 }
 

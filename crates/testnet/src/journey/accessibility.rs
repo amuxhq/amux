@@ -19,9 +19,9 @@ use serde_json::{Value, json};
 
 use super::driver::{Driver, Tab};
 use super::phone::{
-    Drawn, Launch, PhoneJourney, Setup, Target, debug_app, golden_udid, labelled, printed_pin,
-    simctl,
+    Drawn, Launch, PhoneJourney, Setup, Target, debug_app, golden_udid, labelled, simctl,
 };
+use super::phone_stories::{agree_with, compare_with};
 use super::{holds, phase, root};
 
 /// The desk and its agents: one that has answered, one that keeps a
@@ -139,30 +139,12 @@ impl Walk {
         Ok(())
     }
 
-    /// The six digits the desk printed, typed on the keypad, reach the desk's
-    /// own name and key before anything is trusted.
+    /// The desk and the phone show one number before either trusts the
+    /// other, and each person says yes.
     fn pairing(&mut self) -> Result<(), String> {
-        let desk = self.journey.host_id("desk");
-        self.journey.tab(Tab::Devices)?;
-        let pair = format!("hosts.pair.{desk}");
-        self.journey.wait_for(&[&pair])?;
-        let mut process = self.journey.amux("desk", &["pair"])?;
-        let pin = printed_pin(&mut process)?;
-        self.journey.tap(&pair)?;
-        self.journey.wait_for(&["pin.code"])?;
-        self.journey.type_text("pin.code", &pin)?;
-        self.journey.wait(
-            |drawn| drawn.has("pair-confirm.trust") && drawn.value("pair-confirm.name") == "desk",
-            "the desk's confirmation",
-        )?;
+        compare_with(&mut self.journey, "desk")?;
         self.audit("pairing")?;
-        self.journey.tap("pair-confirm.trust")?;
-        let row = format!("hosts.row.{desk}");
-        self.journey.wait(
-            |drawn| drawn.has(&row) && !drawn.has("pair-confirm"),
-            "the desk paired",
-        )?;
-        process.wait(Duration::from_secs(30))
+        agree_with(&mut self.journey, "desk")
     }
 
     fn hosts(&mut self) -> Result<(), String> {

@@ -50,7 +50,6 @@ final class DoorTests: XCTestCase {
                 agent: "6f1c1f8e-0000-4000-8000-000000000001", kind: "image",
                 name: "screenshot.png", mime: "image/png", base64: "iVBORw0KGgo="),
             .pair(qr: "http://127.0.0.1:9/p#AjofnSwAAEAAgAAAAAAAAAEBAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICMpCUFkYSdzIE1hYw"),
-            .pairByCode(host: "9f1c1f8e-0000-4000-8000-000000000002", pin: "419507"),
             .awaitAgent(agent: "6f1c1f8e-0000-4000-8000-000000000001", seconds: 120),
             .screenshot,
             .holdBackground,
@@ -118,9 +117,6 @@ final class DoorTests: XCTestCase {
         XCTAssertEqual(try wire(.settle)["kind"] as? String, "settle")
         XCTAssertEqual(try wire(.awaitReconciled(seconds: 90))["seconds"] as? Double, 90)
         XCTAssertEqual(try wire(.pair(qr: "payload"))["qr"] as? String, "payload")
-        let code = try wire(.pairByCode(host: "workstation", pin: "419507"))
-        XCTAssertEqual(code["host"] as? String, "workstation")
-        XCTAssertEqual(code["pin"] as? String, "419507")
         let pasting = try wire(.paste(identifier: "composer.field", text: "a long paste"))
         XCTAssertEqual(pasting["identifier"] as? String, "composer.field")
         XCTAssertEqual(pasting["text"] as? String, "a long paste")

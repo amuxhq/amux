@@ -170,7 +170,9 @@ class CoreLoopTest {
                     chats = emptyList(),
                     signInOffers = emptyList(),
                     onboarding = emptyList(),
+                    asks = emptyList(),
                     pairing = emptyList(),
+                    invites = emptyList(),
                     answers = listOf(ActAnswer(ticket = 99uL, result = ActResult.Unit)),
                 )
                 else -> Stepped(
@@ -179,7 +181,9 @@ class CoreLoopTest {
                     chats = emptyList(),
                     signInOffers = emptyList(),
                     onboarding = emptyList(),
+                    asks = emptyList(),
                     pairing = emptyList(),
+                    invites = emptyList(),
                     answers = listOf(ActAnswer(ticket = 100uL, result = ActResult.Text("ok"))),
                 )
             }

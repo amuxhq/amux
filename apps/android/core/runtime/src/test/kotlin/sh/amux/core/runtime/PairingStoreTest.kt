@@ -10,9 +10,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.appvalues.PairRequest
-import sh.amux.appvalues.PendingPair
-import sh.amux.wire.RouteKind
+import sh.amux.appvalues.PairProgress
+import sh.amux.appvalues.PairTarget
+import sh.amux.appvalues.PairingDevice
+import sh.amux.uiview.PairEnd
+import sh.amux.wire.Platform
 
 class PairingStoreTest {
     private val hostId = HostId(UUID.fromString("01020304-0506-0708-090a-0b0c0d0e0f10"))
@@ -75,108 +77,43 @@ class PairingStoreTest {
         assertNull(PairingInvitation.parse(buildInvitationLink(port = 0))) // port 0 with addrs
     }
 
+    private val laptop = PairingDevice(hostId = hostId.bytes, name = "Laptop", platform = Platform.MACOS)
+
     @Test
-    fun pinEntryTransitionsAndStaleAttemptsAndLockoutToldProse() {
+    fun aPairingWaitsForThePersonThenForTheOtherDevice() {
         val store = PairingStore()
-        store.open()
+        store.ask(PairTarget.Device(hostId.bytes), name = "laptop")
+        assertEquals(PairingStore.Phase.Connecting, store.snapshot.phase)
+        assertEquals("laptop", store.snapshot.name)
+        assertNull("there is nothing to agree to yet", store.agree())
 
-        // Pasted code with spaces and extra characters trims to 6 digits.
-        store.enter("418 20799")
-        assertEquals("418207", store.snapshot.digits)
-        assertEquals(
-            PairRequest.Pin(pin = "418207", addrs = emptyList(), hostId = ByteKey.EMPTY),
-            store.snapshot.request,
-        )
+        store.moved(PairProgress.Compare(token = ByteKey.of(1, 2), device = laptop, digits = "482 913"))
+        assertEquals(PairingStore.Phase.Comparing("482 913"), store.snapshot.phase)
+        assertEquals("the device said its own name", "Laptop", store.snapshot.name)
 
-        val firstAttempt = store.checking()
-        assertEquals(PairingStore.Phase.Checking, store.snapshot.phase)
+        assertEquals(ByteKey.of(1, 2), store.agree())
+        assertEquals(PairingStore.Phase.Waiting("482 913"), store.snapshot.phase)
+        assertNull("they said it once", store.agree())
 
-        // Abandon bumps attempt so a late answer from firstAttempt is ignored.
-        store.abandoned()
-        assertEquals(PairingStore.Phase.Entering, store.snapshot.phase)
-        assertEquals("", store.snapshot.digits)
-
-        val pending = PendingPair(
-            token = ByteKey.of(1, 2, 3),
-            hostId = hostId.bytes,
-            name = "desk",
-            fingerprint = "deadbeef",
-            expiresAtMs = 999_999L,
-            via = RouteKind.DIRECT,
-        )
-        store.reached(Result.success(pending), attempt = firstAttempt)
-        assertEquals(PairingStore.Phase.Entering, store.snapshot.phase)
-
-        // Lockout prose from core passes through as `told`, raw code stays masked.
-        val secondAttempt = store.checking()
-        store.reached(
-            Result.failure(RuntimeFailure("Too many wrong codes closed this pairing window.")),
-            attempt = secondAttempt,
-        )
-        assertEquals(PairingStore.Phase.Refused, store.snapshot.phase)
-        assertEquals(
-            "Too many wrong codes closed this pairing window.",
-            store.snapshot.told,
-        )
-
-        val thirdAttempt = store.checking()
-        store.reached(
-            Result.failure(RuntimeFailure("INVALID_PIN")),
-            attempt = thirdAttempt,
-            relayOnly = true,
-        )
-        assertEquals(PairingStore.Phase.NeedsSubscription, store.snapshot.phase)
-        assertNull(store.snapshot.told)
-        assertEquals("INVALID_PIN", store.snapshot.refusal)
-
-        // Full success path: reached -> confirming -> confirmed -> trusted.
-        store.open()
-        val okAttempt = store.checking()
-        store.reached(Result.success(pending), attempt = okAttempt)
-        assertEquals(PairingStore.Phase.Confirming(pending), store.snapshot.phase)
-        val confirmAttempt = store.checking()
-        store.paired(Result.success("desk"), attempt = confirmAttempt)
-        assertEquals(PairingStore.Phase.Trusted("desk"), store.snapshot.phase)
+        store.moved(PairProgress.Paired(laptop))
+        assertEquals(PairingStore.Phase.Paired, store.snapshot.phase)
     }
 
     @Test
-    fun normalizesLocalizedUnicodeDigitsToAsciiBeforeSubmittingPin() {
+    fun aScannedCodeHasNoNumberToCompare() {
         val store = PairingStore()
-        store.open()
-
-        // Arabic-Indic digits ٤١٨٢٠٧ must normalize to ASCII 418207.
-        store.enter("٤١٨٢٠٧")
-        assertEquals("418207", store.snapshot.digits)
-        assertEquals(
-            PairRequest.Pin(pin = "418207", addrs = emptyList(), hostId = ByteKey.EMPTY),
-            store.snapshot.request,
-        )
-
-        // Mixed localized/fullwidth digits with separators and extra chars normalize and truncate to 6.
-        store.enter("４１-٨ २ 0 ٧ 9")
-        assertEquals("418207", store.snapshot.digits)
+        store.ask(PairTarget.Link("https://amux.sh/p#abc"), name = null)
+        assertTrue(store.snapshot.scanned)
+        store.moved(PairProgress.Compare(token = ByteKey.of(1), device = laptop, digits = null))
+        assertEquals(PairingStore.Phase.Comparing(null), store.snapshot.phase)
     }
 
     @Test
-    fun aDeviceNoAddressReachesIsUnreachableAndCanBePairedThroughTheAccount() {
+    fun aPairingThatWasLeftHearsNothingMore() {
         val store = PairingStore()
-        store.open()
-        val attempt = store.checking()
-        store.reached(
-            Result.failure(
-                RuntimeFailure(
-                    "Pairing couldn't reach that device. Check that both devices are online and on the same " +
-                        "network, signed in to the same account, or paired with the same device.",
-                ),
-            ),
-            attempt = attempt,
-        )
-        assertEquals(PairingStore.Phase.Unreachable, store.snapshot.phase)
-        assertFalse(store.snapshot.throughAccount)
-        store.pairThroughAccount()
-        assertTrue(store.snapshot.throughAccount)
-        // A fresh pairing starts over.
-        store.open()
-        assertFalse(store.snapshot.throughAccount)
+        store.ask(PairTarget.Device(hostId.bytes), name = "laptop")
+        store.leave()
+        store.moved(PairProgress.Ended(PairEnd.Unanswered))
+        assertEquals(PairingState(), store.snapshot)
     }
 }

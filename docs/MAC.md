@@ -534,8 +534,8 @@ home's business, not a step.
 | Screen | What it does |
 | --- | --- |
 | Welcome to amux | The Mac's name, with Rename… to change it in place; Claude Code and Codex, each signed in, not signed in, or not installed with Install… opening where to get it; and "Send a report automatically when something goes wrong", unticked, with one line on usage counts under it. Get Started applies the choice. |
-| Connect your phone | A QR code the app draws for the window's link, which carries the Mac's name, beside "Scan with your phone’s camera." and "Or open amux on your phone and enter" with the PIN (large, monospaced and selectable); then "Waiting for your phone…", "Your phone is pairing…" as a phone joins, and a lockout with New Code after wrong PINs. After half a minute with no phone, "Phone can’t find this Mac?" opens help: the same Wi-Fi, guest and office networks, a VPN, and Pair Through My Account, which it says needs Pro. The window is renewed before it ends unless a phone is joining, and closed when the screen leaves or the app quits. |
-| Pair through your account | Signing in first, when needed, then the PIN the phone enters once it is signed in to the same account and finds the Mac under Devices; when the Mac shares a Tailscale network with the phone, a QR code that dials it directly beside the PIN. Signing in first makes this the order: Welcome, sign in, then the phone. |
+| Connect your phone | A QR code the app draws for an invitation's link, which carries the Mac's name, beside "Scan with your phone’s camera." and, for a phone that has amux already, to tap Pair on it there. A phone that asks instead takes the code's place with its number, They Match and Not Now; one that scanned is named while its person confirms. "Phone can’t find this Mac?" opens help: the same Wi-Fi, guest and office networks, a VPN, and Pair Through My Account, which it says needs Pro. The code lasts as long as the screen holds its call, so leaving the screen or quitting ends it. Once paired, "Paired with <phone>" and Continue. |
+| Pair through your account | Signing in first, when needed, then what the phone does: sign in to the same account and tap Pair on the Mac under Devices, which shows its number here. When the Mac shares a Tailscale network with the phone, a QR code that dials it directly too. Signing in first makes this the order: Welcome, sign in, then the phone. |
 | Keep <Mac> ready | "Paired with <phone>" once a phone paired, then start at login and keep awake, both ticked, applied on Continue. |
 | Reach it from anywhere | Says the step is optional, that a phone on this network connects without an account, and that anywhere else goes through the relay, with Pro. Sign In… runs `WebSignIn`; the browser's approval page only confirms the sign-in. "Sign in <phone> too" is ticked when the phone just paired is signed out, and after the sign-in the Mac offers it the account. When a paired machine offers its account instead, the screen shows that account, with Continue to use it and Use Another Account for the browser sign-in. On a Mac already signed in, the step shows only after pairing a phone that is signed out, as "Sign in <phone> too". |
 | Where should agents work? | The repositories Claude Code and Codex ran in lately, each with a checkbox, and a drop zone for folders, with Choose… for the open panel. Under them, when chats started outside amux were found, "Bring in 7 recent chats", ticked: those from the last two weeks in the repositories ticked, the ten newest at most, counted again as repositories are ticked and unticked. They come in as stopped agents, each continuing a copy when written to. |
@@ -581,7 +581,7 @@ generated values (`AmuxValues`), which build for macOS as well as iOS:
   `start_at_login` setting, which the person chooses.
 - `Runtime.attach(_:profilesMoved:)` answers the same `Runtime` the phone's
   `Runtime.start` does, over the daemon's sockets. Calls only an installation
-  hosted in the app can answer (offering pairing from this device, its roster,
+  hosted in the app can answer (its roster,
   a bearer) answer that they are the phone's.
 - Signing in is the daemon's: the runtime's `signIn` act runs
   `InstallationService.SignIn`, and the app opens the approval page it names
@@ -592,7 +592,7 @@ generated values (`AmuxValues`), which build for macOS as well as iOS:
 - The bridge's `checkForUpdate` request looks for a newer version of the app itself
   ([Updates](#updates)).
 - The setting-up calls: the installation's settings, a
-  profile's steps and their answers, a pairing window and its status, and a
+  profile's steps and their answers, the asks waiting and the code it shows, and a
   web sign-in link ([`docs/EMBEDDED.md`](EMBEDDED.md)). An attached runtime names
   itself `mac` to the daemon, which counts the app opening and each step as
   the Mac's.

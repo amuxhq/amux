@@ -2284,54 +2284,31 @@ extension ComponentCatalog {
 extension ComponentCatalog {
     // MARK: - Pairing
 
-    /// Pairing with the laptop found on this network by its six digits, from
-    /// an empty keypad to the machine's name and key and the pairing done; a
-    /// code that did not work, one the machine refused in words for the
-    /// person, and one that reached a machine only the relay can carry; then
-    /// an invitation link waiting, refused, and naming a machine that needs
-    /// an account.
+    /// Asking the laptop found on this network, from reaching it to the pair
+    /// made and each way it can end; then the same from a scanned code, which
+    /// has no number; and a code for a machine that needs an account.
     fileprivate static let pairing: [ComponentExample] = [
-        code("empty") { _ in },
-        code("typing") { $0.enter("418") },
-        code("checking") { store in
-            store.enter("418207")
-            _ = store.checking()
+        pair("connecting") { _ in },
+        pair("compare") { $0.moved(compare) },
+        pair("waiting") { store in
+            store.moved(compare)
+            _ = store.agree()
         },
-        code("refused") { store in
-            store.enter("418207")
-            store.reached(.failure(RuntimeFailure("wrong secret")), attempt: store.checking())
+        pair("paired") { $0.moved(.paired(CatalogFixtures.laptop)) },
+        pair("nobody") { $0.moved(.ended(.unanswered)) },
+        pair("unreachable") { $0.moved(.ended(.unreachable)) },
+        pair("already-paired") {
+            $0.moved(.ended(.alreadyPaired(words: "Already paired with laptop. Unpair it first.")))
         },
-        code("already-paired") { store in
-            store.enter("418207")
-            store.reached(
-                .failure(RuntimeFailure("Already paired with studio. Unpair it first.")),
-                attempt: store.checking())
+        pair("needs-pro", device: CatalogFixtures.relayLaptop) { $0.moved(.ended(.needsPro)) },
+        pair("scanned", target: .link("https://amux.sh/p#")) {
+            $0.moved(.compare(token: [1], device: CatalogFixtures.laptop, digits: nil))
         },
-        code("subscribe", machine: CatalogFixtures.relayLaptop) { store in
-            store.enter("418207")
-            store.reached(.failure(RuntimeFailure("relay refused")), attempt: store.checking(), relayOnly: true)
+        pair("scanned-unreachable", target: .link("https://amux.sh/p#"), device: nil, invited: "studio") {
+            $0.moved(.ended(.unreachable))
         },
-        confirm("confirm") { store in
-            store.enter("418207")
-            store.reached(.success(CatalogFixtures.pendingLaptop), attempt: store.checking())
-        },
-        confirm("trusted") { store in
-            store.enter("418207")
-            let attempt = store.checking()
-            store.reached(.success(CatalogFixtures.pendingLaptop), attempt: attempt)
-            store.paired(.success(CatalogFixtures.pendingLaptop.name), attempt: attempt)
-        },
-        confirm("link-checking", machine: nil) { _ = $0.checking() },
-        confirm("link-refused", machine: nil) { store in
-            store.reached(.failure(RuntimeFailure("expired")), attempt: store.checking())
-        },
-        confirm("link-unreachable", machine: nil, invited: "studio") { store in
-            store.reached(
-                .failure(
-                    RuntimeFailure(
-                        "Pairing couldn't reach that device. Check that both devices are online and on the same network, signed in to the same account, or paired with the same device."
-                    )),
-                attempt: store.checking())
+        pair("scanned-used", target: .link("https://amux.sh/p#"), device: nil, invited: "studio") {
+            $0.moved(.ended(.codeUsed))
         },
         ComponentExample(
             id: "pair.needs-account", family: .pairing, canvas: CGSize(width: 390, height: 844)
@@ -2357,35 +2334,22 @@ extension ComponentCatalog {
         }
     }
 
-    /// The code in the system's number pad, as the pairing sheet asks for it
-    /// for one machine. The field takes focus once drawn and the pad rises
-    /// after, so the picture waits for the screen to stop changing.
-    private static func code(
-        _ id: String, machine: HostView = CatalogFixtures.nearbyLaptop,
-        setUp: @escaping @MainActor (PairingStore) -> Void
-    ) -> ComponentExample {
-        ComponentExample(
-            id: "pair.code-\(id)", family: .pairing, canvas: CGSize(width: 390, height: 844)
-        ) {
-            let store = PairingStore(clock: { CatalogFixtures.now })
-            store.open(machine: machine)
-            setUp(store)
-            return NavigationStack { PairByCode(model: store) { _ in } }
-        }
-    }
+    private static let compare = PairProgress.compare(
+        token: [1], device: CatalogFixtures.laptop, digits: "482 913")
 
-    /// The machine's answer, after a code or from a link.
-    private static func confirm(
-        _ id: String, machine: HostView? = CatalogFixtures.nearbyLaptop, invited: String? = nil,
+    /// The pairing sheet, at one point of a pairing.
+    private static func pair(
+        _ id: String, target: PairTarget = .device(CatalogFixtures.laptop.hostId),
+        device: HostView? = CatalogFixtures.nearbyLaptop, invited: String? = nil,
         setUp: @escaping @MainActor (PairingStore) -> Void
     ) -> ComponentExample {
         ComponentExample(
             id: "pair.\(id)", family: .pairing, canvas: CGSize(width: 390, height: 844)
         ) {
-            let store = PairingStore(clock: { CatalogFixtures.now })
-            store.open(machine: machine)
+            let store = PairingStore()
+            store.ask(target, named: device?.name ?? invited)
             setUp(store)
-            return NavigationStack { PairConfirmation(model: store, invited: invited) { _ in } }
+            return NavigationStack { PairScreen(model: store, device: device, invited: invited) { _ in } }
         }
     }
 }
@@ -2585,9 +2549,8 @@ extension CatalogFixtures {
     static let accountServer = machine(7, "nova-test", platform: .linux, place: .ready, line: .needsPro)
     static let deskOffer = SignInOfferView(
         hostId: deskHost.hostId, hostName: "desk", email: "ada@example.com", accountName: "Ada")
-    static let pendingLaptop = PendingPair(
-        token: [1, 2, 3], hostId: nearbyLaptop.hostId, name: "laptop", fingerprint: fingerprint(5),
-        expiresAtMs: Int64((now.timeIntervalSince1970 + 4 * 60 + 12) * 1000), via: .direct)
+    /// The same laptop as it names itself while pairing.
+    static let laptop = PairingDevice(hostId: nearbyLaptop.hostId, name: "laptop", platform: .macos)
 }
 
 extension CatalogFixtures {

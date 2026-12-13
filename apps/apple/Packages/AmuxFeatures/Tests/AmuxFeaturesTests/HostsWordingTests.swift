@@ -83,16 +83,6 @@ final class HostsWordingTests: XCTestCase {
             "Connected now. studio can no longer reach this phone, and its agents leave your list. To undo this, pair again.")
     }
 
-    /// The pairing sheet says Local only for a device found on this network.
-    func testThePairingSheetSaysHowItIsReached() {
-        XCTAssertEqual(pairingRoute(host(place: .ready, addrs: ["10.0.0.9:7"])), "Local")
-        XCTAssertEqual(pairingRoute(host(.onAccount, place: .ready, addrs: ["10.0.0.9:7"])), "Local")
-        XCTAssertEqual(pairingRoute(host(.onAccount, place: .ready)), "Relayed")
-        XCTAssertEqual(pairingRoute(host(.needsPro, place: .ready)), "Relayed")
-        XCTAssertNil(pairingRoute(host(.through(name: "studio"), place: .ready)))
-        XCTAssertEqual(pairingRoute(host()), "Direct")
-    }
-
     func testAnAwayDeviceNamesTheFreePlan() {
         XCTAssertEqual(DeviceWords.status(host(reach: .away), now: now), "Online, needs Pro")
         XCTAssertEqual(

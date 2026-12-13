@@ -24,12 +24,9 @@ chat.more | <bar> |
 chat.header | <bar> | live
 chat.title | <bar> | guarded
  | hello |  | 322,124,64,41
- | Worked for <t> |  | 16,177,370,44
  | Ready. |  | 16,236,370,21
  | Are you there? |  | 252,269,134,41
- | Worked for <t> |  | 16,322,370,44
  | Only this account reaches me. |  | 16,381,370,21
  | Still there? |  | 279,414,107,41
- | Worked for <t> |  | 16,467,370,44
  | The relay carries us again. |  | 16,526,370,21
 BackButton | Agents |  | 16,62,44,44

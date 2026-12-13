@@ -9,11 +9,11 @@
 
                                  ╭─ Devices ────────────────────────────────╮
                                  │                                          │
-                                 │ laptop   this device                     │
+                                 │   laptop   this device                   │
                                  │                                          │
-                                 │ Pair another device with amux pair       │
-                                 │ esc close                                │
+                                 │ a add another   esc close                │
                                  ╰──────────────────────────────────────────╯
+
 
 
 

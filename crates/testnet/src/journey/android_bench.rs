@@ -20,7 +20,7 @@ use test_chats::bench::Recorder;
 use super::android::{AndroidJourney, boot_emulator, debug_apk, find_adb};
 use super::driver::Driver;
 use super::phone::Launch;
-use super::phone_stories::pair_by_code;
+use super::phone_stories::pair_by_asking;
 use super::root;
 
 const SCOPE: &str = "android-bench";
@@ -115,7 +115,7 @@ fn measure(
         );
     }
     journey.launch(Launch::plain())?;
-    pair_by_code(journey, "desk")?;
+    pair_by_asking(journey, "desk")?;
     for agent in ["short", "long"] {
         journey.app_within(
             json!({"kind": "awaitAgent", "agent": agent, "seconds": 60.0}),

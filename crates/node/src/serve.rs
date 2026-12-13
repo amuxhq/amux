@@ -67,7 +67,6 @@ impl From<Status> for ServeError {
                 | CallError::Blob(_)
                 | CallError::Message(_)
                 | CallError::Trust(_)
-                | CallError::Window(_)
                 | CallError::Pairing(_)
                 | CallError::Review(_)),
             ) => ServeError::Failed(format!("{error:?}")),

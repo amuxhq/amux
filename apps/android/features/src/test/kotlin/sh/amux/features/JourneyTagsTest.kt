@@ -29,10 +29,8 @@ import sh.amux.testsupport.DoorReading
 import sh.amux.fixtures.deviceFixture
 import sh.amux.uiview.DevicePlace
 import sh.amux.appvalues.HostView
-import sh.amux.appvalues.PendingPair
 import sh.amux.wire.Platform
 import sh.amux.uiview.Reach
-import sh.amux.wire.RouteKind
 
 /**
  * The Android journeys find what they tap, and read what they check, in the
@@ -286,69 +284,31 @@ class JourneyTagsTest {
     }
 
     @Test
-    fun pairingConfirmTagsStandInTheMergedTree() {
+    fun pairingTagsStandInTheMergedTree() {
         val desk = deviceFixture(
             hostId = ByteKey(ByteArray(16) { 4 }),
             name = "desk",
             place = DevicePlace.READY,
             addrs = listOf("192.168.1.4:4433"),
         )
-        val pending = PendingPair(
-            token = ByteKey(ByteArray(16) { 7 }),
-            hostId = desk.hostId,
-            name = "desk",
-            fingerprint = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            expiresAtMs = 1_750_000_240_000L,
-            via = RouteKind.DIRECT,
+        var state by mutableStateOf(
+            PairingSheetState(phase = PairingPhaseUi.Comparing("482 913"), name = "desk", machine = desk),
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                PairingSheetContent(
-                    state = PairingSheetState(
-                        phase = PairingPhaseUi.Confirming(pending = pending, platformName = "macOS"),
-                        machine = desk,
-                        nowMs = 1_750_000_000_000L,
-                    ),
-                    onAction = {},
-                )
+                PairingSheetContent(state = state, onAction = {})
             }
         }
 
-        composeRule.onNodeWithTag(TestTags.PAIR_CONFIRM_SHEET).assertExists()
-        composeRule.onNodeWithTag(TestTags.PIN_SHEET).assertDoesNotExist()
-        assertEquals("desk", value(TestTags.PAIR_CONFIRM_SHEET))
-        assertEquals("Pair with desk?", value(TestTags.PAIR_CONFIRM_TITLE))
-        assertEquals("desk", value(TestTags.PAIR_CONFIRM_NAME))
-        assertEquals("Fingerprint", label(TestTags.PAIR_CONFIRM_FINGERPRINT))
-        assertEquals(FingerprintFormat.grouped(pending.fingerprint), value(TestTags.PAIR_CONFIRM_FINGERPRINT))
-        composeRule.onNodeWithTag(TestTags.PAIR_CONFIRM_EXPIRY).assertExists()
-        assertEquals("Pair", label(TestTags.PAIR_CONFIRM_TRUST))
-        assertEquals("Not Now", label(TestTags.PAIR_CONFIRM_ABANDON))
-    }
+        assertEquals("comparing", value(TestTags.PAIR_SHEET))
+        assertEquals("desk", value(TestTags.PAIR_NAME))
+        assertEquals("482913", value(TestTags.PAIR_NUMBER))
+        assertEquals("They Match", label(TestTags.PAIR_MATCH))
 
-    @Test
-    fun pinTagsStandInTheMergedTree() {
-        val desk = deviceFixture(
-            hostId = ByteKey(ByteArray(16) { 4 }),
-            name = "desk",
-            place = DevicePlace.READY,
-            addrs = listOf("192.168.1.4:4433"),
-        )
-        composeRule.setContent {
-            AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                PairingSheetContent(
-                    state = PairingSheetState(digits = "418", phase = PairingPhaseUi.Entering, machine = desk),
-                    onAction = {},
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag(TestTags.PIN_SHEET).assertExists()
-        composeRule.onNodeWithTag(TestTags.PAIR_CONFIRM_SHEET).assertDoesNotExist()
-        assertEquals("418", value(TestTags.PIN_SHEET))
-        assertEquals("Enter the code", value(TestTags.PIN_TITLE))
-        assertEquals("Code", label(TestTags.PIN_CODE))
-        assertEquals("418", value(TestTags.PIN_CODE))
-        composeRule.onNodeWithTag(TestTags.PIN_EXPIRY).assertExists()
+        state = state.copy(phase = PairingPhaseUi.Paired)
+        composeRule.waitForIdle()
+        assertEquals("paired", value(TestTags.PAIR_SHEET))
+        assertEquals("desk", value(TestTags.PAIR_NAME))
+        assertEquals("Done", label(TestTags.PAIR_DONE))
     }
 }

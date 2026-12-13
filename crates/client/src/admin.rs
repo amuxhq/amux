@@ -64,51 +64,27 @@ impl Admin {
         )
     }
 
-    /// Opens a pairing window on this profile.
-    pub async fn start_pairing(
+    /// Asks a device to pair: the number to compare, which
+    /// [`Installation::answer_ask`](crate::Installation::answer_ask)
+    /// answers, and then who was paired. Dropping the stream withdraws the
+    /// ask. Why it came to nothing is [`RpcError::pairing`].
+    pub async fn ask_to_pair(
         &self,
-        request: wire::StartPairingRequest,
-    ) -> Result<wire::PairingWindow, RpcError> {
-        held(
-            self.stub()
-                .start_pairing(request)
-                .await?
-                .into_inner()
-                .window,
-        )
+        of: wire::ask_to_pair_request::Of,
+    ) -> Result<EventStream<wire::ask_to_pair_response::News>, RpcError> {
+        let request = wire::AskToPairRequest { of: Some(of) };
+        let stream = self.stub().ask_to_pair(request).await?.into_inner();
+        Ok(held_events(stream, |response| response.news))
     }
 
-    /// Closes the profile's pairing window, if one is open.
-    pub async fn cancel_pairing(&self) -> Result<(), RpcError> {
-        self.stub()
-            .cancel_pairing(wire::CancelPairingRequest {})
-            .await?;
-        Ok(())
-    }
-
-    /// The profile's pairing window, now and on every change.
-    pub async fn subscribe_pairing(&self) -> Result<EventStream<wire::PairingStatus>, RpcError> {
-        let stream = self
-            .stub()
-            .subscribe_pairing(wire::SubscribePairingRequest {})
-            .await?
-            .into_inner();
-        Ok(held_events(stream, |response| response.status))
-    }
-
-    /// Proves a pairing secret to another host and returns what is pending
-    /// until [`Admin::confirm_pair`] trusts it.
-    pub async fn begin_pair(
+    /// Shows a code or link to pair by, for as long as the stream is held:
+    /// the link first, then who scanned it and who paired by it.
+    pub async fn invite(
         &self,
-        request: wire::BeginPairRequest,
-    ) -> Result<wire::PendingPair, RpcError> {
-        held(self.stub().begin_pair(request).await?.into_inner().pending)
-    }
-
-    /// Trusts the host a [`Admin::begin_pair`] reached, by its token.
-    pub async fn confirm_pair(&self, token: Vec<u8>) -> Result<wire::Peer, RpcError> {
-        let request = wire::ConfirmPairRequest { token };
-        held(self.stub().confirm_pair(request).await?.into_inner().peer)
+        request: wire::InviteRequest,
+    ) -> Result<EventStream<wire::invite_response::News>, RpcError> {
+        let stream = self.stub().invite(request).await?.into_inner();
+        Ok(held_events(stream, |response| response.news))
     }
 
     /// Trusts a host whose identity SSH carried.

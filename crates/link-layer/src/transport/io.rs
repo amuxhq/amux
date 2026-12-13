@@ -20,6 +20,10 @@ pub enum BoxedGrpcAuth {
     Trusted { peer: HostId },
     PreTrustPairing {
         reachability: PreTrustPairingReachability,
+        /// Whether asks are taken from where it comes from. One from
+        /// anywhere else is let in only while a code is on show, and is
+        /// answered only if it proves it holds the code.
+        admitted: bool,
     },
 }
 
@@ -94,11 +98,21 @@ impl BoxedGrpcIo {
         io
     }
 
-    pub fn pre_trust_pairing<T>(inner: T, reachability: PreTrustPairingReachability) -> Self
+    pub fn pre_trust_pairing<T>(
+        inner: T,
+        reachability: PreTrustPairingReachability,
+        admitted: bool,
+    ) -> Self
     where
         T: BoxedGrpcInner,
     {
-        Self::new(inner, BoxedGrpcAuth::PreTrustPairing { reachability })
+        Self::new(
+            inner,
+            BoxedGrpcAuth::PreTrustPairing {
+                reachability,
+                admitted,
+            },
+        )
     }
 
     fn new<T>(inner: T, auth: BoxedGrpcAuth) -> Self

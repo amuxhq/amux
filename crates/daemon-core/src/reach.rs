@@ -608,7 +608,13 @@ impl Daemon {
             }
             outcome => outcome,
         };
-        reaching.turned_away.clear();
+        // The host itself answered, so what else did no longer matters.
+        if matches!(
+            outcome,
+            AttemptOutcome::Linked { .. } | AttemptOutcome::Revoked
+        ) {
+            reaching.turned_away.clear();
+        }
         self.cancel(TimerId::Attempt(host), out);
         match outcome {
             AttemptOutcome::Linked { addr } => {
@@ -656,12 +662,21 @@ impl Daemon {
     }
 
     /// An attempt ended without a link: the error is the host's to show,
-    /// and a host still wanted is tried again after its pause.
+    /// after what turned the run away earlier, which is the more telling
+    /// half, and a host still wanted is tried again after its pause.
     fn failed(&mut self, host: HostId, error: String, out: &mut Vec<Output>) {
-        self.dial_error(host, Some(error));
-        if let Some(reaching) = self.routing.reach.hosts.get_mut(&host) {
-            reaching.turned_away.clear();
+        let turned = self
+            .routing
+            .reach
+            .hosts
+            .get_mut(&host)
+            .map(|reaching| std::mem::take(&mut reaching.turned_away))
+            .unwrap_or_default();
+        let mut errors: Vec<String> = turned.into_values().collect();
+        if !errors.contains(&error) {
+            errors.push(error);
         }
+        self.dial_error(host, Some(errors.join("; ")));
         if !self.wanted(host) {
             return;
         }
@@ -681,26 +696,17 @@ impl Daemon {
             return;
         }
         self.abandon(host, out);
-        let silent = format!(
-            "no path answered within {} seconds",
-            ATTEMPT_DEADLINE_MS / 1000
-        );
-        // What turned the run away earlier is the more telling half.
-        let turned: Vec<String> = self
+        let turned_away = self
             .routing
             .reach
             .hosts
             .get(&host)
-            .map(|reaching| reaching.turned_away.values().cloned().collect())
-            .unwrap_or_default();
-        let error = match turned.is_empty() {
-            true => silent,
-            false => format!(
-                "{}; no other path answered within {} seconds",
-                turned.join("; "),
-                ATTEMPT_DEADLINE_MS / 1000
-            ),
-        };
+            .is_some_and(|reaching| !reaching.turned_away.is_empty());
+        let error = format!(
+            "no {}path answered within {} seconds",
+            if turned_away { "other " } else { "" },
+            ATTEMPT_DEADLINE_MS / 1000
+        );
         self.failed(host, error, out);
     }
 

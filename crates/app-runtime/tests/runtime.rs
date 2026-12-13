@@ -193,7 +193,7 @@ fn worker(net: &Net) -> AgentKey {
 }
 
 /// Takes changes on every wake until `check` holds over the held rows.
-async fn until(host: &mut Host, chat: &Chat, what: &str, check: impl Fn(&Chat) -> bool) {
+async fn until(host: &mut Host, chat: &Chat, what: &str, mut check: impl FnMut(&Chat) -> bool) {
     let wake = Wake::Chat(chat.id());
     let found = tokio::time::timeout(PATIENCE, async {
         loop {
@@ -347,18 +347,20 @@ async fn changes_wait_for_the_hosts_turn_and_rows_are_read_by_key() {
     })
     .await;
     // The call's row is in the turn's work, which folds away once the
-    // turn ends: open every finished turn to find it.
+    // turn ends: open every finished turn to find it, and keep the row
+    // found, since the turn may end before the rows are read again.
+    let mut decided = None;
     until(&mut host, &chat, "the decision as a row", |chat| {
         open_finished_turns(chat);
-        chat.feed().rows.iter().any(|row| row.decision.is_some())
+        decided = chat
+            .feed()
+            .rows
+            .into_iter()
+            .find(|row| row.decision.is_some());
+        decided.is_some()
     })
     .await;
-    let decided = chat
-        .feed()
-        .rows
-        .into_iter()
-        .find(|row| row.decision.is_some())
-        .expect("the decision lands as a row");
+    let decided = decided.expect("the decision lands as a row");
     assert_eq!(decided.id, card.item_key);
 
     // Questions: one pick per question, in order.

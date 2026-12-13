@@ -119,8 +119,10 @@ panel, repository tiles, rows, tabs, chips, cards).
   Agents and Devices today, with room for more. Its buttons are 36-point
   rounded squares; the open surface's sits on the hover fill. Its foot
   holds the usage button (below), Settings and the open profile's picture, whose menu signs in or out
-  and switches profiles. A blue count on Agents says how many threads of
-  work need the person. Hiding the sidebar leaves the rail.
+  and switches profiles. A blue dot on Agents says an agent needs the
+  person, and one on Devices that a device asks to pair or is new; the
+  phones' tabs carry the same two. Agents had a count, which read as louder
+  than the dot beside it and repeated what the list says. Hiding the sidebar leaves the rail.
 - **The usage button** (⌘3) is a bar chart. Resting the pointer on it opens a
   popover with every account and window, and a click opens Usage. A ring that
   emptied as the account nearest its limit ran out was tried and dropped, as
@@ -455,7 +457,7 @@ checkbox that is on) is drawn in the text's ink with the panel's ground on
 it, as the tools beside this app draw theirs, so a button never borrows a
 state's colour. One hue carries attention: blue is the person's turn — an
 agent that needs them (a question and a permission told apart by their
-glyphs), the rail's count, focus, links, the update. An agent at work is
+glyphs), the rail's dots, focus, links, the update. An agent at work is
 neutral, since work going on is not news; selection is neutral. Red is
 failure only, orange a permission that never asks, and green and red
 otherwise only in diffs. The tones are softened from full saturation so

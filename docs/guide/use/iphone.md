@@ -160,12 +160,12 @@ can send it.
 
 ## Answering
 
-When an agent needs you, its question appears as a card at the bottom of the
-chat. A permission shows the command or the diff, its code coloured as in the
-chat, with choices worded as what will happen, such as **Allow once** or
-**Always allow**. A plan offers to start building or to send it back with a
-note. Questions come one at a time, and you can always reply in your own
-words instead.
+A dot on the Agents tab says an agent needs you. Its question appears as a card
+at the bottom of the chat. A permission shows the command or the diff, its code
+coloured as in the chat, with choices worded as what will happen, such as
+**Allow once** or **Always allow**. A plan offers to start building or to send
+it back with a note. Questions come one at a time, and you can always reply in
+your own words instead.
 
 ## Terminals
 

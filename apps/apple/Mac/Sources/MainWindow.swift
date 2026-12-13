@@ -207,8 +207,8 @@ struct AppWindow: View {
         return MainContent(
             profiles: model.profiles, profile: model.selected,
             fleet: FleetContent(
-                sections: stores?.fleet.sections ?? [], loaded: stores?.fleet.loaded ?? false,
-                now: stores?.fleet.orderedAt ?? Date()),
+                sections: stores?.fleet.sections ?? [], needYou: stores?.fleet.needYou ?? 0,
+                loaded: stores?.fleet.loaded ?? false, now: stores?.fleet.orderedAt ?? Date()),
             hosts: stores?.hosts.hosts ?? [], thisMac: stores?.hosts.local, ready: stores?.hosts.ready ?? [],
             ignored: stores?.hosts.ignored ?? [], newDevices: stores?.hosts.anyNew ?? false,
             asks: model.asks, started: model.started, code: model.shownCode, ssh: model.ssh,

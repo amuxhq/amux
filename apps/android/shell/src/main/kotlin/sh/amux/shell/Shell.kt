@@ -194,12 +194,14 @@ fun Shell(
     )
 
     val newDevices by stores.hosts.state.collectPart(stores) { it.anyNew }
+    val needsYou by stores.fleet.state.collectPart(stores) { it.needYou > 0 }
 
     Box(modifier = modifier.fillMaxSize()) {
         ShellFrame(
             tab = routerState.tab,
             showsTabBar = routerState.showsBottomBar,
             onSelectTab = router::selectTab,
+            needsYou = needsYou,
             newDevices = newDevices,
         ) {
             ShellRoutes(routerState = routerState) { route ->
@@ -391,6 +393,7 @@ fun ShellFrame(
     tab: Tab,
     showsTabBar: Boolean,
     onSelectTab: (Tab) -> Unit,
+    needsYou: Boolean = false,
     newDevices: Boolean = false,
     content: @Composable () -> Unit,
 ) {
@@ -401,7 +404,7 @@ fun ShellFrame(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 if (showsTabBar) {
-                    ShellTabBar(selected = tab, newDevices = newDevices, onSelect = onSelectTab)
+                    ShellTabBar(selected = tab, needsYou = needsYou, newDevices = newDevices, onSelect = onSelectTab)
                 }
             },
         ) { innerPadding ->
@@ -417,8 +420,23 @@ fun ShellFrame(
     }
 }
 
+/**
+ * A tab's icon, with a dot and nothing to read while something there asks for
+ * a look: an agent needs the person, or a device is new. [dot] is what
+ * TalkBack says of it.
+ */
 @Composable
-private fun ShellTabBar(selected: Tab, newDevices: Boolean, onSelect: (Tab) -> Unit) {
+private fun TabIcon(icon: AmuxIcon, selected: Boolean, dot: String?) {
+    Box {
+        Icon(icon = icon, solid = selected, contentDescription = dot)
+        if (dot != null) {
+            AmuxAttentionDot(modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-2).dp))
+        }
+    }
+}
+
+@Composable
+private fun ShellTabBar(selected: Tab, needsYou: Boolean, newDevices: Boolean, onSelect: (Tab) -> Unit) {
     val colors = AmuxTheme.colors
     Column {
         AmuxHairline(color = colors.hairline.copy(alpha = 0.7f))
@@ -435,15 +453,14 @@ private fun ShellTabBar(selected: Tab, newDevices: Boolean, onSelect: (Tab) -> U
             )
             val agentsLabel = stringResource(R.string.shell_tab_agents)
             val computersLabel = stringResource(R.string.shell_tab_computers)
-            val newDevicesLabel = stringResource(R.string.shell_tab_new_devices)
             NavigationBarItem(
                 selected = selected == Tab.Agents,
                 onClick = { onSelect(Tab.Agents) },
                 icon = {
-                    Icon(
+                    TabIcon(
                         icon = AmuxIcon.Home,
-                        solid = selected == Tab.Agents,
-                        contentDescription = null,
+                        selected = selected == Tab.Agents,
+                        dot = if (needsYou) stringResource(R.string.shell_tab_needs_you) else null,
                     )
                 },
                 label = {
@@ -459,18 +476,11 @@ private fun ShellTabBar(selected: Tab, newDevices: Boolean, onSelect: (Tab) -> U
                 selected = selected == Tab.Hosts,
                 onClick = { onSelect(Tab.Hosts) },
                 icon = {
-                    // Something on the list is new: a dot and nothing to
-                    // read, cleared by looking.
-                    Box {
-                        Icon(
-                            icon = AmuxIcon.Devices,
-                            solid = selected == Tab.Hosts,
-                            contentDescription = if (newDevices) newDevicesLabel else null,
-                        )
-                        if (newDevices) {
-                            AmuxAttentionDot(modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-2).dp))
-                        }
-                    }
+                    TabIcon(
+                        icon = AmuxIcon.Devices,
+                        selected = selected == Tab.Hosts,
+                        dot = if (newDevices) stringResource(R.string.shell_tab_new_devices) else null,
+                    )
                 },
                 label = {
                     Text(

@@ -6,6 +6,8 @@ import SwiftUI
 public struct FleetContent: Sendable {
     /// The runtime's sections, in its order, settled agents among them.
     public var sections: [FleetSection]
+    /// How many agents need the person, whatever the search leaves listed.
+    public var needYou: Int
     /// Whether the runtime has said what it lists: until then an empty list
     /// is not yet read.
     public var loaded: Bool
@@ -13,9 +15,10 @@ public struct FleetContent: Sendable {
     public var now: Date
 
     public init(
-        sections: [FleetSection] = [], loaded: Bool = true, now: Date = Date()
+        sections: [FleetSection] = [], needYou: Int = 0, loaded: Bool = true, now: Date = Date()
     ) {
         self.sections = sections
+        self.needYou = needYou
         self.loaded = loaded
         self.now = now
     }

@@ -2455,6 +2455,12 @@ impl AmuxChat {
         self.read(|chat| chat.unfollow_terminals());
     }
 
+    /// A terminal is about to be opened; keys typed from now on are held for
+    /// it.
+    pub fn expect_terminal(&self) {
+        self.read(|chat| chat.expect_terminal());
+    }
+
     /// Opens terminal `id` on the chat, or with none the one used last, or
     /// a new one when there is none or `new` asks; at the view's size.
     pub fn open_terminal(

@@ -893,6 +893,28 @@ final class ReviewFeedView: NSScrollView {
         scrollTo(y: 0)
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, writerHost != nil else { return }
+        // Once what it replaces has left: a terminal going can take the
+        // keyboard the comment asked for as it appeared, and the field then
+        // does not ask again.
+        DispatchQueue.main.async { [weak self] in self?.returnToWriter() }
+    }
+
+    /// Back from behind another tab, a comment begun goes on at its end,
+    /// unless something else has the keyboard by now.
+    private func returnToWriter() {
+        guard review?.writing == true, let window, window.firstResponder === window, let writerHost,
+              let field = Self.field(in: writerHost), window.makeFirstResponder(field)
+        else { return }
+        field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
+    }
+
+    private static func field(in view: NSView) -> NSTextField? {
+        (view as? NSTextField) ?? view.subviews.lazy.compactMap(field).first
+    }
+
     override func layout() {
         super.layout()
         let width = contentView.bounds.width

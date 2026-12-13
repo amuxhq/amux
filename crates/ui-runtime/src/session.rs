@@ -719,10 +719,11 @@ impl Inner {
     }
 }
 
-/// The bytes to draw an attached picture from; None for any other file, and
-/// for a picture too large to draw as more than a chip.
+/// The bytes to draw an attached picture or video from; None for any other
+/// file, and for one too large to draw as more than a chip.
 fn picture(mime: &str, bytes: &[u8]) -> Option<Arc<[u8]>> {
-    (mime.starts_with("image/") && bytes.len() <= KEPT_PICTURE_BYTES).then(|| bytes.into())
+    let drawn = mime.starts_with("image/") || mime.starts_with("video/");
+    (drawn && bytes.len() <= KEPT_PICTURE_BYTES).then(|| bytes.into())
 }
 
 fn rejected(refusal: wire::Rejected) -> SendInputResponse {

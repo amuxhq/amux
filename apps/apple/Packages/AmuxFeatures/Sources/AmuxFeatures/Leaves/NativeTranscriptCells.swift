@@ -1336,7 +1336,7 @@ struct IOSMessageLinks {
             failed: { [weak model] in model?.fetchFailed(of: $0) ?? false },
             open: { [weak model] view in
                 switch view {
-                case .image(let blob), .file(let blob): model?.open(attachment: blob)
+                case .image(let blob), .video(let blob), .file(let blob): model?.open(attachment: blob)
                 case .sentReview(_, let review, let text): model?.open(round: SentRound(sent: review, text: text))
                 case .terminal(let card): if let file = card.file { model?.open(attachment: file) }
                 case .text, .page, .empty: break
@@ -1347,7 +1347,7 @@ struct IOSMessageLinks {
     /// Whether a tap on an attachment shows what it names.
     static func opens(_ view: AttachmentView) -> Bool {
         switch view {
-        case .image, .file, .sentReview: true
+        case .image, .video, .file, .sentReview: true
         case .terminal(let card): card.file != nil
         case .text, .page, .empty: false
         }
@@ -1650,7 +1650,7 @@ final class IOSReachingButton: UIButton {
 }
 
 /// The pictures of a message side by side, wrapping: one at a size to be
-/// seen, several as a row to pick from. Each opens in Quick Look.
+/// seen, several as a row to pick from. Each opens over the screen.
 @MainActor
 final class IOSPicturesView: UIView {
     private static let gap: CGFloat = 6
@@ -1694,8 +1694,8 @@ final class IOSPicturesView: UIView {
     }
 }
 
-/// One attached picture, drawn once its bytes are here and opened with a
-/// tap; until then the room it will take, marked as a picture.
+/// One attached picture or video, drawn once its bytes are here and opened
+/// with a tap; until then the room it will take, marked as what it is.
 @MainActor
 final class IOSPictureView: UIControl {
     let blob: BlobRef
@@ -1740,7 +1740,7 @@ final class IOSPictureView: UIControl {
     override func draw(_ rect: CGRect) {
         let picture = Thumbnail.picture(blob, bytes: links.bytes) { [weak self] in self?.setNeedsDisplay() }
         ChipDrawing.picture(
-            picture, in: bounds, radius: radius, style: style,
+            picture, of: blob, in: bounds, radius: radius, style: style,
             glyph: picture == nil && links.failed(blob) ? .refreshCw : .image)
     }
 
@@ -1855,10 +1855,10 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
                     if case .text(let oldText) = partViews[i] { oldText.prepareForReuse() }
                     partViews[i].view.removeFromSuperview()
                 }
-                // A picture as itself, anything else as a chip; a tap opens
-                // either.
+                // A picture or a video as itself, anything else as a chip; a
+                // tap opens any of them.
                 let links = IOSMessageLinks.of(model)
-                if case .image(let blob) = attachment, Thumbnail.shape(blob, bytes: links.bytes) != .unreadable {
+                if let blob = attachment.pictured, Thumbnail.shape(blob, bytes: links.bytes) != .unreadable {
                     let pictures = IOSPicturesView(
                         [blob], links: links, theme: theme, most: CGSize(width: 340, height: 300))
                     bodyView.addSubview(pictures)

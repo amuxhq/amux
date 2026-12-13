@@ -93,6 +93,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
     case panelLeftOpen = "panel-left-open"
     case panelRight = "panel-right"
     case paperclip
+    case pause
     case pencil
     case phone
     case pin
@@ -232,6 +233,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
         case .panelLeftOpen: [.stroke("M5.0 3.0H19.0A2.0 2.0 0 0 1 21.0 5.0V19.0A2.0 2.0 0 0 1 19.0 21.0H5.0A2.0 2.0 0 0 1 3.0 19.0V5.0A2.0 2.0 0 0 1 5.0 3.0Z"), .stroke("M9 3v18"), .stroke("m14 9 3 3-3 3")]
         case .panelRight: [.stroke("M5.0 3.0H19.0A2.0 2.0 0 0 1 21.0 5.0V19.0A2.0 2.0 0 0 1 19.0 21.0H5.0A2.0 2.0 0 0 1 3.0 19.0V5.0A2.0 2.0 0 0 1 5.0 3.0Z"), .stroke("M15 3v18")]
         case .paperclip: [.stroke("m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551")]
+        case .pause: [.stroke("M15.0 3.0H18.0A1.0 1.0 0 0 1 19.0 4.0V20.0A1.0 1.0 0 0 1 18.0 21.0H15.0A1.0 1.0 0 0 1 14.0 20.0V4.0A1.0 1.0 0 0 1 15.0 3.0Z"), .stroke("M6.0 3.0H9.0A1.0 1.0 0 0 1 10.0 4.0V20.0A1.0 1.0 0 0 1 9.0 21.0H6.0A1.0 1.0 0 0 1 5.0 20.0V4.0A1.0 1.0 0 0 1 6.0 3.0Z")]
         case .pencil: [.stroke("M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"), .stroke("m15 5 4 4")]
         case .phone: [.stroke("M10.0 2.75H14.0A3.5 3.5 0 0 1 17.5 6.25V17.75A3.5 3.5 0 0 1 14.0 21.25H10.0A3.5 3.5 0 0 1 6.5 17.75V6.25A3.5 3.5 0 0 1 10.0 2.75Z"), .stroke("M11 17.5H13")]
         case .pin: [.stroke("M12 17v5"), .stroke("M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z")]

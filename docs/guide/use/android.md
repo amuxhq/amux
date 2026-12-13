@@ -100,8 +100,9 @@ Tap an agent to open its chat.
 - **Attachments:** tap **+** beside the message box to add a photo or a file
   (up to 64 MB). It goes in where the cursor is, as a chip you can remove with
   its cross, and stays in that place when the message is sent. In the chat,
-  pictures show where they were put, and a long paste shows its first lines
-  with **Show all** to read the rest. Tapping an image or file opens or shares it.
+  pictures show where they were put, and so do videos, with a play button on
+  them. A long paste shows its first lines with **Show all** to read the rest.
+  Tapping an image or a file opens or shares it, and tapping a video plays it.
 - **Agent settings:** the model chip under the message box changes the
   agent's model, effort, permission or mode, wherever that agent allows it.
   The newest version of each model is listed first, with the agent's own

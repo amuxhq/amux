@@ -51,7 +51,7 @@ final class AttachmentChip: NSTextAttachment {
     var opens: Bool {
         guard drafted == nil else { return false }
         switch view {
-        case .image, .file, .sentReview: return true
+        case .image, .video, .file, .sentReview: return true
         case .text, .page, .terminal, .empty: return false
         }
     }
@@ -70,6 +70,7 @@ extension AttachmentView {
     var icon: AmuxIcon {
         switch self {
         case .image: .image
+        case .video: .play
         case .file, .empty: .paperclip
         case .text: .fileText
         case .sentReview: .messageSquareText
@@ -197,7 +198,7 @@ private final class ChipCell: NSTextAttachmentCell {
     }
 
     private func thumbnail(in controlView: NSView?) -> NSImage? {
-        guard case .image(let blob) = view else { return nil }
+        guard let blob = view.pictured else { return nil }
         return Thumbnails.image(blob, bytes: bytes) { [weak controlView] in
             controlView?.needsDisplay = true
         }
@@ -325,7 +326,10 @@ enum Thumbnails {
         guard let data = bytes(blob) else { return nil }
         waiting[key] = [ready]
         Task {
-            let read = await Task.detached(priority: .userInitiated) { Self.read(data, within: pixels) }.value
+            let read = await Task.detached(priority: .userInitiated) {
+                blob.isVideo
+                    ? await VideoStill.frame(data, of: blob, within: CGFloat(pixels)) : Self.read(data, within: pixels)
+            }.value
             if let read {
                 let image = NSImage(cgImage: read, size: NSSize(width: read.width, height: read.height))
                 keep(image, cost: read.bytesPerRow * read.height, as: key)
@@ -348,7 +352,8 @@ enum Thumbnails {
     }
 
     /// Draws the picture to fill `box`, or the box marked as a picture until
-    /// its bytes are read, when `ready` is told.
+    /// its bytes are read, when `ready` is told. A video has its play button
+    /// on either.
     static func draw(
         _ blob: BlobRef, in box: NSRect, radius: CGFloat, bytes: (BlobRef) -> Data?,
         ready: @escaping @MainActor @Sendable () -> Void
@@ -361,7 +366,10 @@ enum Thumbnails {
             thumbnail.draw(
                 in: thumbnail.size.filling(box), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
                 hints: [.interpolation: NSImageInterpolation.high.rawValue])
-        } else {
+        }
+        if blob.isVideo, let context = NSGraphicsContext.current?.cgContext {
+            VideoStill.mark(box, in: context, length: headers[blob.hash]?.clock)
+        } else if made[blob.hash] == nil {
             Icons.draw(Icons.nsImage(.image, size: 18), in: box, tint: Palette.nsTextTertiary)
         }
         NSGraphicsContext.restoreGraphicsState()
@@ -379,6 +387,8 @@ enum Thumbnails {
     }
 
     private static var shapes: [[UInt8]: Shape] = [:]
+    /// What each video's file said of it, read with its shape.
+    private static var headers: [[UInt8]: VideoHeader] = [:]
 
     /// The picture's shape, read from the start of its bytes without
     /// decoding it, so it takes its own room before it is drawn.
@@ -386,7 +396,13 @@ enum Thumbnails {
         if blob.size > limit { return .unreadable }
         if let shape = shapes[blob.hash] { return shape }
         guard let data = bytes(blob) else { return .waiting }
-        let shape = shape(data)
+        let shape: Shape
+        if blob.isVideo {
+            headers[blob.hash] = VideoHeader(data)
+            shape = headers[blob.hash].map { .sized($0.size) } ?? .unreadable
+        } else {
+            shape = Self.shape(data)
+        }
         shapes[blob.hash] = shape
         return shape
     }

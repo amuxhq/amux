@@ -228,7 +228,7 @@ pub(crate) fn markdown_linked(
 pub fn chip(view: &AttachmentView) -> String {
     match view {
         // The name says what it is.
-        AttachmentView::Image(blob) | AttachmentView::File(blob) => {
+        AttachmentView::Image(blob) | AttachmentView::Video(blob) | AttachmentView::File(blob) => {
             format!("[{} · {}]", blob.name, text::bytes(blob.size))
         }
         AttachmentView::Text { name, lines, .. } => {
@@ -289,10 +289,13 @@ pub enum Opened {
     },
 }
 
-/// An attachment that can be opened in its own app: an image or a file.
+/// An attachment that can be opened in its own app: an image, a video or
+/// another file.
 pub(crate) fn opens(view: &AttachmentView) -> Option<&wire::BlobRef> {
     match view {
-        AttachmentView::Image(blob) | AttachmentView::File(blob) => Some(blob),
+        AttachmentView::Image(blob) | AttachmentView::Video(blob) | AttachmentView::File(blob) => {
+            Some(blob)
+        }
         AttachmentView::Terminal(card) => card.file.as_ref(),
         _ => None,
     }

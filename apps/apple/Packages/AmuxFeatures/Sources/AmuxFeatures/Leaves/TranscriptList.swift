@@ -928,7 +928,8 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     private var landingPicturesWaiting: Set<[UInt8]> {
         var waiting: Set<[UInt8]> = []
         for landing in landings.values {
-            for case .attachment(.image(let blob)) in landing.text where blob.size <= Thumbnail.sizeLimit {
+            for case .attachment(let view) in landing.text {
+                guard let blob = view.pictured, blob.size <= Thumbnail.sizeLimit else { continue }
                 if model.bytes(of: blob) == nil { waiting.insert(blob.hash) }
             }
         }

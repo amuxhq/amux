@@ -402,7 +402,7 @@ public enum ChatWords {
     /// name wraps and the size goes under it, and neither cuts the other.
     public static func chipParts(_ view: AttachmentView) -> (name: String, detail: String) {
         switch view {
-        case .image(let blob), .file(let blob): (blob.name, bytes(blob.size))
+        case .image(let blob), .video(let blob), .file(let blob): (blob.name, bytes(blob.size))
         case .text(let name, let lines, _):
             (name, lines == 1 ? String(localized: "1 line") : String(localized: "\(lines) lines"))
         case .sentReview(let comments, _, _):
@@ -419,6 +419,7 @@ public enum ChatWords {
     public static func chipGlyph(_ view: AttachmentView) -> AmuxIcon {
         switch view {
         case .image: .image
+        case .video: .play
         case .file: .file
         case .text: .fileText
         case .sentReview: .messageSquareText

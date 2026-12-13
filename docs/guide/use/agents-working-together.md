@@ -38,8 +38,8 @@ amux gives every agent a small set of tools:
 - **Settle its own subagents**, and only its own.
 - **Say what it's working on**, so you and the other agents can find the
   right one to ask.
-- **Show you a file it made**, such as a screenshot or a report, as an image or
-  a file in its reply.
+- **Show you a file it made**, such as a screenshot, a video or a report, in
+  its reply.
 
 An agent only sees devices you've paired yourself. It can't pair a device,
 and it can't reach anything you couldn't.

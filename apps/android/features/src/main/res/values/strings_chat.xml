@@ -75,6 +75,10 @@
     <string name="chat_preview_unavailable">Preview unavailable for this attachment.</string>
     <string name="chat_preview_open">Open</string>
     <string name="chat_preview_share">Share</string>
+    <string name="chat_preview_play">Play</string>
+    <string name="chat_preview_pause">Pause</string>
+    <string name="chat_preview_position">Position</string>
+    <string name="chat_preview_played">%1$s / %2$s</string>
     <string name="chat_command_replace_title">Replace draft?</string>
     <string name="chat_command_replace_detail">Selecting %1$s replaces your current draft.</string>
     <string name="chat_command_replace_confirm">Replace</string>

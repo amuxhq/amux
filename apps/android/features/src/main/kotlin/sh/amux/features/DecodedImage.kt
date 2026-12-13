@@ -1,6 +1,8 @@
 package sh.amux.features
 
 import android.graphics.BitmapFactory
+import android.media.MediaDataSource
+import android.media.MediaMetadataRetriever
 import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -26,10 +28,11 @@ sealed interface DecodedImage {
     /** No bytes yet, or they are still being decoded. */
     data object Pending : DecodedImage
 
-    /** The bytes arrived but are not an image this phone can draw. */
+    /** The bytes arrived but are neither an image nor a video this phone can draw. */
     data object Unreadable : DecodedImage
 
-    data class Ready(val bitmap: ImageBitmap) : DecodedImage
+    /** [length] is how long the video it was taken from plays, for one that was. */
+    data class Ready(val bitmap: ImageBitmap, val length: String? = null) : DecodedImage
 
     val bitmapOrNull: ImageBitmap?
         get() = (this as? Ready)?.bitmap
@@ -51,7 +54,8 @@ fun rememberDecodedImage(
 ): DecodedImage = rememberDecodedImage(key = key, maxPx = maxPx, revision = bytes, crop = crop) { bytes }
 
 /**
- * Draws the image [load] returns, no larger than [maxPx] on its longer side.
+ * Draws the image [load] returns, no larger than [maxPx] on its longer side;
+ * a video is drawn by one of its frames.
  *
  * Decoding a full-size photo takes long enough to drop frames, and an
  * attachment can be many times the screen's size, so the bytes are first
@@ -86,9 +90,9 @@ fun rememberDecodedImage(
         val cached = cacheKey?.let(DecodedImages::get)
         mutableStateOf(
             when {
-                cached != null -> DecodedImage.Ready(cached)
+                cached != null -> cached
                 photographed -> DecodedImages.decode(load(), maxPx, crop).also { decoded ->
-                    if (cacheKey != null && decoded is DecodedImage.Ready) DecodedImages.put(cacheKey, decoded.bitmap)
+                    if (cacheKey != null && decoded is DecodedImage.Ready) DecodedImages.put(cacheKey, decoded)
                 }
                 else -> DecodedImage.Pending
             },
@@ -98,7 +102,7 @@ fun rememberDecodedImage(
         if (state.value != DecodedImage.Pending) return@LaunchedEffect
         val bytes = currentLoad() ?: return@LaunchedEffect
         val decoded = withContext(Dispatchers.Default) { DecodedImages.decode(bytes, maxPx, crop) }
-        if (cacheKey != null && decoded is DecodedImage.Ready) DecodedImages.put(cacheKey, decoded.bitmap)
+        if (cacheKey != null && decoded is DecodedImage.Ready) DecodedImages.put(cacheKey, decoded)
         state.value = decoded
     }
     return state.value
@@ -127,15 +131,15 @@ internal object DecodedImages {
     /** Enough for a screenful of thumbnails and a preview or two. */
     private const val MAX_KILOBYTES: Int = 24 * 1024
 
-    private val cache = object : LruCache<DecodedImageKey, ImageBitmap>(MAX_KILOBYTES) {
-        override fun sizeOf(key: DecodedImageKey, value: ImageBitmap): Int =
-            (value.asAndroidBitmap().allocationByteCount / 1024).coerceAtLeast(1)
+    private val cache = object : LruCache<DecodedImageKey, DecodedImage.Ready>(MAX_KILOBYTES) {
+        override fun sizeOf(key: DecodedImageKey, value: DecodedImage.Ready): Int =
+            (value.bitmap.asAndroidBitmap().allocationByteCount / 1024).coerceAtLeast(1)
     }
 
-    fun get(key: DecodedImageKey): ImageBitmap? = cache.get(key)
+    fun get(key: DecodedImageKey): DecodedImage.Ready? = cache.get(key)
 
-    fun put(key: DecodedImageKey, bitmap: ImageBitmap) {
-        cache.put(key, bitmap)
+    fun put(key: DecodedImageKey, image: DecodedImage.Ready) {
+        cache.put(key, image)
     }
 
     internal fun clear() = cache.evictAll()
@@ -151,7 +155,50 @@ internal object DecodedImages {
             }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
         }.getOrNull()
-        return if (bitmap != null) DecodedImage.Ready(bitmap) else DecodedImage.Unreadable
+        return bitmap?.let { DecodedImage.Ready(it) } ?: frame(bytes, maxPx, crop) ?: DecodedImage.Unreadable
+    }
+
+    /** A video as one of its frames, or null for bytes that are not a video. */
+    private fun frame(bytes: ByteArray, maxPx: Int, crop: Boolean): DecodedImage.Ready? = runCatching {
+        MediaMetadataRetriever().use { video ->
+            video.setDataSource(BytesSource(bytes))
+            fun number(key: Int) = video.extractMetadata(key)?.toIntOrNull() ?: 0
+            val millis = number(MediaMetadataRetriever.METADATA_KEY_DURATION).toLong()
+            val width = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+            val height = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+            val side = maxOf(width, height)
+            // The frame is fitted inside a square, so a cropped one asks for
+            // a square its shorter side still fills.
+            val within = if (crop) maxPx * side / minOf(width, height) else maxPx
+            // Past a first frame that is often black, and then from the
+            // middle: a recording can start with a stretch that has no
+            // picture at all.
+            listOf(minOf(1_000L, millis / 10), millis / 2).firstNotNullOfOrNull { at ->
+                video.getScaledFrameAtTime(
+                    at * 1_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, minOf(within, side), minOf(within, side),
+                )
+            }?.let { DecodedImage.Ready(it.asImageBitmap(), length = clock(millis)) }
+        }
+    }.getOrNull()
+
+    /** A length as a player says it: `0:04`, `1:02:30`. */
+    internal fun clock(millis: Long): String {
+        val whole = (millis + 500) / 1_000
+        val (minutes, seconds) = whole / 60 % 60 to whole % 60
+        return if (whole >= 3_600) "%d:%02d:%02d".format(whole / 3_600, minutes, seconds) else "%d:%02d".format(minutes, seconds)
+    }
+
+    private class BytesSource(private val bytes: ByteArray) : MediaDataSource() {
+        override fun getSize(): Long = bytes.size.toLong()
+
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            if (position >= bytes.size) return -1
+            val count = minOf(size, bytes.size - position.toInt())
+            bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + count)
+            return count
+        }
+
+        override fun close() = Unit
     }
 
     /**

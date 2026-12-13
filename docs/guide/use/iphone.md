@@ -76,9 +76,10 @@ Tap an agent to open its chat.
 - **Attachments:** tap **+** beside the message box to add a photo or a file.
   It goes in where the cursor is, as a chip you can remove with its cross, and
   stays in that place when the message is sent; undo takes it out again. A long
-  paste becomes one chip. In the chat, pictures show where they were put, and a
-  long paste shows its first lines with **Show all** to read the rest. Tapping
-  an image or file opens it.
+  paste becomes one chip. In the chat, pictures show where they were put, and
+  so do videos, with a play button on them. A long paste shows its first lines
+  with **Show all** to read the rest. Tapping an image or a file opens it, and
+  tapping a video plays it.
 - **Files:** when the agent names a file, such as `src/main.rs:12`, it has a
   dotted underline: tap it to read the file, on the line the agent named. The
   file's name in a step that read or changed it opens it too. It works

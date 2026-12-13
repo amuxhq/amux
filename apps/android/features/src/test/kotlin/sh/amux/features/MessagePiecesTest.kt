@@ -55,6 +55,14 @@ class MessagePiecesTest {
     }
 
     @Test
+    fun aVideoStandsAsAPictureDoes() {
+        val video = BlobRef(hash = ByteKey.of(4), name = "demo.mp4", mime = "video/mp4", size = 200_000uL)
+        val pieces = messagePieces(listOf(text("Watch:\n"), ProsePart.Attachment(AttachmentView.Video(video))))
+
+        assertEquals(MessagePiece.Pictures(listOf(video)), pieces.last())
+    }
+
+    @Test
     fun aPictureTooLargeToDrawIsAChipInTheLine() {
         val huge = picture(3, size = 17uL * 1024uL * 1024uL)
         val pieces = messagePieces(listOf(text("See "), image(huge)))

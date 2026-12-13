@@ -57,6 +57,7 @@ import sh.amux.design.AmuxTheme
 import sh.amux.wire.ByteKey
 import sh.amux.words.ChatNotices
 import sh.amux.words.ChatWords
+import sh.amux.words.pictured
 import sh.amux.words.view
 
 /**
@@ -419,7 +420,7 @@ private fun DraftChips(
         content = {
             for (mark in marks) {
                 val attachment = field.attachmentAt(mark) ?: continue
-                val blob = (attachment as? DraftAttachment.Image)?.v1
+                val blob = attachment.view.pictured
                 val thumbnail = rememberDecodedImage(
                     bytes = blob?.let { images[it.hash] },
                     maxPx = thumbPx,

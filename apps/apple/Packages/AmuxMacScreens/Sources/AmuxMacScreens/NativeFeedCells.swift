@@ -175,7 +175,7 @@ extension NSView {
 /// Lightweight TextKit 1 `NSTextView` sized directly via `NSLayoutManager.usedRect`
 /// with zero SwiftUI hosting and link clicking via `NSWorkspace`.
 @MainActor
-final class MacSelectableTextView: PreviewlessTextView {
+final class MacSelectableTextView: PreviewlessTextView, NativeTableCell {
     private let tkStorage: NSTextStorage
     private let tkLayout: NSLayoutManager
     private let tkContainer: NSTextContainer
@@ -217,6 +217,10 @@ final class MacSelectableTextView: PreviewlessTextView {
     private var suppressingSelection = false
 
     var storage: NSTextStorage { tkStorage }
+
+    var shown: String { tkStorage.string }
+
+    func show(_ text: NSAttributedString) { setAttributedText(text) }
 
     /// Opens what a chip among the words names.
     var openChip: ((AttachmentChip) -> Void)?
@@ -886,28 +890,11 @@ private final class MacCodeBlockView: MacWellView {
 /// the room scrolls sideways.
 @MainActor
 private final class MacTableBlockView: NSView {
-    private struct Cell {
-        let view: MacSelectableTextView
-        let text: NSAttributedString
-        let least: CGFloat
-        let most: CGFloat
-
-        /// Sets the cell's words for a column `width` wide: held together
-        /// where they fit, broken where the text engine would where not.
-        @MainActor func fit(_ width: CGFloat) {
-            let fitted = least > width + 0.5 ? NativeText.unjoined(text) : text
-            if view.string != fitted.string { view.setAttributedText(fitted) }
-        }
-    }
-
     private let scrollView = MacCodeScrollView()
     private let page = MacFlippedView()
-    private var header: [Cell] = []
-    private var rows: [[Cell]] = []
     private let headerRule = MacColorView(color: Palette.nsRule)
-    private var rowRules: [MacColorView] = []
+    private var table: NativeTable?
     private var lastData: ([TableAlign], [[InlineRun]], [[[InlineRun]]])?
-    private var theme = MacFeedTypography.proseTheme(quiet: false)
 
     override var isFlipped: Bool { true }
 
@@ -929,133 +916,31 @@ private final class MacTableBlockView: NSView {
     func configure(alignments: [TableAlign], header: [[InlineRun]], rows: [[[InlineRun]]]) {
         if let last = lastData, last.0 == alignments && last.1 == header && last.2 == rows { return }
         lastData = (alignments, header, rows)
-        // Measured for the rows it held: one more than it measured has no
-        // height to be placed at.
-        cached = nil
-        for cell in self.header { cell.view.removeFromSuperview() }
-        for row in self.rows { for cell in row { cell.view.removeFromSuperview() } }
-        for rule in rowRules { rule.removeFromSuperview() }
-
-        let columns = max(header.count, rows.map(\.count).max() ?? 0)
-        func cell(_ runs: [InlineRun], column: Int, isHeader: Bool) -> Cell {
-            let style = NSMutableParagraphStyle()
-            style.lineSpacing = (theme.lineSpacing * 0.6).rounded()
-            switch column < alignments.count ? alignments[column] : .none {
-            case .center: style.alignment = .center
-            case .right: style.alignment = .right
-            case .left, .none: style.alignment = .left
-            }
-            let font = isHeader ? theme.tableHeaderFont : theme.tableFont
-            let text = NativeText.inline(
-                runs, font: font,
-                boldFont: isHeader ? font : nil, italicFont: nil, boldItalicFont: nil,
-                ink: isHeader ? Palette.nsText : Palette.nsProse,
-                theme: theme, paragraphStyle: style)
-            let view = MacSelectableTextView()
-            view.setAttributedText(text)
-            page.addSubview(view)
-            let extent = TableLayout.extent(text)
-            return Cell(view: view, text: text, least: extent.least, most: extent.most)
-        }
-        func row(_ cells: [[InlineRun]], isHeader: Bool) -> [Cell] {
-            (0..<columns).map { column in
-                cell(column < cells.count ? cells[column] : [], column: column, isHeader: isHeader)
-            }
-        }
-        self.header = row(header, isHeader: true)
-        self.rows = rows.map { row($0, isHeader: false) }
-        rowRules = (0..<max(0, rows.count - 1)).map { _ in
-            let rule = MacColorView(color: Palette.nsLine)
-            page.addSubview(rule)
-            return rule
-        }
+        table?.remove()
+        table = header.isEmpty && rows.isEmpty
+            ? nil
+            : NativeTable(
+                alignments: alignments, header: header, rows: rows,
+                look: NativeTable.Look(
+                    theme: MacFeedTypography.proseTheme(quiet: false),
+                    headerInk: Palette.nsText, ink: Palette.nsProse, line: 1,
+                    cell: { MacSelectableTextView() },
+                    rowRule: { MacColorView(color: Palette.nsLine) }),
+                on: page, headerRule: headerRule)
         needsLayout = true
     }
 
-    private struct Layout {
-        var widths: [CGFloat]
-        var tableWidth: CGFloat
-        var headerHeight: CGFloat
-        var rowHeights: [CGFloat]
-        var height: CGFloat
-    }
-
-    private var cached: (width: CGFloat, layout: Layout)?
-
-    private func layout(forWidth width: CGFloat) -> Layout {
-        if let cached, abs(cached.width - width) < 0.25 { return cached.layout }
-        let all = [header] + rows
-        let columns = header.count
-        var least = Array(repeating: CGFloat(0), count: columns)
-        var most = Array(repeating: CGFloat(0), count: columns)
-        for row in all {
-            for (column, cell) in row.enumerated() {
-                least[column] = max(least[column], cell.least)
-                most[column] = max(most[column], cell.most)
-            }
-        }
-        let gap = theme.tableColumnGap
-        let widths = TableLayout.columns(least: least, most: most, room: max(1, width), gap: gap)
-        let tableWidth = widths.reduce(0, +) + gap * CGFloat(max(0, columns - 1))
-        func height(_ row: [Cell]) -> CGFloat {
-            row.enumerated().map {
-                $0.element.fit(widths[$0.offset])
-                return $0.element.view.measureHeight(forWidth: max(1, widths[$0.offset]))
-            }.max() ?? 0
-        }
-        let headerHeight = height(header)
-        let rowHeights = rows.map(height)
-        let pad = theme.tableRowPadding
-        // Header, a pad, the rule, then each row padded above and below,
-        // with a hairline between rows and nothing under the last.
-        var total = headerHeight + pad + 1
-        for (index, rowHeight) in rowHeights.enumerated() {
-            total += pad + rowHeight + (index < rowHeights.count - 1 ? pad + 1 : 0)
-        }
-        let layout = Layout(
-            widths: widths, tableWidth: tableWidth, headerHeight: headerHeight, rowHeights: rowHeights,
-            height: ceil(total))
-        cached = (width, layout)
-        return layout
-    }
-
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
-        header.isEmpty ? 0 : layout(forWidth: width).height
+        table?.size(forWidth: width).height ?? 0
     }
 
     override func layout() {
         super.layout()
-        guard !header.isEmpty else { return }
-        let info = layout(forWidth: bounds.width)
-        let gap = theme.tableColumnGap
-        let pad = theme.tableRowPadding
+        guard let table else { return }
+        let size = table.size(forWidth: bounds.width)
         scrollView.frame = bounds
-        page.frame = CGRect(x: 0, y: 0, width: max(bounds.width, info.tableWidth), height: info.height)
-        func place(_ row: [Cell], y: CGFloat, height: CGFloat) {
-            var x: CGFloat = 0
-            for (column, cell) in row.enumerated() {
-                cell.view.frame = CGRect(x: x, y: y, width: info.widths[column], height: height)
-                x += info.widths[column] + gap
-            }
-        }
-        place(header, y: 0, height: info.headerHeight)
-        var y = info.headerHeight + pad
-        headerRule.frame = CGRect(x: 0, y: y, width: info.tableWidth, height: 1)
-        y += 1
-        for (index, row) in rows.enumerated() {
-            y += pad
-            place(row, y: y, height: info.rowHeights[index])
-            y += info.rowHeights[index] + pad
-            if index < rowRules.count {
-                rowRules[index].frame = CGRect(x: 0, y: y, width: info.tableWidth, height: 1)
-                y += 1
-            }
-        }
-    }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        if abs(newSize.width - frame.width) > 0.25 { cached = nil }
-        super.setFrameSize(newSize)
+        page.frame = CGRect(x: 0, y: 0, width: max(bounds.width, size.width), height: size.height)
+        table.place(forWidth: bounds.width)
     }
 }
 

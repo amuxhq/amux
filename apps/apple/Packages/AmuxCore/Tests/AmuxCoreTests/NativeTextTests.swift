@@ -105,6 +105,8 @@ final class NativeTextTests: XCTestCase {
         XCTAssertEqual(TableLayout.columns(least: [90, 20], most: [90, 900], room: 300, gap: 0), [90, 210])
         // Too narrow for even the longest words: each at its longest word.
         XCTAssertEqual(TableLayout.columns(least: [60, 60], most: [100, 100], room: 100, gap: 0), [50, 50])
+        // Whole points, whatever the room.
+        XCTAssertEqual(TableLayout.columns(least: [300, 300, 300], most: [300, 300, 300], room: 401, gap: 0), [133, 133, 133])
     }
 
     func testPartitionMergesConsecutiveTextAndSplitsCodeQuotesTablesAndRules() {
@@ -161,6 +163,27 @@ final class NativeTextTests: XCTestCase {
         let expected2 = NativeText.richText([p1, p2b, p3], theme: t)
         XCTAssertEqual(storage.string, expected2.text.string)
         XCTAssertEqual(lengths, expected2.blockLengths)
+    }
+
+    /// An item that opens with a list of its own (`- - word`) has its marker
+    /// above what it marks, and a paragraph before the list adds no blank
+    /// line, however the text came to be built.
+    func testAListThatOpensWithAListStandsTheSameBuiltOrUpdated() {
+        func list(_ words: String) -> ProseBlock {
+            let inner = ProseBlock.list(
+                ordered: true, start: 4, depth: 1, tight: true,
+                items: [ProseItem(task: nil, blocks: [.paragraph(text: [run(words)])])])
+            return .list(
+                ordered: true, start: 1, depth: 0, tight: true, items: [ProseItem(task: nil, blocks: [inner])])
+        }
+        let t = theme()
+        let before = ProseBlock.paragraph(text: [run("Before")])
+        let storage = NSTextStorage(attributedString: NativeText.richText([before, list("a")], theme: t).text)
+        XCTAssertEqual(storage.string, "Before\n\t1.\n\t4.\ta")
+        _ = NativeText.updateRichText(
+            storage: storage, oldBlocks: [before, list("a")], oldLengths: [7, 10],
+            newBlocks: [before, list("a b")], theme: t)
+        XCTAssertEqual(storage.string, NativeText.richText([before, list("a b")], theme: t).text.string)
     }
 
     func testHighlightedCodeAppliesPackedSpansIncludingNonAscii() {

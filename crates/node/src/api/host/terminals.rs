@@ -392,6 +392,8 @@ fn file_name(command: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use agent_dir::local_socket::{LocalListener, connect};
     use tokio::sync::mpsc;
     use wire::experimental::{TerminalExited, terminal_host_message};
@@ -424,13 +426,15 @@ mod tests {
             Some((Ok(message), sent))
         });
         let mut heard = Box::pin(carry(view, Box::pin(sent)));
-        client
-            .send(TerminalClientMessage {
-                of: Some(terminal_client_message::Of::Close(false)),
-            })
-            .unwrap();
-        // The message has failed to reach the terminal.
-        client.closed().await;
+        // Until a message fails to reach the terminal. The first may not:
+        // Windows still takes a write to a pipe whose other end is only
+        // just closing.
+        let acknowledged = TerminalClientMessage {
+            of: Some(terminal_client_message::Of::Close(false)),
+        };
+        while client.send(acknowledged.clone()).is_ok() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
 
         assert_eq!(heard.next().await.unwrap().unwrap(), exited);
         assert!(heard.next().await.is_none());

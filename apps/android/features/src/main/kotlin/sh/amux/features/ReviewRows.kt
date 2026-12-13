@@ -741,13 +741,13 @@ internal fun ReviewCommentCard(
                         Icon(
                             icon = AmuxIcon.Info,
                             contentDescription = null,
-                            tint = colors.accent,
+                            tint = colors.inkMuted,
                             modifier = Modifier.size(IconSize.Small),
                         )
                         Text(
                             text = ChatWords.REVIEW_CHANGED_NEAR,
                             style = AmuxTheme.typography.caption,
-                            color = colors.accent,
+                            color = colors.inkMuted,
                         )
                     }
                 }
@@ -828,7 +828,7 @@ internal fun ReviewBannerCard(
             Icon(
                 icon = bannerGlyph(banner),
                 contentDescription = null,
-                tint = if (warns) colors.accent else colors.inkMuted,
+                tint = if (warns) colors.ink else colors.inkMuted,
                 modifier = Modifier
                     .padding(top = Space.xxs)
                     .size(IconSize.Inline),

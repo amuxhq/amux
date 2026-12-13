@@ -31,6 +31,7 @@ mod git;
 pub mod host_set;
 pub mod ids;
 pub mod ingest;
+mod introductions;
 mod io;
 pub mod links;
 pub mod names;
@@ -198,6 +199,7 @@ impl Daemon {
             self.release_held(&mut released, true, out);
         }
         self.settle_deliveries(out);
+        self.settle_introductions(out);
         self.tell_presence();
         self.publish_host_set(out);
         self.follow_touched(out);
@@ -219,10 +221,16 @@ impl Daemon {
                 self.timers.link_ms = link_ms;
             }
             Input::ClientCall { call, request } => self.client_call(call, request, out),
-            Input::PeerCall { call, request, .. } => self.peer_call(call, request, out),
+            Input::PeerCall {
+                from,
+                call,
+                request,
+            } => self.peer_call(from, call, request, out),
             Input::PeerAnswer { call, answer } => self.peer_answered(call, answer, out),
             Input::CallCancelled { call } => {
                 self.cancelled(call);
+                self.pairing_call_closed(call, out);
+                self.publish_pairing(out);
                 self.message_cancelled(call, out);
             }
             Input::AnswerLagged { call } => self.lagged(call, out),
@@ -279,7 +287,10 @@ impl Daemon {
             } => {}
             Input::Timer {
                 id: TimerId::Deliveries,
-            } => self.deliveries_due(),
+            } => {
+                self.deliveries_due();
+                self.introductions_due();
+            }
             Input::Timer {
                 id: TimerId::Checkpoint,
             } => self.take_checkpoint(out),
@@ -314,7 +325,7 @@ impl Daemon {
             } => self.refresh_due(link, out),
             Input::WantChannel { link, peer } => self.want_channel(link, peer, out),
             Input::ChannelClosed { channel } => self.channel_closed(channel),
-            Input::PlanChanged => self.plan_changed(out),
+            Input::Plan { pays } => self.plan_said(pays, out),
 
             Input::Started => {
                 self.trust_started(out);
@@ -351,26 +362,28 @@ impl Daemon {
             Input::Timer {
                 id: TimerId::RelayRetry,
             } => self.relay_retry_due(out),
-            Input::PairingOpened { session, opened } => self.pairing_opened(session, opened, out),
+            Input::PairingOpened { session, opened } => {
+                self.pairing_opened(session, opened, out);
+                self.publish_pairing(out);
+            }
             Input::PairingMessage { session, message } => {
                 self.pairing_message(session, message, out);
-                self.publish_status(out);
+                self.publish_pairing(out);
             }
             Input::PairingClosed { session, status } => {
                 self.pairing_closed(session, status, out);
-                self.publish_status(out);
+                self.publish_pairing(out);
             }
             Input::Timer {
                 id: TimerId::Pairing(session),
             } => {
                 self.pairing_timer(session, out);
-                self.publish_status(out);
+                self.publish_pairing(out);
             }
-            Input::Timer {
-                id: TimerId::PairWindow,
-            } => self.window_timer(out),
             Input::Entropy(fresh) => self.entropy(fresh),
-            Input::PeerRevoked { host } => self.peer_revoked(host),
+            Input::PeerRevoked { host } => {
+                self.peer_revoked(host);
+            }
             Input::ChannelAnswered { channel } => self.channel_answered(channel, out),
             Input::OwnHost(entry) => self.own_host_said(*entry),
             Input::AccountRead(read) => self.account_read(&read, out),
@@ -378,6 +391,7 @@ impl Daemon {
                 id: TimerId::Accounts,
             } => self.accounts_due(out),
             Input::Candidates { found } => self.candidates_found(found, out),
+            Input::OwnProfiles { hosts } => self.own_profiles(hosts),
         }
     }
 
@@ -806,6 +820,8 @@ struct Touched {
     judging: Option<HostId>,
     /// Something may have made an outbox row deliverable or stale.
     deliveries_due: bool,
+    /// A paired host may have something to be told of another.
+    introductions_due: bool,
     /// Each outbox row deleted: its parent, envelope id, the parent
     /// incarnation it was for, and why.
     outbox_removed: Vec<(store::AgentKey, Vec<u8>, u32, deliveries::Removal)>,

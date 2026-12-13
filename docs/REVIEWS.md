@@ -14,8 +14,8 @@ service, entries, tables and files keep none of amux's promises
 ([experiments](WIRE.md#experiments)); its service is the first experimental
 service ([experimental services](WIRE.md#experimental-services)). With the
 experiment off at an agent's host there is no review page: every client
-opens it on a banner saying reviews are not offered there, and the overview
-still lists the changed files from `ReviewService.GetChanges`, which is
+opens it on a banner saying reviews are not offered there, and the terminal's
+overview still lists the changed files from `ReviewService.GetChanges`, which is
 `amux.v1` and always on ([changes](WIRE.md#changes)).
 
 A review never touches the person's repository. Its snapshots are commits of
@@ -529,7 +529,8 @@ Mac and the iPhone exactly as the rows are placed:
   changes under its reader**: a summary read again because the review changed
   is taken only while it describes the snapshot the page shows; one that
   moved on leaves the page where it is, marked stale, until the person
-  refreshes or opens it again.
+  refreshes or opens it again. The page then stays as it was until the files
+  it had loaded are loaded of the new snapshot, and changes in one go.
 - **`ui_view::review_page`** turns the summary, the fetched bodies, the
   extra lines and the person's own choices (the view, folded files, notices)
   into a header, banners and rows: file heads with their flags and outline,
@@ -553,7 +554,9 @@ Mac and the iPhone exactly as the rows are placed:
   incremental `ReviewPagePatch` deltas on batches, folds, and edits; clients
   can also call `prioritize_review_files` to preempt background fetching for
   files currently visible in the viewport.
-  - **Mac** (`ReviewScrollView.swift`, `ReviewFiles.swift`) uses virtualized
+  - **Mac** keeps the session open for as long as the review has its tab, and
+    opens it again each time it comes on screen, except under a comment
+    being written. It (`ReviewScrollView.swift`, `ReviewFiles.swift`) uses virtualized
     AppKit `NSScrollView`s with O(log F) per-file layout, viewport-sized 8-bit
     opaque `CALayer` canvases (`RGBA8Uint` with pre-blended washes, avoiding
     AppKit's tiled `NSViewBackingLayer` / `ARGB16F` software compositing on

@@ -31,6 +31,8 @@ pub(crate) enum Opaque {
     Verbatim,
     /// Hex of a blob's hash.
     Hash,
+    /// Hex of what must never leave this machine: written as zeros.
+    Secret,
 }
 
 thread_local! {
@@ -225,6 +227,7 @@ impl<'r, S: Serializer> Serializer for Redacting<'r, S> {
                 self.inner
                     .serialize_str(&hex(&self.at.redactor.hash(&bytes)))
             }
+            Some(Opaque::Secret) => self.inner.serialize_str(&"0".repeat(text.len())),
             None if typed(text) => self.inner.serialize_str(text),
             None => self.inner.serialize_str(&self.at.redactor.text(
                 self.at.holder,
@@ -284,6 +287,7 @@ impl<'r, S: Serializer> Serializer for Redacting<'r, S> {
             }
             Some(Opaque::Verbatim) | None => self.inner.serialize_bytes(v),
             Some(Opaque::Hash) => self.inner.serialize_bytes(&self.at.redactor.hash(v)),
+            Some(Opaque::Secret) => self.inner.serialize_bytes(&vec![0; v.len()]),
         }
     }
     fn serialize_none(self) -> Result<S::Ok, S::Error> {

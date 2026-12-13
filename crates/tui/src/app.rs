@@ -1438,7 +1438,9 @@ impl App {
             KeyCode::Char('h') => {
                 drop(state);
                 self.close_chat();
-                self.home.open_hosts();
+                for effect in self.home.open_devices() {
+                    self.fleet_effect(effect);
+                }
             }
             KeyCode::Char(crate::home::SETTINGS_KEY) => {
                 drop(state);
@@ -1829,6 +1831,31 @@ impl App {
                     .err()
                     .map(|error| AppEvent::Notice(format!("could not rename: {error}"), Tone::Warn))
             }),
+            FleetEffect::Ignore { host, ignored } => self.spawn(async move {
+                let changed = client.admin().set_ignored(host, ignored).await;
+                changed
+                    .err()
+                    .map(|error| AppEvent::Notice(error.to_string(), Tone::Warn))
+            }),
+            FleetEffect::Pair(act) => self.pair_act(act),
+            FleetEffect::AddOverSsh(act) => self.add_act(act),
+            FleetEffect::Unpair { host, will } => self.spawn(async move {
+                let unpaired = client.admin().unpair(host, will.is_some()).await;
+                Some(match unpaired {
+                    Ok(peer) => AppEvent::Notice(
+                        crate::pair::with_others(format!("unpaired {}", peer.name), will),
+                        Tone::Info,
+                    ),
+                    Err(error) => {
+                        AppEvent::Notice(format!("could not unpair: {error}"), Tone::Warn)
+                    }
+                })
+            }),
+            FleetEffect::DevicesSeen => self.spawn(async move {
+                // Nothing to say: the dot is still there if this failed.
+                let _ = client.admin().devices_seen().await;
+                None
+            }),
             FleetEffect::CancelClose(agent) => self.fleet.cancel_close(&agent),
             FleetEffect::Close(agent) => {
                 let fleet = self.fleet.clone();
@@ -2131,7 +2158,7 @@ impl App {
                 self.spawn(async move {
                     let opening = name.clone();
                     let opened =
-                        tokio::task::spawn_blocking(move || open_attachment(&opening, &bytes))
+                        tokio::task::spawn_blocking(move || open_attachment(&opening, "", &bytes))
                             .await
                             .unwrap_or_else(|error| Err(std::io::Error::other(error)));
                     opened.err().map(|error| {
@@ -2144,10 +2171,12 @@ impl App {
                 self.spawn(async move {
                     let result = match session.attachment(&blob.hash).await {
                         Ok(bytes) => {
-                            let name = blob.name.clone();
-                            tokio::task::spawn_blocking(move || open_attachment(&name, &bytes))
-                                .await
-                                .unwrap_or_else(|error| Err(std::io::Error::other(error)))
+                            let (name, mime) = (blob.name.clone(), blob.mime.clone());
+                            tokio::task::spawn_blocking(move || {
+                                open_attachment(&name, &mime, &bytes)
+                            })
+                            .await
+                            .unwrap_or_else(|error| Err(std::io::Error::other(error)))
                         }
                         Err(error) => Err(std::io::Error::other(error.to_string())),
                     };
@@ -2856,9 +2885,10 @@ fn open_url(url: &str) -> std::io::Result<()> {
 
 /// Saves an attachment and hands it to the system: straight to its app when
 /// it only shows its content, otherwise into view in its folder.
-fn open_attachment(name: &str, bytes: &[u8]) -> std::io::Result<()> {
-    let path = open::save(name, bytes)?;
-    match open::opening(name) {
+fn open_attachment(name: &str, mime: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let name = ui_view::saved_file_name(name, mime);
+    let path = open::save(&name, bytes)?;
+    match open::opening(&name) {
         open::Opening::Open => crate::platform::system_open(&path.to_string_lossy()),
         open::Opening::Reveal => crate::platform::reveal(&path),
     }

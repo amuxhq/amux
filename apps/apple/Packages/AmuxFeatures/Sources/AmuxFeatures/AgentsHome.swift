@@ -39,9 +39,8 @@ public enum HomeAction: Equatable, Sendable {
     case subscribe
     /// Raise the settings sheet from the account menu.
     case openSettings
-    /// Pair with a machine this phone has found. There is no pairing without
-    /// one: a code is typed for a particular machine, and a machine that has
-    /// not been found is reached by scanning the code it prints instead.
+    /// Pair with a device this phone has found, while nothing is paired yet.
+    /// After that the Devices tab is where one is offered.
     case pair(HostId)
     /// Take the person to this app's page in the system's settings, the only
     /// place a refused local network can be granted again.
@@ -94,9 +93,9 @@ public struct AgentsHome: View {
     @State private var covered: FleetStore?
     private var model: FleetStore { covered ?? store }
     private let accounts: AccountRegistry
-    /// The machines, for the one thing this screen says about them: a phone
-    /// with no agents yet is a phone that has not paired, and what it has
-    /// found on its network is the shortest way out of that.
+    /// The devices, for the one thing this screen says about them: with
+    /// nothing paired there are no agents to show, and what this phone has
+    /// found is the shortest way out of that.
     private let hosts: HostsStore
     /// Whether to offer notifications above the list: iOS has not asked,
     /// and nobody has put the offer away.
@@ -133,6 +132,8 @@ public struct AgentsHome: View {
     @State private var asking: Task<Void, Never>?
     @State private var renaming: FleetRow?
     @State private var newName = ""
+    /// Looked for a while with nothing paired, and found nothing.
+    @State private var foundNothing = false
     /// Whether the agents at work are listed. They are not news until they
     /// stop, so the list leaves them out unless the person asks; the answer
     /// is kept across launches.
@@ -905,9 +906,10 @@ public struct AgentsHome: View {
         }
     }
 
-    /// What the list asks of the person before its rows: pairing a machine
-    /// found nearby, then whatever stands between the phone and the fleet,
-    /// then notifications, which are worth having and never in the way.
+    /// What the list asks of the person before its rows: whatever stands
+    /// between the phone and the fleet, then notifications, which are worth
+    /// having and never in the way. A device to pair is not here: the dot on
+    /// the Devices tab says there is one.
     ///
     /// Notifications are offered here, once a machine is paired, rather than
     /// asked for at launch: iOS asks once, and the question makes sense only
@@ -919,16 +921,7 @@ public struct AgentsHome: View {
     /// Every card the list would stand above its rows, put away or not,
     /// each named by the key that puts it away.
     private var shownCallouts: [Callout<HomeAction>] {
-        var callouts = found.compactMap { host -> Callout<HomeAction>? in
-            guard let id = host.id else { return nil }
-            let offer = PairOffer(host, pro: hosts.account?.pro)
-            let key = CalloutKey.pairOffer("\(id)")
-            return Callout(
-                id: key, glyph: offer.waiting ? .laptop : .circlePlus,
-                title: offer.title, detail: offer.detail, button: offer.button,
-                act: offer.subscribe ? .subscribe : .pair(id), identifier: "home.callout.pair.\(host.name)",
-                dismiss: .dismiss(key), inert: offer.waiting)
-        }
+        var callouts: [Callout<HomeAction>] = []
         if let notice { callouts.append(notice) }
         if offerNotifications {
             callouts.append(Callout(
@@ -971,16 +964,10 @@ public struct AgentsHome: View {
     /// what pairing is not: reaching those machines when you are not on their
     /// network.
     ///
-    /// A machine this phone has found leads, as the card the Hosts tab draws
-    /// for it: there is nothing to type and nothing to sign into, and the
-    /// machine is right there. Without one, the screen says it is still
-    /// looking — it updates itself when a machine turns up — and what to do
-    /// on the computer, which is where both steps happen.
-    ///
-    /// There is no Pair button of its own. Pairing is always with a particular
-    /// machine: one this phone has found is offered by name, and one it has
-    /// not found prints a code to scan. A button that opened a keypad for no
-    /// machine at all led to a code that could not be sent anywhere.
+    /// What this phone has found leads, in the Devices tab's own rows: there
+    /// is nothing to type and nothing to sign into, and the device is right
+    /// there. Finding none after a few seconds, the screen says how to pair
+    /// without being found, or that this phone was not allowed to look.
     private var nothingPairedYet: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
@@ -993,26 +980,24 @@ public struct AgentsHome: View {
                         .identified("home.empty.explain")
                 }
                 .padding(.horizontal, design.metrics.gutter)
-                // A machine that can be paired is one this phone can reach:
-                // found on this network, or announced by the relay or a paired
-                // machine. The cards are the whole of what there is to pair
-                // with.
-                if !pairable.isEmpty {
-                    CalloutStrip(callouts: pairable, act: actions)
+                if hosts.ready.isEmpty {
+                    nothingFound.padding(.horizontal, design.metrics.gutter)
                 } else {
-                    VStack(alignment: .leading, spacing: Space.xl) {
-                        if !hosts.networkExplained {
-                            LocalNetworkPrimer(identifier: "home.localNetwork") {
-                                actions(.lookOnNetwork)
+                    VStack(alignment: .leading, spacing: Space.l) {
+                        RowGroup(items: hosts.ready) { host in
+                            DeviceRow(
+                                host: host, now: hosts.now, onHome: true,
+                                end: DeviceRow.offer(
+                                    host, onHome: true, pair: { actions(.pair($0)) }, subscribe: { actions(.subscribe) })
+                            ) {
+                                if host.line == .needsPro {
+                                    actions(.subscribe)
+                                } else if let id = host.id {
+                                    actions(.pair(id))
+                                }
                             }
-                        } else if hosts.localNetwork == .denied {
-                            LocalNetworkRefused(heading: false, identifier: "home.localNetwork") {
-                                actions(.openSystemSettings)
-                            }
-                        } else {
-                            looking
                         }
-                        steps
+                        looking(String(localized: "Looking for more"))
                     }
                     .padding(.horizontal, design.metrics.gutter)
                 }
@@ -1020,62 +1005,78 @@ public struct AgentsHome: View {
                     haveAnAccount.padding(.horizontal, design.metrics.gutter)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 30)
             .padding(.bottom, 120)
         }
         .scrollIndicators(.hidden)
     }
 
-    /// Every machine this phone knows of and has not paired, as the Hosts
-    /// tab offers them.
-    private var pairable: [Callout<HomeAction>] {
-        found.compactMap { host in
-            guard let id = host.id else { return nil }
-            let offer = PairOffer(host, pro: hosts.account?.pro)
-            return Callout(
-                id: "pair.\(host.name)", glyph: offer.waiting ? .laptop : .circlePlus,
-                title: offer.title, detail: offer.detail, button: offer.button,
-                act: offer.subscribe ? .subscribe : .pair(id),
-                identifier: offer.identifier("home", "\(id)"), inert: offer.waiting)
+    /// How long the phone looks before saying it has found nothing: a device
+    /// on the network answers well inside it.
+    private static let lookingPatience: Duration = .seconds(4)
+
+    @ViewBuilder
+    private var nothingFound: some View {
+        if !hosts.networkExplained {
+            LocalNetworkPrimer(identifier: "home.localNetwork") { actions(.lookOnNetwork) }
+        } else if hosts.localNetwork == .denied {
+            LocalNetworkRefused(heading: false, identifier: "home.localNetwork") {
+                actions(.openSystemSettings)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: Space.l) {
+                looking(String(localized: "Looking on this network"))
+                if foundNothing || photographed { otherWays }
+            }
+            .task {
+                try? await Task.sleep(for: Self.lookingPatience)
+                if !Task.isCancelled { foundNothing = true }
+            }
         }
     }
 
     /// That the screen is not finished: browsing runs while the app is
     /// open, and a machine that starts advertising appears here by itself.
-    private var looking: some View {
+    private func looking(_ words: String) -> some View {
         HStack(spacing: 10) {
             // The words alone are the element: an element's frame follows
             // what is drawn, and the breathing mark's scale would move its
             // edge with every breath.
             StateMark(state: .working)
                 .accessibilityHidden(true)
-            Text("Looking on this network…")
+            Text(words)
                 .designFont(.detail, design)
                 .foregroundStyle(design.inkMuted.color)
-                .identified("home.empty.looking", value: "Looking on this network…")
+                .identified("home.empty.looking", value: words)
         }
     }
 
-    /// What to do on the computer, in order. Both steps happen there, so
-    /// nothing here is a command to copy; the one thing worth carrying across
-    /// is the install page, sent by whatever reaches that computer: AirDrop
-    /// to the Mac on the desk is the quick way. Once amux there opens its
-    /// pairing, this phone, still on this screen, sees it and offers to pair.
-    private var steps: some View {
-        VStack(alignment: .leading, spacing: Space.l) {
-            step(1) {
-                VStack(alignment: .leading, spacing: Space.m) {
-                    Text("Get amux on the device your agents will run on.")
+    /// The way in that needs no finding: a network can keep devices apart,
+    /// and a code carries the address this phone could not hear.
+    private var otherWays: some View {
+        Surface {
+            VStack(alignment: .leading, spacing: Space.m) {
+                Text("Nothing found yet")
+                    .designFont(.bodyEmphasis, design)
+                    .foregroundStyle(design.ink.color)
+                Explain("On your computer, open amux and choose Show QR Code, then scan it with this phone’s camera. That works on networks that keep devices apart.")
+                HStack(spacing: Space.s) {
+                    Explain("No amux there yet?")
                     ShareLink(item: Self.install) {
-                        ActionLabel("Send Link", kind: .outline)
+                        Text("Send yourself the link")
+                            .designFont(.detail, design)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(design.accent.color)
+                            .thumbTarget(y: 13)
                     }
                     .buttonStyle(.amuxControl)
-                    .identified("home.empty.sendLink", label: "Send Link")
+                    .identified("home.empty.sendLink", label: "Send yourself the link")
+                    .reclaimingThumbTarget(y: 13)
                 }
             }
-            step(2) {
-                Text("Open amux there, and this phone offers to pair.")
-            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .contain)
         .identified("home.empty.howToPair")
@@ -1084,23 +1085,6 @@ public struct AgentsHome: View {
     /// amux.sh's install page: on a Mac the app first and the terminal's
     /// command second, on Linux or Windows that platform's command.
     private static let install = URL(string: "https://amux.sh/get")!
-
-    private func step(_ number: Int, @ViewBuilder _ content: () -> some View) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-            Text(verbatim: "\(number)")
-                .designFont(.caption, design)
-                .fontWeight(.semibold)
-                .foregroundStyle(design.ink.color)
-                .frame(width: 24, height: 24)
-                .background(Circle().fill(design.sunken.color))
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-            content()
-                .designFont(.body, design)
-                .foregroundStyle(design.ink.color)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
 
     /// An account, offered under pairing as what it adds rather than as a
     /// step: amux is free on the network this phone is on.
@@ -1166,11 +1150,6 @@ public struct AgentsHome: View {
         }
         .scrollIndicators(.hidden)
     }
-
-    /// The machines this phone knows of and has not paired with, offered
-    /// above the list as well as on the Hosts tab: this is where somebody is
-    /// looking when one turns up.
-    private var found: [HostView] { hosts.discovered }
 }
 
 extension FleetGate {
@@ -1606,9 +1585,6 @@ struct Callout<Action: Equatable>: Identifiable, Equatable {
     /// Whether what it asks for is under way: its mark breathes in place of
     /// its glyph and a second press does nothing.
     var working = false
-    /// Only says something: there is nothing to press yet, so it is drawn
-    /// without a button, a chevron or a press.
-    var inert = false
 }
 
 /// The callouts: one takes the full width; more than one narrow so the next
@@ -1869,24 +1845,7 @@ private struct CalloutCard<Action: Equatable>: View {
     private var identifier: String { callout.identifier ?? "home.callout.\(callout.id)" }
 
     var body: some View {
-        if callout.inert, let dismiss = callout.dismiss {
-            HStack(spacing: 0) {
-                face
-                    .padding(.leading, Space.m)
-                    .accessibilityElement(children: .combine)
-                    .identified(identifier, label: callout.title, value: callout.detail)
-                close(dismiss)
-            }
-            .frame(minHeight: 60)
-            .background(surface)
-        } else if callout.inert {
-            face
-                .padding(.horizontal, Space.m)
-                .frame(minHeight: 60)
-                .background(surface)
-                .accessibilityElement(children: .combine)
-                .identified(identifier, label: callout.title, value: callout.detail)
-        } else if let dismiss = callout.dismiss {
+        if let dismiss = callout.dismiss {
             // Two buttons side by side on one surface: a button inside
             // another's label would take every press as the outer one's.
             HStack(spacing: 0) {
@@ -1968,7 +1927,7 @@ private struct CalloutCard<Action: Equatable>: View {
                     .padding(.horizontal, Space.m)
                     .frame(height: 30)
                     .background(Capsule().fill(design.accent.color))
-            } else if !callout.inert {
+            } else {
                 Icon(.chevronRight, size: 16)
                     .foregroundStyle(design.inkFaint.color)
             }

@@ -16,11 +16,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -48,7 +46,6 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxChrome
 import sh.amux.design.spillTarget
 import androidx.compose.foundation.indication
@@ -63,7 +60,6 @@ import sh.amux.uistate.Attention
 import sh.amux.wire.ChangeTotals
 import sh.amux.uiview.FamilyHeader
 import sh.amux.wire.Filing
-import sh.amux.uiview.FleetCard
 import sh.amux.uiview.Offline
 import sh.amux.uiview.Reach
 import sh.amux.uiview.Row
@@ -101,7 +97,6 @@ internal fun ChatTopBar(
     detached: Boolean,
     unconfirmed: Boolean,
     changes: ChangeTotals?,
-    hasOverviewHighlights: Boolean,
     settingsAvailable: Boolean,
     terminalsOffered: Boolean,
     onBack: () -> Unit,
@@ -116,6 +111,7 @@ internal fun ChatTopBar(
     onUnsettle: () -> Unit,
     onCancelSettle: () -> Unit,
     onOpenDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = AmuxTheme.colors
     val backLabel = stringResource(R.string.action_back)
@@ -136,7 +132,7 @@ internal fun ChatTopBar(
         label = "chatBarFill",
     )
 
-    Column(modifier = Modifier.testTag(ChatScreenTags.TOP_BAR)) {
+    Column(modifier = modifier.testTag(ChatScreenTags.TOP_BAR)) {
         TopAppBar(
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = fill,
@@ -176,13 +172,25 @@ internal fun ChatTopBar(
                             .testTag(ChatScreenTags.TITLE),
                         verticalArrangement = Arrangement.spacedBy(1.dp),
                     ) {
-                        Text(
-                            text = subject.name,
-                            style = AmuxTheme.typography.identifier,
-                            color = colors.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = subject.name,
+                                style = AmuxTheme.typography.identifier,
+                                color = colors.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Icon(
+                                icon = AmuxIcon.ChevronRight,
+                                contentDescription = null,
+                                tint = colors.inkFaint,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
                         if (placeLine.isNotEmpty()) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -248,18 +256,6 @@ internal fun ChatTopBar(
                             }
                         }
                     }
-                } else if (hasOverviewHighlights) {
-                    IconButton(
-                        onClick = onOpenOverview,
-                        modifier = Modifier.testTag(ChatScreenTags.OVERVIEW_ACTION),
-                    ) {
-                        Icon(
-                            icon = AmuxIcon.ClipboardList,
-                            contentDescription = openOverviewDesc,
-                            tint = colors.inkMuted,
-                            modifier = Modifier.size(IconSize.Row),
-                        )
-                    }
                 }
 
                 Box {
@@ -283,7 +279,7 @@ internal fun ChatTopBar(
                             text = { Text(text = stringResource(R.string.chat_menu_overview), color = colors.ink) },
                             leadingIcon = {
                                 Icon(
-                                    icon = AmuxIcon.ClipboardList,
+                                    icon = AmuxIcon.Info,
                                     contentDescription = null,
                                     tint = colors.inkMuted,
                                 )

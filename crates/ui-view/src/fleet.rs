@@ -2,7 +2,7 @@
 //! its head, else by its loudest member, and ordered by since-when, every
 //! row with its second line; cards; and the family header a chat shows.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 pub use ui_state::ExitCause;
@@ -827,115 +827,6 @@ pub fn reach(fleet: &FleetState, local_host: &[u8], host: &[u8]) -> Reach {
     }
 }
 
-/// How a device list says this machine reaches a host, in the words every
-/// client uses for a route (Local, Direct, ssh, Relayed), and where it lists
-/// the host: nearest first, in the order declared here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, uniffi::Enum)]
-pub enum HostGroup {
-    /// This machine itself.
-    ThisDevice,
-    /// Nothing in between, on a network both are on. A host nobody paired
-    /// that discovery found on this network reads the same.
-    Local,
-    /// Nothing in between, across networks.
-    Direct,
-    /// Through `ssh`, as the host was paired.
-    Ssh,
-    /// Through amux's relay. A host nobody paired that only the relay or a
-    /// paired host announces is listed here too: pairing it goes through
-    /// them.
-    Relayed,
-    /// Online over a route this build cannot name.
-    Online,
-    /// Out of reach only because this device is still dialling it: a phone
-    /// drops every link while it is put away and dials them all again when
-    /// it comes back. Listed among the relayed hosts, by name, since the
-    /// relay reaches it wherever it is, so the list does not reorder the
-    /// moment it answers that way.
-    Connecting,
-    /// Seen only by the relay, which the account's free plan does not carry
-    /// to.
-    Away,
-    /// Out of reach, for whatever reason (`reach` says which).
-    Offline,
-}
-
-/// Where a device list places `host`, from how this machine reaches it.
-///
-/// `dialling` is the hosts this device is still dialling and has not yet
-/// heard fail: only the client knows that, since it depends on when the app
-/// last came to the foreground. A trusted host in it that is otherwise out
-/// of reach for no known reason, with no failed dial on record, reads
-/// [`HostGroup::Connecting`]. A client that keeps its links whatever it
-/// shows passes an empty set.
-pub fn host_group(
-    fleet: &FleetState,
-    local_host: &[u8],
-    dialling: &HashSet<Vec<u8>>,
-    host: &[u8],
-) -> HostGroup {
-    if host == local_host {
-        return HostGroup::ThisDevice;
-    }
-    let entry = fleet.host(host);
-    if let Some(candidate) = entry.and_then(HostEntry::candidate) {
-        return if candidate.nearby() {
-            HostGroup::Local
-        } else {
-            HostGroup::Relayed
-        };
-    }
-    match reach(fleet, local_host, host) {
-        Reach::Online(RouteKind::Local) => HostGroup::Local,
-        Reach::Online(RouteKind::Direct) => HostGroup::Direct,
-        Reach::Online(RouteKind::Ssh) => HostGroup::Ssh,
-        Reach::Online(RouteKind::Relay) => HostGroup::Relayed,
-        Reach::Online(RouteKind::Unspecified) => HostGroup::Online,
-        Reach::Away => HostGroup::Away,
-        Reach::Offline(Offline::Plain)
-            if dialling.contains(host)
-                && entry
-                    .and_then(HostEntry::offline)
-                    .is_none_or(|offline| offline.last_dial_error.is_none()) =>
-        {
-            HostGroup::Connecting
-        }
-        Reach::Offline(_) => HostGroup::Offline,
-    }
-}
-
-/// Every host this machine knows, in the order every device list draws
-/// them: this machine, then the hosts it trusts, then those nobody paired;
-/// within each, nearest route first (reachable, a host still being dialled
-/// among the relayed ones, then away, then offline), then by name without
-/// regard to case. `dialling` is as [`host_group`] reads it.
-pub fn devices<'a>(
-    fleet: &'a FleetState,
-    local_host: &[u8],
-    dialling: &HashSet<Vec<u8>>,
-) -> Vec<&'a HostEntry> {
-    let mut hosts: Vec<(bool, HostGroup, String, &HostEntry)> = fleet
-        .hosts()
-        .map(|entry| {
-            (
-                entry.trusted().is_none(),
-                match host_group(fleet, local_host, dialling, entry.host_id()) {
-                    HostGroup::Connecting => HostGroup::Relayed,
-                    group => group,
-                },
-                entry.name().to_lowercase(),
-                entry,
-            )
-        })
-        .collect();
-    hosts.sort_by(|a, b| {
-        (a.0, a.1, &a.2)
-            .cmp(&(b.0, b.1, &b.2))
-            .then_with(|| a.3.host_id().cmp(b.3.host_id()))
-    });
-    hosts.into_iter().map(|(_, _, _, entry)| entry).collect()
-}
-
 /// What settling an agent costs, for the confirm a client shows first:
 /// the work it cuts short, and whether a message resumes the agent after.
 /// Every client words it; [`SettleWarning::asks`] is when to ask at all.
@@ -1046,9 +937,58 @@ pub fn fleet_card(fleet: &FleetState, local_host: &[u8], agent_id: &[u8]) -> Opt
 pub struct FamilyHeader {
     #[uniffi(default = None)]
     pub parent: Option<FleetCard>,
-    pub children: Vec<FleetCard>,
+    /// The agents it started: those waiting on the person first, those that
+    /// are over last, and otherwise in the fleet's order.
+    pub children: Vec<FamilyChild>,
     pub attention: Attention,
     pub need_you: u32,
+}
+
+/// An agent another one started, as its parent's overview lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct FamilyChild {
+    pub card: FleetCard,
+    pub standing: ChildStanding,
+}
+
+/// How an agent stands to the one that started it: by its whole family, so
+/// a child whose own child waits on the person is waiting too. All but
+/// `Over` are worth a row of their own; those that are over are one line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+pub enum ChildStanding {
+    Waiting,
+    Running,
+    /// It failed, and stays until the person settles it.
+    Failed,
+    /// It was going when its host was last reached.
+    Away,
+    /// It finished, was stopped, or sits idle: there is nothing to wait for.
+    Over,
+}
+
+impl ChildStanding {
+    fn of(card: &FleetCard) -> Self {
+        let going = match card.family_attention {
+            Attention::NeedsYou => Self::Waiting,
+            Attention::Working | Attention::Starting => Self::Running,
+            Attention::Idle | Attention::Exited => Self::Over,
+        };
+        match &card.state {
+            RowState::Exited(ExitCause::Failed(_)) if going != Self::Waiting => Self::Failed,
+            RowState::Unsupported => Self::Over,
+            RowState::HostAway | RowState::HostOffline if going != Self::Over => Self::Away,
+            _ => going,
+        }
+    }
+
+    /// Waiting first and over last; the rest keep the fleet's order.
+    fn rank(self) -> u8 {
+        match self {
+            Self::Waiting => 0,
+            Self::Running | Self::Failed | Self::Away => 1,
+            Self::Over => 2,
+        }
+    }
 }
 
 /// None for an agent with no parent and no children.
@@ -1063,11 +1003,18 @@ pub fn family_header(
     let parent = fleet
         .parent(&at)
         .map(|parent| card(fleet, local_host, parent, names_devices));
-    let children: Vec<FleetCard> = fleet
+    let mut children: Vec<FamilyChild> = fleet
         .listed_children(&at)
         .filter_map(|child| fleet.agent(child))
-        .map(|child| card(fleet, local_host, child, names_devices))
+        .map(|child| {
+            let card = card(fleet, local_host, child, names_devices);
+            FamilyChild {
+                standing: ChildStanding::of(&card),
+                card,
+            }
+        })
         .collect();
+    children.sort_by_key(|child| child.standing.rank());
     if parent.is_none() && children.is_empty() {
         return None;
     }

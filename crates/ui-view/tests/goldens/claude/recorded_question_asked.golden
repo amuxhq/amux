@@ -17,7 +17,7 @@
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2752), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 toolu_019QH7C1i8pbeVtX3NLA6S2p [Answered: Color = Blue skipped=0] Ask(Questions { questions: [QuestionView { header: "Color", question: "Which color do you prefer?", header_runs: ["Color"], question_runs: ["Which color do you prefer?"], multi_select: false, options: [OptionView { label: "Red", description: "Choose red", preview: "", recommended: false, label_runs: ["Red"], description_runs: […
      4 msg_011CgZjnMFX3M14PTTTX454j:0 Prose { text: [Text("You answered: **Blue**.")], streaming: false, working_note: false }
-== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None, changes: None }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None }
 == sign-in None
 == settings
   model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]

@@ -1,11 +1,16 @@
 package sh.amux.testsupport
 
+import sh.amux.words.ChatCard
+import sh.amux.uiview.JobRow
+import sh.amux.design.AmuxGround
+import androidx.compose.foundation.layout.width
 import sh.amux.wire.ByteKey
 
 import sh.amux.design.Backdrop
 import sh.amux.design.ProvideAmuxBackdrop
 import android.graphics.Bitmap
 import sh.amux.appvalues.Draft
+import sh.amux.appvalues.PairOthers
 import sh.amux.words.draftOf
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -38,9 +43,8 @@ import sh.amux.features.AgentsHome
 import sh.amux.features.AgentsHomeState
 import sh.amux.features.AskReviewTags
 import sh.amux.features.ElapsedClock
-import sh.amux.features.AgentPageContent
-import sh.amux.features.ChatOverviewState
-import sh.amux.features.StopJobCard
+import sh.amux.features.OverviewCard
+import sh.amux.features.OverviewState
 import sh.amux.appvalues.PreviewProblemKind
 import sh.amux.features.BrowserNotice
 import sh.amux.features.BrowserScreen
@@ -98,6 +102,7 @@ import sh.amux.shell.ShellFrame
 import sh.amux.shell.Tab
 import sh.amux.uistate.ActivityKind
 import sh.amux.uiview.ActivityRange
+import sh.amux.uiview.PairEnd
 import sh.amux.uiview.AskBody
 import sh.amux.uiview.AskCard
 import sh.amux.uiview.CardState
@@ -107,16 +112,13 @@ import sh.amux.uiview.ChoiceOutcome
 import sh.amux.uistate.Composer
 import sh.amux.uistate.ExitCause
 import sh.amux.uiview.FamilyHeader
-import sh.amux.uiview.FileStatus
-import sh.amux.wire.Filing
 import sh.amux.uiview.GroupState
 import sh.amux.uistate.JobStop
 import sh.amux.wire.Kind
-import sh.amux.uiview.LineKind
 import sh.amux.uiview.OpenedAgent
 import sh.amux.uistate.PhaseView
+import sh.amux.uiview.DevicePlace
 import sh.amux.uiview.Reach
-import sh.amux.wire.RouteKind
 import sh.amux.uiview.ProsePart
 import sh.amux.uiview.Row
 import sh.amux.uiview.RowKind
@@ -217,7 +219,7 @@ object Stories {
             title = "Busy fleet offering notifications",
             description = "The busy list with the offer to turn on notifications above it.",
         ) {
-            AgentsHome(state = StoryFleet.busy(nearby = false).copy(offerNotifications = true), onAction = {})
+            AgentsHome(state = StoryFleet.busy().copy(offerNotifications = true), onAction = {})
         },
         Story(
             id = "fleet.subagents",
@@ -276,18 +278,10 @@ object Stories {
             AgentsHome(state = StoryFleet.firstRun(found = listOf(StoryFleet.laptop, StoryFleet.studioFound)), onAction = {})
         },
         Story(
-            id = "fleet.first-run-window-open",
-            area = "Fleet",
-            title = "First run (pairing window open)",
-            description = "Nearby device advertising an open pairing window ready for one-tap pairing.",
-        ) {
-            AgentsHome(state = StoryFleet.firstRun(found = listOf(StoryFleet.laptopOpen)), onAction = {})
-        },
-        Story(
             id = "fleet.first-run-looking",
             area = "Fleet",
             title = "First run (looking)",
-            description = "Nothing paired and nothing found yet: looking on this network with two setup steps.",
+            description = "Nothing paired and nothing found after a few seconds: still looking, and how to pair by scanning a code instead.",
         ) {
             AgentsHome(state = StoryFleet.firstRun(found = emptyList()), onAction = {})
         },
@@ -306,7 +300,7 @@ object Stories {
             id = "fleet.first-run-signed-out",
             area = "Fleet",
             title = "First run (signed out)",
-            description = "Nothing paired on a phone with no account, offering Sign In below pairing steps.",
+            description = "Nothing paired on a phone with no account, offering Sign In below pairing.",
         ) {
             AgentsHome(state = StoryFleet.firstRun(found = emptyList(), accounts = 0), onAction = {})
         },
@@ -635,37 +629,39 @@ object Stories {
         Story(
             id = "chat.overview",
             area = "Chat",
-            title = "Agent page",
-            description = "The agent's page: two background jobs, a tool server to sign in to, three usage windows and the changed files.",
+            title = "Overview",
+            description = "The overview's card: the branch and its changes, a task list under way, two background jobs and a tool server to sign in to.",
         ) {
-            AgentPageContent(state = overviewOf(overviewChat().state), onAction = {})
+            StoryOverview(overviewChat(strip = F.surroundings.let { it.copy(overview = it.overview.copy(tasks = F.pairingTasks)) }))
         },
         Story(
             id = "chat.overview-family",
             area = "Chat",
-            title = "Agent page with its family",
-            description = "The agent's page with its task list and the agents it started, each a row that opens its chat.",
+            title = "Overview with subagents",
+            description = "The overview with the agents this one started: one waiting on the person, one at work, one finished.",
         ) {
-            // The dock's counted background jobs carry no start of their
-            // own; iOS's story of this page lists none either.
-            val state = overviewOf(dockChat().state)
-            AgentPageContent(state = state.copy(overview = state.overview?.copy(jobs = emptyList())), onAction = {})
+            StoryOverview(
+                overviewChat(
+                    strip = ScriptedChat.strip(tasks = F.pairingTasks, totals = F.changes),
+                    family = F.family.copy(children = F.family.children + F.docsSweep),
+                ),
+            )
         },
         Story(
             id = "chat.overview-stop",
             area = "Chat",
-            title = "Stop background job dialog",
-            description = "Confirming stopping a background job from overview while keeping the agent running.",
+            title = "Stop a background job",
+            description = "Stopping a background job asks first, under its row, and says the agent keeps running.",
         ) {
-            val chat = overviewChat()
-            val job = F.surroundings.overview.jobs.first()
-            DialogStoryFrame(
-                background = {
-                    AgentPageContent(state = overviewOf(chat.state), onAction = {})
-                },
-            ) {
-                StopJobCard(job = job, onConfirm = {}, onDismiss = {})
-            }
+            StoryOverview(overviewChat(), confirming = F.surroundings.overview.jobs.first())
+        },
+        Story(
+            id = "chat.overview-quiet",
+            area = "Chat",
+            title = "Overview with nothing under way",
+            description = "The overview of a chat with no changes and nothing running: where its agent works.",
+        ) {
+            StoryOverview(overviewChat(strip = ScriptedChat.strip()))
         },
         Story(
             id = "chat.settings",
@@ -733,7 +729,7 @@ object Stories {
             id = "chat.dock",
             area = "Chat",
             title = "Dock above the composer",
-            description = "A working parent with jobs in the background and subagents: a queued prompt in the dock, and the agent page's grip tinted at the chat's edge.",
+            description = "A working parent with jobs in the background and subagents: a queued prompt in the dock, and the overview's tab at the chat's edge, in the accent for the one that needs the person.",
         ) {
             StoryChatScreen(dockChat())
         },
@@ -1024,9 +1020,25 @@ object Stories {
             id = "hosts.list",
             area = "Hosts",
             title = "Paired devices",
-            description = "Every paired device by how it is reached (direct, relayed, away, offline, unpaired this phone) with one found nearby.",
+            description = "Every paired device by how it is reached (direct, relayed, needs Pro, offline, unpaired this phone), with one ready to pair and one ignored.",
         ) {
             HostsTab(state = hostsTabState(F.machines), onAction = {})
+        },
+        Story(
+            id = "hosts.ignored",
+            area = "Hosts",
+            title = "Ignored devices",
+            description = "The ignored devices unfolded at the foot of the list, each with Restore.",
+        ) {
+            HostsTab(state = hostsTabState(listOf(F.deskHost) + F.ignoredDevices), onAction = {}, showsIgnored = true)
+        },
+        Story(
+            id = "hosts.unpaired",
+            area = "Hosts",
+            title = "Not connected yet",
+            description = "A device another one brought along, marked new, and one that has not heard about this phone yet.",
+        ) {
+            HostsTab(state = hostsTabState(F.unpairedDevices), onAction = {})
         },
         Story(
             id = "hosts.empty",
@@ -1058,9 +1070,9 @@ object Stories {
             id = "shell.agents",
             area = "Shell",
             title = "Agents tab in the app frame",
-            description = "The busy fleet as the app draws it: in the app's frame, with the tab bar that moves between Agents and Devices.",
+            description = "The busy fleet as the app draws it: in the app's frame, with the tab bar that moves between Agents and Devices, and the dots that say an agent needs you and a device is new.",
         ) {
-            ShellFrame(tab = Tab.Agents, showsTabBar = true, onSelectTab = {}) {
+            ShellFrame(tab = Tab.Agents, showsTabBar = true, onSelectTab = {}, needsYou = true, newDevices = true) {
                 AgentsHome(state = StoryFleet.busy(away = true), onAction = {})
             }
         },
@@ -1090,80 +1102,95 @@ object Stories {
             )
         },
 
+        Story(
+            id = "host.ready",
+            area = "Hosts",
+            title = "Device ready to pair",
+            description = "A device nobody paired, opened from its row: what it is, what pairing gives, Pair and Ignore.",
+        ) {
+            HostPage(state = HostPageState(host = F.nearbyLaptop, nowMs = NOW_MS), onAction = {})
+        },
+        Story(
+            id = "host.revoked",
+            area = "Hosts",
+            title = "Device that unpaired this phone",
+            description = "The page of a device that no longer trusts this phone: Pair Again, or remove it from the list.",
+        ) {
+            HostPage(state = HostPageState(host = F.oldLaptop, nowMs = NOW_MS), onAction = {})
+        },
+
         // --- Pairing -------------------------------------------------------
         pairingStory(
-            "pair.code-empty",
-            "Pairing code entry",
-            "Six-digit code entry for a device found on this network, saying where to get the code.",
-            PairingSheetState(machine = F.nearbyLaptop, nowMs = NOW_MS),
+            "pair.connecting",
+            "Asking a device to pair",
+            "Pair was pressed on a device found on this network, and the number is on its way.",
+            PairingSheetState(name = "laptop", platform = F.nearbyLaptop.platform),
         ),
         pairingStory(
-            "pair.code-offered",
-            "Pairing code entry (window open)",
-            "Six-digit code entry for a device whose pairing window is open.",
-            PairingSheetState(machine = F.openLaptop, nowMs = NOW_MS),
+            "pair.compare",
+            "Comparing the number",
+            "The number both devices show, waiting for the person to say it matches.",
+            PairingSheetState(phase = PairingPhaseUi.Comparing("482 913", pairOthers), name = "laptop", platform = F.nearbyLaptop.platform),
         ),
         pairingStory(
-            "pair.code-typing",
-            "Pairing code typing",
-            "Three of the six digits typed.",
-            PairingSheetState(digits = "418", machine = F.nearbyLaptop, nowMs = NOW_MS),
+            "pair.waiting",
+            "Waiting for the other device",
+            "This person said they match; the device has not been answered yet.",
+            PairingSheetState(phase = PairingPhaseUi.Waiting("482 913"), name = "laptop", platform = F.nearbyLaptop.platform),
         ),
         pairingStory(
-            "pair.code-checking",
-            "Pairing code checking",
-            "All six digits typed and the pairing code being checked.",
-            PairingSheetState(digits = "418207", phase = PairingPhaseUi.Checking(viaLink = false), machine = F.nearbyLaptop, nowMs = NOW_MS),
+            "pair.paired",
+            "Paired",
+            "The two devices trust each other, and the line names who pairs with it next.",
+            PairingSheetState(phase = PairingPhaseUi.Paired(pairOthers.names), name = "laptop", platform = F.nearbyLaptop.platform),
         ),
         pairingStory(
-            "pair.code-refused",
-            "Pairing code refused",
-            "Uniform refusal state after an invalid or expired code, ready for another entry.",
-            PairingSheetState(phase = PairingPhaseUi.Refused(message = null, viaLink = false), machine = F.nearbyLaptop, nowMs = NOW_MS),
-        ),
-        pairingStory(
-            "pair.code-subscribe",
-            "Pairing needs Pro subscription",
-            "A pairing code that reached a device only the relay can carry, on the free plan.",
-            PairingSheetState(digits = "418207", phase = PairingPhaseUi.NeedsSubscription, machine = F.relayLaptop, nowMs = NOW_MS),
+            "pair.nobody",
+            "Nobody answered",
+            "The number came and went with nobody at the device.",
+            PairingSheetState(phase = PairingPhaseUi.Ended(PairEnd.Unanswered), name = "laptop", platform = F.nearbyLaptop.platform),
         ),
         pairingStory(
             "pair.unreachable",
-            "Pairing can't reach the device",
-            "A scanned code whose addresses did not answer: the device named from the code, the likely causes, and pairing through the account.",
-            PairingSheetState(phase = PairingPhaseUi.Unreachable(device = "Ada's MacBook Pro"), machine = null, nowMs = NOW_MS),
+            "Device not answering",
+            "The device did not answer at all, and its code is the way round.",
+            PairingSheetState(phase = PairingPhaseUi.Ended(PairEnd.Unreachable), name = "laptop", platform = F.nearbyLaptop.platform),
         ),
         pairingStory(
-            "pair.through-account",
-            "Pairing through the account",
-            "After choosing to pair through the account, signed in: what to do on the device, and where it will show.",
-            PairingSheetState(
-                phase = PairingPhaseUi.Unreachable(device = "Ada's MacBook Pro", throughAccount = true, signedIn = true),
-                machine = null,
-                nowMs = NOW_MS,
-            ),
+            "pair.already-paired",
+            "Paired under another identity",
+            "The device still holds this phone from before it was reset.",
+            PairingSheetState(phase = PairingPhaseUi.Ended(PairEnd.AlreadyPaired("Already paired with laptop. Unpair it first.")), name = "laptop", platform = F.nearbyLaptop.platform),
+        ),
+        pairingStory(
+            "pair.needs-pro",
+            "Pairing needs Pro",
+            "A device only a relayed connection reaches, on the free plan.",
+            PairingSheetState(phase = PairingPhaseUi.Ended(PairEnd.NeedsPro), name = "laptop", platform = F.relayLaptop.platform),
+        ),
+        pairingStory(
+            "pair.scanned",
+            "Scanned a code",
+            "The code already proved the device, so there is no number to compare.",
+            PairingSheetState(phase = PairingPhaseUi.Comparing(null, pairOthers), name = "Ada’s MacBook Pro", scanned = true),
+        ),
+        pairingStory(
+            "pair.scanned-unreachable",
+            "Scanned device not answering",
+            "A scanned code whose addresses did not answer: the likely causes, and pairing through the account.",
+            PairingSheetState(phase = PairingPhaseUi.Ended(PairEnd.Unreachable), name = "Ada’s MacBook Pro", scanned = true),
+        ),
+        pairingStory(
+            "pair.scanned-used",
+            "Scanned a used code",
+            "The code was used, or closed, before this phone reached the device.",
+            PairingSheetState(phase = PairingPhaseUi.Ended(PairEnd.CodeUsed), name = "Ada’s MacBook Pro", scanned = true),
         ),
         pairingStory(
             "pair.needs-account",
             "Pairing needs sign-in",
-            "An invitation naming a device only the relay can reach on a phone with no account.",
-            PairingSheetState(phase = PairingPhaseUi.NeedsAccount(signingIn = false), machine = null, nowMs = NOW_MS),
-        ),
-        pairingStory(
-            "pair.confirm",
-            "Pairing confirmation",
-            "Authenticated device name, route, and full key fingerprint awaiting confirmation.",
-            PairingSheetState(
-                phase = PairingPhaseUi.Confirming(pending = F.pendingLaptop, platformName = "macOS"),
-                machine = F.nearbyLaptop,
-                nowMs = NOW_MS,
-            ),
-        ),
-        pairingStory(
-            "pair.trusted",
-            "Pairing completed",
-            "Confirmation state once the device has been paired and trusted.",
-            PairingSheetState(phase = PairingPhaseUi.Trusted(name = "laptop"), machine = F.nearbyLaptop, nowMs = NOW_MS),
+            "A code for a device only a relayed connection reaches, on a phone with no account.",
+            PairingSheetState(phase = PairingPhaseUi.NeedsAccount()),
         ),
 
         // --- Usage ---------------------------------------------------------
@@ -1779,6 +1806,9 @@ object Stories {
         }
     }
 
+    private val pairOthers: PairOthers
+        get() = PairOthers(names = listOf("winvm"), on = true)
+
     private fun pairingStory(id: String, title: String, description: String, state: PairingSheetState): Story =
         Story(id = id, area = "Pairing", title = title, description = description) {
             SheetStoryFrame(background = { HostsTab(state = hostsTabState(F.machines), onAction = {}) }) {
@@ -2030,7 +2060,7 @@ object Stories {
                 phase = PhaseView.Exited(ExitCause.Failed("ended while amux was stopped")),
                 mode = Composer.Resume,
             ),
-            strip = ScriptedChat.strip(model = "opus 4.6", totals = F.changes.totals),
+            strip = ScriptedChat.strip(model = "opus 4.6", totals = F.changes),
             subject = ChatSubject(
                 name = first.name,
                 host = first.host,
@@ -2043,17 +2073,44 @@ object Stories {
         )
     }
 
-    private fun overviewChat(): StoryChat =
-        chat(rows = F.conversation, frame = ScriptedChat.frame(phase = PhaseView.Working), strip = F.surroundings)
+    private fun overviewChat(strip: ScriptedChat.Surroundings = F.surroundings, family: FamilyHeader? = null): StoryChat =
+        chat(
+            rows = F.conversation,
+            frame = ScriptedChat.frame(phase = PhaseView.Working, git = F.git),
+            strip = strip,
+            family = family,
+        )
 
-    /** The overview state the chat screen builds for its sheet. */
-    private fun overviewOf(state: ChatScreenState): ChatOverviewState = ChatOverviewState(
-        subject = state.subject.toOverviewUi(),
-        overview = state.overview,
-        changeTotals = state.changes,
-        family = state.family,
-        nowMs = NOW_MS,
-    )
+    /** The overview's card as it stands over [chat], at the screen's foot. */
+    @Composable
+    private fun StoryOverview(chat: StoryChat, confirming: JobRow? = null) {
+        val state = chat.state
+        AmuxGround(modifier = Modifier.fillMaxSize()) {
+            OverviewCard(
+                state = OverviewState(
+                    card = ChatCard.of(
+                        git = state.frame?.git,
+                        folder = state.subject.directory,
+                        native = false,
+                        changes = state.changes,
+                        overview = state.overview,
+                        family = state.family,
+                        terminals = emptyList(),
+                    ),
+                    name = state.subject.name,
+                    place = state.subject.place,
+                    device = state.subject.host,
+                ),
+                onAction = {},
+                clock = { NOW_MS },
+                confirming = confirming,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = Space.m, bottom = Space.xl)
+                    .width(346.dp),
+            )
+        }
+    }
 
     /** An ask docked over a chat that has only just been asked something. */
     private fun askStory(
@@ -2137,12 +2194,13 @@ object Stories {
         )
     }
 
-    /** The hosts tab over [machines], paired ones listed and the rest offered. */
+    /** The Devices tab over [machines], each in the place it says it is in. */
     private fun hostsTabState(machines: List<sh.amux.appvalues.HostView>, pro: Boolean? = null): HostsTabState {
-        val (found, paired) = machines.partition { it.candidate }
+        val paired = machines.filter { it.place == DevicePlace.PAIRED }
         return HostsTabState(
             hosts = paired,
-            discovered = found,
+            ready = machines.filter { it.place == DevicePlace.READY },
+            ignored = machines.filter { it.place == DevicePlace.IGNORED },
             accountPro = pro,
             awayHostName = paired.firstOrNull { it.reach == Reach.Away }?.name,
             nowMs = NOW_MS,
@@ -2151,6 +2209,7 @@ object Stories {
 
     private fun newAgentState(): NewAgentScreenState = NewAgentScreenState(
         hosts = F.newAgentHosts,
+        nowMs = NOW_MS,
         selectedHostId = F.newAgentHosts.first().hostId,
         provider = "claude",
         availableProviders = F.newAgentHosts.first().providers,

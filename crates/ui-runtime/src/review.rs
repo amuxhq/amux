@@ -11,7 +11,8 @@
 //! The page never changes under its reader: a summary re-read because the
 //! review changed is taken only while it describes the snapshot the page
 //! shows. One that has moved on to a newer snapshot leaves the page where
-//! it is, marked stale, until the person refreshes or opens it again.
+//! it is, marked stale, until the person refreshes or opens it again; and
+//! then the newer one takes its place already loaded.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -369,6 +370,10 @@ impl Review {
     /// from now. Only a person's open or refresh does this: following the
     /// row and sending read the review without changing it ([`Review::read`]).
     ///
+    /// A page already showing an earlier snapshot stays on it until the
+    /// files it had loaded are loaded of the new one, so its reader never
+    /// sees them go and come back.
+    ///
     /// On failure the page keeps what it showed, which for a review this
     /// process loaded before is its last summary.
     pub async fn open(
@@ -376,11 +381,62 @@ impl Review {
         base_branch: Option<String>,
         refresh: bool,
     ) -> Result<Arc<ReviewSummary>, ReviewError> {
-        let _call = self.calls.lock().await;
+        let call = self.calls.lock().await;
         self.state().opened = true;
         let answer = self.reviews.open(base_branch, refresh).await;
         let summary = self.answered(answer.map_err(ReviewError::of_open))?;
-        Ok(self.show(summary, Taking::Always))
+        let Some(before) = self.summary() else {
+            return Ok(self.show(summary, Taking::Always));
+        };
+        let loading = self.loaded_before(&before, &summary);
+        if loading.is_empty() {
+            return Ok(self.show(summary, Taking::Always));
+        }
+        // An edit can be made meanwhile.
+        drop(call);
+        for (comparison, paths) in loading {
+            // Files that could not be read draw as loading, and the page
+            // asks for them itself.
+            let _ = self.files(&comparison, &paths).await;
+        }
+        let _call = self.calls.lock().await;
+        if self.summary().is_some_and(|now| Arc::ptr_eq(&now, &before)) {
+            return Ok(self.show(summary, Taking::Always));
+        }
+        // The page heard of an edit or a change since, which what was
+        // opened may lack: the review as it is now.
+        let answer = self.reviews.read().await;
+        let now = self.answered(answer.map_err(ReviewError::of_open))?;
+        Ok(self.show(now, Taking::Always))
+    }
+
+    /// The files to read of `next`, a later snapshot of the review the page
+    /// shows as `before`: in each view, those the page has loaded that the
+    /// view still lists.
+    fn loaded_before(
+        &self,
+        before: &ReviewSummary,
+        next: &ReviewSummary,
+    ) -> Vec<(Comparison, Vec<String>)> {
+        if before.id != next.id || before.snapshot == next.snapshot {
+            return Vec::new();
+        }
+        [
+            (ReviewView::All, &next.files),
+            (ReviewView::SinceLast, &next.since_last),
+        ]
+        .into_iter()
+        .filter_map(|(view, listed)| {
+            let loaded = self.fetched(&Comparison::shown(before, view)?);
+            let paths: Vec<String> = listed
+                .iter()
+                .filter(|file| loaded.contains_key(&file.path))
+                .map(|file| file.path.clone())
+                .collect();
+            Some((Comparison::shown(next, view)?, paths))
+        })
+        .filter(|(_, paths)| !paths.is_empty())
+        .collect()
     }
 
     /// Reads the review as its host holds it, changing nothing there, and

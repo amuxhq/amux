@@ -5,8 +5,7 @@ import Foundation
 ///
 /// It names the machine that offered it and carries the one-shot secret that
 /// proves possession of the offer. Holding it is not pairing: nothing is
-/// trusted until the person on this phone looks at the machine's fingerprint
-/// and says yes.
+/// trusted until the person on this phone says yes to the machine it names.
 public struct PairingInvitation: Hashable, Sendable, CustomStringConvertible {
     public let host: HostId
     /// Where the machine says it can be dialled directly, as `ip:port`. Empty

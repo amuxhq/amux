@@ -27,24 +27,16 @@ chat.attach | <bar> | closed
 chat.model | <bar> | 
 chat.dictate | <bar> | idle
 chat.send | <bar> |  (disabled)
-chat.overview |  |  | 0,116,402,724
-chat.place | tour |  | 24,140,348,106
-chat.overview.job.0 | <volatile>
+chat.overview |  | background | 44,668,346,162
+chat.overview.branch | On desk | work | 44,677,346,60
+chat.overview.job.0 | scripts/nightly |  | 44,778,346,44
 chat.overview.job.0.age.volatile | <volatile>
-chat.overview.changes.none |  |  | 24,366,118,20
+chat.overview.job.0.stop | Stop scripts/nightly? |  | 334,784,38,32
 chat.more | <bar> | 
 chat.header | <bar> | live
 chat.title | <bar> | tour
-chat.page.back | Back to the chat |  | 20,66,40,36
- | tour |  | 24,140,51,34
- | Device |  | 24,186,40,17
- | desk |  | 91,186,31,17
- | Directory |  | 24,212,55,17
- | /private/tmp/amux-phone-journey/net/desk/work |  | 91,211,281,34
- | BACKGROUND, 1 |  | 26,268,352,17
- | scripts/nightly, <t> |  | 24,295,354,22
- | CHANGES |  | 26,339,63,17
- | Nothing changed |  | 24,366,118,20
+ | work, On desk |  | 44,677,346,60
+ | Background, 1 |  | 62,745,310,32
  | Worked for <t> | folded | 16,-39,370,44
  | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,20,370,47
  | Draft the release notes for 0.11. |  | 134,79,252,41
@@ -59,4 +51,4 @@ chat.page.back | Back to the chat |  | 20,66,40,36
  | Start the nightly build in the background. |  | 60,559,326,41
  | Worked for <t> | folded | 16,612,370,44
  | The nightly build is running in the background; I'll say when it finishes. |  | 16,671,370,47
- | Back to the chat |  | 20,66,40,36
+BackButton | Agents |  | 16,62,44,44

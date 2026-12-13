@@ -16,7 +16,10 @@ struct Rail: View {
         VStack(spacing: 8) {
             // Usage is a glyph to keep in sight, at the foot.
             ForEach([Surface.agents, .hosts]) { each in
-                RailButton(surface: each, selected: surface == each, badge: badge(each)) { surface = each }
+                RailButton(
+                    surface: each, selected: surface == each, waiting: waiting(each),
+                    new: each == .hosts && content.newDevices
+                ) { surface = each }
             }
             Spacer()
             UsageButton(page: content.usage, selected: surface == .usage, hover: glance) { surface = .usage }
@@ -39,18 +42,24 @@ struct Rail: View {
         .frame(width: Metrics.rail)
     }
 
-    /// The rail counts the families that need the person, as their rows
-    /// say it: the head itself, or a subagent its head speaks for.
-    private func badge(_ surface: Surface) -> Int {
-        guard surface == .agents else { return 0 }
-        return content.fleet.live.flatMap(\.rows).filter { $0.state == .needsYou }.count
+    /// Whether something there waits for the person: an agent that needs
+    /// them, or a device asking to pair.
+    private func waiting(_ surface: Surface) -> Bool {
+        switch surface {
+        case .agents: content.fleet.needYou > 0
+        case .hosts: content.asks.contains { !$0.answered }
+        case .usage: false
+        }
     }
 }
 
 private struct RailButton: View {
     let surface: Surface
     let selected: Bool
-    let badge: Int
+    /// Something there waits for the person.
+    let waiting: Bool
+    /// Something there is new and not looked at.
+    let new: Bool
     let action: () -> Void
     @State private var hovering = false
 
@@ -64,22 +73,20 @@ private struct RailButton: View {
                         .fill(selected || hovering ? Palette.hover : .clear))
                 .contentShape(Rectangle())
                 .overlay(alignment: .topTrailing) {
-                    if badge > 0 {
-                        Text("\(badge)")
-                            .font(.ui(.badge, weight: .bold).monospacedDigit())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 3.5)
-                            .frame(minWidth: 14, minHeight: 14)
-                            .background(Capsule().fill(Palette.accent))
-                            .overlay(Capsule().stroke(Palette.frame, lineWidth: 1.5))
-                            .offset(x: -3, y: 3)
+                    // A dot and nothing to read: the list says how many.
+                    if waiting || new {
+                        Circle().fill(Palette.accent)
+                            .frame(width: 8, height: 8)
+                            .overlay(Circle().stroke(Palette.frame, lineWidth: 1.5))
+                            .offset(x: -5, y: 5)
                     }
                 }
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help("\(surface.title) (⌘\((Surface.allCases.firstIndex(of: surface) ?? 0) + 1))")
-        .accessibilityLabel(badge > 0 ? "\(surface.title), \(badge) waiting for you" : surface.title)
+        .accessibilityLabel(
+            waiting ? "\(surface.title), waiting for you" : new ? "\(surface.title), new" : surface.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

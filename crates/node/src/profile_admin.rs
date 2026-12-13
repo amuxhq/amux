@@ -5,12 +5,12 @@
 use tonic::{Request, Response, Status};
 use wire::profile_admin_service_server::{ProfileAdminService, ProfileAdminServiceServer};
 use wire::{
-    AbandonPairRequest, AbandonPairResponse, AnswerSignInOfferRequest, AnswerSignInOfferResponse,
-    BeginPairRequest, BeginPairResponse, CancelPairingRequest, CancelPairingResponse,
-    ConfirmPairRequest, ConfirmPairResponse, ErrorCode, GetDeviceIdentityRequest,
-    GetDeviceIdentityResponse, ListPeersRequest, ListPeersResponse, OfferSignInRequest,
-    OfferSignInResponse, SignOutRequest, SignOutResponse, StartPairingRequest,
-    StartPairingResponse, SubscribePairingRequest, SubscribePairingResponse,
+    AddOverSshRequest, AddOverSshResponse, AnswerSignInOfferRequest, AnswerSignInOfferResponse,
+    AskToPairRequest, AskToPairResponse, DevicesSeenRequest, DevicesSeenResponse, ErrorCode,
+    GetDeviceIdentityRequest, GetDeviceIdentityResponse, InviteRequest, InviteResponse,
+    ListPeersRequest, ListPeersResponse, ListSshMachinesRequest, ListSshMachinesResponse,
+    OfferSignInRequest, OfferSignInResponse, RedeemSignInRequest, RedeemSignInResponse,
+    SetIgnoredRequest, SetIgnoredResponse, SignOutRequest, SignOutResponse,
     SubscribeSignInOffersRequest, SubscribeSignInOffersResponse, TrustSshPeerRequest,
     TrustSshPeerResponse, UnpairRequest, UnpairResponse,
 };
@@ -48,34 +48,27 @@ fn host(bytes: &[u8]) -> Result<uuid::Uuid, Status> {
         .map_err(|_| failed(ErrorCode::InvalidArgument, "host_id names no host"))
 }
 
-/// A pairing's token, which `BeginPair` handed out: never empty.
-fn token(token: &[u8]) -> Result<&[u8], Status> {
-    if token.is_empty() {
-        return Err(failed(
-            ErrorCode::InvalidArgument,
-            "name the pairing by the token BeginPair answered",
-        ));
-    }
-    Ok(token)
-}
-
 #[tonic::async_trait]
 impl ProfileAdminService for ProfileAdmin {
-    type SubscribePairingStream = tonic::codegen::BoxStream<SubscribePairingResponse>;
+    type AddOverSshStream = tonic::codegen::BoxStream<AddOverSshResponse>;
+    type AskToPairStream = tonic::codegen::BoxStream<AskToPairResponse>;
+    type InviteStream = tonic::codegen::BoxStream<InviteResponse>;
     type SubscribeSignInOffersStream = tonic::codegen::BoxStream<SubscribeSignInOffersResponse>;
 
-    async fn subscribe_pairing(
+    async fn ask_to_pair(
         &self,
-        _request: Request<SubscribePairingRequest>,
-    ) -> Result<Response<Self::SubscribePairingStream>, Status> {
-        use futures_util::StreamExt as _;
-        Ok(Response::new(Box::pin(
-            self.edge()?.subscribe_pairing().map(|status| {
-                Ok(SubscribePairingResponse {
-                    status: Some(status),
-                })
-            }),
-        )))
+        request: Request<AskToPairRequest>,
+    ) -> Result<Response<Self::AskToPairStream>, Status> {
+        let news = self.edge()?.ask_to_pair(request.into_inner()).await?;
+        Ok(Response::new(Box::pin(news)))
+    }
+
+    async fn invite(
+        &self,
+        request: Request<InviteRequest>,
+    ) -> Result<Response<Self::InviteStream>, Status> {
+        let news = self.edge()?.invite(request.into_inner()).await?;
+        Ok(Response::new(Box::pin(news)))
     }
 
     async fn offer_sign_in(
@@ -139,51 +132,6 @@ impl ProfileAdminService for ProfileAdmin {
         }))
     }
 
-    async fn start_pairing(
-        &self,
-        request: Request<StartPairingRequest>,
-    ) -> Result<Response<StartPairingResponse>, Status> {
-        Ok(Response::new(StartPairingResponse {
-            window: Some(self.edge()?.start_pairing(request.into_inner()).await?),
-        }))
-    }
-
-    async fn cancel_pairing(
-        &self,
-        _request: Request<CancelPairingRequest>,
-    ) -> Result<Response<CancelPairingResponse>, Status> {
-        self.edge()?.cancel_pairing().await?;
-        Ok(Response::new(CancelPairingResponse {}))
-    }
-
-    async fn begin_pair(
-        &self,
-        request: Request<BeginPairRequest>,
-    ) -> Result<Response<BeginPairResponse>, Status> {
-        Ok(Response::new(BeginPairResponse {
-            pending: Some(self.edge()?.begin_pair(request.into_inner()).await?),
-        }))
-    }
-
-    async fn confirm_pair(
-        &self,
-        request: Request<ConfirmPairRequest>,
-    ) -> Result<Response<ConfirmPairResponse>, Status> {
-        let request = request.into_inner();
-        Ok(Response::new(ConfirmPairResponse {
-            peer: Some(self.edge()?.confirm_pair(token(&request.token)?).await?),
-        }))
-    }
-
-    async fn abandon_pair(
-        &self,
-        request: Request<AbandonPairRequest>,
-    ) -> Result<Response<AbandonPairResponse>, Status> {
-        let request = request.into_inner();
-        self.edge()?.abandon_pair(token(&request.token)?).await?;
-        Ok(Response::new(AbandonPairResponse {}))
-    }
-
     async fn get_device_identity(
         &self,
         _request: Request<GetDeviceIdentityRequest>,
@@ -197,8 +145,54 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         request: Request<TrustSshPeerRequest>,
     ) -> Result<Response<TrustSshPeerResponse>, Status> {
-        self.edge()?.trust_ssh_peer(request.into_inner()).await?;
+        let request = request.into_inner();
+        let peer = request
+            .peer
+            .ok_or_else(|| failed(ErrorCode::InvalidArgument, "name the peer"))?;
+        let over = daemon_core::pairing::OverSsh {
+            addrs: request.addrs,
+            ..Default::default()
+        };
+        self.edge()?.pair_over_ssh(peer, over).await?;
         Ok(Response::new(TrustSshPeerResponse {}))
+    }
+
+    async fn list_ssh_machines(
+        &self,
+        _request: Request<ListSshMachinesRequest>,
+    ) -> Result<Response<ListSshMachinesResponse>, Status> {
+        Ok(Response::new(self.edge()?.ssh_machines().await?))
+    }
+
+    async fn add_over_ssh(
+        &self,
+        request: Request<tonic::Streaming<AddOverSshRequest>>,
+    ) -> Result<Response<Self::AddOverSshStream>, Status> {
+        let news = crate::add_over_ssh::add(self.edge()?, request.into_inner()).await?;
+        Ok(Response::new(Box::pin(news)))
+    }
+
+    async fn redeem_sign_in(
+        &self,
+        request: Request<RedeemSignInRequest>,
+    ) -> Result<Response<RedeemSignInResponse>, Status> {
+        let with = request
+            .into_inner()
+            .with
+            .ok_or_else(|| failed(ErrorCode::InvalidArgument, "name the ticket"))?;
+        let edge = self.edge()?;
+        edge.takes_an_account()?;
+        let state = crate::edge::sign_in_offers::redeem_and_bind(
+            &self.registry,
+            self.profile,
+            &edge,
+            with.ticket,
+            with.cloud_url,
+        )
+        .await?;
+        Ok(Response::new(RedeemSignInResponse {
+            profile: Some(info(state)),
+        }))
     }
 
     async fn list_peers(
@@ -214,10 +208,33 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         request: Request<UnpairRequest>,
     ) -> Result<Response<UnpairResponse>, Status> {
-        let host_id = request.into_inner().host_id;
+        let request = request.into_inner();
+        let unpaired = self
+            .edge()?
+            .unpair(&request.host_id, request.others_too)
+            .await?;
         Ok(Response::new(UnpairResponse {
-            peer: Some(self.edge()?.unpair(&host_id).await?),
+            peer: Some(unpaired),
         }))
+    }
+
+    async fn set_ignored(
+        &self,
+        request: Request<SetIgnoredRequest>,
+    ) -> Result<Response<SetIgnoredResponse>, Status> {
+        let request = request.into_inner();
+        self.edge()?
+            .set_ignored(&request.host_id, request.ignored)
+            .await?;
+        Ok(Response::new(SetIgnoredResponse {}))
+    }
+
+    async fn devices_seen(
+        &self,
+        _request: Request<DevicesSeenRequest>,
+    ) -> Result<Response<DevicesSeenResponse>, Status> {
+        self.edge()?.devices_seen().await?;
+        Ok(Response::new(DevicesSeenResponse {}))
     }
 
     async fn dump(

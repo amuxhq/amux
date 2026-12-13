@@ -81,8 +81,8 @@ draft stays, and the empty field says why, short enough for one line:
 could not be reached comes back with "Not sent: its device is away". A settle
 whose device cannot be reached is **held** and says when it goes: "Settle held ·
 sends when desk is back". Unpairing a device asks first: "Unpair desk?" with
-"This phone stops reaching it and its agents leave this phone’s list. Only
-pairing again brings it back."
+when it was paired and last seen, that it "can no longer reach this phone, and
+its agents leave your list", and "To undo this, pair again."
 
 Use second person and present tense. An agent or device is *it*. Avoid hedging,
 filler and exclamation marks. Use digits for numbers, a middle dot between

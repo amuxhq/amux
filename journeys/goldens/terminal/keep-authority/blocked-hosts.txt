@@ -6,14 +6,14 @@
 
 
   ▾ Live 1 ─────────────────────────────────────────────────────────────────────────────────────────────────
-                               ╭─ Devices ────────────────────────────────────╮
-  › ○ guarded  Claude · /tmp/jo│                                              │                        [x]
-      Only this account reaches│ laptop   this device                         │
-                               │ desk     offline · this device is signed out │
-                               │                                              │
-                               │ Pair another device with amux pair           │
-                               │ esc close                                    │
-                               ╰──────────────────────────────────────────────╯
+
+  › ○ guarded  Claude · /tmp/j╭─ Devices ──────────────────────────────────────╮                       [x]
+      Only this account reache│                                                │
+                              │   laptop   this device                         │
+                              │ › desk     offline · this device is signed out │
+                              │                                                │
+                              │ x unpair   a add another   esc close           │
+                              ╰────────────────────────────────────────────────╯
 
 
 

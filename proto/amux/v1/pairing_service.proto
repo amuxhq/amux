@@ -2,8 +2,18 @@ syntax = "proto3";
 
 package amux.v1;
 
-// Pairing: how two hosts come to trust each other, through PairingService
-// with a one-shot secret, or over SSH.
+import "amux/v1/link.proto";
+
+// Pairing: how two hosts come to trust each other. One exchange, on a
+// connection neither side trusts yet: the asker says who it is and commits
+// to a random value, the asked side answers with who it is and a value of
+// its own, and the asker reveals. Both then work out the same six digits
+// from the three messages, and each sends its accept when its person says
+// the numbers match. With an invitation's proof in the first two messages
+// there is no number to compare.
+//
+// A refusal ends the stream with a status that carries a PairingError. The
+// asked side ends the stream well once it has stored the asker's key.
 
 service PairingService {
   rpc Pair(stream PairRequest) returns (stream PairResponse);
@@ -20,54 +30,156 @@ message PairResponse {
 // Either side's step of the exchange.
 message PairMessage {
   oneof body {
-    bytes spake2_message = 1;
-    bytes key_confirmation = 2;
-    bytes sealed_identity = 3;
-    PairingError error = 4;
-    PairingComplete pairing_complete = 5;
-    PairingAbandoned pairing_abandoned = 6;
+    PairAsk ask = 1;
+    PairAnswer answer = 2;
+    PairReveal reveal = 3;
+    PairAccept accept = 4;
   }
-  // Set on the joining side's first message: which kind of secret it
-  // presents, so a window that takes either a PIN or a QR secret runs the
-  // exchange with that one. A window with one secret ignores it.
-  PairingSecretKind secret_kind = 7;
 }
 
-enum PairingSecretKind {
-  PAIRING_SECRET_KIND_UNSPECIFIED = 0;
-  PAIRING_SECRET_KIND_PIN = 1;
-  PAIRING_SECRET_KIND_QR = 2;
+message PairAsk {
+  PairingIdentity identity = 1;
+  // SHA-256 of the nonce PairReveal carries.
+  bytes commitment = 2;
+  // HMAC-SHA-256 under an invitation's secret over the two fields above.
+  optional bytes invitation_proof = 3;
 }
 
-message PairingComplete {}
-message PairingAbandoned {}
-
-// Why a pairing was refused: sent in the stream, or carried in the details
-// of the status a refusal ends the stream with, so the other side tells
-// refusals apart without reading their words.
-message PairingError {
-  enum Reason {
-    REASON_UNSPECIFIED = 0;
-    REASON_INVALID_PIN = 1;
-    REASON_PROTOCOL_VIOLATION = 2;
-    REASON_TIMEOUT = 3;
-    REASON_USER_REJECTED = 4;
-    REASON_SELF_PAIRING = 5;
-    // The peer claimed a host this one already trusts under another key.
-    // The detail is the sentence a person is shown, naming that host.
-    REASON_ALREADY_PAIRED = 6;
-    // Too many wrong secrets closed the window.
-    REASON_LOCKED = 7;
-  }
-
-  Reason reason = 1;
-  string detail = 2;
+message PairAnswer {
+  PairingIdentity identity = 1;
+  // 32 random bytes.
+  bytes nonce = 2;
+  // HMAC-SHA-256 under the same secret over the whole ask and the two
+  // fields above; present when the ask carried a proof.
+  optional bytes invitation_proof = 3;
 }
+
+message PairReveal {
+  // 32 random bytes.
+  bytes nonce = 1;
+}
+
+// This side's person agreed.
+message PairAccept {}
 
 message PairingIdentity {
   bytes host_id = 1;
   bytes pubkey = 2;
   string name = 3;
-  // Authenticated along with the responder identity by SPAKE2 sealing.
-  int64 expires_at_ms = 4;
+  Platform platform = 4;
+}
+
+// The device at the other end of a pairing, as a client shows it.
+message PairPeer {
+  bytes host_id = 1;
+  string name = 2;
+  Platform platform = 3;
+}
+
+// This device's other paired devices, which can be paired with the new one
+// as well: a yes may say to. Each is told when it is next connected, and
+// they pair without asking anybody again.
+message PairOthers {
+  // By name, never a phone for a phone. Empty when there is none to offer.
+  repeated string names = 1;
+  // Whether the offer starts switched on.
+  bool on = 2;
+}
+
+// Why a pairing ended unpaired: in the details of the status that ends the
+// exchange's stream, or a client's AskToPair, Invite or AnswerAsk.
+message PairingError {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    REASON_PROTOCOL_VIOLATION = 1;
+    // The other device's person said not now, or ignores this device; which
+    // of the two is never said.
+    REASON_DECLINED = 2;
+    // Another device's ask waits there.
+    REASON_BUSY = 3;
+    // An ask there has only just ended: `wait_ms` says when it takes the
+    // next.
+    REASON_RESTING = 4;
+    // Both asked at once, and the other device's ask stands.
+    REASON_CROSSED = 5;
+    // Nobody answered in two minutes.
+    REASON_TIMEOUT = 6;
+    REASON_SELF_PAIRING = 7;
+    // The other device is already paired under another key. The detail is the
+    // sentence a person is shown, naming it.
+    REASON_ALREADY_PAIRED = 8;
+    // The code or link was used, is no longer shown, or is another
+    // device's.
+    REASON_BAD_INVITATION = 9;
+    // The device takes no asks from this address.
+    REASON_NOT_ADMITTED = 10;
+    // This side's client withdrew the ask, or the ask is over.
+    REASON_WITHDRAWN = 11;
+    // Nothing answered at any address, or the connection was lost.
+    REASON_UNREACHABLE = 12;
+    // Only the relay reaches it, and this account does not pay for that.
+    REASON_NEEDS_PRO = 13;
+    // The amux there is too old to be asked.
+    REASON_TOO_OLD = 14;
+  }
+
+  Reason reason = 1;
+  string detail = 2;
+  // With REASON_RESTING: milliseconds until the next ask is taken.
+  uint64 wait_ms = 3;
+}
+
+// What AddOverSsh does, in order.
+enum AddStage {
+  ADD_STAGE_UNSPECIFIED = 0;
+  ADD_STAGE_CONNECT = 1;
+  ADD_STAGE_INSTALL = 2;
+  // amux running there, and starting again when the machine does.
+  ADD_STAGE_START = 3;
+  ADD_STAGE_PAIR = 4;
+  ADD_STAGE_SIGN_IN = 5;
+}
+
+// The exchange `amux internal ssh-add` has over its standard streams, each
+// message behind its length as four big-endian bytes: SshReady from the far
+// end, SshAdopt from the near end, then an SshStep for each stage done, with
+// an SshNext from the near end before each stage after the first. A near end
+// whose person stopped ends the session instead, and no later stage is done.
+message SshReady {
+  PairingIdentity identity = 1;
+  // Where the far end can be reached without SSH.
+  repeated string addrs = 2;
+  string version = 3;
+  // amux was installed by this session.
+  bool installed = 4;
+  // The account it is signed in to.
+  string account = 5;
+  // Nobody has named it and nothing is paired with it, so it takes
+  // SshAdopt.name.
+  bool unnamed = 6;
+}
+
+message SshAdopt {
+  PairingIdentity identity = 1;
+  repeated string addrs = 2;
+  // What an unnamed machine is to be called; empty keeps the name it has.
+  string name = 3;
+  bool start_at_boot = 4;
+  SignInWith sign_in = 5;
+}
+
+// A one-time ticket from the account service at `cloud_url`.
+message SignInWith {
+  string ticket = 1;
+  string cloud_url = 2;
+}
+
+message SshNext {}
+
+message SshStep {
+  AddStage stage = 1;
+  // Why it was not done, which ends the exchange.
+  string error = 2;
+  // AddedMachine.run_there.
+  string run_there = 3;
 }

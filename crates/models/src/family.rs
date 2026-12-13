@@ -1719,6 +1719,7 @@ impl<'a> Transition<'a> {
                     CHILDS,
                     Input::ChangeTrust(daemon_core::trust::TrustChange::Remove {
                         host: uuid::Uuid::from_bytes(HOSTS[PARENTS].0),
+                        others_too: false,
                     }),
                 );
             }

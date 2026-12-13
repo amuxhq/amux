@@ -278,28 +278,30 @@ impl Daemon {
                 self.change_trust_call(call, change, out);
                 Ok(())
             }
-            ClientRequest::StartPairing { method, ttl_ms } => {
-                self.start_pairing(call, method, ttl_ms, out);
+            ClientRequest::SetIgnored { host, ignored } => {
+                self.set_ignored(call, host, ignored, out)
+            }
+            ClientRequest::DevicesSeen => self.devices_seen(call, out),
+            ClientRequest::AskToPair { host, addrs } => {
+                self.ask_to_pair(call, host, &addrs, out);
                 Ok(())
             }
-            ClientRequest::CancelPairing => {
-                self.cancel_pairing(call, out);
-                Ok(())
-            }
-            ClientRequest::ConfirmPair { token } => {
-                self.confirm_pair(call, token, out);
-                Ok(())
-            }
-            ClientRequest::AbandonPair { token } => {
-                self.abandon_pair(call, token, out);
-                Ok(())
-            }
-            ClientRequest::PairOverSsh {
-                local,
-                peer,
-                reachability,
+            ClientRequest::Invite {
+                secret,
+                reusable,
+                introduce,
             } => {
-                self.pair_over_ssh(call, local, peer, reachability, out);
+                self.invite(call, secret, reusable, introduce, out);
+                self.publish_pairing(out);
+                Ok(())
+            }
+            ClientRequest::AnswerAsk { token, press } => {
+                let answered = self.answer_ask(call, &token, press, out);
+                self.publish_pairing(out);
+                answered
+            }
+            ClientRequest::PairOverSsh { local, peer, over } => {
+                self.pair_over_ssh(call, &local, peer, over, out);
                 Ok(())
             }
             ClientRequest::SendMessage { envelope } => self.send_message(call, *envelope, out),
@@ -902,6 +904,7 @@ mod tests {
             standing: Some(wire::host_entry::Standing::Trusted(wire::Trusted {
                 reach: Some(wire::trusted::Reach::Here(wire::Here {})),
                 current: true,
+                ..Default::default()
             })),
             ..Default::default()
         };
@@ -940,7 +943,7 @@ mod tests {
             host: crate::HostId(*OTHER),
             name: "box".into(),
             addrs: Vec::new(),
-            pairing_open: false,
+            platform: wire::Platform::Unspecified,
         };
         assert_eq!(
             answers(step(

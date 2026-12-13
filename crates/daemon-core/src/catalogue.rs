@@ -334,10 +334,21 @@ impl Daemon {
         }
     }
 
-    /// The driver found that `host` no longer trusts this one.
-    pub(crate) fn peer_revoked(&mut self, host: HostId) {
-        self.routing.catalogue.note_revoked(host);
-        self.touched.host_set = true;
+    /// The driver found that `host` does not trust this one. It means that
+    /// it no longer does only where the two have linked since this host
+    /// stored its key: before that it may not have heard of the pairing yet,
+    /// and is tried again as any host that could not be reached. Says
+    /// whether it was taken as the end of the pairing.
+    pub(crate) fn peer_revoked(&mut self, host: HostId) -> bool {
+        let linked = self
+            .trust()
+            .entry(Uuid::from_bytes(host.0))
+            .is_some_and(|entry| entry.last_seen_ms.is_some());
+        if linked {
+            self.routing.catalogue.note_revoked(host);
+            self.touched.host_set = true;
+        }
+        linked
     }
 
     /// The far host took this host's certificate on `channel`.

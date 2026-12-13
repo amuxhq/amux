@@ -34,6 +34,8 @@ import sh.amux.uiview.SettingsView
 import sh.amux.appvalues.HeldFile
 import sh.amux.appvalues.StartOutcome
 import sh.amux.words.likelyFolders
+import sh.amux.words.local
+import sh.amux.words.online
 
 /**
  * Runtime seam consumed by [NewAgentStore] so the store can be tested without

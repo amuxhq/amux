@@ -58,8 +58,6 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
     var changed: [SettingChange] = []
     /// How often the overview asked for its changed files, and the files it
     /// was told.
-    var listings = 0
-    var files: Changes?
     /// The window's cap while the reader follows, as the session keeps it.
     var cap = Int.max
     /// Where the model last said its reader is, in order.
@@ -409,13 +407,6 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
         return fileAnswer
     }
 
-    func openOverview() async -> Result<Overview, RuntimeFailure> {
-        listings += 1
-        var overview = facts ?? Overview(tasks: nil, jobs: [], failedServers: [], limitReached: nil, changes: nil)
-        overview.changes = files
-        facts = overview
-        return .success(overview)
-    }
 }
 
 /// A call that started the agent `agent`, as the shared view draws it:
@@ -1054,6 +1045,14 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: opened), Data("png!".utf8))
     }
 
+    func testAPictureNamedInWordsOpensAsAPicture() throws {
+        let source = FakeChat(rows: [], frame: frame())
+        source.landed[Self.shot.hash] = Data("png!".utf8)
+        let model = ChatModel(source: source)
+        model.open(attachment: BlobRef(hash: Self.shot.hash, name: "The new page", mime: "image/png", size: 4))
+        XCTAssertEqual(model.opened?.lastPathComponent, "The new page.png")
+    }
+
     func testAnAttachmentAskedForBeforeItLandsOpensWhenItDoes() {
         let source = FakeChat(rows: [], frame: frame())
         let model = ChatModel(source: source)
@@ -1614,51 +1613,6 @@ final class ChatModelTests: XCTestCase {
         source.current = current
         let model = ChatModel(source: source)
         XCTAssertEqual(model.changes, ChangeTotals(files: 6, added: 120, removed: 30))
-        XCTAssertEqual(source.listings, 0, "the totals come with the frame; no files are listed while the overview is not shown")
-    }
-
-    func testTheOverviewListsTheChangedFilesWhileShownAndAgainWhenTheyMove() async {
-        var current = frame()
-        current.changes = ChangeTotals(files: 1, added: 2, removed: 0)
-        let source = FakeChat(rows: [row("a", 1)], frame: current)
-        source.files = Changes(
-            base: "main",
-            totals: ChangeTotals(files: 1, added: 2, removed: 0),
-            folders: [Folder(path: "", files: [ChangedFile(
-                path: "README.md",
-                oldPath: nil,
-                name: "README.md",
-                added: 2,
-                removed: 0,
-                status: .modified,
-                binary: false,
-                language: "markdown")])])
-        let model = ChatModel(source: source)
-        model.showOverview(true)
-        await model.listing?.value
-        XCTAssertEqual(source.listings, 1)
-        XCTAssertEqual(model.overview?.changes, source.files)
-
-        // A wake that moves nothing asks nothing again.
-        source.pending = ChatChanges(keys: [], reloaded: false, session: true)
-        source.deliver(to: model)
-        await model.listing?.value
-        XCTAssertEqual(source.listings, 1)
-
-        // The turn ended with more changed: the totals moved.
-        source.current.changes = ChangeTotals(files: 2, added: 5, removed: 0)
-        source.pending = ChatChanges(keys: [], reloaded: false, session: true)
-        source.deliver(to: model)
-        await model.listing?.value
-        XCTAssertEqual(source.listings, 2)
-
-        // Off screen, nothing is listed.
-        model.showOverview(false)
-        source.current.changes = ChangeTotals(files: 3, added: 6, removed: 0)
-        source.pending = ChatChanges(keys: [], reloaded: false, session: true)
-        source.deliver(to: model)
-        await model.listing?.value
-        XCTAssertEqual(source.listings, 2)
     }
 
     // MARK: - The agent's review

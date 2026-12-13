@@ -16,13 +16,23 @@ use crate::shared::{HostId, PeerAddress};
 /// The length of an ML-DSA-65 public key, the only key a host pins.
 pub const PUBKEY_LEN: usize = 1952;
 
-/// How a pairing reached the host: through the account's relay, through a
-/// host both are paired with, over SSH to a destination, or at addresses.
+/// How a pairing reached the host: through the account's relay, over SSH,
+/// or at addresses.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Reachability {
     Cloud,
-    Ssh(String),
-    Direct { addrs: Vec<SocketAddr> },
+    /// SSH authenticated the two, and each told the other where it answers.
+    /// The links that follow ask nobody anything, so a machine that took a
+    /// typed password is out of SSH's reach from then on, and the addresses
+    /// are the way to it.
+    Ssh {
+        /// Where SSH reached the host, on the side that ran it.
+        target: Option<String>,
+        addrs: Vec<SocketAddr>,
+    },
+    Direct {
+        addrs: Vec<SocketAddr>,
+    },
 }
 
 /// What the profile knows of one paired host.
@@ -52,6 +62,16 @@ pub struct TrustEntry {
     /// Kept here because a phone closes its links as it sleeps, which is
     /// when a push is due, and because forgetting the host then forgets this.
     pub push_key: Option<Vec<u8>>,
+    /// When it was paired; 0 when nobody kept it.
+    pub paired_at_ms: i64,
+    /// When a link of its own was last up; none until the first since it
+    /// was paired, which is how a host that has not learned of the pairing
+    /// yet is told from one that ended it.
+    pub last_seen_ms: Option<i64>,
+    /// The host that introduced it, when one did.
+    pub introduced_by: Option<HostId>,
+    /// A person has looked at the device list since it was introduced.
+    pub seen: bool,
 }
 
 /// The paired hosts by id.
@@ -131,16 +151,10 @@ impl TrustStore {
                 let pubkey = host.0.repeat(PUBKEY_LEN / host.0.len());
                 (
                     Uuid::from_bytes(host.0),
+                    // Connected before, so its refusal means it unpaired.
                     TrustEntry {
-                        pubkey,
-                        name: Uuid::from_bytes(host.0).to_string(),
-                        on_account: false,
-                        direct: Vec::new(),
-                        ssh: None,
-                        signed_in: None,
-                        platform: wire::Platform::Unspecified,
-                        listed: Vec::new(),
-                        push_key: None,
+                        last_seen_ms: Some(0),
+                        ..TrustEntry::paired(pubkey, Uuid::from_bytes(host.0).to_string(), None)
                     },
                 )
             })
@@ -226,17 +240,6 @@ impl TrustStore {
         self.entries.remove(&host_id)
     }
 
-    pub fn restore(&mut self, host_id: Uuid, entry: Option<TrustEntry>) {
-        match entry {
-            Some(entry) => {
-                self.entries.insert(host_id, entry);
-            }
-            None => {
-                self.entries.remove(&host_id);
-            }
-        }
-    }
-
     pub fn replace_direct_addrs(&mut self, host_id: Uuid, addrs: Vec<SocketAddr>) -> bool {
         let Some(entry) = self.entries.get_mut(&host_id) else {
             return false;
@@ -306,6 +309,52 @@ impl TrustStore {
         true
     }
 
+    /// `host_id` was paired at `now_ms`, again or for the first time: the
+    /// two have not connected since.
+    pub fn paired_at(&mut self, host_id: Uuid, now_ms: i64) {
+        if let Some(entry) = self.entries.get_mut(&host_id) {
+            entry.paired_at_ms = now_ms;
+            entry.last_seen_ms = None;
+        }
+    }
+
+    /// A link of `host_id`'s own is up, or was until now.
+    pub fn saw(&mut self, host_id: Uuid, now_ms: i64) -> bool {
+        let Some(entry) = self.entries.get_mut(&host_id) else {
+            return false;
+        };
+        entry.last_seen_ms.replace(now_ms) != Some(now_ms)
+    }
+
+    /// `host_id` was just paired: on the word of `by`, and so news to this
+    /// device's person until they look at the list, or by the person here.
+    pub fn introduced(&mut self, host_id: Uuid, by: Option<HostId>) {
+        if let Some(entry) = self.entries.get_mut(&host_id) {
+            entry.introduced_by = by;
+            entry.seen = by.is_none();
+        }
+    }
+
+    /// Whether `host_id` goes when the paired host `by` says to forget it:
+    /// one the person unpaired there at `unpaired_at_ms`, unless it was
+    /// paired here since, or, with no time, one paired on its word alone.
+    pub fn forgets(&self, host_id: Uuid, by: HostId, unpaired_at_ms: Option<i64>) -> bool {
+        self.entries
+            .get(&host_id)
+            .is_some_and(|entry| match unpaired_at_ms {
+                Some(at_ms) => entry.paired_at_ms <= at_ms,
+                None => entry.introduced_by == Some(by),
+            })
+    }
+
+    /// A person looked at the device list; false when it held no host they
+    /// had not seen.
+    pub fn look(&mut self, host_id: Uuid) -> bool {
+        self.entries
+            .get_mut(&host_id)
+            .is_some_and(|entry| !std::mem::replace(&mut entry.seen, true))
+    }
+
     fn other_host_for_pubkey(&self, host_id: Uuid, pubkey: &[u8]) -> Option<Uuid> {
         self.entries.iter().find_map(|(candidate_host_id, entry)| {
             (*candidate_host_id != host_id && entry.pubkey == pubkey).then_some(*candidate_host_id)
@@ -326,6 +375,10 @@ impl TrustEntry {
             platform: wire::Platform::Unspecified,
             listed: Vec::new(),
             push_key: None,
+            paired_at_ms: 0,
+            last_seen_ms: None,
+            introduced_by: None,
+            seen: true,
         };
         if let Some(reachability) = reachability {
             entry.reached(reachability);
@@ -336,15 +389,20 @@ impl TrustEntry {
     /// Keeps how a pairing reached the host, beside what was kept before:
     /// addresses join the direct ones, and an SSH target replaces the last.
     pub fn reached(&mut self, reachability: Reachability) {
-        match reachability {
-            Reachability::Cloud => self.on_account = true,
-            Reachability::Ssh(target) => self.ssh = Some(target),
-            Reachability::Direct { addrs } => {
-                for addr in addrs {
-                    if !self.direct.contains(&addr) {
-                        self.direct.push(addr);
-                    }
-                }
+        let addrs = match reachability {
+            Reachability::Cloud => {
+                self.on_account = true;
+                return;
+            }
+            Reachability::Ssh { target, addrs } => {
+                self.ssh = target.or(self.ssh.take());
+                addrs
+            }
+            Reachability::Direct { addrs } => addrs,
+        };
+        for addr in addrs {
+            if !self.direct.contains(&addr) {
+                self.direct.push(addr);
             }
         }
     }
@@ -354,15 +412,25 @@ impl TrustEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TrustChange {
     /// Trust `host` under `pubkey`, reached as `reachability`: a finished
-    /// pairing's commit.
+    /// pairing's commit, or the word of a paired host that introduced it.
     Pair {
         host: Uuid,
         pubkey: Vec<u8>,
         name: String,
+        platform: wire::Platform,
         reachability: Option<Reachability>,
+        introduced_by: Option<HostId>,
     },
-    /// Forget `host`.
-    Remove { host: Uuid },
+    /// Forget `host`, and with `others_too` have the other paired hosts
+    /// forget it as well.
+    Remove { host: Uuid, others_too: bool },
+    /// Forget `host` as the paired host `by` says to, when
+    /// [`TrustStore::forgets`] has it so.
+    Forget {
+        host: Uuid,
+        by: HostId,
+        unpaired_at_ms: Option<i64>,
+    },
     /// `host` answered at `addrs`: they replace the direct addresses kept.
     DirectAddrs { host: Uuid, addrs: Vec<SocketAddr> },
     /// `host` listed itself at `listed`, which replaces what it listed
@@ -383,26 +451,27 @@ pub enum TrustChange {
         signed_in: Option<bool>,
         platform: wire::Platform,
     },
-    /// Put `host`'s entry back as it was: a pairing's commit undone.
-    Restore {
-        host: Uuid,
-        entry: Option<TrustEntry>,
-    },
     /// The relay said `host` is on this profile's account, so a launch
     /// may reach it through the relay.
     OnTheAccount { host: Uuid },
+    /// A person has seen `host` on the device list since it was introduced.
+    Looked { host: Uuid },
+    /// A link of `host`'s own came up, or its last went down, at `at_ms`.
+    Linked { host: Uuid, at_ms: i64 },
 }
 
 impl TrustChange {
     pub fn host(&self) -> Uuid {
         match self {
             TrustChange::Pair { host, .. }
-            | TrustChange::Remove { host }
+            | TrustChange::Remove { host, .. }
+            | TrustChange::Forget { host, .. }
             | TrustChange::DirectAddrs { host, .. }
             | TrustChange::Listed { host, .. }
             | TrustChange::Remember { host, .. }
             | TrustChange::PushKey { host, .. }
-            | TrustChange::Restore { host, .. }
+            | TrustChange::Looked { host }
+            | TrustChange::Linked { host, .. }
             | TrustChange::OnTheAccount { host } => *host,
         }
     }

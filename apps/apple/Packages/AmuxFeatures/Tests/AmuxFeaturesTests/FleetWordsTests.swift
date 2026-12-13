@@ -65,12 +65,18 @@ final class FleetWordsTests: XCTestCase {
     }
 
     func testTheOverviewWordsChanges() {
-        var changes = Changes(base: "main", totals: ChangeTotals(files: 6, added: 120, removed: 30), folders: [])
-        XCTAssertEqual(ChatWords.changes(changes), "Since main · 6 files")
-        changes.base = nil
-        XCTAssertEqual(ChatWords.changes(changes), "Uncommitted · 6 files")
+        XCTAssertEqual(ChatWords.filesChanged(1), "1 file changed")
+        XCTAssertEqual(ChatWords.filesChanged(6), "6 files changed")
         XCTAssertEqual(ChatWords.counts(added: 25, removed: 8), "+25 \u{2212}8")
         XCTAssertEqual(ChatWords.counts(added: 0, removed: 12), "\u{2212}12")
         XCTAssertEqual(ChatWords.ran(since: nowMs - 14 * 60_000, now: now), "14m")
+    }
+
+    func testTheOverviewSaysWhereTheAgentWorks() {
+        XCTAssertEqual(
+            ChatWords.workplace(base: "main", place: "amux", device: "Studio.local"), "from main · amux on Studio")
+        XCTAssertEqual(ChatWords.workplace(base: nil, place: "amux", device: "Studio"), "amux on Studio")
+        XCTAssertEqual(ChatWords.workplace(base: nil, place: "", device: "Studio"), "On Studio")
+        XCTAssertEqual(ChatWords.workplace(base: "main", place: "", device: ""), "from main")
     }
 }

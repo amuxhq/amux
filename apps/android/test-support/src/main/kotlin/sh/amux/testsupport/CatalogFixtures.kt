@@ -17,9 +17,8 @@ import sh.amux.wire.BackgroundKind
 import sh.amux.uiview.CallPhase
 import sh.amux.uiview.CardState
 import sh.amux.wire.ChangeTotals
-import sh.amux.uiview.ChangedFile
 import sh.amux.uiview.Changeability
-import sh.amux.uiview.Changes
+import sh.amux.appvalues.BranchView
 import sh.amux.appvalues.ChatFrame
 import sh.amux.uiview.Choice
 import sh.amux.uiview.ChoiceOutcome
@@ -30,6 +29,8 @@ import sh.amux.appvalues.Directory
 import sh.amux.uiview.EffortChoice
 import sh.amux.uistate.ExitCause
 import sh.amux.uiview.ExploreVerb
+import sh.amux.uiview.ChildStanding
+import sh.amux.uiview.FamilyChild
 import sh.amux.uiview.FamilyHeader
 import sh.amux.uiview.FileChangeView
 import sh.amux.uiview.FileRow
@@ -39,12 +40,13 @@ import sh.amux.uiview.HunkStart
 import sh.amux.uiview.FilePatch
 import sh.amux.wire.Filing
 import sh.amux.uiview.FleetCard
-import sh.amux.uiview.Folder
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormFieldKind
 import sh.amux.uiview.FormValue
 import sh.amux.uiview.GroupState
-import sh.amux.uiview.HostGroup
+import sh.amux.fixtures.deviceFixture
+import sh.amux.uiview.DeviceLine
+import sh.amux.uiview.DevicePlace
 import sh.amux.appvalues.HostProvider
 import sh.amux.appvalues.HostView
 import sh.amux.uiview.JobRow
@@ -57,7 +59,6 @@ import sh.amux.uiview.Offline
 import sh.amux.uiview.OpenedAgent
 import sh.amux.uiview.OptionView
 import sh.amux.uiview.PatchLine
-import sh.amux.appvalues.PendingPair
 import sh.amux.uiview.PermissionChoice
 import sh.amux.uiview.PermissionGrant
 import sh.amux.uistate.PhaseView
@@ -124,7 +125,8 @@ internal object CatalogFixtures {
         name = "refactor-auth",
         host = "Studio",
         directory = "/Users/ada/src/amux",
-        branch = "ada/refactor-auth",
+        cardPlace = "amux · Studio",
+        place = "amux",
         reach = Reach.Online(RouteKind.DIRECT),
     )
     val closedSubject = subject.copy(filing = Filing.CLOSED)
@@ -135,32 +137,8 @@ internal object CatalogFixtures {
         reach = Reach.Away,
     )
 
-    val changes = Changes(
-        base = "main",
-        totals = ChangeTotals(files = 5u, added = 56u, removed = 20u),
-        folders = listOf(
-            Folder(
-                path = "",
-                files = listOf(
-                    ChangedFile(path = "README.md", name = "README.md", added = 2u, removed = 0u, status = FileStatus.MODIFIED, binary = false, language = "markdown"),
-                ),
-            ),
-            Folder(
-                path = "crates/amux-ui/src/",
-                files = listOf(
-                    ChangedFile(path = "crates/amux-ui/src/errors.rs", name = "errors.rs", added = 20u, removed = 0u, status = FileStatus.ADDED, binary = false, language = "rust"),
-                    ChangedFile(path = "crates/amux-ui/src/pairing.rs", name = "pairing.rs", added = 25u, removed = 8u, status = FileStatus.MODIFIED, binary = false, language = "rust"),
-                    ChangedFile(path = "crates/amux-ui/src/strip.rs", name = "strip.rs", added = 0u, removed = 12u, status = FileStatus.DELETED, binary = false, language = "rust"),
-                ),
-            ),
-            Folder(
-                path = "docs/",
-                files = listOf(
-                    ChangedFile(path = "docs/PAIRING.md", name = "PAIRING.md", added = 9u, removed = 0u, status = FileStatus.ADDED, binary = false, language = "markdown"),
-                ),
-            ),
-        ),
-    )
+    val changes = ChangeTotals(files = 5u, added = 56u, removed = 20u)
+    val git = BranchView(name = "ada/refactor-auth", base = "main")
 
     /**
      * A busy chat's surroundings: two jobs, five changed files and a tool
@@ -168,8 +146,7 @@ internal object CatalogFixtures {
      */
     val surroundings: ScriptedChat.Surroundings = ScriptedChat.strip(
         failedServers = listOf(ServerView(name = "github", error = "The token expired.", needsAuth = true)),
-        totals = changes.totals,
-        changes = changes,
+        totals = changes,
     ).let { strip ->
         strip.copy(
             overview = strip.overview.copy(
@@ -187,7 +164,6 @@ internal object CatalogFixtures {
                         stop = JobStop.Stopping,
                     ),
                 ),
-                changes = changes,
             ),
         )
     }
@@ -612,14 +588,17 @@ internal object CatalogFixtures {
     /** The agents a parent started: one waiting on the person, one working. */
     val family = FamilyHeader(
         children = listOf(
-            startedCard(3, "worker-2", Kind.CLAUDE, Attention.NEEDS_YOU, "Laptop"),
-            startedCard(4, "worker-3", Kind.CODEX, Attention.WORKING, "Studio"),
+            FamilyChild(startedCard(3, "worker-2", Kind.CLAUDE, Attention.NEEDS_YOU, "Laptop"), ChildStanding.WAITING),
+            FamilyChild(startedCard(4, "worker-3", Kind.CODEX, Attention.WORKING, "Studio"), ChildStanding.RUNNING),
         ),
         attention = Attention.NEEDS_YOU,
         needYou = 1u,
     )
 
-    val docsSweep = startedCard(5, "docs-sweep", Kind.CLAUDE, Attention.EXITED, "Studio", ExitCause.Finished)
+    val docsSweep = FamilyChild(
+        startedCard(5, "docs-sweep", Kind.CLAUDE, Attention.EXITED, "Studio", ExitCause.Finished),
+        ChildStanding.OVER,
+    )
 
     // --- Settings -----------------------------------------------------------
 
@@ -907,85 +886,82 @@ internal object CatalogFixtures {
 
     // --- Machines -----------------------------------------------------------
 
-    /** A machine as the hosts tab knows it; a candidate is one nobody paired. */
+    /** A device as the Devices tab knows it: paired three days ago unless [place] says otherwise. */
     fun machine(
         index: Int,
         name: String,
         platform: Platform?,
-        reach: Reach,
-        trusted: Boolean = true,
-        candidate: Boolean = false,
+        place: DevicePlace = DevicePlace.PAIRED,
+        reach: Reach = Reach.Online(RouteKind.DIRECT),
         addrs: List<String> = emptyList(),
-        relayOnly: Boolean = false,
-        pairingOpen: Boolean = false,
-        version: String? = "0.8.0",
-        providers: List<HostProvider> = listOf(
-            FixtureProviders.claude(true),
-            FixtureProviders.codex(false),
-        ),
-    ): HostView = HostView(
-        hostId = ByteKey(ByteArray(16) { index.toByte() }),
-        link = 0uL,
-        name = name,
-        local = false,
-        trusted = trusted,
-        candidate = candidate,
-        reach = reach,
-        group = standInGroup(reach, candidate, nearby = addrs.isNotEmpty()),
-        addrs = addrs,
-        relayOnly = relayOnly,
-        pairingOpen = pairingOpen,
-        current = false,
-        providers = providers,
-        platform = platform,
-        version = version,
-    )
+        line: DeviceLine? = null,
+        fresh: Boolean = false,
+        introducedBy: String? = null,
+        lastSeenMs: Long? = NOW_MS - DAY_MS,
+    ): HostView {
+        val paired = place == DevicePlace.PAIRED
+        val host = deviceFixture(
+            hostId = ByteKey(ByteArray(16) { index.toByte() }),
+            name = name,
+            place = place,
+            reach = reach,
+            addrs = addrs,
+            fresh = fresh,
+            pairedAtMs = if (paired) NOW_MS - 3 * DAY_MS else null,
+            lastSeenMs = if (paired) lastSeenMs else null,
+            introducedBy = introducedBy,
+            platform = platform,
+            version = if (paired) "0.8.0" else null,
+            current = false,
+            providers = if (paired) listOf(FixtureProviders.claude(true), FixtureProviders.codex(false)) else emptyList(),
+        )
+        return if (line == null) host else host.copy(line = line)
+    }
 
     val nearbyLaptop = machine(
-        5, "laptop", Platform.MACOS, Reach.Online(RouteKind.DIRECT),
-        trusted = false, candidate = true, addrs = listOf("192.168.1.24:4433"), version = null, providers = emptyList(),
+        5, "laptop", Platform.MACOS, DevicePlace.READY, addrs = listOf("192.168.1.24:4433"),
     )
-
-    /** The laptop with its pairing window open, which raises the keypad. */
-    val openLaptop = nearbyLaptop.copy(pairingOpen = true)
 
     /** A laptop only the relay reaches. */
-    val relayLaptop = machine(
-        5, "laptop", Platform.MACOS, Reach.Online(RouteKind.RELAY),
-        trusted = false, candidate = true, relayOnly = true, version = null, providers = emptyList(),
-    )
+    val relayLaptop = machine(5, "laptop", Platform.MACOS, DevicePlace.READY, Reach.Online(RouteKind.RELAY))
 
-    /** A machine on the account nobody paired, which only the relay reaches. */
+    /** A machine on the account nobody paired, which only the relay reaches, on the free plan. */
     val accountServer = machine(
-        7, "nova-test", Platform.LINUX, Reach.Online(RouteKind.UNSPECIFIED),
-        trusted = false, candidate = true, relayOnly = true, version = null, providers = emptyList(),
+        7, "nova-test", Platform.LINUX, DevicePlace.READY, Reach.Online(RouteKind.UNSPECIFIED), line = DeviceLine.NeedsPro,
     )
 
     val deskHost = machine(
-        1, "desk", Platform.MACOS, Reach.Online(RouteKind.DIRECT),
+        1, "desk", Platform.MACOS,
         addrs = listOf("192.168.1.20:4433", "[fe80::1c2b:9aff:fe31:7d10]:4433"),
     )
 
     /** A machine that unpaired this phone. */
-    val oldLaptop = machine(6, "old-laptop", Platform.MACOS, Reach.Offline(Offline.REVOKED))
+    val oldLaptop = machine(6, "old-laptop", Platform.MACOS, reach = Reach.Offline(Offline.REVOKED))
 
-    /** Every group a machine can be in, and one found nearby and not paired. */
-    val machines: List<HostView> = listOf(
-        deskHost,
-        machine(2, "build-box", Platform.LINUX, Reach.Online(RouteKind.RELAY)),
-        machine(3, "mini", Platform.MACOS, Reach.Away),
-        machine(4, "garage-pi", Platform.LINUX, Reach.Offline(Offline.PLAIN)),
-        oldLaptop,
-        nearbyLaptop,
+    /** Two devices put out of sight, one around and one not. */
+    val ignoredDevices: List<HostView> = listOf(
+        machine(8, "work", Platform.MACOS, DevicePlace.IGNORED, addrs = listOf("192.168.1.31:4433")),
+        machine(9, "lab-3", Platform.LINUX, DevicePlace.IGNORED),
     )
 
-    val pendingLaptop = PendingPair(
-        token = ByteKey.of(1, 2, 3),
-        hostId = nearbyLaptop.hostId,
-        name = "laptop",
-        fingerprint = fingerprint(5),
-        expiresAtMs = NOW_MS + (4 * 60 + 12) * 1_000L,
-        via = RouteKind.DIRECT,
+    /** One another device brought along, not looked at, and one that has not heard about this phone yet. */
+    val unpairedDevices: List<HostView> = listOf(
+        deskHost,
+        machine(
+            7, "nova-test", Platform.LINUX, reach = Reach.Online(RouteKind.RELAY), fresh = true, introducedBy = "desk",
+        ),
+        machine(3, "mini", Platform.MACOS, reach = Reach.Offline(Offline.PLAIN), line = DeviceLine.NotYet, lastSeenMs = null),
+    )
+
+    /** Every way a paired machine is reached, one ready to pair and one ignored. */
+    val machines: List<HostView> = listOf(
+        deskHost,
+        machine(2, "build-box", Platform.LINUX, reach = Reach.Online(RouteKind.RELAY)),
+        machine(3, "mini", Platform.MACOS, reach = Reach.Away),
+        machine(4, "garage-pi", Platform.LINUX, reach = Reach.Offline(Offline.PLAIN)),
+        oldLaptop,
+        nearbyLaptop,
+        ignoredDevices.first(),
     )
 
     /** A key's fingerprint as the runtime writes one: 64 hex characters. */
@@ -995,43 +971,17 @@ internal object CatalogFixtures {
     // --- New agent ----------------------------------------------------------
 
     val newAgentHosts: List<HostView> = listOf(
-        HostView(
+        deviceFixture(
             hostId = ByteKey(ByteArray(16) { 7 }),
-            link = 0uL,
             name = "desk",
-            local = false,
-            trusted = true,
-            candidate = false,
-            reach = Reach.Online(RouteKind.DIRECT),
-            group = HostGroup.DIRECT,
-            addrs = emptyList(),
-            relayOnly = false,
-            pairingOpen = false,
-            current = true,
             providers = listOf(
                 FixtureProviders.claude(true),
                 FixtureProviders.codex(true),
                 FixtureProviders.antigravity(true),
                 FixtureProviders.opencode(true),
             ),
-            platform = Platform.MACOS,
         ),
-        HostView(
-            hostId = ByteKey(ByteArray(16) { 8 }),
-            link = 0uL,
-            name = "laptop",
-            local = false,
-            trusted = true,
-            candidate = false,
-            reach = Reach.Away,
-            group = HostGroup.AWAY,
-            addrs = emptyList(),
-            relayOnly = false,
-            pairingOpen = false,
-            current = false,
-            providers = emptyList(),
-            platform = Platform.MACOS,
-        ),
+        deviceFixture(hostId = ByteKey(ByteArray(16) { 8 }), name = "laptop", reach = Reach.Away, current = false),
     )
 
     val recentDirectories = listOf(
@@ -1415,26 +1365,3 @@ private fun liveState(attention: Attention, exit: ExitCause? = null, filing: Fil
             else -> RowState.Exited(exit ?: ExitCause.Ended)
         }
     }
-
-/**
- * The group the runtime gives a host read this way, for fixtures that need
- * one: the runtime decides it, and its own tests pin how.
- */
-fun standInGroup(
-    reach: Reach,
-    candidate: Boolean = false,
-    nearby: Boolean = false,
-): HostGroup = when {
-    candidate -> if (nearby) HostGroup.LOCAL else HostGroup.RELAYED
-    else -> when (reach) {
-        is Reach.Online -> when (reach.v1) {
-            RouteKind.LOCAL -> HostGroup.LOCAL
-            RouteKind.DIRECT -> HostGroup.DIRECT
-            RouteKind.RELAY -> HostGroup.RELAYED
-            RouteKind.SSH -> HostGroup.SSH
-            RouteKind.UNSPECIFIED -> HostGroup.ONLINE
-        }
-        Reach.Away -> HostGroup.AWAY
-        is Reach.Offline -> HostGroup.OFFLINE
-    }
-}

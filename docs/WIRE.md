@@ -61,7 +61,7 @@ to show something, ask your node; to do something, address the owner.
 | An agent's tool server, and its agent process for a spawn | gRPC over the agent's `tools.sock`; the socket is the caller's identity | The local and host services, for that agent; no administration |
 | A paired host's daemon | An application stream on the link | The host services, for this host's own agents, carried for that host's people and agents; `PeerService` for itself |
 | Profile and installation management | gRPC over the installation's front-door socket | `InstallationService` |
-| A host pairing with this one | A link stream while a pairing window is open | `PairingService` |
+| A host pairing with this one | A link stream with no certificate presented | `PairingService` |
 
 The [`client`](../crates/client/src/lib.rs) crate is the one library every
 client calls its node through: the same generated stubs over the profile
@@ -271,6 +271,8 @@ never for its copies of others:
 | `FetchItems` | a page of items | One turn's items of one of this host's conversations |
 | `FetchBlob` | the bytes | A file in one of this host's agents' directories |
 | `DeliverReport` | nothing | A child's report to its parent here. The child is one of the calling host's agents; the report is for one incarnation of the parent, dropped when the parent is gone, has exited, or is in a run that incarnation is not of, and never wakes it |
+| `Introduce` | `STORED`, `ALREADY_PAIRED` or `REFUSED` | The caller's person had this host paired with the device named too, by its identity and key ([introductions](PROTOCOL.md#introductions)) |
+| `UnpairPeer` | nothing | The caller's person had this host forget the device named too. One it does not trust is done already |
 
 Each local read has its feed here: the inventory from `FollowAgents`, a
 conversation from `FollowSession`, older pages from `FetchEntries` and
@@ -1261,7 +1263,13 @@ Its `standing` is one of two arms. A pairing candidate is `Candidate`,
 carrying the addresses discovery found it at and `announced_by`, the
 neighbors that announce it, nearest route first, each a `Host` whose
 `capabilities.cloud_relay` says whether this machine admitted that link as
-the cloud relay (which carries a pairing only for a paid account). A paired host is `Trusted`, whose
+the cloud relay. `needs_pro` says that only the cloud relay reaches it and this
+machine's account does not pay for what the relay would carry; `ignored`, that
+its person asked not to be offered it. A paired host is `Trusted`, with when it
+was paired (`paired_at_ms`), when the two last had a link (`last_seen_ms`,
+absent until their first) and the paired host that introduced it, if one did.
+Either may be `fresh`: new on the device list and not looked at
+([discovery](PROTOCOL.md#chapter-0-discovery)). A paired host's
 `reach` is one of four: `here` for this machine itself; `online` once a
 channel to it has opened on a route still listed, naming that route
 (`route`: `LOCAL` for a direct path on a network both machines are on, which

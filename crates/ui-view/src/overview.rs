@@ -1,7 +1,8 @@
 //! The overview: what is still in flight around a chat. Its task list,
-//! the background jobs still running, the tool servers that failed, the
-//! usage limit that stopped it, and the changed files by folder. The
-//! composer's edge reads it folded; the overview reads it whole.
+//! the background jobs still running, the tool servers that failed and the
+//! usage limit that stopped it. The composer's edge reads it folded; the
+//! overview reads it whole. The terminal's overview lists the changed files
+//! by folder as well, which it asks the agent's host for.
 
 use serde::Serialize;
 pub use ui_state::JobStop;
@@ -23,9 +24,6 @@ pub struct Overview {
     /// not the chat's.
     #[uniffi(default = None)]
     pub limit_reached: Option<LimitReached>,
-    /// None until the changed files are fetched.
-    #[uniffi(default = None)]
-    pub changes: Option<Changes>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
@@ -82,14 +80,13 @@ pub struct LimitReached {
 }
 
 /// The files the agent has changed since its branch left its base, by folder.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Changes {
     /// The branch the agent's host compared against, as it reported it:
     /// none when it found no base branch, and these are the uncommitted
     /// work alone. It can differ from the base the agent's row names, as
     /// when an agent works on its base branch and the host counts from its
     /// upstream.
-    #[uniffi(default = None)]
     pub base: Option<String>,
     pub totals: ChangeTotals,
     /// Files at the root first, under the folder "", then each folder by
@@ -101,19 +98,18 @@ pub use wire::ChangeTotals;
 
 /// One folder's changed files, sorted by name. Shortening a long path is
 /// the client's.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Folder {
     /// With its trailing slash; empty for the root.
     pub path: String,
     pub files: Vec<ChangedFile>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChangedFile {
     /// From the repository's root.
     pub path: String,
     /// Where a renamed file was at the base, from the repository's root.
-    #[uniffi(default = None)]
     pub old_path: Option<String>,
     /// Inside its folder.
     pub name: String,
@@ -156,9 +152,8 @@ pub fn lists_changes(state: &SessionState) -> bool {
     !state.native()
 }
 
-/// The overview of a session, with the changed files its agent's host
-/// answered when they were fetched.
-pub fn overview(state: &SessionState, changed: Option<&GetChangesResponse>) -> Overview {
+/// The overview of a session, as its journal has it.
+pub fn overview(state: &SessionState) -> Overview {
     let agent = state.agent_state();
     let tasks = agent.tasks.known.then(|| {
         let total = agent.tasks.entries.len() as u32;
@@ -261,7 +256,6 @@ pub fn overview(state: &SessionState, changed: Option<&GetChangesResponse>) -> O
         jobs,
         failed_servers,
         limit_reached,
-        changes: changed.map(changes),
     }
 }
 

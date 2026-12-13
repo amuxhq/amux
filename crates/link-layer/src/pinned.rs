@@ -9,8 +9,8 @@
 fn the_strings_outside_protobuf_have_not_changed() {
     assert_eq!(crate::identity::QUIC_ALPN, b"amux/1");
     assert_eq!(
-        crate::dispatcher::NO_PAIRING_WINDOW,
-        b"no pairing window is open"
+        crate::dispatcher::ASKS_NOT_TAKEN_HERE,
+        b"this host takes no asks to pair from this address"
     );
     assert_eq!(crate::discovery::SERVICE_TYPE, "_amux._udp.local.");
 }

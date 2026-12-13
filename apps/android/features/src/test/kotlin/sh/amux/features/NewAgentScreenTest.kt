@@ -1,5 +1,6 @@
 package sh.amux.features
 
+import sh.amux.fixtures.deviceFixture
 import sh.amux.wire.ByteKey
 
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,7 +30,6 @@ import sh.amux.wire.AgentNameProblem
 import sh.amux.uiview.Changeability
 import sh.amux.appvalues.Directory
 import sh.amux.uiview.EffortChoice
-import sh.amux.testsupport.standInGroup
 import sh.amux.appvalues.HostView
 import sh.amux.uiview.ModeChoice
 import sh.amux.uiview.ModelChoice
@@ -57,21 +57,11 @@ class NewAgentScreenTest {
             FixtureProviders.claude(true),
             FixtureProviders.codex(true),
         ),
-    ): HostView = HostView(
+    ): HostView = deviceFixture(
         hostId = ByteKey(ByteArray(16) { index.toByte() }),
-        link = 0uL,
         name = name,
-        local = false,
-        trusted = true,
-        candidate = false,
         reach = reach,
-        group = standInGroup(reach),
-        addrs = emptyList(),
-        relayOnly = false,
-        pairingOpen = false,
-        current = true,
         providers = providers,
-        platform = Platform.MACOS,
     )
 
     private val sampleSettings = SettingsView(

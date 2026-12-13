@@ -48,16 +48,7 @@ struct FleetSidebar: View {
                 .padding(8)
                 .transition(.opacity)
             }
-            if !place.settled, let settled = fleet.settled {
-                VStack(spacing: 0) {
-                    Rectangle().fill(Palette.line).frame(height: 1)
-                    FootRow(title: "Settled", count: Int(settled.families), symbol: .chevronRight) {
-                        place.settled = true
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                }
-            }
+            foot
         }
         .animation(.easeOut(duration: 0.25), value: content.offer)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
@@ -70,6 +61,19 @@ struct FleetSidebar: View {
         // showing this sidebar first when it was away.
         .onChange(of: place.finding, initial: true) { _, finding in
             if finding { showSearch() }
+        }
+    }
+
+    /// The way to the settled agents and, from them, back: one place to
+    /// press for both.
+    @ViewBuilder private var foot: some View {
+        if place.settled {
+            FootRow(title: "Agents", count: fleet.live.reduce(0) { $0 + Int($1.families) }, back: true) {
+                place.settled = false
+            }
+            .help("Back (Esc)")
+        } else if let settled = fleet.settled {
+            FootRow(title: "Settled", count: Int(settled.families), back: false) { place.settled = true }
         }
     }
 
@@ -86,24 +90,12 @@ struct FleetSidebar: View {
     private var working: [FleetRow] { order.working }
 
     /// The window bar over the list: what it lists, and search; the search
-    /// field in its place while it is used; or the way back from the
-    /// settled agents.
+    /// field in its place while it is used; or what the settled agents are.
     @ViewBuilder private var bar: some View {
         if place.settled {
-            WindowBar(leading: 6, rule: false) {
-                Button {
-                    place.settled = false
-                } label: {
-                    HStack(spacing: 6) {
-                        Icon(.chevronLeft, size: 14).foregroundStyle(Palette.textSecondary)
-                        Text("Settled").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
-                    }
-                    .padding(.horizontal, 6)
-                    .frame(height: 26)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(HoverButtonStyle())
-                .help("Back (Esc)")
+            // Where the search starts, in its weight.
+            WindowBar(leading: 14, rule: false) {
+                Text("Settled").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
                 Spacer()
             }
         } else if searchShown || !search.isEmpty {
@@ -718,31 +710,40 @@ struct FleetRowView: View {
     }
 }
 
-/// "Settled 4 ›" at the sidebar's foot, under a hairline.
-/// The row at the sidebar's foot that shows the settled agents: its name,
-/// how many, and the way to them.
+/// The row at the sidebar's foot, under a hairline, that swaps the list for
+/// the other one: "Settled 4 ›", and from there "‹ Agents 5".
 private struct FootRow: View {
     let title: String
     let count: Int
-    let symbol: AmuxIcon
+    /// The list is the one gone back to, so its arrow comes first.
+    let back: Bool
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 6) {
-                Text(title)
-                Spacer()
-                Text("\(count)").foregroundStyle(Palette.textTertiary).monospacedDigit()
-                Icon(symbol, size: 12)
-                    .foregroundStyle(Palette.textTertiary)
+        VStack(spacing: 0) {
+            Rectangle().fill(Palette.line).frame(height: 1)
+            Button(action: open) {
+                HStack(spacing: 6) {
+                    if back { arrow(.chevronLeft) }
+                    Text(title)
+                    Spacer()
+                    Text("\(count)").foregroundStyle(Palette.textTertiary).monospacedDigit()
+                    if !back { arrow(.chevronRight) }
+                }
+                .font(.ui(.meta, weight: .medium))
+                .foregroundStyle(Palette.textSecondary)
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .contentShape(Rectangle())
             }
-            .font(.ui(.meta, weight: .medium))
-            .foregroundStyle(Palette.textSecondary)
-            .padding(.horizontal, 10)
-            .frame(height: 30)
-            .contentShape(Rectangle())
+            .buttonStyle(HoverButtonStyle())
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
         }
-        .buttonStyle(HoverButtonStyle())
+    }
+
+    private func arrow(_ symbol: AmuxIcon) -> some View {
+        Icon(symbol, size: 12).foregroundStyle(Palette.textTertiary)
     }
 }
 

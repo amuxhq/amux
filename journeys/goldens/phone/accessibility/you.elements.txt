@@ -24,7 +24,6 @@ you.close | Close |  | 342,82,40,36
  | decision-claude, Idle, The deploy check passed., work, <age> |  | 0,323,402,200
  | Agents |  | 16,124,176,66
  | Switch account |  | 21,66,33,36
- | Usage |  | 340,66,46,36
  | All |  | 16,225,123,36
  | Needs you |  | 139,225,123,36
  | Working |  | 262,225,124,36

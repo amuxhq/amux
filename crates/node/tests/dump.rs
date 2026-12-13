@@ -1046,107 +1046,62 @@ async fn a_clean_shutdown_ends_a_dump_still_waiting_for_an_agents_part() {
     .unwrap();
 }
 
-/// A bundle's core part holds the pairing randomness as of its checkpoint,
-/// and the PIN of the window open then. A window opened after the dump
-/// draws after fresh randomness, so the bundle cannot compute its PIN: a
-/// core restored from the bundle's checkpoint and fed the randomness its
-/// inputs recorded opens a window with another PIN than the live one.
+/// A code with a secret of its own goes on working after a report is
+/// written, so no file of the report holds the secret, whether the code was
+/// shown before the core's checkpoint or after it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_dump_cannot_compute_the_pin_of_a_window_opened_after_it() {
-    use daemon_core::pairing::{WindowMethod, WindowSecret};
-    use daemon_core::payload::{ClientRequest, Response};
-    use daemon_core::{CallId, Daemon, Input, Output, Recorded, StepBudget};
-    use tonic::Request;
+async fn a_dump_does_not_hold_the_secret_of_a_code_on_show() {
+    use futures_util::StreamExt as _;
     use wire::profile_admin_service_server::ProfileAdminService as _;
-    use wire::{Empty, StartPairingRequest, start_pairing_request};
 
+    const SECRETS: [&str; 2] = [
+        "PLANTEDpairingsecret000000000001",
+        "PLANTEDpairingsecret000000000002",
+    ];
     let install = Install::new();
     let daemon = install
         .start("boot-1", support::synthetic::quiet_launch())
         .await;
     let runtime = runtime(&daemon, &install);
     let admin = daemon.profile_admin(install.profile);
-    let open = || {
-        let admin = admin.clone();
-        async move {
-            let window = admin
-                .start_pairing(Request::new(StartPairingRequest {
-                    method: Some(start_pairing_request::Method::Pin(Empty {})),
-                    ttl_seconds: None,
-                }))
-                .await
-                .unwrap()
-                .into_inner()
-                .window
-                .unwrap();
-            window.pin.expect("a PIN window")
+    let mut shown = Vec::new();
+    for secret in SECRETS {
+        let request = wire::InviteRequest {
+            reusable: true,
+            secret: Some(secret.as_bytes().to_vec()),
+            introduce: false,
+        };
+        let mut news = admin
+            .invite(tonic::Request::new(request))
+            .await
+            .unwrap()
+            .into_inner();
+        news.next().await.expect("the code opens").unwrap();
+        shown.push(news);
+        if shown.len() == 1 {
+            runtime.checkpoint().await.unwrap();
         }
-    };
-
-    // Mid-pairing: a window is open, a checkpoint holds it, and the dump
-    // carries that checkpoint.
-    open().await;
-    runtime.checkpoint().await.unwrap();
+    }
     let bundle = runtime
         .dump(DumpRequest {
-            reason: "mid-pairing".to_owned(),
+            reason: "showing a code".to_owned(),
             ..DumpRequest::default()
         })
         .await
         .unwrap();
-    admin
-        .cancel_pairing(Request::new(wire::CancelPairingRequest {}))
-        .await
-        .unwrap();
-    let second = open().await;
-
-    // What the bundle can compute: its checkpoint, every randomness its
-    // inputs recorded, and the window opened next.
-    let core = bundle.join("core");
-    let checkpoint = std::fs::read(core.join("checkpoint")).unwrap();
-    let store =
-        store::Sqlite::open_in_memory(support::synthetic::host(&install).as_bytes().to_vec())
-            .unwrap();
-    let mut restored = Daemon::restore(&checkpoint, store, Default::default()).unwrap();
-    restored.set_budget(StepBudget::UNLIMITED);
-    let mut out = Vec::new();
-    let recorded: Vec<Recorded> = core_ring::inputs(&std::fs::read(core.join("inputs")).unwrap());
-    for line in recorded {
-        if let Recorded::Input(input) = line
-            && let Input::Entropy(_) = *input
-        {
-            restored.step(*input, &mut out);
+    for (name, _) in tree(&bundle) {
+        let bytes = std::fs::read(bundle.join(&name)).unwrap();
+        for secret in SECRETS {
+            assert!(!holds(&bytes, secret), "{name} still holds {secret}");
         }
     }
-    for request in [
-        ClientRequest::CancelPairing,
-        ClientRequest::StartPairing {
-            method: WindowMethod::Pin,
-            ttl_ms: 60_000,
-        },
-    ] {
-        restored.step(
-            Input::ClientCall {
-                call: CallId(u64::MAX),
-                request,
-            },
-            &mut out,
-        );
-    }
-    let computed = out
-        .iter()
-        .find_map(|output| match output {
-            Output::Answer {
-                response: Response::PairingWindow(WindowSecret::Pin(pin)),
-                ..
-            } => Some(pin.clone()),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("the restored core opens a window: {out:?}"));
-    assert_ne!(
-        computed, second,
-        "the bundle computes the PIN of a window opened after it"
-    );
+    // Not for want of anything to blank: the live ring holds the one shown
+    // after the checkpoint.
+    let ring_holds = std::fs::read_dir(runtime.dir().join("core-ring"))
+        .unwrap()
+        .any(|entry| holds(&std::fs::read(entry.unwrap().path()).unwrap(), SECRETS[1]));
+    assert!(ring_holds, "the live ring holds {}", SECRETS[1]);
+    drop(shown);
     drop(runtime);
     daemon.shutdown().await.unwrap();
 }

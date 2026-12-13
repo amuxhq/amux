@@ -1,4 +1,4 @@
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -11,13 +11,13 @@ fn advert(name: &str) -> Advertisement {
         name: name.to_string(),
         addrs: vec![SocketAddr::from((Ipv4Addr::new(192, 0, 2, 8), 4819))],
         scope: String::new(),
-        pairing_open: false,
+        platform: wire::Platform::Linux,
     }
 }
 
 #[test]
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-fn txt_encoding_carries_host_id_name_and_scope() {
+fn txt_encoding_carries_host_id_name_scope_and_system() {
     let advert = Advertisement {
         scope: "worktree-a".to_owned(),
         ..advert("Studio")
@@ -25,11 +25,8 @@ fn txt_encoding_carries_host_id_name_and_scope() {
     let service = mdns::service_info_for_test(&advert).unwrap();
     let properties = service.get_properties();
 
-    assert_eq!(
-        properties.len(),
-        3,
-        "no pairing flag while no window is open"
-    );
+    assert_eq!(properties.len(), 4);
+    assert_eq!(service.get_property_val_str("os"), Some("linux"));
     assert_eq!(service.get_property_val_str("name"), Some("Studio"));
     assert_eq!(service.get_property_val_str("scope"), Some("worktree-a"));
     assert_eq!(
@@ -38,14 +35,6 @@ fn txt_encoding_carries_host_id_name_and_scope() {
     );
     assert_eq!(service.get_port(), 4819);
     assert!(service.get_fullname().ends_with(SERVICE_TYPE));
-
-    let open = Advertisement {
-        pairing_open: true,
-        ..advert
-    };
-    let service = mdns::service_info_for_test(&open).unwrap();
-    assert_eq!(service.get_properties().len(), 4);
-    assert_eq!(service.get_property_val_str("pair"), Some("1"));
 }
 
 /// The TXT record a Mac advertises, pinned in a file the iPhone app's
@@ -64,7 +53,7 @@ fn txt_encoding_matches_the_record_the_phone_reads() {
         name: "Studio".to_string(),
         addrs: vec![SocketAddr::from((Ipv4Addr::new(192, 0, 2, 8), 4819))],
         scope: fixture["scope"].as_str().unwrap().to_owned(),
-        pairing_open: fixture["pairing_open"].as_bool().unwrap(),
+        platform: platform_of(fixture["os"].as_str().unwrap()),
     };
     let service = mdns::service_info_for_test(&advert).unwrap();
 
@@ -84,7 +73,7 @@ fn txt_encoding_matches_the_record_the_phone_reads() {
 fn txt_decoding_builds_an_advertisement() {
     let expected = Advertisement {
         scope: "run-7".to_owned(),
-        pairing_open: true,
+        platform: wire::Platform::Macos,
         ..advert("Studio.local")
     };
     let resolved = mdns::service_info_for_test(&expected)
@@ -96,28 +85,19 @@ fn txt_decoding_builds_an_advertisement() {
     assert_eq!(decoded, expected);
 }
 
-/// A responder that finds a second "Studio" on the network renames this
-/// one's instance "Studio (2)". The machine is still called Studio, and its
-/// own record says so.
+/// A machine announces each of its profiles, and they share its name: one
+/// responder holds both records only under instances of their own.
 #[test]
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-fn a_renamed_instance_is_known_by_the_name_its_record_carries() {
-    let advert = advert("Studio");
-    let properties = txt_properties(&advert);
-    let renamed = mdns_sd::ServiceInfo::new(
-        SERVICE_TYPE,
-        "Studio (2)",
-        "amux-renamed.local.",
-        &[IpAddr::V4(Ipv4Addr::new(192, 0, 2, 8))][..],
-        4819,
-        &properties[..],
-    )
-    .unwrap()
-    .as_resolved_service();
+fn two_profiles_of_one_machine_are_both_announced() {
+    let [one, other] = [advert("Studio"), advert("Studio")];
+    let [first, second] = [&one, &other].map(|advert| mdns::service_info_for_test(advert).unwrap());
 
-    let decoded = mdns::advertisement_from_service_for_test(&renamed).unwrap();
-
-    assert_eq!(decoded.name, "Studio");
+    assert_ne!(first.get_fullname(), second.get_fullname());
+    let decoded = [first, second].map(|service| {
+        mdns::advertisement_from_service_for_test(&service.as_resolved_service()).unwrap()
+    });
+    assert_eq!(decoded, [one, other]);
 }
 
 /// A name printed by `amux devices` must not carry what a terminal acts on.

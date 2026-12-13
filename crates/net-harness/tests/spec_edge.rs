@@ -21,10 +21,7 @@ use uuid::Uuid;
 use wire::cloud_standing::Standing;
 use wire::installation_service_client::InstallationServiceClient;
 use wire::profile_admin_service_client::ProfileAdminServiceClient;
-use wire::{
-    BeginPairRequest, BindProfileRequest, Empty, StartPairingRequest, UnpairRequest,
-    begin_pair_request, inventory_event, start_pairing_request,
-};
+use wire::{BindProfileRequest, UnpairRequest, inventory_event};
 
 /// The discovery scope the paired hosts share.
 const SCOPE: &str = "edge-test";
@@ -162,54 +159,27 @@ async fn peer_inventory_hosts(from: &Edge, to: Uuid) -> Vec<Vec<u8>> {
     }
 }
 
-/// Pairs `initiator` with `responder` through both profiles' sockets, with a
-/// PIN, over the responder's LAN listener.
+/// Pairs `initiator` with `responder` through both profiles' sockets, by the
+/// code the responder shows, over its LAN listener.
 async fn pair(net: &Net, initiator: &str, responder: &str) -> wire::Peer {
-    let started = admin(net, responder)
+    let shown = net
+        .pairer(responder)
         .await
-        .start_pairing(StartPairingRequest {
-            method: Some(start_pairing_request::Method::Pin(Empty {})),
-            ttl_seconds: None,
-        })
+        .unwrap()
+        .invite(wire::InviteRequest::default())
         .await
-        .expect("the responder enters pairing mode")
-        .into_inner()
-        .window
-        .unwrap();
-    let pin = started.pin.expect("a PIN pairing hands out a PIN");
+        .expect("the responder shows a code");
     assert_eq!(
-        started.addrs,
+        shown.addrs,
         vec![edge(net, responder).lan_addr().unwrap().to_string()],
         "the invitation names the LAN listener"
     );
-    let pending = admin(net, initiator)
+    net.pairer(initiator)
         .await
-        .begin_pair(BeginPairRequest {
-            host_id: edge(net, responder).host_id().as_bytes().to_vec(),
-            secret: Some(begin_pair_request::Secret::Pin(pin)),
-            addrs: started.addrs,
-        })
-        .await
-        .expect("the SPAKE2 exchange completes")
-        .into_inner()
-        .pending
-        .unwrap();
-    assert_eq!(
-        pending.peer.as_ref().unwrap().pubkey,
-        edge(net, responder).public_key(),
-        "the pending pairing names the responder's key"
-    );
-    assert_eq!(pending.via, wire::RouteKind::Direct as i32);
-    admin(net, initiator)
-        .await
-        .confirm_pair(wire::ConfirmPairRequest {
-            token: pending.token,
-        })
-        .await
-        .expect("the person confirms the peer")
-        .into_inner()
-        .peer
         .unwrap()
+        .scan(&shown.link)
+        .await
+        .expect("the code pairs")
 }
 
 #[tokio::test]
@@ -338,45 +308,22 @@ async fn paired_hosts_link_both_ways_refuse_strangers_and_unpair() {
     );
     println!("the stranger's dial was refused: {refused}");
     let desk_addr = edge(&net, "desk").lan_addr().unwrap();
-    let outside_pairing = match edge(&net, "stranger").unpinned_channel(desk_addr).await {
-        Ok(channel) => wire::peer_service_client(channel)
-            .follow_agents(wire::FollowAgentsRequest {})
-            .await
-            .map(|_| ())
-            .expect_err("a stranger reaches no agent service")
-            .code(),
-        Err(_) => tonic::Code::Unavailable,
-    };
-    // In pairing mode a stranger's stream reaches the pairing service, and
-    // only that.
-    admin(&net, "desk")
-        .await
-        .start_pairing(StartPairingRequest {
-            method: Some(start_pairing_request::Method::Qr(Empty {})),
-            ttl_seconds: None,
-        })
-        .await
-        .unwrap();
-    let in_pairing = wire::peer_service_client(
+    // A stranger's stream from a private address reaches the pairing
+    // service, and only that.
+    let unpinned = wire::peer_service_client(
         edge(&net, "stranger")
             .unpinned_channel(desk_addr)
             .await
-            .expect("pairing mode admits an unpinned stream"),
+            .expect("a nearby stranger may ask to pair"),
     )
     .follow_agents(wire::FollowAgentsRequest {})
     .await
     .map(|_| ())
-    .expect_err("pairing mode serves only pairing")
+    .expect_err("a stranger reaches no agent service")
     .code();
-    assert_eq!(in_pairing, tonic::Code::Unimplemented);
-    admin(&net, "desk")
-        .await
-        .cancel_pairing(wire::CancelPairingRequest {})
-        .await
-        .unwrap();
+    assert_eq!(unpinned, tonic::Code::Unimplemented);
     println!(
-        "stranger refused: pinned dial never links; unpinned agent services call {outside_pairing:?}, \
-         in pairing mode {in_pairing:?}"
+        "stranger refused: pinned dial never links; unpinned agent services call {unpinned:?}"
     );
     assert!(!edge(&net, "desk").is_trusted(stranger_id));
 
@@ -386,6 +333,7 @@ async fn paired_hosts_link_both_ways_refuse_strangers_and_unpair() {
         .await
         .unpair(UnpairRequest {
             host_id: laptop_id.as_bytes().to_vec(),
+            others_too: false,
         })
         .await
         .unwrap()

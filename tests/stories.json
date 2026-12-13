@@ -33,15 +33,15 @@
     },
     {
       "name": "onboarding.pair",
-      "shows": "Pairing the phone: the QR code that pairs the phone scanning it beside the PIN to enter instead, with an agent at work on this machine reaching for the phone. On a usual 80 by 24 terminal the code is the page that gets amux on the phone.",
+      "shows": "Pairing the phone: the QR code that pairs the phone scanning it, with an agent at work on this machine reaching for the phone. On a usual 80 by 24 terminal the code is the page that gets amux on the phone.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.pair-cant-find",
       "shows": "Half a minute with no phone: the way round, pairing through the account instead.",
-      "clients": ["terminal", "mac"],
-      "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
+      "clients": ["terminal"],
+      "why": "The Mac offers the way round from the start, folded under its help."
     },
     {
       "name": "onboarding.pair-help",
@@ -51,13 +51,13 @@
     },
     {
       "name": "onboarding.pair-through-account",
-      "shows": "Pairing through the account: the PIN the phone enters once both are signed in to the same account.",
+      "shows": "Pairing through the account: the phone signs in to the same account and asks from its Devices.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.pair-account-first-tailscale",
-      "shows": "Signed in first with Tailscale reaching the phone: the PIN beside a QR code that dials this machine directly.",
+      "shows": "Signed in first with Tailscale reaching the phone: a QR code that dials this machine directly.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
@@ -75,9 +75,27 @@
     },
     {
       "name": "onboarding.pairing",
-      "shows": "The phone proved the PIN and is confirming the pairing.",
+      "shows": "The phone scanned the code, and its person is confirming.",
       "clients": ["terminal", "mac"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
+    },
+    {
+      "name": "onboarding.pair-asked",
+      "shows": "The phone asked from its app instead of scanning: the number both show, to answer here.",
+      "clients": ["terminal", "mac"],
+      "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
+    },
+    {
+      "name": "onboarding.pair-answered",
+      "shows": "This person said the numbers match, and the phone has not been answered yet.",
+      "clients": ["mac"],
+      "why": "The terminal says it in a line under the number, which its tests read."
+    },
+    {
+      "name": "onboarding.paired-phone",
+      "shows": "The phone paired, with Continue.",
+      "clients": ["mac"],
+      "why": "The terminal says it above the next step's choices, onboarding.paired."
     },
     {
       "name": "onboarding.paired",
@@ -297,6 +315,36 @@
       "clients": ["phone", "terminal", "mac"]
     },
     {
+      "name": "hosts.ready",
+      "shows": "A device ready to pair, open in the centre: what it is, how it is reached, and what pairing would allow.",
+      "clients": ["mac"],
+      "why": "The terminal's devices window is one list and asks its questions on the row, as hosts.list shows. The phone's is the component example host.ready."
+    },
+    {
+      "name": "hosts.ignored",
+      "shows": "The ignored devices unfolded at the foot of the list, each with a way back.",
+      "clients": ["phone", "mac"],
+      "why": "The terminal folds ignored devices into one line and shows them in place."
+    },
+    {
+      "name": "hosts.unpaired",
+      "shows": "Devices this one cannot talk to yet or any more: one that has not heard about this device, one that dropped it, and one another device brought along.",
+      "clients": ["phone", "mac"],
+      "why": "The terminal's devices window is one list and asks its questions on the row, as hosts.list shows."
+    },
+    {
+      "name": "hosts.unpair",
+      "shows": "Asking before a device is unpaired, saying what stops working.",
+      "clients": ["mac"],
+      "why": "The terminal's devices window is one list and asks its questions on the row, as hosts.list shows. The phone asks in the system's own dialog."
+    },
+    {
+      "name": "hosts.unpair-failed",
+      "shows": "Unpairing that did not happen: why, and Try Again.",
+      "clients": ["mac"],
+      "why": "The terminal's devices window is one list and asks its questions on the row, as hosts.list shows. The phone says so in the system's own alert."
+    },
+    {
       "name": "hosts.empty",
       "shows": "Hosts with no other machine paired or found.",
       "clients": ["phone", "terminal", "mac"]
@@ -318,6 +366,42 @@
       "shows": "Hosts at the largest accessibility text size.",
       "clients": ["phone"],
       "why": "The terminal draws every story at each of its sizes instead."
+    },
+    {
+      "name": "add.machine",
+      "shows": "Adding a machine over SSH, before it starts: who it connects as, what the machine is called, and what it is given.",
+      "clients": ["terminal", "mac"],
+      "why": "A phone has no SSH to add a machine with."
+    },
+    {
+      "name": "add.question",
+      "shows": "What SSH asks while it connects, in its own words, with the password not shown.",
+      "clients": ["terminal", "mac"],
+      "why": "A phone has no SSH to add a machine with."
+    },
+    {
+      "name": "add.steps",
+      "shows": "Each step of adding a machine: the ones done, the one under way and the one to come.",
+      "clients": ["terminal", "mac"],
+      "why": "A phone has no SSH to add a machine with."
+    },
+    {
+      "name": "add.failed",
+      "shows": "A step that did not work, why, and trying again.",
+      "clients": ["terminal", "mac"],
+      "why": "A phone has no SSH to add a machine with."
+    },
+    {
+      "name": "add.done",
+      "shows": "A machine added, with what is left to do on it: one command to start amux when it restarts.",
+      "clients": ["terminal", "mac"],
+      "why": "A phone has no SSH to add a machine with."
+    },
+    {
+      "name": "add.no-tools",
+      "shows": "A device with no coding tool amux knows: where to get Claude and Codex.",
+      "clients": ["mac"],
+      "why": "The terminal's devices window says nothing of what a device runs, and a phone's device page lists only the tools it has."
     },
     {
       "name": "usage.overview",
@@ -357,46 +441,116 @@
       "why": "The terminal gives each machine one line in its hosts window, with no page of its own."
     },
     {
-      "name": "pair.code-empty",
-      "shows": "Pairing with a machine found on this network: an empty keypad and where to get the code.",
-      "clients": ["phone"],
-      "why": "The terminal shows the code a phone enters, onboarding.pair; it has no keypad of its own."
+      "name": "pair.connecting",
+      "shows": "Pair was pressed, and the number is on its way.",
+      "clients": ["phone", "mac"],
+      "why": "The terminal says it in a line of the window pair.compare shows."
     },
     {
-      "name": "pair.code-checking",
-      "shows": "All six digits typed and the code being checked.",
-      "clients": ["phone"],
-      "why": "The terminal shows the code a phone enters, onboarding.pair; it has no keypad of its own."
+      "name": "pair.compare",
+      "shows": "The number both devices show, to say whether they match.",
+      "clients": ["phone", "terminal", "mac"]
     },
     {
-      "name": "pair.code-refused",
-      "shows": "A code that did not work, with the keypad ready for another.",
-      "clients": ["phone"],
-      "why": "The terminal shows the code a phone enters, onboarding.pair; it has no keypad of its own."
+      "name": "pair.waiting",
+      "shows": "This person said they match, and the other device has not been answered yet.",
+      "clients": ["phone", "mac"],
+      "why": "The terminal says it in a line of the window pair.compare shows."
     },
     {
-      "name": "pair.code-subscribe",
-      "shows": "A code that reached a machine only the relay can carry, on the free plan.",
+      "name": "pair.paired",
+      "shows": "The pairing done.",
       "clients": ["phone"],
-      "why": "The terminal shows the code a phone enters, onboarding.pair; it has no keypad of its own."
+      "why": "The terminal pairs in a window over home, in its own example there."
+    },
+    {
+      "name": "pair.nobody",
+      "shows": "The number came and went with nobody at the other device.",
+      "clients": ["phone", "terminal", "mac"]
+    },
+    {
+      "name": "pair.nobody-over-ssh",
+      "shows": "Nobody answered at a device SSH reaches: adding it over SSH, which needs nobody there.",
+      "clients": ["terminal", "mac"],
+      "why": "A phone has no SSH to add a machine with."
+    },
+    {
+      "name": "pair.unreachable",
+      "shows": "A device that does not answer, with its code as the way round.",
+      "clients": ["phone"],
+      "why": "The computers say it where pair.nobody says its words."
+    },
+    {
+      "name": "pair.already-paired",
+      "shows": "A device that still holds this phone under another key.",
+      "clients": ["phone"],
+      "why": "The computers say it where pair.nobody says its words."
+    },
+    {
+      "name": "pair.needs-pro",
+      "shows": "A machine only the relay can carry, on the free plan.",
+      "clients": ["phone"],
+      "why": "The computers say it where pair.nobody says its words."
+    },
+    {
+      "name": "pair.scanned",
+      "shows": "A scanned code, which proved the device: Pair, with no number to compare.",
+      "clients": ["phone"],
+      "why": "Only a phone scans a code."
+    },
+    {
+      "name": "pair.scanned-unreachable",
+      "shows": "A scanned code whose device does not answer: why, and pairing through the account.",
+      "clients": ["phone"],
+      "why": "Only a phone scans a code."
+    },
+    {
+      "name": "pair.scanned-used",
+      "shows": "A scanned code that was used already or is no longer shown.",
+      "clients": ["phone"],
+      "why": "Only a phone scans a code."
     },
     {
       "name": "pair.needs-account",
-      "shows": "An invitation naming a machine only the relay can reach, on a phone with no account.",
+      "shows": "A code for a machine only the relay can reach, on a phone with no account.",
       "clients": ["phone"],
-      "why": "The terminal shows the code a phone enters, onboarding.pair; it has no keypad of its own."
+      "why": "Only a phone scans a code."
     },
     {
-      "name": "pair.confirm",
-      "shows": "The machine's own name and key, waiting for Pair or Not Now.",
-      "clients": ["phone"],
-      "why": "The terminal shows the code a phone enters, onboarding.pair; it has no keypad of its own."
+      "name": "pair.asked",
+      "shows": "Another device asking to pair, where a person sees it first: its name and the number.",
+      "clients": ["terminal", "mac"],
+      "why": "Asked only of computers: a phone is never asked to pair."
     },
     {
-      "name": "pair.trusted",
-      "shows": "The pairing done.",
-      "clients": ["phone"],
-      "why": "The terminal shows the code a phone enters, onboarding.pair; it has no keypad of its own."
+      "name": "pair.asked-open",
+      "shows": "The ask opened: the number, what a yes allows, and Not Now and Ignore beside it.",
+      "clients": ["terminal", "mac"],
+      "why": "Asked only of computers: a phone is never asked to pair."
+    },
+    {
+      "name": "pair.asked-other-profile",
+      "shows": "An ask to a profile other than the one on screen, already answered and waiting for the other device.",
+      "clients": ["mac"],
+      "why": "The terminal opens one profile, and home's line reads the same."
+    },
+    {
+      "name": "pair.add",
+      "shows": "Adding a device: the QR code a phone scans, and how another computer is paired.",
+      "clients": ["terminal", "mac"],
+      "why": "A phone adds a computer from the computer's own screen."
+    },
+    {
+      "name": "pair.add-closed",
+      "shows": "Adding a device before its code is shown.",
+      "clients": ["mac"],
+      "why": "The terminal shows the code at once."
+    },
+    {
+      "name": "pair.add-no-code",
+      "shows": "Adding a device when no code could be made.",
+      "clients": ["mac"],
+      "why": "The terminal says it in the code's place, in a line."
     },
     {
       "name": "new-agent.claude",
@@ -579,18 +733,23 @@
     },
     {
       "name": "chat.overview",
-      "shows": "The agent's page: where it runs, its background jobs, the uncommitted changes by folder, and the usage windows.",
+      "shows": "The overview: where the agent works, what it changed, its task list, its background jobs and the tool servers it is without.",
       "clients": ["phone", "terminal", "mac"]
     },
     {
       "name": "chat.overview-family",
-      "shows": "The agent's page with its task list and the agents it started, each a row that opens its chat.",
+      "shows": "The overview with the agents this one started, the one waiting on the person first and the finished ones folded.",
       "clients": ["phone"]
     },
     {
       "name": "chat.overview-stop",
-      "shows": "Stopping one background job from the overview: a window naming the job asks first and says the agent keeps running.",
+      "shows": "Stopping one background job from the overview: it asks first, naming the job, and says the agent keeps running.",
       "clients": ["phone", "terminal"]
+    },
+    {
+      "name": "chat.overview-quiet",
+      "shows": "The overview of a chat with nothing under way and no changes: where its agent works.",
+      "clients": ["phone"]
     },
     {
       "name": "chat.settings",
@@ -643,91 +802,91 @@
       "name": "card.wide",
       "shows": "A wide window: the chat keeps its full column and the card stands at the edge, with every section in it.",
       "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.laptop",
       "shows": "A laptop's window: the chat's column gives way to the card a little.",
       "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.first-size",
       "shows": "The window as it first opens, with the fleet list and the card.",
       "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.no-room",
       "shows": "A window too narrow for both: no card, and the chat has the room.",
       "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.folded",
       "shows": "Tasks and Subagents folded, where Subagents still says that one waits on the person.",
       "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.folded-all",
       "shows": "Every section folded, where Tools is marked for a tool server that failed.",
       "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.trouble",
       "shows": "A failed tool server, a job being stopped, a task too long for its line, a subagent that failed, one whose device is away, and terminals whose commands ended.",
       "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.same-command",
       "shows": "The same command run by the agent and by the person: timed under Background, and without a time under Tools.",
       "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.subagent",
       "shows": "A subagent's card: the branch it was made from, the agent that started it, every task done, and a subagent of its own.",
       "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.empty",
       "shows": "A new chat, with nothing to list yet.",
       "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.base-branch",
       "shows": "An agent working on the base branch itself.",
       "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.outside-git",
       "shows": "An agent in a folder outside Git.",
       "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.elsewhere",
       "shows": "An agent on another device: no editor to open its folder in.",
       "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.elsewhere-outside-git",
       "shows": "An agent on another device, outside Git, with nothing to list: no card.",
       "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.elsewhere-section",
       "shows": "The same agent with a subagent: its folder heads the card.",
       "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is a page of its own."
+      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "chat.turns-folded",
@@ -935,7 +1094,7 @@
     },
     {
       "name": "tools.new-tab",
-      "shows": "A new tab beside the review's, listing the tools.",
+      "shows": "A new tab beside the review's, listing the tools, with the terminals no tab shows in Terminal's card.",
       "clients": ["mac"],
       "why": "Only the Mac has a tool window of tabs beside the chat."
     },

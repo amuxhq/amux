@@ -59,6 +59,9 @@ static KEY: LazyLock<Regex> =
 /// The leased device's name, which the phone shows as its own: which of the
 /// pool's devices a run is given is not the run's to choose.
 static DEVICE: LazyLock<Regex> = LazyLock::new(|| regex(r"\bamux-[a-z]+-\d+\b"));
+/// The number two pairing devices compare, as it is shown and as a screen
+/// reader says it, digit by digit: new with every pairing.
+static NUMBER: LazyLock<Regex> = LazyLock::new(|| regex(r"\b(Number\W+)\d(?: ?\d){5}\b"));
 /// Durations measured on the run's own clock, and countdowns.
 static DURATION: LazyLock<Regex> =
     LazyLock::new(|| regex(r"\b\d+m \d+s\b|\b\d+(?:\.\d+)?(?:ms|s|m|h)\b"));
@@ -74,7 +77,7 @@ static PROMPT: LazyLock<Regex> = LazyLock::new(|| regex(r"\bprompt:[0-9a-f]{32}\
 static FAKE_ROW: LazyLock<Regex> =
     LazyLock::new(|| regex(r"\b(toolu_fake|msg_fake|msg_|exec-|call_)[0-9a-f]{8}([0-9a-f]{16})\b"));
 /// Masked words, whose drawn width still follows what they said.
-static MASKED: LazyLock<Regex> = LazyLock::new(|| regex(r"<(?:age|key|device|t|time)>"));
+static MASKED: LazyLock<Regex> = LazyLock::new(|| regex(r"<(?:age|key|device|number|t|time)>"));
 
 /// Where a run's screens are held: what it drew, and the reviewed record it
 /// is compared with.
@@ -292,6 +295,7 @@ fn normalize(text: &str) -> String {
     let text = AGE.replace_all(text, "<age>");
     let text = KEY.replace_all(&text, "<key>");
     let text = DEVICE.replace_all(&text, "<device>");
+    let text = NUMBER.replace_all(&text, "${1}<number>");
     let text = DURATION.replace_all(&text, "<t>");
     let text = RESETS.replace_all(&text, "resets <time>");
     mask_scratch(&text)
@@ -502,7 +506,7 @@ mod tests {
     }
 
     #[test]
-    fn keys_and_the_leased_device_name_are_masked() {
+    fn keys_numbers_and_the_leased_device_name_are_masked() {
         let whole = ["d326", "50ce", "ef5c", "7836"].repeat(4).join(" ");
         assert_eq!(
             normalize(&format!("Fingerprint | {whole}")),
@@ -513,6 +517,8 @@ mod tests {
             "Identity, <device> · <key>"
         );
         assert_eq!(normalize("Name, amux-small-2"), "Name, <device>");
+        assert_eq!(normalize("Number | 970044"), "Number | <number>");
+        assert_eq!(normalize("Number | 9 7 0 0 4 4"), "Number | <number>");
         assert_eq!(
             normalize("/tmp/amux-phone-journey/net"),
             "/tmp/amux-phone-journey/net"

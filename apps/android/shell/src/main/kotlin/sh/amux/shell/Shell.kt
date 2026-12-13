@@ -1,5 +1,6 @@
 package sh.amux.shell
 
+import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxIcon
 import sh.amux.design.Icon
 import androidx.activity.compose.BackHandler
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Icon
@@ -50,6 +52,7 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxTheme
 import sh.amux.design.AppearanceMode
 import sh.amux.design.Space
+import sh.amux.features.AmuxAttentionDot
 import sh.amux.features.NetworkSight
 import sh.amux.features.DiagnosticsExportState
 import sh.amux.features.HomeScope
@@ -190,11 +193,16 @@ fun Shell(
         cloudEndpoint = cloudEndpoint,
     )
 
+    val newDevices by stores.hosts.state.collectPart(stores) { it.anyNew }
+    val needsYou by stores.fleet.state.collectPart(stores) { it.needYou > 0 }
+
     Box(modifier = modifier.fillMaxSize()) {
         ShellFrame(
             tab = routerState.tab,
             showsTabBar = routerState.showsBottomBar,
             onSelectTab = router::selectTab,
+            needsYou = needsYou,
+            newDevices = newDevices,
         ) {
             ShellRoutes(routerState = routerState) { route ->
                 when (route) {
@@ -385,6 +393,8 @@ fun ShellFrame(
     tab: Tab,
     showsTabBar: Boolean,
     onSelectTab: (Tab) -> Unit,
+    needsYou: Boolean = false,
+    newDevices: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     AmuxGround(modifier = Modifier.testTag(TestTags.SHELL)) {
@@ -394,7 +404,7 @@ fun ShellFrame(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 if (showsTabBar) {
-                    ShellTabBar(selected = tab, onSelect = onSelectTab)
+                    ShellTabBar(selected = tab, needsYou = needsYou, newDevices = newDevices, onSelect = onSelectTab)
                 }
             },
         ) { innerPadding ->
@@ -410,8 +420,23 @@ fun ShellFrame(
     }
 }
 
+/**
+ * A tab's icon, with a dot and nothing to read while something there asks for
+ * a look: an agent needs the person, or a device is new. [dot] is what
+ * TalkBack says of it.
+ */
 @Composable
-private fun ShellTabBar(selected: Tab, onSelect: (Tab) -> Unit) {
+private fun TabIcon(icon: AmuxIcon, selected: Boolean, dot: String?) {
+    Box {
+        Icon(icon = icon, solid = selected, contentDescription = dot)
+        if (dot != null) {
+            AmuxAttentionDot(modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-2).dp))
+        }
+    }
+}
+
+@Composable
+private fun ShellTabBar(selected: Tab, needsYou: Boolean, newDevices: Boolean, onSelect: (Tab) -> Unit) {
     val colors = AmuxTheme.colors
     Column {
         AmuxHairline(color = colors.hairline.copy(alpha = 0.7f))
@@ -432,10 +457,10 @@ private fun ShellTabBar(selected: Tab, onSelect: (Tab) -> Unit) {
                 selected = selected == Tab.Agents,
                 onClick = { onSelect(Tab.Agents) },
                 icon = {
-                    Icon(
+                    TabIcon(
                         icon = AmuxIcon.Home,
-                        solid = selected == Tab.Agents,
-                        contentDescription = null,
+                        selected = selected == Tab.Agents,
+                        dot = if (needsYou) stringResource(R.string.shell_tab_needs_you) else null,
                     )
                 },
                 label = {
@@ -451,10 +476,10 @@ private fun ShellTabBar(selected: Tab, onSelect: (Tab) -> Unit) {
                 selected = selected == Tab.Hosts,
                 onClick = { onSelect(Tab.Hosts) },
                 icon = {
-                    Icon(
+                    TabIcon(
                         icon = AmuxIcon.Devices,
-                        solid = selected == Tab.Hosts,
-                        contentDescription = null,
+                        selected = selected == Tab.Hosts,
+                        dot = if (newDevices) stringResource(R.string.shell_tab_new_devices) else null,
                     )
                 },
                 label = {

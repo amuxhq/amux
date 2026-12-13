@@ -45,7 +45,7 @@ and the phone apps cover what a Windows machine needs.
 
 So the `tui` crate is built for Unix alone: its Buck2 targets are incompatible with Windows, so are those of the
 tools built on it alone (`shot`, `chat-bench`), `amux` and `testnet` take it on Unix only (`testnet` its renderer,
-`shot`, too), and its OS calls, in [`src/platform.rs`](../crates/tui/src/platform.rs), are Unix's. `amux pair --qr`
+`shot`, too), and its OS calls, in [`src/platform.rs`](../crates/tui/src/platform.rs), are Unix's. `amux pair`
 draws its QR code in `amux` itself, so it works on Windows too.
 
 The client redraws only when something changed: a key, a change from the fleet or the open chat, or a finished
@@ -113,17 +113,16 @@ The steps, in order:
   where to get it, or `○ checking…` until the daemon has asked. Once every check is in and none is ready, `Install and
   sign in to one of them, then come back; this list updates by itself.` `Privacy` has `Send a report automatically
   when something goes wrong`, unticked, and says once that amux counts how it's used and that Settings turns that off.
-- **Connect your phone.** A QR code on the left; on the right `Scan the QR code` and `Or type this in the app` with
-  the six digits in a block, then `Waiting for your phone…`. The code holds the pairing link, the device's name in it:
-  scanned by a phone without amux it opens the store, with amux it pairs at once, with no digits. It takes 45 columns
-  by 23 rows with its margin, so it shows from 87 columns by 33 rows; a usual 80 by 24 window shows the code of the
-  page alone instead, which still sends the phone to the store, under `Get the app`, with the digits under `Type this
-  in the app`, and one too small even for that says how many columns and rows it needs. After half a minute with no
-  phone, `Phone can't find this Mac?` says why (not on the same network; guest or office Wi-Fi, or a VPN) and `a`
-  pairs through the account instead, which it says needs Pro. The pairing window is asked for ten minutes and renewed
-  half a minute before it ends, with a fresh PIN, except while a phone is confirming; leaving the step, or quitting,
-  closes it. While a phone proves the PIN it reads `Your phone is pairing…`; five wrong PINs close the window and `n`
-  opens a new one.
+- **Connect your phone.** A QR code on the left; on the right `Scan the QR code`, and what a phone that has amux does
+  instead: press Pair on this machine, which shows its number here. The code holds an invitation's link, the device's
+  name in it: scanned by a phone without amux it opens the store, with amux it asks whether to pair, with no number. It
+  takes 45 columns by 23 rows with its margin, so it shows from 87 columns by 33 rows; a usual 80 by 24 window shows
+  the code of the page alone instead, which still sends the phone to the store, under `Get the app`, and one too small
+  even for that says how many columns and rows it needs. A phone that asks takes the code's place: its number, `y` they
+  match, `n` not now. One that scanned is named while its person confirms. After half a minute with no phone, `Phone
+  can't find this Mac?` says why (not on the same network; guest or office Wi-Fi, or a VPN) and `a` pairs through the
+  account instead, which it says needs Pro. The code lasts as long as the step holds its call: leaving the step, or
+  quitting, ends it.
 - **Paired.** `✓ Paired with Jordan's iPhone`, then `Keep it reachable`: `Start amux when you log in` (only where a
   supervisor can) and `Keep this Mac awake while it's plugged in`, both ticked; Space changes one, Enter applies them.
   It is asked once: pairing a phone after it was answered goes on to the next step still to do, or home, which says
@@ -243,16 +242,41 @@ a chat starts from that chat's agent, folder and host instead.
 
 ### Hosts
 
-`h`, or the leader then `h` from a chat, opens the devices window over home: every trusted host whatever its
-presence, in the order every client lists devices (this device, then nearest route first, then away, then offline, by name within each; `ui_view::devices`), with `this device`, how it is reached (`local` on a network both are on, `direct`, `relayed`, `ssh`) or why not (`offline · not signed in`, `offline ·
-this device is signed out`, `offline · unpaired this device`, `away` and the free plan's words when the relay
-refused the host for the plan). Hosts not yet trusted are listed faint, with where they were found and the command
-that pairs them: `found nearby · amux pair desk` for one local-network discovery sees, `through studio · amux pair
-desk` for one a paired host announces, and `on your account · relayed connections need Pro · amux pair desk` for
-one only the relay announces; a faint line
-says to pair another with `amux pair`. Esc, `q` or `h` closes it. Pairing, unpairing and signing in happen from the
-command line ([`amux pair`](#command-line-verbs) and friends); [How amux works](guide/understand/how-amux-works.md) explains hosts,
-pairing and the relay.
+`h`, or the leader then `h` from a chat, opens the devices window over home: this device, every paired host whatever
+its presence, the ones **Ready to pair** and, folded into one row, the ignored ones, in the order every client lists
+devices (`ui_view::devices`). Each says how it is reached (`local` on a network both are on, `direct`, `relayed`,
+`ssh`), why it is not (`offline · seen yesterday`, `offline · this device is signed out`, `unpaired this device`,
+`hasn’t connected yet`, `away` and the free plan's words when the relay refused the host for the plan), or where a
+host to pair was found (`on your account`, `nearby`, `through studio`, or `needs Pro` when only the relay reaches it
+on the free plan). One nobody has looked at yet has a dot, which closing the window clears on every client. The
+machines SSH reaches and nobody has paired follow under **Add over SSH**, each saying where it is known from
+(`linux · tailscale`, `ssh config`); a Windows one says to install amux there.
+
+Up and Down move the highlight, and the window's last line names what there is to do with the row under it: `i`
+ignores a device ready to pair and restores an ignored one, `x` unpairs a paired one after Enter confirms it, Enter on
+the ignored row shows and hides them, Enter on a device ready to pair asks it, and `a` adds one by a code. Esc, `q` or
+`h` closes the window. [How amux works](guide/understand/how-amux-works.md) explains hosts, pairing and the relay.
+
+Enter on a machine under **Add over SSH** opens the window that adds it: who it connects as, the name it is given, and
+ticks for signing it in, pairing it with the person's other devices and starting amux when it restarts. `s` opens the
+same window for a machine that is typed in, from the window `a` opens, and for a device that was asked to pair and had
+nobody at it, when SSH reaches that one. Enter starts, and the window then shows each step as the daemon does it. What
+`ssh` asks appears under the steps in its own words, a password as dots. Esc stops after the step under way; a step
+that failed says why, and Enter tries again.
+
+### Pairing
+
+Asking a device opens the pairing window ([`pair.rs`](../crates/tui/src/pair.rs)) in the devices window's place: `Getting
+a number to compare`, then `Does desk show this number?` with the digits in a block, then `Waiting for desk`, and how
+it ended when it did not pair, with Enter to try again. Only `y` agrees; Enter does nothing there, so a key pressed a
+moment too late cannot pair. Under the number, `Also pair it with iPhone and winvm` is ticked when those paired devices are
+to pair with it too, and space changes it; the line after pairing names them. Unpairing asks the same way whether the
+others are to forget the device as well. Esc withdraws the ask and goes back to the devices. `a` shows the QR code a phone scans,
+held open as long as the window is.
+
+A device asking to pair with this one is the first line of home, `laptop wants to pair · 731 206`, above New Agent and
+whatever the profile it asked. Enter opens it: `y` they match, `n` not now, `i` ignore that device, Esc to leave it
+waiting. An ask that ends, or that another client answers, goes by itself.
 
 ### The chat
 
@@ -653,7 +677,7 @@ stops the agent or answers an ask; clearing a field and stopping the agent are n
 | Enter | The step's action: apply, sign in, accept, add a folder, finish |
 | `r` | Rename this machine, on Welcome |
 | `a` | Pair through the account, where the pairing step offers it |
-| `n` | A new pairing window after too many wrong PINs; decline an offered account |
+| `y`, `n` | Say whether an asking phone shows the same number; `n` also declines an offered account |
 | Esc | Later: skip the step; while signing in, cancel it |
 
 ### Chat
@@ -761,9 +785,10 @@ these; the entries amux and service managers run are hidden from it and listed a
 | `amux rename <agent> <name>` | Renames an agent. |
 | `amux rm <agent>` | Deletes an agent and its history; its children follow on their own hosts, a host that is away once it is back. |
 | `amux dump` | Writes this host's debug report, with an optional `--reason`, and prints its path; `--send` also sends it to the profile's amux account. See [DEBUGGING.md](DEBUGGING.md). |
-| `amux pair [target]` | Pairs with another host by name (one found nearby or announced by the relay or a paired host), an address, or `user@host` over SSH; on the free plan it refuses a host only the relay reaches before asking for the PIN, and says Pro pairs it. With no target this host opens pairing mode and shows a PIN with what the phone and another device do with it, or with `--qr` a QR code for the phone's camera: a link to amux.sh's pairing page, which opens the app, or the App Store when the app is not installed yet. It says when a device has proved the code and is confirming, and which one paired, as it happens. |
-| `amux devices` | Lists the paired hosts and the hosts that could be paired: found nearby, through a paired host, or on the account through the relay, which on the free plan says Pro pairs it. |
-| `amux unpair <host>` | Stops trusting a paired host, asking first unless `--force`. |
+| `amux pair [target]` | Pairs with another device by name (one found nearby or announced by the relay or a paired host), an address, the link behind its QR code, or `user@host` over SSH, which also installs amux there when it is missing, as it does for a name only the SSH config or Tailscale knows ([PROTOCOL.md](PROTOCOL.md#over-ssh)). Both devices show one number, and the command asks whether it matches, then waits for the other's person. With no target it answers whichever device is asking, and meanwhile shows a QR code for a phone's camera: a link to amux.sh's pairing page, which opens the app, or the store when the app is not installed yet. It ends once a device paired. `--link` also prints the code's link (`https://amux.sh/p#…`), and `--secret-file <path>` shows a code made from the 64 hex digits in that file, the same each time, that pairs every device that scans it for as long as the command runs, and only with this one. Your other devices are paired with the new one too, as each is next on, unless `--alone`; a computer that is not on your account is left out while you are signed in, and the command says who will pair. |
+| `amux devices` | Lists every device the window above does, with its id, how it stands with this one and the day it was paired, or the command that pairs it. |
+| `amux ignore <device>` | Stops offering to pair with a device, on every client of this machine; `--undo` offers it again. |
+| `amux unpair <host>` | Stops trusting a paired host, asking first unless `--force`, and has your other paired devices forget it too, as each is next on, unless `--alone`. |
 | `amux tunnel <device> <port>` | Joins stdin and stdout to one TCP connection to `port` on the device's own loopback, through the link, for `ssh -o ProxyCommand='amux tunnel desk 22' desk`. The device is named by name or id, and must run the tunnels experiment; one that does not is answered with how to switch it on there. See [tunnels](TUNNELS.md). |
 | `amux forward <device> <port>` | Forwards a port on this machine's `127.0.0.1` to `port` on the device's loopback until interrupted: `--local-port N` (an error when it is taken), or else the same number when it is free, or else one the system picks, printed as `http://localhost:<local> forwards to localhost:<port> on <device>`. Each connection is printed on stderr as it opens or is refused, with the device's reason. |
 | `amux forward <device> --socks` | Runs a SOCKS5 proxy on this machine's `127.0.0.1` (at `--local-port N`, else a port the system picks, printed) that opens every connection it is asked for on the device, every port included; the device refuses a name that is not itself. For a browser told to proxy names under `.localhost` through it. No `port` with `--socks`. |
@@ -779,13 +804,10 @@ these; the entries amux and service managers run are hidden from it and listed a
 | `amux server stop` | Stops amux cleanly, the supervisor first where one runs; agents keep running. |
 
 Hidden flags serve tests and demos: the global `--config <path>` (or `AMUX_CONFIG`) names another config file;
-`amux pair --qr --print-link` also prints the QR code's link (`https://amux.sh/p#…`), to paste into a simulator;
-`amux pair --demo --pin <digits> --for <duration>` holds a PIN you choose open for an
-unattended demo (`30d`, `12h`, `45m`; at most 90 days) and returns at once, and `amux pair --cancel` closes it;
 `amux login --cloud-url` signs in to another account service.
 
 Hidden commands are for service managers and for amux itself. Each is called by another amux build — a login item,
-a service unit, an agent's provider started by the last release, the far host of an SSH pairing — so one changes
+a service unit, an agent's provider started by the last release, the far end of an SSH session — so one changes
 only with all of its callers:
 
 | Command | Who runs it |
@@ -797,7 +819,8 @@ only with all of its callers:
 | `amux internal catalogue <provider>` | The daemon: asks a provider what it offers on this host. |
 | `amux internal history <dir>` | The daemon: reads the turns of a chat started outside amux into the journal of the agent continuing it. |
 | `amux internal mcp <dir>` | An agent's provider: amux's tool server. |
-| `amux internal ssh-pair` | SSH, on the far host of an SSH pairing. |
+| `amux internal ssh-add` | SSH, on the machine being added: starts amux there, trades identities over its standard streams and does what it is given. `--installed` says the installer ran just before. |
+| `amux internal ssh-ask <question>` | `ssh` on the near machine, as its `SSH_ASKPASS`: hands the question to the daemon and prints the reply. |
 | `amux internal ssh-link` | SSH, on the far host of every SSH link after it. |
 
 ## Tests and evidence
@@ -805,7 +828,7 @@ only with all of its callers:
 | What | Where | Run |
 |---|---|---|
 | Behaviour: keys, effects, layout, paging, asks, the queue, home, the review page | `crates/tui/src/tests.rs` | `just test-tui` |
-| Setting up and the settings screen: each step's effects and words, the QR code at each size, renewing the pairing window, home's `Finish setting up`, the new-agent folders | `crates/tui/src/tests/onboarding.rs` | `just test-tui` |
+| Setting up and the settings screen: each step's effects and words, the QR code at each size, a phone that asks and one that scans, home's `Finish setting up`, the new-agent folders | `crates/tui/src/tests/onboarding.rs` | `just test-tui` |
 | Component goldens, text and style classes: every row kind as the feed draws it, each ask in its box, the queue, the composer's states and the row above it, the sign-in notice, the review page | `crates/tui/tests/golden.rs`, `crates/tui/tests/golden/` | `just test-tui`; rewrite with `UPDATE_GOLDENS=1 just test-tui` |
 | Against served hosts: drafts across leaving a chat and the client closing, chats on agents a far host deleted or stopped linking | `crates/tui/tests/served.rs` | `just test-tui` |
 | PNG renderings of the components | [`crates/shot`](../crates/shot/README.md) | `just shot -- render --out DIR` |

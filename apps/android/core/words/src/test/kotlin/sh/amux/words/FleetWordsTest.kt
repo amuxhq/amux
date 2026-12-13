@@ -7,9 +7,7 @@ import org.junit.Test
 import sh.amux.push.Said
 import sh.amux.push.Wants
 import sh.amux.uiview.LastStep
-import sh.amux.uiview.Changes
 import sh.amux.uistate.ExitCause
-import sh.amux.wire.ChangeTotals
 import sh.amux.wire.Kind
 import sh.amux.uiview.SecondLine
 import java.time.Instant
@@ -74,11 +72,18 @@ class FleetWordsTest {
 
     @Test
     fun theOverviewWordsChanges() {
-        val changes = Changes(base = "main", totals = ChangeTotals(6u, 120u, 30u), folders = emptyList())
-        assertEquals("Since main · 6 files", ChatWords.changes(changes))
-        assertEquals("Uncommitted · 6 files", ChatWords.changes(changes.copy(base = null)))
+        assertEquals("1 file changed", ChatWords.filesChanged(1))
+        assertEquals("5 files changed", ChatWords.filesChanged(5))
         assertEquals("+25 \u22128", ChatWords.counts(added = 25, removed = 8))
         assertEquals("\u221212", ChatWords.counts(added = 0, removed = 12))
         assertEquals("14m", ChatWords.ran(sinceMs = nowMs - 14L * 60_000L, now = now))
+    }
+
+    @Test
+    fun theOverviewSaysWhereAnAgentWorks() {
+        assertEquals("from main · amux on Studio", ChatWords.workplace("main", "amux", "Studio.local"))
+        assertEquals("amux on Studio", ChatWords.workplace(null, "amux", "Studio"))
+        assertEquals("On Studio", ChatWords.workplace("", "", "Studio"))
+        assertEquals("from main", ChatWords.workplace("main", "", ""))
     }
 }

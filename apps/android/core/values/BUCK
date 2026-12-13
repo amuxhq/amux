@@ -31,3 +31,11 @@ amux_jvm_library(
         "//third-party/android:jna",
     ],
 )
+
+# Devices as the runtime lists them, for the storybook and every test; the
+# release app never links it.
+amux_jvm_library(
+    name = "fixtures",
+    srcs = glob(["src/fixtures/kotlin/**/*.kt"]),
+    deps = [":values"],
+)

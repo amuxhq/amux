@@ -507,7 +507,7 @@ fn a_subagents_composer_offers_only_its_own_stop() {
         }
     );
     // Its own job is the composer's to stop, not the overview's.
-    assert!(ui_view::overview(&state, None).jobs.is_empty());
+    assert!(ui_view::overview(&state).jobs.is_empty());
     state.update(snapshot(Kind::Claude, vec![job(true)]));
     assert_eq!(
         state.composer(),

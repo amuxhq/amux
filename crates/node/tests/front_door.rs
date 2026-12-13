@@ -1,7 +1,6 @@
 //! The installation's front door and a profile's administration, called in
-//! process as their sockets serve them: how long a pairing window stays
-//! open, what a pairing call must name, and what a rename and a delete
-//! change.
+//! process as their sockets serve them: what an answer to an ask must name,
+//! and what a rename and a delete change.
 
 use std::sync::Arc;
 
@@ -9,168 +8,45 @@ use support::synthetic::*;
 use support::*;
 use tonic::Request;
 use wire::installation_service_server::InstallationService as _;
-use wire::profile_admin_service_server::ProfileAdminService as _;
-use wire::{
-    CreateProfileRequest, DeleteProfileRequest, Empty, RenameProfileRequest, StartPairingRequest,
-    start_pairing_request,
-};
+use wire::{CreateProfileRequest, DeleteProfileRequest, RenameProfileRequest};
 
 use crate::support;
 
-/// The five minutes a window lasts when the request names no length.
-const DEFAULT_TTL_SECONDS: u64 = 5 * 60;
-/// The longest any window may last: a demo window is a standing secret.
-const MAX_TTL_SECONDS: u64 = 90 * 86_400;
-
-fn methods() -> [(&'static str, start_pairing_request::Method); 4] {
-    [
-        ("pin", start_pairing_request::Method::Pin(Empty {})),
-        ("qr", start_pairing_request::Method::Qr(Empty {})),
-        (
-            "pin_or_qr",
-            start_pairing_request::Method::PinOrQr(Empty {}),
-        ),
-        (
-            "demo",
-            start_pairing_request::Method::DemoPin("246810".to_owned()),
-        ),
-    ]
-}
-
-/// Every method reads its window's length from the one `ttl_seconds`: a
-/// length it names is the window's, an absent one is the default, and a
-/// length outside one second to ninety days is refused. A window lasts
-/// what it was given, whatever its method.
+/// An answer names the ask it is for and the profile that was asked. One
+/// for an ask nobody is making, which may have ended as the person
+/// answered, says it is over.
 #[tokio::test(flavor = "multi_thread")]
-async fn ttl_applies_to_each_method() {
+async fn an_answer_names_an_ask_that_still_waits() {
+    use wire::answer_ask_request::Answer;
     let install = Install::new();
     let daemon = install.start("boot-1", quiet_launch()).await;
-    let admin = daemon.profile_admin(install.profile);
-    let start = |method: start_pairing_request::Method, ttl_seconds: Option<u64>| {
-        let admin = admin.clone();
+    let door = daemon.front_door();
+    let answer = |profile_id: Vec<u8>, token: Vec<u8>, answer: Option<Answer>| {
+        let request = wire::AnswerAskRequest {
+            profile_id,
+            token,
+            answer,
+        };
+        let door = door.clone();
         async move {
-            admin
-                .start_pairing(Request::new(StartPairingRequest {
-                    method: Some(method),
-                    ttl_seconds,
-                }))
+            door.answer_ask(Request::new(request))
                 .await
-                .map(tonic::Response::into_inner)
+                .expect_err("nothing is asking")
         }
     };
-    let status = || {
-        let admin = admin.clone();
-        async move {
-            use futures_util::StreamExt as _;
-            admin
-                .subscribe_pairing(Request::new(wire::SubscribePairingRequest {}))
-                .await
-                .unwrap()
-                .into_inner()
-                .next()
-                .await
-                .expect("the stream opens with the status")
-                .unwrap()
-                .status
-                .unwrap()
-                .window()
-                == wire::pairing_status::Window::Open
-        }
-    };
-    let cancel = || {
-        let admin = admin.clone();
-        async move {
-            admin
-                .cancel_pairing(Request::new(wire::CancelPairingRequest {}))
-                .await
-                .unwrap();
-        }
-    };
-
-    for (name, method) in methods() {
-        for (asked, answered) in [
-            (Some(120), 120),
-            (None, DEFAULT_TTL_SECONDS),
-            (Some(MAX_TTL_SECONDS), MAX_TTL_SECONDS),
-        ] {
-            let window = start(method.clone(), asked)
-                .await
-                .unwrap_or_else(|status| panic!("{name} for {asked:?}: {status:?}"));
-            let window = window.window.unwrap();
-            assert_eq!(window.ttl_seconds, answered, "{name} for {asked:?}");
-            assert!(status().await, "{name} for {asked:?} is open");
-            cancel().await;
-        }
-        for refused in [0, MAX_TTL_SECONDS + 1] {
-            let status = start(method.clone(), Some(refused))
-                .await
-                .expect_err("a window outside its bounds");
-            assert_eq!(
-                status.code(),
-                tonic::Code::InvalidArgument,
-                "{name} for {refused}s: {status:?}"
-            );
-        }
-        assert!(!status().await, "a refused {name} window opens nothing");
-
-        // The length is the window's, not only its answer: one second
-        // later, it is closed.
-        start(method, Some(1)).await.unwrap();
-        until(&format!("the one-second {name} window to close"), || {
-            let open = status();
-            async move {
-                match open.await {
-                    false => Ok(()),
-                    true => Err("still open"),
-                }
-            }
-        })
-        .await
-        .unwrap();
-        println!(
-            "{name}: 120s, default {DEFAULT_TTL_SECONDS}s and 90 days kept; 0 and past 90 days refused; 1s closes"
-        );
+    let yes = || Some(Answer::Pair(wire::PairYes { introduce: false }));
+    let own = install.profile.as_bytes().to_vec();
+    for token in [Vec::new(), vec![7; 16]] {
+        let over = answer(own.clone(), token, yes()).await;
+        let error =
+            <wire::Error as prost::Message>::decode(over.details()).expect("a typed refusal");
+        let why: wire::PairingError = error.detail().expect("why not");
+        assert_eq!(why.reason(), wire::pairing_error::Reason::Withdrawn);
     }
-
-    let missing = admin
-        .start_pairing(Request::new(StartPairingRequest {
-            method: None,
-            ttl_seconds: Some(60),
-        }))
-        .await
-        .expect_err("a window with no method");
-    assert_eq!(missing.code(), tonic::Code::InvalidArgument);
-
-    drop(admin);
-    daemon.shutdown().await.unwrap();
-}
-
-/// A pending pairing is named by the token BeginPair answered; a confirm or
-/// an abandon that names none is a malformed call, not a wrong secret.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_empty_pairing_token_is_invalid() {
-    let install = Install::new();
-    let daemon = install.start("boot-1", quiet_launch()).await;
-    let admin = daemon.profile_admin(install.profile);
-    let confirmed = admin
-        .confirm_pair(Request::new(wire::ConfirmPairRequest { token: Vec::new() }))
-        .await
-        .expect_err("a confirm naming no pairing");
-    assert_eq!(confirmed.code(), tonic::Code::InvalidArgument);
-    let abandoned = admin
-        .abandon_pair(Request::new(wire::AbandonPairRequest { token: Vec::new() }))
-        .await
-        .expect_err("an abandon naming no pairing");
-    assert_eq!(abandoned.code(), tonic::Code::InvalidArgument);
-    // A token that names no pending pairing reads as a wrong secret, as it
-    // always has, so a guesser learns nothing.
-    let unknown = admin
-        .confirm_pair(Request::new(wire::ConfirmPairRequest {
-            token: vec![7; 16],
-        }))
-        .await
-        .expect_err("a token nothing began");
-    assert_eq!(unknown.code(), tonic::Code::PermissionDenied);
+    let unsaid = answer(own, vec![7; 16], None).await;
+    assert_eq!(unsaid.code(), tonic::Code::InvalidArgument);
+    let nobodys = answer(vec![9; 16], vec![7; 16], yes()).await;
+    assert_eq!(nobodys.code(), tonic::Code::NotFound);
 
     // A profile id is its sixteen bytes; text is the CLI's to parse.
     let named_as_text = daemon
@@ -182,7 +58,6 @@ async fn an_empty_pairing_token_is_invalid() {
         .expect_err("a profile id in its text form");
     assert_eq!(named_as_text.code(), tonic::Code::InvalidArgument);
 
-    drop(admin);
     daemon.shutdown().await.unwrap();
 }
 
@@ -332,60 +207,4 @@ async fn removing_a_profile_ends_a_dump_still_in_flight() {
 async fn poll_once<F: std::future::Future + Unpin>(future: &mut F) -> std::task::Poll<F::Output> {
     std::future::poll_fn(|cx| std::task::Poll::Ready(std::pin::Pin::new(&mut *future).poll(cx)))
         .await
-}
-
-/// A pairing code's addresses may name some other machine's listener, as
-/// another machine on the joiner's network at the same private address
-/// would be: its refusal for having no pairing window open is a miss for
-/// that address alone, and the pairing goes on to the host at the next.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_listener_with_no_pairing_window_at_one_address_does_not_fail_the_pairing() {
-    let start = |install: &Install| {
-        let mut options = install.options("boot-1", quiet_launch());
-        options.edge = node::EdgeOptions {
-            lan: Some(node::LanOptions {
-                bind: "127.0.0.1:0".parse().unwrap(),
-                socket: None,
-            }),
-            dial: true,
-            ..Default::default()
-        };
-        node::start(options, None)
-    };
-    let (joiner, offerer, other) = (Install::new(), Install::new(), Install::new());
-    let joiner_daemon = start(&joiner).await.unwrap();
-    let offerer_daemon = start(&offerer).await.unwrap();
-    let other_daemon = start(&other).await.unwrap();
-    let joiner_edge = runtime(&joiner_daemon, &joiner).edge().unwrap();
-    let offerer_edge = runtime(&offerer_daemon, &offerer).edge().unwrap();
-    let other_edge = runtime(&other_daemon, &other).edge().unwrap();
-
-    let window = offerer_edge
-        .start_pairing(StartPairingRequest {
-            method: Some(start_pairing_request::Method::Pin(Empty {})),
-            ttl_seconds: None,
-        })
-        .await
-        .unwrap();
-    let pin = window.pin.expect("a PIN window has a PIN");
-    let pending = joiner_edge
-        .begin_pair(wire::BeginPairRequest {
-            host_id: offerer_edge.host_id().as_bytes().to_vec(),
-            secret: Some(wire::begin_pair_request::Secret::Pin(pin)),
-            addrs: vec![
-                other_edge.lan_addr().unwrap().to_string(),
-                offerer_edge.lan_addr().unwrap().to_string(),
-            ],
-        })
-        .await
-        .expect("the host at the second address is paired with");
-    assert_eq!(
-        pending.peer.map(|peer| peer.host_id),
-        Some(offerer_edge.host_id().as_bytes().to_vec())
-    );
-
-    drop((joiner_edge, offerer_edge, other_edge));
-    for daemon in [joiner_daemon, offerer_daemon, other_daemon] {
-        daemon.shutdown().await.unwrap();
-    }
 }

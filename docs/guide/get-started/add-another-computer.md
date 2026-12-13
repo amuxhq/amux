@@ -9,55 +9,104 @@ Pair two devices and each one sees the other's agents, opens their chats,
 and starts new agents there. A desktop and a laptop, a home machine and a
 server: once they're paired, you work with the agents on both from either.
 
-First [install amux](install.md) on the new device. Then pair the two.
+[Install amux](install.md) on the new device, then pair the two. For a server
+or another machine you reach with SSH, amux [does both](#over-ssh) from here.
 Pairing is a one-time step, and a paired device can run agents on the
 other as you, so pair only devices you control.
 
-Your phone pairs with each device on its own: pairing two devices
-doesn't pair your phone with the new one.
+You only do this once for a new device. The question that pairs it also offers
+to pair it with your phone and your other devices, **Also pair it with iPhone
+and winvm**, and each of them does when it's next on. Untick it to pair the two
+alone. On the command line, add `--alone`.
 
 ## On the same network
 
-On the device you want to reach, open pairing:
+With amux open on both devices, each lists the other under **Ready to pair**:
+in the Mac app's **Devices**, or in the terminal app, where **h** opens the
+devices. On either one, press **Pair** (**Enter** in the terminal).
 
-```sh
-amux pair
-```
+Both devices then show the same six-digit number. Check that it matches, and
+say so on each: **They Match** in the app, **y** in the terminal. That's it. If
+amux isn't open on the other Mac, a notification there says who is asking.
 
-It shows a six-digit code and the command to run on the other device. On
-the other device, `amux devices` lists the devices it can see, each with
-the command that pairs it:
+From the command line, `amux devices` lists the devices this one can see, each
+with the command that pairs it:
 
 ```text
-desk   found nearby · amux pair desk
+DEVICE  STATUS       PAIRED              ID
+laptop  this device                      6a3f0c1e-5b7d-4f0a-9a51-2f7c1d0e8b42
+desk    nearby       no: amux pair desk  0d9e4b27-1c68-4e53-8f1b-7a2c5e9d3f60
 ```
 
-Run that command and type the code. That's it.
+```text
+$ amux pair desk
+Does desk show 482 913? [y/N] y
+Waiting for desk. Nothing there? Open amux on it.
+✓ Paired with desk
+```
+
+On a device with no app open, such as a server, run `amux pair` with nothing
+after it: it shows the number and takes the answer.
+
+If the numbers differ, say no on both. Something between the two devices is
+interfering; move to a network you trust and try again.
+
+Nobody needs to be quick: the number waits two minutes. Asking again gets a
+new number.
 
 ## By address
 
 Some networks, such as many office and hotel ones, stop devices finding each
-other. Pair by address instead. `amux pair` prints the address to use:
+other. Pair by address instead. `amux pair` on the device you want to reach
+prints it:
 
 ```text
-On another device: run `amux pair desk` (or `amux pair 192.168.1.24:53122` if it is not found nearby) and enter the PIN.
+Or press Pair on the other device, or run `amux pair 192.168.1.24:53122` there. Ctrl+C stops.
 ```
 
-Run the address version on the other device and type the code.
+Run the address version on the other device and compare the number.
+
+amux takes pairing requests only from private networks, Tailscale, its relay
+and devices you've paired, never from a public address.
 
 ## Over SSH
 
-If you can SSH into the other machine, you can pair through that login, with
-no code to type:
+If you can SSH into a machine, amux can do the rest: install itself there,
+pair, sign the machine in to your account, and start again whenever it
+restarts. Nobody has to be at the other end.
 
-```sh
-amux pair you@server.example.com
+In the Mac app, open **Devices** and click **+**. **Add over SSH** lists the
+machines in your SSH config and on your Tailscale network; click **Add…**
+beside one, or type `user@host`. In the terminal app they're at the foot of
+the devices window (**h**). Nothing is contacted until you press **Add**.
+
+From the command line:
+
+```text
+$ amux pair you@server.example.com
+Add server.example.com over SSH as you? This installs amux if it isn’t there, pairs, and signs in as you@example.com.
+Name [server]
+Go ahead? [Y/n]
+✓ Connected over SSH as you
+✓ Installed amux 0.11.0
+✓ amux is running
+✓ Paired
+✓ Signed in as you@example.com
 ```
 
-amux must already be installed there, and SSH must log in without asking for
-a password, for example with a key in your SSH agent. The two devices then
-connect through SSH from then on. This is a good fit for a server you already
-SSH into; see [Running amux on a server](../use/server.md).
+- If SSH asks for a password or a passphrase, or whether it trusts the
+  machine, you see its question and answer it there. amux passes your answer
+  to SSH and keeps it nowhere.
+- A machine that already has amux keeps its name, its settings and the account
+  it's signed in to.
+- amux finds the tools your login shell finds there. The machine's page in
+  the Mac app says whether Claude and Codex are installed and signed in, with
+  the command to run if one isn't.
+- If a step doesn't work, the list stops with the reason. Try again: the steps
+  already done are safe to repeat.
+
+The machine must run macOS or Linux. amux can't be reached over SSH on a
+Windows machine: install amux there, then press **Pair**.
 
 From Windows, amux uses the `ssh` that comes with Windows. A key with a
 passphrase works only once it's in the SSH agent, and Windows ships that
@@ -68,40 +117,39 @@ Get-Service ssh-agent | Set-Service -StartupType Automatic
 Start-Service ssh-agent
 ```
 
-Then, as yourself, `ssh-add` your key. The machine you pair with must run
-macOS or Linux: amux can't be reached over SSH on a Windows machine.
+Then, as yourself, `ssh-add` your key. From Windows, amux can't pass on SSH's
+questions, so `ssh you@server` has to log in without asking anything first.
 
 ## Through amux's relay
 
 With [Pro](https://amux.sh/docs/account/plans-and-billing/), devices signed
 in to the same account reach each other through amux's relay, wherever they
-are. `amux devices` lists your account's other devices:
+are. `amux devices` lists your account's other devices as
+**on your account**.
 
-```text
-studio   on your account · amux pair studio
-```
-
-Run `amux pair studio`, and type the code that `amux pair` shows on the
-other device. Without Pro, `amux devices` still lists them, and says Pro
-pairs them.
+Press **Pair** on it, or run `amux pair studio`, and compare the number on
+both. Without Pro, `amux devices` still lists them, and says they
+need Pro.
 
 A device that one of your paired devices can see shows up as
-`through desk · amux pair studio`. Pair it the same way.
+**through desk**. Pair it the same way.
 
 ## Tailscale
 
 If your devices are on the same [Tailscale](https://tailscale.com) network,
 they can pair and connect directly, wherever they are, with no relay and no
-Pro. Tailscale doesn't carry the messages amux uses to find devices nearby,
+Pro. One you can SSH into is listed under [Add over SSH](#over-ssh).
+
+For the others, Tailscale doesn't carry the messages amux uses to find devices nearby,
 so pair by address, using the device's Tailscale address:
 
-1. On the device you want to reach, run `amux pair`. Note the port at the
-   end of the address it prints, `53122` in `192.168.1.24:53122`. The port
-   stays the same from one pairing to the next.
+1. On the device you want to reach, run `amux pair` and leave it running.
+   Note the port at the end of the address it prints, `53122` in
+   `192.168.1.24:53122`.
 2. Find that device's Tailscale address, with `tailscale ip -4` or in the
    Tailscale app. It starts with `100.`.
 3. On the other device, run `amux pair` with the Tailscale address and that
-   port, and type the code:
+   port, and compare the number on both:
 
    ```sh
    amux pair 100.101.102.103:53122
@@ -112,10 +160,8 @@ Use the address itself: a Tailscale machine name doesn't work here.
 Once paired, the two keep connecting directly over Tailscale.
 
 **Your phone** can use Tailscale too. With Tailscale on on the phone, scan
-the device's QR code (from setting up, or `amux pair --qr`): the code
-carries the device's Tailscale address. Typing the six-digit code alone
-won't work, because the phone only lists devices it finds on the local
-network.
+the device's QR code (from setting up, **Devices** on the device, or
+`amux pair`): the code carries the device's Tailscale address.
 
 ## Checking a connection
 
@@ -124,7 +170,14 @@ how it's reached: `local` on the same network, `direct` across networks
 without the relay, `relayed` through amux's relay, or `ssh`, or why it
 can't be reached right now, such as `away` or `offline`.
 
-To unpair a device, run `amux unpair <name>`.
+To unpair a device, press **x** on it there, or run `amux unpair <name>`. Your
+other devices forget it too as each is next on, unless you untick that, or add
+`--alone`.
+
+A device you don't want to be offered, such as a colleague's on the office
+network, can be ignored: press **i** on it, or run `amux ignore <name>`.
+Nothing on this device offers it again until you restore it, with **i** again
+or `amux ignore --undo <name>`.
 
 To understand what pairing and the relay can and can't do, see
 [How amux works](../understand/how-amux-works.md).

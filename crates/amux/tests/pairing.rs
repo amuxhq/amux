@@ -1,7 +1,6 @@
-//! `amux pair` holding pairing mode open, as a person runs it: however the
-//! command ends (Ctrl+C, its terminal closing, a kill), pairing mode closes
-//! with it, so the next `amux pair` opens it again; one run while another
-//! holds it open is refused in words.
+//! `amux pair` showing a code, as a server set up by a script runs it: with
+//! a secret of the person's own the code is the same one every time, and
+//! without one it is new each time.
 
 use std::process::Stdio;
 
@@ -11,113 +10,68 @@ use tokio::process::Child;
 
 use crate::support;
 
-fn desk() -> Desk {
-    Desk::new(
+/// Starts `amux pair --link` and returns it with the link of its code.
+async fn show(desk: &Desk, args: &[&str]) -> (Child, String) {
+    let args = [&["pair", "--link"], args].concat();
+    let mut child = desk
+        .command(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("amux pair starts");
+    let mut out = BufReader::new(child.stdout.take().unwrap()).lines();
+    let link = tokio::time::timeout(support::PATIENCE, async {
+        loop {
+            let line = out.next_line().await.unwrap();
+            let line = line.expect("amux pair ended before it showed a link");
+            if let Some(link) = line.strip_prefix("Pairing link: ") {
+                return link.to_owned();
+            }
+        }
+    })
+    .await
+    .expect("amux pair shows a link");
+    (child, link)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_file_keeps_the_code_the_same_and_without_one_each_is_new() {
+    let desk = Desk::new(
         false,
         LONG_GRACE_SECS,
         node::version(),
         "http://127.0.0.1:9/",
         Vec::new(),
-    )
-}
-
-/// Starts `amux pair` and returns it once it shows the PIN.
-async fn open(desk: &Desk) -> (Child, BufReader<tokio::process::ChildStdout>) {
-    let mut pair = desk.command(&["pair"]);
-    pair.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = pair.spawn().expect("amux pair starts");
-    let mut out = BufReader::new(child.stdout.take().unwrap());
-    let mut line = String::new();
-    tokio::time::timeout(support::PATIENCE, async {
-        loop {
-            line.clear();
-            let read = out.read_line(&mut line).await.unwrap();
-            assert!(read > 0, "amux pair ended before it showed a PIN");
-            if line.starts_with("Pairing PIN:") {
-                return;
-            }
-        }
-    })
-    .await
-    .expect("amux pair shows a PIN");
-    (child, out)
-}
-
-/// A second `amux pair`, while one holds pairing mode open, is refused in
-/// words.
-async fn assert_refused(desk: &Desk) {
-    let refused = desk.amux(&["pair"]).await;
-    assert!(!refused.status.success(), "a second amux pair is refused");
-    let said = String::from_utf8_lossy(&refused.stderr);
-    assert!(
-        said.contains(
-            "Pairing is already open on this device; finish it or press Ctrl+C where it runs."
-        ),
-        "{said}"
     );
-    assert!(!said.contains("PAIR_MODE_ALREADY_ACTIVE"), "{said}");
-    say(format!("a second amux pair: {}", said.trim()));
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_second_amux_pair_is_refused_while_one_holds_pairing_mode_open() {
-    let desk = desk();
-    desk.run(&["server", "start"]).await;
-    let (mut child, _out) = open(&desk).await;
-    assert_refused(&desk).await;
-    child.kill().await.unwrap();
-    desk.run(&["server", "stop"]).await;
-}
-
-// SIGTERM, SIGHUP and SIGINT each end `amux pair`. On Windows it ends on
-// Ctrl+C or its console closing, console control events no test sends to
-// another process (amux sends none; proposal §2.9); os::signal's tests
-// deliver each in-process.
-#[cfg(unix)] // Unix only by nature: the three stop signals, sent to another process
-#[tokio::test(flavor = "multi_thread")]
-async fn pairing_mode_closes_however_amux_pair_ends() {
-    /// Sends `signal` to a running `amux pair` and returns what it printed as
-    /// it closed pairing mode.
-    async fn end(
-        mut child: Child,
-        mut out: BufReader<tokio::process::ChildStdout>,
-        signal: libc::c_int,
-    ) -> String {
-        let pid = child.id().expect("running") as i32;
-        // SAFETY: a signal to a process this test started.
-        unsafe {
-            libc::kill(pid, signal);
-        }
-        let status = tokio::time::timeout(support::PATIENCE, child.wait())
-            .await
-            .expect("amux pair ends")
-            .unwrap();
-        assert!(status.success(), "amux pair ended with {status}");
-        let mut rest = String::new();
-        tokio::io::AsyncReadExt::read_to_string(&mut out, &mut rest)
-            .await
-            .unwrap();
-        rest
-    }
-
-    let desk = desk();
     desk.run(&["server", "start"]).await;
 
-    for (signal, name) in [
-        (libc::SIGTERM, "SIGTERM"),
-        (libc::SIGHUP, "SIGHUP (its terminal closed)"),
-        (libc::SIGINT, "Ctrl+C"),
-    ] {
-        let (child, out) = open(&desk).await;
-        let said = end(child, out, signal).await;
-        assert!(said.contains("Pairing mode closed."), "{name}: {said:?}");
-        say(format!("amux pair ended by {name}: pairing mode closed"));
+    // Two codes can be on show at once, each a secret of its own.
+    let (mut one, first) = show(&desk, &[]).await;
+    let (mut two, second) = show(&desk, &[]).await;
+    assert_ne!(
+        node::parse_pair_link(&first).unwrap().secret,
+        node::parse_pair_link(&second).unwrap().secret
+    );
+    one.kill().await.unwrap();
+    two.kill().await.unwrap();
+
+    let secrets = tempfile::tempdir().unwrap();
+    let file = secrets.path().join("secret");
+    let path = file.to_str().unwrap();
+    std::fs::write(&file, format!("{}\n", "5a".repeat(32))).unwrap();
+    for run in ["first", "second"] {
+        let (mut child, link) = show(&desk, &["--secret-file", path]).await;
+        assert_eq!(node::parse_pair_link(&link).unwrap().secret, [0x5a; 32]);
+        child.kill().await.unwrap();
+        say(format!("the {run} run's code holds the file's secret"));
     }
 
-    // The mode each of those closed opens again at once.
-    let (child, out) = open(&desk).await;
-    assert_refused(&desk).await;
-    end(child, out, libc::SIGTERM).await;
+    // A short secret could be guessed, so it is refused, saying what one is.
+    std::fs::write(&file, "123456\n").unwrap();
+    let refused = desk.amux(&["pair", "--secret-file", path]).await;
+    assert!(!refused.status.success());
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert!(said.contains("does not hold 64 hex digits"), "{said}");
 
     desk.run(&["server", "stop"]).await;
 }

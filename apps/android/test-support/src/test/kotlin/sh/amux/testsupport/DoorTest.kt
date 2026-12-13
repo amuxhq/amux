@@ -14,10 +14,9 @@ class DoorTest {
             DoorRequest.Ready,
             DoorRequest.Query,
             DoorRequest.Tap(identifier = "tab.hosts"),
-            DoorRequest.Tap(identifier = "pairing.confirm", after = 0.25),
-            DoorRequest.Type(identifier = "pairing.digits", text = "123456"),
+            DoorRequest.Tap(identifier = "pair.match", after = 0.25),
+            DoorRequest.Type(identifier = "newAgent.prompt", text = "123456"),
             DoorRequest.Back,
-            DoorRequest.PairByCode(host = "d6e6b93c-114e-4d20-b29a-6fac10bfb78d", pin = "418207"),
             DoorRequest.Pair(qr = "https://amux.sh/p#abc"),
             DoorRequest.Discovered(
                 found = listOf(
@@ -26,7 +25,7 @@ class DoorTest {
                         name = "desk",
                         addrs = listOf("10.0.2.2:53990"),
                         scope = "phone-reach",
-                        pairingOpen = true,
+                        os = "macos",
                     ),
                 ),
             ),
@@ -72,12 +71,8 @@ class DoorTest {
             DoorCodec.decodeRequest("""{"kind":"tap","id":"hosts.row.desk"}"""),
         )
         assertEquals(
-            DoorRequest.Type(identifier = "pairing.digits", text = "654321"),
-            DoorCodec.decodeRequest("""{"kind":"type","id":"pairing.digits","text":"654321"}"""),
-        )
-        assertEquals(
-            DoorRequest.PairByCode(host = "desk", pin = "111222"),
-            DoorCodec.decodeRequest("""{"kind":"pairByCode","host":"desk","code":"111222"}"""),
+            DoorRequest.Type(identifier = "newAgent.prompt", text = "654321"),
+            DoorCodec.decodeRequest("""{"kind":"type","id":"newAgent.prompt","text":"654321"}"""),
         )
         assertEquals(
             DoorRequest.Pair(qr = "https://amux.sh/p#xyz"),

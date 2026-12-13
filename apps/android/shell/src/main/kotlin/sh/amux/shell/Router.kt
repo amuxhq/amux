@@ -174,8 +174,8 @@ class Router(
     }
 
     /**
-     * Clears per-account stacks and code-based pairing sheets when the active
-     * account changes. Link-based invitations survive account switches because
+     * Clears per-account stacks, and the pairing sheet of a device on the
+     * account's list, when the active account changes. Link-based invitations survive account switches because
      * signing in is how a relay-only invitation is taken up. Settings is the
      * phone's, not an account's, and is where a person signs in or switches,
      * so it stays open over the new account's fleet to show the outcome.
@@ -189,7 +189,7 @@ class Router(
                 agentsStack = kept(state.agentsStack),
                 hostsStack = kept(state.hostsStack),
                 accountSheetOpen = false,
-                pairing = if (state.pairing is PairingModal.Code) null else state.pairing,
+                pairing = if (state.pairing is PairingModal.Device) null else state.pairing,
             )
         }
         for (route in removed.asReversed()) {

@@ -50,27 +50,42 @@ pub const SERVICE_TYPE: &str = "_amux._udp.local.";
 /// The TXT properties an advertisement carries. Everything that publishes one
 /// writes these, so a browser reads the same record whoever put it up.
 pub fn txt_properties(advert: &Advertisement) -> Vec<(&'static str, String)> {
-    let mut properties = vec![
+    vec![
         // Hyphenated: the iPhone app parses this with Foundation's
         // `UUID(uuidString:)`, which rejects the 32-digit simple form.
         ("hid", advert.host_id.hyphenated().to_string()),
-        // The host's own name, apart from the instance name: a responder
-        // that meets another instance of the same name renames this one
-        // "desk (2)", and a browser reading that would offer one machine as
-        // if it were the second of two.
+        // The machine's own name. The instance's is the host id, as every
+        // profile of a machine has the machine's name.
         ("name", advert.name.clone()),
         ("scope", advert.scope.clone()),
-    ];
-    // Only while a window is open, so a phone that finds the host offers a
-    // PIN pad that can succeed, and otherwise says to open amux there.
-    if advert.pairing_open {
-        properties.push((PAIRING_OPEN, "1".to_owned()));
-    }
-    properties
+        // What a device list says the machine is before anything pairs with
+        // it: two called "laptop" may differ in nothing else.
+        ("os", os_name(advert.platform).to_owned()),
+    ]
 }
 
-/// The TXT property present while a pairing window is open.
-pub const PAIRING_OPEN: &str = "pair";
+/// How an advertisement names an operating system; empty for one it names
+/// none of.
+fn os_name(platform: wire::Platform) -> &'static str {
+    match platform {
+        wire::Platform::Macos => "macos",
+        wire::Platform::Linux => "linux",
+        wire::Platform::Windows => "windows",
+        _ => "",
+    }
+}
+
+/// The operating system an advertisement's `os` names.
+pub fn platform_of(os: &str) -> wire::Platform {
+    [
+        wire::Platform::Macos,
+        wire::Platform::Linux,
+        wire::Platform::Windows,
+    ]
+    .into_iter()
+    .find(|platform| os_name(*platform) == os)
+    .unwrap_or_default()
+}
 
 /// A monotonic pause longer than this is treated as a system wake.
 pub const WAKE_GAP: Duration = Duration::from_secs(30);
@@ -136,8 +151,8 @@ pub struct Advertisement {
     /// scope equals its own, matched exactly: real machines leave it empty,
     /// and a worktree or a test network sets its own so the two never meet.
     pub scope: String,
-    /// A pairing window is open on the host.
-    pub pairing_open: bool,
+    /// The operating system the host runs.
+    pub platform: wire::Platform,
 }
 
 /// An update from a standing discovery subscription.

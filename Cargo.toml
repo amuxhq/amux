@@ -213,7 +213,6 @@ webpki-roots = "1"
 hpke = { version = "0.15", default-features = false, features = ["alloc", "chacha", "getrandom", "hkdfsha2", "x25519"] }
 aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "alloc", "prebuilt-nasm", "ring-io", "ring-sig-verify"] }
 base64 = "0.22"
-curve25519-dalek = "5"
 rcgen = { version = "0.14.11", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 reqwest = { version = "0.12", features = ["json", "rustls-tls-webpki-roots-no-provider"], default-features = false }
 semver = { version = "1", features = ["serde"] }

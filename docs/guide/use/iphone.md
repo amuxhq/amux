@@ -37,11 +37,11 @@ Tap your picture at the top left to switch accounts, or to open **Settings** or
 [**Usage**](usage.md), which shows how much of your Claude, Codex or
 Antigravity limits is left.
 
-Cards above the list offer things to do, such as pairing a device it found
-or turning on notifications, or say something is wrong, such as a device
-being out of reach. Tap **✕** to put one away. An offer you put away stays
-away (pairing is still on the Devices tab, notifications in Settings); a
-notice stays away until the problem clears, and comes back if it returns.
+Cards above the list offer things to do, such as turning on notifications, or
+say something is wrong, such as a device being out of reach. Tap **✕** to put
+one away. An offer you put away stays away (notifications are still in
+Settings); a notice stays away until the problem clears, and comes back if it
+returns.
 
 Swipe a row right to pin it, or left to settle it: it stops if it's running,
 and asks first if that would cut work short. A settled agent can be un-settled
@@ -126,14 +126,17 @@ Tap an agent to open its chat.
   finishes the agent usually starts a turn of its own to report on it.
 - **Reading back:** scroll up and an arrow above the message box takes you back
   to the newest message. It says **New activity** once something has arrived.
-- **Agent Info:** tap the chat's title, choose **Agent Info** in the **…** menu,
-  or swipe in from the right edge of the screen to bring in the agent's page:
-  where it works, its task list, the agents it started (tap one to open its
-  chat), its background jobs (which you can stop), the files it changed,
-  and tool servers that failed. Back, or a swipe in from the left edge,
-  returns to the chat. The handle at the right edge only shows while the agent
-  has changes or work running, and takes the accent colour while something
-  runs. You can drag it too.
+- **Overview:** a card of what's going on around the chat: the branch the agent
+  works on, how much it has changed (tap to review it), its task list, what it
+  left running in the background (which you can stop), its subagents (tap one to
+  open its chat), tool servers that failed, and the terminals open in its folder.
+  While something is under way, a small tab at the right edge says what, such as
+  **3 of 7 tasks**, then shrinks to a handle. Drag the tab to pull the card in, or
+  tap it. The tab turns blue when a subagent needs you. When there's no tab, swipe
+  in from the right edge of the screen, tap the agent's name, or choose
+  **Overview** in the **…** menu. Swipe the card to the right, or tap the chat
+  behind it, to put it away. Press and hold the branch to copy its name or its
+  folder's path.
 - **Selecting text:** press and hold the agent's words, or your own, to
   select them in place. When you lift your finger, the menu offers
   **Reply**, which quotes the selection into the message box, and **Copy
@@ -157,12 +160,12 @@ can send it.
 
 ## Answering
 
-When an agent needs you, its question appears as a card at the bottom of the
-chat. A permission shows the command or the diff, its code coloured as in the
-chat, with choices worded as what will happen, such as **Allow once** or
-**Always allow**. A plan offers to start building or to send it back with a
-note. Questions come one at a time, and you can always reply in your own
-words instead.
+A dot on the Agents tab says an agent needs you. Its question appears as a card
+at the bottom of the chat. A permission shows the command or the diff, its code
+coloured as in the chat, with choices worded as what will happen, such as
+**Allow once** or **Always allow**. A plan offers to start building or to send
+it back with a note. Questions come one at a time, and you can always reply in
+your own words instead.
 
 ## Terminals
 
@@ -173,7 +176,7 @@ above the keyboard, and sending a command's output into the chat.
 ## Reviewing changes
 
 Open an agent's changes from its chat: the changes count at the top, the
-agent page's **Review changes**, or the review chip in the message box. Reviews
+changes in its **Overview**, or the review chip in the message box. Reviews
 need the reviews experiment on the agent's device;
 [Reviewing changes](reviews.md) explains how to switch it on, and how
 comments, rounds and **Since your last review** work. On the phone:
@@ -220,9 +223,19 @@ one, as in **macOS · Local**:
 - **Offline**: nothing reaches the device right now. Its agents stay in your
   list as they last were, and catch up when it's back.
 
-Devices found on your network that you haven't paired yet appear as cards
-above the list. Tap a device to see its details, including the fingerprint of
-its key. **Unpair This Device** stops the phone reaching it until you pair again.
+**Ready to pair**, below them, lists devices running amux that you haven't
+paired yet: ones on your network, ones signed in to your account, and ones a
+device you've paired can see. A dot on the Devices tab says a new one has
+turned up, and goes once you've looked. Tap **Pair** to pair one and compare
+the number both devices show; leave **Also pair it with…** on and your other
+computers pair with it too. Or swipe it left to ignore it if it isn't yours. Ignored devices stay at the bottom of the
+list under **Ignored**, where **Restore** brings one back.
+
+Tap a device to see its details, including when you paired it, when your phone
+last reached it and the fingerprint of its key. **Unpair This Device** stops it reaching
+your phone, and your phone reaching it, until you pair again;
+**Unpair Everywhere** has your other devices forget it too. If a device
+unpairs your phone, its page offers **Pair Again**.
 
 The first time the app looks for devices, iOS asks for permission to use
 your local network. If you said no, turn it back on in the iPhone's

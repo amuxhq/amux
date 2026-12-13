@@ -879,8 +879,10 @@ impl Daemon {
         self.sources.ready.insert(host, session);
         // The host's entry says whether its rows are current.
         self.touched.host_set = true;
-        // Deliveries to a parent on that host may have waited for it.
+        // Deliveries to a parent on that host may have waited for it, and
+        // what it is to be told.
         self.deliveries_due();
+        self.introductions_due();
         Ok(())
     }
 

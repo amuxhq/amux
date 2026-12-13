@@ -108,6 +108,41 @@ final class PhoneDecisionsTests: XCTestCase {
             needYou: 0)
     }
 
+    // MARK: - The overview
+
+    /// The tab is there only for work under way, and brings in the card,
+    /// whose rows ask the chat for what they open and put it away.
+    func testTheOverviewComesInByItsTabAndItsRowsPutItAway() async throws {
+        _ = try await chat(ScriptedChat(
+            rows: CatalogFixtures.conversation, frame: ScriptedChat.frame(phase: .idle, git: CatalogFixtures.git),
+            strip: ScriptedChat.strip(
+                failedServers: [ServerView(name: "github", error: "spawn ENOENT", needsAuth: false)],
+                totals: CatalogFixtures.changes)))
+        XCTAssertNil(element("chat.tab"), "changed files and a tool server that failed are not under way")
+        try await accessible()
+        try activate("chat.title")
+        await spin()
+        XCTAssertNotNil(element("chat.overview"), "the agent's name opens it all the same")
+
+        tearDownWindow()
+        _ = try await chat(
+            ScriptedChat(
+                rows: CatalogFixtures.conversation, frame: ScriptedChat.frame(phase: .idle, git: CatalogFixtures.git),
+                strip: ScriptedChat.strip(totals: CatalogFixtures.changes)),
+            family: CatalogFixtures.family)
+        XCTAssertEqual(element("chat.tab")?.value, "worker-2 needs you")
+        XCTAssertNil(element("chat.overview"), "the card is not built while it is shut")
+        try activate("chat.tab")
+        await spin()
+        XCTAssertNil(element("chat.tab"), "the tab has gone with the edge it was")
+        XCTAssertEqual(element("chat.overview")?.value, "subagents")
+        XCTAssertEqual(element("chat.overview.branch")?.value, "ada/refactor-auth")
+        try activate("chat.overview.changes")
+        await spin()
+        XCTAssertEqual(acted.last, .review)
+        XCTAssertNil(element("chat.overview"))
+    }
+
     // MARK: - Close, delete, interrupt
 
     /// An agent the person has not closed is closed, not deleted, exited
@@ -193,7 +228,7 @@ final class PhoneDecisionsTests: XCTestCase {
     /// A settled agent in a worktree amux made: only its host can say
     /// whether the worktree goes with it and what it holds.
     private let suspendedInWorktree = ChatSubject(
-        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", branch: "ada/refactor-auth",
+        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux",
         reach: .online(.direct), filing: .closed)
 
     /// The host's preview: the worktree goes, with what it holds.
@@ -438,25 +473,10 @@ final class PhoneDecisionsTests: XCTestCase {
     func testAHostThatNoLongerTrustsThisPhoneOffersPairingAgainInWords() async throws {
         let desk = HostId(UUID(uuidString: "00000000-0000-0000-0000-00000000de5c")!)
         let hosts = HostsStore()
-        hosts.show([HostView(
-            hostId: desk.bytes,
-            name: "desk",
-            local: false,
-            trusted: true,
-            candidate: false,
-            reach: .offline(.revoked),
-            group: .offline,
-            link: 0,
-            platform: .macos,
-            version: nil,
+        hosts.show([.fixture(
+            desk.bytes, "desk", reach: .offline(.revoked),
             lastDialError: "127.0.0.1:55186: code: 'The service is currently unavailable', message: \"connection lost\"",
-            addrs: ["127.0.0.1:55186"],
-            through: nil,
-            relayOnly: false,
-            pairingOpen: false,
-            signedIn: nil,
-            current: false,
-            providers: [])])
+            addrs: ["127.0.0.1:55186"], current: false)])
         var asked: [HostPageAction] = []
         try host(HostPage(model: hosts, host: desk) { asked.append($0) })
         await spin()
@@ -471,7 +491,7 @@ final class PhoneDecisionsTests: XCTestCase {
         try await accessible()
         try activate("host.pairAgain")
         await spin()
-        XCTAssertEqual(asked, [.pairAgain(desk)])
+        XCTAssertEqual(asked, [.pair(desk)])
     }
 
     // MARK: - Subagents
@@ -621,25 +641,7 @@ final class PhoneDecisionsTests: XCTestCase {
     func testTheNewAgentFormDropsAReachRefusalOnceTheHostIsBack() async throws {
         let desk = HostId(UUID(uuidString: "00000000-0000-0000-0000-00000000de5c")!)
         func view(_ reach: Reach) -> HostView {
-            HostView(
-                hostId: desk.bytes,
-                name: "desk",
-                local: false,
-                trusted: true,
-                candidate: false,
-                reach: reach,
-                group: reach.online ? .direct : .offline,
-                link: 0,
-                platform: .macos,
-                version: nil,
-                lastDialError: nil,
-                addrs: [],
-                through: nil,
-                relayOnly: false,
-                pairingOpen: false,
-                signedIn: nil,
-                current: true,
-                providers: [])
+            .fixture(desk.bytes, "desk", reach: reach)
         }
         let hosts = HostsStore()
         hosts.show([view(.offline(.plain))])

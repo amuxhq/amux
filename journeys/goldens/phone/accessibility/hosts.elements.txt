@@ -1,9 +1,9 @@
 shell |  | hosts | 0,62,402,778
 home |  | signed-out | 0,225,402,566
 hosts |  | 1 reachable | 0,225,402,566
-hosts.row.<desk> | desk, macOS, connected, local | local | 16,231,370,116
+hosts.row.<desk> | desk, macOS · Local | local | 16,231,370,116
 hosts.subtitle |  | 1 reachable | 16,182,370,36
- | desk, macOS, connected, local |  | 16,231,370,116
+ | desk, macOS · Local |  | 16,231,370,116
  | Devices |  | 16,124,198,66
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54

@@ -115,8 +115,8 @@ tokens! {
 }
 
 tokens! {
-    /// Which side of a pairing this host was: the one showing the code, or
-    /// the one entering it.
+    /// Which side of a pairing this host was: the one asked, or showing a
+    /// code, or the one that asked or scanned it.
     Role {
         Offerer => "offerer",
         Joiner => "joiner",
@@ -124,26 +124,39 @@ tokens! {
 }
 
 tokens! {
-    /// How the pairing secret travelled.
+    /// How two devices paired.
     Method {
-        Pin => "pin",
-        Qr => "qr",
+        /// Two people compared a number.
+        Ask => "ask",
+        /// A QR code or a link.
+        Invitation => "invitation",
         Ssh => "ssh",
+        /// A paired device said to, as its person asked.
+        Introduction => "introduction",
     }
 }
 
 tokens! {
     /// Why a pairing did not finish, as a code.
     PairingFailure {
-        /// The PIN or QR secret did not match.
-        WrongSecret => "wrong_secret",
-        /// No pairing window was open, or it had closed.
-        NoWindow => "no_window",
+        /// The other device's person said not now.
+        Declined => "declined",
+        /// Another ask waited there, or had only just ended.
+        Busy => "busy",
         /// The other machine could not be reached.
         Unreachable => "unreachable",
+        /// Nobody answered.
         TimedOut => "timed_out",
-        /// The other side turned the pairing down or walked away.
+        /// This side, or the one that asked, walked away.
         Abandoned => "abandoned",
+        /// The QR code or link was used, or is no longer shown.
+        BadInvitation => "bad_invitation",
+        /// The two are paired under another key.
+        AlreadyPaired => "already_paired",
+        /// Only the relay reaches it, on a plan that carries nothing there.
+        NeedsPro => "needs_pro",
+        /// The other amux is too old to be asked.
+        TooOld => "too_old",
         /// Pairing a host with itself.
         SelfPairing => "self_pairing",
         Other => "other",
@@ -719,17 +732,17 @@ impl Event {
             },
             Event::PairingStarted {
                 role: Role::Joiner,
-                method: Method::Qr,
+                method: Method::Invitation,
             },
             Event::PairingSucceeded {
                 role: Role::Joiner,
-                method: Method::Qr,
+                method: Method::Invitation,
                 remote_host: host,
             },
             Event::PairingFailed {
                 role: Role::Offerer,
-                method: Method::Pin,
-                reason: PairingFailure::WrongSecret,
+                method: Method::Ask,
+                reason: PairingFailure::Declined,
             },
             Event::SignedIn {
                 via: SignInVia::PairedDevice,

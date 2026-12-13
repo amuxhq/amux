@@ -4,7 +4,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::text::{Line, Span};
 use ui_state::{Composer, JobStop, PhaseView, Refusal, SessionState, Waiting};
-use ui_view::{ExitCause, Offline, Reach, RowKind};
+use ui_view::{ExitCause, FREE_PLAN_AWAY, Offline, Reach, RowKind};
 
 use super::{ChatEffect, ROUNDED, feed, framed};
 #[cfg(feature = "fixtures")]
@@ -12,7 +12,6 @@ use super::{boxed_composer, hint_line, marked_edge_in};
 use crate::editor::Editor;
 use crate::text::{self, push};
 use crate::theme::Theme;
-use crate::words::FREE_PLAN_AWAY;
 
 /// Why a slash command was not sent: the agent does not run it, and what it
 /// does run.

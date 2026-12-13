@@ -57,7 +57,7 @@ On home:
 | `r` | Rename the agent. Its new name replaces any title. |
 | `x` | Settle the agent, asking first if that would cut work short or end a conversation that can't be resumed; on a settled agent, delete it, asking first |
 | `p` | Pin or unpin the agent |
-| `h` | Your devices, and how each one is reached: `direct`, `relayed` or `ssh`, or `away` or `offline` |
+| `h` | Your devices, and how each one is reached: `direct`, `relayed` or `ssh`, or `away` or `offline`. **Enter** pairs with one that is ready to pair, or adds a machine you reach with SSH, and `a` shows a QR code for a phone |
 | `u` | [Usage](usage.md): what's left of your limits, and what your agents used |
 | `,` | Settings |
 | `b` | Report a problem |
@@ -419,9 +419,10 @@ Everything the app does is also a command. Name an agent by its name, by
 | `amux resume <agent> [message]` | Start a stopped or settled agent again |
 | `amux rename <agent> <name>` | Rename an agent |
 | `amux rm <agent>` | Delete an agent, its history and its subagents; `--discard-changes` also removes a worktree that goes with it when it has uncommitted changes |
-| `amux pair [target]` | Pair with another device, or open this one for pairing ([Add another device](../get-started/add-another-computer.md)) |
+| `amux pair [target]` | Pair with another device; with no target, answer one that is asking and show a QR code for a phone ([Add another device](../get-started/add-another-computer.md)) |
 | `amux devices` | List what you've paired, and devices you could pair |
-| `amux unpair <device>` | Unpair a device or phone |
+| `amux ignore <device>` | Stop being offered a device you don't want to pair; `--undo` offers it again |
+| `amux unpair <device>` | Unpair a device or phone, here and on your other devices; `--alone` for here only |
 | `amux forward <device> <port>` | Reach a port on a paired device's `localhost` from this one; `--socks` runs a proxy for a browser instead ([Previews](previews.md#from-the-terminal)) |
 | `amux tunnel <device> <port>` | Join this terminal to a port on a paired device's `localhost`, for ssh's `ProxyCommand` |
 | `amux login`, `amux logout` | Sign this device in or out of your amux account |

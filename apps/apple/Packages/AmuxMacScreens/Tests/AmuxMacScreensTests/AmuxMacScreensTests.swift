@@ -1,6 +1,7 @@
 import AmuxFeed
 @testable import AmuxMacScreens
 import AmuxReview
+import AmuxFixtures
 import AmuxValues
 import AmuxWords
 import Foundation
@@ -86,15 +87,40 @@ final class AmuxMacScreensTests: XCTestCase {
     }
 
     func testAskingForTheTerminalGivesItTheKeyboard() {
+        let terminal = Tool.terminal(UUID())
         var place = Place(agent: AgentKey(host: [1], agent: [1]))
-        place.show(.terminal)
+        place.show(terminal)
         XCTAssertTrue(place.showsTerminal)
         XCTAssertTrue(place.focusingTerminal)
         place.show(.review)
         XCTAssertFalse(place.showsTerminal)
         XCTAssertFalse(place.focusingTerminal, "another tool asked for before the terminal showed")
-        place.select(.terminal)
+        place.select(terminal)
         XCTAssertTrue(place.focusingTerminal)
+    }
+
+    func testEveryTerminalHasATabAndEveryAgentKeepsItsOwn() {
+        let (one, two) = (AgentKey(host: [1], agent: [1]), AgentKey(host: [1], agent: [2]))
+        let (first, second) = (Tool.terminal(UUID()), Tool.terminal(UUID()))
+        var place = Place(agent: one)
+        place.show(first)
+        place.show(second)
+        XCTAssertEqual(place.tabs, [first, second])
+        XCTAssertEqual(place.tab, second)
+
+        place.agent = two
+        place.show(.newTab)
+        XCTAssertEqual(place.withTools, [one], "a new tab has nothing open in it")
+        XCTAssertEqual(place.tabs(of: one), [first, second])
+        place.agent = one
+        XCTAssertTrue(place.showsTools)
+        XCTAssertEqual(place.tab, second)
+
+        place.agent = two
+        place.forgetTools(of: one)
+        XCTAssertEqual(place.withTools, [])
+        place.agent = one
+        XCTAssertFalse(place.showsTools)
     }
 
     func testEveryTabClosesAndTheLastShutsTheWindow() {
@@ -260,23 +286,30 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertEqual(ExploreVerb.webSearch.symbol, .globe)
     }
 
-    // MARK: - HostWords, tilde, FileSection
+    // MARK: - Devices, tilde, FileSection
 
-    func testHostWordsReachOnlineAndSymbols() {
-        let local = makeHost(local: true, reach: .online(.direct), group: .thisDevice, platform: .macos)
-        XCTAssertTrue(HostWords.online(local))
-        XCTAssertEqual(HostWords.reach(local), "This Mac")
-        XCTAssertEqual(HostWords.symbol(local), .laptop)
+    func testADeviceOutOfReachSaysWhyNothingStartsThere() {
+        let mac = HostView.fixture([1], "box", place: .thisDevice)
+        XCTAssertNil(HostWords.unstartable(mac))
+        XCTAssertEqual(HostWords.symbol(mac), .laptop)
 
-        let linuxRevoked = makeHost(local: false, reach: .offline(.revoked), group: .offline, platform: .linux)
-        XCTAssertFalse(HostWords.online(linuxRevoked))
-        XCTAssertEqual(HostWords.reach(linuxRevoked), "Unpaired · pair again to reconnect")
-        XCTAssertEqual(HostWords.symbol(linuxRevoked), .server)
+        let unpaired = HostView.fixture([1], "box", reach: .offline(.revoked), platform: .linux)
+        XCTAssertEqual(HostWords.unstartable(unpaired), "box is unpaired. Pair it again to start agents there.")
+        XCTAssertEqual(HostWords.symbol(unpaired), .server)
+        XCTAssertFalse(HostWords.present(unpaired))
 
-        let phoneAway = makeHost(local: false, reach: .away, group: .away, platform: .ios)
-        XCTAssertFalse(HostWords.online(phoneAway))
-        XCTAssertEqual(HostWords.reach(phoneAway), "Online · needs Pro")
-        XCTAssertEqual(HostWords.symbol(phoneAway), .phone)
+        let found = HostView.fixture([1], "box", place: .ready, platform: .ios, addrs: ["10.0.0.9:7"])
+        XCTAssertTrue(HostWords.present(found))
+        XCTAssertEqual(HostWords.symbol(found), .phone)
+    }
+
+    /// Every device list on the Mac says the same of one.
+    func testTheMacSaysHowADeviceStands() {
+        let now = Date()
+        XCTAssertEqual(DeviceWords.status(.fixture([1], "box", place: .thisDevice), now: now), "This Mac")
+        XCTAssertEqual(
+            DeviceWords.status(.fixture([1], "box", reach: .offline(.revoked)), now: now), "Unpaired this Mac")
+        XCTAssertEqual(DeviceWords.status(.fixture([1], "box", reach: .away), now: now), "Online, needs Pro")
     }
 
     func testTildeAbbreviatesHomeDirectoryOnlyOnSegmentBoundaries() {
@@ -515,28 +548,6 @@ final class AmuxMacScreensTests: XCTestCase {
         return FleetRow(
             card: card,
             secondLine: .blank, memberAsks: false)
-    }
-
-    private func makeHost(local: Bool, reach: Reach, group: HostGroup, platform: Platform) -> HostView {
-        HostView(
-            hostId: [1],
-            name: "box",
-            local: local,
-            trusted: true,
-            candidate: false,
-            reach: reach,
-            group: group,
-            link: 0,
-            platform: platform,
-            version: "0.10.0",
-            lastDialError: nil,
-            addrs: [],
-            through: nil,
-            relayOnly: false,
-            pairingOpen: false,
-            signedIn: true,
-            current: true,
-            providers: [])
     }
 
     @MainActor

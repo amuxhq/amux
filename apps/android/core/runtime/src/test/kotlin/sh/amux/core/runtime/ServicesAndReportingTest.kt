@@ -1,5 +1,6 @@
 package sh.amux.core.runtime
 
+import sh.amux.fixtures.deviceFixture
 import sh.amux.wire.ByteKey
 
 import java.io.File
@@ -8,6 +9,9 @@ import java.nio.charset.StandardCharsets
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -24,6 +28,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import sh.amux.appvalues.Found
+import sh.amux.appvalues.PairProgress
 import sh.amux.appvalues.ReportSent
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -39,7 +44,7 @@ class ServicesAndReportingTest {
             "hid" to hostId.toString().toByteArray(StandardCharsets.UTF_8),
             "name" to "desk".toByteArray(StandardCharsets.UTF_8),
             "scope" to "".toByteArray(StandardCharsets.UTF_8),
-            "pair" to "1".toByteArray(StandardCharsets.UTF_8),
+            "os" to "macos".toByteArray(StandardCharsets.UTF_8),
         )
         val ipv4 = InetAddress.getByName("192.168.1.10")
         val linkLocalV6 = InetAddress.getByName("fe80::1")
@@ -56,17 +61,17 @@ class ServicesAndReportingTest {
         val found = emissions.last().single()
         assertEquals(hostId.bytes, found.hostId)
         assertEquals("desk", found.name)
-        assertEquals(true, found.pairingOpen)
+        assertEquals("macos", found.os)
         assertEquals(listOf("192.168.1.10:41999", "[2001:db8:0:0:0:0:0:1]:41999"), found.addrs)
 
-        // Closing pairing window updates in place.
+        // A changed record updates in place.
         tracker.onServiceUpdated(
             serviceName = "desk (2)",
-            attributes = attrs + ("pair" to "0".toByteArray(StandardCharsets.UTF_8)),
+            attributes = attrs + ("os" to "linux".toByteArray(StandardCharsets.UTF_8)),
             addresses = listOf(ipv4),
             port = 41999,
         )
-        assertEquals(false, emissions.last().single().pairingOpen)
+        assertEquals("linux", emissions.last().single().os)
 
         // Losing service removes it and emits empty list.
         tracker.onServiceLost("desk (2)")
@@ -81,7 +86,7 @@ class ServicesAndReportingTest {
             "hid" to hostId.toString().toByteArray(StandardCharsets.UTF_8),
             "name" to "desk".toByteArray(StandardCharsets.UTF_8),
             "scope" to "".toByteArray(StandardCharsets.UTF_8),
-            "pair" to "1".toByteArray(StandardCharsets.UTF_8),
+            "os" to "macos".toByteArray(StandardCharsets.UTF_8),
         )
         val ipv4 = InetAddress.getByName("192.168.1.10")
 
@@ -146,35 +151,18 @@ class ServicesAndReportingTest {
     }
 
     @Test
-    fun storeBundleCachesPartialFleetDeltasAndAbandonsLatePendingPair() = runTest {
-        val abandoned = mutableListOf<sh.amux.appvalues.PendingPair>()
-        val pairDeferred = CompletableDeferred<Result<sh.amux.appvalues.PendingPair>>()
+    fun storeBundleCachesPartialFleetDeltasAndWithdrawsAPairingThatIsLeft() = runTest {
+        val withdrawn = CompletableDeferred<Unit>()
         val bundle = StoreBundle(
             account = AccountId("signed-out"),
             scope = this,
-            beginPairOp = { pairDeferred.await() },
-            abandonPairOp = { pending ->
-                abandoned.add(pending)
-                Result.success(Unit)
-            },
+            pairOp = { flow<PairProgress> { awaitCancellation() }.onCompletion { withdrawn.complete(Unit) } },
         )
 
         val view = sh.amux.uiview.FleetView(sections = emptyList(), needYou = 0u, working = 0u)
-        val deskHost = sh.amux.appvalues.HostView(
+        val deskHost = deviceFixture(
             hostId = hostId.bytes,
-            link = 0uL,
             name = "desk",
-            local = false,
-            trusted = true,
-            candidate = false,
-            reach = sh.amux.uiview.Reach.Online(sh.amux.wire.RouteKind.DIRECT),
-            group = sh.amux.uiview.HostGroup.DIRECT,
-            addrs = emptyList(),
-            relayOnly = false,
-            pairingOpen = false,
-            current = true,
-            providers = emptyList(),
-            platform = sh.amux.wire.Platform.MACOS,
         )
 
         // Partial delta with only view is cached until hosts arrive.
@@ -187,25 +175,14 @@ class ServicesAndReportingTest {
         assertEquals(1, bundle.hosts.snapshot.hosts.size)
         assertEquals("desk", bundle.hosts.snapshot.hosts.single().name)
 
-        // Start pairing via link, then cancel before beginPair completes.
+        // Leaving a pairing ends the ask, which is what withdraws it.
         assertTrue(bundle.pairLink("https://amux.sh/p#abc"))
-        assertEquals(PairingStore.Phase.Checking, bundle.pairing.snapshot.phase)
-        bundle.cancelPairing()
-        assertEquals(PairingStore.Phase.Entering, bundle.pairing.snapshot.phase)
-
-        val latePending = sh.amux.appvalues.PendingPair(
-            token = ByteKey.of(9, 8, 7),
-            hostId = hostId.bytes,
-            name = "desk",
-            fingerprint = "deadbeef",
-            expiresAtMs = 999_999L,
-            via = sh.amux.wire.RouteKind.DIRECT,
-        )
-        pairDeferred.complete(Result.success(latePending))
-        advanceTimeBy(100L)
-
-        assertEquals(PairingStore.Phase.Entering, bundle.pairing.snapshot.phase)
-        assertEquals(listOf(latePending), abandoned)
+        assertEquals(PairingStore.Phase.Connecting, bundle.pairing.snapshot.phase)
+        runCurrent()
+        bundle.leavePairing()
+        runCurrent()
+        assertEquals(PairingState(), bundle.pairing.snapshot)
+        assertTrue(withdrawn.isCompleted)
     }
 
     @Test

@@ -19,13 +19,6 @@ struct ReviewPagePane: View {
     let review: any ReviewPageSurface
     @State private var discarding = false
     @State private var startingOver = false
-    /// The file at the top of the page, which the list of files lights.
-    @State var following = FollowedFile()
-    /// Imperative jump bridge from `ReviewFileList` to `ReviewFeedView`.
-    @State private var scrollController = ReviewScrollController()
-    /// Preserves in-progress comment edits across hosted card recycling when
-    /// the reader scrolls away and back.
-    @State private var commentEdits = CommentEdits()
     /// The list of files has a column of its own wherever there is room for
     /// one: the person's choice, the same in every review.
     @AppStorage("reviewFileColumn") private var column = true
@@ -34,6 +27,8 @@ struct ReviewPagePane: View {
     /// The list floats over the code, in a pane without the room: for the
     /// moment only, so it says nothing about the column.
     @State private var floating = false
+
+    private var following: FollowedFile { review.reading.following }
 
     var body: some View {
         let header = review.page.header
@@ -125,7 +120,7 @@ struct ReviewPagePane: View {
         if file.head.folded {
             review.toggleFile(file.head.path)
         }
-        scrollController.scrollToFile(key: file.key)
+        review.reading.feed.scrollToFile(key: file.key)
     }
 
     /// The list over the code, gone with a click anywhere else.
@@ -273,8 +268,7 @@ struct ReviewPagePane: View {
                 action: empty == .nothingSince ? ChatWords.reviewView(.all) : nil, act: { review.show(.all) })
                 .padding(24)
         } else {
-            ReviewScrollHost(
-                review: review, following: following, controller: scrollController, commentEdits: commentEdits)
+            ReviewRows(review: review)
                 .focusedValue(\.keepsAnswerKeys, true)
         }
     }
@@ -905,6 +899,11 @@ struct CommentWriter: View {
         .padding(.horizontal, framed ? 10 : 0)
         .padding(.vertical, framed ? 4 : 0)
         .onAppear { focused = true }
+        // Taking the keyboard selects all of a field's words, and what is
+        // typed next would replace a comment come back to.
+        .onChange(of: focused) {
+            if focused { selection = TextSelection(insertionPoint: words.endIndex) }
+        }
     }
 
     private var blank: Bool { words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }

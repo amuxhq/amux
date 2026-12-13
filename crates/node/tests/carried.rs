@@ -346,7 +346,10 @@ async fn a_call_for_a_host_with_no_link_never_leaves_and_says_so() {
 async fn a_call_for_a_host_that_no_longer_trusts_this_one_says_so() {
     let (pair, link) = Pair::new().await;
     let laptop = pair.laptop_runtime.host();
-    pair.desk_edge.unpair(laptop.as_bytes()).await.unwrap();
+    pair.desk_edge
+        .unpair(laptop.as_bytes(), false)
+        .await
+        .unwrap();
     until("the laptop to read the desk as revoked", || {
         let revoked = pair
             .laptop_runtime
@@ -391,16 +394,16 @@ async fn a_carried_call_to_the_peer_service_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn administration_carried_to_another_host_finds_nothing_mounted() {
     let (pair, _link) = Pair::new().await;
-    let cancel = || Request::new(wire::CancelPairingRequest::default());
+    let own = || Request::new(wire::GetDeviceIdentityRequest::default());
     wire::profile_admin_service_client::ProfileAdminServiceClient::new(
         pair.laptop_socket("amux.local").await,
     )
-    .cancel_pairing(cancel())
+    .get_device_identity(own())
     .await
     .expect("the laptop's own administration answers");
     let answer =
         wire::profile_admin_service_client::ProfileAdminServiceClient::new(pair.to_desk().await)
-            .cancel_pairing(cancel())
+            .get_device_identity(own())
             .await
             .unwrap_err();
     assert_eq!(answer.code(), tonic::Code::Unimplemented, "{answer:?}");
@@ -554,7 +557,7 @@ async fn the_link_log_has_one_line_per_carried_call() {
     desk.pin_folder(pinning(&pair.desk_docs())).await.unwrap();
     let unknown =
         wire::profile_admin_service_client::ProfileAdminServiceClient::new(pair.to_desk().await)
-            .cancel_pairing(Request::new(wire::CancelPairingRequest::default()))
+            .get_device_identity(Request::new(wire::GetDeviceIdentityRequest::default()))
             .await
             .unwrap_err();
     assert_eq!(unknown.code(), tonic::Code::Unimplemented);
@@ -595,7 +598,7 @@ async fn the_link_log_has_one_line_per_carried_call() {
         [
             (list, tonic::Code::Ok as i32),
             (
-                "/amux.v1.ProfileAdminService/CancelPairing",
+                "/amux.v1.ProfileAdminService/GetDeviceIdentity",
                 tonic::Code::Unimplemented as i32
             ),
         ],

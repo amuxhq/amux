@@ -210,7 +210,8 @@ pub fn run_daemon(
                 })
                 .await
         };
-        tokio::pin!(gone, signalled, restart);
+        let asks = crate::mac_app::follow_asks(named, daemon.front_door());
+        tokio::pin!(gone, signalled, restart, asks);
         let mut asked: Option<tokio::time::Instant> = None;
         loop {
             tokio::select! {
@@ -221,6 +222,7 @@ pub fn run_daemon(
                 // Never resolves: each change of the machine's interfaces
                 // moves every profile's links onto the paths that work now.
                 () = daemon.follow_interfaces() => {}
+                () = &mut asks => {}
                 () = &mut signalled => {
                     tracing::info!("signalled to stop");
                     break Ended::Stop;

@@ -2,6 +2,8 @@
 <resources>
     <string name="shell_tab_agents">Agents</string>
     <string name="shell_tab_computers">Devices</string>
+    <string name="shell_tab_needs_you">Needs you</string>
+    <string name="shell_tab_new_devices">New devices</string>
     <string name="shell_chat_new_agent">New agent</string>
     <string name="shell_install_link_subject">Install amux</string>
     <string name="shell_install_link_chooser">Send Link</string>

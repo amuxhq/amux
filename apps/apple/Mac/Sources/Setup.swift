@@ -15,43 +15,13 @@ import os
 /// daemon sees happen elsewhere (a phone paired from the terminal, a
 /// sign-in from the phone) moves the screen on by itself.
 ///
-/// While the pairing step shows, the daemon holds one pairing window that
-/// takes the PIN or the QR code's secret, renewed before it ends and closed
-/// when the step is left. Pairing ends on the next step still to do, or the
-/// main window when there is none; a phone that is signed out is first
-/// offered this Mac's account when it has one.
+/// The pairing step shows a code for as long as it is up, and a phone that
+/// asks to pair in the code's place. Pairing ends on the next step still to
+/// do, or the main window when there is none; a phone that is signed out is
+/// first offered this Mac's account when it has one.
 @MainActor
 @Observable
 final class Setup {
-    /// How long a pairing window is asked for. Long, so the PIN does not
-    /// change while somebody types it; the screen renews it before it ends.
-    static let windowSeconds: UInt64 = 10 * 60
-    /// How long before a window ends the screen renews it.
-    private static let renewBefore: TimeInterval = 30
-    /// How long a run that could offer a phone this Mac's account waits for
-    /// the phone just paired to say whether it is signed in. It says so as
-    /// it connects, right after pairing; past this it is asked about
-    /// anyway, and the daemon lets the offer go if the phone turns out to be
-    /// signed in.
-    private static let phoneWait: Duration = .seconds(3)
-
-    /// The pairing window as the screen holds it.
-    struct Pairing {
-        var window: PairingWindowView?
-        var openedAt = Date()
-        var status: PairingStatusView?
-        /// A fresh window was asked for: the old one closing is not an end.
-        var renewing = false
-        /// A window was seen open since the step showed. The first status
-        /// can be the last window's outcome, a pairing made long ago.
-        var seenOpen = false
-        /// Why no window opened.
-        var failed: String?
-
-        var joining: Bool { status?.joining ?? false }
-        var lockedOut: Bool { status.map { $0.lockedOut && !$0.active } ?? false }
-    }
-
     @ObservationIgnored private unowned let app: AppModel
     let profile: Profile
 
@@ -61,18 +31,17 @@ final class Setup {
     private(set) var step: SetupStep?
     /// Opened from "Finish Setting Up": skipped steps are walked too.
     private(set) var finishing = false
-    private(set) var pairing = Pairing()
+    private let pairing = CodeOnShow()
     /// The phone this run paired, for the screens after.
-    private(set) var paired: PairedDevice?
-    /// Ends the wait for the phone just paired to say whether it is signed
-    /// in; nil when there is no such wait.
-    @ObservationIgnored private var waitingForPhone: Task<Void, Never>?
+    private(set) var paired: PairingDevice?
+    /// The person's other devices that will pair with it too, by name.
+    private var introducing: [String] = []
 
     /// What the screens have chosen so far.
     var choices = SetupChoices()
 
     /// The phone just paired, still signed out, to offer the account too.
-    private(set) var also: PairedDevice?
+    private(set) var also: PairingDevice?
     /// This Mac is signed in already: the sign-in screen only asks whether
     /// to offer `also` its account.
     private(set) var offering = false
@@ -90,30 +59,14 @@ final class Setup {
     /// The person chose "Pair Through My Account": signing in comes next,
     /// then pairing through the account.
     private(set) var throughAccount = false
-    /// Long enough on the pairing screen without a phone that the way round
-    /// shows.
-    private(set) var wayRound = false
     /// What can keep a phone from finding this Mac is open.
     private(set) var helpOpen = false
-    @ObservationIgnored private var wayRoundTimer: Task<Void, Never>?
-    /// How long the pairing screen waits for a phone before offering the
-    /// way round: long enough that most people never see it.
-    static let cantFindAfter: Duration = .seconds(30)
     /// Why the last thing the person asked for did not happen.
     private(set) var error: String?
     /// A confirmation is on its way.
     private(set) var busy = false
     /// Whether to open setting up was decided, on the first steps heard.
     @ObservationIgnored private var decided = false
-    @ObservationIgnored private var renewal: Task<Void, Never>?
-    /// The pairing window's calls to the daemon, each made after the one
-    /// before has answered: two opens in flight together (a renewal and New
-    /// Code) could land in either order, and the code shown would be the
-    /// one the later landing cancelled.
-    @ObservationIgnored private var pairingCalls: Task<Void, Never>?
-    /// Counts what was asked of the window; only the latest ask's answer is
-    /// shown, and an ask overtaken before its turn is not made.
-    @ObservationIgnored private var pairingAsk = 0
     private static let log = Logger(subsystem: "sh.amux.desktop", category: "setup")
 
     init(app: AppModel, profile: Profile) {
@@ -133,14 +86,12 @@ final class Setup {
         guard let step else { return nil }
         return SetupContent(
             step: step, order: state?.order ?? .phoneFirst, throughAccount: throughAccount,
-            wayRound: wayRound, helpOpen: helpOpen, machineName: app.settings?.hostName,
+            helpOpen: helpOpen, machineName: app.settings?.hostName,
             readiness: app.localProviders,
             canStartAtLogin: app.settings?.startAtLogin != nil, error: error, busy: busy,
             signingIn: signingIn, signInCode: app.signInCode?.userCode, accepting: accepting,
-            pairing: PairingContent(
-                window: pairing.window, failed: pairing.failed, joining: pairing.joining,
-                lockedOut: pairing.lockedOut),
-            paired: paired, also: also, offering: offering ? account : nil, offer: offers.first,
+            code: pairing.code, ask: app.asks.first { $0.profile == app.selected },
+            paired: paired, introducing: introducing, also: also, offering: offering ? account : nil, offer: offers.first,
             account: app.current?.account == nil ? nil : account,
             repositoriesLoaded: repositoriesLoaded, recentChats: recentChats)
     }
@@ -165,7 +116,8 @@ final class Setup {
             later: later, confirmWelcome: confirmWelcome, confirmReachable: confirmReachable,
             confirmRepositories: confirmRepositories,
             signIn: signIn, cancelSignIn: { [weak app] in app?.cancelSignIn() },
-            declineOffer: declineOffer, newCode: newCode,
+            declineOffer: declineOffer, showCode: showCode,
+            answer: { [weak app] ask, answer in app?.answer(ask, answer) }, confirmPaired: advance,
             rename: rename, addFolders: { $0.forEach(self.add) }, pairingShown: pairingShown,
             pairingHidden: pairingHidden, help: { self.helpOpen = $0 },
             pairThroughAccount: pairThroughAccount)
@@ -231,16 +183,8 @@ final class Setup {
         case .welcome:
             choices.autoReports = app.settings?.autoReports ?? false
         case .pairPhone:
-            // The screen opens the window when it appears; the way round
-            // shows if no phone has come by the time it is due.
+            // The screen shows a code when it appears.
             helpOpen = false
-            wayRound = false
-            wayRoundTimer?.cancel()
-            wayRoundTimer = Task { [weak self] in
-                try? await Task.sleep(for: Self.cantFindAfter)
-                guard let self, !Task.isCancelled, self.step == .pairPhone else { return }
-                self.wayRound = true
-            }
         case .keepReachable:
             // Both on until the person has answered; after that, what they
             // chose.
@@ -261,10 +205,7 @@ final class Setup {
 
     /// What leaving the step on screen undoes.
     private func leave() {
-        if step == .pairPhone {
-            closePairing()
-            wayRoundTimer?.cancel()
-        }
+        if step == .pairPhone { pairing.hide() }
         if step == .signIn && signingIn { app.cancelSignIn() }
     }
 
@@ -280,9 +221,7 @@ final class Setup {
             enter(next)
             return
         }
-        let justPaired = step == .pairPhone ? paired : nil
         home(nil)
-        if let justPaired { app.say("Paired with \(justPaired.name)") }
     }
 
     /// Whether the phone this run paired is signed in; nil until it says,
@@ -295,9 +234,7 @@ final class Setup {
     /// "Later": the step is skipped and the next one shows.
     func later() {
         guard let step, !busy else { return }
-        // A step just done by pairing is not put off, though the daemon's
-        // word of it may still be on its way.
-        if waitingForPhone == nil, open(step) { answer(.skip(step)) }
+        if open(step) { answer(.skip(step)) }
         advance()
     }
 
@@ -323,16 +260,6 @@ final class Setup {
     /// quits.
     func close() {
         leave()
-    }
-
-    /// Closes what the screen holds open and waits until the daemon has
-    /// heard, as the app quits: a pairing window left open would let a
-    /// phone pair until it timed out.
-    func closeForQuit() async {
-        if signingIn { app.cancelSignIn() }
-        guard step == .pairPhone else { return }
-        closePairing()
-        await pairingCalls?.value
     }
 
     func answer(_ answer: OnboardingAnswer) {
@@ -386,131 +313,29 @@ final class Setup {
 
     // MARK: - Pairing
 
-    /// The pairing screen is on screen: a window opens, or a fresh one
-    /// replaces the last.
+    /// The pairing screen is on screen.
     func pairingShown() {
-        guard step == .pairPhone, pairing.window == nil else { return }
-        openPairing()
+        if step == .pairPhone, pairing.code == nil, paired == nil { showCode(introduce: true) }
     }
 
     /// The pairing screen left the screen without the step changing (the
-    /// window closed): the window closes with it.
+    /// window closed): the code goes with it.
     func pairingHidden() {
-        if step == .pairPhone { closePairing() }
+        if step == .pairPhone { pairing.hide() }
     }
 
-    /// Makes `call` once every pairing call before it has answered.
-    private func queuePairing(_ call: @escaping @MainActor () async -> Void) {
-        let before = pairingCalls
-        pairingCalls = Task { @MainActor in
-            await before?.value
-            await call()
-        }
+    func showCode(introduce: Bool) {
+        pairing.show(profile, introduce: introduce) { [weak self] in self?.phonePaired($0, introducing: $1) }
     }
 
-    private func openPairing() {
-        pairing.failed = nil
-        pairingAsk += 1
-        let ask = pairingAsk
-        let profile = profile
-        queuePairing { [weak self] in
-            // Overtaken before its turn: the newer ask opens or closes it.
-            guard let self, ask == self.pairingAsk else { return }
-            let opened = await profile.openPairing(ttlSeconds: Self.windowSeconds)
-            guard ask == self.pairingAsk else { return }
-            // Left meanwhile: the window is not wanted.
-            guard self.step == .pairPhone else {
-                if case .success = opened { _ = await profile.closePairing() }
-                return
-            }
-            self.opened(opened)
-        }
-    }
-
-    private func opened(_ opened: Result<PairingWindowView, RuntimeFailure>) {
-        switch opened {
-        case .success(let window):
-            pairing.window = window
-            pairing.openedAt = Date()
-            pairing.status = nil
-            pairing.renewing = false
-            scheduleRenewal()
-        case .failure(let failed):
-            pairing.failed = failed.description
-            pairing.renewing = false
-        }
-    }
-
-    private func closePairing() {
-        renewal?.cancel()
-        renewal = nil
-        waitingForPhone?.cancel()
-        waitingForPhone = nil
-        let held = pairing.window != nil
-        pairing = Pairing()
-        // Closed even when the window already ended with a pairing: the
-        // watch on it stops too.
-        if held || step == .pairPhone {
-            // An open still on its way is not shown, and is closed here
-            // once it has answered.
-            pairingAsk += 1
-            let profile = profile
-            queuePairing { _ = await profile.closePairing() }
-        }
-    }
-
-    /// Renews the window before it ends, unless a phone is joining it then.
-    private func scheduleRenewal() {
-        renewal?.cancel()
-        guard let window = pairing.window else { return }
-        let ttl = TimeInterval(window.ttlSeconds)
-        let due = pairing.openedAt.addingTimeInterval(max(ttl - Self.renewBefore, ttl / 2))
-        renewal = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0, due.timeIntervalSinceNow)))
-            while let self, !Task.isCancelled, self.pairing.joining {
-                try? await Task.sleep(for: .seconds(1))
-            }
-            guard let self, !Task.isCancelled, self.step == .pairPhone else { return }
-            self.pairing.renewing = true
-            self.openPairing()
-        }
-    }
-
-    /// Too many wrong codes closed the window: a new code.
-    func newCode() {
-        pairing.renewing = true
-        openPairing()
-    }
-
-    /// The pairing window's status moved: a phone proving the code, then
-    /// paired, which ends the step.
-    func pairingMoved(_ status: PairingStatusView) {
-        guard step == .pairPhone, waitingForPhone == nil else { return }
-        if status.active {
-            pairing.seenOpen = true
-        } else if !pairing.seenOpen {
-            return
-        }
-        if !status.active, let phone = status.paired {
-            paired = phone
-            // The window closed with the pairing.
-            renewal?.cancel()
-            // Signed in here, what follows depends on whether the phone is:
-            // the screen goes on saying it is pairing until the phone says.
-            if !open(.signIn), phoneSignedIn == nil {
-                pairing.status = PairingStatusView(active: false, joining: true, lockedOut: false, paired: nil)
-                waitingForPhone = Task { [weak self] in
-                    try? await Task.sleep(for: Self.phoneWait)
-                    guard let self, !Task.isCancelled, self.step == .pairPhone else { return }
-                    self.advance()
-                }
-                return
-            }
-            advance()
-            return
-        }
-        if pairing.renewing && !status.active { return }
-        pairing.status = status
+    /// A phone paired, with the code or by asking: the screen says so until
+    /// the person goes on.
+    func phonePaired(_ phone: PairingDevice, introducing: [String]) {
+        guard step == .pairPhone else { return }
+        pairing.hide()
+        paired = phone
+        self.introducing = introducing
+        app.offerNotices(after: phone)
     }
 
     /// Renames this Mac, as every paired device will see it.
@@ -688,13 +513,10 @@ final class Setup {
 
     // MARK: - Moves elsewhere
 
-    /// Folders found after the repositories step opened join it. The phone
-    /// just paired saying whether it is signed in ends the wait for it, and
-    /// one that signed in by itself needs no offer.
+    /// Folders found after the repositories step opened join it. A phone
+    /// that signed in by itself needs no offer.
     func fleetMoved() {
-        if (waitingForPhone != nil && phoneSignedIn != nil)
-            || (step == .signIn && offering && phoneSignedIn == true)
-        {
+        if step == .signIn && offering && phoneSignedIn == true {
             advance()
             return
         }

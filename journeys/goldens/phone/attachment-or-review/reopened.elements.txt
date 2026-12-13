@@ -8,7 +8,6 @@ chat.row.turn-line | <volatile>
 chat.row.turn-line:1 | Worked for <t> |  | 16,419,370,44
 chat.row.prose | I read the review. | final | 16,478,370,33
 chat.prose.render |  | rendered | 16,478,370,21
-chat.grip | Agent Info | shown | 378,542,24,76
 chat.field | <bar> | 
 chat.attach | <bar> | closed
 chat.model | <bar> | 
@@ -18,7 +17,6 @@ chat.changes | +2 −1 |  | 280,66,50,36
 chat.more | <bar> | 
 chat.header | <bar> | live
 chat.title | <bar> | reviewer
- | Agent Info |  | 378,542,24,76
  | Please check, Pasted text · 12 lines, against, Review · 1 comment |  | 68,124,318,283
  | Worked for <t> |  | 16,419,370,44
  | I read the review. |  | 16,478,370,21

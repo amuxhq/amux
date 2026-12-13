@@ -12,7 +12,7 @@ Once the public release is cut, five things become promises (`proto/amux/v1/READ
 and `crates/amux/src/main.rs`'s command-line test): `amux.v1` wire schemas,
 store migrations, on-disk profile files, config keys, and self-invoked CLI
 commands (`amux supervise`, `amux daemon`, `amux relay`, `--config`,
-`amux internal mcp`/`ssh-pair`/`ssh-link`/`browser`, and `amux-launch` with
+`amux internal mcp`/`ssh-add`/`ssh-link`/`browser`, and `amux-launch` with
 `AMUX_LAUNCH_LINEAGE`/`AMUX_LAUNCH_RESTART`). Experiments (`amux.experimental`,
 `exp_*` store tables, `[experiments.<name>]`, registry in
 `crates/settings/src/experiments.rs`) remain exempt even after release.
@@ -63,8 +63,9 @@ freely, and nothing gets a shim for a shape no release shipped.
   then passed on its diagnostic retry), or when you have ruled out your
   branch's changes in an unrelated suite.
 - **Do not immediately stress-test a one-off local `FLAKY SIGNAL`.** Local
-  `FLAKY SIGNAL`s are logged automatically (`just flakes`). If an unrelated
-  test prints `FLAKY SIGNAL` under heavy local load:
+  `FLAKY SIGNAL`s, and those of landings sent from this machine, are logged
+  automatically (`just flakes`). If an unrelated test prints `FLAKY SIGNAL`
+  under heavy local load:
   1. Check `just flakes --test <name>` to see whether it is a repeat offender.
   2. If it is a first-time occurrence, re-run that single target uncontended
      once (`just test <target>`). If it passes cleanly, move on — do not run

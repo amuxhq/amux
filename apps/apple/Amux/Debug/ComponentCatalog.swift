@@ -814,7 +814,7 @@ enum ComponentCatalog {
             chat("changes", chat: {
                 ScriptedChat(
                     rows: F.conversation, frame: ScriptedChat.frame(phase: .idle),
-                    strip: ScriptedChat.strip(totals: F.changes.totals))
+                    strip: ScriptedChat.strip(totals: F.changes))
             }),
             chat("plan", chat: {
                 ScriptedChat(
@@ -881,18 +881,23 @@ enum ComponentCatalog {
 extension ComponentCatalog {
     // MARK: - Overview
 
-    /// What runs around a chat: background jobs, the changed files by folder
-    /// and a tool server that failed.
+    /// The overview's card: with everything in it, with a stop asked about,
+    /// with what went wrong, and in a chat with nothing under way.
     fileprivate static let overview: [ComponentExample] = {
         typealias F = CatalogFixtures
         return [
-            overview("overview") { F.surroundings },
-            // The page with the task list and the agents this one started.
+            overview("overview") {
+                var strip = F.surroundings
+                strip.overview.tasks = F.pairingTasks
+                return strip
+            },
             overview("overview-family", family: FamilyHeader(
-                parent: nil, children: F.family.children + [F.docsSweep], attention: .needsYou, needYou: 1)) {
-                ScriptedChat.strip(tasks: F.pairingTasks, model: "opus 4.6", effort: "high")
+                parent: nil, children: F.family.children + [FamilyChild(card: F.docsSweep, standing: .over)],
+                attention: .needsYou, needYou: 1)) {
+                ScriptedChat.strip(tasks: F.pairingTasks, model: "opus 4.6", effort: "high", totals: F.changes)
             },
             overview("overview-stop", confirming: 0) { F.surroundings },
+            overview("overview-quiet") { ScriptedChat.strip() },
         ]
     }()
 
@@ -902,18 +907,25 @@ extension ComponentCatalog {
         strip: @escaping @MainActor () -> ScriptedChat.Surroundings
     ) -> ComponentExample {
         ComponentExample(
-            id: "chat.\(id)", family: .chat, canvas: CGSize(width: 390, height: 844),
-            readinessIdentifier: strip().changes == nil ? nil : "chat.overview.review", readinessValue: ""
+            id: "chat.\(id)", family: .chat, canvas: CGSize(width: 402, height: 874),
+            readinessIdentifier: nil, readinessValue: ""
         ) {
             CatalogChat(source: ScriptedChat(
-                rows: CatalogFixtures.conversation, frame: ScriptedChat.frame(phase: .working),
-                strip: strip())
+                rows: CatalogFixtures.conversation,
+                frame: ScriptedChat.frame(phase: .working, git: CatalogFixtures.git), strip: strip())
             ) { model in
                 let job = confirming.map { strip().overview.jobs[$0] }
-                AgentPage(
-                    model: model, subject: CatalogFixtures.subject, now: CatalogFixtures.now,
-                    family: family, confirming: job
-                ) {}
+                OverviewCard(
+                    model: model, subject: CatalogFixtures.subject,
+                    card: ChatCard(
+                        git: model.frame?.git, folder: CatalogFixtures.subject.directory, native: false,
+                        changes: model.changes, overview: model.overview, family: family, terminals: []),
+                    room: 704, confirming: job
+                ) { _ in }
+                    .frame(width: 346)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(.trailing, 12)
+                    .padding(.bottom, 44)
             }
         }
     }
@@ -1470,22 +1482,8 @@ enum CatalogFixtures {
         return Activity(kind: kind, sinceMs: since, turnSinceMs: since)
     }
 
-    static let changes = Changes(
-        base: "main",
-        totals: ChangeTotals(files: 5, added: 56, removed: 20),
-        folders: [
-            Folder(path: "", files: [
-                ChangedFile(path: "README.md", oldPath: nil, name: "README.md", added: 2, removed: 0, status: .modified, binary: false, language: ""),
-            ]),
-            Folder(path: "crates/amux-ui/src/", files: [
-                ChangedFile(path: "crates/amux-ui/src/errors.rs", oldPath: nil, name: "errors.rs", added: 20, removed: 0, status: .added, binary: false, language: ""),
-                ChangedFile(path: "crates/amux-ui/src/pairing.rs", oldPath: nil, name: "pairing.rs", added: 25, removed: 8, status: .modified, binary: false, language: ""),
-                ChangedFile(path: "crates/amux-ui/src/strip.rs", oldPath: nil, name: "strip.rs", added: 0, removed: 12, status: .deleted, binary: false, language: ""),
-            ]),
-            Folder(path: "docs/", files: [
-                ChangedFile(path: "docs/PAIRING.md", oldPath: nil, name: "PAIRING.md", added: 9, removed: 0, status: .added, binary: false, language: ""),
-            ]),
-        ])
+    static let changes = ChangeTotals(files: 5, added: 56, removed: 20)
+    static let git = BranchView(name: "ada/refactor-auth", base: "main")
 
     /// A busy chat's surroundings: two jobs, five changed files and a tool
     /// server that needs signing in.
@@ -1493,7 +1491,7 @@ enum CatalogFixtures {
         let ms = Int64(now.timeIntervalSince1970 * 1_000)
         var strip = ScriptedChat.strip(
             failedServers: [ServerView(name: "github", error: "The token expired.", needsAuth: true)],
-            totals: changes.totals, changes: changes)
+            totals: changes)
         strip.overview.jobs = [
             JobRow(step: nil, command: "npm run dev -- --port 5173", startedAtMs: ms - 14 * 60_000, kind: .shell, stop: .offered(key: "b1")),
             JobRow(step: nil, command: "cargo watch -x 'test -p amux-ui'", startedAtMs: ms - 40_000, kind: .shell, stop: .stopping),
@@ -1515,31 +1513,32 @@ enum CatalogFixtures {
     }()
 
     static let subject = ChatSubject(
-        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", branch: "ada/refactor-auth",
+        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", cardPlace: "amux · Studio",
+        workplace: "amux",
         reach: .online(.direct))
     /// Working, with 2 background jobs and a subagent, which settling cuts.
     static let workingSubject = ChatSubject(
-        name: subject.name, host: subject.host, directory: subject.directory, branch: subject.branch,
+        name: subject.name, host: subject.host, directory: subject.directory, workplace: subject.workplace,
         reach: subject.reach,
         settle: SettleWarning(turn: .working, backgroundJobs: 2, subagents: 1, resumable: true, providerSubagent: false, cutsSummary: .workingAndBoth(jobs: 2, subagents: 1)))
     static let closedSubject = ChatSubject(
-        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", branch: "ada/refactor-auth",
+        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", workplace: "amux",
         reach: .online(.direct), filing: .closed)
     /// Closed in a worktree amux made, which deleting it removes with its
     /// uncommitted changes.
     static let worktreeSubject = ChatSubject(
-        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", branch: "ada/refactor-auth",
+        name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", workplace: "amux",
         reach: .online(.direct), filing: .closed)
     /// The host's preview of what deleting it takes with it.
     static let counted = DeleteWarning.goes(
-        WorkspaceGoes(uncommitted: ChangeTotals(files: 3, added: 42, removed: 7), branch: closedSubject.branch, branchCommits: nil))
+        WorkspaceGoes(uncommitted: ChangeTotals(files: 3, added: 42, removed: 7), branch: git.name, branchCommits: nil))
     /// A host asked what a delete takes that has not answered yet.
     static func unanswered() async -> Result<DeleteWarning?, RuntimeFailure> {
         try? await Task.sleep(for: .seconds(86_400))
         return .success(nil)
     }
     static let subagentSubject = ChatSubject(
-        name: "refactor-auth-tests", host: "Studio", directory: "/Users/ada/src/amux", branch: "ada/refactor-auth",
+        name: "refactor-auth-tests", host: "Studio", directory: "/Users/ada/src/amux", workplace: "amux",
         reach: .online(.direct), topLevel: false)
     static let awaySubject = ChatSubject(
         name: "refactor-auth", host: "Studio", directory: "/Users/ada/src/amux", reach: .away)
@@ -1848,7 +1847,7 @@ enum CatalogFixtures {
     static let family = FamilyHeader(
         parent: nil,
         children: [
-            FleetCard(
+            FamilyChild(card: FleetCard(
                       agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 3, count: 16)),
                       name: "worker-2",
                       handle: "worker-2",
@@ -1872,8 +1871,8 @@ enum CatalogFixtures {
                       closeHeld: false,
                       filing: .open,
                       topLevel: true,
-                      native: false),
-            FleetCard(
+                      native: false), standing: .waiting),
+            FamilyChild(card: FleetCard(
                       agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 4, count: 16)),
                       name: "worker-3",
                       handle: "worker-3",
@@ -1897,7 +1896,7 @@ enum CatalogFixtures {
                       closeHeld: false,
                       filing: .open,
                       topLevel: true,
-                      native: false),
+                      native: false), standing: .running),
         ],
         attention: .needsYou,
         needYou: 1)
@@ -2084,44 +2083,10 @@ extension CatalogFixtures {
         let hosts = HostsStore()
         hosts.stopWaiting()
         let offered = agents(claudeSignedIn: signedIn)
-        hosts.show([HostView(
-            hostId: desk.bytes,
-            name: "desk",
-            local: false,
-            trusted: true,
-            candidate: false,
-            reach: .online(.direct),
-            group: .direct,
-            link: 0,
-            platform: .macos,
-            version: nil,
-            lastDialError: nil,
-            addrs: [],
-            through: nil,
-            relayOnly: false,
-            pairingOpen: false,
-            signedIn: nil,
-            current: true,
-            providers: offered),
-        HostView(
-            hostId: Array(repeating: 8, count: 16),
-            name: "laptop",
-            local: false,
-            trusted: true,
-            candidate: false,
-            reach: .away,
-            group: .away,
-            link: 0,
-            platform: .macos,
-            version: nil,
-            lastDialError: nil,
-            addrs: [],
-            through: nil,
-            relayOnly: false,
-            pairingOpen: false,
-            signedIn: nil,
-            current: false,
-            providers: [])])
+        hosts.show([
+            .fixture(desk.bytes, "desk", providers: offered),
+            .fixture(Array(repeating: 8, count: 16), "laptop", reach: .away, current: false),
+        ])
         let store = NewAgentStore()
         store.open(on: desk)
         store.machineOffers(offered)
@@ -2219,27 +2184,44 @@ private extension QuestionResponse {
 extension ComponentCatalog {
     // MARK: - Hosts
 
-    /// The machines in every group a machine can be in, with one found and
-    /// not paired, and none at all; then one machine's page, and one that no
-    /// longer trusts this phone. The revoke confirmation is the system's own
-    /// dialog, which a flat capture cannot hold; it has a preview of its own.
+    /// The devices in every place a device can be, with one ready to pair
+    /// and one ignored, and none at all; then a paired device's page, one
+    /// that no longer trusts this phone, and one nobody paired. The unpair
+    /// confirmation is the system's own dialog, which a flat capture cannot
+    /// hold; it has a preview of its own.
     fileprivate static let hosts: [ComponentExample] = [
-        hostsList("list") { _ in },
+        hostsList("list", hosts: CatalogFixtures.machines + [
+            CatalogFixtures.machine(8, "work", platform: .macos, place: .ignored, addrs: ["192.168.1.31:4433"]),
+        ]) { _ in },
+        hostsList("ignored", hosts: [CatalogFixtures.deskHost] + [
+            CatalogFixtures.machine(8, "work", platform: .macos, place: .ignored, addrs: ["192.168.1.31:4433"]),
+            CatalogFixtures.machine(9, "lab-3", platform: .linux, place: .ignored),
+        ], showsIgnored: true) { _ in },
+        // One another device brought along, not looked at, and one that has
+        // not heard about this phone yet.
+        hostsList("unpaired", hosts: [
+            CatalogFixtures.deskHost,
+            CatalogFixtures.machine(
+                7, "nova-test", platform: .linux, fresh: true, introducedBy: "desk", reach: .online(.relay)),
+            CatalogFixtures.machine(
+                3, "mini", platform: .macos, line: .notYet, seen: nil, reach: .offline(.plain)),
+        ]) { _ in },
         hostsList("empty", hosts: []) { _ in },
         hostsList("network-refused", hosts: []) { $0.sawLocalNetwork(.denied) },
         // A machine on the account only the relay reaches, on the free plan:
-        // its card sells what pairs it rather than a code that cannot.
+        // its row sells what pairs it.
         hostsList("on-the-account-free", hosts: CatalogFixtures.machines + [CatalogFixtures.accountServer]) {
             $0.show(CatalogFixtures.account(pro: false))
         },
         hostsList("large-text", size: .accessibility3) { _ in },
         hostPage("page", host: CatalogFixtures.deskHost),
         hostPage("revoked", host: CatalogFixtures.oldLaptop),
+        hostPage("ready", host: CatalogFixtures.nearbyLaptop),
     ]
 
     private static func hostsList(
         _ id: String, hosts: [HostView] = CatalogFixtures.machines, size: DynamicTypeSize = .large,
-        setUp: @escaping @MainActor (HostsStore) -> Void
+        showsIgnored: Bool = false, setUp: @escaping @MainActor (HostsStore) -> Void
     ) -> ComponentExample {
         ComponentExample(
             id: "hosts.\(id)", family: .hosts, canvas: CGSize(width: 390, height: 844), dynamicTypeSize: size
@@ -2248,7 +2230,7 @@ extension ComponentCatalog {
             // In a navigation stack, as the tab holds it, so its title is the
             // system's.
             NavigationStack {
-                HostsTab(model: store) { _ in }
+                HostsTab(model: store, showsIgnored: showsIgnored) { _ in }
                     .onAppear { setUp(store) }
             }
         }
@@ -2300,55 +2282,35 @@ extension ComponentCatalog {
 extension ComponentCatalog {
     // MARK: - Pairing
 
-    /// Pairing with the laptop found on this network by its six digits, from
-    /// an empty keypad to the machine's name and key and the pairing done; a
-    /// code that did not work, one the machine refused in words for the
-    /// person, and one that reached a machine only the relay can carry; then
-    /// an invitation link waiting, refused, and naming a machine that needs
-    /// an account.
+    /// Asking the laptop found on this network, from reaching it to the pair
+    /// made and each way it can end; then the same from a scanned code, which
+    /// has no number; and a code for a machine that needs an account.
     fileprivate static let pairing: [ComponentExample] = [
-        code("empty") { _ in },
-        code("offered", machine: CatalogFixtures.openLaptop) { _ in },
-        code("typing") { $0.enter("418") },
-        code("checking") { store in
-            store.enter("418207")
-            _ = store.checking()
+        pair("connecting") { _ in },
+        pair("compare") { $0.moved(compare) },
+        pair("waiting") { store in
+            store.moved(compare)
+            _ = store.agree(introduce: true)
         },
-        code("refused") { store in
-            store.enter("418207")
-            store.reached(.failure(RuntimeFailure("wrong secret")), attempt: store.checking())
+        pair("paired") { store in
+            store.moved(compare)
+            _ = store.agree(introduce: true)
+            store.moved(.paired(CatalogFixtures.laptop))
         },
-        code("already-paired") { store in
-            store.enter("418207")
-            store.reached(
-                .failure(RuntimeFailure("Already paired with studio. Unpair it first.")),
-                attempt: store.checking())
+        pair("nobody") { $0.moved(.ended(.unanswered)) },
+        pair("unreachable") { $0.moved(.ended(.unreachable)) },
+        pair("already-paired") {
+            $0.moved(.ended(.alreadyPaired(words: "Already paired with laptop. Unpair it first.")))
         },
-        code("subscribe", machine: CatalogFixtures.relayLaptop) { store in
-            store.enter("418207")
-            store.reached(.failure(RuntimeFailure("relay refused")), attempt: store.checking(), relayOnly: true)
+        pair("needs-pro", device: CatalogFixtures.relayLaptop) { $0.moved(.ended(.needsPro)) },
+        pair("scanned", target: .link("https://amux.sh/p#")) {
+            $0.moved(.compare(token: [1], device: CatalogFixtures.laptop, digits: nil, others: others))
         },
-        confirm("confirm") { store in
-            store.enter("418207")
-            store.reached(.success(CatalogFixtures.pendingLaptop), attempt: store.checking())
+        pair("scanned-unreachable", target: .link("https://amux.sh/p#"), device: nil, invited: "studio") {
+            $0.moved(.ended(.unreachable))
         },
-        confirm("trusted") { store in
-            store.enter("418207")
-            let attempt = store.checking()
-            store.reached(.success(CatalogFixtures.pendingLaptop), attempt: attempt)
-            store.paired(.success(CatalogFixtures.pendingLaptop.name), attempt: attempt)
-        },
-        confirm("link-checking", machine: nil) { _ = $0.checking() },
-        confirm("link-refused", machine: nil) { store in
-            store.reached(.failure(RuntimeFailure("expired")), attempt: store.checking())
-        },
-        confirm("link-unreachable", machine: nil, invited: "studio") { store in
-            store.reached(
-                .failure(
-                    RuntimeFailure(
-                        "Pairing couldn't reach that device. Check that both devices are online and on the same network, signed in to the same account, or paired with the same device."
-                    )),
-                attempt: store.checking())
+        pair("scanned-used", target: .link("https://amux.sh/p#"), device: nil, invited: "studio") {
+            $0.moved(.ended(.codeUsed))
         },
         ComponentExample(
             id: "pair.needs-account", family: .pairing, canvas: CGSize(width: 390, height: 844)
@@ -2374,35 +2336,23 @@ extension ComponentCatalog {
         }
     }
 
-    /// The code in the system's number pad, as the pairing sheet asks for it
-    /// for one machine. The field takes focus once drawn and the pad rises
-    /// after, so the picture waits for the screen to stop changing.
-    private static func code(
-        _ id: String, machine: HostView = CatalogFixtures.nearbyLaptop,
-        setUp: @escaping @MainActor (PairingStore) -> Void
-    ) -> ComponentExample {
-        ComponentExample(
-            id: "pair.code-\(id)", family: .pairing, canvas: CGSize(width: 390, height: 844)
-        ) {
-            let store = PairingStore(clock: { CatalogFixtures.now })
-            store.open(machine: machine)
-            setUp(store)
-            return NavigationStack { PairByCode(model: store) { _ in } }
-        }
-    }
+    private static let compare = PairProgress.compare(
+        token: [1], device: CatalogFixtures.laptop, digits: "482 913", others: others)
+    private static let others = PairOthers(names: ["winvm"], on: true)
 
-    /// The machine's answer, after a code or from a link.
-    private static func confirm(
-        _ id: String, machine: HostView? = CatalogFixtures.nearbyLaptop, invited: String? = nil,
+    /// The pairing sheet, at one point of a pairing.
+    private static func pair(
+        _ id: String, target: PairTarget = .device(CatalogFixtures.laptop.hostId),
+        device: HostView? = CatalogFixtures.nearbyLaptop, invited: String? = nil,
         setUp: @escaping @MainActor (PairingStore) -> Void
     ) -> ComponentExample {
         ComponentExample(
             id: "pair.\(id)", family: .pairing, canvas: CGSize(width: 390, height: 844)
         ) {
-            let store = PairingStore(clock: { CatalogFixtures.now })
-            store.open(machine: machine)
+            let store = PairingStore()
+            store.ask(target, named: device?.name ?? invited)
             setUp(store)
-            return NavigationStack { PairConfirmation(model: store, invited: invited) { _ in } }
+            return NavigationStack { PairScreen(model: store, device: device, invited: invited) { _ in } }
         }
     }
 }
@@ -2596,49 +2546,38 @@ extension CatalogFixtures {
 }
 
 extension CatalogFixtures {
-    static let nearbyLaptop = machine(5, "laptop", platform: .macos, reach: .online(.direct), trusted: false, candidate: true, addrs: ["192.168.1.24:4433"], version: nil, providers: [])
-    /// The laptop with its pairing window open, which raises the keypad.
-    static let openLaptop = machine(5, "laptop", platform: .macos, reach: .online(.direct), trusted: false, candidate: true, addrs: ["192.168.1.24:4433"], pairingOpen: true, version: nil, providers: [])
-    static let relayLaptop = machine(5, "laptop", platform: .macos, reach: .online(.relay), trusted: false, candidate: true, relayOnly: true, version: nil, providers: [])
+    static let nearbyLaptop = machine(5, "laptop", platform: .macos, place: .ready, addrs: ["192.168.1.24:4433"])
+    static let relayLaptop = machine(5, "laptop", platform: .macos, place: .ready, line: .needsPro)
     /// A machine on the account nobody paired, which only the relay reaches.
-    static let accountServer = machine(7, "nova-test", platform: .linux, reach: .online(.unspecified), trusted: false, candidate: true, relayOnly: true, version: nil, providers: [])
+    static let accountServer = machine(7, "nova-test", platform: .linux, place: .ready, line: .needsPro)
     static let deskOffer = SignInOfferView(
         hostId: deskHost.hostId, hostName: "desk", email: "ada@example.com", accountName: "Ada")
-    static let pendingLaptop = PendingPair(
-        token: [1, 2, 3], hostId: nearbyLaptop.hostId, name: "laptop", fingerprint: fingerprint(5),
-        expiresAtMs: Int64((now.timeIntervalSince1970 + 4 * 60 + 12) * 1000), via: .direct)
+    /// The same laptop as it names itself while pairing.
+    static let laptop = PairingDevice(hostId: nearbyLaptop.hostId, name: "laptop", platform: .macos)
 }
 
 extension CatalogFixtures {
+    private static func daysAgo(_ days: Double) -> Int64 {
+        Int64(now.addingTimeInterval(-86_400 * days).timeIntervalSince1970 * 1_000)
+    }
+
     static func machine(
-        _ index: UInt8, _ name: String, platform: Platform?, reach: Reach, trusted: Bool = true,
-        candidate: Bool = false, addrs: [String] = [], relayOnly: Bool = false, pairingOpen: Bool = false,
-        version: String? = "0.8.0",
-        providers: [HostProvider] = agents(claudeSignedIn: true).map { agent in
-            var agent = agent
-            if agent.provider == "codex" { agent.signedIn = false }
-            return agent
-        }
+        _ index: UInt8, _ name: String, platform: Platform?, place: DevicePlace = .paired,
+        line: DeviceLine? = nil, fresh: Bool = false, paired: Double? = 30, seen: Double? = 1,
+        introducedBy: String? = nil, reach: Reach = .online(.direct), addrs: [String] = []
     ) -> HostView {
-        HostView(
-            hostId: Array(repeating: index, count: 16),
-            name: name,
-            local: false,
-            trusted: trusted,
-            candidate: candidate,
-            reach: reach,
-            group: standInGroup(reach, candidate: candidate, nearby: !addrs.isEmpty),
-            link: 0,
-            platform: platform,
-            version: version,
-            lastDialError: nil,
-            addrs: addrs,
-            through: nil,
-            relayOnly: relayOnly,
-            pairingOpen: pairingOpen,
-            signedIn: nil,
-            current: false,
-            providers: providers)
+        let here = place == .paired
+        return .fixture(
+            Array(repeating: index, count: 16), name, place: place, line: line, fresh: fresh,
+            pairedAtMs: here ? paired.map(daysAgo) : nil, lastSeenMs: here ? seen.map(daysAgo) : nil,
+            introducedBy: introducedBy, reach: reach, platform: platform, version: here ? "0.8.0" : nil,
+            addrs: addrs, current: false,
+            providers: here
+                ? agents(claudeSignedIn: true).map { agent in
+                    var agent = agent
+                    if agent.provider == "codex" { agent.signedIn = false }
+                    return agent
+                } : [])
     }
 
     static let deskHost = machine(1, "desk", platform: .macos, reach: .online(.direct), addrs: ["192.168.1.20:4433", "[fe80::1c2b:9aff:fe31:7d10]:4433"])
@@ -2647,9 +2586,9 @@ extension CatalogFixtures {
         deskHost,
         machine(2, "build-box", platform: .linux, reach: .online(.relay)),
         machine(3, "mini", platform: .macos, reach: .away),
-        machine(4, "garage-pi", platform: .linux, reach: .offline(.plain)),
+        machine(4, "garage-pi", platform: .linux, seen: 12, reach: .offline(.plain)),
         oldLaptop,
-        machine(5, "laptop", platform: .macos, reach: .online(.direct), trusted: false, candidate: true, addrs: ["192.168.1.24:4433"], version: nil, providers: []),
+        nearbyLaptop,
     ]
 
     static func account(pro: Bool) -> AccountView {
@@ -2670,7 +2609,7 @@ extension CatalogFixtures {
         store.show(hosts)
         store.show(Roster(
             identity: Identity(hostId: Array(repeating: 9, count: 16), name: "Ada’s iPhone", fingerprint: fingerprint(9)),
-            peers: hosts.filter(\.trusted).map {
+            peers: hosts.filter { $0.place == .paired }.map {
                 PairedPeer(hostId: $0.hostId, name: $0.name, fingerprint: fingerprint($0.hostId[0]))
             }))
         return store
@@ -2826,19 +2765,4 @@ extension CatalogFixtures {
         children: [],
         attention: .working,
         needYou: 0)
-}
-
-/// The group the runtime gives a host reached as `reach`, for fixtures: a
-/// host nobody paired reads Local when found nearby, else Relayed.
-private func standInGroup(_ reach: Reach, candidate: Bool = false, nearby: Bool = false) -> HostGroup {
-    if candidate { return nearby ? .local : .relayed }
-    switch reach {
-    case .online(.local): return .local
-    case .online(.direct): return .direct
-    case .online(.relay): return .relayed
-    case .online(.ssh): return .ssh
-    case .online(.unspecified): return .online
-    case .away: return .away
-    case .offline: return .offline
-    }
 }

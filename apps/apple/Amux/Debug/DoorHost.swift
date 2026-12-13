@@ -143,7 +143,6 @@ final class DoorHost {
         case .scroll(let direction, let identifier): await still(); return scroll(direction, holding: identifier)
         case .paste(let identifier, let text): await still(); return paste(text, into: identifier)
         case .pair(let qr): return await pair(link: qr)
-        case .pairByCode(let host, let pin): return await pair(pin: pin, on: host)
         case .localNetwork(let permission):
             guard let seen = Self.permission(permission) else {
                 return .error("no local network permission named \(permission)")
@@ -212,7 +211,7 @@ final class DoorHost {
             stores.fleet.rows.first { $0.name == named || "\($0.id)" == named }
         }
         let host = subject.flatMap { named in
-            (stores.hosts.hosts + stores.hosts.discovered).first {
+            (stores.hosts.hosts + stores.hosts.ready + stores.hosts.ignored).first {
                 $0.name == named || $0.id?.description == named
             }
         }
@@ -225,9 +224,6 @@ final class DoorHost {
         case "new-agent": router.composing = true
         case "paywall":
             composition.handle(.subscribe)
-        case "pin":
-            guard let id = host?.id else { return .error("no host named \(subject ?? "")") }
-            router.pairing = .code(id)
         case "conversation":
             guard let agent else { return .error("no agent named \(subject ?? "")") }
             router.open(.conversation(agent.id))
@@ -276,36 +272,18 @@ final class DoorHost {
         guard case .ack = await until(30, "the account running", { self.stores?.profile != nil }),
               let stores, stores.pair(link: link)
         else { return .error("nothing is running") }
-        return await confirm(in: stores)
-    }
-
-    private func pair(pin: String, on host: String) async -> DoorReply {
-        guard let stores, let id = HostId(host) else { return .error("no host named \(host)") }
-        stores.pairing.open(machine: stores.hosts.known(id))
-        guard stores.pair(digits: pin) else { return .error("the code was not six digits") }
-        return await confirm(in: stores)
-    }
-
-    /// Trusts whoever the pairing reached, and answers its name.
-    private func confirm(in stores: StoreBundle) async -> DoorReply {
-        guard case .confirming(let pending) = await settled(stores.pairing) else {
-            return .error(
-                "the pairing was refused: \(stores.pairing.refusal ?? "\(stores.pairing.phase)")")
+        let pairing = stores.pairing
+        guard case .ack = await until(30, "the device's answer", {
+            if case .comparing = pairing.phase { true } else { false }
+        }) else { return .error("the device did not answer: \(String(describing: pairing.phase))") }
+        stores.agreeToPair(introduce: false)
+        _ = await until(30, "the two pairing", {
+            if case .paired = pairing.phase { true } else { false }
+        })
+        guard case .paired(let device) = pairing.phase else {
+            return .error("the two did not pair: \(String(describing: pairing.phase))")
         }
-        stores.confirmPairing(pending)
-        guard case .trusted(let name) = await settled(stores.pairing) else {
-            return .error(
-                "the machine was not trusted: \(stores.pairing.refusal ?? "\(stores.pairing.phase)")")
-        }
-        return .paired(host: name)
-    }
-
-    private func settled(_ pairing: PairingStore) async -> PairingStore.Phase {
-        let deadline = Date().addingTimeInterval(30)
-        while pairing.phase == .checking, Date() < deadline {
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-        return pairing.phase
+        return .paired(host: device.name)
     }
 
     private func until(

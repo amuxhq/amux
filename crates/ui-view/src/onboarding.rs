@@ -18,7 +18,7 @@ pub enum SetupStep {
     /// The machine's name, whether an agent can start here, and the usage
     /// and reports choices.
     Welcome,
-    /// Connect a phone: the pairing window.
+    /// Connect a phone: the code it scans.
     PairPhone,
     /// Keep the machine reachable: start at login, keep awake.
     KeepReachable,

@@ -262,11 +262,11 @@ final class RouterTests: XCTestCase {
         XCTAssertFalse(router.composing)
     }
 
-    /// A code is for a machine one account found; a link names its machine
-    /// and is taken up by whichever account signs in for it.
-    func testLeavingAnAccountEndsACodeButKeepsALink() {
+    /// A device asked is one an account found; a link names its device and
+    /// is taken up by whichever account signs in for it.
+    func testLeavingAnAccountEndsAnAskButKeepsALink() {
         let router = Router()
-        router.pairing = .code(machine)
+        router.pairing = .device(machine)
         router.leaveAccount()
         XCTAssertNil(router.pairing)
 
@@ -280,13 +280,13 @@ final class RouterTests: XCTestCase {
     /// aside for it and comes back as it was.
     func testThePairingSheetStepsAsideForSubscribing() {
         let router = Router()
-        router.pairing = .code(machine)
+        router.pairing = .device(machine)
         XCTAssertTrue(router.showsPairing)
         router.open(.paywall(router.tab))
         XCTAssertFalse(router.showsPairing)
         router.pop()
         XCTAssertTrue(router.showsPairing)
-        XCTAssertEqual(router.pairing, .code(machine))
+        XCTAssertEqual(router.pairing, .device(machine))
     }
 
     func testEveryRouteBelongsToOneTab() {

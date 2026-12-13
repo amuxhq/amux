@@ -34,9 +34,9 @@ import sh.amux.appvalues.FleetDelta
 import sh.amux.uiview.FleetFilter
 import sh.amux.uiview.FleetView
 import sh.amux.appvalues.HostView
-import sh.amux.appvalues.PairingWindowView
-import sh.amux.appvalues.PairRequest
-import sh.amux.appvalues.PendingPair
+import sh.amux.appvalues.AskAnswer
+import sh.amux.appvalues.PairProgress
+import sh.amux.appvalues.PairTarget
 import sh.amux.appvalues.PreviewProblem
 import sh.amux.appvalues.PreviewProxy
 import sh.amux.uiview.PreviewTarget
@@ -84,13 +84,12 @@ class StoreBundle(
     private val opener: ((AgentKey) -> OpenChat)? = null,
     private val acting: (suspend (AgentAct, AgentKey) -> Result<Unit>)? = null,
     private val warning: (suspend (AgentKey) -> Result<DeleteWarning?>)? = null,
-    private val beginPairOp: (suspend (PairRequest) -> Result<PendingPair>)? = null,
-    private val abandonPairOp: (suspend (PendingPair) -> Result<Unit>)? = null,
+    private val pairOp: ((PairTarget) -> Flow<PairProgress>)? = null,
     private val answerSignInOfferOp: (suspend (SignInOfferView, Boolean) -> Result<SignInOfferOutcome>)? = null,
 ) {
     val fleet: FleetStore = FleetStore(clock = clock)
     val hosts: HostsStore = HostsStore(scope = scope, clock = clock)
-    val pairing: PairingStore = PairingStore(clock = clock)
+    val pairing: PairingStore = PairingStore()
     val offers: SignInOffers = SignInOffers()
     val usage: UsageStore = UsageStore(scope = scope, clock = clock)
 
@@ -157,18 +156,8 @@ class StoreBundle(
                 profile?.dialling(hosts.map { it.bytes })
             }
 
-            override fun unpair(host: HostId) {
-                revoke(host)
-            }
-
             override fun offerSignIn(host: HostView) {
                 offerAccount(host)
-            }
-
-            override suspend fun offerPairing(ttlSeconds: Long): Result<PairingWindowView> {
-                val activeProfile = profile
-                    ?: return Result.failure(RuntimeFailure("nothing is running"))
-                return activeProfile.openPairing(ttlSeconds = ttlSeconds.toULong())
             }
         }
     }
@@ -180,6 +169,7 @@ class StoreBundle(
         if (profile == null) {
             hostsShown = false
             closeChats()
+            leavePairing()
         } else {
             // A profile opened afresh holds no machines as being dialled.
             val connecting = hosts.snapshot.connecting
@@ -222,9 +212,7 @@ class StoreBundle(
             is FleetEvent.Fleet -> apply(event.delta)
             is FleetEvent.Chat -> chats[event.delta.chat]?.second?.invoke(event.delta)
             is FleetEvent.SignInOffers -> offers.listed(event.offers)
-            is FleetEvent.Onboarding,
-            is FleetEvent.Pairing,
-            -> Unit
+            is FleetEvent.Onboarding -> Unit
         }
     }
 
@@ -243,12 +231,13 @@ class StoreBundle(
         if (shouldShowHosts) {
             hostsShown = true
             hosts.show(hostViews)
+            sawDevices()
             usage.read()
             if (hosts.snapshot.hosts.isNotEmpty()) {
                 trusts?.invoke()
             }
         }
-        saw?.invoke(fleet.snapshot.machines.count { it.trusted }, fleet.snapshot.needYou)
+        saw?.invoke(fleet.snapshot.machines.size, fleet.snapshot.needYou)
         _applied.value += 1
         keepSessions()
         if (shouldShowHosts && hosts.snapshot.rosterBehind) {
@@ -467,84 +456,47 @@ class StoreBundle(
 
     // --- Pairing -----------------------------------------------------------
 
-    fun pairDigits(typed: String): Boolean {
-        pairing.enter(typed)
-        val request = pairing.snapshot.request ?: return false
-        beginPair(request, relayOnly = pairing.snapshot.machine?.relayOnly ?: true)
-        return true
-    }
+    /** Follows the pairing this person started; cancelling it withdraws the ask. */
+    private var asking: Job? = null
 
-    fun pairLink(link: String, relayOnly: Boolean = false): Boolean {
-        if (profile == null && beginPairOp == null) return false
-        pairing.open()
-        beginPair(PairRequest.Link(link), relayOnly = relayOnly)
-        return true
-    }
+    /** Asks a device on the list to pair; false when nothing is running to ask with. */
+    fun pair(host: HostId): Boolean =
+        ask(PairTarget.Device(host.bytes), name = hosts.snapshot.known(host)?.name)
 
-    private fun beginPair(request: PairRequest, relayOnly: Boolean) {
-        val activeProfile = profile
-        val pairAction = beginPairOp
-        if (activeProfile == null && pairAction == null) return
-        val attempt = pairing.checking()
-        val unsubscribed = relayOnly && hosts.snapshot.account?.pro == false
-        scope.launch {
-            val reached = if (pairAction != null) {
-                pairAction(request)
-            } else {
-                activeProfile!!.beginPair(request)
-            }
-            val accepted = pairing.reached(reached, attempt = attempt, relayOnly = unsubscribed)
-            if (!accepted) {
-                reached.getOrNull()?.let { stalePending ->
-                    abandonPair(activeProfile, stalePending)
+    /** Takes up the link a device's code holds, which says which device. */
+    fun pairLink(link: String, name: String? = null): Boolean = ask(PairTarget.Link(link), name)
+
+    private fun ask(target: PairTarget, name: String?): Boolean {
+        val news = pairOp?.invoke(target) ?: profile?.pair(target) ?: return false
+        asking?.cancel()
+        pairing.ask(target, name)
+        asking = scope.launch {
+            news.collect { progress ->
+                pairing.moved(progress)
+                if (progress is PairProgress.Paired) {
+                    HostId.fromBytes(progress.v1.hostId)?.let { offers.paired(it) }
+                    refreshRoster()
                 }
             }
         }
-    }
-
-    fun confirmPairing(pending: PendingPair) {
-        val activeProfile = profile ?: return
-        val attempt = pairing.checking()
-        scope.launch {
-            val confirmed = activeProfile.confirmPair(token = pending.token)
-            if (confirmed.isSuccess) {
-                HostId.fromBytes(pending.hostId)?.let { offers.paired(it) }
-            }
-            pairing.paired(confirmed.map { pending.name }, attempt = attempt)
-            refreshRoster()
-        }
-    }
-
-    fun abandonPairing(pending: PendingPair) {
-        pairing.abandoned()
-        val activeProfile = profile
-        if (activeProfile == null && abandonPairOp == null) return
-        scope.launch {
-            abandonPair(activeProfile, pending)
-        }
+        return true
     }
 
     /**
-     * Cancels the current pairing modal: abandons an already-returned
-     * [PendingPair] if confirming, or invalidates any in-flight `beginPair`
-     * attempt so its late-arriving token is abandoned automatically.
+     * The person said yes to the device, and with [introduce] to pairing it
+     * with their other devices too. What it comes to arrives with the ask.
      */
-    fun cancelPairing() {
-        val currentPhase = pairing.snapshot.phase
-        if (currentPhase is PairingStore.Phase.Confirming) {
-            abandonPairing(currentPhase.pending)
-        } else {
-            pairing.abandoned()
-        }
+    fun agreeToPair(introduce: Boolean) {
+        val activeProfile = profile ?: return
+        val token = pairing.agree(introduce) ?: return
+        scope.launch { activeProfile.runtime.answerAsk(activeProfile.id, token, AskAnswer.Pair(introduce = introduce)) }
     }
 
-    private suspend fun abandonPair(activeProfile: Profile?, pending: PendingPair) {
-        val abandonAction = abandonPairOp
-        if (abandonAction != null) {
-            abandonAction(pending)
-        } else {
-            activeProfile?.abandonPair(token = pending.token)
-        }
+    /** Leaves the pairing, withdrawing an ask still waiting. */
+    fun leavePairing() {
+        asking?.cancel()
+        asking = null
+        pairing.leave()
     }
 
     // --- Sign-in offers ----------------------------------------------------
@@ -575,12 +527,37 @@ class StoreBundle(
         }
     }
 
-    fun revoke(host: HostId) {
+    // --- The device list -----------------------------------------------------
+
+    /**
+     * Stops trusting a device, and with [othersToo] has the person's other
+     * devices forget it as each is next connected. Its row leaves the list
+     * when the profile says so; what went wrong comes back to be said, since a
+     * person who unpairs a lost phone has to know whether it worked.
+     */
+    suspend fun unpair(host: HostId, othersToo: Boolean): Result<Unit> {
+        val activeProfile = profile ?: return Result.failure(RuntimeFailure("nothing is running"))
+        val outcome = activeProfile.unpair(hostId = host.bytes, othersToo = othersToo)
+        refreshRoster()
+        return outcome
+    }
+
+    /** Keeps a device nobody paired out of what is offered, or offers it again. */
+    fun ignore(host: HostId, ignored: Boolean = true) {
         val activeProfile = profile ?: return
-        scope.launch {
-            activeProfile.unpair(hostId = host.bytes)
-            refreshRoster()
-        }
+        scope.launch { activeProfile.setIgnored(hostId = host.bytes, ignored = ignored) }
+    }
+
+    /** The list came in front of somebody, or left: while it is, nothing on it is new. */
+    fun lookAtDevices(looking: Boolean) {
+        hosts.look(looking)
+        sawDevices()
+    }
+
+    private fun sawDevices() {
+        val activeProfile = profile ?: return
+        if (!hosts.looking || !hosts.snapshot.anyNew) return
+        scope.launch { activeProfile.devicesSeen() }
     }
 
     // --- Agents ------------------------------------------------------------

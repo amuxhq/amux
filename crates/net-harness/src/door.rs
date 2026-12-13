@@ -73,6 +73,14 @@ pub enum Control {
         host: String,
         accept: bool,
     },
+    /// Waits for a device to ask to pair with `host`, and answers the ask
+    /// as the person there does: the device's name and the number both show.
+    /// A yes answers once the two are paired, so the other side's person
+    /// says yes first.
+    AnswerAsk {
+        host: String,
+        pair: bool,
+    },
     /// A person on `host`, signed in, offers its account to the device
     /// paired with it as `to`: a host of the net, or a device outside it by
     /// the name it paired with; without `to`, the one device outside the
@@ -715,6 +723,13 @@ pub async fn dispatch(net: &mut Net, control: Control) -> Result<Value, NetError
                 "from": offer.host_name,
                 "email": offer.email,
                 "signed_in_as": profile.email,
+            })
+        }
+        Control::AnswerAsk { host, pair } => {
+            let ask = net.answer_ask(&host, pair).await?;
+            json!({
+                "from": ask.peer.map(|peer| peer.name),
+                "number": format!("{:06}", ask.number),
             })
         }
         Control::OfferSignIn { host, to } => {

@@ -103,7 +103,6 @@ final class CaughtUpSession: OpenChat, @unchecked Sendable {
     }
     func blob(_ hash: [UInt8]) -> Data? { nil }
     func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(RuntimeFailure("no")) }
-    func openOverview() async -> Result<Overview, RuntimeFailure> { .failure(RuntimeFailure("no")) }
     func keptDraft() -> Draft? { kept }
     func keep(_ draft: Draft) { MainActor.assumeIsolated { keeps?(draft) } }
 }
@@ -188,6 +187,23 @@ final class StoreBundleSessionTests: XCTestCase {
         stores.keepSessions()
         XCTAssertFalse(stores.holds(viewed))
         XCTAssertTrue(sessions(for: viewed)[0].closed)
+    }
+
+    func testAChatTheAppKeepsStaysUntilItLetsGo() throws {
+        let stores = bundle()
+        let kept = Cards.key(2)
+        var tools = true
+        stores.keeps = { $0 == kept && tools }
+        stores.fleet.show(Cards.view([Cards.row(2, "idle")]), hosts: [Cards.host()])
+        _ = try stores.chat(kept)
+        stores.leave(kept)
+
+        clock = Cards.now.addingTimeInterval(3600)
+        stores.keepSessions()
+        XCTAssertTrue(stores.holds(kept))
+        tools = false
+        stores.keepSessions()
+        XCTAssertFalse(stores.holds(kept))
     }
 
     func testAViewedChatThatStillNeedsThePersonClosesAfterTheRetention() throws {

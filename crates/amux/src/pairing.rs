@@ -1,44 +1,40 @@
 //! Pairing, hosts and sign-in: the selected profile's calls on its own
-//! socket, a sign-in on the front door, and the two hidden commands SSH
-//! runs on the far host of an SSH pairing (`amux internal ssh-pair`) and of
-//! every SSH link after it (`amux internal ssh-link`).
+//! socket, a sign-in on the front door, and the hidden command SSH runs on
+//! the far host of an SSH link (`amux internal ssh-link`).
 
 use std::io::{IsTerminal as _, Write as _};
 use std::net::SocketAddr;
-use std::time::Duration;
+use std::path::Path;
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use client::{Admin, Installation, RpcError};
+use client::{Admin, EventStream, Installation, RpcError};
 use futures_util::StreamExt as _;
-use uuid::Uuid;
-use wire::pairing_error::Reason as PairingReason;
-use wire::pairing_status::Window;
-use wire::{
-    BeginPairRequest, HostEntry, PairingIdentity, PairingWindow, PendingPair, RouteKind,
-    StartPairingRequest, TrustSshPeerRequest, begin_pair_request, start_pairing_request,
+use ui_view::{
+    AddEnd, AddStepState, Adding, DeviceLine, DevicePlace, Others, PairEnd, pairing_digits,
 };
+use uuid::Uuid;
+use wire::answer_ask_request::Answer;
+use wire::ask_to_pair_request::Of;
+use wire::invite_response::News;
+use wire::{HostEntry, PairingIdentity};
 
 /// Where Pro is bought, for a host only the relay reaches.
 fn upgrade_url() -> String {
     format!("{}/account", settings::DEFAULT_CLOUD_URL)
 }
 
-/// Whether the profile's relay link is up on the free plan, which carries
-/// no connection between hosts: what makes a host only the relay reaches
-/// one this machine cannot pair with.
-pub fn on_free(profile: &wire::Profile) -> bool {
-    profile.tier() == Some(wire::Tier::Free)
-}
-
 /// What `amux pair <target>` names.
 #[derive(Debug, PartialEq)]
 pub enum Target {
-    /// A host nobody paired that this machine knows of, by name or id:
-    /// found nearby, or announced by the relay or a paired host.
+    /// A device this one is not paired with, by name or id: one it knows of,
+    /// found nearby or announced by the relay or a paired device, or else a
+    /// machine its person reaches over SSH.
     Found(String),
     /// A host's direct address.
     Addr(SocketAddr),
-    /// An ssh destination: pairing runs `amux internal ssh-pair` there.
+    /// The link behind another host's QR code.
+    Link(String),
+    /// An ssh destination, added over SSH.
     Ssh(String),
 }
 
@@ -50,6 +46,8 @@ impl Target {
         }
         Ok(if let Ok(addr) = target.parse() {
             Target::Addr(addr)
+        } else if target.contains("://") {
+            Target::Link(target.to_owned())
         } else if target.contains('@') {
             Target::Ssh(target.to_owned())
         } else {
@@ -58,250 +56,354 @@ impl Target {
     }
 }
 
-/// Opens pairing mode on this host and waits until another host pairs, it
-/// expires, or the command is ended (Ctrl+C, its terminal closing, a kill),
-/// which closes it.
-pub async fn wait(admin: Admin, qr: bool, link: bool) -> Result<()> {
-    let method = if qr {
-        start_pairing_request::Method::Qr(wire::Empty {})
-    } else {
-        start_pairing_request::Method::Pin(wire::Empty {})
-    };
-    // Listening before pairing mode opens: a signal between the invitation
-    // and the wait would otherwise end the command with pairing left open.
-    // One that arrives while it opens is kept and closes it at once.
-    let ended = ended()?;
-    tokio::pin!(ended);
-    let started = admin
-        .start_pairing(StartPairingRequest {
-            method: Some(method),
-            ttl_seconds: None,
-        })
-        .await
-        .map_err(already_open)?;
-    match invitation(&started, link) {
-        Ok(lines) => lines.iter().for_each(|line| println!("{line}")),
-        Err(error) => {
-            cancel(admin).await?;
-            return Err(error);
-        }
+/// What the person types, a line at a time. One thread reads it for the
+/// command's life, so a question that stops mattering is dropped without
+/// losing the answer to the next.
+struct Typed(tokio::sync::mpsc::UnboundedReceiver<String>);
+
+impl Typed {
+    fn new() -> Typed {
+        let (lines, typed) = tokio::sync::mpsc::unbounded_channel();
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lines() {
+                let Ok(line) = line else { return };
+                if lines.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        Typed(typed)
     }
-    println!(
-        "Pairing mode is open for {}; Ctrl+C closes it.",
-        duration(started.ttl_seconds)
-    );
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(started.ttl_seconds);
-    let mut statuses = admin.subscribe_pairing().await.map_err(crate::refused)?;
-    let mut joining = false;
+
+    /// Asks a yes or no question; anything but yes is no, as is nothing more
+    /// to read.
+    async fn yes(&mut self, question: &str) -> Result<bool> {
+        // What was typed before the question was not an answer to it, except
+        // from a script, which wrote its answers ahead.
+        if std::io::stdin().is_terminal() {
+            while self.0.try_recv().is_ok() {}
+        }
+        print!("{question} [y/N] ");
+        std::io::stdout().flush()?;
+        let answer = self.0.recv().await.unwrap_or_default();
+        Ok(matches!(
+            answer.trim().to_ascii_lowercase().as_str(),
+            "y" | "yes"
+        ))
+    }
+
+    /// Reads the next line after `prompt`; none once there is nothing more
+    /// to read.
+    async fn line(&mut self, prompt: &str) -> Result<Option<String>> {
+        print!("{prompt} ");
+        std::io::stdout().flush()?;
+        Ok(self.0.recv().await.map(|line| line.trim().to_owned()))
+    }
+
+    /// Reads a password, which the terminal does not show.
+    async fn secret(&mut self, prompt: &str) -> Result<Option<String>> {
+        let hidden = Hidden::start();
+        let typed = tokio::select! {
+            typed = self.line(prompt) => typed,
+            // Left to itself Ctrl+C would leave the terminal showing nothing
+            // of what is typed in it next.
+            _ = tokio::signal::ctrl_c() => Ok(None),
+        };
+        drop(hidden);
+        println!();
+        typed
+    }
+}
+
+/// The terminal not showing what is typed, until dropped.
+struct Hidden;
+
+impl Hidden {
+    fn start() -> Option<Hidden> {
+        (std::io::stdin().is_terminal() && Hidden::echo("-echo")).then(|| Hidden)
+    }
+
+    fn echo(to: &str) -> bool {
+        std::process::Command::new("stty")
+            .arg(to)
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+}
+
+impl Drop for Hidden {
+    fn drop(&mut self) {
+        Hidden::echo("echo");
+    }
+}
+
+/// Says who else will pair with the device just paired, or unpair the one
+/// just unpaired.
+fn say_others(what: Others, names: &[String]) {
+    if !names.is_empty() {
+        println!("  {}", what.will(names));
+    }
+}
+
+/// The other devices a pairing brings along, unless it is to be `alone` or
+/// the daemon would leave that to the person to ask for.
+fn brought(others: Option<wire::PairOthers>, alone: bool) -> Vec<String> {
+    others
+        .filter(|others| others.on && !alone)
+        .map(|others| others.names)
+        .unwrap_or_default()
+}
+
+/// How a shown code is kept: the options of `amux pair` with no target.
+#[derive(Debug, Default)]
+pub struct Showing {
+    /// Print the code's link too.
+    pub link: bool,
+    /// The secret of a code that stays good, whoever pairs by it. They are
+    /// other people as like as not, so no device of this person's is paired
+    /// with them.
+    pub secret: Option<[u8; 32]>,
+    /// Whoever pairs is paired with this device only.
+    pub alone: bool,
+}
+
+/// Reads the secret of a lasting code: 64 hex digits.
+pub fn read_secret(path: &Path) -> Result<[u8; 32]> {
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("reading the pairing secret in {}", path.display()))?;
+    let text = text.trim();
+    let bytes: Option<Vec<u8>> = (text.len() == 64 && text.is_ascii())
+        .then(|| {
+            (0..64)
+                .step_by(2)
+                .map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok())
+                .collect()
+        })
+        .flatten();
+    bytes
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or_else(|| {
+            anyhow!(
+                "{} does not hold 64 hex digits; `openssl rand -hex 32` makes them",
+                path.display()
+            )
+        })
+}
+
+/// Pairs whichever device comes: answers one that is asking, and shows a
+/// code for one that scans. Ends once a device paired, unless the code is
+/// a lasting one; ending the command puts the code away.
+pub async fn wait(
+    door: &Installation,
+    selected: &wire::Profile,
+    admin: &Admin,
+    showing: Showing,
+) -> Result<()> {
+    let mut typed = std::io::stdin().is_terminal().then(Typed::new);
+    let mut asks = door.subscribe_asks().await.map_err(crate::refused)?;
+    let mut waiting = next_asks(&mut asks).await?;
+    let mut code: Option<EventStream<News>> = None;
+    let introduce = !showing.alone && showing.secret.is_none();
+    let mut others = Vec::new();
     loop {
-        tokio::select! {
-            () = &mut ended => {
-                let closed = cancel(admin).await;
-                // The clean end is done: Windows may end the process now.
-                os::signal::finished();
-                return closed;
-            }
-            () = tokio::time::sleep_until(deadline) => {
-                println!("Pairing mode ended.");
-                return Ok(());
-            }
-            status = statuses.next() => {
-                let Some(status) = status.transpose().map_err(crate::refused)? else {
-                    bail!("the daemon stopped while pairing mode was open");
-                };
-                if status.window() == Window::LockedOut {
-                    bail!(
-                        "Pairing mode closed after too many wrong PINs; \
-                         run `amux pair` again for a new one."
-                    );
-                }
-                if status.joining && !joining {
-                    println!("A device proved the code and is confirming…");
-                }
-                joining = status.joining;
-                if status.window() != Window::Open {
-                    match &status.paired {
-                        Some(peer) => println!("Paired with {}.", peer.name),
-                        None => println!("Pairing mode ended."),
-                    }
-                    return Ok(());
-                }
-            }
-        }
-    }
-}
-
-/// Holds a PIN the person chose open for `ttl` and returns at once: the
-/// daemon keeps the window, which every device that presents the PIN pairs
-/// through, until it expires, `amux pair --cancel` closes it, or the daemon
-/// restarts. For an unattended demo, such as an app reviewer pairing a
-/// phone with a machine nobody watches.
-pub async fn demo(admin: Admin, pin: String, ttl: Duration) -> Result<()> {
-    let started = admin
-        .start_pairing(StartPairingRequest {
-            method: Some(start_pairing_request::Method::DemoPin(pin)),
-            ttl_seconds: Some(ttl.as_secs()),
-        })
-        .await
-        .map_err(already_open)?;
-    // The PIN alone: the next steps are for a window someone watches.
-    if let Some(pin) = invitation(&started, false)?.first() {
-        println!("{pin}");
-    }
-    println!(
-        "Demo pairing is open for {}: this PIN pairs any device that presents it, again and \
-         again, until it expires, `amux pair --cancel` closes it, or amux restarts.",
-        duration(started.ttl_seconds)
-    );
-    Ok(())
-}
-
-/// The daemon's refusal to open pairing mode while it is open already.
-const PAIR_MODE_ALREADY_ACTIVE: &str = "PAIR_MODE_ALREADY_ACTIVE";
-
-/// The refusal does not say which kind of window is open. A PIN or QR
-/// window lives as long as the `amux pair` that opened it, but a demo
-/// window outlives its command, so the words cover both.
-fn already_open(error: RpcError) -> anyhow::Error {
-    if matches!(&error, RpcError::Refused(refusal) if refusal.message == PAIR_MODE_ALREADY_ACTIVE) {
-        anyhow!(
-            "Pairing is already open on this device; finish it or press Ctrl+C where it runs. \
-             A demo window has no command running: `amux pair --cancel` closes it."
-        )
-    } else {
-        crate::refused(error)
-    }
-}
-
-/// Reads a duration as a person writes one: `30d`, `12h`, `45m`, `90s`, or
-/// a bare number of seconds.
-pub fn parse_duration(input: &str) -> Result<Duration, String> {
-    let input = input.trim();
-    let (digits, unit) = match input.find(|c: char| !c.is_ascii_digit()) {
-        Some(index) => input.split_at(index),
-        None => (input, "s"),
-    };
-    let value: u64 = digits
-        .parse()
-        .map_err(|_| format!("{input:?} is not a duration; write it like 30d, 12h or 45m"))?;
-    let unit = match unit.trim() {
-        "s" => 1,
-        "m" => 60,
-        "h" => 3_600,
-        "d" => 86_400,
-        other => return Err(format!("{other:?} is not a unit; use s, m, h or d")),
-    };
-    let seconds = value
-        .checked_mul(unit)
-        .ok_or_else(|| format!("{input:?} is too long"))?;
-    if seconds == 0 {
-        return Err("a duration must be longer than nothing".to_owned());
-    }
-    Ok(Duration::from_secs(seconds))
-}
-
-/// Resolves when the command is asked to end: Ctrl+C, its terminal closing
-/// (SIGHUP) or a kill (SIGTERM); on Windows Ctrl+C, its console closing,
-/// a logoff or a shutdown. Any of them must close pairing mode, or it
-/// stays open until it expires and refuses the next `amux pair`. Listens
-/// from the call, so a stop before the first wait is kept for it.
-fn ended() -> Result<impl std::future::Future<Output = ()>> {
-    os::signal::listen().context("listening for the command to end")?;
-    Ok(async {
-        // One that can't be listened for was refused above.
-        let _ = os::signal::terminated().await;
-    })
-}
-
-/// What pairing mode shows the other host's person: the PIN and where this
-/// host listens, or a QR code the phone scans.
-fn invitation(started: &PairingWindow, link: bool) -> Result<Vec<String>> {
-    let mut lines = Vec::new();
-    match (&started.pin, started.qr_link.as_str()) {
-        (Some(pin), "") => {
-            // What to do next on each kind of device, so the PIN is never
-            // left to the docs to explain.
-            let name = started
-                .identity
-                .as_ref()
-                .map(|identity| identity.name.as_str())
-                .unwrap_or_default();
-            lines.push(format!("Pairing PIN: {}", spaced(pin)));
-            // Pairing gives the other device this machine's agents, so the
-            // person is told what the PIN grants where they read it.
-            lines.push(
-                "Whoever enters this PIN can run agents on this machine as you. Enter it only \
-                 on your own devices."
-                    .to_owned(),
-            );
-            lines.push(String::new());
-            lines.push(format!(
-                "On the phone: choose {} and enter the PIN, or run `amux pair --qr` here to scan \
-                 instead.",
-                if name.is_empty() { "this device" } else { name }
-            ));
-            // The window's addresses are sorted, so loopback comes first on
-            // most networks; another computer can only use one it can reach.
-            let reachable = started
-                .addrs
-                .iter()
-                .find(|addr| {
-                    !addr
-                        .parse::<std::net::SocketAddr>()
-                        .is_ok_and(|addr| addr.ip().is_loopback())
-                })
-                .or(started.addrs.first());
-            let command = match (name, reachable) {
-                ("", Some(addr)) => format!("`amux pair {addr}`"),
-                ("", None) => "`amux pair <this device>`".to_owned(),
-                (name, Some(addr)) => format!(
-                    "`{}` (or `amux pair {addr}` if it is not found nearby)",
-                    pair_command(name)
-                ),
-                (name, None) => format!("`{}`", pair_command(name)),
+        if let (Some(typed), Some(ask)) = (&mut typed, waiting.first().cloned()) {
+            waiting = match answer(door, selected, &ask, showing.alone, typed, &mut asks).await? {
+                Answered::Paired => return Ok(()),
+                Answered::Refused => next_asks(&mut asks).await?,
+                Answered::Gone(now) => now,
             };
-            lines.push(format!(
-                "On another device: run {command} and enter the PIN."
-            ));
+            continue;
         }
-        (None, payload) if !payload.is_empty() => {
-            lines.push(terminal_qr(payload)?);
-            lines.push("Scan it with the phone's camera.".to_owned());
-            lines.push(
-                "Whoever scans this code can run agents on this machine as you. Scan it only \
-                 with your own devices."
-                    .to_owned(),
-            );
-            if link {
-                lines.push(format!("Pairing link: {payload}"));
+        if code.is_none() {
+            let mut news = admin
+                .invite(wire::InviteRequest {
+                    reusable: showing.secret.is_some(),
+                    secret: showing.secret.map(Vec::from),
+                    introduce,
+                })
+                .await
+                .map_err(crate::refused)?;
+            match news.next().await.transpose().map_err(crate::refused)? {
+                Some(News::Open(open)) => {
+                    for line in invitation(&open, showing.link, showing.secret.is_some())? {
+                        println!("{line}");
+                    }
+                    others = brought(open.others, !introduce);
+                }
+                other => bail!("the daemon showed no code: {other:?}"),
             }
+            code = Some(news);
         }
-        (Some(_), _) => bail!("the daemon opened a window `amux pair` did not ask for"),
-        (None, _) => bail!("the daemon opened pairing mode without a secret"),
+        let news = code.as_mut().expect("shown above");
+        tokio::select! {
+            said = news.next() => match said.transpose().map_err(crate::refused)? {
+                Some(News::Joining(peer)) => println!("{} scanned it…", peer.name),
+                Some(News::Paired(peer)) => {
+                    println!("✓ Paired with {}", peer.name);
+                    say_others(Others::Pair, &others);
+                    if showing.secret.is_none() {
+                        return Ok(());
+                    }
+                }
+                Some(News::Open(_)) => println!("Not paired. The code still works."),
+                None => bail!("the daemon stopped while the code was shown"),
+            },
+            now = next_asks(&mut asks) => waiting = now?,
+        }
     }
-    Ok(lines)
 }
 
-/// A PIN as people read it aloud: two groups of three.
-fn spaced(pin: &str) -> String {
-    if pin.len() == 6 && pin.is_ascii() {
-        format!("{} {}", &pin[..3], &pin[3..])
-    } else {
-        pin.to_owned()
+async fn next_asks(asks: &mut EventStream<Vec<wire::WaitingAsk>>) -> Result<Vec<wire::WaitingAsk>> {
+    asks.next()
+        .await
+        .transpose()
+        .map_err(crate::refused)?
+        .context("the daemon stopped")
+}
+
+/// Waits until the ask `token` names is over, and returns the ones waiting
+/// then.
+async fn gone(
+    asks: &mut EventStream<Vec<wire::WaitingAsk>>,
+    token: &[u8],
+) -> Result<Vec<wire::WaitingAsk>> {
+    loop {
+        let now = next_asks(asks).await?;
+        if now.iter().all(|ask| ask.token != token) {
+            return Ok(now);
+        }
     }
 }
 
-fn duration(seconds: u64) -> String {
-    let (count, unit) = match seconds {
-        s if s >= 86_400 && s % 86_400 == 0 => (s / 86_400, "day"),
-        s if s >= 3_600 && s % 3_600 == 0 => (s / 3_600, "hour"),
-        s if s >= 120 && s % 60 == 0 => (s / 60, "minute"),
-        s => (s, "second"),
+/// Whether the device that asked is paired with the profile it asked.
+async fn paired(door: &Installation, ask: &wire::WaitingAsk) -> Result<bool> {
+    let Some(peer) = &ask.peer else {
+        return Ok(false);
     };
-    match count {
-        1 => format!("1 {unit}"),
-        count => format!("{count} {unit}s"),
+    let profiles = door.list_profiles().await.map_err(crate::refused)?;
+    let Some(asked) = profiles.iter().find(|profile| profile.id == ask.profile_id) else {
+        return Ok(false);
+    };
+    let peers = crate::connect::client_of(asked)
+        .await?
+        .admin()
+        .list_peers()
+        .await
+        .map_err(crate::refused)?;
+    Ok(peers.iter().any(|paired| paired.host_id == peer.host_id))
+}
+
+fn peer_name(ask: &wire::WaitingAsk) -> &str {
+    ask.peer.as_ref().map_or("A device", |peer| &peer.name)
+}
+
+/// What came of putting an ask to the person.
+enum Answered {
+    Paired,
+    Refused,
+    /// The ask ended before they answered it here; the asks then.
+    Gone(Vec<wire::WaitingAsk>),
+}
+
+/// Puts one ask to the person, for as long as the device asks.
+async fn answer(
+    door: &Installation,
+    selected: &wire::Profile,
+    ask: &wire::WaitingAsk,
+    alone: bool,
+    typed: &mut Typed,
+    asks: &mut EventStream<Vec<wire::WaitingAsk>>,
+) -> Result<Answered> {
+    let name = peer_name(ask);
+    // A device may ask any profile on this machine, whichever is selected.
+    let with = if ask.profile_id == selected.id {
+        String::new()
+    } else {
+        door.list_profiles()
+            .await
+            .map_err(crate::refused)?
+            .iter()
+            .find(|profile| profile.id == ask.profile_id)
+            .map(|profile| format!(" with {}", profile.label))
+            .unwrap_or_default()
+    };
+    let question = format!(
+        "{name} wants to pair{with}. Does it show {}?",
+        pairing_digits(ask.number)
+    );
+    // The question goes when the ask does. Once answered yes the ask goes
+    // by pairing too, so it is watched only until then.
+    let yes = tokio::select! {
+        yes = typed.yes(&question) => yes?,
+        now = gone(asks, &ask.token) => {
+            let now = now?;
+            println!();
+            // Another client of this machine's may have said yes.
+            if paired(door, ask).await? {
+                println!("✓ Paired with {name}");
+                return Ok(Answered::Paired);
+            }
+            println!("{name} is no longer asking.");
+            return Ok(Answered::Gone(now));
+        }
+    };
+    if !yes {
+        let no = Answer::No(wire::PairNo { ignore: false });
+        door.answer_ask(&ask.profile_id, ask.token.clone(), no)
+            .await
+            .map_err(|error| refused(error, name))?;
+        println!("Not paired.");
+        return Ok(Answered::Refused);
     }
+    println!("Waiting for {name}.");
+    let others = brought(ask.others.clone(), alone);
+    let yes = Answer::Pair(wire::PairYes {
+        introduce: !others.is_empty(),
+    });
+    door.answer_ask(&ask.profile_id, ask.token.clone(), yes)
+        .await
+        .map_err(|error| refused(error, name))?;
+    println!("✓ Paired with {name}");
+    say_others(Others::Pair, &others);
+    Ok(Answered::Paired)
+}
+
+/// What a code shows: the QR code, what it grants, and where this device
+/// can be asked instead.
+fn invitation(open: &wire::Invitation, link: bool, lasting: bool) -> Result<Vec<String>> {
+    let mut lines = vec![terminal_qr(&open.link)?];
+    lines.push(
+        "Scan it with the phone's camera: it gets amux if the phone doesn't have it, and \
+         pairs if it does."
+            .to_owned(),
+    );
+    // Pairing gives the other device this machine's agents, so the person is
+    // told what the code grants where they show it.
+    lines.push(
+        "Whoever scans it can run agents on this machine as you. Scan it only with your own \
+         devices."
+            .to_owned(),
+    );
+    if link {
+        lines.push(format!("Pairing link: {}", open.link));
+    }
+    if lasting {
+        lines.push("It pairs every device that scans it until you press Ctrl+C.".to_owned());
+        return Ok(lines);
+    }
+    // An address is for a network where devices do not find each other.
+    let elsewhere = open.addrs.iter().find(|addr| {
+        !addr
+            .parse::<std::net::SocketAddr>()
+            .is_ok_and(|addr| addr.ip().is_loopback())
+    });
+    let run = elsewhere.map_or(String::new(), |addr| {
+        format!(", or run `amux pair {addr}` there")
+    });
+    lines.push(format!(
+        "Or press Pair on the other device{run}. Ctrl+C stops."
+    ));
+    Ok(lines)
 }
 
 /// `payload` as a QR code of block characters, two modules to a line, in
@@ -314,58 +416,117 @@ fn terminal_qr(payload: &str) -> Result<String> {
         .build())
 }
 
-/// Closes this host's pairing mode.
-pub async fn cancel(admin: Admin) -> Result<()> {
-    admin.cancel_pairing().await.map_err(crate::refused)?;
-    // The terminal may be gone (SIGHUP): saying so must not fail the close.
-    let _ = writeln!(std::io::stdout(), "Pairing mode closed.");
-    Ok(())
-}
-
-/// Pairs with a host this machine knows of or at an address with the PIN
-/// its person reads out, or with a host over SSH. A host only the relay
-/// reaches is refused before the PIN on the free plan, since no PIN gets a
-/// pairing through.
-pub async fn pair(admin: Admin, client: &client::Client, target: Target, free: bool) -> Result<()> {
-    let (host_id, addrs) = match target {
-        Target::Ssh(target) => return pair_over_ssh(admin, target).await,
-        Target::Addr(addr) => (Vec::new(), vec![addr.to_string()]),
+/// Pairs with a host this machine knows of, at an address, or by the link
+/// of the code it shows, its person and this one's both saying yes; or adds
+/// a machine over SSH.
+pub async fn pair(
+    door: &Installation,
+    selected: &wire::Profile,
+    client: &client::Client,
+    target: Target,
+    alone: bool,
+) -> Result<()> {
+    let (of, mut name) = match target {
+        Target::Ssh(target) => return add_over_ssh(selected, client, &target, alone).await,
+        Target::Addr(addr) => (Of::Addr(addr.to_string()), addr.to_string()),
+        Target::Link(link) => (Of::Link(link), "the device".to_owned()),
         Target::Found(name) => {
             let (hosts, _) = crate::verbs::inventory(client).await?;
-            let host = candidate(&hosts, &name)?;
-            if free && host.candidate().is_some_and(wire::Candidate::relay_only) {
-                bail!("{}", needs_pro(host.name()));
-            }
-            (
-                host.host_id().to_vec(),
-                host.candidate()
-                    .map(|candidate| candidate.addrs.clone())
-                    .unwrap_or_default(),
-            )
+            let host = match named(&hosts, &name) {
+                Ok(host) => host,
+                // One SSH reaches has no amux, or not one found from here.
+                Err(unknown) => {
+                    let Some(machine) = ssh_machine(&client.admin(), &name).await? else {
+                        return Err(unknown);
+                    };
+                    return add_over_ssh(selected, client, &machine.target, alone).await;
+                }
+            };
+            (Of::HostId(host.host_id().to_vec()), host.name().to_owned())
         }
     };
-    let pin = ask("Pairing PIN shown on the other device: ")?;
-    let secret =
-        begin_pair_request::Secret::Pin(pin.chars().filter(char::is_ascii_digit).collect());
-    confirm(
-        admin,
-        BeginPairRequest {
-            host_id,
-            secret: Some(secret),
-            addrs,
-        },
-    )
-    .await
+    println!("Connecting to {name}");
+    let mut news = client
+        .admin()
+        .ask_to_pair(of)
+        .await
+        .map_err(|error| refused(error, &name))?;
+    let mut typed = Typed::new();
+    let mut others = Vec::new();
+    loop {
+        match heard(&mut news, &name).await? {
+            wire::ask_to_pair_response::News::Paired(peer) => {
+                println!("✓ Paired with {}", peer.name);
+                say_others(Others::Pair, &others);
+                return Ok(());
+            }
+            wire::ask_to_pair_response::News::Compare(compare) => {
+                name = compare.peer.map_or(name, |peer| peer.name);
+                let question = match compare.number {
+                    Some(number) => format!("Does {name} show {}?", pairing_digits(number)),
+                    None => format!("Pair with {name}?"),
+                };
+                let yes = tokio::select! {
+                    yes = typed.yes(&question) => yes?,
+                    // It ended over there while the question stood.
+                    said = heard(&mut news, &name) => {
+                        println!();
+                        match said {
+                            Err(ended) => return Err(ended),
+                            Ok(other) => bail!("{other:?} came before an answer"),
+                        }
+                    }
+                };
+                if !yes {
+                    // Leaving withdraws the ask.
+                    println!("Not paired.");
+                    return Ok(());
+                }
+                if compare.number.is_some() {
+                    println!("Waiting for {name}. Nothing there? Open amux on it.");
+                }
+                others = brought(compare.others, alone);
+                let yes = Answer::Pair(wire::PairYes {
+                    introduce: !others.is_empty(),
+                });
+                door.answer_ask(&selected.id, compare.token, yes)
+                    .await
+                    .map_err(|error| refused(error, &name))?;
+            }
+        }
+    }
+}
+
+/// What an ask says next, or why it came to nothing.
+async fn heard(
+    news: &mut EventStream<wire::ask_to_pair_response::News>,
+    name: &str,
+) -> Result<wire::ask_to_pair_response::News> {
+    news.next()
+        .await
+        .context("the daemon stopped")?
+        .map_err(|error| refused(error, name))
+}
+
+/// The device of this name that can be asked: one not paired, or one that
+/// unpaired this machine.
+fn named<'a>(hosts: &'a [HostEntry], name: &str) -> Result<&'a HostEntry> {
+    if let Some(gone) = hosts.iter().find(|host| {
+        host.offline().is_some_and(|offline| offline.revoked) && answers_to(host, name)
+    }) {
+        return Ok(gone);
+    }
+    candidate(hosts, name)
+}
+
+fn answers_to(host: &HostEntry, name: &str) -> bool {
+    host.name() == name || Uuid::from_slice(host.host_id()).is_ok_and(|id| id.to_string() == name)
 }
 
 fn candidate<'a>(hosts: &'a [HostEntry], name: &str) -> Result<&'a HostEntry> {
     let found = hosts
         .iter()
-        .filter(|host| host.candidate().is_some())
-        .filter(|host| {
-            host.name() == name
-                || Uuid::from_slice(host.host_id()).is_ok_and(|id| id.to_string() == name)
-        })
+        .filter(|host| host.candidate().is_some() && answers_to(host, name))
         .collect::<Vec<_>>();
     match found.as_slice() {
         [host] => Ok(host),
@@ -379,74 +540,20 @@ fn candidate<'a>(hosts: &'a [HostEntry], name: &str) -> Result<&'a HostEntry> {
     }
 }
 
-async fn confirm(admin: Admin, pairing: BeginPairRequest) -> Result<()> {
-    let pending = admin.begin_pair(pairing).await.map_err(refused)?;
-    let peer = admin
-        .confirm_pair(pending.token.clone())
-        .await
-        .map_err(refused)?;
-    println!("{}", paired(&peer, &pending));
-    Ok(())
-}
-
-/// A pairing's refusal in words. A wrong secret and a closed pairing
-/// window read the same on the wire, so a guesser learns nothing, and so
-/// the words name both.
-fn refused(error: RpcError) -> anyhow::Error {
-    match pairing_reason(&error) {
-        Some(PairingReason::Locked) => {
-            return anyhow!(
-                "the other device closed its pairing window after too many wrong PINs; \
-                 run `amux pair` there again for a new PIN"
-            );
-        }
-        Some(PairingReason::InvalidPin) => {
-            return anyhow!(
-                "the PIN did not match, or the other device's pairing window has closed; \
-                 check the PIN it shows and try again"
-            );
-        }
-        _ => {}
-    }
-    if error.reason() == Some(wire::ErrorReason::PaymentRequired) {
-        return anyhow!("{}", needs_pro("the other device"));
-    }
-    crate::refused(error)
-}
-
-/// The typed reason a pairing refusal carries in its details, which is
-/// what tells refusals apart: never their words.
-fn pairing_reason(error: &RpcError) -> Option<PairingReason> {
-    match error {
-        RpcError::Refused(error) => error
-            .detail::<wire::PairingError>()
-            .map(|error| error.reason()),
-        RpcError::Transport(_) => None,
-    }
-}
-
-/// Why a host only the relay reaches cannot be paired on the free plan,
-/// and what pairs it.
-fn needs_pro(name: &str) -> String {
-    format!(
-        "{name} can be reached only through amux's relay, and relayed connections need Pro: \
-         {}. On the same network, or through a device both are paired with, pairing works on \
-         any plan.",
-        upgrade_url()
-    )
-}
-
-fn paired(peer: &wire::Peer, pending: &PendingPair) -> String {
-    let route = match pending.via() {
-        RouteKind::Relay => "through amux's relay",
-        RouteKind::Ssh => "over SSH",
-        _ => "directly",
+/// Why a pairing with `name` came to nothing, in words.
+fn refused(error: RpcError, name: &str) -> anyhow::Error {
+    let Some(pairing) = error.pairing() else {
+        return crate::refused(error);
     };
-    format!(
-        "Paired with {} ({}) {route}.",
-        peer.name,
-        host(&peer.host_id)
-    )
+    match PairEnd::of(&pairing) {
+        PairEnd::NeedsPro => anyhow!(
+            "{name} can be reached only through amux's relay, and relayed connections need \
+             Pro: {}. On the same network, or through a device both are paired with, pairing \
+             works on any plan.",
+            upgrade_url()
+        ),
+        end => anyhow!("{}", end.words(name)),
+    }
 }
 
 fn host(id: &[u8]) -> String {
@@ -463,63 +570,156 @@ fn ask(prompt: &str) -> Result<String> {
     Ok(answer.trim().to_owned())
 }
 
-/// This profile's identity as its daemon holds it, for the far end of an
-/// SSH pairing.
-async fn own_identity(admin: &Admin) -> Result<PairingIdentity> {
-    let own = admin.get_device_identity().await.map_err(crate::refused)?;
-    Ok(PairingIdentity {
+/// What a device that is being paired with is shown of this one.
+pub fn identity(own: wire::DeviceIdentity) -> PairingIdentity {
+    PairingIdentity {
         host_id: own.host_id,
         pubkey: own.pubkey,
         name: own.name,
-        expires_at_ms: 0,
-    })
+        platform: wire::Platform::here() as i32,
+    }
 }
 
-/// Trusts `peer`, whose identity SSH carried; `target` is where this host
-/// reaches it, when this host ran the SSH.
-async fn trust_ssh_peer(
-    admin: &Admin,
-    peer: PairingIdentity,
-    target: Option<String>,
+/// The machine SSH reaches by `name`, if its person has set one up.
+async fn ssh_machine(admin: &Admin, name: &str) -> Result<Option<wire::SshMachine>> {
+    let listed = admin.list_ssh_machines().await.map_err(crate::refused)?;
+    Ok(listed.machines.into_iter().find(|machine| {
+        machine.name.eq_ignore_ascii_case(name) || machine.target.eq_ignore_ascii_case(name)
+    }))
+}
+
+/// Adds the machine at an SSH destination: installs amux there when it is
+/// missing, pairs, and signs it in as this profile is. A person is asked
+/// first; a script's asking was the command itself.
+async fn add_over_ssh(
+    selected: &wire::Profile,
+    client: &client::Client,
+    target: &str,
+    alone: bool,
 ) -> Result<()> {
-    admin
-        .trust_ssh_peer(TrustSshPeerRequest {
-            peer: Some(peer),
-            ssh_target: target.map(|target| wire::SshTarget { target }),
-        })
+    let admin = client.admin();
+    let listed = admin.list_ssh_machines().await.map_err(crate::refused)?;
+    let (typed_user, host) = match target.rsplit_once('@') {
+        Some((user, host)) => (Some(user), host),
+        None => (None, target),
+    };
+    let machine = listed
+        .machines
+        .iter()
+        .find(|machine| machine.target == host);
+    if machine.is_some_and(|machine| machine.platform() == wire::Platform::Windows) {
+        bail!("{host} runs Windows: install amux there, then run `amux pair` on both");
+    }
+    // An address is no name; the machine's own does until it is given one.
+    let mut name = match machine {
+        Some(machine) => machine.name.clone(),
+        None if host.parse::<std::net::IpAddr>().is_ok() => String::new(),
+        None => wire::HostName::parse(host.split('.').next().unwrap_or(host))
+            .map(wire::HostName::into_string)
+            .unwrap_or_default(),
+    };
+    let user = typed_user
+        .map(str::to_owned)
+        .or_else(|| machine.map(|machine| machine.user.clone()))
+        .unwrap_or_default();
+    let account = matches!(
+        selected
+            .cloud
+            .as_ref()
+            .and_then(|cloud| cloud.standing.as_ref()),
+        Some(wire::cloud_standing::Standing::SignedIn(_))
+    )
+    .then(|| selected.email.clone());
+    let mut typed = Typed::new();
+    if std::io::stdin().is_terminal() {
+        let as_user = match user.as_str() {
+            "" => String::new(),
+            user => format!(" as {user}"),
+        };
+        let signs_in = match &account {
+            Some(account) => format!("pairs, and signs in as {account}"),
+            None => "and pairs".to_owned(),
+        };
+        println!("Add {host} over SSH{as_user}? This installs amux if it isn’t there, {signs_in}.");
+        let asked = match name.as_str() {
+            "" => "Name [its own]".to_owned(),
+            name => format!("Name [{name}]"),
+        };
+        match typed.line(&asked).await? {
+            Some(chosen) if !chosen.is_empty() => name = chosen,
+            _ => {}
+        }
+        let go = typed.line("Go ahead? [Y/n]").await?;
+        if !go.is_some_and(|go| matches!(go.to_ascii_lowercase().as_str(), "" | "y" | "yes")) {
+            println!("Not added.");
+            return Ok(());
+        }
+    }
+    let machine = wire::AddMachine {
+        target: target.to_owned(),
+        name: name.clone(),
+        introduce: !alone,
+        sign_in: account.is_some(),
+        start_at_boot: true,
+        agent_socket: std::env::var("SSH_AUTH_SOCK").ok(),
+    };
+    let (replies, replied) = tokio::sync::mpsc::unbounded_channel();
+    let mut news = admin
+        .add_over_ssh(machine, replied)
         .await
         .map_err(crate::refused)?;
-    Ok(())
-}
-
-async fn pair_over_ssh(admin: Admin, target: String) -> Result<()> {
-    let own = own_identity(&admin).await?;
-    let peer = node::exchange_over_ssh(&target, &own).await?;
-    trust_ssh_peer(&admin, peer.clone(), Some(target)).await?;
-    println!(
-        "Paired with {} ({}) over SSH.",
-        peer.name,
-        host(&peer.host_id)
-    );
-    Ok(())
-}
-
-/// `amux internal ssh-pair`, run by SSH on this host: the identity exchange's far
-/// end, over stdin and stdout. It trusts the near end before answering, so
-/// the near end trusts only a host that has trusted it.
-#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows far end
-pub async fn pair_recv(admin: Admin) -> Result<()> {
-    let own = own_identity(&admin).await?;
-    let mut stdio = node::ssh_stdio();
-    let peer = node::read_ssh_identity(&mut stdio).await?;
-    if peer.host_id == own.host_id || peer.pubkey == own.pubkey {
-        // The near end learns it reached itself only from the answer.
-        node::write_ssh_identity(&mut stdio, &own).await?;
-        bail!("SSH pairing peer is this device");
+    let shown = if name.is_empty() { host } else { &name };
+    let mut adding = Adding::new(shown.to_owned(), user, account);
+    let mut done = 0;
+    loop {
+        let said = tokio::select! {
+            said = news.next() => said,
+            // Leaving stops it after the step under way. Asked for here, as
+            // reading a password takes the key over for good.
+            _ = tokio::signal::ctrl_c() => bail!("{shown} was not added"),
+        };
+        adding.hear(
+            said.context("the daemon stopped")?
+                .map_err(crate::refused)?,
+        );
+        // Each step is said as it is done, so a slow one is seen to be the
+        // next.
+        let steps = adding.steps();
+        let finished = steps
+            .iter()
+            .take_while(|(state, _)| *state == AddStepState::Done)
+            .count();
+        for (_, words) in steps.iter().take(finished).skip(done) {
+            println!("✓ {words}");
+        }
+        done = done.max(finished);
+        if let Some(question) = &adding.question {
+            let reply = if question.secret {
+                typed.secret(&question.text).await?
+            } else {
+                typed.line(&question.text).await?
+            };
+            let reply = reply.ok_or_else(|| anyhow!("{shown} was not added"))?;
+            let _ = replies.send(reply);
+        }
+        match adding.end.take() {
+            None => {}
+            Some(AddEnd::Failed(why)) => bail!("{why}"),
+            Some(AddEnd::Added(added)) => {
+                if let Some(account) = adding.own_account() {
+                    println!("  It stays signed in as {account}.");
+                }
+                if !added.run_there.is_empty() {
+                    println!(
+                        "  To have amux start when {shown} does, run this there: {}",
+                        added.run_there
+                    );
+                }
+                say_others(Others::Pair, &added.others);
+                return Ok(());
+            }
+        }
     }
-    trust_ssh_peer(&admin, peer, None).await?;
-    node::write_ssh_identity(&mut stdio, &own).await?;
-    Ok(())
 }
 
 /// `amux internal ssh-link`, run by SSH on this host: stdin and stdout joined to the
@@ -541,104 +741,114 @@ pub async fn relay(profile: &wire::Profile) -> Result<()> {
     Ok(())
 }
 
-/// The trusted hosts and the hosts that could be paired: found nearby, or
-/// announced by the relay or a paired host.
-pub async fn hosts(client: &client::Client, free: bool) -> Result<()> {
-    let trusted = client.admin().list_peers().await.map_err(crate::refused)?;
+/// Every device this machine knows: the paired ones, those that could be
+/// paired, and those its person ignores.
+pub async fn hosts(client: &client::Client) -> Result<()> {
+    let own = client
+        .admin()
+        .get_device_identity()
+        .await
+        .map_err(crate::refused)?;
     let (hosts, _) = crate::verbs::inventory(client).await?;
-    print!("{}", peer_table(&trusted, &hosts, free));
+    print!("{}", device_table(&own.host_id, hosts, &jiff::Zoned::now()));
     Ok(())
 }
 
-/// The PAIRED column of a host this machine cannot use until it pairs.
-fn pair_again(name: &str) -> String {
-    format!("no: {}", pair_command(name))
-}
-
-/// The command that pairs with the host of this name, quoted for a shell.
-fn pair_command(name: &str) -> String {
-    if name.contains(char::is_whitespace) {
-        format!("amux pair '{name}'")
+/// Keeps a device nobody paired out of what every client offers here, or
+/// offers it again.
+pub async fn ignore(client: &client::Client, device: &str, undo: bool) -> Result<()> {
+    let (hosts, _) = crate::verbs::inventory(client).await?;
+    let host = candidate(&hosts, device)?;
+    client
+        .admin()
+        .set_ignored(host.host_id().to_vec(), !undo)
+        .await
+        .map_err(crate::refused)?;
+    if undo {
+        println!("{} can be paired again.", host.name());
     } else {
-        format!("amux pair {name}")
+        println!(
+            "Ignoring {}. `amux ignore --undo {}` offers it again.",
+            host.name(),
+            quoted(host.name())
+        );
+    }
+    Ok(())
+}
+
+/// The command that pairs with the device of this name.
+fn pair_command(name: &str) -> String {
+    format!("amux pair {}", quoted(name))
+}
+
+/// A device's name, quoted for a shell where it has spaces.
+fn quoted(name: &str) -> String {
+    if name.contains(char::is_whitespace) {
+        format!("'{name}'")
+    } else {
+        name.to_owned()
     }
 }
 
-fn peer_table(trusted: &[wire::Peer], hosts: &[HostEntry], free: bool) -> String {
-    let mut rows = vec![[
-        "DEVICE".to_owned(),
-        "ID".into(),
-        "REACHED".into(),
-        "PAIRED".into(),
-    ]];
-    let mut paired = trusted.to_vec();
-    paired.sort_by(|a, b| a.name.cmp(&b.name));
-    for peer in &paired {
-        let listed = hosts.iter().find(|host| host.host_id() == peer.host_id);
-        // Trust is each side's own: this machine still trusts a host that
-        // no longer trusts it, which only pairing again undoes.
-        let revoked = listed.is_some_and(|host| {
-            matches!(host.reach(), Some(wire::trusted::Reach::Offline(offline)) if offline.revoked)
-        });
-        let reached = match listed {
-            Some(_) if revoked => "unpaired this device",
-            Some(host) => match host.online() {
-                Some(wire::RouteKind::Relay) => "online, relayed",
-                Some(wire::RouteKind::Ssh) => "online, over SSH",
-                Some(wire::RouteKind::Local) => "online, local",
-                Some(_) => "online, direct",
-                // The daemon lists a host away only when the relay alone
-                // sees it and the account is on the free plan.
-                None if host.away() => "away: relayed connections need Pro",
-                None => "away",
-            },
-            None => "not listed",
-        };
-        let ssh = peer.ssh_target.as_ref().map(|target| target.target.clone());
-        rows.push([
-            peer.name.clone(),
-            host(&peer.host_id),
-            match ssh {
-                Some(target) => format!("{reached} (ssh {target})"),
-                None => reached.to_owned(),
-            },
-            if revoked {
-                pair_again(&peer.name)
-            } else {
-                "yes".to_owned()
-            },
-        ]);
+fn fleet_of(hosts: Vec<HostEntry>) -> ui_state::FleetState {
+    let mut fleet = ui_state::FleetState::new();
+    for host in hosts {
+        fleet.update(ui_state::FleetMsg::Event(Box::new(wire::InventoryEvent {
+            of: Some(wire::inventory_event::Of::Host(host)),
+        })));
     }
-    let mut found = hosts
+    fleet
+}
+
+fn device_table(own: &[u8], hosts: Vec<HostEntry>, now: &jiff::Zoned) -> String {
+    let called: Vec<String> = hosts
         .iter()
         .filter(|host| host.candidate().is_some())
-        .collect::<Vec<_>>();
-    found.sort_by(|a, b| a.name().cmp(b.name()));
-    for entry in found {
-        let Some(candidate) = entry.candidate() else {
-            continue;
-        };
-        let reached = if candidate.nearby() {
-            "found nearby".to_owned()
-        } else if let Some(through) = candidate.through_paired().next() {
-            format!("through {}", through.name)
-        } else {
-            "on your account, relayed".to_owned()
+        .map(|host| host.name().to_owned())
+        .collect();
+    let fleet = fleet_of(hosts);
+    let mut rows = vec![[
+        "DEVICE".to_owned(),
+        "STATUS".into(),
+        "PAIRED".into(),
+        // Last, where a narrow terminal wraps it and not the words.
+        "ID".into(),
+    ]];
+    for device in ui_view::devices(&fleet, own, &std::collections::HashSet::new()) {
+        let name = device.entry.name();
+        let paired = match device.place {
+            DevicePlace::ThisDevice => "".to_owned(),
+            // Trust is each side's own: this machine still trusts a host
+            // that no longer trusts it, which only pairing again undoes.
+            DevicePlace::Paired if device.line == DeviceLine::Unpaired => {
+                format!("no: {}", pair_command(name))
+            }
+            DevicePlace::Paired => device
+                .entry
+                .trusted()
+                .filter(|trusted| trusted.paired_at_ms > 0)
+                .and_then(|trusted| ui_view::day_words(trusted.paired_at_ms, now))
+                .unwrap_or_else(|| "yes".to_owned()),
+            DevicePlace::Ready if device.line == DeviceLine::NeedsPro => {
+                format!("no: relayed connections need Pro, {}", upgrade_url())
+            }
+            // A machine's profiles share its name, so the id says which.
+            DevicePlace::Ready if called.iter().filter(|other| *other == name).count() > 1 => {
+                format!("no: {}", pair_command(&host(device.entry.host_id())))
+            }
+            DevicePlace::Ready => format!("no: {}", pair_command(name)),
+            DevicePlace::Ignored => "no: ignored".to_owned(),
         };
         rows.push([
-            entry.name().to_owned(),
-            host(entry.host_id()),
-            reached,
-            if free && candidate.relay_only() {
-                format!("no: relayed connections need Pro, {}", upgrade_url())
-            } else {
-                pair_again(entry.name())
-            },
+            name.to_owned(),
+            ui_view::device_words(&device),
+            paired,
+            host(device.entry.host_id()),
         ]);
     }
-    if rows.len() == 1 {
-        return "No paired devices, and none found nearby or announced. `amux pair` opens pairing \
-                mode here.\n"
+    if rows.len() <= 2 {
+        return "No paired devices, and none found nearby or announced. `amux pair` shows a \
+                code to scan here.\n"
             .to_owned();
     }
     let widths: Vec<usize> = (0..4)
@@ -663,8 +873,10 @@ fn peer_table(trusted: &[wire::Peer], hosts: &[HostEntry], free: bool) -> String
     out
 }
 
-/// Stops trusting a paired host, asking first unless forced.
-pub async fn unpair(admin: Admin, peer: &str, force: bool) -> Result<()> {
+/// Stops trusting a paired host, asking first unless forced, and has this
+/// profile's other devices forget it too unless it is for this one `alone`.
+pub async fn unpair(client: &client::Client, peer: &str, force: bool, alone: bool) -> Result<()> {
+    let admin = client.admin();
     let id = Uuid::parse_str(peer).ok();
     let peers = admin.list_peers().await.map_err(crate::refused)?;
     let mut named = peers.into_iter().filter(|entry| match id {
@@ -676,12 +888,25 @@ pub async fn unpair(admin: Admin, peer: &str, force: bool) -> Result<()> {
         (None, _) => bail!("{peer} is not a paired device"),
         (Some(_), Some(_)) => bail!("more than one paired device is called {peer}; name it by id"),
     };
+    let own = admin.get_device_identity().await.map_err(crate::refused)?;
+    let (hosts, _) = crate::verbs::inventory(client).await?;
+    let fleet = fleet_of(hosts);
+    let devices = ui_view::devices(&fleet, &own.host_id, &std::collections::HashSet::new());
+    let others = fleet
+        .host(&entry.host_id)
+        .filter(|_| !alone)
+        .map(|host| ui_view::unpair_others(&devices, host))
+        .unwrap_or_default();
     if !force {
         if !std::io::stdin().is_terminal() {
             bail!("unpairing asks first; pass --force to unpair without asking");
         }
+        let too = match others.as_slice() {
+            [] => String::new(),
+            others => format!(" {}", Others::Unpair.will(others)),
+        };
         let answer = ask(&format!(
-            "Stop trusting {} ({})? Its agents leave this fleet. [y/N] ",
+            "Stop trusting {} ({})? Its agents leave this fleet.{too} [y/N] ",
             entry.name,
             host(&entry.host_id)
         ))?;
@@ -691,10 +916,13 @@ pub async fn unpair(admin: Admin, peer: &str, force: bool) -> Result<()> {
         }
     }
     let removed = admin
-        .unpair(entry.host_id.clone())
+        .unpair(entry.host_id.clone(), !alone)
         .await
         .map_err(crate::refused)?;
     println!("Unpaired {} ({}).", removed.name, host(&removed.host_id));
+    if force {
+        say_others(Others::Unpair, &others);
+    }
     Ok(())
 }
 
@@ -773,54 +1001,15 @@ pub async fn logout(admin: Admin, profile: &wire::Profile) -> Result<()> {
 mod tests {
     use super::*;
 
-    /// A pairing refusal as the daemon sends it: its typed reason in the
-    /// details, beside words that are not read.
-    fn pairing_refusal(reason: PairingReason, words: &str) -> RpcError {
-        node::status(
-            wire::Error::new(wire::ErrorCode::PermissionDenied, words).with_detail(
-                &wire::PairingError {
-                    reason: reason as i32,
-                    detail: String::new(),
-                },
-            ),
-        )
-        .into()
-    }
-
     #[test]
-    fn a_wrong_pin_is_refused_in_words() {
-        let refusal =
-            refused(pairing_refusal(PairingReason::InvalidPin, "INVALID_PIN")).to_string();
-        assert_eq!(
-            refusal,
-            "the PIN did not match, or the other device's pairing window has closed; \
-             check the PIN it shows and try again"
-        );
-        assert!(!refusal.contains("INVALID_PIN"));
-        // Locked out after too many wrong PINs: said so, with the way on.
-        let locked =
-            refused(pairing_refusal(PairingReason::Locked, "whatever it says")).to_string();
-        assert!(
-            locked.contains("too many wrong PINs") && locked.contains("amux pair"),
-            "{locked}"
-        );
-        // Told apart by the reason alone: the old words with no reason
-        // are any other refusal, which reads as it did.
-        assert_eq!(
-            refused(tonic::Status::permission_denied("PAIRING_LOCKED").into()).to_string(),
-            "PAIRING_LOCKED"
-        );
-        assert_eq!(
-            refused(tonic::Status::permission_denied("not allowed").into()).to_string(),
-            "not allowed"
-        );
-    }
-
-    #[test]
-    fn a_pair_target_is_an_address_an_ssh_destination_or_a_name() {
+    fn a_pair_target_is_an_address_a_link_an_ssh_destination_or_a_name() {
         assert_eq!(
             Target::parse("192.168.1.4:7420").unwrap(),
             Target::Addr("192.168.1.4:7420".parse().unwrap())
+        );
+        assert_eq!(
+            Target::parse("https://amux.sh/p#abc").unwrap(),
+            Target::Link("https://amux.sh/p#abc".into())
         );
         assert_eq!(
             Target::parse("me@studio.local").unwrap(),
@@ -833,220 +1022,162 @@ mod tests {
         assert!(Target::parse("  ").is_err());
     }
 
+    /// A refusal reads as a sentence naming the device, and one only the
+    /// relay reaches says what would pair it.
     #[test]
-    fn a_qr_window_shows_the_link_the_daemon_composed() {
-        let host = Uuid::from_bytes([3; 16]);
-        let offered = node::QrPairingPayload {
-            host_id: host,
-            secret: [9; 32],
-            port: 7420,
-            addrs: vec![[10, 0, 0, 2].into()],
-            name: "desk".to_owned(),
-        };
-        let started = PairingWindow {
-            identity: Some(PairingIdentity {
-                host_id: host.as_bytes().to_vec(),
-                ..PairingIdentity::default()
-            }),
-            ttl_seconds: 300,
-            addrs: vec!["10.0.0.2:7420".into()],
-            qr_link: node::qr_link("https://amux.sh", &offered),
-            ..PairingWindow::default()
-        };
-        let lines = invitation(&started, true).unwrap();
-        let link = lines
-            .iter()
-            .find_map(|line| line.strip_prefix("Pairing link: "))
-            .unwrap();
-        assert!(link.starts_with("https://amux.sh/p#"), "{link}");
-        let parsed = node::parse_pair_link(link).unwrap();
-        assert_eq!(parsed, offered);
-    }
-
-    #[test]
-    fn a_pin_reads_in_two_groups_with_what_each_device_does_next() {
-        let started = PairingWindow {
-            identity: Some(PairingIdentity {
-                name: "den mac".into(),
-                ..PairingIdentity::default()
-            }),
-            ttl_seconds: 300,
-            // Sorted, as a window's are: loopback first, and never offered.
-            addrs: vec!["127.0.0.1:7420".into(), "10.0.0.2:7420".into()],
-            pin: Some("482913".into()),
-            ..PairingWindow::default()
+    fn a_pairing_refused_names_the_device_and_the_way_on() {
+        let refusal = |reason: wire::pairing_error::Reason| {
+            let error = node::status(
+                wire::Error::new(wire::ErrorCode::PermissionDenied, "DECLINED").with_detail(
+                    &wire::PairingError {
+                        reason: reason as i32,
+                        ..Default::default()
+                    },
+                ),
+            );
+            refused(error.into(), "studio").to_string()
         };
         assert_eq!(
-            invitation(&started, false).unwrap(),
-            vec![
-                "Pairing PIN: 482 913".to_owned(),
-                "Whoever enters this PIN can run agents on this machine as you. Enter it only \
-                 on your own devices."
-                    .to_owned(),
-                String::new(),
-                "On the phone: choose den mac and enter the PIN, or run `amux pair --qr` here \
-                 to scan instead."
-                    .to_owned(),
-                "On another device: run `amux pair 'den mac'` (or `amux pair 10.0.0.2:7420` \
-                 if it is not found nearby) and enter the PIN."
-                    .to_owned(),
-            ]
+            refusal(wire::pairing_error::Reason::Declined),
+            "studio said no."
         );
+        let pro = refusal(wire::pairing_error::Reason::NeedsPro);
+        assert!(pro.contains("https://amux.sh/account"), "{pro}");
     }
 
     #[test]
-    fn a_window_reads_in_its_largest_whole_unit() {
-        assert_eq!(duration(300), "5 minutes");
-        assert_eq!(duration(90), "90 seconds");
-        assert_eq!(duration(3_600), "1 hour");
-        assert_eq!(duration(30 * 86_400), "30 days");
-    }
-
-    #[test]
-    fn a_demo_duration_parses_its_unit_and_refuses_garbage() {
-        assert_eq!(parse_duration("45m"), Ok(Duration::from_secs(2_700)));
-        assert_eq!(parse_duration("12h"), Ok(Duration::from_secs(43_200)));
-        assert_eq!(parse_duration("30d"), Ok(Duration::from_secs(30 * 86_400)));
-        assert_eq!(parse_duration("90"), Ok(Duration::from_secs(90)));
-        assert!(parse_duration("0d").is_err());
-        assert!(parse_duration("3w").is_err());
-        assert!(parse_duration("abc").is_err());
-    }
-
-    #[test]
-    fn hosts_lists_trusted_hosts_then_hosts_found_nearby() {
-        let online = HostEntry::trusted_host(
-            vec![1; 16],
-            "studio",
-            wire::trusted::Reach::Online(wire::Online::via(wire::RouteKind::Relay)),
-        );
-        let nearby =
-            HostEntry::candidate_host(vec![2; 16], "den mac", vec!["192.168.1.9:4000".into()]);
-        let trusted = [wire::Peer {
-            host_id: vec![1; 16],
-            name: "studio".into(),
-            ..wire::Peer::default()
-        }];
-        let table = peer_table(&trusted, &[online, nearby], false);
-        let lines: Vec<&str> = table.lines().collect();
-        assert!(lines[0].starts_with("DEVICE"), "{table}");
-        assert!(lines[1].starts_with("studio"), "{table}");
-        assert!(lines[1].contains("online, relayed"), "{table}");
-        assert!(lines[2].starts_with("den mac"), "{table}");
-        assert!(lines[2].ends_with("no: amux pair 'den mac'"), "{table}");
-    }
-
-    /// A host the daemon lists away is one the relay refused for the
-    /// account's free plan: the table says so, not a bare "away".
-    #[test]
-    fn a_peer_away_on_the_free_plan_names_the_plan() {
-        let away = HostEntry::trusted_host(
-            vec![1; 16],
-            "plap",
-            wire::trusted::Reach::Away(wire::Away {}),
-        );
-        let trusted = [wire::Peer {
-            host_id: vec![1; 16],
-            name: "plap".into(),
-            ..wire::Peer::default()
-        }];
-        let table = peer_table(&trusted, &[away], false);
-        assert!(
-            table.contains("away: relayed connections need Pro"),
-            "{table}"
-        );
-    }
-
-    /// A host that unpaired this machine is still trusted here, but the
-    /// table says it no longer trusts this machine and how to pair again,
-    /// not a bare "away" beside "yes".
-    #[test]
-    fn a_peer_that_no_longer_trusts_this_machine_says_to_pair_again() {
-        let revoked = HostEntry::trusted_host(
-            vec![1; 16],
-            "desk",
-            wire::trusted::Reach::Offline(wire::Offline {
-                revoked: true,
-                ..Default::default()
-            }),
-        );
-        let trusted = [wire::Peer {
-            host_id: vec![1; 16],
-            name: "desk".into(),
-            ..wire::Peer::default()
-        }];
-        let table = peer_table(&trusted, &[revoked], false);
-        let row = table.lines().nth(1).unwrap();
-        assert!(row.contains("unpaired this device"), "{table}");
-        assert!(row.ends_with("no: amux pair desk"), "{table}");
-    }
-
-    fn neighbor(name: &str, cloud_relay: bool) -> wire::Host {
-        wire::Host {
-            host_id: name.as_bytes().to_vec(),
-            name: name.into(),
-            capabilities: Some(wire::HostCapabilities { cloud_relay }),
-            ..wire::Host::default()
+    fn a_lasting_codes_secret_is_64_hex_digits() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("secret");
+        std::fs::write(&file, format!("{}\n", "0f".repeat(32))).unwrap();
+        assert_eq!(read_secret(&file).unwrap(), [0x0f; 32]);
+        for bad in ["", "0f", &"zz".repeat(32), &"é".repeat(32)] {
+            std::fs::write(&file, bad).unwrap();
+            let said = read_secret(&file).unwrap_err().to_string();
+            assert!(said.contains("openssl rand -hex 32"), "{said}");
         }
     }
 
-    /// A host nobody paired that the neighbors `by` say they reach.
-    fn announced(name: &str, by: Vec<wire::Host>) -> HostEntry {
-        HostEntry {
-            standing: Some(wire::host_entry::Standing::Candidate(wire::Candidate {
-                announced_by: by,
-                ..wire::Candidate::default()
-            })),
-            ..HostEntry::candidate_host(vec![3; 16], name, Vec::new())
-        }
+    fn paired(id: u8, name: &str, reach: wire::trusted::Reach) -> HostEntry {
+        HostEntry::trusted_host(vec![id; 16], name, reach)
     }
 
-    /// A host only the relay announces pairs on Pro; on the free plan the
-    /// table says Pro is what pairs it, and where to get it.
-    #[test]
-    fn a_host_only_the_relay_announces_names_pro_on_the_free_plan() {
-        let nova = announced("nova", vec![neighbor("s1", true)]);
-        let pro = peer_table(&[], std::slice::from_ref(&nova), false);
-        let row = pro.lines().nth(1).unwrap();
-        assert!(row.contains("on your account, relayed"), "{pro}");
-        assert!(row.ends_with("no: amux pair nova"), "{pro}");
-
-        let free = peer_table(&[], &[nova], true);
-        let row = free.lines().nth(1).unwrap();
-        assert!(
-            row.ends_with("no: relayed connections need Pro, https://amux.sh/account"),
-            "{free}"
-        );
-    }
-
-    /// A paired host announcing a host forwards a pairing on any plan, so
-    /// the table names it and the command, never Pro.
-    #[test]
-    fn a_host_a_paired_host_announces_pairs_through_it_on_any_plan() {
-        let nas = announced("nas", vec![neighbor("studio", false), neighbor("s1", true)]);
-        let table = peer_table(&[], &[nas], true);
-        let row = table.lines().nth(1).unwrap();
-        assert!(row.contains("through studio"), "{table}");
-        assert!(row.ends_with("no: amux pair nas"), "{table}");
+    /// The table's line for the device `name`, without its id.
+    fn row(hosts: Vec<HostEntry>, name: &str) -> String {
+        let now: jiff::Zoned = "2026-12-12T12:00[UTC]".parse().unwrap();
+        let mut hosts = hosts;
+        hosts.push(paired(9, "here", wire::trusted::Reach::Here(wire::Here {})));
+        let table = device_table(&[9; 16], hosts, &now);
+        assert!(table.starts_with("DEVICE"), "{table}");
+        table
+            .lines()
+            .find(|line| line.starts_with(name))
+            .and_then(|line| line.rsplit_once("  "))
+            .unwrap_or_else(|| panic!("no {name}:\n{table}"))
+            .0
+            .trim_end()
+            .to_owned()
     }
 
     #[test]
-    fn a_free_relay_link_reads_as_the_free_plan() {
-        let profile = |tier: wire::Tier| wire::Profile {
-            cloud: Some(wire::CloudStanding {
-                standing: Some(wire::cloud_standing::Standing::SignedIn(wire::RelayLink {
-                    state: Some(wire::relay_link::State::Connected(wire::RelayConnected {
-                        tier: tier as i32,
-                    })),
-                })),
-            }),
-            ..wire::Profile::default()
+    fn a_paired_device_says_its_route_or_when_it_was_last_seen_and_the_day_it_was_paired() {
+        let online = wire::trusted::Reach::Online(wire::Online::via(wire::RouteKind::Relay));
+        let studio = row(vec![paired(1, "studio", online)], "studio");
+        assert!(studio.contains("relayed"), "{studio}");
+        assert!(studio.ends_with("yes"), "{studio}");
+
+        let day = |date: &str| {
+            let at: jiff::Zoned = format!("{date}T09:00[UTC]").parse().unwrap();
+            at.timestamp().as_millisecond()
         };
-        assert!(on_free(&profile(wire::Tier::Free)));
-        assert!(!on_free(&profile(wire::Tier::Pro)));
-        assert!(
-            !on_free(&wire::Profile::default()),
-            "unbound is not the free plan"
+        let mut phone = paired(
+            2,
+            "iPhone",
+            wire::trusted::Reach::Offline(wire::Offline::default()),
         );
+        if let Some(wire::host_entry::Standing::Trusted(trusted)) = &mut phone.standing {
+            trusted.paired_at_ms = day("2026-11-03");
+            trusted.last_seen_ms = Some(day("2020-11-06"));
+        }
+        let phone = row(vec![phone], "iPhone");
+        assert!(phone.contains("offline · seen 6 Nov 2020"), "{phone}");
+        assert!(phone.ends_with("3 Nov"), "{phone}");
+    }
+
+    /// The relay refused it for the account's free plan: the table says so,
+    /// not a bare "away".
+    #[test]
+    fn a_device_away_on_the_free_plan_names_the_plan() {
+        let away = wire::trusted::Reach::Away(wire::Away {});
+        let plap = row(vec![paired(1, "plap", away)], "plap");
+        assert!(plap.contains("relayed connections need Pro"), "{plap}");
+    }
+
+    /// A device that unpaired this machine is still trusted here, but the
+    /// table says it no longer trusts this machine and how to pair again.
+    #[test]
+    fn a_device_that_unpaired_this_one_says_to_pair_again() {
+        let revoked = wire::trusted::Reach::Offline(wire::Offline {
+            revoked: true,
+            ..Default::default()
+        });
+        let desk = row(vec![paired(1, "desk", revoked)], "desk");
+        assert!(desk.contains("unpaired this device"), "{desk}");
+        assert!(desk.ends_with("no: amux pair desk"), "{desk}");
+    }
+
+    fn candidate_with(name: &str, change: impl FnOnce(&mut wire::Candidate)) -> HostEntry {
+        let mut entry = HostEntry::candidate_host(vec![3; 16], name, Vec::new());
+        if let Some(wire::host_entry::Standing::Candidate(candidate)) = &mut entry.standing {
+            change(candidate);
+        }
+        entry
+    }
+
+    #[test]
+    fn two_devices_of_one_name_are_paired_by_id() {
+        let named = |id: u8| HostEntry::candidate_host(vec![id; 16], "studio", Vec::new());
+        let studio = row(vec![named(1), named(2)], "studio");
+        assert!(
+            studio.ends_with("no: amux pair 01010101-0101-0101-0101-010101010101")
+                || studio.ends_with("no: amux pair 02020202-0202-0202-0202-020202020202"),
+            "{studio}"
+        );
+    }
+
+    #[test]
+    fn a_device_ready_to_pair_names_the_command_that_pairs_it() {
+        let den = candidate_with("den mac", |den| den.addrs = vec!["192.168.1.9:4000".into()]);
+        let den = row(vec![den], "den mac");
+        assert!(den.contains("nearby"), "{den}");
+        assert!(den.ends_with("no: amux pair 'den mac'"), "{den}");
+
+        let nova = row(
+            vec![candidate_with("nova", |nova| nova.needs_pro = true)],
+            "nova",
+        );
+        assert!(
+            nova.ends_with("no: relayed connections need Pro, https://amux.sh/account"),
+            "{nova}"
+        );
+
+        let nas = candidate_with("nas", |nas| {
+            nas.announced_by = vec![wire::Host {
+                name: "studio".into(),
+                ..wire::Host::default()
+            }];
+        });
+        let nas = row(vec![nas], "nas");
+        assert!(nas.contains("through studio"), "{nas}");
+    }
+
+    #[test]
+    fn an_ignored_device_says_so() {
+        let work = row(
+            vec![candidate_with("work", |work| work.ignored = true)],
+            "work",
+        );
+        assert!(work.contains("not around"), "{work}");
+        assert!(work.ends_with("no: ignored"), "{work}");
     }
 }

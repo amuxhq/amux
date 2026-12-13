@@ -59,8 +59,8 @@ Its chat fills in again when the device is back.
   networks, and some office networks, keep devices from seeing each other.
 - Check that the app may use the local network: in the iPhone's **Settings**
   app, go to **Privacy & Security** → **Local Network** and turn on amux.
-- Open amux on the device and start pairing there, with `amux pair`. The
-  phone offers to pair only with a device that's waiting for it.
+- Check that amux is running on the device: `amux status` there says so.
+- Scan a code instead, from `amux pair` on the device.
 - If the device runs Windows, check its firewall (next section).
 
 [Connect your phone](../get-started/connect-your-phone.md) has the other ways
@@ -68,8 +68,9 @@ to pair, including when the phone and device are on different networks.
 
 ## The phone finds my device but can't reach it
 
-If the phone says **Pairing couldn't reach that device** after you type the
-code, it found the device but nothing it sent got through. That's usual for
+If the phone lists the device but says it **isn't answering** when you tap
+**Pair**, nothing the phone sent got through. The device may be asleep. It's
+also usual for
 a device in a virtual machine on its app's shared network (Parallels' and
 VMware's default): the phone hears it announce itself, but can't reach the
 address inside the VM. Either:
@@ -113,11 +114,11 @@ rules. If a rule of the policy blocks amux, or the policy ignores rules
 made on the computer itself, `amux setup firewall` says so and changes
 nothing: whoever manages the policy can add the rule.
 
-## Pairing over SSH from Windows fails
+## Adding a machine over SSH from Windows fails
 
-amux pairs and links over SSH with the `ssh` on your `Path`, normally the
-one that comes with Windows, and never stops to ask for a password or a
-passphrase. A key with a passphrase works only once it's in Windows' SSH
+amux adds a machine and connects to it with the `ssh` on your `Path`, normally
+the one that comes with Windows, and on Windows it can't pass on a question,
+such as for a password or a passphrase. A key with a passphrase works only once it's in Windows' SSH
 agent, which Windows ships turned off. In PowerShell as an administrator,
 turn it on once:
 
@@ -127,7 +128,7 @@ Start-Service ssh-agent
 ```
 
 Then, as yourself, run `ssh-add` with your key, and check that
-`ssh you@server` logs in without asking anything before you pair again. If
+`ssh you@server` logs in without asking anything before you try again. If
 another `ssh` comes first on your `Path` (Git's, say), amux uses that one,
 and it doesn't read Windows' SSH agent. The machine at the other end must
 run macOS or Linux: amux can't be reached over SSH on a Windows machine.

@@ -16,7 +16,7 @@ final class CalloutKeyTests: XCTestCase {
     }
 
     func testAnOfferPutAwayStaysAway() {
-        let offer = CalloutKey.pairOffer("7")
+        let offer = CalloutKey.subscribeOffer("desk")
         XCTAssertEqual(CalloutKey.ended([offer], was: [offer], now: []), [])
     }
 }

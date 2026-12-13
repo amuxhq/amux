@@ -133,10 +133,14 @@ impl Daemon {
         }
     }
 
-    /// The account's plan changed, so what the relay carries changed with
-    /// it: every host it refused for the plan is dialled again at once.
-    /// Each reads as it did until that dial brings up a link of its own.
-    pub(crate) fn plan_changed(&mut self, out: &mut Vec<Output>) {
+    /// The relay said whether the account pays. A change changes what the
+    /// relay carries: every host it refused for the plan is dialled again at
+    /// once. Each reads as it did until that dial brings up a link of its
+    /// own.
+    pub(crate) fn plan_said(&mut self, pays: bool, out: &mut Vec<Output>) {
+        if !self.account_pays(pays) {
+            return;
+        }
         let refused: Vec<HostId> = self
             .presence
             .hosts
@@ -513,7 +517,7 @@ mod tests {
     fn a_plan_change_dials_every_host_the_relay_refused_for_the_plan() {
         let mut daemon = refused_desk();
         claims(&mut daemon, 1, &[DESK, LAPTOP]);
-        let out = step(&mut daemon, Input::PlanChanged);
+        let out = step(&mut daemon, Input::Plan { pays: true });
         assert_eq!(dialled(&out), vec![DESK]);
         assert_eq!(view(&daemon, DESK).presence, Presence::Away);
     }

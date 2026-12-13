@@ -240,8 +240,8 @@ three groups:
 
 - **Edges** ([`node::edge`](../crates/node/src/edge/mod.rs)): the profile's
   local socket, its LAN listener, its links to paired hosts and to the
-  relay, discovery, the pairing streams and the account binding. The
-  pairing window, the exchange and the trust store are the profile's core's
+  relay, discovery, the pairing streams and the account binding. The asks and invitations, the exchange and the trust store are the
+  profile's core's
   ([`daemon_core::pairing`](../crates/daemon-core/src/pairing/mod.rs),
   [`daemon_core::trust`](../crates/daemon-core/src/trust.rs)).
 - **Agent hosting**: the agent registry (spawn, stop, resume, delete,
@@ -616,7 +616,8 @@ of what differs.
 - **The browser extension's native host.**
 - **SSH with a Windows machine at the far end.** A Windows host dials out
   over SSH with the system's `ssh.exe`, but binds no `link.sock`, so a host
-  it pairs or links with over SSH runs macOS or Linux.
+  it adds or links with over SSH runs macOS or Linux, and one Windows adds
+  has to let `ssh` in without a question.
 - **Arm64 releases.** Arm64 is built and tested, and only x64 ships;
   Windows on Arm runs it emulated.
 - **The terminal client.** It is not built for Windows: `amux` with no
@@ -952,9 +953,8 @@ What signs is ML-DSA, with no classical signature beside it:
   signed or checked often enough for the larger signature to matter.
 
 An ML-DSA-65 public key is 1,952 bytes and a signature 3,309, so a key is
-too long for a file name; where one needs a short name it is its SHA-256. A pairing PIN's SPAKE2 exchange stays on a classical curve: it
-protects one exchange while the pairing window is open, so there is nothing
-in it for a later attacker to use. Push notifications are sealed with X25519.
+too long for a file name; where one needs a short name it is its SHA-256. Pairing rests on hashes alone
+([the exchange](PROTOCOL.md#the-exchange)). Push notifications are sealed with X25519.
 
 The hybrid key share makes a QUIC client's first flight two packets. A listener
 counts attempts by connection id, not by packet, so a dial still spends one.

@@ -1,27 +1,7 @@
 import AmuxValues
 import AmuxWords
 import AppKit
-import CoreImage.CIFilterBuiltins
 import SwiftUI
-
-/// The pairing window as the screen shows it.
-public struct PairingContent {
-    public var window: PairingWindowView?
-    /// Why no window opened.
-    public var failed: String?
-    public var joining: Bool
-    public var lockedOut: Bool
-
-    public init(
-        window: PairingWindowView? = nil, failed: String? = nil, joining: Bool = false,
-        lockedOut: Bool = false
-    ) {
-        self.window = window
-        self.failed = failed
-        self.joining = joining
-        self.lockedOut = lockedOut
-    }
-}
 
 /// A folder offered as a repository, ticked to keep.
 public struct SetupRepository: Identifiable, Equatable, Sendable {
@@ -66,11 +46,9 @@ public struct SetupContent {
     public var step: SetupStep
     /// Which comes first, the phone or the account.
     public var order: SetupOrder
-    /// The person chose to pair through the account: the pairing screen
-    /// gives the PIN for the phone to enter beside this Mac under Devices.
+    /// The person chose to pair through the account: the phone, signed in,
+    /// lists this Mac and asks.
     public var throughAccount: Bool
-    /// Long enough without a phone that "Phone can't find this Mac?" shows.
-    public var wayRound: Bool
     /// What can keep a phone from finding this Mac, and the way round it.
     public var helpOpen: Bool
     /// This Mac's name; nil until the daemon has said.
@@ -84,11 +62,16 @@ public struct SetupContent {
     public var signingIn: Bool
     public var signInCode: String?
     public var accepting: Bool
-    public var pairing: PairingContent
+    /// The pairing code on show.
+    public var code: ShownCode?
+    /// A device asking to pair, shown in place of the code.
+    public var ask: WaitingAsk?
     /// The phone this run paired.
-    public var paired: PairedDevice?
+    public var paired: PairingDevice?
+    /// The person's other devices that will pair with it too, by name.
+    public var introducing: [String]
     /// The phone just paired, still signed out, to offer the account too.
-    public var also: PairedDevice?
+    public var also: PairingDevice?
     /// This Mac is signed in already, and the sign-in step only asks whether
     /// to sign `also` in to this account (empty when it has no name to show).
     public var offering: String?
@@ -106,19 +89,19 @@ public struct SetupContent {
 
     public init(
         step: SetupStep, order: SetupOrder = .phoneFirst, throughAccount: Bool = false,
-        wayRound: Bool = false, helpOpen: Bool = false, machineName: String? = nil,
+        helpOpen: Bool = false, machineName: String? = nil,
         readiness: [HostProvider] = [], canStartAtLogin: Bool = true,
         error: String? = nil, busy: Bool = false, signingIn: Bool = false,
         signInCode: String? = nil, accepting: Bool = false,
-        pairing: PairingContent = PairingContent(), paired: PairedDevice? = nil,
-        also: PairedDevice? = nil, offering: String? = nil, offer: SignInOfferView? = nil,
+        code: ShownCode? = nil, ask: WaitingAsk? = nil, paired: PairingDevice? = nil,
+        introducing: [String] = [],
+        also: PairingDevice? = nil, offering: String? = nil, offer: SignInOfferView? = nil,
         account: String? = nil, repositoriesLoaded: Bool = true, recentChats: Int = 0,
         renaming: String? = nil
     ) {
         self.step = step
         self.order = order
         self.throughAccount = throughAccount
-        self.wayRound = wayRound
         self.helpOpen = helpOpen
         self.machineName = machineName
         self.readiness = readiness
@@ -128,8 +111,10 @@ public struct SetupContent {
         self.signingIn = signingIn
         self.signInCode = signInCode
         self.accepting = accepting
-        self.pairing = pairing
+        self.code = code
+        self.ask = ask
         self.paired = paired
+        self.introducing = introducing
         self.also = also
         self.offering = offering
         self.offer = offer
@@ -147,7 +132,7 @@ public struct SetupContent {
         return false
     }
 
-    /// The pairing code is shown beside the PIN even through the account:
+    /// The pairing code is shown even through the account:
     /// a phone on the same Tailscale network reaches it directly.
     var directQr: Bool {
         if case .accountFirst(let direct) = order { return direct }
@@ -173,7 +158,7 @@ public struct SetupContent {
         switch step {
         case .welcome: .welcome
         case .pairPhone:
-            if helpOpen { .pairHelp } else if pairsThroughAccount { .pairAccount } else { .pair }
+            if paired != nil { .paired } else if ask != nil { .pair } else if helpOpen { .pairHelp } else if pairsThroughAccount { .pairAccount } else { .pair }
         case .keepReachable: .paired
         case .signIn: .signIn
         case .repositories, .firstAgent: .repositories
@@ -190,7 +175,13 @@ public struct SetupActions {
     public var signIn: @MainActor () -> Void
     public var cancelSignIn: @MainActor () -> Void
     public var declineOffer: @MainActor () -> Void
-    public var newCode: @MainActor () -> Void
+    /// Shows another code; true also pairs whoever scans it with the
+    /// person's other computers.
+    public var showCode: @MainActor (Bool) -> Void
+    /// Answers the device asking to pair.
+    public var answer: @MainActor (WaitingAsk, AskAnswer) -> Void
+    /// Goes on from the phone just paired.
+    public var confirmPaired: @MainActor () -> Void
     public var rename: @MainActor (String) -> Void
     public var addFolders: @MainActor ([URL]) -> Void
     public var pairingShown: @MainActor () -> Void
@@ -209,7 +200,9 @@ public struct SetupActions {
         signIn: @escaping @MainActor () -> Void = {},
         cancelSignIn: @escaping @MainActor () -> Void = {},
         declineOffer: @escaping @MainActor () -> Void = {},
-        newCode: @escaping @MainActor () -> Void = {},
+        showCode: @escaping @MainActor (Bool) -> Void = { _ in },
+        answer: @escaping @MainActor (WaitingAsk, AskAnswer) -> Void = { _, _ in },
+        confirmPaired: @escaping @MainActor () -> Void = {},
         rename: @escaping @MainActor (String) -> Void = { _ in },
         addFolders: @escaping @MainActor ([URL]) -> Void = { _ in },
         pairingShown: @escaping @MainActor () -> Void = {},
@@ -225,7 +218,9 @@ public struct SetupActions {
         self.signIn = signIn
         self.cancelSignIn = cancelSignIn
         self.declineOffer = declineOffer
-        self.newCode = newCode
+        self.showCode = showCode
+        self.answer = answer
+        self.confirmPaired = confirmPaired
         self.rename = rename
         self.addFolders = addFolders
         self.pairingShown = pairingShown
@@ -347,15 +342,16 @@ private struct Buttons: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            // Welcome asks nothing to put off.
-            if content.step != .welcome {
+            // Welcome asks nothing to put off, and a phone asking to pair has
+            // a Not Now of its own.
+            if content.step != .welcome, !justPaired, !asked {
                 Button("Not now") { actions.later() }
                     .buttonStyle(PillButtonStyle())
                     .keyboardShortcut(.cancelAction)
                     .disabled(content.busy)
             }
             Dots(at: content.part)
-                .padding(.leading, content.step == .welcome ? 0 : 10)
+                .padding(.leading, content.step == .welcome || justPaired || asked ? 0 : 10)
             Spacer()
             if content.busy {
                 ProgressView().controlSize(.small).padding(.trailing, 4)
@@ -367,9 +363,16 @@ private struct Buttons: View {
         .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
     }
 
+    private var justPaired: Bool { content.step == .pairPhone && content.paired != nil }
+    private var asked: Bool { content.step == .pairPhone && content.ask?.answered == false }
+
     @ViewBuilder
     private var primary: some View {
         switch content.step {
+        case .pairPhone where justPaired:
+            Button("Continue") { actions.confirmPaired() }
+                .buttonStyle(PillButtonStyle(prominent: true))
+                .keyboardShortcut(.defaultAction)
         case .welcome:
             Button("Get Started") { actions.confirmWelcome() }
                 .buttonStyle(PillButtonStyle(prominent: true))
@@ -462,7 +465,7 @@ private struct Choices<Content: View>: View {
 }
 
 /// A checkbox's own words with a quieter line under them.
-private struct Choice: View {
+struct Choice: View {
     let title: String
     let detail: String
 
@@ -472,61 +475,6 @@ private struct Choice: View {
             Text(detail).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
         }
         .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Something under way that the screen waits on.
-private struct Waiting: View {
-    let words: String
-
-    init(_ words: String) { self.words = words }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Pulse()
-            Text(words).foregroundStyle(Palette.textSecondary)
-        }
-        .font(.ui(.meta))
-    }
-}
-
-/// The one blue dot on a screen that waits: something live.
-private struct Pulse: View {
-    @Environment(\.accessibilityReduceMotion) private var reducesMotion
-    @State private var out = false
-
-    var body: some View {
-        Circle()
-            .fill(Palette.accent)
-            .frame(width: 7, height: 7)
-            .background(
-                Circle()
-                    .stroke(Palette.accent.opacity(out ? 0 : 0.5), lineWidth: 1)
-                    .scaleEffect(out ? 2.6 : 1))
-            .onAppear {
-                guard !reducesMotion else { return }
-                withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { out = true }
-            }
-    }
-}
-
-/// A link in the words: underlined, in the words' own colour.
-private struct InlineLink: View {
-    let title: String
-    let action: @MainActor () -> Void
-
-    init(_ title: String, action: @escaping @MainActor () -> Void) {
-        self.title = title
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Text(title).underline(color: Palette.textQuaternary)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Palette.text)
-        .pointerStyle(.link)
     }
 }
 
@@ -693,50 +641,33 @@ private struct PairPhone: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if content.pairsThroughAccount {
-                ThroughAccount(content: content)
+            if let phone = content.paired {
+                Heading("Paired with \(phone.name)", "Your agents are on your phone now.")
+                if !content.introducing.isEmpty {
+                    Note(OthersWords.pair.will(content.introducing)).padding(.top, 12)
+                }
+            } else if let ask = content.ask {
+                Asked(ask: ask, answer: actions.answer)
+            } else if content.pairsThroughAccount {
+                ThroughAccount(content: content, actions: actions)
             } else {
-                Heading(
-                    "Connect your phone",
-                    "Answer and start agents from your iPhone or Android phone. Pairing is once, and only for your own phone.")
+                Heading("Connect your phone", "Answer and start agents from your iPhone or Android phone.")
                 if content.helpOpen {
                     help.padding(.top, 20)
                 } else {
-                    nearby.padding(.top, 22)
+                    PairingCodeRow(
+                        code: content.code ?? .getting(nil), size: 150,
+                        detail: "It gets amux. Scan again once it’s installed, or press Pair in the app.",
+                        again: actions.showCode)
+                    .padding(.top, 22)
+                    InlineLink("Phone can’t find this Mac?") { actions.help(true) }
+                        .font(.ui(.meta))
+                        .padding(.top, 18)
                 }
-            }
-            status
-                .font(.ui(.meta))
-                .padding(.top, 16)
-            if content.pairsThroughAccount {
-                Note("From another network, your phone reaches this Mac through amux’s relay, encrypted end to end. That needs Pro.")
-                    .padding(.top, 14)
             }
         }
         .onAppear { actions.pairingShown() }
         .onDisappear { actions.pairingHidden() }
-    }
-
-    /// The code and the PIN side by side.
-    private var nearby: some View {
-        HStack(alignment: .center, spacing: 24) {
-            PairingCode(content: content, size: 150)
-            VStack(alignment: .leading, spacing: 14) {
-                HowLine(number: 1) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Scan with your phone’s camera.")
-                        Text("No app yet? It opens the App Store or Google Play.")
-                            .font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-                    }
-                }
-                HowLine(number: 2) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Or open amux on your phone and enter")
-                        Pin(pin: content.pairing.window?.pin, size: .title)
-                    }
-                }
-            }
-        }
     }
 
     /// What keeps a phone from finding this Mac, and the way round it.
@@ -766,172 +697,61 @@ private struct PairPhone: View {
         .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.raised))
         .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.edge))
     }
-
-    @ViewBuilder
-    private var status: some View {
-        let pairing = content.pairing
-        if let why = pairing.failed {
-            HStack(spacing: 6) {
-                Icon(.triangleAlert, size: 14)
-                Text("Couldn’t start pairing: \(why)")
-            }
-            .foregroundStyle(Palette.caution)
-        } else if pairing.lockedOut {
-            HStack(spacing: 10) {
-                Text("Too many wrong codes.").foregroundStyle(Palette.caution)
-                Button("New Code") { actions.newCode() }
-                    .buttonStyle(PillButtonStyle(small: true))
-            }
-        } else if pairing.joining {
-            Waiting("Your phone is pairing…")
-        } else if pairing.window == nil {
-            Waiting("Getting a code…")
-        } else if content.helpOpen {
-            Waiting("Still waiting: the code works until you leave this screen.")
-        } else {
-            HStack(spacing: 8) {
-                Waiting("Waiting for your phone…")
-                if content.wayRound && !content.pairsThroughAccount {
-                    Text("·").foregroundStyle(Palette.textQuaternary)
-                    InlineLink("Phone can’t find this Mac?") { actions.help(true) }
-                }
-            }
-        }
-    }
 }
 
-/// Pairing through the account: the phone, signed in, lists this Mac under
-/// Devices, and the PIN finishes it. The code too when a phone on the
-/// same Tailscale network could reach it directly.
-private struct ThroughAccount: View {
-    let content: SetupContent
+/// The phone asks to pair: the number it shows, in place of the code.
+private struct Asked: View {
+    let ask: WaitingAsk
+    let answer: @MainActor (WaitingAsk, AskAnswer) -> Void
+    @State private var introduce: Bool?
 
     var body: some View {
-        let name = content.machineName ?? "This Mac"
-        let signIn = content.account.map { "sign in as \($0)" } ?? "sign in to the same account"
-        VStack(alignment: .leading, spacing: 0) {
-            Heading(
-                "Pair through your account",
-                "On your phone, open amux and \(signIn). \(name) appears under Devices: tap it and enter")
-            HStack(alignment: .center, spacing: 24) {
-                Pin(pin: content.pairing.window?.pin, size: .display)
-                if content.directQr {
-                    VStack(alignment: .leading, spacing: 8) {
-                        PairingCode(content: content, size: 104)
-                        Text("On the same Tailscale network?\nScan this instead.")
-                            .font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-                    }
+        VStack(alignment: .leading, spacing: 18) {
+            Text(AskWords.wants(ask.device.name)).font(.ui(.display, weight: .semibold))
+            PairingNumber(digits: ask.digits)
+            Text("Does \(ask.device.name) show the same number? Confirm on both.")
+                .font(.ui(.title))
+                .foregroundStyle(Palette.textSecondary)
+            if ask.answered {
+                WaitingWords("Waiting for \(ask.device.name)")
+            } else {
+                AskTick(ask: ask, introduce: $introduce)
+                HStack(spacing: 8) {
+                    Button("They Match") { answer(ask, ask.yes(introduce)) }
+                        .buttonStyle(PillButtonStyle(prominent: true))
+                    Button("Not Now") { answer(ask, .notNow) }
+                        .buttonStyle(PillButtonStyle())
+                        .keyboardShortcut(.cancelAction)
                 }
             }
-            .padding(.top, 18)
-        }
-    }
-}
-
-/// A numbered line of how to pair.
-private struct HowLine<Content: View>: View {
-    let number: Int
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(number)")
-                .font(.ui(.meta, weight: .semibold))
-                .frame(width: 18, height: 18)
-                .background(Circle().fill(Palette.well))
-                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 5 }
-            content
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// The PIN as people read it aloud: two groups of three.
-private struct Pin: View {
-    let pin: String?
-    let size: TextSize
-
-    var body: some View {
-        if let pin, !pin.isEmpty {
-            Text(pin.count == 6 ? "\(pin.prefix(3)) \(pin.suffix(3))" : pin)
-                .font(.mono(size, weight: .semibold))
-                .tracking(2)
-                .textSelection(.enabled)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: Radius.well, style: .continuous).fill(Palette.well))
-                .accessibilityLabel(pin)
-        } else {
-            Text("··· ···")
-                .font(.mono(size, weight: .semibold))
-                .foregroundStyle(Palette.textQuaternary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-        }
-    }
-}
-
-/// The code, dimmed under a spinner while a phone is pairing with it: it
-/// has done its work, and scanning it again would not help.
-private struct PairingCode: View {
+/// Pairing through the account: the phone, signed in, lists this Mac under
+/// Devices, and asks. The code too when a phone on the same Tailscale
+/// network could reach it directly.
+private struct ThroughAccount: View {
     let content: SetupContent
-    let size: CGFloat
+    let actions: SetupActions
 
     var body: some View {
-        if let link = content.pairing.window?.qrLink, !link.isEmpty {
-            QRCode(link: link)
-                .frame(width: size, height: size)
-                .opacity(content.pairing.joining ? 0.3 : 1)
-                .overlay {
-                    if content.pairing.joining {
-                        ProgressView()
-                            .controlSize(.small)
-                            .frame(width: 44, height: 44)
-                            .background(Circle().fill(Palette.raised))
-                            .elevation(.raised)
-                    }
-                }
-                .animation(.easeOut(duration: 0.2), value: content.pairing.joining)
-                .accessibilityLabel("QR code to pair your phone, or get amux from the App Store or Google Play")
-        } else {
-            RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous)
-                .fill(Palette.well)
-                .frame(width: size, height: size)
-                .overlay { ProgressView().controlSize(.regular) }
+        let name = content.machineName ?? "This Mac"
+        let signIn = content.account.map { "sign in as \($0)" } ?? "sign in to the same account"
+        VStack(alignment: .leading, spacing: 18) {
+            Heading(
+                "Pair through your account",
+                "On your phone, open amux and \(signIn). Press Pair beside \(name) under Devices, and both show a number to compare."
+            )
+            WaitingWords("Waiting for your phone")
+            if content.directQr {
+                PairingCodeRow(
+                    code: content.code ?? .getting(nil), size: 104, detail: "That works on the same Tailscale network.",
+                    again: actions.showCode)
+            }
+            Note("From another network, your phone reaches this Mac through amux’s relay, encrypted end to end. That needs Pro.")
         }
-    }
-}
-
-/// The pairing link as a QR code, drawn by Core Image eight pixels to a
-/// module and scaled to fit without smoothing, black on white whatever the
-/// appearance, so a phone's camera reads it. Drawn a module to a pixel, a
-/// renderer that smooths anyway (as offscreen rendering does) blurs every
-/// edge; at eight the smoothing is a sliver.
-private struct QRCode: View {
-    let link: String
-
-    var body: some View {
-        if let image = Self.image(link) {
-            Image(decorative: image, scale: 1)
-                .interpolation(.none)
-                .resizable()
-                .scaledToFit()
-                .padding(10)
-                .background(.white, in: RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous).strokeBorder(Palette.line))
-        }
-    }
-
-    private static let context = CIContext()
-
-    static func image(_ text: String) -> CGImage? {
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(text.utf8)
-        filter.correctionLevel = "M"
-        guard let output = filter.outputImage?
-            .transformed(by: CGAffineTransform(scaleX: 8, y: 8))
-        else { return nil }
-        return context.createCGImage(output, from: output.extent)
     }
 }
 
@@ -944,17 +764,6 @@ private struct KeepReachable: View {
     var body: some View {
         let name = content.machineName ?? "this Mac"
         VStack(alignment: .leading, spacing: 0) {
-            if let phone = content.paired {
-                HStack(spacing: 8) {
-                    Icon(.check, size: 11)
-                        .foregroundStyle(Palette.content)
-                        .frame(width: 18, height: 18)
-                        .background(Circle().fill(Palette.text))
-                    Text("Paired with \(phone.name)")
-                }
-                .font(.ui(.body, weight: .medium))
-                .padding(.bottom, 16)
-            }
             Heading("Keep \(name) ready", "So your phone can reach it whenever you need it.")
             Choices {
                 if content.canStartAtLogin {
@@ -1007,7 +816,7 @@ private struct SignIn: View {
                 .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.edge))
                 .padding(.top, 20)
                 if content.accepting {
-                    Waiting("Signing in…").padding(.top, 12)
+                    WaitingWords("Signing in…").padding(.top, 12)
                 }
             } else {
                 Heading(
@@ -1076,7 +885,7 @@ private struct Repositories: View {
         VStack(alignment: .leading, spacing: 0) {
             Heading("Where should agents work?", "Where Claude Code and Codex ran lately. New agents offer these first.")
             if !content.repositoriesLoaded {
-                Waiting("Looking for recent repositories…").padding(.top, 18)
+                WaitingWords("Looking for recent repositories…").padding(.top, 18)
             } else {
                 list.padding(.top, 18)
                 drop.padding(.top, 10)

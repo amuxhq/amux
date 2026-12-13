@@ -27,7 +27,7 @@ final class SuspendResumeTests: XCTestCase {
     }
 
     private func trusts(_ coordinator: RuntimeCoordinator, _ host: [UInt8]) -> Bool {
-        coordinator.stores.fleet.machines.contains { $0.hostId == host && $0.trusted }
+        coordinator.stores.fleet.machines.contains { $0.hostId == host }
     }
 
     private func eventually(
@@ -54,13 +54,12 @@ final class SuspendResumeTests: XCTestCase {
         // A machine to hold: another profile of this installation, paired by
         // the link it offers.
         guard case .success(let desk) = await runtime.createProfile(),
-              case .success(let link) = await runtime.offerPairing(profile: desk.id),
-              case .success(let pending) = await phone.beginPair(.link(link)),
-              case .success = await phone.confirmPair(token: pending.token) else {
+              let offering = try? runtime.open(desk.id, moved: { _ in }),
+              let host = await phone.pairByLink(with: offering) else {
             first.stop()
             return XCTFail("the desk did not pair")
         }
-        await eventually("the desk trusted") { trusts(first, pending.hostId) }
+        await eventually("the desk trusted") { trusts(first, host.bytes) }
 
         // Each checkpoint of the core starts a segment of its input ring,
         // with the core's state beside it as `<offset>.checkpoint`.
@@ -81,6 +80,6 @@ final class SuspendResumeTests: XCTestCase {
         second.start()
         guard await second.started() != nil else { return XCTFail("the runtime did not start again") }
         XCTAssertEqual(second.profile?.id, phone.id)
-        XCTAssertTrue(trusts(second, pending.hostId), "the relaunched phone forgot the desk")
+        XCTAssertTrue(trusts(second, host.bytes), "the relaunched phone forgot the desk")
     }
 }

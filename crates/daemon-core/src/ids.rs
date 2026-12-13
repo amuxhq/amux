@@ -48,10 +48,7 @@ pub enum TimerId {
     /// The agent's process ended without its journal saying why, and the
     /// grace before its exit is recorded is up.
     Grace(AgentId),
-    /// The pairing window expires, or its lockout lifts.
-    PairWindow,
-    /// A pairing conversation's deadline, or a pending pairing's token
-    /// expiry.
+    /// A pairing conversation's deadline.
     Pairing(PairingId),
     /// The attempt out to the host has had its time.
     Attempt(HostId),

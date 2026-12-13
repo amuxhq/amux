@@ -76,8 +76,8 @@ struct AppWindow: View {
                 apps: model.folderApps, cardActions: cardActions(agent))
         } else if model.place.surface == .agents, model.place.agent == nil {
             newAgentPage
-        } else if model.place.surface == .hosts, let id = model.place.host, let host = host(id) {
-            hostPage(host, id: id)
+        } else if model.place.surface == .hosts {
+            DevicesCentre(content: main, place: model.place, actions: actions)
         } else if model.place.surface == .usage {
             UsagePane(page: model.usage, account: model.place.account, actions: usageActions)
         } else {
@@ -90,7 +90,7 @@ struct AppWindow: View {
             openReview: { model.place.show(.review) },
             openAgent: { model.openChat($0) },
             stopJob: { model.chat?.stopJob($0) },
-            openTerminal: { model.place.show(terminal: $0) },
+            openTerminal: { model.openTerminal($0) },
             openPreview: { model.place.show(.browser($0)) })
     }
 
@@ -117,14 +117,6 @@ struct AppWindow: View {
         }
     }
 
-    private func hostPage(_ host: HostView, id: [UInt8]) -> some View {
-        HostPage(
-            host: host,
-            revoke: { model.revoke($0) }
-        )
-        .id(id)
-    }
-
     @ViewBuilder private var tools: some View {
         if let chat = model.chat, let agent = model.place.agent, model.place.showsTools {
             switch model.place.tab {
@@ -133,7 +125,7 @@ struct AppWindow: View {
             case .file:
                 if let file = chat.file {
                     FilePane(
-                        file: file, open: agentActions(agent).openFile,
+                        file: file, reading: chat.fileReading, open: agentActions(agent).openFile,
                         here: model.isLocal(agent)
                             ? .init(edit: { model.openInEditor($0) }, reveal: { model.reveal($0) }) : nil)
                 }
@@ -142,24 +134,35 @@ struct AppWindow: View {
                     // Each tab keeps its own web view as the tabs switch.
                     PreviewPane(page: page).id(id)
                 }
-            case .terminal:
+            case .terminal(let id):
                 TerminalPane(
-                    surface: chat.model, focus: $model.place.focusingTerminal, wanted: $model.place.openingTerminal,
+                    surface: chat.model, terminal: chat.terminalTabs[id]?.terminal,
+                    new: chat.terminalTabs[id]?.new == true, focus: focus(of: .terminal(id)),
+                    opened: { chat.opened($0, in: id) }, another: { model.openTerminal() },
                     openLink: { link in
                         switch link.kind {
                         case .url: if let url = URL(string: link.target) { model.openWeb(url, from: agent) }
                         case .path: agentActions(agent).openFile(FileLink(path: link.target, line: link.line))
                         }
-                    }, close: agentActions(agent).closeTerminal
+                    }, close: { model.closeTerminal(id) }
                 )
-                .id(agent)
+                .id(id)
             case .newTab, nil:
                 ToolsPage(
-                    reviews: model.row(agent)?.native != true, terminals: chat.model.terminals, device: model.previewDevice(agent),
-                    openReview: { model.place.show(.review) }, openTerminal: { model.place.show(.terminal) },
+                    reviews: model.row(agent)?.native != true, terminals: chat.model.terminals,
+                    untabbed: chat.untabbedTerminals, device: model.previewDevice(agent),
+                    openReview: { model.place.show(.review) }, openTerminal: { model.openTerminal($0) },
                     openBrowser: { model.openBrowser(for: agent) })
             }
         }
+    }
+
+    /// The keyboard asked for by one terminal's tab: the one it takes the
+    /// place of is drawn once more as it goes, and would take it.
+    private func focus(of tab: Tool) -> Binding<Bool> {
+        Binding(
+            get: { model.place.focusingTerminal && model.place.tab == tab },
+            set: { model.place.focusingTerminal = $0 })
     }
 
     /// What the card and the chat can do about the open agent.
@@ -182,20 +185,15 @@ struct AppWindow: View {
                 model.chat?.closeFile()
                 model.place.close(.file)
             },
-            closeTerminal: {
-                model.chat?.model.closeTerminal()
-                model.place.close(.terminal)
+            closeReview: {
+                model.chat?.closeReviewPage()
+                model.place.close(.review)
             },
+            closeTerminal: { model.closeTerminal($0) },
             openWeb: { model.openWeb($0, from: agent) },
             openAsPreview: { model.openAsPreview($0, from: agent) },
             closeBrowser: { model.closeBrowser($0) },
             previewDevice: { model.previewDevice(agent) })
-    }
-
-    /// A host on the hosts surface, this Mac among them.
-    private func host(_ id: [UInt8]) -> HostView? {
-        guard let hosts = model.stores?.hosts else { return nil }
-        return ([hosts.local].compactMap { $0 } + hosts.hosts).first { $0.hostId == id }
     }
 
     private func launch(_ state: LaunchState) -> some View {
@@ -209,9 +207,11 @@ struct AppWindow: View {
         return MainContent(
             profiles: model.profiles, profile: model.selected,
             fleet: FleetContent(
-                sections: stores?.fleet.sections ?? [], loaded: stores?.fleet.loaded ?? false,
-                now: stores?.fleet.orderedAt ?? Date()),
-            hosts: stores?.hosts.hosts ?? [], thisMac: stores?.hosts.local,
+                sections: stores?.fleet.sections ?? [], needYou: stores?.fleet.needYou ?? 0,
+                loaded: stores?.fleet.loaded ?? false, now: stores?.fleet.orderedAt ?? Date()),
+            hosts: stores?.hosts.hosts ?? [], thisMac: stores?.hosts.local, ready: stores?.hosts.ready ?? [],
+            ignored: stores?.hosts.ignored ?? [], newDevices: stores?.hosts.anyNew ?? false,
+            asks: model.asks, started: model.started, code: model.shownCode, ssh: model.ssh,
             toFinish: model.setup?.toFinish ?? 0, offer: model.offer, usage: model.usage, problem: model.problem, note: model.note,
             signingIn: model.signingIn, signInCode: model.signInCode?.userCode,
             updateReady: model.update != nil,
@@ -225,7 +225,7 @@ struct AppWindow: View {
         guard model.place.surface == .agents, let agent = model.place.agent else { return nil }
         return OpenAgentBar(
             family: model.family(agent), file: model.chat?.file?.name, terminals: model.chat?.model.terminals,
-            terminal: model.chat?.model.terminalInTab, previewDevice: model.previewDevice(agent),
+            terminalTabs: model.chat?.terminalItems ?? [:], previewDevice: model.previewDevice(agent),
             browserTitles: model.browserTitles, actions: agentActions(agent))
     }
 
@@ -241,6 +241,7 @@ struct AppWindow: View {
             openTrial: { model.openTrial() },
             restartToUpdate: { model.restartToUpdate() },
             newAgent: { model.newAgent() },
+            newAgentOn: { model.newAgent(on: $0) },
             search: { model.stores?.filterFleet(FleetFilter(words: $0, only: nil)) },
             act: { act, agent in Task { await model.request(act, on: agent) } },
             deleteWarning: { agent in
@@ -253,7 +254,14 @@ struct AppWindow: View {
             reveal: { agent in model.local(agent).map { model.reveal($0) } },
             folderApp: { model.folderApps.chosen.name },
             openFolder: { model.openFolder($0) },
-            unpair: { model.revoke($0) })
+            unpair: { await model.unpair($0, othersToo: $1) }, ignore: { model.ignore($0, $1) },
+            lookAtDevices: { model.lookAtDevices($0) },
+            pairing: PairingActions(
+                pair: { model.pair($0) }, agree: { model.stores?.agreeToPair(introduce: $0) }, leave: { model.leavePairing() },
+                answer: { model.answer($0, $1) }, showCode: { model.showCode(introduce: $0) }, hideCode: { model.hideCode() },
+                getPro: { model.openTrial() }),
+            ssh: SshActions(
+                add: { model.addOverSsh($0) }, answer: { model.answerSsh($0) }, stop: { model.stopAdding() }))
     }
 }
 

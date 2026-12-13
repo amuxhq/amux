@@ -12,7 +12,7 @@ use ui_view::{
     AskCard, Feed, FilePage, FoldState, FormValue, Overview, QuestionResponse, Row, SettingChange,
     SettingsView,
 };
-use wire::{BlobRef, GetChangesResponse, send_input_response};
+use wire::{BlobRef, send_input_response};
 
 use crate::coalesce::{Coalescer, WakeFn};
 use crate::delta::Sent;
@@ -35,9 +35,6 @@ struct OpenTerminal {
     /// The view's size and appearance, whatever is open.
     size: wire::experimental::TerminalSize,
     dark: bool,
-    /// The terminal last left without closing it, which closing its tab
-    /// still ends.
-    left: Option<String>,
     /// The last thing asked was to close, on purpose.
     closed: bool,
 }
@@ -57,8 +54,6 @@ pub struct Chat {
     fleet: Weak<Fleet>,
     changes: Arc<Coalescer<Key>>,
     watcher: JoinHandle<()>,
-    /// The changed files the overview last fetched.
-    changed_files: Mutex<Option<GetChangesResponse>>,
     /// The reader's fold: the turns, runs and groups opened.
     fold: Mutex<FoldState>,
     /// The folded turns' rows the last feed built, which the next reuses:
@@ -152,7 +147,6 @@ impl Chat {
             fleet,
             changes,
             watcher,
-            changed_files: Mutex::new(None),
             fold: Mutex::new(FoldState::default()),
             feed_cache: Mutex::new(ui_view::FeedCache::default()),
             kept: Arc::new(Mutex::new(Kept::Reading)),
@@ -347,24 +341,8 @@ impl Chat {
         ui_view::ask_card(&self.session.state())
     }
 
-    /// The overview, with the changed files [`Chat::open_overview`] last
-    /// fetched.
     pub fn overview(&self) -> Overview {
-        let files = self.changed_files.lock().unwrap().clone();
-        ui_view::overview(&self.session.state(), files.as_ref())
-    }
-
-    /// Asks the agent's host which files it has changed, and answers the
-    /// overview with them. A provider subagent, which has no folder of its
-    /// own, lists none.
-    pub async fn open_overview(&self) -> Result<Overview, client::RpcError> {
-        let files = if ui_view::lists_changes(&self.session.state()) {
-            Some(self.session.changes().await?)
-        } else {
-            None
-        };
-        *self.changed_files.lock().unwrap() = files;
-        Ok(self.overview())
+        ui_view::overview(&self.session.state())
     }
 
     /// The file `link` names in this chat, read off the agent's host now.
@@ -458,7 +436,6 @@ impl Chat {
     /// `touched` are the items the session says changed since.
     fn moved(&self, sent: &mut Sent, reloaded: bool, touched: &[Key]) -> ChatDelta {
         let ended = self.session.ended().map(|error| error.to_string());
-        let files = self.changed_files.lock().unwrap().clone();
         let state = self.session.state();
         let mut fold = self.fold.lock().unwrap();
         // Every opened turn whose work the window lacks is read; a read
@@ -486,7 +463,6 @@ impl Chat {
         );
         let (keys, rows) = sent.feed_moved(feed, reloaded, touched);
         let views = Views {
-            files,
             ended,
             card,
             agents,
@@ -513,7 +489,7 @@ impl Chat {
             frame: sent.frame(frame),
             ask: sent.ask(views.card).map(|card| AskMoved { card }),
             live: sent.live(views.live).map(|row| LiveMoved { row }),
-            overview: sent.overview(ui_view::overview(state, views.files.as_ref())),
+            overview: sent.overview(ui_view::overview(state)),
             settings: sent.settings(ui_view::settings(state)),
             agents: sent.agents(views.agents),
             review: None,
@@ -597,6 +573,9 @@ impl Chat {
             })
             .clone()
         };
+        // What the process last loaded of the review shows while the host
+        // answers.
+        self.changes.push(Vec::new(), false, true);
         page.open(base_branch, refresh).await
     }
 
@@ -711,7 +690,6 @@ impl Chat {
             open.size = size;
             open.dark = dark;
             open.early = Some(Vec::new());
-            open.left = None;
             open.closed = false;
             let before = open.session.take();
             (open.asked, before.map(|session| session.id().to_owned()))
@@ -719,14 +697,17 @@ impl Chat {
         let opened = self.find_terminal(&terminals, id, new, size).await;
         let mut open = self.terminal.lock().unwrap();
         if open.asked != asked {
-            if let (Ok(id), true) = (opened, open.closed) {
-                self.close_left(&open, id);
+            let Ok(id) = opened else {
+                return TerminalOutcome::Done;
+            };
+            if open.closed {
+                self.close_left(&open, id.clone());
             }
-            return TerminalOutcome::Done;
+            return TerminalOutcome::Opened { id };
         }
         let early = open.early.take().unwrap_or_default();
         let (id, early, outcome) = match (opened, before) {
-            (Ok(id), _) => (id, early, TerminalOutcome::Done),
+            (Ok(id), _) => (id.clone(), early, TerminalOutcome::Opened { id }),
             // Back to the one open before; what was typed was not for it.
             (Err(error), Some(before)) => (before, Vec::new(), crate::terminal::failure(&error)),
             (Err(error), None) => return crate::terminal::failure(&error),
@@ -792,27 +773,24 @@ impl Chat {
 
     /// Leaves the terminal open on the chat, or on its way. `on_purpose`
     /// (its tab closed, not the app backgrounded) ends it too when it waits
-    /// at its prompt and no other device views it; so does closing the tab
-    /// of one left earlier, as another tab was chosen.
+    /// at its prompt and no other device views it.
     pub fn close_terminal(&self, on_purpose: bool) {
         let mut open = self.terminal.lock().unwrap();
         open.asked += 1;
         open.early = None;
         open.closed = on_purpose;
-        match (open.session.take(), on_purpose) {
-            (Some(terminal), true) => {
-                if !terminal.close() {
-                    self.close_left(&open, terminal.id().to_owned());
-                }
-            }
-            (Some(terminal), false) => open.left = Some(terminal.id().to_owned()),
-            (None, true) => {
-                if let Some(left) = open.left.take() {
-                    self.close_left(&open, left);
-                }
-            }
-            (None, false) => {}
+        if let Some(terminal) = open.session.take()
+            && on_purpose
+            && !terminal.close()
+        {
+            self.close_left(&open, terminal.id().to_owned());
         }
+    }
+
+    /// The person closed the tab of terminal `id`, left earlier as another
+    /// tab was chosen: it ends as closing the one on screen would end it.
+    pub fn close_left_terminal(&self, id: String) {
+        self.close_left(&self.terminal.lock().unwrap(), id);
     }
 
     /// Ends a terminal, killing what runs in it.
@@ -1139,7 +1117,6 @@ fn opens_agents(session: &Session) -> bool {
 /// The views around the rows that one read of the session also reads the
 /// feed for.
 struct Views {
-    files: Option<GetChangesResponse>,
     ended: Option<String>,
     card: Option<ui_view::AskCard>,
     agents: ui_view::ChatAgents,

@@ -22,6 +22,7 @@ base64 = { workspace = true }
 client = { workspace = true }
 clap = { workspace = true }
 futures-util = { workspace = true }
+installer = { workspace = true }
 node = { workspace = true }
 os = { workspace = true }
 qrcode = { workspace = true }
@@ -37,6 +38,7 @@ tokio-util = { workspace = true }
 tonic = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter"] }
+jiff = { workspace = true }
 ui-state = { workspace = true }
 ui-view = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }

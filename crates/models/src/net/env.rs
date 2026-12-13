@@ -42,9 +42,10 @@ use std::sync::Arc;
 use agent_core::{Agent, AgentValue, ConnId, Resumed};
 use daemon_core::payload::{
     Answer, CallError, CarrierKind, ClientRequest, JobResult, MessageRefusal, PeerFailure,
-    PeerReply, PeerRequest, Response, Status, report_envelope,
+    PeerReply, PeerRequest, PeerWrite, Response, Status, report_envelope,
 };
 use daemon_core::reach::{AttemptOutcome, Dialling};
+use daemon_core::trust::TrustChange;
 use daemon_core::{
     AgentId, AttemptId, CallId, Daemon, Ended, Fingerprint, HostId, Input, Job, JobId, LinkId,
     Output, Presence, Settings, StartOptions, StepBudget, TimerId,
@@ -1911,9 +1912,20 @@ impl Transition<'_> {
                 call,
                 request,
             },
-            Err(report) => Input::ClientCall {
+            Err(PeerWrite::Report(report)) => Input::ClientCall {
                 call,
                 request: peer_message(report_envelope(&from.0, &self.plan.hosts[h].id.0, *report)),
+            },
+            Err(PeerWrite::Unpair {
+                host,
+                unpaired_at_ms,
+            }) => Input::ClientCall {
+                call,
+                request: ClientRequest::ChangeTrust(TrustChange::Forget {
+                    host: uuid::Uuid::from_bytes(host.0),
+                    by: from,
+                    unpaired_at_ms,
+                }),
             },
         }
     }
@@ -2101,7 +2113,6 @@ impl Transition<'_> {
                 | Output::Retained(_)
                 | Output::Shell(_)
                 | Output::Pair { .. }
-                | Output::PairPending { .. }
                 | Output::PairEnded { .. }
                 | Output::RefuseResumed { .. }
                 | Output::PeerAddresses { .. }
@@ -2729,6 +2740,8 @@ fn peer_request(request: &PeerRequest) -> &'static str {
         PeerRequest::DeliverReport(_) => "DeliverReport",
         PeerRequest::ListItems(_) => "ListItems",
         PeerRequest::ListEntries(_) => "ListEntries",
+        PeerRequest::Introduce(_) => "Introduce",
+        PeerRequest::UnpairPeer { .. } => "UnpairPeer",
     }
 }
 
@@ -2758,7 +2771,6 @@ fn timer_kind(id: &TimerId) -> &'static str {
         TimerId::Start(_) => "Start",
         TimerId::Exit(_) => "Exit",
         TimerId::Grace(_) => "Grace",
-        TimerId::PairWindow => "PairWindow",
         TimerId::Pairing(_) => "Pairing",
         TimerId::Attempt(_) => "Attempt",
         TimerId::Retry(_) => "Retry",

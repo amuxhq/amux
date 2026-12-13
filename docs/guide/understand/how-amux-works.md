@@ -112,9 +112,9 @@ other way round too.
 Pairing is how one device comes to trust another. Until two devices are paired,
 neither can see or touch the other's agents, whatever account they share.
 
-You pair once, in person: one device shows a six-digit PIN or a QR code, and
-you enter or scan it on the other. Over SSH, your SSH login is the proof and
-there's no PIN. From then on the two recognise each other by the
+You pair once: press **Pair** on one device, and both show the same six-digit
+number, which you confirm on each. A phone can scan a QR code instead. Over
+SSH, your SSH login is the proof and there's no number. From then on the two recognise each other by the
 keys they exchanged, on any network.
 
 - To pair your phone, see [Connect your phone](../get-started/connect-your-phone.md).
@@ -138,8 +138,7 @@ Paired devices connect whichever way works, preferring the most direct:
 | **Relayed** | They're apart, and both are signed in to the same account with Pro. The connection goes through amux's relay. |
 
 The fleet shows each device's route beside it, or **offline** when nothing
-reaches it. A device found on your network that you haven't paired yet reads
-**Local** too. An agent on a device you can't reach stays in your fleet as it last
+reaches it. An agent on a device you can't reach stays in your fleet as it last
 was. Its chat shows what you last saw, and fills in again when the device comes
 back.
 

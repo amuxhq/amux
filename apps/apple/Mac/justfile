@@ -45,6 +45,13 @@ unit *ARGS:
 test *ARGS:
     if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 3600 {{buck2}} test //apps/apple/Packages/AmuxCore:AmuxTerminalTests //apps/apple/Packages/AmuxMacScreens:AmuxMacScreensTests //apps/apple:AmuxMacTests "$@"
 
+# Opens the built app hidden, against scratch daemons, as the daemon opens the
+# installed one when a device asks this Mac to pair (docs/MAC.md). No test runs
+# it, since the app's icon shows in the Dock meanwhile.
+# Check the app opened for a device asking to pair shows no window.
+ask-launch: build
+    {{bounded}} 300 {{python}} -B apps/apple/Tools/mac-ask-launch.py
+
 # Runs the built app in the foreground against this checkout's installation
 # (AMUX_CONFIG, as wt sets it), starting the checkout's daemon first so the
 # app attaches rather than installs.

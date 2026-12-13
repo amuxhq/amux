@@ -5,6 +5,7 @@ import kotlin.concurrent.withLock
 import kotlinx.coroutines.CancellationException
 import sh.amux.bridge.AmuxRuntime
 import sh.amux.appvalues.ActResult
+import sh.amux.appvalues.AskAnswer
 import sh.amux.appvalues.Bearer
 import sh.amux.wire.ByteKey
 import sh.amux.appvalues.Found
@@ -13,6 +14,7 @@ import sh.amux.appvalues.ProfileView
 import sh.amux.appvalues.SettingsChange
 import sh.amux.appvalues.StartConfig
 import sh.amux.appvalues.UsageEvent
+import sh.amux.uiview.PairEnd
 
 /**
  * The shared embedded Rust runtime hosted in this app's process: one
@@ -127,8 +129,16 @@ class Runtime private constructor(
     suspend fun trustingProfiles(hostId: ByteKey): Result<List<String>> =
         Bridge.expectStrings(awaitAct { it.trustingProfiles(hostId = hostId) })
 
-    suspend fun offerPairing(profile: String): Result<String> =
-        Bridge.expectText(awaitAct { it.offerPairing(profile = profile) })
+    /**
+     * Answers the pairing [token] names. A yes returns once the two are
+     * paired, with null, or with why they are not going to be.
+     */
+    suspend fun answerAsk(profile: String, token: ByteKey, answer: AskAnswer): PairEnd? =
+        when (val result = awaitAct { it.answerAsk(profile = profile, token = token, answer = answer) }) {
+            is ActResult.PairEnded -> result.v1
+            is ActResult.Err -> PairEnd.Failed(result.v1)
+            else -> null
+        }
 
     suspend fun accessToken(profile: String): Result<Bearer> =
         Bridge.expectBearer(awaitAct { it.accessToken(profile = profile) })

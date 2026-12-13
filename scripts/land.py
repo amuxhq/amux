@@ -23,7 +23,9 @@ host is down.
 
 Either way the steps are scripts/landing.py's, and it prints `LANDED <sha>`
 at the end, or what stopped it. A merge conflict or a failing check is
-fixed on the branch, and the branch landed again. Before sending anything it
+fixed on the branch, and the branch landed again. Tests that flaked in a
+landing the queue stopped go in this machine's flake ledger (`just flakes`),
+where a repeat shows. Before sending anything it
 merges HEAD onto a freshly fetched origin/main in memory (`git merge-tree`,
 which touches no tree), so a conflict stops here in seconds rather than at
 the queue.
@@ -44,6 +46,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import flake_log  # noqa: E402
 from landing import Gate, Stopped, conflict_detail, git, land  # noqa: E402
 
 CHECKOUT = Path(__file__).resolve().parents[1]
@@ -194,6 +197,7 @@ def ahead_of(inbox: str, rid: str, env: dict[str, str]) -> int:
 
 def land_through(inbox: str, commit: str, message: str, branch: str) -> int:
     env = inbox_env()
+    sent = datetime.datetime.now(datetime.timezone.utc)
     rid = request_id(branch)
     tag = request_tag(commit, rid, message)
     step(f"sending {commit[:12]} to the landing queue at {inbox} as {rid}")
@@ -213,15 +217,26 @@ def land_through(inbox: str, commit: str, message: str, branch: str) -> int:
     if rest.strip():
         print(rest.rstrip(), file=sys.stderr)
     print(f"land: the whole log: just land-log {rid}", file=sys.stderr)
+    events = flake_log.record_landing(fetch_log(inbox, rid) or "", at=sent, branch=branch, sha=commit[:9])
+    for event in events:
+        if event["kind"] == "flaky":
+            print(f"land: flaky, now in `just flakes`: {event['test']}", file=sys.stderr)
     return 1
 
 
-def show_log(inbox: str, rid: str) -> int:
+def fetch_log(inbox: str, rid: str) -> str | None:
     fetched = subprocess.run(["git", "fetch", "--quiet", inbox, f"refs/logs/{rid}"], cwd=CHECKOUT, env=inbox_env())
     if fetched.returncode != 0:
+        return None
+    return git("cat-file", "blob", "FETCH_HEAD", cwd=CHECKOUT, capture=True)
+
+
+def show_log(inbox: str, rid: str) -> int:
+    log = fetch_log(inbox, rid)
+    if log is None:
         print(f"land: the queue has no log {rid}", file=sys.stderr)
         return 1
-    print(git("cat-file", "blob", "FETCH_HEAD", cwd=CHECKOUT, capture=True))
+    print(log)
     return 0
 
 

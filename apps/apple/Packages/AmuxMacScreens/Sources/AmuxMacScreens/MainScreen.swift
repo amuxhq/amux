@@ -6,6 +6,8 @@ import SwiftUI
 public struct FleetContent: Sendable {
     /// The runtime's sections, in its order, settled agents among them.
     public var sections: [FleetSection]
+    /// How many agents need the person, whatever the search leaves listed.
+    public var needYou: Int
     /// Whether the runtime has said what it lists: until then an empty list
     /// is not yet read.
     public var loaded: Bool
@@ -13,9 +15,10 @@ public struct FleetContent: Sendable {
     public var now: Date
 
     public init(
-        sections: [FleetSection] = [], loaded: Bool = true, now: Date = Date()
+        sections: [FleetSection] = [], needYou: Int = 0, loaded: Bool = true, now: Date = Date()
     ) {
         self.sections = sections
+        self.needYou = needYou
         self.loaded = loaded
         self.now = now
     }
@@ -38,6 +41,20 @@ public struct MainContent {
     public var hosts: [HostView]
     /// This Mac, as the profile knows it.
     public var thisMac: HostView?
+    /// The devices running amux that nobody paired, and the ones put out of
+    /// sight.
+    public var ready: [HostView]
+    public var ignored: [HostView]
+    /// One of the devices is new, and nobody has looked.
+    public var newDevices: Bool
+    /// The devices asking this Mac to pair, whichever profile they asked.
+    public var asks: [WaitingAsk]
+    /// The pairing this Mac started.
+    public var started: StartedPairing?
+    /// The pairing code on show beside "Add a device".
+    public var code: ShownCode?
+    /// The machines SSH reaches, and the one being added.
+    public var ssh: SshContent
     /// How many setting-up steps the window offers to finish.
     public var toFinish: UInt32
     /// What home offers next, at the foot of the agent list.
@@ -64,7 +81,9 @@ public struct MainContent {
 
     public init(
         profiles: [ProfileView], profile: String? = nil, fleet: FleetContent = FleetContent(),
-        hosts: [HostView] = [], thisMac: HostView? = nil, toFinish: UInt32 = 0, offer: HomeCard? = nil,
+        hosts: [HostView] = [], thisMac: HostView? = nil, ready: [HostView] = [], ignored: [HostView] = [],
+        newDevices: Bool = false, asks: [WaitingAsk] = [], started: StartedPairing? = nil,
+        code: ShownCode? = nil, ssh: SshContent = SshContent(), toFinish: UInt32 = 0, offer: HomeCard? = nil,
         usage: UsagePage = UsagePage(), problem: String? = nil,
         note: String? = nil, signingIn: Bool = false, signInCode: String? = nil,
         updateReady: Bool = false,
@@ -77,6 +96,13 @@ public struct MainContent {
         self.fleet = fleet
         self.hosts = hosts
         self.thisMac = thisMac
+        self.ready = ready
+        self.ignored = ignored
+        self.newDevices = newDevices
+        self.asks = asks
+        self.started = started
+        self.code = code
+        self.ssh = ssh
         self.toFinish = toFinish
         self.offer = offer
         self.usage = usage
@@ -93,10 +119,18 @@ public struct MainContent {
 
     var current: ProfileView? { profiles.first { $0.id == profile } }
 
+    /// What a profile other than the one on screen is called.
+    func profileName(_ id: String) -> String? { profiles.first { $0.id == id }.map(Words.profileName) }
+
     /// An agent's row, whether the sidebar lists it or a family's head
     /// stands for it there.
     @MainActor public func row(_ agent: AgentKey) -> FleetRow? {
         fleet.row(agent) ?? member(agent)
+    }
+
+    /// A device on the list, this Mac among them, by its id's bytes.
+    public func device(_ id: [UInt8]) -> HostView? {
+        ([thisMac].compactMap { $0 } + hosts + ready + ignored).first { $0.hostId == id }
     }
 
     /// The sidebar's row for an agent: its own, else its family head's.
@@ -118,6 +152,8 @@ public struct MainActions {
     public var openTrial: @MainActor () -> Void
     public var restartToUpdate: @MainActor () -> Void
     public var newAgent: @MainActor () -> Void
+    /// The same for an agent on a device, by its id's bytes.
+    public var newAgentOn: @MainActor ([UInt8]) -> Void
     /// Narrows the fleet to the rows that say these words.
     public var search: @MainActor (String) -> Void
     /// Pins, settles, renames or deletes an agent.
@@ -137,7 +173,14 @@ public struct MainActions {
     /// Opens the agent's folder in it.
     public var openFolder: @MainActor (AgentKey) -> Void
     /// Stops trusting a paired device, by its id's bytes.
-    public var unpair: @MainActor ([UInt8]) -> Void
+    public var unpair: Unpair
+    /// Keeps a device nobody paired out of what is offered, or (false)
+    /// offers it again.
+    public var ignore: @MainActor ([UInt8], Bool) -> Void
+    /// The device list came in front of somebody, or left.
+    public var lookAtDevices: @MainActor (Bool) -> Void
+    public var pairing: PairingActions
+    public var ssh: SshActions
 
     public init(
         openProfile: @escaping @MainActor (String) -> Void = { _ in },
@@ -150,6 +193,7 @@ public struct MainActions {
         openTrial: @escaping @MainActor () -> Void = {},
         restartToUpdate: @escaping @MainActor () -> Void = {},
         newAgent: @escaping @MainActor () -> Void = {},
+        newAgentOn: @escaping @MainActor ([UInt8]) -> Void = { _ in },
         search: @escaping @MainActor (String) -> Void = { _ in },
         act: @escaping @MainActor (AgentAct, AgentKey) -> Void = { _, _ in },
         deleteWarning: @escaping DeleteWarningAsk = { _ in .failure(DeleteUnasked()) },
@@ -159,7 +203,10 @@ public struct MainActions {
         reveal: @escaping @MainActor (AgentKey) -> Void = { _ in },
         folderApp: @escaping @MainActor () -> String = { "Finder" },
         openFolder: @escaping @MainActor (AgentKey) -> Void = { _ in },
-        unpair: @escaping @MainActor ([UInt8]) -> Void = { _ in }
+        unpair: @escaping Unpair = { _, _ in nil },
+        ignore: @escaping @MainActor ([UInt8], Bool) -> Void = { _, _ in },
+        lookAtDevices: @escaping @MainActor (Bool) -> Void = { _ in },
+        pairing: PairingActions = PairingActions(), ssh: SshActions = SshActions()
     ) {
         self.openProfile = openProfile
         self.signIn = signIn
@@ -171,6 +218,7 @@ public struct MainActions {
         self.openTrial = openTrial
         self.restartToUpdate = restartToUpdate
         self.newAgent = newAgent
+        self.newAgentOn = newAgentOn
         self.search = search
         self.act = act
         self.deleteWarning = deleteWarning
@@ -181,6 +229,10 @@ public struct MainActions {
         self.folderApp = folderApp
         self.openFolder = openFolder
         self.unpair = unpair
+        self.ignore = ignore
+        self.lookAtDevices = lookAtDevices
+        self.pairing = pairing
+        self.ssh = ssh
     }
 }
 
@@ -458,26 +510,32 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     }
 
     private var toolTabs: [ToolTabItem] {
-        place.tabs.map { tab in
+        let opened = content.opened
+        // Terminals in one folder are named alike: the second is "amux 2".
+        var named: [String: Int] = [:]
+        return place.tabs.map { tab in
             switch tab {
             case .review:
-                ToolTabItem(id: tab, symbol: .review, title: "Review") { place.close(tab) }
+                return ToolTabItem(id: tab, symbol: .review, title: "Review") { opened?.actions.closeReview() }
             case .file:
-                ToolTabItem(id: tab, symbol: .fileText, title: content.opened?.file ?? "File") {
-                    content.opened?.actions.closeFile()
+                return ToolTabItem(id: tab, symbol: .fileText, title: opened?.file ?? "File") {
+                    opened?.actions.closeFile()
                 }
-            case .terminal:
-                ToolTabItem(
-                    id: tab, symbol: .terminal,
-                    title: content.opened?.terminal.map(TerminalWords.name) ?? "Terminal",
-                    standing: .init(content.opened?.terminal)
-                ) { content.opened?.actions.closeTerminal() }
+            case .terminal(let id):
+                let terminal = opened?.terminalTabs[id]
+                let name = terminal.map(TerminalWords.name) ?? "Terminal"
+                named[name, default: 0] += 1
+                let count = named[name, default: 1]
+                return ToolTabItem(
+                    id: tab, symbol: .terminal, title: count == 1 ? name : "\(name) \(count)",
+                    standing: .init(terminal)
+                ) { opened?.actions.closeTerminal(id) }
             case .browser(let id):
-                ToolTabItem(id: tab, symbol: .globe, title: content.opened?.browserTitles[id] ?? "Page") {
-                    content.opened?.actions.closeBrowser(id)
+                return ToolTabItem(id: tab, symbol: .globe, title: opened?.browserTitles[id] ?? "Page") {
+                    opened?.actions.closeBrowser(id)
                 }
             case .newTab:
-                ToolTabItem(id: tab, symbol: nil, title: "New Tab") { place.close(tab) }
+                return ToolTabItem(id: tab, symbol: nil, title: "New Tab") { place.close(tab) }
             }
         }
     }
@@ -595,9 +653,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             // Also an agent still being made, which the fleet does not
             // list yet: its chat opened as it was sent for.
             Text("New Agent").font(.ui(.row, weight: .medium))
-        } else if place.surface == .hosts, let id = place.host,
-            let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
-        {
+        } else if place.surface == .hosts, let host = place.host.flatMap(content.device) {
             Text(PlaceNames.host(host.name)).font(.ui(.row, weight: .medium))
         } else if place.surface == .usage {
             Text(content.usage.account(place.account)?.providerName ?? "Overview").font(.ui(.row, weight: .medium))
@@ -679,7 +735,9 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
         if let problem = content.problem {
             Notice(text: problem, symbol: .triangleAlert, tint: Palette.failure, dismiss: actions.dismissProblem)
         }
-        if let note = content.note {
+        // One that has unpaired this Mac since is not "Paired with studio".
+        let unpaired = place.surface == .hosts && place.host.flatMap(content.device)?.line == .unpaired
+        if let note = content.note, !unpaired {
             Notice(text: note, symbol: .circleCheck, tint: Palette.textSecondary, dismiss: actions.dismissNote)
         }
     }
@@ -735,10 +793,7 @@ public struct EmptyCentre: View {
                     .foregroundStyle(Palette.textSecondary)
                 Button("New Agent", action: newAgent)
                     .controlSize(.large)
-            case .hosts:
-                Text("Pick a device to see how it’s connected.")
-                    .foregroundStyle(Palette.textSecondary)
-            case .usage:
+            case .hosts, .usage:
                 EmptyView()
             }
         }

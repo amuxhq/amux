@@ -94,18 +94,35 @@ panel, repository tiles, rows, tabs, chips, cards).
   so no title moves under the pointer. Tabs that no longer fit narrow
   together, then scroll with the + in view. Closing the tab showing goes to
   the one after it, else the one before; closing the last shuts the window.
-- **Terminal is one tab**, whose pane's own bar switches between the
-  workspace's terminals, so four shells do not crowd out the other tools.
-  It is called what its terminal is, turns while a command runs, and says
-  the exit status of one that failed, behind another tab too. Asking for it
-  (the tools page, its tab, a terminal on the chat's card, or ⌃`) gives it
-  the keyboard; coming back to a chat left on it does not.
+- **A tab lives until it is closed**, or its agent is settled or deleted and
+  left. Going to another tab or another chat only changes what is drawn, so
+  coming back shows the tab at once as it stood. What a tab shows belongs to
+  its chat (`MacChat`), and the chat stays open for as long as it has tabs
+  (`StoreBundle.keeps`), past the six chats and the five minutes one without
+  any is kept for. The review keeps its rows laid out and scrolled, the
+  lines picked and the comment being written (`ReviewReading`); a file keeps
+  the reader's place (`FileReading`); a page keeps its web view; a terminal
+  keeps its last screen. Closing them with the pane that draws them opened
+  the review anew, and dropped a comment half written, on every switch.
+- **Each terminal has a tab**, called what its terminal is. It turns while a
+  command runs and says the exit status of one that failed, behind another
+  tab too. Terminal on the tools page, or ⌘T in one, starts a new one; its
+  card there has a row for each of the workspace's terminals no tab shows,
+  since a running command is something to go back to, not another tool. Only the
+  one on screen is connected: a view open at the device takes part in the
+  terminal's size and holds back word of a command that finished. Another
+  shows the screen it was left with until it answers, dimmed if that takes
+  more than a moment. Asking for a terminal (the tools page, its tab, the
+  chat's card, or ⌃`, which goes to the one open last) gives it the
+  keyboard; coming back to a chat left on it does not.
 - **The rail** down the frame's left edge switches between surfaces:
   Agents and Devices today, with room for more. Its buttons are 36-point
   rounded squares; the open surface's sits on the hover fill. Its foot
   holds the usage button (below), Settings and the open profile's picture, whose menu signs in or out
-  and switches profiles. A blue count on Agents says how many threads of
-  work need the person. Hiding the sidebar leaves the rail.
+  and switches profiles. A blue dot on Agents says an agent needs the
+  person, and one on Devices that a device asks to pair or is new; the
+  phones' tabs carry the same two. Agents had a count, which read as louder
+  than the dot beside it and repeated what the list says. Hiding the sidebar leaves the rail.
 - **The usage button** (⌘3) is a bar chart. Resting the pointer on it opens a
   popover with every account and window, and a click opens Usage. A ring that
   emptied as the account nearest its limit ran out was tried and dropped, as
@@ -145,8 +162,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   centre, a pinned agent, one with a member waiting on the person, and
   anything a search finds stay in the list.
   The settled agents sit behind one row anchored at the foot, which swaps
-  the sidebar to them as a denser list of one-line rows, its bar leading
-  back, as Escape does while the list has the keys (and only then, so an
+  the sidebar to them as a denser list of one-line rows. The same row then
+  leads back ("‹ Agents"), so one spot goes there and back; Escape does too
+  while the list has the keys (and only then, so an
   ask or a comment keeps its Escape). Search narrows the list through the
   runtime's filter: Return opens the first agent found, the down arrow
   goes on into the list, and Escape clears the search and leaves it. The
@@ -156,16 +174,39 @@ panel, repository tiles, rows, tabs, chips, cards).
   anywhere, the sidebar shown or not. New Agent is the first of them, and a
   place Back and Forward go through as they do chats.
 - **The devices sidebar** lists this Mac, then the machines the profile
-  trusts in the runtime's order (nearest route first, then away, then
-  offline, by name within each), each as a card with its kind's tile, its name and how this Mac
-  reaches it. Picking one opens its page in the centre: one line of its
-  reach, platform and amux version, which providers are signed in, its
+  trusts, then the ones **Ready to pair**, all in the runtime's order
+  ([CLIENT.md](CLIENT.md)), each as a card with its kind's tile, its name and
+  how this Mac reaches it or where it was found. Ignored machines fold into
+  one row at the foot, "Ignored 2", which opens to list each with Restore. A
+  machine nobody has looked at yet carries a dot, and so does the rail's
+  devices button until the list is opened in an active window; the rows keep
+  theirs until the list is left, so a person sees which ones the dot was for.
+  Picking one opens its page in the centre: one line of its
+  reach, platform and amux version, which providers are signed in, when it
+  was paired and last seen, its
   addresses (labelled, each copied from a button on hover), what being away
   or offline means for its agents, why the last try to reach it failed when
-  one did, and the threads of work on it, each opening its chat. A paired
-  machine's page ends with Unpair <name>…, which unpairs it after a
-  confirmation; a card's right-click menu copies its address and unpairs
-  it too.
+  one did. A coding tool it is not signed in to comes with the command that
+  does it there, to copy, and a machine with neither Claude nor Codex says
+  where to get them. A paired
+  machine's page ends with New Agent on <name> and Unpair <name>…, and a card's right-click menu
+  offers it too. Its sheet says what unpairing does, that the machine can no
+  longer reach this Mac, offers to have the person's other devices forget it
+  too, and stays up with the reason when it fails. A machine
+  that already unpaired this Mac has nothing left to lose and is removed
+  without asking. A device asking this Mac to pair stands at the top of the
+  list as a card with the number and its answers, whichever profile it asks.
+- **Add a device** is the centre with none picked, and behind the list's
+  **+**: the QR code for a phone, then **Add over SSH** with the machines the
+  daemon lists from the SSH config and Tailscale and a field for another
+  ([PROTOCOL.md](PROTOCOL.md#over-ssh)). Add… opens a sheet with who it
+  connects as, its name and what it is given; nothing is contacted before
+  Add. The steps then take the page, worded once for every client
+  (`ui_view::Adding`), with what `ssh` asks answered in a field beneath them,
+  and Stop. A step that failed says why beside Try Again. Once added, the
+  machine's own page opens, with the one command to run there when amux
+  cannot start by itself after a restart. A device asked to pair with nobody
+  at it offers Add over SSH too, when it is one of the machines listed.
 - **New Agent** is one page per profile, always there, drawn as the chat it
   is about to be: the composer stands where every chat has it, in the same
   column and with the same controls, and the empty space above asks "What
@@ -417,7 +458,7 @@ checkbox that is on) is drawn in the text's ink with the panel's ground on
 it, as the tools beside this app draw theirs, so a button never borrows a
 state's colour. One hue carries attention: blue is the person's turn — an
 agent that needs them (a question and a permission told apart by their
-glyphs), the rail's count, focus, links, the update. An agent at work is
+glyphs), the rail's dots, focus, links, the update. An agent at work is
 neutral, since work going on is not news; selection is neutral. Red is
 failure only, orange a permission that never asks, and green and red
 otherwise only in diffs. The tones are softened from full saturation so
@@ -526,8 +567,8 @@ home's business, not a step.
 | Screen | What it does |
 | --- | --- |
 | Welcome to amux | The Mac's name, with Rename… to change it in place; Claude Code and Codex, each signed in, not signed in, or not installed with Install… opening where to get it; and "Send a report automatically when something goes wrong", unticked, with one line on usage counts under it. Get Started applies the choice. |
-| Connect your phone | A QR code the app draws for the window's link, which carries the Mac's name, beside "Scan with your phone’s camera." and "Or open amux on your phone and enter" with the PIN (large, monospaced and selectable); then "Waiting for your phone…", "Your phone is pairing…" as a phone joins, and a lockout with New Code after wrong PINs. After half a minute with no phone, "Phone can’t find this Mac?" opens help: the same Wi-Fi, guest and office networks, a VPN, and Pair Through My Account, which it says needs Pro. The window is renewed before it ends unless a phone is joining, and closed when the screen leaves or the app quits. |
-| Pair through your account | Signing in first, when needed, then the PIN the phone enters once it is signed in to the same account and finds the Mac under Devices; when the Mac shares a Tailscale network with the phone, a QR code that dials it directly beside the PIN. Signing in first makes this the order: Welcome, sign in, then the phone. |
+| Connect your phone | A QR code the app draws for an invitation's link, which carries the Mac's name, beside "Scan with your phone’s camera." and, for a phone that has amux already, to tap Pair on it there. A phone that asks instead takes the code's place with its number, They Match and Not Now; one that scanned is named while its person confirms. "Phone can’t find this Mac?" opens help: the same Wi-Fi, guest and office networks, a VPN, and Pair Through My Account, which it says needs Pro. The code lasts as long as the screen holds its call, so leaving the screen or quitting ends it. Once paired, "Paired with <phone>" and Continue. |
+| Pair through your account | Signing in first, when needed, then what the phone does: sign in to the same account and tap Pair on the Mac under Devices, which shows its number here. When the Mac shares a Tailscale network with the phone, a QR code that dials it directly too. Signing in first makes this the order: Welcome, sign in, then the phone. |
 | Keep <Mac> ready | "Paired with <phone>" once a phone paired, then start at login and keep awake, both ticked, applied on Continue. |
 | Reach it from anywhere | Says the step is optional, that a phone on this network connects without an account, and that anywhere else goes through the relay, with Pro. Sign In… runs `WebSignIn`; the browser's approval page only confirms the sign-in. "Sign in <phone> too" is ticked when the phone just paired is signed out, and after the sign-in the Mac offers it the account. When a paired machine offers its account instead, the screen shows that account, with Continue to use it and Use Another Account for the browser sign-in. On a Mac already signed in, the step shows only after pairing a phone that is signed out, as "Sign in <phone> too". |
 | Where should agents work? | The repositories Claude Code and Codex ran in lately, each with a checkbox, and a drop zone for folders, with Choose… for the open panel. Under them, when chats started outside amux were found, "Bring in 7 recent chats", ticked: those from the last two weeks in the repositories ticked, the ten newest at most, counted again as repositories are ticked and unticked. They come in as stopped agents, each continuing a copy when written to. |
@@ -573,7 +614,7 @@ generated values (`AmuxValues`), which build for macOS as well as iOS:
   `start_at_login` setting, which the person chooses.
 - `Runtime.attach(_:profilesMoved:)` answers the same `Runtime` the phone's
   `Runtime.start` does, over the daemon's sockets. Calls only an installation
-  hosted in the app can answer (offering pairing from this device, its roster,
+  hosted in the app can answer (its roster,
   a bearer) answer that they are the phone's.
 - Signing in is the daemon's: the runtime's `signIn` act runs
   `InstallationService.SignIn`, and the app opens the approval page it names
@@ -584,7 +625,7 @@ generated values (`AmuxValues`), which build for macOS as well as iOS:
 - The bridge's `checkForUpdate` request looks for a newer version of the app itself
   ([Updates](#updates)).
 - The setting-up calls: the installation's settings, a
-  profile's steps and their answers, a pairing window and its status, and a
+  profile's steps and their answers, the asks waiting and the code it shows, and a
   web sign-in link ([`docs/EMBEDDED.md`](EMBEDDED.md)). An attached runtime names
   itself `mac` to the daemon, which counts the app opening and each step as
   the Mac's.
@@ -652,6 +693,37 @@ it installed, attached and listed under the `sh.amux.desktop` subsystem:
 ```sh
 log show --predicate 'subsystem == "sh.amux.desktop"' --last 5m
 ```
+
+## A device asking while nobody looks
+
+The daemon does the pairing, with the app open or not, and the app is where a
+person sees the question. With no window of the app's in front, it posts a
+notification when a device asks any of this Mac's profiles: "laptop wants to
+pair. Check that laptop shows 482 913.", naming the profile when it is not the
+one on screen. There is no button to pair, because the number has to be
+checked; clicking opens the question, in the profile asked, or the device's
+page once the ask is over. It goes when the ask ends or somebody says yes
+anywhere. macOS asks whether amux may notify right after the first phone pairs.
+
+With the app quit, the daemon has macOS open it
+(`crates/amux/src/mac_app.rs`), in the background and with
+`AMUX_OPENED_FOR_ASK` set. The app then shows no window, posts the
+notification, and quits when nobody is waiting any more, unless the person
+opened it meanwhile. Four things about that opening:
+
+- The scene's launch behaviour is what keeps the window away, and it cannot
+  stop macOS putting back the window of an app that last ended without
+  quitting, so it is opened fresh (`open -F`).
+- After such a launch macOS's own reopening, a click in the Dock, makes no
+  window, so the app makes it.
+- An app already running is not opened again: that would bring back a window
+  the person closed. It hears of the ask over its own stream.
+- Only the installed `~/.amux/bin/amux` running the default installation opens
+  the app, as the app opens that installation. Nothing else is ever opened,
+  another maker's client included.
+
+`just mac ask-launch` checks the opening on the real app against two daemons of
+its own. It opens the app hidden, so only a Dock icon comes and goes.
 
 ## Storybook
 
@@ -777,6 +849,5 @@ publishes the disk image as `Amux.dmg` beside the manifest, so
 
 ## Not yet
 
-- Pairing another phone or host after setting up, and a host's fingerprint
-  on its page.
+- A host's fingerprint on its page.
 - The app's copy in the string catalogue.

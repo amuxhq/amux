@@ -32,8 +32,6 @@ import sh.amux.uiview.CallPhase
 import sh.amux.uiview.CardState
 import sh.amux.wire.ChangeTotals
 import sh.amux.uiview.Changeability
-import sh.amux.uiview.ChangedFile
-import sh.amux.uiview.Changes
 import sh.amux.uiview.ChatAgents
 import sh.amux.appvalues.ChatDelta
 import sh.amux.appvalues.ChatFrame
@@ -56,8 +54,6 @@ import sh.amux.words.text
 import sh.amux.words.words
 import sh.amux.uistate.ExitCause
 import sh.amux.uiview.FieldProblem
-import sh.amux.uiview.FileStatus
-import sh.amux.uiview.Folder
 import sh.amux.uiview.FileLink
 import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormField
@@ -70,7 +66,6 @@ import sh.amux.uistate.JobStop
 import sh.amux.appvalues.KeysMoved
 import sh.amux.wire.Kind
 import sh.amux.uiview.Lands
-import sh.amux.uiview.ModelChoice
 import sh.amux.uiview.OpenedAgent
 import sh.amux.uiview.Overview
 import sh.amux.appvalues.PageOutcome
@@ -83,7 +78,6 @@ import sh.amux.uiview.RefusedPrompt
 import sh.amux.uiview.Row
 import sh.amux.uiview.RowKind
 import sh.amux.uiview.Run
-import sh.amux.uiview.RunCounts
 import sh.amux.uiview.Markdown
 import sh.amux.uiview.ProsePart
 import sh.amux.uiview.Segment
@@ -168,10 +162,6 @@ class ChatModelTest {
         var facts: Overview? = null
         var offered: SettingsView? = null
         val changed = mutableListOf<SettingChange>()
-        var listings = 0
-        var files: Changes? = null
-        var overviewGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
-        var overviewFailure: RuntimeFailure? = null
         val draftEvents = mutableListOf<String>()
         var cap = Int.MAX_VALUE
         val follows = mutableListOf<Boolean>()
@@ -439,15 +429,6 @@ class ChatModelTest {
 
         override suspend fun readFile(link: FileLink): Result<FilePage> =
             Result.failure(RuntimeFailure("no files"))
-
-        override suspend fun openOverview(): Result<Overview> {
-            listings += 1
-            overviewGate?.await()
-            overviewFailure?.let { return Result.failure(it) }
-            val updated = (facts ?: Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, limitReached = null)).copy(changes = files)
-            facts = updated
-            return Result.success(updated)
-        }
 
         override fun attachmentRefusal(name: String, mime: String, size: Long): String? = refusals[name]
 
@@ -1263,7 +1244,7 @@ class ChatModelTest {
     }
 
     @Test
-    fun blobCacheAttachmentPreviewOverviewAndLoadingHintWork() = runTest {
+    fun blobCacheAndAttachmentPreviewWork() = runTest {
         val tempDir = Files.createTempDirectory("amux-chat-attachments").toFile()
         try {
             val shot = BlobRef(hash = ByteKey.of(5, 6), name = "../shots/screen.png", mime = "image/png", size = 4uL)
@@ -1280,10 +1261,6 @@ class ChatModelTest {
                 attention = false,
             )
             val source = FakeChat(listOf(imageRow), chatFrame().copy(changes = ChangeTotals(files = 1u, added = 2u, removed = 0u)))
-            source.files = Changes(
-                totals = ChangeTotals(1u, 2u, 0u),
-                folders = listOf(Folder("", listOf(ChangedFile(path = "README.md", name = "README.md", added = 2u, removed = 0u, status = FileStatus.MODIFIED, binary = false, language = "")))),
-            )
             val model = ChatModel(
                 source = source,
                 scope = this,
@@ -1309,22 +1286,13 @@ class ChatModelTest {
             assertNotNull(opened)
             assertEquals("screen.png", opened!!.name)
             assertEquals("png!", opened.readText())
+
+            // One named in words gets its type's ending, which picks its viewer.
+            model.openAttachment(shot.copy(name = "The new page"))
+            runCurrent()
+            assertEquals("The new page.png", model.snapshot.openedAttachment!!.name)
             model.apply(ChatDelta(chat = 0uL, rows = listOf(imageRow)))
             assertEquals(beforeAttRev + 1, cell.attachmentRevision)
-
-            // The overview's changed files are fetched when it shows, and again when their totals move.
-            assertEquals(0, source.listings)
-            model.showOverview(true)
-            model.listingJob?.join()
-            assertEquals(1, source.listings)
-            assertEquals(source.files, model.currentOverview?.changes)
-
-            val moved = source.current.copy(changes = ChangeTotals(files = 2u, added = 9u, removed = 1u))
-            model.apply(ChatDelta(chat = 0uL, rows = emptyList(), frame = moved))
-            model.listingJob?.join()
-            assertEquals(2, source.listings)
-            model.apply(ChatDelta(chat = 0uL, rows = emptyList(), frame = moved))
-            assertEquals(2, source.listings)
         } finally {
             tempDir.deleteRecursively()
         }
@@ -1487,43 +1455,6 @@ class ChatModelTest {
         model.reopen(draftOf("put back"))
         assertEquals("put back\ntyped since", model.draft)
     }
-
-    @Test
-    fun overviewListingCancelsPriorJobAndRetriesAfterFailure() =
-        runTest(StandardTestDispatcher()) {
-            val source = FakeChat(emptyList(), chatFrame().copy(changes = ChangeTotals(files = 1u, added = 2u, removed = 0u)))
-            source.files = Changes(
-                totals = ChangeTotals(1u, 2u, 0u),
-                folders = listOf(Folder("", listOf(ChangedFile(path = "a.kt", name = "a.kt", added = 2u, removed = 0u, status = FileStatus.MODIFIED, binary = false, language = "")))),
-            )
-            source.overviewGate = CompletableDeferred()
-            val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
-
-            model.showOverview(true)
-            val firstJob = model.listingJob
-            assertNotNull(firstJob)
-            assertTrue(model.snapshot.overviewChangesLoading)
-
-            // Totals moving while a listing is on its way start it over.
-            val moved = source.current.copy(changes = ChangeTotals(files = 2u, added = 9u, removed = 1u))
-            model.apply(ChatDelta(chat = 0uL, rows = emptyList(), frame = moved))
-            assertTrue(firstJob!!.isCancelled)
-            assertTrue(model.snapshot.overviewChangesLoading)
-
-            source.overviewFailure = RuntimeFailure("host away")
-            source.overviewGate!!.complete(Unit)
-            runCurrent()
-            assertFalse(model.snapshot.overviewChangesLoading)
-            assertEquals("host away", model.snapshot.overviewChangesError)
-
-            source.overviewFailure = null
-            source.overviewGate = null
-            model.retryChangedFiles()
-            runCurrent()
-            assertFalse(model.snapshot.overviewChangesLoading)
-            assertNull(model.snapshot.overviewChangesError)
-            assertEquals(source.files, model.currentOverview?.changes)
-        }
 
     @Test
     fun blobCacheEvictsLeastRecentlyUsedWithinByteBudget() {

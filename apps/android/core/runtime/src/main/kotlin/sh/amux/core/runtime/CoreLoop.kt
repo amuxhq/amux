@@ -10,6 +10,10 @@ import java.util.logging.Level
 import java.util.logging.Logger
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.channels.SendChannel
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import sh.amux.bridge.AmuxRuntime
 import sh.amux.bridge.runtimeStart as uniffiRuntimeStart
@@ -17,11 +21,12 @@ import sh.amux.appvalues.ActResult
 import sh.amux.appvalues.ChatDelta
 import sh.amux.appvalues.FleetDelta
 import sh.amux.appvalues.OnboardingState
-import sh.amux.appvalues.PairingStatusView
+import sh.amux.appvalues.PairProgress
 import sh.amux.appvalues.ProfileView
 import sh.amux.appvalues.SignInOfferView
 import sh.amux.appvalues.StartConfig
 import sh.amux.appvalues.Stepped
+import sh.amux.uiview.PairEnd
 
 /** What moved in an open profile during a runtime step. */
 sealed interface FleetEvent {
@@ -29,7 +34,6 @@ sealed interface FleetEvent {
     data class Chat(val delta: ChatDelta) : FleetEvent
     data class SignInOffers(val offers: List<SignInOfferView>) : FleetEvent
     data class Onboarding(val state: OnboardingState) : FleetEvent
-    data class Pairing(val status: PairingStatusView) : FleetEvent
 }
 
 /** Internal bridge seam allowing unit tests to exercise watcher failures deterministically. */
@@ -108,6 +112,7 @@ class CoreLoop internal constructor(
     private val released = AtomicBoolean(false)
     private val fleetListeners = ConcurrentHashMap<ULong, (FleetEvent) -> Unit>()
     private val waitingTickets = ConcurrentHashMap<ULong, CompletableFuture<ActResult>>()
+    private val pairings = ConcurrentHashMap<ULong, SendChannel<PairProgress>>()
 
     @Volatile
     private var runtimeHandle: Any? = null
@@ -247,6 +252,32 @@ class CoreLoop internal constructor(
             future.complete(STOPPED_RESULT)
         }
         return future
+    }
+
+    /**
+     * Starts a pairing on the core thread and hears where it stands until it
+     * is over. Leaving the flow early withdraws it through [stop].
+     */
+    fun followPairing(start: () -> ULong, stop: (ULong) -> Unit): Flow<PairProgress> = callbackFlow {
+        val ticket = try {
+            runOnCore(dispose = { begun -> if (begun != 0UL) stop(begun) }) {
+                if (runtimeHandle == null || stopping.get()) {
+                    0UL
+                } else {
+                    start().also { if (it != 0UL) pairings[it] = channel }
+                }
+            }
+        } catch (_: RuntimeFailure) {
+            0UL
+        }
+        if (ticket == 0UL) {
+            send(PairProgress.Ended(PairEnd.Failed(Bridge.STOPPED_REASON)))
+            return@callbackFlow
+        }
+        awaitClose {
+            pairings.remove(ticket)
+            stop(ticket)
+        }
     }
 
     fun watchFleet(fleetId: ULong, listener: (FleetEvent) -> Unit) {
@@ -393,7 +424,11 @@ class CoreLoop internal constructor(
                         fleetListeners[moved.fleet]?.invoke(FleetEvent.Onboarding(moved.onboarding))
                     }
                     for (moved in stepped.pairing) {
-                        fleetListeners[moved.fleet]?.invoke(FleetEvent.Pairing(moved.status))
+                        val following = pairings[moved.ticket] ?: continue
+                        following.trySend(moved.progress)
+                        if (moved.progress is PairProgress.Paired || moved.progress is PairProgress.Ended) {
+                            following.close()
+                        }
                     }
                     stepped.profiles?.let(onProfilesMoved)
                 } catch (t: Throwable) {
@@ -412,6 +447,9 @@ class CoreLoop internal constructor(
             val entry = iterator.next()
             iterator.remove()
             entry.value.complete(STOPPED_RESULT)
+        }
+        for (ticket in pairings.keys) {
+            pairings.remove(ticket)?.close()
         }
     }
 

@@ -834,7 +834,7 @@ final class ReviewFeedView: NSScrollView {
         edgeScrollTask?.cancel()
     }
 
-    func show(_ review: any ReviewPageSurface, following: FollowedFile? = nil, commentEdits: CommentEdits? = nil) {
+    func show(_ review: any ReviewPageSurface, following: FollowedFile, commentEdits: CommentEdits) {
         self.following = following
         self.commentEdits = commentEdits
         let switched = self.review !== review
@@ -1898,34 +1898,15 @@ private final class ReviewRowAccessibilityElement: NSAccessibilityElement {
 
 // MARK: - SwiftUI Representable & Hosted Row Helpers
 
-/// Imperative jump handle bridging `ReviewFileList` clicks into `ReviewFeedView`
-/// without SwiftUI `ScrollViewReader` overhead.
-@MainActor
-final class ReviewScrollController {
-    weak var view: ReviewFeedView?
-
-    func scrollToFile(key: String) {
-        view?.scrollToFile(key: key)
-    }
-}
-
-/// SwiftUI bridge hosting `ReviewFeedView` inside `ReviewPagePane`.
-struct ReviewScrollHost: NSViewRepresentable {
+/// The review's kept rows, shown in `ReviewPagePane`.
+struct ReviewRows: View {
     let review: any ReviewPageSurface
-    let following: FollowedFile
-    let controller: ReviewScrollController
-    let commentEdits: CommentEdits
 
-    func makeNSView(context: Context) -> ReviewFeedView {
-        let view = ReviewFeedView()
-        controller.view = view
-        view.show(review, following: following, commentEdits: commentEdits)
-        return view
-    }
-
-    func updateNSView(_ view: ReviewFeedView, context: Context) {
-        controller.view = view
-        view.show(review, following: following, commentEdits: commentEdits)
+    var body: some View {
+        let reading = review.reading
+        KeptView(view: reading.feed) {
+            $0.show(review, following: reading.following, commentEdits: reading.edits)
+        }
     }
 }
 

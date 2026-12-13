@@ -12,7 +12,6 @@ import Foundation
 /// its patience, hides while the app is away, and every card is missing
 /// from the first frame of a launch, before anything is known.
 public enum CalloutKey {
-    public static func pairOffer(_ device: String) -> String { "pair-offer:\(device)" }
     public static let notificationsOffer = "notifications-offer"
     public static func subscribeOffer(_ device: String) -> String { "subscribe-offer:\(device)" }
     public static func relayTrouble(_ words: String) -> String { "relay-trouble:\(words)" }

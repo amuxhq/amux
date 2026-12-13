@@ -210,6 +210,7 @@ public final class Chat: ChatSource, @unchecked Sendable {
     }
 
     public func closeTerminal(onPurpose: Bool) { call(()) { $0.closeTerminal(onPurpose: onPurpose) } }
+    public func closeLeftTerminal(_ id: String) { call(()) { $0.closeLeftTerminal(id: id) } }
 
     public func endTerminal(_ id: String) async -> TerminalOutcome? {
         Bridge.expectTerminalOutcome(await ticketed { $0.endTerminal(id: id) }).answer
@@ -262,10 +263,6 @@ public final class Chat: ChatSource, @unchecked Sendable {
     }
 
     // MARK: - Files
-
-    public func openOverview() async -> Result<Overview, RuntimeFailure> {
-        Bridge.expectOverview(await ticketed { $0.openOverview() })
-    }
 
     /// A file a page opened from the chat asked for, by its absolute path
     /// on the agent's device.

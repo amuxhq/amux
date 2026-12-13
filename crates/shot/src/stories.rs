@@ -29,13 +29,15 @@ use serde::Deserialize;
 use tui::Theme;
 use tui::chat::ChatView;
 use tui::chat::review::Page as ReviewPage;
+use tui::pair::{Offer, PairNews};
 use tui::report::Report;
 use tui::sessions::{agent, caught_up, host_entry, offered, offered_providers};
 use tui::setup_scenes::{SettingsScene, SetupScene};
 use tui::usage_scenes::UsageScene;
 use tui::vocabulary::{ChatScene, HomeScene};
 use ui_state::{Connection, FleetMsg, FleetState, InputOutcome, Msg, PhaseView, SessionState};
-use wire::Kind;
+use wire::add_over_ssh_response::News;
+use wire::{AddStage, Kind};
 
 /// The storybook the clients are held to.
 const LIST: &str = include_str!("../../../tests/stories.json");
@@ -172,6 +174,9 @@ pub fn all() -> Vec<Story> {
         story("onboarding.pairing", || {
             Scene::Setup(Box::new(setup::pairing()))
         }),
+        story("onboarding.pair-asked", || {
+            Scene::Setup(Box::new(setup::pair_asked()))
+        }),
         story("onboarding.paired", || {
             Scene::Setup(Box::new(setup::paired()))
         }),
@@ -250,6 +255,37 @@ pub fn all() -> Vec<Story> {
             home.key(KeyCode::Char('h'));
             Scene::Home(Box::new(home))
         }),
+        // Adding a machine over SSH.
+        story("add.machine", || Scene::Home(Box::new(adding_home()))),
+        story("add.question", || {
+            added([
+                News::Doing(AddStage::Connect as i32),
+                News::Question(wire::SshQuestion {
+                    text: "ada@nova's password:".to_owned(),
+                    secret: true,
+                }),
+            ])
+        }),
+        story("add.steps", || {
+            added([ssh_found(""), News::Doing(AddStage::Pair as i32)])
+        }),
+        story("add.failed", || {
+            added([News::Failed(wire::AddFailed {
+                stage: AddStage::Install as i32,
+                message: "no space left on device".to_owned(),
+                ..Default::default()
+            })])
+        }),
+        story("add.done", || {
+            added([
+                ssh_found("bob@example.com"),
+                News::Added(wire::AddedMachine {
+                    run_there: "sudo loginctl enable-linger ada".to_owned(),
+                    others: vec!["iPhone".to_owned()],
+                    ..Default::default()
+                }),
+            ])
+        }),
         // Usage.
         whole("usage.overview", || {
             Scene::Usage(Box::new(tui::usage_scenes::overview()))
@@ -265,6 +301,51 @@ pub fn all() -> Vec<Story> {
         }),
         story("usage.blocked", || {
             Scene::Usage(Box::new(tui::usage_scenes::blocked()))
+        }),
+        // Pairing.
+        story("pair.compare", || {
+            let mut home = asking_home();
+            home.home.pair_news(PairNews::Compare {
+                token: b"ask".to_vec(),
+                name: "den-mini".to_owned(),
+                number: Some(482_913),
+                offer: Offer::pair(Some(setup::others(&["winvm"]))),
+            });
+            Scene::Home(Box::new(home))
+        }),
+        story("pair.nobody", || {
+            let mut home = asking_home();
+            home.home
+                .pair_news(PairNews::Ended(ui_view::PairEnd::Unanswered));
+            Scene::Home(Box::new(home))
+        }),
+        story("pair.nobody-over-ssh", || {
+            let mut home = asking_home();
+            home.home.ssh.machines.push(ssh_machine("den-mini", true));
+            home.home
+                .pair_news(PairNews::Ended(ui_view::PairEnd::Unanswered));
+            Scene::Home(Box::new(home))
+        }),
+        story("pair.asked", || {
+            let mut home = tui::vocabulary::authored_home();
+            home.home.asks_changed(vec![setup::ask()]);
+            Scene::Home(Box::new(home))
+        }),
+        story("pair.asked-open", || {
+            let mut home = tui::vocabulary::authored_home();
+            home.home.asks_changed(vec![setup::ask_others()]);
+            home.key(KeyCode::Char('g'));
+            home.key(KeyCode::Enter);
+            Scene::Home(Box::new(home))
+        }),
+        whole("pair.add", || {
+            let mut home = devices_home();
+            home.key(KeyCode::Char('a'));
+            home.home.pair_news(PairNews::Code(
+                setup::LINK.to_owned(),
+                Offer::pair(Some(setup::others(&["winvm"]))),
+            ));
+            Scene::Home(Box::new(home))
         }),
         // A new agent.
         story("new-agent.claude", || {
@@ -419,6 +500,11 @@ fn settle() -> Scene {
 /// The hosts window over home, with a paired machine reached through the
 /// relay and one found nearby that is not paired.
 fn hosts() -> Scene {
+    Scene::Home(Box::new(devices_home()))
+}
+
+/// The devices window open over home.
+fn devices_home() -> tui::vocabulary::HomeScene {
     use wire::inventory_event::Of;
 
     let mut home = tui::vocabulary::authored_home();
@@ -439,7 +525,61 @@ fn hosts() -> Scene {
                 of: Some(Of::Host(host)),
             })));
     }
+    home.home.ssh = tui::add_machine::SshMachines {
+        machines: vec![ssh_machine("nova", true), ssh_machine("nova-test", false)],
+        others: vec!["iPhone".to_owned()],
+        account: Some("ada@example.com".to_owned()),
+    };
     home.key(KeyCode::Char('h'));
+    home
+}
+
+/// The one device ready to pair just asked, from the devices window.
+fn asking_home() -> tui::vocabulary::HomeScene {
+    let mut home = devices_home();
+    home.key(KeyCode::Enter);
+    home
+}
+
+fn ssh_machine(name: &str, on_tailnet: bool) -> wire::SshMachine {
+    let platform = if on_tailnet {
+        wire::Platform::Linux
+    } else {
+        wire::Platform::Unspecified
+    };
+    wire::SshMachine {
+        target: name.to_owned(),
+        name: name.to_owned(),
+        user: "ada".to_owned(),
+        platform: platform as i32,
+        on_tailnet,
+        in_config: !on_tailnet,
+    }
+}
+
+fn ssh_found(account: &str) -> News {
+    News::Found(wire::SshFound {
+        version: "0.11.0".to_owned(),
+        installed: account.is_empty(),
+        account: account.to_owned(),
+    })
+}
+
+/// The window that adds nova over SSH.
+fn adding_home() -> tui::vocabulary::HomeScene {
+    let mut home = devices_home();
+    home.key(KeyCode::Down);
+    home.key(KeyCode::Enter);
+    home
+}
+
+/// The same once Add was pressed and `news` came.
+fn added(news: impl IntoIterator<Item = News>) -> Scene {
+    let mut home = adding_home();
+    home.key(KeyCode::Enter);
+    for news in news {
+        home.home.add_news(news);
+    }
     Scene::Home(Box::new(home))
 }
 

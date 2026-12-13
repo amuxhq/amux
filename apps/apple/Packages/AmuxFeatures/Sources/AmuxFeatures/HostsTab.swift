@@ -3,115 +3,58 @@ import AmuxDesign
 import AmuxWords
 import SwiftUI
 
-/// What happened on the Hosts tab. The screen navigates nowhere and reaches
-/// nothing; it says what the person did and the shell decides where that leads.
+/// What happened on the Devices tab. The screen navigates nowhere and
+/// reaches nothing; it says what the person did and the shell decides where
+/// that leads.
 public enum HostsAction: Equatable, Sendable {
     case open(HostId)
-    /// Start pairing with a machine this phone has found. Pairing is always
-    /// with one machine: a code typed for no machine has nowhere to go.
+    /// Pair with a device on the list.
     case pair(HostId)
-    case newAgent
-    /// Stop trusting a machine, once the person has confirmed it: what it
-    /// ends is the access this phone granted, not a preference.
-    case revoke(HostId)
+    /// Keep a device out of what is offered, or (false) offer it again.
+    case ignore(HostId, Bool)
+    /// The list came in front of the person, or left: what is new on it is
+    /// looked at from then.
+    case looking(Bool)
     /// Take the person to this app's own page in the system's settings, which
     /// is the only place a refused local network can be granted again. The app
     /// cannot ask a second time.
     case openSystemSettings
-    /// Offer the subscription that pairs a machine only the relay reaches.
+    /// Offer the subscription that reaches a device only the relay reaches.
     case subscribe
     /// The person read why amux looks at this network and asked it to look,
     /// which is when iOS asks for local network access.
     case lookOnNetwork
 }
 
-/// What a card offers for a machine this phone has not paired, by how the
-/// phone reaches it: nearby, through a machine it is paired with, or only
-/// through the relay, which carries a pairing only for an account that buys
-/// it. The Hosts tab and the empty home screen draw the same card.
-struct PairOffer: Equatable {
-    let title: String
-    let detail: String
-    /// The verb on its button; none when there is nothing to do here yet.
-    let button: String?
-    /// Only the relay reaches it and the account does not buy the relay: no
-    /// code typed here gets a pairing through, and subscribing does.
-    let subscribe: Bool
-    /// Found nearby with no pairing window open: its advertisement says a
-    /// code typed now could only fail, so the card says where pairing
-    /// starts instead of offering a keypad.
-    let waiting: Bool
-
-    init(_ host: HostView, pro: Bool?) {
-        let pairIt = String(localized: "Pair it to see its agents here")
-        waiting = host.windowClosed
-        if host.windowOpen {
-            title = String(localized: "Pair with \(host.name)?")
-            detail = String(localized: "Enter the code amux shows there")
-            subscribe = false
-        } else if host.windowClosed {
-            title = String(localized: "\(host.name) is nearby")
-            detail = String(localized: "Open amux on \(host.name) to pair")
-            subscribe = false
-        } else if let through = host.through {
-            // Words that fit the card's one line beside its button, as
-            // "is nearby" does: the card is read at a glance.
-            title = String(localized: "\(host.name) is online")
-            detail = String(localized: "Pair it through \(through)")
-            subscribe = false
-        } else if host.relayOnly {
-            title = String(localized: "\(host.name) is online")
-            // Asked only once the relay has said the account is on the free
-            // plan: a plan not heard yet is no reason to sell one.
-            subscribe = pro == false
-            detail = subscribe
-                ? String(localized: "Relayed connections need Pro")
-                : String(localized: "Pair it over a relayed connection")
-        } else {
-            title = String(localized: "\(host.name) can be paired")
-            detail = pairIt
-            subscribe = false
-        }
-        button = waiting
-            ? nil : subscribe ? String(localized: "Subscribe") : String(localized: "Pair")
-    }
-
-    /// What a driver names the card by, from what it offers.
-    func identifier(_ screen: String, _ key: String) -> String {
-        if waiting { return "\(screen).found.\(key)" }
-        return subscribe ? "\(screen).subscribe.\(key)" : "\(screen).pair.\(key)"
-    }
-}
-
-/// The machines agents run on.
+/// The devices agents run on, as the shared list places them: the paired
+/// ones, the ones ready to pair, and one row for the ones put out of sight.
 ///
-/// One list, the machines something can be started on first. Each row says
-/// what the machine is and how this phone is reaching it, because that is the
-/// explanation for latency a person would otherwise blame on the app: a relay
-/// hop feels different from a link on the same desk, and there is nothing the
-/// app can do about it except say so. A machine that cannot be reached says
-/// so on its row, and its page says why and what that means for its agents.
-///
-/// Machines this phone has found and not paired with are cards above the
-/// list, as on the agent list: what there is to do with one is pair it, or,
-/// for one only the relay reaches on the free plan, subscribe. Signing in
-/// adds the relay's machines to what can be found, and pairing adds the
-/// machines each paired one is paired with; neither is what makes finding
-/// possible.
+/// Each row says what the device is and how this phone is reaching it,
+/// because that explains latency a person would otherwise blame on the app:
+/// a relay hop feels different from a link on the same desk. One that cannot
+/// be reached says since when, or why.
 public struct HostsTab: View {
     @Environment(\.design) private var design
+    @Environment(\.photographed) private var photographed
+    @Environment(\.reducesMotion) private var reducesMotion
+    @Environment(\.scenePhase) private var phase
     private let model: HostsStore
     private let actions: @MainActor (HostsAction) -> Void
+    @State private var showsIgnored: Bool
+    @State private var shown = false
 
-    public init(model: HostsStore, actions: @escaping @MainActor (HostsAction) -> Void) {
+    public init(
+        model: HostsStore, showsIgnored: Bool = false, actions: @escaping @MainActor (HostsAction) -> Void
+    ) {
         self.model = model
         self.actions = actions
+        _showsIgnored = State(initialValue: showsIgnored)
     }
 
     public var body: some View {
         ZStack {
             Ground()
-            if model.hosts.isEmpty && model.discovered.isEmpty {
+            if model.hosts.isEmpty && model.ready.isEmpty && model.ignored.isEmpty {
                 empty
             } else {
                 list
@@ -124,6 +67,12 @@ public struct HostsTab: View {
                 LargeSubtitle(text: subtitle, identifier: "hosts.subtitle")
             }
         }
+        .onAppear { shown = true }
+        .onDisappear { shown = false }
+        // Looked at only while it is really in front of somebody: the tab
+        // keeps its screen under the others, and the app keeps both while
+        // it is away.
+        .onChange(of: looking, initial: true) { _, looking in actions(.looking(looking)) }
         // A screen is a container of the things on it, not a name for all of
         // them. Without this the system spreads this identifier over every
         // element underneath — the title, the buttons, the rows — so
@@ -133,201 +82,161 @@ public struct HostsTab: View {
         .identified("hosts", value: subtitle)
     }
 
-    /// "2 reachable · 1 away · 2 offline", and only the parts that are true.
+    private var looking: Bool { shown && phase == .active }
+
+    /// "2 reachable · 1 needs Pro · 2 offline", and only the parts that are
+    /// true.
     ///
-    /// Reachable counts the machines something can actually be started on.
-    /// An away machine is counted apart rather than folded into either: it is
+    /// Reachable counts the devices something can actually be started on. One
+    /// that needs Pro is counted apart rather than folded into either: it is
     /// not reachable, and calling it offline would claim it is not there.
     private var subtitle: String {
         guard !model.hosts.isEmpty else { return "" }
-        // A machine still being dialled as the app comes forward counts as
+        // One still being dialled as the app comes forward counts as
         // reachable, as it was when the app was put away, rather than
         // dropping to offline for the moment the dial takes.
-        let reachable = model.online.count + model.hosts(.connecting).count
-        let away = model.hosts(.away).count
-        let lost = model.hosts(.offline).count
+        let reachable = model.hosts.count { $0.online || $0.line == .connecting }
+        let away = model.hosts.count { $0.line == .away }
+        let lost = model.hosts.count - reachable - away
         var parts: [String] = []
-        if reachable > 0 || (away == 0 && lost == 0) { parts.append(String(localized: "\(reachable) reachable")) }
-        if away > 0 { parts.append(String(localized: "\(away) away")) }
+        if reachable > 0 { parts.append(String(localized: "\(reachable) reachable")) }
+        if away > 0 { parts.append(away == 1 ? String(localized: "1 needs Pro") : String(localized: "\(away) need Pro")) }
         if lost > 0 { parts.append(String(localized: "\(lost) offline")) }
         return parts.joined(separator: " · ")
     }
 
     // MARK: - The list
 
+    /// The system's grouped list, for the system's row actions: a swipe
+    /// ignores a device.
     private var list: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                // First, because it is the reason the list under it is short:
-                // nothing found on a network nobody let this app look at is
-                // not a fact about the network.
-                if model.localNetwork == .denied {
-                    refusedNetwork.padding(.horizontal, design.metrics.gutter)
-                }
-                if !callouts.isEmpty { CalloutStrip(callouts: callouts, act: actions) }
-                if !model.hosts.isEmpty {
-                    RowGroup(items: model.hosts) { host in row(host) }
-                        .padding(.horizontal, design.metrics.gutter)
+        List {
+            // First, because it is the reason the list under it is short:
+            // nothing found on a network nobody let this app look at is not
+            // a fact about the network.
+            if model.localNetwork == .denied {
+                refusedNetwork
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+            }
+            if let away {
+                CalloutStrip(callouts: [away], act: actions)
+                    .padding(.horizontal, -design.metrics.gutter)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+            }
+            if !model.hosts.isEmpty {
+                Section {
+                    ForEach(model.hosts) { host in
+                        row(host, .opens(new: host.fresh))
+                    }
                 }
             }
-            .padding(.top, 6)
-            .padding(.bottom, 120)
+            if !model.ready.isEmpty {
+                Section {
+                    ForEach(model.ready) { host in
+                        row(host, DeviceRow.offer(
+                            host, pair: { actions(.pair($0)) }, subscribe: { actions(.subscribe) }))
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button { ignore(host, true) } label: {
+                                    Label(String(localized: "Ignore"), icon: .ban)
+                                }
+                                .tint(.gray)
+                            }
+                            .contextMenu {
+                                Button { ignore(host, true) } label: {
+                                    Label(String(localized: "Ignore"), icon: .ban)
+                                }
+                            }
+                    }
+                } header: {
+                    Text("Ready to pair")
+                        .designFont(.detail, design)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(design.inkMuted.color)
+                        .textCase(nil)
+                        .identified("hosts.ready", value: "\(model.ready.count)")
+                }
+            }
+            if !model.ignored.isEmpty {
+                Section {
+                    ignoredRow
+                    if showsIgnored {
+                        ForEach(model.ignored) { host in
+                            row(host, .button(
+                                String(localized: "Restore"), identifier: "hosts.restore.\(DeviceRow.key(host))"
+                            ) { ignore(host, false) })
+                        }
+                    }
+                }
+            }
+            Color.clear.frame(height: 80)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .contentMargins(.horizontal, design.metrics.gutter, for: .scrollContent)
+        .contentMargins(.top, 6, for: .scrollContent)
+        .environment(\.defaultMinListRowHeight, 0)
         .scrollIndicators(.hidden)
+        .animation(
+            photographed || reducesMotion ? nil : Motion.standard,
+            value: [model.hosts, model.ready, model.ignored].map { $0.map(\.id) })
     }
 
-    /// The machines found and not paired, as cards with the one thing there
-    /// is to do with one; then a machine only a paid plan reaches, with the
-    /// subscription that reaches it, as the Agents list offers it.
-    private var callouts: [Callout<HostsAction>] {
-        var callouts = pairing
-        if let account = model.account, account.pro != true, let away = model.awayHost {
-            callouts.append(Callout(
-                id: "subscribe", glyph: .userX,
-                title: String(localized: "\(away.name) is away"),
-                detail: String(localized: "Relayed connections need Pro"),
-                button: String(localized: "Subscribe"), act: .subscribe,
-                identifier: "hosts.subscribe"))
-        }
-        return callouts
-    }
-
-    private var pairing: [Callout<HostsAction>] {
-        model.discovered.compactMap { host in
-            guard let id = host.id else { return nil }
-            let offer = PairOffer(host, pro: model.account?.pro)
-            return Callout(
-                id: "pair.\(host.name)", glyph: offer.waiting ? .laptop : .circlePlus,
-                title: offer.title, detail: offer.detail, button: offer.button,
-                act: offer.subscribe ? .subscribe : .pair(id),
-                identifier: offer.identifier("hosts", key(host)), inert: offer.waiting)
-        }
-    }
-
-    private func row(_ host: HostView) -> some View {
-        let reachable = host.online || host.group == .connecting
-        return Button {
+    private func row(_ host: HostView, _ end: DeviceRow.End) -> some View {
+        DeviceRow(host: host, now: model.now, end: end) {
             if let id = host.id { actions(.open(id)) }
+        }
+        .inDeviceList(design)
+    }
+
+    private var ignoredRow: some View {
+        Button {
+            withAnimation(photographed || reducesMotion ? nil : Motion.standard) { showsIgnored.toggle() }
         } label: {
             HStack(spacing: 11) {
-                Icon(glyph(host), size: 20)
-                    .foregroundStyle(reachable ? design.inkMuted.color : design.inkFaint.color)
+                Icon(.ban, size: 18)
+                    .foregroundStyle(design.inkFaint.color)
                     .frame(width: 22)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(host.name)
-                        .designFont(.identifier, design)
-                        .foregroundStyle(reachable ? design.ink.color : design.inkMuted.color)
-                    Text(status(host))
-                        .designFont(.detail, design)
-                        .foregroundStyle(design.inkMuted.color)
-                }
+                Text("Ignored")
+                    .designFont(.body, design)
+                    .foregroundStyle(design.inkMuted.color)
                 Spacer(minLength: 6)
+                Text(verbatim: "\(model.ignored.count)")
+                    .designFont(.body, design)
+                    .foregroundStyle(design.inkMuted.color)
                 Icon(.chevronRight, size: 14)
                     .foregroundStyle(design.inkFaint.color)
+                    .rotationEffect(.degrees(showsIgnored ? 90 : 0))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.amuxPush)
-        .accessibilityLabel(spoken(host))
-        .identified(
-            "hosts.row.\(key(host))", label: spoken(host), value: host.group.name)
+        .buttonStyle(.amuxRow)
+        .accessibilityLabel(String(localized: "Ignored, \(model.ignored.count)"))
+        .accessibilityValue(showsIgnored ? String(localized: "Shown") : String(localized: "Hidden"))
+        .identified("hosts.ignored", value: "\(model.ignored.count)")
+        .inDeviceList(design)
     }
 
-    /// What a driver names a host's row by.
-    private func key(_ host: HostView) -> String {
-        host.id?.description ?? host.name
+    private func ignore(_ host: HostView, _ ignored: Bool) {
+        if let id = host.id { actions(.ignore(id, ignored)) }
     }
 
-    /// The machine drawn as the kind of machine it said it was. A host that
-    /// has not said gets the plain computer rather than a guess, because the
-    /// glyph is the first thing read and a wrong one is a wrong answer.
-    private func glyph(_ host: HostView) -> AmuxIcon {
-        switch host.platform {
-        case .linux: .server
-        case .windows: .desktop
-        case .ios, .android: .phone
-        case .macos, .unspecified, nil: .desktop
-        }
-    }
-
-    /// The second line: what the machine is, and how this phone stands with
-    /// it — "Local" for a link on the same network, "Direct" for one that
-    /// crosses the internet with nothing in between (an address it shares,
-    /// a hole punched through both routers, an overlay network such as
-    /// Tailscale), "Relayed" for one through the relay — or why it cannot
-    /// be reached. An offline machine says
-    /// how long it has been gone where this phone watched it go.
-    func status(_ host: HostView) -> String {
-        var parts: [String] = []
-        if let platform = host.platform?.name { parts.append(platform) }
-        switch host.group {
-        case .local: parts.append(String(localized: "Local"))
-        case .direct: parts.append(String(localized: "Direct"))
-        case .ssh: parts.append(String(localized: "over SSH"))
-        case .relayed: parts.append(String(localized: "Relayed"))
-        case .thisDevice, .online: parts.append(String(localized: "Online"))
-        case .connecting: parts.append(String(localized: "connecting"))
-        case .away: parts.append(String(localized: "away on the free plan"))
-        case .offline:
-            if host.reach == .offline(.revoked) {
-                parts.append(String(localized: "unpaired this phone"))
-            } else if let id = host.id, model.foundButUnreachable.contains(id) {
-                parts.append(String(localized: "found, not answering"))
-            // Said because it settles which of two very different things is
-            // wrong: a machine that never signed in cannot be reached from
-            // anywhere but its own network whatever anybody buys.
-            } else if host.reach == .offline(.signedOut) {
-                parts.append(String(localized: "offline, this phone is signed out"))
-            } else if let id = host.id, let gone = model.wentOffline(id) {
-                parts.append(String(localized: "offline for \(since(gone))"))
-            } else {
-                parts.append(String(localized: "offline"))
-            }
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    /// How long it has been gone, in the same units every other age in the
-    /// app is written in. An age rather than a wall-clock time because the
-    /// machine did not report when it went — this phone noticed, and "for 3d"
-    /// stays true where "08:12" would read as this morning.
-    private func since(_ moment: Date) -> String {
-        Elapsed.spelled(max(0, model.now.timeIntervalSince(moment)))
-    }
-
-    /// What a row says to somebody who cannot see it, in the order the row
-    /// says it: which machine, what it is, and how it stands.
-    private func spoken(_ host: HostView) -> String {
-        var parts = [host.name]
-        if let platform = host.platform?.name { parts.append(platform) }
-        switch host.group {
-        case .local: parts.append(String(localized: "connected, local"))
-        case .direct: parts.append(String(localized: "connected, direct"))
-        case .ssh: parts.append(String(localized: "connected, over SSH"))
-        case .relayed: parts.append(String(localized: "connected, relayed"))
-        case .thisDevice, .online: parts.append(String(localized: "connected"))
-        case .away:
-            parts.append(String(localized: "away"))
-            parts.append(String(localized: "relayed connections need Pro"))
-        case .connecting:
-            parts.append(String(localized: "connecting"))
-        case .offline:
-            if host.reach == .offline(.revoked) {
-                parts.append(String(localized: "it unpaired this phone, pair again to reach it"))
-            } else if let id = host.id, model.foundButUnreachable.contains(id) {
-                parts.append(String(localized: "found on this network and not answering"))
-            } else if host.reach == .offline(.signedOut) {
-                parts.append(String(localized: "offline while this phone is signed out"))
-            } else if let id = host.id, let gone = model.wentOffline(id) {
-                parts.append(String(localized: "offline for \(since(gone))"))
-            } else {
-                parts.append(String(localized: "offline"))
-            }
-            parts.append(String(localized: "its agents’ state is unknown"))
-        }
-        return parts.joined(separator: ", ")
+    /// A paired device only a paid plan reaches, with the subscription that
+    /// reaches it, as the Agents list offers it.
+    private var away: Callout<HostsAction>? {
+        guard let account = model.account, account.pro != true, let away = model.awayHost else { return nil }
+        return Callout(
+            id: "subscribe", glyph: .userX,
+            title: String(localized: "\(away.name) is away"),
+            detail: String(localized: "Relayed connections need Pro"),
+            button: String(localized: "Subscribe"), act: .subscribe,
+            identifier: "hosts.subscribe")
     }
 
     private var refusedNetwork: some View {
@@ -371,5 +280,15 @@ public struct HostsTab: View {
             .padding(.bottom, 120)
         }
         .scrollIndicators(.hidden)
+    }
+}
+
+extension View {
+    /// A row of the system's grouped list on this app's own surface.
+    fileprivate func inDeviceList(_ design: Design) -> some View {
+        listRowInsets(EdgeInsets())
+            .listRowBackground(design.raised.color)
+            .listRowSeparatorTint(design.hairline.color)
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 47 }
     }
 }

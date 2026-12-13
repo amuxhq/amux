@@ -35,7 +35,7 @@ class LocalDiscoveryTest {
             "hid" to hostId.toString().toByteArray(StandardCharsets.UTF_8),
             "name" to "desk".toByteArray(StandardCharsets.UTF_8),
             "scope" to "".toByteArray(StandardCharsets.UTF_8),
-            "pair" to "1".toByteArray(StandardCharsets.UTF_8),
+            "os" to "macos".toByteArray(StandardCharsets.UTF_8),
         )
         val ipv4 = InetAddress.getByName("192.168.1.10")
 
@@ -58,7 +58,7 @@ class LocalDiscoveryTest {
                     name = "stale-desk",
                     addrs = listOf("192.168.1.10:41999"),
                     scope = "",
-                    pairingOpen = true,
+                    os = "macos",
                 ),
             ),
             browseGen = gen1,
@@ -74,7 +74,7 @@ class LocalDiscoveryTest {
                     name = "stale-after-stop",
                     addrs = listOf("192.168.1.10:41999"),
                     scope = "",
-                    pairingOpen = true,
+                    os = "macos",
                 ),
             ),
             browseGen = clearedGen,

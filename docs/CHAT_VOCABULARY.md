@@ -319,7 +319,7 @@ row or the row failed.
 
 ## Session facts
 
-`overview(state, changed)` returns the `Overview`, what is still in flight around the chat; each part is empty or
+`overview(state)` returns the `Overview`, what is still in flight around the chat; each part is empty or
 `None` when there is nothing to show. The composer's edge reads it folded and the overview reads it whole:
 
 | Field | Shown | claude | codex |
@@ -328,7 +328,6 @@ row or the row failed.
 | `jobs` | Each background job still running: its command, when it started, the step that started it, and its own stop where the kind has one (behind a confirm; `Stopping…`; the provider's refusal). A provider subagent's own job is left out: its composer stops it. | partial | partial |
 | `failed_servers` | Only tool servers that failed to start or need signing in | full | full |
 | `limit_reached` | Nothing until a limit stops the agent, then when it is over. What is left before then is the account's, on the Usage page | full | full |
-| `changes` | The changed files by folder, root files first, renames with their old path, once the agent's host answers `GetChanges` (`changes(answer)`), with the base branch the host compared against | full | full |
 
 Beside it, read from the same state:
 
@@ -337,11 +336,13 @@ Beside it, read from the same state:
 | `controls(state)`: the model's name, the effort in force, a permission or mode other than the normal one | Composer facts and the settings view | full | full |
 | `sign_in(state)` | A notice above the composer when there is a problem; the composer still sends, which is how to try again | full | full |
 
-`change_totals(state)` counts what the agent has changed, for the way to its review beside its name, and the
-overview lists the files: both everything since its branch left its base, committed or not, which is what the review
+`change_totals(state)` counts what the agent has changed, for the way to its review beside its name and in its
+overview. A client that lists the files too, as the terminal does, asks the agent's host with `GetChanges` and draws
+`changes(answer)`: the changed files by folder, root files first, renames with their old path, and the base branch the
+host compared against. Both are everything since its branch left its base, committed or not, which is what the review
 opens on, so the three agree. The host picks the base by the default rule `GetChanges` and reviews share; with none to
 count from, all three are the uncommitted work. On the base branch itself, with no upstream to count from, the count
-and the overview hold the uncommitted work while a review goes on from the commit it began at, so it keeps what was
+and the list hold the uncommitted work while a review goes on from the commit it began at, so it keeps what was
 committed since. A review keeps the base branch it began with unless the page names another.
 
 `settings(state)` is the settings view, read from the agent's catalogue: the offered models with their efforts,

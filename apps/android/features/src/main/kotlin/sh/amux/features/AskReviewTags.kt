@@ -57,23 +57,21 @@ object AskReviewTags {
     fun askFieldChoice(name: String, optionIndex: Int): String = "ask.field.$name.option.$optionIndex"
 
     // Chat overview
-    const val OVERVIEW_SHEET: String = "chat.overview"
-    const val OVERVIEW_CLOSE: String = "chat.overview.close"
-    const val OVERVIEW_PLACE: String = "chat.place"
+    const val OVERVIEW: String = "chat.overview"
     const val OVERVIEW_BRANCH: String = "chat.overview.branch"
-    const val OVERVIEW_STOP_DIALOG: String = "chat.overview.stop.dialog"
     const val OVERVIEW_STOP_CONFIRM: String = "chat.overview.stop"
     const val OVERVIEW_STOP_CANCEL: String = "chat.overview.stop-cancel"
-    const val OVERVIEW_REVIEW: String = "chat.overview.review"
-    const val OVERVIEW_CHANGES_LOADING: String = "chat.overview.changes.loading"
-    const val OVERVIEW_CHANGES_ERROR: String = "chat.overview.changes.error"
-    const val OVERVIEW_CHANGES_RETRY: String = "chat.overview.changes.retry"
+    const val OVERVIEW_CHANGES: String = "chat.overview.changes"
     const val OVERVIEW_CHANGES_NONE: String = "chat.overview.changes.none"
+    const val OVERVIEW_PARENT: String = "chat.overview.parent"
+    const val OVERVIEW_DONE: String = "chat.overview.done"
+    const val OVERVIEW_OVER: String = "chat.overview.over"
 
     fun overviewJob(index: Int): String = "chat.overview.job.$index"
+    fun overviewJobAge(index: Int): String = "chat.overview.job.$index.age.volatile"
     fun overviewJobStop(index: Int): String = "chat.overview.job.$index.stop"
     fun overviewServer(name: String): String = "chat.overview.server.$name"
-    fun overviewFile(path: String): String = "chat.overview.file.$path"
+    fun overviewTerminal(index: Int): String = "chat.overview.terminal.$index"
 
     // Chat settings
     const val CHAT_SETTINGS_SHEET: String = "chat.settings"

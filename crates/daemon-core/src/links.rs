@@ -330,14 +330,17 @@ impl Daemon {
             return;
         };
         let mut claims = entry.claims.clone();
+        let mut whole_list = false;
         match frame.body {
             Some(Body::Hello(hello)) => {
                 claims = hosts(&hello.neighbors).filter(other).collect();
+                whole_list = true;
             }
             Some(Body::HelloAck(HelloAck {
                 accepted: Some(accepted),
             })) => {
                 claims = hosts(&accepted.neighbors).filter(other).collect();
+                whole_list = true;
             }
             Some(Body::NeighborUp(up)) => {
                 if let Some(host) = up
@@ -373,6 +376,9 @@ impl Daemon {
             | None => return,
         }
         let before = self.routes_before(entry.claims.union(&claims).copied().collect::<Vec<_>>());
+        if whole_list {
+            self.listed(&claims, out);
+        }
         if let Some(entry) = self.routing.links.links.get_mut(&link) {
             entry.claims = claims;
         }

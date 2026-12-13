@@ -17,7 +17,7 @@ use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::session::{Folder, Outcome, alive, close_pairing, start_pairing};
+use super::session::{Folder, Outcome, alive, show_code};
 
 const BUNDLE_ID: &str = "sh.amux.app";
 
@@ -77,8 +77,8 @@ pub enum PhoneCommand {
     /// Set the text size, as Settings does: xSmall, small, medium, large,
     /// xLarge, xxLarge, xxxLarge, accessibility1 ... accessibility5.
     TextSize { size: String },
-    /// Pair the phone with a host by its PIN, as a person does. The host
-    /// needs --lan and --bonjour, so the phone finds it on the network.
+    /// Pair the phone with a host by the code it shows, as a person scanning
+    /// it does. The host needs --lan, so the phone can reach it.
     Pair { host: String },
     /// Sign the phone in to a relay account (needs `phone open --relay`).
     /// The phone reads what the account may do from the net's account
@@ -425,8 +425,8 @@ fn launch_args(udid: &str, ready: &str, scope: &str) -> Vec<String> {
         "127.0.0.1:0".into(),
         "-amux-element-geometry".into(),
         // The local-network line answered, as by a person past their first
-        // run: until it is, the app does not look for computers, and no
-        // host can be paired by its code.
+        // run: until it is, the app does not look for computers, and
+        // lists none to pair with.
         "-localNetworkExplained".into(),
         "YES".into(),
     ]
@@ -717,37 +717,11 @@ fn pair(folder: &Folder, host: &str) -> Result<Outcome, String> {
         .as_str()
         .ok_or("the host has no config")?
         .to_owned();
-    let id = entry["host_id"]
-        .as_str()
-        .ok_or("the host has no id")?
-        .to_owned();
-    let (pin, _) = start_pairing(folder, host, &config, &["pair".to_owned()])?;
-    // The phone must have found the host before it can pair by code; until
-    // then the door says it does not know it.
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        match request(
-            folder,
-            json!({"kind": "pairByCode", "host": id, "pin": pin}),
-        ) {
-            Ok(reply) => {
-                return Ok(Outcome::new(
-                    format!("the phone paired with {host} (PIN {pin})"),
-                    reply,
-                ));
-            }
-            Err(error) if Instant::now() > deadline => {
-                // The window this pairing opened would refuse the next
-                // attempt as already open.
-                close_pairing(folder, host, &config);
-                return Err(format!(
-                    "the phone could not pair with {host}: {error} \
-                     (does it have --lan and --bonjour?); its pairing window is closed again"
-                ));
-            }
-            Err(_) => std::thread::sleep(Duration::from_secs(1)),
-        }
-    }
+    let link = show_code(folder, host, &config, &["pair".to_owned()])?;
+    let reply = request(folder, json!({"kind": "pair", "qr": link})).map_err(|error| {
+        format!("the phone could not pair with {host}: {error} (does it have --lan?)")
+    })?;
+    Ok(Outcome::new(format!("the phone paired with {host}"), reply))
 }
 
 /// Ends the app at the end of a session.
@@ -775,7 +749,7 @@ mod tests {
     }
 
     /// An app opened from a session has its local-network line answered,
-    /// or it never looks for computers and `phone pair` finds none.
+    /// or it never looks for computers, and a journey finds none to pair with.
     #[test]
     fn the_app_opens_past_its_local_network_line() {
         let args = super::launch_args("UDID", "/tmp/ready.json", "scope");

@@ -11,6 +11,7 @@
 //! shutdown that marks the installation clean.
 
 mod activation;
+mod add_over_ssh;
 pub mod agents;
 mod api;
 mod awake;
@@ -57,6 +58,7 @@ mod seal;
 mod serve;
 mod services;
 mod spec;
+mod ssh_machines;
 mod suggestions;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod supervisor;
@@ -74,6 +76,7 @@ pub use daemon::{
     StartOptions, start,
 };
 pub use daemon_core::names::word_pairs;
+pub use daemon_core::pairing::OverSsh;
 pub use driver::{
     AGENT_DUMP, AGENT_VIOLATION_DUMP, CORE_DUMP, CORE_VIOLATION_DUMP, Cores, InventorySubscription,
     Subscription,
@@ -102,9 +105,7 @@ pub use link_layer::link::{PeerClient, TRUST_REVOKED, forwarder, framed, link_lo
 pub use link_layer::pairing::qr::{QrPairingError, QrPairingPayload, parse_pair_link, qr_link};
 #[cfg(not(windows))] // out of scope on Windows: SSH with a Windows far end
 pub use link_layer::pairing::ssh::relay_stdio_to_unix_socket;
-pub use link_layer::pairing::ssh::{
-    exchange_over_ssh, read_ssh_identity, ssh_stdio, write_ssh_identity,
-};
+pub use link_layer::pairing::ssh::{read_message, ssh_stdio, write_message};
 pub use link_layer::platform::firewall;
 pub use offers::{CatalogueError, HostCatalogue, PROVIDERS};
 pub use outbox::{

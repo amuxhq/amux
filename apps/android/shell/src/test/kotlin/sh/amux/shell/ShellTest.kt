@@ -1,5 +1,10 @@
 package sh.amux.shell
 
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.onRoot
+import sh.amux.fixtures.deviceFixture
+import sh.amux.uiview.DeviceLine
+import sh.amux.uiview.DevicePlace
 import sh.amux.wire.ByteKey
 
 import androidx.compose.runtime.Recomposer
@@ -12,6 +17,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,6 +30,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -58,11 +68,7 @@ import sh.amux.core.runtime.OpenChat
 import sh.amux.core.runtime.PairingInvitation
 import sh.amux.core.runtime.PaywallStore
 import sh.amux.core.runtime.Plan
-import sh.amux.core.runtime.RemovalStore
 import sh.amux.core.runtime.ReportCapture
-import sh.amux.core.runtime.ReportReceipt
-import sh.amux.core.runtime.ReportSending
-import sh.amux.core.runtime.ReportState
 import sh.amux.core.runtime.ReportStore
 import sh.amux.core.runtime.RuntimeFailure
 import sh.amux.core.runtime.SignInIntent
@@ -123,7 +129,6 @@ import sh.amux.uiview.ControlsSummary
 import sh.amux.appvalues.Directories
 import sh.amux.appvalues.Directory
 import sh.amux.appvalues.Draft
-import sh.amux.appvalues.DraftAttachment
 import sh.amux.wire.Filing
 import sh.amux.uiview.FleetCard
 import sh.amux.uiview.FleetRow
@@ -132,7 +137,6 @@ import sh.amux.uiview.FleetView
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormProblem
 import sh.amux.uiview.FormValue
-import sh.amux.uiview.HostGroup
 import sh.amux.appvalues.HostView
 import sh.amux.appvalues.Identity
 import sh.amux.uistate.InputState
@@ -145,6 +149,11 @@ import sh.amux.uiview.NewAgentPick
 import sh.amux.uiview.Overview
 import sh.amux.appvalues.PageOutcome
 import sh.amux.appvalues.PairedPeer
+import sh.amux.appvalues.PairOthers
+import sh.amux.appvalues.PairProgress
+import sh.amux.appvalues.PairTarget
+import sh.amux.appvalues.PairingDevice
+import sh.amux.uiview.PairEnd
 import sh.amux.uistate.PhaseView
 import sh.amux.uiview.Placement
 import sh.amux.wire.Platform
@@ -159,7 +168,6 @@ import sh.amux.uiview.RowKind
 import sh.amux.uiview.RowState
 import sh.amux.uiview.SecondLine
 import sh.amux.uiview.SectionKind
-import sh.amux.uiview.Segment
 import sh.amux.appvalues.SendOutcome
 import sh.amux.uiview.SettingChange
 import sh.amux.uiview.SettingsView
@@ -226,53 +234,6 @@ class ShellTest {
     }
 
     @Test
-    fun autoRaisesPairingForOpenWindowAndDeclinesOnDismiss() {
-        val router = Router()
-        val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
-        val stores = StoreBundle(account = AccountId("signed-out"), scope = shellScope)
-        val laptopId = HostId(UUID.fromString("44444444-4444-4444-4444-444444444444"))
-        val laptop = HostView(
-            hostId = laptopId.bytes,
-            link = 0uL,
-            name = "laptop",
-            local = false,
-            trusted = false,
-            candidate = true,
-            reach = Reach.Online(RouteKind.DIRECT),
-            group = HostGroup.LOCAL,
-            addrs = listOf("192.168.1.4:4433"),
-            relayOnly = false,
-            pairingOpen = true,
-            current = true,
-            providers = emptyList(),
-            platform = Platform.MACOS,
-        )
-        stores.hosts.show(listOf(laptop))
-        stores.fleet.show(FleetView(sections = emptyList(), needYou = 0u, working = 0u), hosts = listOf(laptop))
-
-        composeRule.setContent {
-            AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                Shell(
-                    router = router,
-                    accounts = accounts,
-                    stores = stores,
-                    deviceName = "Pixel 9",
-                )
-            }
-        }
-
-        composeRule.waitForIdle()
-        assertEquals(PairingModal.Code(laptopId), router.snapshot.pairing)
-        composeRule.onNodeWithTag(TestTags.PIN_SHEET).assertIsDisplayed()
-
-        // Closing the pairing sheet records declineWindow so it does not re-raise
-        composeRule.onNodeWithTag(TestTags.PAIRING_CLOSE).performClick()
-        composeRule.waitForIdle()
-        assertNull(router.snapshot.pairing)
-        assertTrue(laptopId in stores.hosts.snapshot.declinedWindows)
-    }
-
-    @Test
     fun addresslessQrInvitationUsesDiscoveredLanHostWithoutAccount() {
         val hostId = HostId(UUID.fromString("55555555-5555-5555-5555-555555555555"))
         val invitation = sh.amux.core.runtime.PairingInvitation(
@@ -289,26 +250,15 @@ class ShellTest {
             modal = modal,
             signedIn = false,
             signingIn = false,
-            nowMs = 0L,
-            discovered = emptyList(),
         )
         assertTrue(beforeDiscovery.phase is sh.amux.features.PairingPhaseUi.NeedsAccount)
 
         // Once local discovery finds that host (e.g. IPv6-only LAN), no account is needed.
-        val discoveredHost = HostView(
+        val discoveredHost = deviceFixture(
             hostId = hostId.bytes,
-            link = 0uL,
             name = "ipv6-desk",
-            local = false,
-            trusted = false,
-            candidate = true,
-            reach = Reach.Online(RouteKind.DIRECT),
-            group = HostGroup.LOCAL,
+            place = DevicePlace.READY,
             addrs = listOf("[2001:db8::1]:4433"),
-            relayOnly = false,
-            pairingOpen = true,
-            current = true,
-            providers = emptyList(),
             platform = Platform.LINUX,
         )
         val afterDiscovery = HostsMappers.toPairingSheetState(
@@ -316,10 +266,9 @@ class ShellTest {
             modal = modal,
             signedIn = false,
             signingIn = false,
-            nowMs = 0L,
-            discovered = listOf(discoveredHost),
+            known = discoveredHost,
         )
-        assertTrue(afterDiscovery.phase is sh.amux.features.PairingPhaseUi.Checking)
+        assertTrue(afterDiscovery.phase is sh.amux.features.PairingPhaseUi.Connecting)
     }
 
     @Test
@@ -332,71 +281,47 @@ class ShellTest {
             name = "Ada's Mac",
         )
         val pairing = sh.amux.core.runtime.PairingState(
-            phase = sh.amux.core.runtime.PairingStore.Phase.Unreachable,
-            throughAccount = true,
+            phase = sh.amux.core.runtime.PairingStore.Phase.Ended(PairEnd.Unreachable),
         )
         val sheet = HostsMappers.toPairingSheetState(
             pairing = pairing,
             modal = PairingModal.Link(invitation),
             signedIn = true,
             signingIn = false,
-            nowMs = 0L,
         )
-        assertEquals(
-            sh.amux.features.PairingPhaseUi.Unreachable(
-                device = "Ada's Mac",
-                throughAccount = true,
-                signedIn = true,
-                signingIn = false,
-            ),
-            sheet.phase,
-        )
+        assertEquals(sh.amux.features.PairingPhaseUi.Ended(PairEnd.Unreachable), sheet.phase)
+        assertEquals("Ada's Mac", sheet.name)
+        assertTrue(sheet.scanned)
     }
 
     @Test
-    fun closingConfirmingPairingSheetAbandonsPendingPair() {
+    fun closingThePairingSheetWithdrawsTheAsk() {
+        val hostId = HostId(UUID.fromString("66666666-6666-6666-6666-666666666666"))
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
-        val abandoned = java.util.concurrent.CopyOnWriteArrayList<sh.amux.appvalues.PendingPair>()
+        val asked = java.util.concurrent.CopyOnWriteArrayList<PairTarget>()
+        val withdrawn = java.util.concurrent.atomic.AtomicBoolean()
         val stores = StoreBundle(
             account = AccountId("signed-out"),
             scope = shellScope,
-            abandonPairOp = { pending ->
-                abandoned += pending
-                Result.success(Unit)
+            pairOp = { target ->
+                asked += target
+                flow {
+                    emit(
+                        PairProgress.Compare(
+                            token = ByteKey.of(1, 2, 3, 4),
+                            device = PairingDevice(hostId = hostId.bytes, name = "desk", platform = Platform.MACOS),
+                            digits = "482 913",
+                            others = PairOthers(names = emptyList(), on = true),
+                        ),
+                    )
+                    awaitCancellation()
+                }.onCompletion { withdrawn.set(true) }
             },
         )
         stores.fleet.show(FleetView(sections = emptyList(), needYou = 0u, working = 0u), hosts = emptyList())
 
-        val hostId = HostId(UUID.fromString("66666666-6666-6666-6666-666666666666"))
-        val desk = HostView(
-            hostId = hostId.bytes,
-            link = 0uL,
-            name = "desk",
-            local = false,
-            trusted = false,
-            candidate = true,
-            reach = Reach.Online(RouteKind.DIRECT),
-            group = HostGroup.LOCAL,
-            addrs = listOf("192.168.1.9:4433"),
-            relayOnly = false,
-            pairingOpen = true,
-            current = true,
-            providers = emptyList(),
-            platform = Platform.MACOS,
-        )
-        val pending = sh.amux.appvalues.PendingPair(
-            token = ByteKey.of(1, 2, 3, 4),
-            hostId = hostId.bytes,
-            name = "desk",
-            fingerprint = "abcd 1234",
-            expiresAtMs = 999_999L,
-            via = RouteKind.DIRECT,
-        )
-        stores.pairing.open(machine = desk)
-        val attempt = stores.pairing.checking()
-        stores.pairing.reached(Result.success(pending), attempt = attempt)
-        router.presentPairing(PairingModal.Code(hostId))
+        router.presentPairing(PairingModal.Device(hostId))
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
@@ -409,34 +334,27 @@ class ShellTest {
             }
         }
 
-        composeRule.onNodeWithTag(TestTags.PAIR_CONFIRM_TRUST).assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = 2_000L) {
+            composeRule.onAllNodesWithTag(TestTags.PAIR_NUMBER).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(TestTags.PAIR_MATCH).assertIsDisplayed()
+        assertFalse(withdrawn.get())
         composeRule.onNodeWithTag(TestTags.PAIRING_CLOSE).performClick()
         composeRule.waitForIdle()
-        composeRule.waitUntil(timeoutMillis = 2_000L) { abandoned.isNotEmpty() }
+        composeRule.waitUntil(timeoutMillis = 2_000L) { withdrawn.get() }
 
         assertNull(router.snapshot.pairing)
-        assertEquals(listOf(pending), abandoned.toList())
+        assertEquals(listOf<PairTarget>(PairTarget.Device(hostId.bytes)), asked.toList())
     }
 
     @Test
     fun opensConversationSendsPromptAnswersAskOpensSheetsAndReviewsDiff() {
         val hostId = HostId(UUID.fromString("77777777-7777-7777-7777-777777777777"))
         val agentKey = AgentKey(host = hostId.bytes, agent = ByteKey(ByteArray(16) { 9 }))
-        val desk = HostView(
+        val desk = deviceFixture(
             hostId = hostId.bytes,
-            link = 0uL,
             name = "desk",
-            local = false,
-            trusted = true,
-            candidate = false,
-            reach = Reach.Online(RouteKind.DIRECT),
-            group = HostGroup.DIRECT,
             addrs = listOf("192.168.1.9:4433"),
-            relayOnly = false,
-            pairingOpen = false,
-            current = true,
-            providers = emptyList(),
-            platform = Platform.MACOS,
         )
         val agentRow = FleetRow(
             card = FleetCard(
@@ -521,8 +439,8 @@ class ShellTest {
         // Open Overview sheet from header title, then close
         composeRule.onNodeWithTag(ChatScreenTags.TITLE).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_SHEET).assertIsDisplayed()
-        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW_CLOSE).performClick()
+        composeRule.onNodeWithTag(AskReviewTags.OVERVIEW).assertIsDisplayed()
+        composeRule.onRoot().performTouchInput { swipeRight() }
         composeRule.waitForIdle()
 
         // Open Settings sheet from overflow menu, then close
@@ -574,21 +492,11 @@ class ShellTest {
 
     private fun sampleDeskHost(uuid: String): Pair<HostId, HostView> {
         val hostId = HostId(UUID.fromString(uuid))
-        val desk = HostView(
+        val desk = deviceFixture(
             hostId = hostId.bytes,
-            link = 0uL,
             name = "desk",
-            local = false,
-            trusted = true,
-            candidate = false,
-            reach = Reach.Online(RouteKind.DIRECT),
-            group = HostGroup.DIRECT,
             addrs = listOf("192.168.1.9:4433"),
-            relayOnly = false,
-            pairingOpen = false,
-            current = true,
             providers = listOf(FixtureProviders.claude(true), FixtureProviders.codex(true)),
-            platform = Platform.MACOS,
         )
         return hostId to desk
     }
@@ -1088,10 +996,10 @@ class ShellTest {
     }
 
     @Test
-    fun hostPageShowsRosterFingerprintPairsAgainAndRevokes() {
+    fun hostPageShowsRosterFingerprintPairsAgainAndSaysWhenUnpairingFails() {
         val (hostId, paired) = sampleDeskHost("dddddddd-dddd-dddd-dddd-dddddddddddd")
         // Unpaired from its side: the page then offers to pair again.
-        val desk = paired.copy(reach = Reach.Offline(Offline.REVOKED))
+        val desk = paired.copy(reach = Reach.Offline(Offline.REVOKED), line = DeviceLine.Unpaired)
         val router = Router()
         val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
         val stores = StoreBundle(account = AccountId("signed-out"), scope = shellScope)
@@ -1123,17 +1031,16 @@ class ShellTest {
         // Pair Again raises the pairing sheet
         composeRule.onNodeWithTag(HostPageTags.PAIR_AGAIN).performScrollTo().performClick()
         composeRule.waitForIdle()
-        assertEquals(PairingModal.Code(hostId), router.snapshot.pairing)
+        assertEquals(PairingModal.Device(hostId), router.snapshot.pairing)
         composeRule.onNodeWithTag(TestTags.PAIRING_CLOSE).performClick()
         composeRule.waitForIdle()
 
-        // Revoke requires confirmation dialog and pops back to HostsTab
+        // With no runtime attached nothing can be unpaired: the page stays
+        // and says so, rather than leaving as if it had worked.
         composeRule.onNodeWithTag(HostPageTags.REVOKE).performScrollTo().performClick()
-        composeRule.onNodeWithTag(HostPageTags.REVOKE_DIALOG).assertIsDisplayed()
-        composeRule.onNodeWithTag(HostPageTags.REVOKE_CONFIRM).performClick()
         composeRule.waitForIdle()
-        assertNull(router.snapshot.topRoute)
-        composeRule.onNodeWithTag(TestTags.HOSTS_SCREEN).assertIsDisplayed()
+        composeRule.onNodeWithTag(HostPageTags.REVOKE_FAILED).assertIsDisplayed()
+        assertEquals(Route.Host(hostId), router.snapshot.topRoute)
     }
 
     @Test
@@ -1443,9 +1350,9 @@ class ShellTest {
                 StoreBundle(
                     account = id,
                     scope = scope,
-                    beginPairOp = {
+                    pairOp = {
                         pairCalls += 1
-                        Result.failure(RuntimeFailure("should not pair when selected profile is signed out"))
+                        emptyFlow()
                     },
                 )
             },
@@ -1619,7 +1526,7 @@ class ShellTest {
             ask = AskMoved(card = null),
             frame = initialFrame,
             keys = KeysMoved.Reload(initialRows.map { it.id }),
-            overview = Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, limitReached = null),
+            overview = Overview(jobs = emptyList(), failedServers = emptyList(), tasks = null, limitReached = null),
             settings = initialSettings,
         )
         override fun follow(following: Boolean) {}
@@ -1653,7 +1560,5 @@ class ShellTest {
         override fun blob(hash: ByteKey): ByteArray? = null
         override suspend fun readFile(link: FileLink): Result<FilePage> =
             Result.failure(RuntimeFailure("no files"))
-        override suspend fun openOverview(): Result<Overview> =
-            Result.success(Overview(jobs = emptyList(), failedServers = emptyList(), changes = null, tasks = null, limitReached = null))
     }
 }

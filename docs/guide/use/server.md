@@ -12,49 +12,39 @@ can sleep, or leave the house, and the agents carry on.
 
 ## Set it up
 
-On the server, install amux the same way as anywhere else
-([Install](../get-started/install.md)):
-
-```sh
-curl -fsSL https://amux.sh/install | sh
-```
-
-On a Windows PC, the same in PowerShell is `irm https://amux.sh/install | iex`,
-and `amux setup firewall` then lets the devices on its network reach it.
-
-Your agents run Claude Code and Codex on the server itself, so install
-whichever you use there and sign in to it, with `claude` then `/login`, or
-`codex login`. amux uses what's on that device, the same as you would.
-
-Then give the server a name your other devices will show, and tell it which
-folders to offer when you start an agent there:
-
-```sh
-amux config set host_name build-box
-amux config set repositories '["~/source/app", "~/source/api"]'
-```
-
-## Pair it
-
-From your laptop, pair over SSH. If you can `ssh` to the server, this is all it
-takes, with no code to type:
+From your laptop, add the server over SSH. If you can `ssh` to it, this
+installs amux there, pairs the two, signs the server in to your account, and
+has amux start whenever the server does:
 
 ```sh
 amux pair you@build-box
 ```
 
-From then on your laptop reaches the server through SSH whenever it isn't on
-the same network. For your phone, and other ways to reach a server, such as
-the relay or Tailscale, see
-[Add another device](../get-started/add-another-computer.md).
+In the Mac app it's **Add over SSH**, under **Devices** > **+**. See
+[Add another device](../get-started/add-another-computer.md#over-ssh).
 
-A Windows server can't be reached over SSH. Pair it with the six-digit code
-`amux pair` shows on it, or through the relay.
+A Windows server can't be reached over SSH. Install amux on it yourself, with
+`irm https://amux.sh/install | iex` in PowerShell, run `amux setup firewall` so
+the devices on its network can reach it, then run `amux pair` there, press
+**Pair** on it from your laptop, and compare the number on both.
+
+Your agents run Claude Code and Codex on the server itself, so install
+whichever you use there and sign in to it, with `claude` then `/login`, or
+`codex login`. amux uses what's on that device, the same as you would.
+
+You can tell the server which folders to offer when you start an agent there:
+
+```sh
+amux config set repositories '["~/source/app", "~/source/api"]'
+```
 
 ## Keep it running
 
-amux keeps running after you close your SSH session, but it won't come back by
-itself after the server restarts. Ask it to start at login:
+A server you added over SSH starts amux again when it restarts. If that needed
+`sudo`, the page for the server said so, with the command to run there.
+
+One you set up by hand keeps running after you close your SSH session, but
+won't come back by itself after a restart. Ask it to start at login:
 
 ```sh
 amux config set start_at_login true

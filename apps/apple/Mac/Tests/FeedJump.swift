@@ -169,9 +169,9 @@ final class FeedJump: XCTestCase {
         }
     }
 
-    private static func row(_ n: Int) -> Row { row(n, words: n % 7 == 0 ? 40 : 8) }
+    static func row(_ n: Int) -> Row { row(n, words: n % 7 == 0 ? 40 : 8) }
 
-    private static func row(_ n: Int, words: Int) -> Row {
+    static func row(_ n: Int, words: Int) -> Row {
         let text = (0..<words).map { "word\($0 + n)" }.joined(separator: " ")
         return Row(
             id: "m\(n)",
@@ -263,7 +263,7 @@ final class FeedJump: XCTestCase {
 
 /// A chat holding its rows and answering nothing; what arrives reaches the
 /// model through the deltas a test hands it.
-private final class Held: ChatSource, @unchecked Sendable {
+final class Held: ChatSource, @unchecked Sendable {
     let rows: [Row]
 
     init(rows: [Row]) { self.rows = rows }
@@ -333,7 +333,4 @@ private final class Held: ChatSource, @unchecked Sendable {
     }
     func blob(_ hash: [UInt8]) -> Data? { nil }
     func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(RuntimeFailure("no")) }
-    func openOverview() async -> Result<Overview, RuntimeFailure> {
-        .failure(RuntimeFailure("held"))
-    }
 }

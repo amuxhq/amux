@@ -13,10 +13,17 @@ public protocol TerminalSurface: AnyObject {
     /// Why the terminal could not be opened.
     var terminalProblem: String? { get }
 
+    /// The last screen of a terminal opened here before, or the open one's;
+    /// nil for one not opened yet.
+    func terminalScreen(_ id: String) -> TerminalScreen?
     /// Opens terminal `id`, or with none the one used last, or a new one,
-    /// `cols` by `rows`. Answers which opening this is, to leave it by.
+    /// `cols` by `rows`. Answers which opening this is, to leave it by;
+    /// `opened` hears which terminal it found or made, even once another is
+    /// asked for or it is left.
     @discardableResult
-    func openTerminal(_ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool) -> Int
+    func openTerminal(
+        _ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool, opened: @escaping @MainActor (String) -> Void
+    ) -> Int
     /// Leaves the terminal `opening` opened, unless another was opened
     /// since: the page of one can go after the next one's has come.
     func leaveTerminal(_ opening: Int)
@@ -47,4 +54,11 @@ public protocol TerminalSurface: AnyObject {
     /// the shell does not say it is taking one.
     func terminalCursorRoom() -> TerminalCursorRoom?
     func terminalWord(at point: TerminalPoint) -> TerminalSelection?
+}
+
+extension TerminalSurface {
+    @discardableResult
+    public func openTerminal(_ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool) -> Int {
+        openTerminal(id, new: new, cols: cols, rows: rows, dark: dark, opened: { _ in })
+    }
 }

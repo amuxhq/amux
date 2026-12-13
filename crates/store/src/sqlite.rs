@@ -13,8 +13,9 @@ use crate::rows::{AgentUpdate, Rows};
 use crate::schema::MIGRATIONS;
 use crate::{
     Absorb, Absorbed, AgentKey, AgentRow, Append, CommitClock, Committed, Cut, Delivery, Entry,
-    EntryPage, Item, Marker, Notification, PageEnd, RecentDirectories, Record, Snapshot, Step,
-    StoreError, SubagentChange, TrustedHost, Turn, TurnBreak, TurnEntry, TurnItems, TurnViolation,
+    EntryPage, Introduction, Item, KnownDevice, Marker, Notification, PageEnd, RecentDirectories,
+    Record, Snapshot, Step, StoreError, SubagentChange, TrustedHost, Turn, TurnBreak, TurnEntry,
+    TurnItems, TurnViolation,
 };
 
 /// Marks a file as an amux profile store ("amux").
@@ -1052,7 +1053,7 @@ impl Sqlite {
         self.read(|rows| rows.trusted_hosts())
     }
 
-    /// Writes `host` over what was kept of it.
+    /// Writes `host` over what was kept of it, as a host known unpaired too.
     pub fn put_trusted_host(&mut self, host: &TrustedHost) -> Result<(), StoreError> {
         if host.host_id == self.own_host {
             return Err(StoreError::OwnHost);
@@ -1061,9 +1062,40 @@ impl Sqlite {
     }
 
     /// Forgets the paired host, and with it the generation its inventory
-    /// last reported.
+    /// last reported. It stays known, so a host just unpaired is not shown
+    /// as a new one.
     pub fn remove_trusted_host(&mut self, host: &[u8]) -> Result<(), StoreError> {
         self.write(|rows| rows.remove_trusted_host(host))
+    }
+
+    /// Notes when a link of the paired host's own was last up.
+    pub fn set_last_seen(&mut self, host: &[u8], at_ms: i64) -> Result<(), StoreError> {
+        self.write(|rows| rows.set_last_seen(host, at_ms))
+    }
+
+    /// What paired hosts have still to be told of one another.
+    pub fn introductions(&self) -> Result<Vec<Introduction>, StoreError> {
+        self.read(|rows| rows.introductions())
+    }
+
+    /// Writes `row` over what its host was to be told about the same one.
+    pub fn put_introduction(&mut self, row: &Introduction) -> Result<(), StoreError> {
+        self.write(|rows| rows.put_introduction(row))
+    }
+
+    /// Drops what `told` was to be told about `about`.
+    pub fn remove_introduction(&mut self, told: &[u8], about: &[u8]) -> Result<(), StoreError> {
+        self.write(|rows| rows.remove_introduction(told, about))
+    }
+
+    /// Every host not paired that this profile still knows something of.
+    pub fn known_devices(&self) -> Result<Vec<KnownDevice>, StoreError> {
+        self.read(|rows| rows.known_devices())
+    }
+
+    /// Writes `device` over what was kept of it.
+    pub fn put_known_device(&mut self, device: &KnownDevice) -> Result<(), StoreError> {
+        self.write(|rows| rows.put_known_device(device))
     }
 
     /// The agent's draft, encoded, when one is kept.

@@ -289,6 +289,16 @@ pub(crate) fn install_dir() -> Result<PathBuf> {
     Ok(home.join(".amux").join("bin"))
 }
 
+/// The installed binary, when this process is it: a test's or a checkout's
+/// amux must never act for a person's installation.
+pub(crate) fn running_installed() -> Option<PathBuf> {
+    let binary = install_dir()
+        .ok()?
+        .join(if cfg!(windows) { "amux.exe" } else { "amux" });
+    let here = std::env::current_exe().ok()?;
+    (std::fs::canonicalize(here).ok()? == std::fs::canonicalize(&binary).ok()?).then_some(binary)
+}
+
 /// This machine's live agents on each profile, with the profile's client;
 /// none when amux is not running.
 async fn running_agents(

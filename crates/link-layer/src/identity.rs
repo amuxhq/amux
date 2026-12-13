@@ -643,6 +643,10 @@ mod tests {
                 signed_in: None,
                 platform: wire::Platform::Unspecified,
                 listed: Vec::new(),
+                paired_at_ms: 0,
+                last_seen_ms: None,
+                introduced_by: None,
+                seen: true,
             },
         );
         store

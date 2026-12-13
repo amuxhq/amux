@@ -22,6 +22,7 @@ final class ReviewFollow: XCTestCase {
         var notice: String? { nil }
         var writing = false
         var words = ""
+        let reading = ReviewReading()
 
         var page: ReviewPage {
             ReviewPage(
@@ -58,13 +59,13 @@ final class ReviewFollow: XCTestCase {
 
     func testAFilePickedComesToTheTopAndTheLitRowFollowsTheReader() async throws {
         let page = Page()
-        let following = FollowedFile()
+        let following = page.reading.following
         let window = OffDisplayWindow(
             contentRect: CGRect(origin: .zero, size: Self.size), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
         window.contentView = NSHostingView(
-            rootView: ReviewPagePane(review: page, following: following)
+            rootView: ReviewPagePane(review: page)
                 .frame(width: Self.size.width, height: Self.size.height))
         window.orderBack(nil)
         defer {

@@ -6,6 +6,8 @@ import SwiftUI
 /// Who a chat is with and where it runs, from the fleet: the header paints
 /// from these before the chat's own rows arrive.
 public struct ChatSubject: Equatable, Sendable {
+    /// Nil for a chat with no agent behind it, as a catalogue draws one.
+    public let agent: AgentKey?
     public let name: String
     public let host: String
     public let directory: String
@@ -13,8 +15,8 @@ public struct ChatSubject: Equatable, Sendable {
     /// "amux", or "amux · Studio" when the fleet spans devices. Empty until
     /// the fleet has its card.
     public let cardPlace: String
-    /// The branch its directory has checked out, when it is in a repository.
-    public let branch: String?
+    /// The same without the device: "amux".
+    public let workplace: String
     /// How this phone reaches the agent's host.
     public let reach: Reach
     /// The host is out of reach only because the app has just come forward
@@ -48,18 +50,19 @@ public struct ChatSubject: Equatable, Sendable {
     public let previewDevice: String?
 
     public init(
-        name: String, host: String, directory: String, cardPlace: String = "",
-        branch: String? = nil, reach: Reach,
+        agent: AgentKey? = nil, name: String, host: String, directory: String, cardPlace: String = "",
+        workplace: String = "", reach: Reach,
         connecting: Bool = false, descendants: Int = 0, backgroundJobs: Int = 0, closeHeld: Bool = false,
         filing: Filing = .open, topLevel: Bool = true,
         native: Bool = false, settle: SettleWarning? = nil, provider: String = "", previewDevice: String? = nil
     ) {
         self.previewDevice = previewDevice
+        self.agent = agent
         self.name = name
         self.host = host
         self.directory = directory
         self.cardPlace = cardPlace
-        self.branch = branch
+        self.workplace = workplace
         self.reach = reach
         self.connecting = connecting
         self.descendants = descendants
@@ -125,8 +128,9 @@ public enum ChatAction: Equatable, Sendable {
     case openAsPreview(URL)
     /// The agent's uncommitted changes, from the header's changes chip.
     case review
-    /// The workspace's terminals, from the header's menu.
-    case terminal
+    /// The workspace's terminals, from the header's menu, or one of them
+    /// from the overview.
+    case terminal(String?)
     /// Start or stop dictating into the draft.
     case dictate
     /// Dictation was refused: open the app's page in Settings.
@@ -168,6 +172,8 @@ public struct ChatScreen: View {
     @Environment(\.design) private var design
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.photographed) private var photographed
+    @Environment(\.reducesMotion) private var reducesMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     let model: ChatModel
     let subject: ChatSubject
     let family: FamilyHeader?
@@ -176,8 +182,19 @@ public struct ChatScreen: View {
     /// Where a photo or file picked for the draft goes in: at the caret.
     let field: DraftFieldHandle
     @State private var showing: ChatOverlay?
-    /// The agent's page over the chat: shut, open, or under a finger.
-    @State private var page = PageReveal()
+    /// The overview over the chat: shut, open, or under a finger.
+    @State private var reveal = OverviewReveal()
+    /// The overview's tab says what is live, rather than only marking it.
+    @State private var tabSpeaks = false
+    @State private var speaking: Task<Void, Never>?
+    /// How much of the overview is drawn now, for a finger to take it from.
+    @State private var place = OverviewPlace()
+    /// How much of it showed when the finger took it.
+    @State private var taken: CGFloat = 0
+    /// What the tab stood for when a finger took it, until it lets go.
+    @State private var heldWork: LiveWork?
+    /// How tall what stands at the chat's foot is, which the tab sits over.
+    @State private var standingHeight: CGFloat = 0
     /// Bumped to put the keyboard down.
     @State private var putDown = 0
     /// The screen's height and its header's, which bound how tall a docked
@@ -215,7 +232,7 @@ public struct ChatScreen: View {
     /// delete takes them all with it. The fleet row counts them on hosts this
     /// phone cannot see; the family this phone lists is the floor.
     private var descendants: Int {
-        max(subject.descendants, family?.children.reduce(0) { $0 + Int($1.members) } ?? 0)
+        max(subject.descendants, family?.children.reduce(0) { $0 + Int($1.card.members) } ?? 0)
     }
 
     public var body: some View {
@@ -258,14 +275,6 @@ public struct ChatScreen: View {
                 .accessibilityLabel(String(localized: "Go to newest"))
                 .identified("chat.toNewest", label: String(localized: "Go to newest"), value: "shown")
             }
-            // Kept while a finger holds it, even if what it stood for ends
-            // mid-drag, so the page under the finger always settles.
-            if gripShown || page.dragged != nil, !page.open {
-                PageGrip(
-                    open: { openPage() }, dragged: { drag(to: $0) }, released: { settle(from: $0, velocity: $1) })
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.bottom, 112)
-            }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             Group {
@@ -283,24 +292,15 @@ public struct ChatScreen: View {
                 descendants: descendants, showing: $showing, putDown: putDown,
                 askRoom: screenHeight.map { max(0, $0 - headerHeight - Self.feedGlimpse) },
                 deleteWarning: deleteWarning, field: field, actions: actions)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { standingHeight = $0 }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: {
             screenHeight = $0.height
             screenWidth = $0.width
         }
-        .overlay { pageLayer }
-        .gesture(EdgeSwipe(edge: page.open ? .left : .right, moved: { travel in
-            drag(to: page.open ? pageWidth - travel : travel)
-        }, ended: { travel, speed in
-            if page.open {
-                settle(from: pageWidth - travel, velocity: -speed)
-            } else {
-                settle(from: travel, velocity: speed)
-            }
-        }))
-        // The page's own way back stands in for the chat's while it is open,
-        // and with it the left edge's swipe, which closes the page instead.
-        .navigationBarBackButtonHidden(page.open)
+        .overlay { overview }
+        .gesture(EdgeSwipe(
+            enabled: !reveal.open, moved: drag(by:), ended: { settle(after: $0, velocity: $1) }))
         .environment(\.attachmentAccess, AttachmentAccess(
             bytes: model.bytes(of:), failed: model.fetchFailed(of:), open: model.open(attachment:),
             openRound: model.open(round:)))
@@ -323,68 +323,159 @@ public struct ChatScreen: View {
         }
     }
 
-    // MARK: - The agent's page
+    // MARK: - The overview
 
-    private var pageWidth: CGFloat { screenWidth ?? 390 }
-
-    /// Whether the grip shows: the page holds something live, a background
-    /// job, a subagent at work, or changes.
-    private var gripShown: Bool {
-        !(model.overview?.jobs.isEmpty ?? true) || model.changes != nil
-            || (family?.children.contains { $0.attention == .working } ?? false)
+    private var card: ChatCard {
+        ChatCard(
+            git: model.frame?.git, folder: subject.directory, native: subject.native, changes: model.changes,
+            overview: model.overview, family: family, terminals: model.terminals?.terminals ?? [])
     }
 
-    /// The page over the chat, from the right, as far as it has come; the
-    /// chat dims under it. Not built at all while it is shut.
-    @ViewBuilder
-    private var pageLayer: some View {
-        let shown = page.shown(of: pageWidth)
-        if shown > 0 {
-            ZStack(alignment: .leading) {
-                Color.black.opacity(0.18 * shown / pageWidth)
-                    .ignoresSafeArea()
-                    .onTapGesture { closePage() }
-                    .accessibilityHidden(true)
-                AgentPage(
-                    model: model, subject: subject, now: Date(), family: family,
-                    open: { key in
-                        closePage()
-                        actions(.open(key))
-                    }
-                ) {
-                    closePage()
-                    actions(.review)
+    /// The card's width: the reply box's less a glimpse of the chat, and all
+    /// of it once the text is large.
+    private var cardWidth: CGFloat {
+        min(typeSize >= .xxLarge ? 380 : 346, (screenWidth ?? 390) - 2 * OverviewLayer<EmptyView, EmptyView>.inset)
+    }
+
+    /// How far the card travels to be all in view.
+    private var travel: CGFloat { cardWidth + OverviewLayer<EmptyView, EmptyView>.inset }
+
+    /// The overview's card and its tab over the chat. The tab shows while
+    /// something is live; one a finger holds stays until it is let go, even
+    /// if what it stood for ends mid-drag.
+    private var overview: some View {
+        let card = card
+        let live = LiveWork(card: card, phase: model.frame?.phase)
+        let shown = reveal.shown(of: travel)
+        return OverviewLayer(
+            shown: shown, whole: travel, open: reveal.open, place: place, cardWidth: cardWidth,
+            tabHeight: standingHeight + 8, close: closeOverview,
+            dismiss: CardSwipe(
+                direction: .outward, moved: { drag(by: -$0) }, ended: { settle(after: -$0, velocity: -$1) })
+        ) {
+            OverviewCard(model: model, subject: subject, card: card, room: screenHeight.map { $0 - 18 }) { action in
+                closeOverview()
+                switch action {
+                case .review: actions(.review)
+                case .open(let agent): actions(.open(agent))
+                case .terminal(let id): actions(.terminal(id))
                 }
-                .background { Ground() }
-                .offset(x: pageWidth - shown)
             }
-            // Modal as the sheet it replaced was: VoiceOver stays on the
-            // page, and its escape gesture closes it.
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
-            .accessibilityAction(.escape) { closePage() }
+            // Modal once open: VoiceOver stays on the card, and its escape
+            // gesture closes it. On its way in or out it is not there.
+            .accessibilityAddTraits(reveal.open ? .isModal : [])
+            .accessibilityHidden(!reveal.open)
+            .accessibilityAction(.escape) { closeOverview() }
+        } tab: {
+            tab(live ?? heldWork, riding: shown > 0)
+        }
+        .onChange(of: live, initial: true) { before, live in
+            announce(live, after: before == live ? nil : before)
         }
     }
 
-    private func openPage() {
+    @ViewBuilder
+    private func tab(_ live: LiveWork?, riding: Bool) -> some View {
+        if let live, showing == nil, !reveal.open || reveal.dragged != nil {
+            OverviewTab(work: live, slim: !tabSpeaks || reveal.dragged != nil, riding: riding)
+                // The finger's target reaches into the margin around a tab
+                // too slight to press on its own.
+                .padding(.leading, 29)
+                .padding(.top, 16)
+                .padding(.bottom, 8)
+                .contentShape(Rectangle())
+                .onTapGesture { openOverview() }
+                .gesture(CardSwipe(
+                    direction: .inward, moved: drag(by:), ended: { settle(after: $0, velocity: $1) }))
+                .padding(.bottom, -8)
+                .accessibilityElement()
+                .accessibilityLabel(String(localized: "Overview"))
+                .accessibilityValue(live.words)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { openOverview() }
+                .identified("chat.tab", label: String(localized: "Overview"), value: live.words)
+                // Reported on its own while the tab speaks, so a reader can
+                // tell the words from the handle at rest.
+                .background { if tabSpeaks { Color.clear.reported("chat.tab.words", label: live.words) } }
+                // It slides out from the screen's side; at the card's it fades,
+                // since a slide would take it across the card.
+                .transition(reducesMotion || riding ? .opacity : .move(edge: .trailing))
+        }
+    }
+
+    /// Something went live, or the person's turn came: the tab says so in
+    /// words for a few seconds, then keeps only its handle. The first time,
+    /// the card leans in with it to show what it is the edge of.
+    private func announce(_ live: LiveWork?, after before: LiveWork?) {
+        guard let live else { return }
+        guard before == nil || (live.needsYou && before?.needsYou == false) else { return }
+        speaking?.cancel()
+        speaking = Task {
+            withAnimation(Motion.standard) { tabSpeaks = true }
+            if !photographed, !reducesMotion, !voiceOver, !reveal.open, reveal.dragged == nil, showing == nil,
+                OverviewLesson(defaults: .standard).begins(in: subject.agent)
+            {
+                try? await Task.sleep(for: .milliseconds(600))
+                await leanIn()
+            }
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, !photographed else { return }
+            withAnimation(Motion.standard) { tabSpeaks = false }
+        }
+    }
+
+    /// The card leans in with its tab and springs back, then again by less.
+    /// A finger on it takes it from wherever it is.
+    private func leanIn() async {
+        for (far, hold) in [(CGFloat(92), 620), (40, 320)] {
+            guard !Task.isCancelled, !reveal.open, reveal.dragged == nil else { return }
+            withAnimation(.easeOut(duration: 0.42)) { reveal.leaning = far }
+            try? await Task.sleep(for: .milliseconds(hold))
+            withAnimation(.snappy(duration: 0.5, extraBounce: 0.15)) { reveal.leaning = 0 }
+            try? await Task.sleep(for: .milliseconds(700))
+        }
+    }
+
+    private func openOverview() {
         putDown += 1
-        withAnimation(.snappy(duration: 0.3)) { page = PageReveal(open: true) }
+        hushTab()
+        slide(open: true)
     }
 
-    private func closePage() {
-        withAnimation(.snappy(duration: 0.3)) { page = PageReveal(open: false) }
+    private func closeOverview() { slide(open: false) }
+
+    private func slide(open: Bool) {
+        if open { OverviewLesson(defaults: .standard).learned() }
+        withAnimation(photographed || reducesMotion ? nil : .snappy(duration: 0.3)) {
+            reveal = OverviewReveal(open: open)
+        }
     }
 
-    /// The page follows the finger.
-    private func drag(to shown: CGFloat) {
-        if page.dragged == nil { putDown += 1 }
-        page.dragged = shown
+    /// The person has the overview in hand: the tab has nothing left to say,
+    /// and the card no reason to lean in.
+    private func hushTab() {
+        speaking?.cancel()
+        tabSpeaks = false
     }
 
-    /// The finger lifted: the page settles open or shut from where it is.
-    private func settle(from shown: CGFloat, velocity: CGFloat) {
-        let open = PageReveal.settles(open: shown, width: pageWidth, velocity: velocity)
-        withAnimation(.snappy(duration: 0.28)) { page = PageReveal(open: open) }
+    /// The card follows the finger from wherever the finger took it, so one
+    /// that leans in does not jump back to the edge first.
+    private func drag(by moved: CGFloat) {
+        if reveal.dragged == nil {
+            putDown += 1
+            hushTab()
+            taken = place.shown
+            heldWork = LiveWork(card: card, phase: model.frame?.phase)
+        }
+        reveal.dragged = taken + moved
+        reveal.leaning = 0
+    }
+
+    /// The finger lifted: the card settles open or shut from where it is.
+    private func settle(after moved: CGFloat, velocity: CGFloat) {
+        heldWork = nil
+        slide(open: OverviewReveal.settles(
+            open: taken + moved, of: travel, wasOpen: reveal.open, velocity: velocity))
     }
 
     // MARK: - The header
@@ -405,7 +496,7 @@ public struct ChatScreen: View {
     private static let narrowestTitle: CGFloat = 96
     /// The bar's margins, the way back and the gaps between the three
     /// pieces, measured on a 402-point phone.
-    private static let barSpends: CGFloat = 160
+    private static let barSpends: CGFloat = 146
 
     private var detached: Bool { model.frame?.composer.mode == .waiting(.detached) }
 
@@ -422,17 +513,6 @@ public struct ChatScreen: View {
     /// sharing one pill at the trailing edge. Every pill is the bar's height.
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
-        if page.open {
-            // Stands in for the system's way back, so it sits on glass of its
-            // own as that does: without the spacer the bar set it and the
-            // title on one pill, and they read as one control.
-            ToolbarItem(placement: .topBarLeading) {
-                BarButton(
-                    .chevronLeft, label: String(localized: "Back to the chat"),
-                    identifier: "chat.page.back", action: closePage)
-            }
-            ToolbarSpacer(.fixed, placement: .topBarLeading)
-        }
         ToolbarItem(placement: .topBarLeading) {
             title
         }
@@ -451,18 +531,22 @@ public struct ChatScreen: View {
         }
     }
 
-    /// The agent's name over where it runs; tapping it opens the agent's
-    /// page, as tapping a name in a chat app opens its page, and again
-    /// takes it away.
+    /// The agent's name over where it runs; tapping it opens the overview,
+    /// as tapping a name in a chat app opens its details, and again takes it
+    /// away.
     private var title: some View {
         Button {
-            if page.open { closePage() } else { openPage() }
+            if reveal.open { closeOverview() } else { openOverview() }
         } label: {
             VStack(alignment: .leading, spacing: 0) {
-                Text(subject.name)
-                    .designFont(.bodyEmphasis, design)
-                    .foregroundStyle(design.ink.color)
-                    .lineLimit(1)
+                HStack(spacing: 3) {
+                    Text(subject.name)
+                        .designFont(.bodyEmphasis, design)
+                        .foregroundStyle(design.ink.color)
+                        .lineLimit(1)
+                    Icon(.chevronRight, size: 13, fixed: true)
+                        .foregroundStyle(design.inkFaint.color)
+                }
                 HStack(spacing: Space.xs) {
                     if detached || !subject.reachable {
                         Icon(.circleDashed, size: 12)
@@ -483,7 +567,7 @@ public struct ChatScreen: View {
             .frame(height: 36)
         }
         .accessibilityLabel("\(subject.name), \(placeLine)")
-        .accessibilityHint(page.open ? "Back to the chat" : "Opens Agent Info")
+        .accessibilityHint(reveal.open ? "Back to the chat" : "Opens the overview")
         .identified("chat.title", label: subject.name, value: subject.name)
         .identified(
             "chat.header", label: placeLine,
@@ -550,11 +634,11 @@ public struct ChatScreen: View {
     private var overflow: some View {
         let closed = subject.filing == .closed
         return Menu {
-            Button { choose { openPage() } } label: {
-                Label("Agent Info", icon: .info)
+            Button { choose { openOverview() } } label: {
+                Label("Overview", icon: .info)
             }
             if model.terminals?.offered == true {
-                Button { choose { actions(.terminal) } } label: { Label("Terminal", icon: .terminal) }
+                Button { choose { actions(.terminal(nil)) } } label: { Label("Terminal", icon: .terminal) }
             }
             Button { choose { showing = .rename } } label: { Label("Rename", icon: .pencil) }
             if subject.topLevel && !closed {

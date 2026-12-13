@@ -157,13 +157,13 @@ public final class Router {
     /// screen: its conversations, machines, pairings and subscription. Every
     /// page is about one account, so none stays.
     public func leaveAccount() {
-        // New Agent offers one account's machines, and a code is for a
-        // machine one account found. A link names its machine itself and
+        // New Agent offers one account's machines, and a device asked is one
+        // an account found. A link names its machine itself and
         // pairs it into whichever account is on screen, so it stays: signing
         // in is how an invitation for a machine only the relay can reach is
         // taken up.
         composing = false
-        if case .code = pairing { pairing = nil }
+        if case .device = pairing { pairing = nil }
         for tab in Tab.allCases {
             setPath([], for: tab)
         }
@@ -204,9 +204,9 @@ public final class Router {
 
     /// Takes a link the app was opened with.
     ///
-    /// A pairing link becomes a confirmation page and pairs with nobody: the
-    /// machine on the other end is named and its fingerprint shown, and trust
-    /// is committed only when the person says so. Any other link is refused.
+    /// A pairing link becomes the pairing sheet and pairs with nobody: the
+    /// machine on the other end proves it made the link and is named, and
+    /// the two pair only when the person says so. Any other link is refused.
     @discardableResult
     public func open(_ url: URL) -> PairingInvitation? {
         guard let invitation = PairingInvitation(link: url) else { return nil }

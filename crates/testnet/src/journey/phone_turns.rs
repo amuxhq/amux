@@ -17,11 +17,14 @@ use super::phone::{Drawn, at_work, labelled};
 use super::phone_stories::{back_to_row, photograph_running, queued, reopen, send};
 use super::{Proved, negative_control, phase, quoted, reflected_once};
 
-/// The handle on the chat's edge to the agent's page, drawn while the page
-/// holds something live.
-const GRIP: &str = "chat.grip";
-/// The first background job on the agent's page.
+/// The overview's tab on the chat's edge, drawn while something is live.
+const TAB: &str = "chat.tab";
+/// What the tab says as it arrives, before it keeps only its handle.
+const TAB_WORDS: &str = "chat.tab.words";
+/// The first background job in the overview.
 const JOB: &str = "chat.overview.job.0";
+/// How long that job has run.
+const JOB_AGE: &str = "chat.overview.job.0.age.volatile";
 const ROTATE: &str = "How does the journal rotate its files?";
 const ROTATED: &str = "Readers follow the sequence";
 const FIRST_SAID: &str = "I'll start at the journal crate's entry point.";
@@ -72,7 +75,7 @@ fn scroll_to(journey: &mut AndroidJourney, name: &str) -> Result<(), String> {
 
 pub(crate) fn fold_turns(journey: &mut AndroidJourney) -> Proved {
     journey.launch(super::phone::Launch::plain())?;
-    super::phone_stories::pair_by_code(journey, "desk")?;
+    super::phone_stories::pair_by_asking(journey, "desk")?;
     let tour = super::phone_stories::open_agent(journey, "tour")?;
 
     // A turn of reads between messages.
@@ -152,24 +155,26 @@ pub(crate) fn fold_turns(journey: &mut AndroidJourney) -> Proved {
     journey.screen("failed", &["chat.row.turn-line"])?;
 
     // A background shell outlives its turn. The agent is at rest, so no
-    // line says it works; the grip says its page holds something live, and
-    // the page lists the job. The job's end opens the next turn, and the
-    // grip goes with it.
+    // line says it works; the overview's tab says so in words, then keeps
+    // only its handle, and the overview lists the job. The job's end opens
+    // the next turn, and the tab goes with it.
     send(journey, NIGHTLY)?;
     journey.wait(
-        |drawn| at_rest(drawn, &[STARTED]) && drawn.has(GRIP),
+        |drawn| at_rest(drawn, &[STARTED]) && drawn.has(TAB),
         "the shell running past its turn",
     )?;
-    reopen(journey, &tour, |drawn| drawn.has(GRIP))?;
+    reopen(journey, &tour, |drawn| {
+        drawn.has(TAB) && !drawn.has(TAB_WORDS)
+    })?;
     journey.screen("background-running", &["chat.row.turn-line"])?;
-    journey.tap(GRIP)?;
+    journey.tap(TAB)?;
     journey.wait_for(&[JOB])?;
-    journey.screen("background-job", &[JOB])?;
-    journey.tap("chat.overview.close")?;
-    journey.wait(|drawn| !drawn.has(JOB), "the agent's page closed")?;
+    journey.screen("background-job", &[JOB_AGE])?;
+    journey.back()?;
+    journey.wait(|drawn| !drawn.has(JOB), "the overview closed")?;
     journey.request(open_gate("nightly-done"), None)?;
     reopen(journey, &tour, |drawn| {
-        at_rest(drawn, &[NIGHTLY_DONE]) && !drawn.has(GRIP)
+        at_rest(drawn, &[NIGHTLY_DONE]) && !drawn.has(TAB)
     })?;
     journey.screen("background-turn", &["chat.row.turn-line"])?;
 

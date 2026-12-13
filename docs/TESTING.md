@@ -356,7 +356,8 @@ classify it: a second failure prints `CONFIRMED FAIL`, while a passing retry pri
 non-zero** so NativeLink never caches a flaky pass. Local `just premerge` and non-interactive `just test` runs append
 any `FLAKY SIGNAL` / `CONFIRMED FAIL` under a failing target (with host load average and git context) to a per-machine
 ledger (`~/Library/Logs/amux/flakes.jsonl` on macOS; inspect with `just flakes`) so repeat offenders stand out from
-one-off local load hiccups.
+one-off local load hiccups. A landing the queue stops ran its tests on the landing host, so `just land` copies its events
+into the ledger of the machine that sent it. `just flakes` counts a test once however its suite is sharded.
 
 To prove a repeat flake reproduces on `main` rather than on a branch, run `just flake-verify <target> <test>`, which runs
 `just flaky --load` in a clean detached worktree at `origin/main`. If it reproduces on `origin/main`, it prints a
@@ -479,7 +480,7 @@ a story marked `first_run` keeps them new.
 
 The shared stories are `reach-host`, `conversation-decision-claude`, `leave-and-recover`, `manage-agent`, `attachment-or-review` and `keep-authority`.
 The terminal has `first-run` of its own: a first `amux` walked through setting up, another machine pairing
-with the PIN it shows, a browser sign-in at the net's account service, quitting half way and resuming. The
+with it by the number both show, a browser sign-in at the net's account service, quitting half way and resuming. The
 phone has its own besides (`account-sign-in`, `one-tap-sign-in`, `purchase-restore`, `report`, `accessibility`,
 `local-network`, `push-wake`, `resume`; `just ios journey -- --native` runs them), and `survive-daemon` is the
 system journey on the built binaries. `one-tap-sign-in` pairs a signed-out phone with a signed-in machine,

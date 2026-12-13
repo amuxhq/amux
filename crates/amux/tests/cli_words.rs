@@ -2,12 +2,9 @@
 //! never a refusal's wire name, and a failure the far side caused is never
 //! blamed on this host's own daemon.
 
-use std::process::Stdio;
-
 use provider_fakes::Step;
 use support::desk::{Desk, LONG_GRACE_SECS, say};
 use support::{created_id, line_of, until};
-use tokio::io::AsyncWriteExt as _;
 
 use crate::support;
 
@@ -75,24 +72,13 @@ async fn a_send_to_a_settled_agent_is_refused_in_plain_words() {
 async fn pairing_to_an_address_nobody_answers_does_not_blame_this_hosts_daemon() {
     let desk = desk(Vec::new());
     desk.run(&["server", "start"]).await;
-    let mut pair = desk.command(&["pair", "127.0.0.1:9"]);
-    pair.stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = pair.spawn().expect("amux pair starts");
-    let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(b"123456\n").await.unwrap();
-    drop(stdin);
-    let output = tokio::time::timeout(support::PATIENCE, child.wait_with_output())
-        .await
-        .expect("amux pair to a dead address ends")
-        .unwrap();
+    let output = desk.amux(&["pair", "127.0.0.1:9"]).await;
     let said = String::from_utf8_lossy(&output.stderr);
     say(format!("$ amux pair 127.0.0.1:9\n  {said}"));
     assert!(!output.status.success(), "pairing with nobody failed");
     assert!(
-        !said.contains("daemon went away"),
-        "the far address's silence is blamed on this host's daemon: {said}"
+        said.contains("127.0.0.1:9 isn’t answering."),
+        "the far address's silence is blamed on something else: {said}"
     );
     assert!(
         desk.daemon_running(),

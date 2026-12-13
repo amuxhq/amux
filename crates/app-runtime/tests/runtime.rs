@@ -1444,6 +1444,65 @@ async fn a_review_page_outside_a_repository_says_so_and_sends_nothing() {
     net.shutdown().await.unwrap();
 }
 
+/// A review page left open beside the chat: the comment sent from it stops
+/// being a draft there once the agent takes the message.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_review_page_shows_its_round_was_sent() {
+    let topology = Topology::new().host("desk").agent(
+        AgentDecl::new("worker", "desk")
+            .kind(FakeKind::Claude)
+            .cwd("project")
+            .branch("main")
+            .steps(vec![
+                text("turn one"),
+                Step::TurnEnd,
+                text("looked at it"),
+                Step::TurnEnd,
+            ])
+            .prompt("go"),
+    );
+    let net = Net::start(topology).await.unwrap();
+    let folder = net.host("desk").unwrap().work.join("project");
+    let (runtime, mut host) = open(&net).await;
+    let chat = opened(&runtime, &worker(&net)).await;
+    until(&mut host, &chat, "the first turn to end", |chat| {
+        ended(chat)
+    })
+    .await;
+    std::fs::write(folder.join("notes.md"), "one\ntwo\n").unwrap();
+    assert_eq!(chat.open_review(None, false).await, ReviewOutcome::Done);
+    let page = chat.review_page().expect("the page is open");
+    let snapshot = page.page().header.expect("a summary").snapshot;
+    let comment = ReviewChange::Comment {
+        anchor: ui_view::ReviewAnchor {
+            commit: snapshot,
+            path: "notes.md".into(),
+            start: 1,
+            end: 1,
+        },
+        text: "Say one what?".into(),
+    };
+    assert_eq!(chat.edit_review(vec![comment]).await, ReviewOutcome::Done);
+    let states = |page: &ui_view::ReviewPage| -> Vec<ui_view::ReviewCommentState> {
+        (page.rows.iter())
+            .filter_map(|row| match &row.of {
+                ui_view::ReviewRowOf::Comment(comment) => Some(comment.state),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(states(&page.page()), [ui_view::ReviewCommentState::Draft]);
+
+    chat.send_with_review(&Draft::words("one question"))
+        .await
+        .unwrap();
+    until(&mut host, &chat, "the comment sent", |_| {
+        states(&page.page()) == [ui_view::ReviewCommentState::Sent { round: 1 }]
+    })
+    .await;
+    net.shutdown().await.unwrap();
+}
+
 // --- the feed --------------------------------------------------------------
 
 fn explore() -> Step {

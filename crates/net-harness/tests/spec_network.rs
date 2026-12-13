@@ -2968,6 +2968,14 @@ fn tickets_beneath(dir: &std::path::Path) -> usize {
 /// dials the relay and every host at once and is reached through the relay
 /// before any retry pause could have passed. A link left open through a
 /// sleep would be dropped by its peer while the phone still held it.
+// quarantine:
+//   since: 2026-12-13
+//   main: 43ba053c3
+//   platforms: linux, macos
+//   rate: 2 of about 130 landings and 40 CI runs since 2026-12-01
+//   repro: just flaky --load --ignored //crates/net-harness:integration spec_network::a_suspended_host_lets_go_of_its_links_and_dials_them_at_once_as_it_resumes 50
+//   symptom: the suspended host still reads Relay where Offline is expected
+#[ignore = "quarantine: the suspended host still reads Relay where Offline is expected"]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_suspended_host_lets_go_of_its_links_and_dials_them_at_once_as_it_resumes() {
     let topology = Topology::new()

@@ -99,9 +99,8 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     /// once it ends, not on every frame of it.
     private var resized = false
     private var settleAfterReader = 0
-    /// A card stands beside the rows where there is room for it, so the
-    /// column makes way.
-    private var carded = false
+    /// The column the rows stand in, as the screen places it.
+    private var column = FeedColumn()
 
     public init() {
         super.init(frame: .zero)
@@ -363,16 +362,16 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
 
     // MARK: - Placing the rows
 
-    /// The column the rows stand in, the same one the composer does.
-    private var column: ChatColumn { ChatColumn(room: contentView.bounds.width, card: carded) }
-    private var columnWidth: CGFloat { column.width }
-    private var columnX: CGFloat { column.x }
+    /// The width the rows' lines break for, and their heights are measured at.
+    private var columnWidth: CGFloat { column.lines }
 
-    /// Whether the chat has a card to make room for.
-    func makeRoom(for card: Bool) {
-        guard card != carded else { return }
-        carded = card
-        if laidOut { settle() }
+    /// Stands the rows in `column`. The screen decides it, for the rows and
+    /// the composer alike; the feed's own width is no guide, as it takes
+    /// every width on the way while the screen slides to another layout.
+    func stand(in column: FeedColumn) {
+        guard column != self.column else { return }
+        self.column = column
+        settle()
     }
 
     /// The view, in the stack's space.
@@ -495,7 +494,6 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     /// aside those of items gone from near it.
     private func place() {
         let near = inStack.insetBy(dx: 0, dy: -Self.margin)
-        let x = columnX
         var shown = Set<FeedItem>()
         for index in stack.indices(meeting: near) {
             let frame = stack.frames[index]
@@ -503,8 +501,10 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
             let item = stack.items[index]
             shown.insert(item)
             let view = cell(for: item)
-            let target = frame.offsetBy(dx: x, dy: Self.top).integral
-            view.place(at: target)
+            // On the way to another width a prompt keeps to the right edge,
+            // where its bubble is, and everything else to the left.
+            let x = view.cellKind == .prompt ? column.right - column.lines : column.left
+            view.place(at: backingAlignedRect(frame.offsetBy(dx: x, dy: Self.top), options: .alignAllEdgesNearest))
             if view.isHidden { view.isHidden = false }
         }
         for (item, cell) in cells where !shown.contains(item) {
@@ -840,19 +840,57 @@ private final class FeedClip: NSClipView {
     override var isFlipped: Bool { true }
 }
 
-/// The feed in a SwiftUI screen: the chat's own kept feed when the app
-/// keeps one, else one made for the chat while the screen shows it.
+/// Where a feed's rows stand, from the feed's left edge.
+///
+/// While the screen slides to another layout the edges are on their way
+/// there and the width the lines break for is already the one they end at,
+/// so the lines break once and the rows then only move.
+struct FeedColumn: Equatable {
+    var left: CGFloat = 0
+    var right: CGFloat = 0
+    var lines: CGFloat = 0
+}
+
+/// The feed in a SwiftUI screen, its rows in the screen's `column`. Its
+/// edges move by the animation that moves everything else, so the rows
+/// slide with the composer under them.
+struct ChatFeed: View, Animatable {
+    let chat: any ChatSurface
+    let kept: ChatFeedView?
+    let host: String
+    let actions: FeedActions
+    private var column: FeedColumn
+
+    init(chat: any ChatSurface, kept: ChatFeedView?, host: String, column: ChatColumn, actions: FeedActions) {
+        self.chat = chat
+        self.kept = kept
+        self.host = host
+        self.actions = actions
+        self.column = FeedColumn(left: column.x, right: column.x + column.width, lines: column.width)
+    }
+
+    nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(column.left, column.right) }
+        set { (column.left, column.right) = (newValue.first, newValue.second) }
+    }
+
+    var body: some View {
+        HostedFeed(chat: chat, kept: kept, host: host, column: column, actions: actions)
+    }
+}
+
+/// The chat's own kept feed when the app keeps one, else one made for the
+/// chat while the screen shows it.
 ///
 /// The feeds of the chats shown lately stay in the window, hidden, so going
 /// back to one only shows it again: taking a view out of a window and
 /// putting it back has every hosted row rebuild what it reads from the
 /// window.
-struct ChatFeed: NSViewRepresentable {
+private struct HostedFeed: NSViewRepresentable {
     let chat: any ChatSurface
     let kept: ChatFeedView?
     let host: String
-    /// A card stands beside the rows.
-    let carded: Bool
+    let column: FeedColumn
     let actions: FeedActions
     @Environment(\.codeHighlighting) private var highlighting
 
@@ -899,7 +937,7 @@ struct ChatFeed: NSViewRepresentable {
         }
         feed.isHidden = false
         feed.frame = stage.bounds
-        feed.makeRoom(for: carded)
+        feed.stand(in: column)
         feed.show(chat, context: FeedContext(host: host, highlighting: highlighting, actions: actions))
     }
 

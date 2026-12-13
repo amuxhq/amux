@@ -253,8 +253,15 @@ panel, repository tiles, rows, tabs, chips, cards).
   folder and no changes: they are its parent's to review.
   The card takes room from the column in order (`ChatColumn`): the column
   stays centred while both fit, slides left, then narrows with its composer,
-  and at 560 points the card goes instead. The feed, the composer and what
-  floats over them all read that one rule.
+  and at 560 points the card goes instead. `ChatPane` works the column out
+  once and gives it to the feed, the composer and what floats over them, so
+  they slide together as the tools or the sidebar come and go. The feed never
+  takes a column from its own width, which passes through every width on the
+  way: the rule is not a straight line between two layouts, so the rows would
+  stray from the composer. Its lines break at once for the width they end at,
+  and then only move. The tools and the sidebar stand still and the chat's
+  edge uncovers them (`Uncovered`), under Reduce Motion too, where SwiftUI's
+  own move would fade them in over the chat.
 - **The chosen editor** (`FolderApps`) is the app the card's button, ⌘O and
   the file pane open things in: one picked from the editors on this Mac that
   open folders, remembered; before that the first found, or Finder. Editors

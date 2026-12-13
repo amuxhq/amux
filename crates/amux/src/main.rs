@@ -8,6 +8,10 @@
 //! one, the far host of an SSH pairing, a service unit, a browser's host
 //! manifest — so it changes only with all of its callers.
 
+// First: its macros stand in for std's in every module after it.
+#[macro_use]
+mod out;
+
 mod browser;
 mod browser_host;
 mod config;

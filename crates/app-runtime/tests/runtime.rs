@@ -2087,6 +2087,7 @@ async fn a_terminal_opens_on_a_chat_and_a_command_goes_to_the_composer() {
         },
     )
     .await;
+    net.shutdown().await.unwrap();
 }
 
 /// Opening takes a moment, and what happens meanwhile counts: keys typed

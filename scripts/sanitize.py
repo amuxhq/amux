@@ -123,11 +123,18 @@ def main() -> int:
             features = ["--features", ",".join(features)]
         runs.append(["nextest", "run", *build, *packages(library), "--lib", *features])
 
+    # Every suite runs whichever failed before it: the run takes a night to
+    # come round again.
+    failed = False
     for run in runs:
         print(f"sanitize {args.kind}: cargo {shlex.join(run)}", flush=True)
         if subprocess.run([*cargo, *run], cwd=ROOT, env=env).returncode != 0:
-            print(f"sanitize: the {args.kind} sanitizer run failed", file=sys.stderr)
-            return 1
+            failed = True
+            if run[0] == "build":
+                break
+    if failed:
+        print(f"sanitize: the {args.kind} sanitizer run failed", file=sys.stderr)
+        return 1
     print(f"sanitize: {', '.join(chosen)} passed under the {args.kind} sanitizer")
     return 0
 

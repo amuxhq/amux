@@ -286,7 +286,10 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
         .environment(\.browsingList, place.browsing)
         // Another chat comes with its own tool window, open or shut, at once:
         // only opening or shutting it slides.
-        .transaction(value: place.agent) { $0.animation = nil }
+        .transaction(value: place.agent) {
+            $0.animation = nil
+            $0.disablesAnimations = true
+        }
         .animation(.snappy(duration: 0.2), value: place.sidebar)
         .animation(.snappy(duration: 0.2), value: place.toolsOpen)
         .animation(.snappy(duration: 0.2), value: place.toolsWide)
@@ -510,12 +513,15 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     private func workspace(_ layout: ColumnLayout) -> some View {
         HStack(spacing: 0) {
             if layout.showsSidebar {
-                surfaceSidebar
-                    .frame(width: layout.sidebar - 1)
-                    .frame(maxHeight: .infinity)
-                    .background(Palette.sidebar)
-                    .clipped()
-                ColumnEdge(width: width($storedSidebar), range: Metrics.sidebarRange)
+                HStack(spacing: 0) {
+                    surfaceSidebar
+                        .frame(width: layout.sidebar - 1)
+                        .frame(maxHeight: .infinity)
+                        .background(Palette.sidebar)
+                        .clipped()
+                    ColumnEdge(width: width($storedSidebar), range: Metrics.sidebarRange)
+                }
+                .transition(Uncovered(edge: .leading))
             }
             if !layout.wide {
                 centre
@@ -534,6 +540,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                     .frame(width: layout.wide ? nil : layout.inspector - 1)
                     .frame(maxWidth: layout.wide ? .infinity : nil)
                 }
+                .transition(Uncovered(edge: .trailing))
             }
         }
     }
@@ -751,6 +758,39 @@ private struct AtMost: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         subviews.first?.place(
             at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+/// A column at the window's `edge` stands still while the chat's edge slides
+/// off it, or back over it, so the two never show through each other.
+private struct Uncovered: Transition {
+    let edge: HorizontalEdge
+
+    /// Under Reduce Motion SwiftUI otherwise fades the column in place,
+    /// over a chat that is still there.
+    static let properties = TransitionProperties(hasMotion: false)
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.clipShape(Strip(shown: phase.isIdentity ? 1 : 0, edge: edge))
+    }
+
+    /// The share of the column against its edge of the window.
+    struct Strip: Shape {
+        var shown: CGFloat
+        let edge: HorizontalEdge
+
+        var animatableData: CGFloat {
+            get { shown }
+            set { shown = newValue }
+        }
+
+        func path(in rect: CGRect) -> Path {
+            // At rest the handle that resizes the column reaches past it.
+            guard shown < 1 else { return Path(rect.insetBy(dx: -8, dy: 0)) }
+            let width = rect.width * max(0, shown)
+            return Path(CGRect(
+                x: edge == .leading ? rect.minX : rect.maxX - width, y: rect.minY, width: width, height: rect.height))
+        }
     }
 }
 
